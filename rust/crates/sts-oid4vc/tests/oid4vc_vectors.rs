@@ -41,6 +41,7 @@ use sts_oid4vc::{VcError, VcResult};
 
 mod formats;
 mod issuing;
+mod presenting;
 
 static VECTORS: OnceLock<Option<Json>> = OnceLock::new();
 

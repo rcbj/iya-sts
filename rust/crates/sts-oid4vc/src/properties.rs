@@ -26,6 +26,8 @@ pub const OFFER_TTL_MS: i64 = 10 * 60 * 1000;
 pub const VP_TTL_MS: i64 = 10 * 60 * 1000;
 /// The clock skew a holder's proof and a presentation are allowed.
 pub const SKEW_S: i64 = 60;
+/// How many self-issued subjects a person may have enrolled.
+pub const MAX_SUBJECTS: usize = 10;
 /// How many claims a presentation request may ask for.
 pub const MAX_REQUESTED: usize = 40;
 /// How much longer than what it guards a used value is remembered.
@@ -33,3 +35,6 @@ pub const CLAIM_SKEW_MS: i64 = 60 * 1000;
 pub const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// How much longer than its credential a status is kept.
 pub const STATUS_SIGNING_SKEW_MS: i64 = 60 * 1000;
+
+/// How much of a wallet's own name for itself is kept.
+pub const REPORTED_NAME_MAX: usize = 80;

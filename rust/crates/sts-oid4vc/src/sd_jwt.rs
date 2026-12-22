@@ -30,8 +30,6 @@ use crate::status_codec::Reference;
 use crate::{VcError, VcResult};
 
 pub const MEDIA_TYPE: &str = "dc+sd-jwt";
-/// `VCI_VCT`: the type this issuer issues.
-pub const VCT: &str = "urn:iya:sts:sd-jwt-vc:identity";
 
 /// The key a credential is bound to, which a proof of possession showed.
 #[derive(Debug, Clone, Copy)]
@@ -295,7 +293,8 @@ fn signed_digests<'a>(node: &'a Json, out: &mut Vec<&'a str>) {
     }
 }
 
-fn segments(jws: &str) -> VcResult<(Json, Json)> {
+#[tracing::instrument(level = "trace", skip_all)]
+pub(crate) fn segments(jws: &str) -> VcResult<(Json, Json)> {
     let mut parts = jws.split('.');
     let mut next = || {
         node_segment_json(parts.next().unwrap_or(""))
@@ -450,6 +449,34 @@ impl SdJwtVerifier<'_> {
         report
     }
 
+    /// Whether a JWS is signed by the key a credential names.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn signed_by(
+        &self,
+        jws: &str,
+        jwk: &Json,
+        what: &str,
+    ) -> VcResult<()> {
+        let refused = self.algorithms.acceptance_refusal(&alg_of(jws), what);
+        if let Some(refused) = refused {
+            return Err(refused);
+        }
+        let algorithms = Registry::get().asymmetric_jose_names();
+        let algorithms: Vec<&str> =
+            algorithms.iter().map(String::as_str).collect();
+        verify_compact_under(
+            jws,
+            &JwsKey::from_jwk(jwk)?,
+            &VerifyOptions {
+                algorithms: &algorithms,
+                empty_payload: false,
+                policy: self.key_policy,
+            },
+            self.policy,
+        )?;
+        Ok(())
+    }
+
     /// The KB-JWT's signature, by the key the issuer bound the credential
     /// to.
     fn check_holder(
@@ -470,29 +497,7 @@ impl SdJwtVerifier<'_> {
             );
             return;
         };
-        let verified = || -> VcResult<()> {
-            let refused = self
-                .algorithms
-                .acceptance_refusal(&alg_of(binding), "the KB-JWT");
-            if let Some(refused) = refused {
-                return Err(refused);
-            }
-            let algorithms = Registry::get().asymmetric_jose_names();
-            let algorithms: Vec<&str> =
-                algorithms.iter().map(String::as_str).collect();
-            verify_compact_under(
-                binding,
-                &JwsKey::from_jwk(jwk)?,
-                &VerifyOptions {
-                    algorithms: &algorithms,
-                    empty_payload: false,
-                    policy: self.key_policy,
-                },
-                self.policy,
-            )?;
-            Ok(())
-        };
-        match verified() {
+        match self.signed_by(binding, jwk, "the KB-JWT") {
             Ok(()) => checks.add(
                 "KB-JWT signature",
                 true,
@@ -515,7 +520,8 @@ impl SdJwtVerifier<'_> {
     }
 }
 
-fn check_window(payload: &Json, now: i64, checks: &mut Checks) {
+#[tracing::instrument(level = "trace", skip_all)]
+pub(crate) fn check_window(payload: &Json, now: i64, checks: &mut Checks) {
     let at = |name: &str| payload.get(name).filter(|one| truthy(Some(one)));
     let said = |name: &str| {
         at(name).map_or("—".to_string(), |one| js::text(Some(one)))

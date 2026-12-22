@@ -95,7 +95,7 @@ impl Randomness for Counting {
     }
 }
 
-fn formats(name: &str) -> Option<(&'static Json, &'static Json)> {
+pub(super) fn formats(name: &str) -> Option<(&'static Json, &'static Json)> {
     let all = section("formats")?;
     Some((&all[name], &all["keys"]))
 }
@@ -468,7 +468,7 @@ fn cose_options() -> CoseOptions {
     }
 }
 
-fn mdoc_verifier(v: &'static Json, trust: &str) -> MdocVerifier {
+pub(super) fn mdoc_verifier(v: &'static Json, trust: &str) -> MdocVerifier {
     MdocVerifier::new(
         algorithms_of(&v["issues"][0]),
         Arc::new(AcceptAll),
@@ -477,7 +477,10 @@ fn mdoc_verifier(v: &'static Json, trust: &str) -> MdocVerifier {
     )
 }
 
-fn mdoc_context(v: &'static Json, more: &'static Json) -> MdocContext<'static> {
+pub(super) fn mdoc_context(
+    v: &'static Json,
+    more: &'static Json,
+) -> MdocContext<'static> {
     let get = |name: &str| match more.get(name) {
         Some(value) => value,
         None => &v["context"][name],

@@ -724,4 +724,5 @@ async function build(ROOT, under) {
   }
 }
 
-module.exports = { build: build };
+module.exports = { build: build, claimsOf: claimsOf, clone: clone,
+  handlersOf: handlersOf, jws: jws, pairOf: pairOf, responseOf: responseOf };

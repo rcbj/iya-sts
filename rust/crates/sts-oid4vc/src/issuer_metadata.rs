@@ -12,12 +12,11 @@ use sts_crypto::algorithms::{Registry, SignaturePolicy, Surface};
 use crate::algorithms::Algorithms;
 use crate::configs::{
     holder_binding, signing_algs, Format, HolderBinding, CONFIGS,
+    DID_BINDING_METHODS, JWT_TYPES, VCT,
 };
 use crate::credential_request::{enc_values, KemRecipients, EC_ALG, RSA_ALG};
-use crate::jwt_vc;
 use crate::mdoc_issue::{name_of, post_quantum_algs, MdocIssuer};
 use crate::proofs::{proof_types, Attesters};
-use crate::sd_jwt;
 
 /// What an `ldp_vc`'s holder may prove a key with.
 const LDP_HOLDER_ALGS: [&str; 4] = ["ES256", "ES384", "EdDSA", "ML-DSA-44"];
@@ -146,7 +145,7 @@ fn entry(rules: &IssuerRules, facts: &IssuerFacts, id: &str) -> Json {
     let (mut out, proofs, title, color) = match config.format {
         Format::SdJwtVc => (
             json!({
-                "vct": sd_jwt::VCT,
+                "vct": VCT,
                 "cryptographic_binding_methods_supported": ["jwk"],
             }),
             every,
@@ -155,7 +154,7 @@ fn entry(rules: &IssuerRules, facts: &IssuerFacts, id: &str) -> Json {
         ),
         Format::JwtVcJson => (
             json!({
-                "credential_definition": { "type": jwt_vc::TYPES },
+                "credential_definition": { "type": JWT_TYPES },
                 "cryptographic_binding_methods_supported": ["jwk"],
             }),
             every,
@@ -165,7 +164,7 @@ fn entry(rules: &IssuerRules, facts: &IssuerFacts, id: &str) -> Json {
         Format::LdpVc => (
             json!({
                 "credential_definition": {
-                    "@context": LDP_CONTEXTS, "type": jwt_vc::TYPES
+                    "@context": LDP_CONTEXTS, "type": JWT_TYPES
                 },
                 "cryptographic_binding_methods_supported": ["did:jwk"],
             }),
@@ -214,7 +213,7 @@ fn entry(rules: &IssuerRules, facts: &IssuerFacts, id: &str) -> Json {
         Json::from(issuer.unwrap_or_else(|| facts.base.to_string())),
     );
     if holder_binding(algorithms, id) == HolderBinding::Did {
-        let mut methods = vec!["did:jwk", "did:key"];
+        let mut methods = DID_BINDING_METHODS.to_vec();
         if facts.publishes_people && config.format != Format::LdpVc {
             methods.push("did:web");
         }

@@ -8,17 +8,13 @@
 use serde_json::{json, Map, Value as Json};
 use sts_oauth::js::iso_instant;
 
+use crate::configs::{JWT_TYPES, VC_CONTEXT};
 use crate::js;
 use crate::jws::sign_compact;
 use crate::ports::{HeldKey, Randomness};
 use crate::sd_jwt::Holder;
 use crate::status_codec::Reference;
 use crate::VcResult;
-
-/// `VCI_JWT_TYPES`.
-pub const TYPES: [&str; 2] = ["VerifiableCredential", "IdentityCredential"];
-/// `VC_CONTEXT`.
-pub const CONTEXT: &str = "https://www.w3.org/2018/credentials/v1";
 
 /// A credential to be issued.
 pub struct NewJwtVc<'a> {
@@ -79,8 +75,8 @@ pub async fn issue(
         }
     }
     let mut vc = json!({
-        "@context": [CONTEXT],
-        "type": TYPES,
+        "@context": [VC_CONTEXT],
+        "type": JWT_TYPES,
         "issuer": new.issuer,
         "issuanceDate": iso_instant(new.nbf * 1000),
         "expirationDate": iso_instant(new.exp * 1000),

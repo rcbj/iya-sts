@@ -26,7 +26,9 @@
 //                Linkage Credentials and the resolver;
 //   formats      `oid4vc-format-vectors.js`'s sections, about a credential's
 //                bytes;
-//   issuing      `oid4vc-issuing-vectors.js`'s, about OpenID4VCI's rules.
+//   issuing      `oid4vc-issuing-vectors.js`'s, about OpenID4VCI's rules;
+//   presenting   `oid4vc-presenting-vectors.js`'s, about OpenID4VP's and
+//                SIOP's.
 //
 // THE SAME INPUTS EVERY RUN, the keys and signatures apart: the mutations
 // come from a fixed sequence. A builder is a tool, not service code, and
@@ -39,6 +41,7 @@ const zlib = require('zlib');
 
 const formats = require('./oid4vc-format-vectors');
 const issuing = require('./oid4vc-issuing-vectors');
+const presenting = require('./oid4vc-presenting-vectors');
 
 const NOW = 1750000000;
 
@@ -1329,6 +1332,9 @@ async function build(ROOT) {
       return under(ROOT, settings, fn, keys);
     }),
     issuing: await issuing.build(ROOT, function (settings, keys, fn) {
+      return under(ROOT, settings, fn, keys);
+    }),
+    presenting: await presenting.build(ROOT, function (settings, keys, fn) {
       return under(ROOT, settings, fn, keys);
     })
   };

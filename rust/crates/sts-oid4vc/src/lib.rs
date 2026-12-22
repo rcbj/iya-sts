@@ -28,6 +28,11 @@
 //! | [`proofs`] | the proofs of possession and `c_nonce`s of `vc_issuer.ts` |
 //! | [`credential_request`] | the Credential Request's rules, `vc_issuer.ts` |
 //! | [`jwt_vc`] | `jwt_vc_json`, from `vc_issuer.ts` |
+//! | [`dcql`] | `vc_verifier_config.ts`, and the queries of `vc_verifier.ts` |
+//! | [`vp_request`] | the Authorization Requests of `vc_verifier.ts` |
+//! | [`vp_jwt`] | a presented `jwt_vc_json`, from `vc_verifier.ts` |
+//! | [`vp_answer`] | the answers to them, `vc_verifier.ts` and `vc_signin.ts` |
+//! | [`siop`] | `siop.ts` |
 //! | [`checks`] | what each check of a presentation answered |
 //! | [`properties`] | `properties.ts` |
 //! | [`js`] | the JavaScript the sentences and values depend on |
@@ -51,6 +56,7 @@ pub mod cose_sign1;
 pub mod credential_request;
 pub mod data_integrity;
 pub mod data_model;
+pub mod dcql;
 pub mod did;
 pub mod did_resolver;
 pub mod error;
@@ -67,6 +73,10 @@ pub mod ports;
 pub mod proofs;
 pub mod properties;
 pub mod sd_jwt;
+pub mod siop;
 pub mod status_codec;
+pub mod vp_answer;
+pub mod vp_jwt;
+pub mod vp_request;
 
 pub use error::{VcError, VcResult};
