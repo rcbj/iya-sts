@@ -127,6 +127,14 @@ docker run --rm --label com.docker.compose.project=none \
   "${TAG}" bash -c \
   "cp models/generated/ws.json models/generated/saml.json /out/ws/ && \
    chown $(id -u):$(id -g) /out/ws/ws.json /out/ws/saml.json"
+# sts-ssf's copy of the Shared Signals model (#444, phase 9): the very file
+# ssf/ssf_model.ts reads, which the crate reads whole.
+mkdir -p rust/crates/sts-ssf/src/generated
+docker run --rm --label com.docker.compose.project=none \
+  -v "${PWD}/rust/crates/sts-ssf/src/generated:/out/ssf" \
+  "${TAG}" bash -c \
+  "cp models/generated/ssf.json /out/ssf/ssf.json && \
+   chown $(id -u):$(id -g) /out/ssf/ssf.json"
 # sts-authn-api's copy (#444, phase 5): the document /authn-api serves and
 # holds every answer to, as the image's model build wrote it.
 mkdir -p rust/crates/sts-authn-api/src/generated

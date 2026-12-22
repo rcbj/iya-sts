@@ -5386,6 +5386,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-ssf"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "indexmap 2.14.2",
+ "serde_json",
+ "sts-core",
+ "sts-credentials",
+ "sts-crypto",
+ "sts-oauth",
+ "sts-registers",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "sts-store"
 version = "0.1.0"
 dependencies = [
