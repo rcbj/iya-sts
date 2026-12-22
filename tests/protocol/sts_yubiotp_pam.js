@@ -473,7 +473,7 @@ async function test() {
     // made it: BAD_OTP.
     assert.match(lostLog, /\(BAD_OTP\)/, lostLog.slice(-1500));
     // The value stays, as the record of a token never to be assigned
-    // again (docs/v1.2.x/hardware-tokens.md); the inventory's retired row
+    // again (docs/v1.3.x/hardware-tokens.md); the inventory's retired row
     // is rebuilt from it.
     assert.strictEqual(retired.length, 1, JSON.stringify(retired));
     const value = JSON.parse(retired[0]);

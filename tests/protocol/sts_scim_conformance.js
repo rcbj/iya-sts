@@ -321,7 +321,7 @@ async function setUp(product) {
   // A PROVISIONING APPLICATION HOLDS ADMIN_WRITE BY ROLE (#2971): the
   // harnesses change Group members and User names, which are protected
   // fields, so the client is made a member of the realm's ADMIN_WRITE role
-  // as docs/v1.2.x/scim.md's *Setting up a provisioning application* says.
+  // as docs/v1.3.x/scim.md's *Setting up a provisioning application* says.
   await ok(realmBase + "/admin-api/roles/add-member",
            { role: "ADMIN_WRITE", kind: "application",
              member: client.client_id },

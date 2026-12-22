@@ -143,7 +143,7 @@
 // through a module that would open it. So it is returned by the act that
 // creates it, once, with the page saying so, and `write()` stores the public
 // half only: the person is the one holder, which is what
-// `docs/v1.2.x/key-management.md` (*Who may hold a key*) has said all along
+// `docs/v1.3.x/key-management.md` (*Who may hold a key*) has said all along
 // (ASVS 5.0.0 11.1.1).
 //
 // **UNTIL #3036 THE ISSUE ALSO SEALED A COPY ONTO THE ENTRY** under

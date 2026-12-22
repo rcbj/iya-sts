@@ -1319,7 +1319,7 @@ function certificateInstant(at) {
 //
 // **A CLUSTER NEEDS THE SAME TOKEN ON EVERY NODE** — a network-attached HSM,
 // or one whose objects every node's module can see — exactly as a realm's
-// signing keys in the HSM do (docs/v1.2.x/hsm.md): the reference names the
+// signing keys in the HSM do (docs/v1.3.x/hsm.md): the reference names the
 // token's URI and the key's CKA_ID, and each node resolves it on its own
 // sessions. A node whose token lacks the key cannot sign with that CA
 // (STS-KEYS-0203). The CA builds themselves are already once in the cluster

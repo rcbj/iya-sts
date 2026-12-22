@@ -17,7 +17,7 @@
 # that change is opened by tests/tools/prepare-release.sh LINE, which sets
 # VERSION and writes the release's notes and publishes nothing; merging it
 # is the push. A develop -> main merge changes VERSION as well, and starts
-# the release it names, which is intended (docs/v1.2.x/branching.md). Any
+# the release it names, which is intended (docs/v1.3.x/branching.md). Any
 # other push to main or M.N.x builds and checks and publishes nothing, as on
 # develop. A dispatch from `main` or `M.N.x` is the fallback (a release
 # whose push did not start it, or whose run was cancelled while it was

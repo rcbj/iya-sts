@@ -1674,7 +1674,7 @@ function hostRefusal(text) {
 // `.compute.internal` is two labels and passes. No public suffix list is in
 // this tree, and the operator writing the list is the one who would be
 // unpinning their own deployment, so the limit is documented
-// (docs/v1.2.x/pki.md) rather than a list vendored for one check.
+// (docs/v1.3.x/pki.md) rather than a list vendored for one check.
 function wholeTopLevelDomain(entry) {
   log.debug("Entering wholeTopLevelDomain().");
   log.debug("Leaving wholeTopLevelDomain().");

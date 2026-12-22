@@ -83,7 +83,7 @@
 //      is not an HTTP response, or `errorCodes.tag('STS-…')` at the front of a
 //      log message for a failure no audit row can hold;
 //   3. `node common/error_codes.js --docs`, which regenerates
-//      `docs/v1.2.x/error-codes.md`.
+//      `docs/v1.3.x/error-codes.md`.
 //
 // `tests/error_codes.js` fails on a code used and not registered, a code
 // registered and used nowhere, a documentation page that is stale, and a
@@ -92,7 +92,7 @@
 // property of the build rather than of anybody remembering.
 //
 // Run directly:
-//   node common/error_codes.js --docs     regenerate docs/v1.2.x/error-codes.md
+//   node common/error_codes.js --docs     regenerate docs/v1.3.x/error-codes.md
 //   node common/error_codes.js --check    non-zero if the page is stale
 //   node common/error_codes.js --json     the table
 // ===========================================================================
@@ -35928,7 +35928,7 @@ function escapeCell(text) {
 }
 
 /**
- * Generates `docs/v1.2.x/error-codes.md` from the table.
+ * Generates `docs/v1.3.x/error-codes.md` from the table.
  *
  * @returns the page's Markdown
  */
@@ -36063,7 +36063,7 @@ function markdown() {
 
 /**
  * Returns the path of the generated documentation page,
- * `docs/v1.2.x/error-codes.md`.
+ * `docs/v1.3.x/error-codes.md`.
  *
  * @returns the absolute path
  */
@@ -36073,7 +36073,7 @@ function docsPath() {
   log.debug("Leaving docsPath().");
   // The latest documentation version's folder; the frozen releases beside
   // it are never regenerated (docs/CLAUDE.md, *The versioned site*).
-  return path.join(__dirname, '..', 'docs', 'v1.2.x', 'error-codes.md');
+  return path.join(__dirname, '..', 'docs', 'v1.3.x', 'error-codes.md');
 }
 
 /**
@@ -36120,11 +36120,11 @@ if (require.main === module) {
       current = '';
     }
     if (current !== markdown()) {
-      console.error('[error_codes] docs/v1.2.x/error-codes.md is stale. Run: ' +
+      console.error('[error_codes] docs/v1.3.x/error-codes.md is stale. Run: ' +
                     'node common/error_codes.js --docs');
       process.exit(1);
     }
-    console.log('docs/v1.2.x/error-codes.md matches the table (' +
+    console.log('docs/v1.3.x/error-codes.md matches the table (' +
         CODES.length + ' codes)');
   } else {
     console.log(JSON.stringify({ subsystems: SUBSYSTEMS, codes: CODES }, null,

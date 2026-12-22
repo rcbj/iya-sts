@@ -9,7 +9,7 @@
 // A PERSON'S GENERATED ASSERTION KEY PAIR IS GIVEN ONCE AND NOT KEPT (#3036,
 // ASVS 5.0.0 11.1.1).
 //
-// `docs/v1.2.x/key-management.md` (*Who may hold a key*) says a person's
+// `docs/v1.3.x/key-management.md` (*Who may hold a key*) says a person's
 // assertion key pair is given once and not kept, so it has one holder. Until
 // #3036 `person_assertions.write()` also sealed the private half onto the
 // person's entry (`stsAssertionPrivateKey`, `stsSamlAssertionPrivateKey`),

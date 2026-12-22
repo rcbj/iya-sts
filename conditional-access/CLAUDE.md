@@ -4,7 +4,7 @@ Realm-scoped conditional access over the existing XACML PDP (#1396).
 `tests/conditional_access.js` exercises it in process,
 `tests/conditional_access_doors.js` at the real sign-in and token doors over
 HTTP, and `tests/conditional_access_nodes.js` the two-node merges.
-`docs/v1.2.x/conditional-access.md` is the user-facing half.
+`docs/v1.3.x/conditional-access.md` is the user-facing half.
 
 The policies are documents an administrator writes. Evaluation compiles
 each one into XACML and asks `xacml/xacml_pdp.js`. This directory starts
