@@ -258,7 +258,7 @@ impl Shared {
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn declare(deps: FamilyDeps) -> Families {
     let shared = Shared::new(deps);
-    Families(vec![crate::family_scim::Scim::new(shared)])
+    Families(vec![crate::family_scim::Scim::family(shared)])
 }
 
 /// The families the runtime has.

@@ -478,6 +478,12 @@ the directory. A write to the directory is ONE `Door::act`: the closure
 refuses first, then writes, and runs again where another door wrote
 meanwhile. A request that reaches `act` runs on the blocking pool, never on
 a crypto or a request thread. A port nothing implements yet refuses.
+What must be one person's (a name, a federated subject) is looked for again
+inside the act that writes it, and a name being made is taken in
+`Shared::names` before the store's claim. For the console, move the page's
+operations from `not_yet_ported.rs` to `Handler::Family` in `routing.rs`;
+its settings block is `asked.setup.page_settings()`. The family's fixed
+sentences are exported from Node (`tests/tools/export-scim-surface.js`).
 
 ### 4.5 Code style in Rust
 

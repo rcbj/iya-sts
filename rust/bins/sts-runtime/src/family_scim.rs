@@ -2076,7 +2076,7 @@ pub struct Scim {
 
 impl Scim {
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn new(shared: Arc<Shared>) -> Arc<dyn Family> {
+    pub fn family(shared: Arc<Shared>) -> Arc<dyn Family> {
         let attributes = Arc::new(PersonAttributes::new(
             shared.door.dir().clone(),
             shared.deps.settings.clone(),
@@ -2691,5 +2691,52 @@ impl Family for Scim {
             body,
             code: None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_is_answered_only_where_it_is_preferred() {
+        assert!(prefers_json("application/json"));
+        assert!(prefers_json("application/json, text/html;q=0.5"));
+        assert!(!prefers_json("text/html, application/json;q=0.9"));
+        assert!(!prefers_json("*/*"));
+        assert!(!prefers_json(""));
+    }
+
+    // Two requests looked before either wrote: the second write finds it.
+    #[test]
+    fn a_name_or_a_subject_somebody_has_is_not_written_twice() {
+        let _own = ProtectedFields::enter_directory();
+        let mut tree = Tree::new("dc=example,dc=com");
+        let users = tree.users_dn(0);
+        let of = |uid: &str, link: &str| -> Attributes {
+            [
+                ("uid", uid),
+                ("cn", uid),
+                ("sn", uid),
+                ("federationlink", link),
+            ]
+            .iter()
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(k, v)| (k.to_string(), vec![v.to_string()]))
+            .collect()
+        };
+        for (name, link) in [("ann", "partner - s1"), ("bob", "")] {
+            let dn = format!("uid={name},{users}");
+            tree.put_entry(0, &dn, &pairs_of(&of(name, link)), None, None)
+                .unwrap();
+        }
+        let bob = tree.get(0, &format!("uid=bob,{users}")).unwrap().clone();
+        let taken = |held: &Attributes| {
+            People::belongs_to_another(&tree, 0, &bob, held)
+        };
+        assert!(taken(&of("ann", "")));
+        assert!(taken(&of("bob", "partner - s1")));
+        assert!(!taken(&of("bob", "partner - s2")));
+        assert!(!taken(&of("robert", "")));
     }
 }
