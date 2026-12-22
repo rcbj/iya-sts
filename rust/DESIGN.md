@@ -515,6 +515,13 @@ since the request a refusal is counted in is the one undone, and
 second completes the chain of a resumed session or lowers it to unverified; it
 never verifies one.
 
+**What a listener verifies a client with** is what the `tls-client` use case was
+assigned, or else the client truststore, this service's Root and every realm's
+Intermediate and client Issuing CAs, so that a client holding only its leaf
+verifies. The certificate authority says when one of its rows is written
+(`Trust::authorities_changed()`), and the listeners are given a new context when
+what they would name has changed.
+
 ### 4.5 Code style in Rust
 
 * **The parent project's logging rule.** Every named function is entered and

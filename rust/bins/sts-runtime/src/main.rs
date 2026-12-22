@@ -397,7 +397,12 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
         Ok(m) => m,
         Err(p) => fatal(p.code, &p.message),
     };
-    let listeners = Listeners::new(settings.clone(), material, truststore);
+    let listeners = Listeners::new(
+        settings.clone(),
+        material,
+        truststore,
+        stack.trust.clone(),
+    );
     stack
         .saml
         .set_back_channel(crate::saml::back_channel_of(&listeners));
@@ -438,6 +443,7 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
     let bind = format!("{}:{}", host, port);
     let router = stack.router();
     let mut tasks = tokio::task::JoinSet::new();
+    tasks.spawn(listeners.clone().follow_authorities());
     let label = format!("the main port ({})", port);
     if https {
         let applied =

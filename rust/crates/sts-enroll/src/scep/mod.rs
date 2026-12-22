@@ -127,7 +127,8 @@ fn failed(code: ErrorCode, why: impl Into<String>, fail: &str) -> Outcome {
 pub fn fail_info_for_core(code: ErrorCode) -> String {
     let name = match code.as_str() {
         c if c == codes::STS_ENROLL_0031.as_str()
-            || c == codes::STS_ENROLL_0032.as_str() =>
+            || c == codes::STS_ENROLL_0032.as_str()
+            || c == codes::STS_ENROLL_0099.as_str() =>
         {
             "badAlg"
         }
