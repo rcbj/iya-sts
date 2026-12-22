@@ -16,9 +16,10 @@
 //! realm's own tiers, every link's signature, names and validity, the
 //! anchor, the Intermediate, RFC 5280's issuer rules (`sts-pki`'s
 //! `path_rule_problem()`), and the register — each certificate looked up
-//! at the authority that signed it. NOT here: the alternative-signature
-//! (hybrid) checks and paranoid mode's field checks, neither of which a
-//! classical enrolled certificate reaches.
+//! at the authority that signed it. Paranoid PKI mode's field checks are
+//! asked through a port ([`crate::ports::CertificateFields`]) once the path
+//! holds. NOT here: the alternative-signature (hybrid) checks, which a
+//! classical enrolled certificate does not reach.
 
 use serde_json::Value as Json;
 use sts_core::errors::codes;
@@ -318,14 +319,22 @@ impl Core {
         via: &str,
         client_auth: bool,
     ) -> Outcome<Principal> {
-        if let Err(r) = self.verify_leaf(pem, &[]) {
+        let verified = self
+            .verify_leaf(pem, &[])
+            .map_err(|r| r.sentence)
+            .and_then(|()| {
+                self.d
+                    .fields
+                    .credential(&strip(pem), !client_auth)
+                    .map_err(|(_, why)| why)
+            });
+        if let Err(why) = verified {
             return Err(Refusal::new(
                 codes::STS_ENROLL_0018,
                 401,
                 format!(
                     "The client certificate does not verify to this realm's certificate \
-                     authority: {}",
-                    r.sentence
+                     authority: {why}"
                 ),
             ));
         }

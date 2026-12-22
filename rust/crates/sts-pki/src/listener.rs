@@ -884,6 +884,20 @@ pub fn open_anchors(pems: &[String]) -> PkiResult<Vec<X509>> {
         .collect()
 }
 
+/// A client certificate this service presents: its leaf, the issuers after
+/// it in the same text, and its key.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn open_identity(
+    certificate_pem: &str,
+    key_pem: &str,
+) -> PkiResult<OpenedCredential> {
+    let mut pems = split_pem_certificates(certificate_pem).into_iter();
+    let leaf = X509::from_pem(pems.next().unwrap_or_default().as_bytes())?;
+    let chain = open_anchors(&pems.collect::<Vec<String>>())?;
+    let key = PKey::private_key_from_pem(key_pem.as_bytes())?;
+    Ok(OpenedCredential { leaf, chain, key })
+}
+
 /// The EC curves a client certificate may be on (`ACCEPTED_CLIENT_CURVES`):
 /// the NIST set. #212 found a third-party defect reachable through a
 /// certificate on any other curve; such a chain is refused before any

@@ -255,6 +255,7 @@ pub struct World {
     pub acme: Arc<Acme>,
     pub est: Arc<Est>,
     pub scep: Arc<Scep>,
+    pub fields: Arc<Fields>,
 }
 
 pub fn world() -> World {
@@ -286,6 +287,7 @@ pub fn world() -> World {
     );
     directory.add("person", "bobw", &[("mail", &["bobw@example.test"])]);
     let quiet = Arc::new(Quiet);
+    let fields = Arc::new(Fields::default());
     let core = Core::new(CoreDeps {
         settings: settings.clone(),
         mode,
@@ -298,6 +300,7 @@ pub fn world() -> World {
         crypto: CryptoPool::start(2, 64).unwrap(),
         roster: Arc::new(NoRoster),
         gate: quiet.clone(),
+        fields: fields.clone(),
         audit: quiet.clone(),
         signals: quiet.clone(),
         monitor: quiet,
@@ -314,6 +317,41 @@ pub fn world() -> World {
         scep: Scep::new(core.clone(), ScepStore::declare(&lifecycle, &handles)),
         core,
         directory,
+        fields,
+    }
+}
+
+/// Paranoid PKI mode's field checks: every certificate passes until a test
+/// says otherwise.
+#[derive(Default)]
+pub struct Fields {
+    pub refuse: std::sync::atomic::AtomicBool,
+    pub asked: std::sync::Mutex<Vec<&'static str>>,
+}
+
+impl Fields {
+    fn answer(&self, what: &'static str) -> Result<(), CertificateRefused> {
+        self.asked.lock().unwrap().push(what);
+        if self.refuse.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err((
+                sts_core::errors::codes::STS_PKI_0238,
+                "its fields".to_string(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl CertificateFields for Fields {
+    fn credential(
+        &self,
+        _der: &[u8],
+        scep: bool,
+    ) -> Result<(), CertificateRefused> {
+        self.answer(if scep { "scep" } else { "tls" })
+    }
+    fn signer(&self, _der: &[u8]) -> Result<(), CertificateRefused> {
+        self.answer("signer")
     }
 }
 
