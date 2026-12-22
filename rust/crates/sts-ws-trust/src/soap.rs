@@ -164,6 +164,23 @@ impl Refusal {
         soap_fault(version, &self.reason, Some(self.fault), trust_ns)
     }
 
+    /// `encryptionFault()`: a request its message protection refuses, or an
+    /// answer that could not be protected. A 500, as every other fault of
+    /// a request that was read.
+    #[tracing::instrument(level = "debug", skip(reason))]
+    pub(crate) fn protection(
+        code: ErrorCode,
+        fault: TrustFault,
+        reason: impl Into<String>,
+    ) -> Refusal {
+        Refusal {
+            status: 500,
+            code,
+            fault,
+            reason: reason.into(),
+        }
+    }
+
     /// A request that is not a document: `why` is the parser's sentence.
     /// There is no document to read a namespace off, so its version is the
     /// content type's and its namespace 1.3's.

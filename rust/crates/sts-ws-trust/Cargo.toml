@@ -12,10 +12,15 @@ publish.workspace = true
 
 [dependencies]
 sts-core.workspace = true
+sts-crypto.workspace = true
 sts-saml.workspace = true
 sts-xml.workspace = true
+chrono.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+openssl.workspace = true
 
 [lints]
 workspace = true

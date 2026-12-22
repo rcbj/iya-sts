@@ -28,7 +28,9 @@
 //   messages      wstrust.ts's own: where a credential is read in every
 //                 layout of the seats a token can be in, what handleRst()
 //                 reads of a request and answers by reading alone, and
-//                 every fault, action, reference and issued answer.
+//                 every fault, action, reference and issued answer;
+//   protection    wstrust-protection-vectors.js: encryption, signatures and
+//                 an application's own decryption key.
 //
 // The cases are read off the model rather than listed, so a message or a
 // flag it gains is a case with no change here. A builder is a tool, not
@@ -1161,7 +1163,7 @@ function messageVectors(at, WsModel) {
            receivers: receivers, tokens: tokens, actions: actions };
 }
 
-function build(ROOT) {
+async function build(ROOT) {
   const at = function (name) {
     return require(path.join(ROOT, name));
   };
@@ -1185,7 +1187,9 @@ function build(ROOT) {
                        suiteSchema: Metadata.suiteSchema(),
                        live: liveVectors(at, Metadata) },
            mex: mexVectors(at('ws-trust/wstrust_mex'), WsModel),
-           messages: messageVectors(at, WsModel) };
+           messages: messageVectors(at, WsModel),
+           protection: await require('./wstrust-protection-vectors.js')
+             .build(at) };
 }
 
 module.exports = { build: build };
