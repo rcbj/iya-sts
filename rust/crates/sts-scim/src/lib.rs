@@ -21,6 +21,8 @@
 //! | [`endpoint`] | its `handle()` and its routes: the one door |
 //! | [`service`] | `scim/scim.ts`'s handlers |
 //! | [`bulk`] | the SCIM library's `BulkRequest` |
+//! | [`monitor`] | `common/admin_stats.js`'s SCIM counters |
+//! | [`surface`] | `scim.ts`'s `description()`, over Node's own sentences |
 //! | [`client`] | `scim/scim_client.ts`: this realm's entries at a service provider |
 //! | [`error`] | the Error body, and `scim.ts`'s `sendScimError()` |
 //! | [`js`] | what JavaScript does to a value an answer shows |
@@ -44,6 +46,7 @@ pub mod instance;
 pub mod js;
 pub mod list;
 pub mod map;
+pub mod monitor;
 pub mod patch;
 mod prose;
 pub mod realm_schema;
@@ -51,3 +54,4 @@ pub mod schema;
 pub mod schemes;
 pub mod service;
 pub mod store;
+pub mod surface;

@@ -97,6 +97,8 @@ pub struct FamilyDeps {
     pub live: Arc<MemoryDirectory>,
     pub threads: crate::threads::Threads,
     pub http: Arc<sts_http::HttpLayer>,
+    /// The static surfaces' shells, for a family's description page.
+    pub surfaces: Arc<sts_http::surfaces::SurfaceHost>,
     pub audit: Arc<sts_audit::AuditLog>,
     /// The claims one node of the cluster at a time may hold.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
@@ -219,6 +221,7 @@ impl Shared {
             persistence: deps.persistence.clone(),
             live: deps.live.clone(),
             audit: deps.audit.clone(),
+            claims: deps.claims.clone(),
         });
         let door =
             Arc::new(Door::new(registers.dir.clone(), deps.serial.clone()));

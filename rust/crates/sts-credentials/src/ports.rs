@@ -222,7 +222,7 @@ pub trait People: Send + Sync {
 /// `risk/risk_failures.recordFailure()`.
 pub trait Observers: Send + Sync {
     /// `passwordObserver(name, password, { event, hash, retainPreviousMs,
-    /// previousHash })`.
+    /// previousHash, initiatingEntity, atMs })`.
     fn password(&self, name: &str, password: &str, facts: &Json);
     /// `recordFailure(username, via, code)`.
     fn failure(&self, username: &str, via: &str, code: &str);

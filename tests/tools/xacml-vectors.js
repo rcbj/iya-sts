@@ -207,6 +207,8 @@ function requestVectors(xacmlRequest) {
       approval: { approvalId: 'ap-1', approvedUntil: '2027-01-01T00:00:00Z',
                   approver: 'carol' } } },
     { method: 'authzen', facts: { approval: { approvedUntil: 'x' } } },
+    { method: 'authzen', facts: { approval: { approvalId: 'ap-2',
+      approvedEntitlement: 'readers', approvedEntitlementScope: 'eu' } } },
     { method: 'authzen', facts: {} },
     { method: 'fga', facts: {
       realm: 'acme', subject: { id: 'alice', kind: 'user' },
@@ -543,15 +545,16 @@ function rebuild(xacmlRequest, row) {
  * THE OTHER DIRECTION: what the Rust crate produced (`xacml-rust.json`),
  * held to Node's engine now. Each document Rust wrote reads in Node and
  * Node writes it back to the same bytes, which are the bytes Node writes
- * from the source; each access-control document Rust BUILT reads in Node
- * and is written as Node's template writes it; each request Rust built is
- * the request Node's builder builds from the same facts (bar the one pinned
- * difference, `"undefined"`); and each access request Rust built, evaluated
+ * from the source; each policy the service builds, as Rust wrote it, reads
+ * in Node and is the document Node's template builds; each request Rust
+ * built is the request Node's builder builds from the same facts (bar the one
+ * pinned difference, `"undefined"`); and each access request Rust built, evaluated
  * by Node's PDP over Node's built-in document with the same PIP answers,
- * gets the decision Rust reached.
+ * gets the decision Rust reached (`xacml-access-rust.json`, sts-pdp's).
  *
  * @param {string} ROOT - the repository
- * @param {any} rust - `xacml-rust.json`
+ * @param {any} rust - `xacml-rust.json`, with sts-pdp's `access` rows and
+ *   the built-in access-control `document`
  * @param {any} node - `xacml-node.json`
  * @param {(ok: boolean, what: string, detail?: string) => void} check -
  *   the runner's assertion
@@ -601,26 +604,35 @@ function checkRust(ROOT, rust, node, check) {
         'what Node writes', wrong.slice(0, 5).join('; '));
 
   const documents = [];
-  rust.service.forEach(function (row) {
-    const built = templates.build(row.template, row.answers,
-                                  { name: row.template });
+  const built = {};
+  node.service.forEach(function (row) {
+    built[row.template + JSON.stringify(row.answers)] = row.written;
+  });
+  rust.service.concat([{ template: 'access-control', answers: {},
+                         written: rust.document }]).forEach(function (row) {
     let mine = '';
     try {
-      mine = xml.writePolicy(xml.parsePolicy(row.document));
+      mine = xml.writePolicy(xml.parsePolicy(row.written));
     } catch (e) {
       documents.push(JSON.stringify(row.answers) + ': does not read: ' +
                      e.message);
       return;
     }
-    const want = xml.writePolicy(built.policy);
+    // Node builds a template's now; an owner's shares are the vectors' own.
+    const now = row.template === 'uma-owner-shares' ? null :
+      templates.build(row.template, row.answers, { name: row.template });
+    const want = now ? xml.writePolicy(now.policy) :
+      built[row.template + JSON.stringify(row.answers)];
     if (mine !== want || row.written !== want) {
-      documents.push(JSON.stringify(row.answers));
+      documents.push(row.template + ' ' + JSON.stringify(row.answers));
     }
   });
-  check(documents.length === 0 && rust.service.length >= 20,
-        'xacml: every access-control document Rust built (' +
-        rust.service.length + ') is, read and written by Node, the ' +
-        'document Node\'s template builds', documents.join('; '));
+  check(documents.length === 0 && rust.service.length >= 20 &&
+        rust.service.length === node.service.length,
+        'xacml: every policy of the service as Rust wrote it (' +
+        rust.service.length + '), and the built-in access-control document ' +
+        'Rust carries, is, read and written by Node, the document Node\'s ' +
+        'template builds', documents.join('; '));
 
   const requests = [];
   let pinned = 0;

@@ -100,5 +100,10 @@ STS_ONLY=pdp node tests/tools/crypto-vectors.js <dir>     # in the tests image
 STS_CRYPTO_VECTORS=<dir> cargo test -p sts-pdp
 ```
 
+`tests/access_vectors.rs` compares the access questions of
+`tests/tools/xacml-vectors.js` (`STS_ONLY=xacml`), and with
+`STS_WRITE_VECTORS=1` writes what `tests/rust_crypto_vectors.js` holds to
+Node's PDP.
+
 The rest need no vectors: what is refused when it cannot be decided, and a
 policy that changes while decisions are made.

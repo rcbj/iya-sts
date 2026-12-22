@@ -76,7 +76,7 @@ async function main() {
   let refused = false;
   try {
     await handle.unwrap(wrapped[0].text, wrapped[0].aad + 'x');
-  } catch (e) {
+  } catch {
     refused = true;
   }
   fs.writeFileSync(path.join(OUT, 'secrets-node.json'), JSON.stringify({

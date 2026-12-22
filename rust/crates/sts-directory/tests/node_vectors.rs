@@ -31,7 +31,8 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value as Json};
 use sts_directory::directory::{Change, Operation, Request};
 use sts_directory::ports::{
-    Clock, DirectorySettings, FixedMode, FixedSettings, UuidSource,
+    Clock, DirectoryAuthority, DirectorySettings, FixedMode, FixedSettings,
+    Roles, UuidSource,
 };
 use sts_directory::{
     Attributes, Directory, DirectoryModel, DomainMap, Entry, EntryExt,
@@ -75,6 +76,22 @@ impl DirectorySettings for Settings {
     }
     fn security_group(&self) -> String {
         String::new()
+    }
+    fn write_group(&self) -> String {
+        self.0.lock().unwrap().write_group.clone()
+    }
+}
+
+/// The holders of Admin Write in the default realm, as Node's vectors name
+/// them.
+struct Administrators(Vec<String>);
+impl DirectoryAuthority for Administrators {
+    fn roles_of(&self, console_key: &str, realm: &str) -> Roles {
+        Roles {
+            write: realm == "default"
+                && self.0.iter().any(|n| n == console_key),
+            ..Roles::default()
+        }
     }
 }
 
@@ -334,6 +351,16 @@ fn register_change(c: &Json) -> bool {
     c["key"].as_str().is_some_and(|k| k.contains(",ou=roles,"))
 }
 
+// A device that went with its owner: the device register's act
+// (`devices.forgetOwner()`, which also revokes its certificates), as a
+// role's rewrite is the role register's.
+fn owned_device_gone(c: &Json, target: &str) -> bool {
+    c["after"].is_null()
+        && c["before"]["dn"]
+            .as_str()
+            .is_some_and(|dn| dn != target && dn.contains(",ou=devices,"))
+}
+
 #[test]
 fn the_directory_is_nodes() {
     let Ok(dir) = std::env::var("STS_CRYPTO_VECTORS") else {
@@ -373,6 +400,7 @@ fn the_directory_is_nodes() {
             .as_str()
             .unwrap()
             .to_string(),
+        write_group: v["settings"]["writeGroup"].as_str().unwrap().to_string(),
         self_writable_attributes: lowered(&v["realms"][0]["selfWritable"]),
         directory_readable_attributes: lowered(
             &v["realms"][0]["readableOfOthers"],
@@ -385,6 +413,7 @@ fn the_directory_is_nodes() {
     let defaults = (settings.max_entries(), settings.size_limit());
     let mut d = Directory::new(v["bases"]["base"].as_str().unwrap())
         .with_settings(settings.clone())
+        .with_authority(Arc::new(Administrators(strings(&v["administrators"]))))
         .with_clock(
             Arc::new(TestClock),
             Arc::new(CountingUuids(AtomicU64::new(1))),
@@ -416,6 +445,7 @@ fn the_directory_is_nodes() {
     }
     let mut pairing = Pairing::default();
     let mut register_changes = 0;
+    let mut devices_gone = 0;
     for (i, op) in v["operations"].as_array().unwrap().iter().enumerate() {
         let name = op["operation"].as_str().unwrap();
         if name == "setting" {
@@ -481,7 +511,8 @@ fn the_directory_is_nodes() {
             .unwrap()
             .iter()
             .filter(|c| {
-                let reg = register_change(c);
+                let reg =
+                    register_change(c) || owned_device_gone(c, &request.dn);
                 if reg {
                     register_changes += 1;
                 }
@@ -489,6 +520,17 @@ fn the_directory_is_nodes() {
             })
             .cloned()
             .collect();
+        // Taken out here too, so both directories go on from one state.
+        for c in op["changes"].as_array().unwrap() {
+            if owned_device_gone(c, &request.dn) {
+                let r = realm_ids
+                    .iter()
+                    .position(|id| *id == c["realm"].as_str().unwrap());
+                let dn = c["before"]["dn"].as_str().unwrap();
+                d.remove_entry(r.unwrap(), dn, "its owner's delete");
+                devices_gone += 1;
+            }
+        }
         let ok = pairing.same(
             &Json::Array(theirs.clone()),
             &Json::Array(mine.clone()),
@@ -505,6 +547,7 @@ fn the_directory_is_nodes() {
     }
 
     // The end state as concepts.
+    check(devices_gone > 0, "no device went with its owner".into());
     let model = DirectoryModel::get();
     let map = DomainMap::default();
     let node_concepts: HashMap<(String, String, String), &Json> = v["concepts"]

@@ -303,6 +303,30 @@ pub mod vocabulary {
         "urn:sts:xacml:passkey:recovery-pending";
     pub const PASSKEY_REQUIRED_RANK: &str =
         "urn:sts:xacml:passkey:required-certification-rank";
+
+    // A role eligibility question's facts (#1072): when it is asked, the
+    // application the sign-in is for, the one the role belongs to, and the
+    // session's authentication methods. The adapter is sts-pdp's.
+    pub const ROLE_ELIGIBILITY_STAGE: &str =
+        "urn:sts:xacml:role-eligibility:stage";
+    pub const ROLE_ELIGIBILITY_APPLICATION: &str =
+        "urn:sts:xacml:role-eligibility:application";
+    pub const ROLE_APPLICATION: &str =
+        "urn:sts:xacml:role-eligibility:role-application";
+    pub const AMR: &str = "urn:sts:xacml:amr";
+
+    // The catalog item an approved access request chose (#1204), and its
+    // item of the dependent catalog (#2022).
+    pub const AUTHZEN_APPROVED_ENTITLEMENT: &str =
+        "urn:sts:xacml:authzen:approved-entitlement";
+    pub const AUTHZEN_APPROVED_ENTITLEMENT_SCOPE: &str =
+        "urn:sts:xacml:authzen:approved-entitlement-scope";
+
+    // The credProtect level a passkey reported (#1955 P7), and whether it
+    // reported one.
+    pub const PASSKEY_CRED_PROTECT: &str = "urn:sts:xacml:passkey:cred-protect";
+    pub const PASSKEY_CRED_PROTECT_REPORTED: &str =
+        "urn:sts:xacml:passkey:cred-protect-reported";
 }
 
 /// The principal types a request may name; anything else is a person.
@@ -396,6 +420,10 @@ pub struct AuthzenApproval {
     pub approval_id: String,
     pub approved_until: String,
     pub approver: String,
+    /// The catalog item the request chose (#1204), sent only when it chose
+    /// one, and its item of the dependent catalog (#2022).
+    pub entitlement: String,
+    pub entitlement_scope: String,
 }
 
 /// The facts of one fine-grained authorization question (#564), as
@@ -757,6 +785,20 @@ impl AuthorizationRequest {
                 vocabulary::AUTHZEN_APPROVER,
                 one(&approval.approver),
             );
+            for (name, value) in [
+                (
+                    vocabulary::AUTHZEN_APPROVED_ENTITLEMENT,
+                    &approval.entitlement,
+                ),
+                (
+                    vocabulary::AUTHZEN_APPROVED_ENTITLEMENT_SCOPE,
+                    &approval.entitlement_scope,
+                ),
+            ] {
+                if !value.is_empty() {
+                    self.environment(name, one(value));
+                }
+            }
         }
         self.rows(&facts.attributes)
     }

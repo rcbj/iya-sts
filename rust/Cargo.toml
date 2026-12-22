@@ -66,6 +66,7 @@ members = [
   "crates/sts-gnap",
   "crates/sts-ssf",
   "crates/sts-enroll",
+  "crates/sts-trust",
   "crates/sts-model-pep",
   "bins/xacml-pep",
   "bins/sts-runtime",
@@ -117,6 +118,7 @@ sts-ws-federation = { path = "crates/sts-ws-federation" }
 sts-gnap = { path = "crates/sts-gnap" }
 sts-ssf = { path = "crates/sts-ssf" }
 sts-enroll = { path = "crates/sts-enroll" }
+sts-trust = { path = "crates/sts-trust" }
 sts-model-pep = { path = "crates/sts-model-pep" }
 axum = "0.8"
 # /admin-api's request and answer checks against the served documents

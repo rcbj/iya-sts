@@ -936,7 +936,7 @@ impl Stack {
                 tokens: Some(tokens),
                 pending: signin.signin.stores.pending.clone(),
                 http: http.clone(),
-                surfaces,
+                surfaces: surfaces.clone(),
             },
         );
         let authn_routes = authn_routes.merge(logout.mount(&signin.api));
@@ -945,6 +945,7 @@ impl Stack {
         // before the store opens.
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
+                claims: enroll_claims.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
                 registry: registry.clone(),
@@ -984,6 +985,7 @@ impl Stack {
             live: directory.clone(),
             threads: threads.clone(),
             http: http.clone(),
+            surfaces: surfaces.clone(),
             audit: audit.clone(),
             claims: enroll_claims.clone(),
             oauth: oauth.clone(),
