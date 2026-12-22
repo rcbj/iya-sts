@@ -1595,6 +1595,22 @@
     "en": "7e34d7e487ace8d1",
     "text": "Ingen utgång: en ersatt Issuing CA ändrar nyckeln. När det är fullt töms hela minnet på en gång."
   },
+  "caches.store.tls.verified-tickets.title": {
+    "en": "9815e7a456ccf56e",
+    "text": "Verifierade klientcertifikatbiljetter, för återupptagna sessioner"
+  },
+  "caches.store.tls.verified-tickets.description": {
+    "en": "3ededdc2d407e705",
+    "text": "Sessionsbiljetterna som utfärdats av fullständiga TLS-handskakningar vars klientcertifikatkedja klarade kedjekontrollerna och sökvägsreglerna, per lyssnare, var och en med de typer av kontroller den klarade (#3105). En återupptagen session behåller sitt certifikat som verifierat endast när dess biljett finns här; ingenting skrivs för en avvisad handskakning, så en förlorad rad kan bara nedgradera. Nycklad endast med kontrollsummor: inget biljett-id eller sessionshemlighet lagras."
+  },
+  "caches.store.tls.verified-tickets.bound": {
+    "en": "dfb080d0730c9932",
+    "text": "Upprätthålls: 65536 rader per realm; den äldsta rad den här processen håller glöms här för att ge plats, vilket bara gör en återupptagning av den overifierad."
+  },
+  "caches.store.tls.verified-tickets.lifetime": {
+    "en": "e96dfb4404292717",
+    "text": "Skrivs en gång och replikeras: lyssnarens sessionslivslängd plus en minut från den fullständiga handskakningen, vilket är så länge dess biljett kan visas upp."
+  },
   "caches.store.tls.ticket-names.title": {
     "en": "45b312c79e1fc669",
     "text": "TLS 1.2-biljettnamn, för återupptagna sessioner"

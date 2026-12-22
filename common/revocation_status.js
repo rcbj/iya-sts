@@ -673,10 +673,6 @@ function rememberChain(raw, chain) {
   if (held && typeof held.held === 'boolean') {
     row.held = held.held;
   }
-  // And the chain guards' verdict (#3082), for the same reason.
-  if (held && typeof held.guards === 'boolean') {
-    row.guards = held.guards;
-  }
   presentedChains.set(key, row);
   log.debug("Leaving rememberChain().");
 }
@@ -725,52 +721,209 @@ function rememberedHold(raw) {
   return known ? held.held : null;
 }
 
-// WHAT THE CHAIN GUARDS SAID OF THIS LEAF (#3082): `tls_server.js`'s hash
-// guard (#3070) and curve guard (#212), which ask the whole chain at a full
-// handshake and cannot at a resumption. A field of its own beside the hold's,
-// not the hold's: paranoid PKI mode's verdict is the path rules', and a
-// session whose full handshake that mode never held must stay unknown to it
-// (`resumedProblem()`), whatever the guards concluded. The same row, so it
-// replicates with the chain and the hold's verdict, and `rememberChain()`
-// keeps it.
-/**
- * Remembers what the chain guards said of a leaf on a full handshake.
- *
- * @param raw - the leaf's DER
- * @param ok - whether both guards held
- */
-function rememberGuardVerdict(raw, ok) {
-  log.debug("Entering rememberGuardVerdict().");
-  const key = leafKey(raw);
-  const held = presentedChains.get(key);
-  const life = presentedChainLifetimeMs();
-  const now = Date.now();
-  if (!held || held.guards !== !!ok || Number(held.until) - now <= life / 2) {
-    const row = held ? Object.assign({}, held) : { chain: [] };
-    row.until = now + life;
-    row.guards = !!ok;
-    if (!held) {
-      cacheRegistry.makeRoom(presentedChains, PRESENTED_CHAIN_ENTRIES,
-                             { counter: presentedCount });
-    }
-    presentedChains.set(key, row);
-  }
-  log.debug("Leaving rememberGuardVerdict().");
+// ---------------------------------------------------------------------------
+// THE TICKETS OF FULL HANDSHAKES THAT VERIFIED (#3105, rcbj's design of
+// 2026-12-21: "record only the tickets of handshakes that verified"; it
+// replaces #3082's guard record and the first designs of #3105).
+//
+// A resumed session hands a listener the leaf alone, with OpenSSL's verdict
+// of the full handshake, so what this service asks of the CHAIN after
+// OpenSSL — `tls_server.js`'s hash and curve guards (#3070, #212: kind
+// `guards`) and #201's path rules (kind `paths`) — cannot be asked again.
+// So a resumption keeps OpenSSL's `authorized` only when the TICKET it
+// presents was issued by a full handshake whose chain met those checks,
+// and this store is the list of such tickets. Nothing is ever written for a
+// refusal: a refusal is the ABSENCE of a row, which cannot be lost,
+// overwritten or out-voted, and a row that is lost or evicted can only make
+// a good session resume unverified until its next full handshake.
+//
+//   * WHAT A TICKET IS, ON EVERY NODE (the investigation on #3105, node
+//     24.22.1, OpenSSL 3.5.9): in TLS 1.3, the session id OpenSSL generates
+//     for each NewSessionTicket while building it
+//     (`tls_construct_new_session_ticket()`), which node's `newSession`
+//     event reports as the ticket is issued and `getSession()` returns on
+//     the resumption, sealed inside the ticket where no client can choose
+//     it; in TLS 1.2, the session's master secret, the same on the full
+//     handshake and on every resumption of it, as #507 keys ticket names.
+//     `tls_server.js` computes both (`ticketOf()`), and only a DIGEST of
+//     either ever reaches this module: the row key is a second digest of
+//     the listener and that one. Neither the id nor the secret is held.
+//   * KEYED BY (LISTENER, TICKET): the listener's registered kind and id
+//     (`main`, `ldaps`, `debugger`, `custom:<id>`), the same string on
+//     every node. Two handshakes of one leaf have tickets of their own, so
+//     a refused handshake's sessions never verify and a good handshake's
+//     are never demoted by another's refusal of the same certificate.
+//   * WITH THE KINDS ITS HANDSHAKE PASSED. A resumption is judged by the
+//     kinds its listener asks NOW: verified only when the row holds every
+//     one of them. A kind the listener no longer asks (paranoid PKI mode's
+//     `paths` on LDAPS once the mode is off) is not asked of the row; a
+//     kind it asks now that its full handshake was not asked demotes.
+//   * WRITTEN ONCE, NEVER UPDATED: no merge, no extension. Node never
+//     renews a ticket on a resumption — its ticket-key callback answers
+//     `1`, never `2`, on a decrypt (`crypto_context.cc`,
+//     `TicketCompatibilityCallback()`), so OpenSSL leaves
+//     `ticket_expected` at 0 and sends a resumption no NewSessionTicket —
+//     so every ticket a client holds came from a full handshake and dies a
+//     listener's session lifetime after it. A row lives exactly that long
+//     (`until`), and a test pins the fact it rests on
+//     (`tests/tls_resumed_path_rules.js`, X).
+//   * PER REALM AT ITS DECLARATION (`tests/realm_isolation.js`), in the
+//     partition of the realm whose rules decided: every listener asks
+//     `tls-client` trust of the default realm today.
+//   * BOUNDED: at `VERIFIED_TICKET_ENTRIES` the oldest row this process
+//     holds is forgotten from its memory, which only demotes; an expired
+//     row leaves through the cache registry's ejection (a scheduler job),
+//     from memory by `dropHeld()`, from the database by its `expires_at`.
+//   * CELL-TIER (`persistence/tiers.js`), beside `tls.sessionTicketKey`: a
+//     ticket resumes only inside the cell whose key sealed it.
+//
+// Concurrency: a row is written once, by the one process that holds the
+// handshake, from its one thread, and never changed. A TLS 1.3 ticket on a
+// listener sharing the cluster's ticket key leaves the process only after
+// its row has been FLUSHED (`tls_server.js`, `releaseTicket()`),
+// so a node that resumes it and finds nothing has one read barrier to make
+// (`persistence.syncNow()`); a TLS 1.2 ticket leaves with the handshake's
+// last flight, so its row is flushed as it is recorded and a miss is given
+// a few barriers, #507's arrangement. Two handshakes of one leaf at once
+// write two rows under two keys and cannot meet. Replication timing decides
+// whether a good session waits or is demoted, never whether a refused one
+// is trusted.
+// ---------------------------------------------------------------------------
+const VERDICT_KINDS = ['guards', 'paths'];
+const VERIFIED_TICKET_ENTRIES = CommonProperties.VERIFIED_TICKET_ENTRIES;
+const TICKET_BARRIER_PAUSE_MS =
+  CommonProperties.VERIFIED_TICKET_BARRIER_PAUSE_MS;
+
+const verifiedTickets = realms.map({
+  persist: 'tls.verifiedTickets',
+  retain: 'age',
+  expiresAt: realms.expiryField('until', 1)
+});
+let verifiedTicketCount = NO_COUNT;
+
+// The partition every listener's tickets are in: the default realm's,
+// whose `tls-client` trust each of them asks. A HOT PATH, no pair.
+function ticketsHere() {
+  return verifiedTickets.realmMap(realms.DEFAULT_ID);
+}
+
+// The row key: a digest of the listener and the ticket's own digest. A HOT
+// PATH (every handshake with a client certificate), no pair.
+function ticketRowKey(listener, ticket) {
+  return stsCrypto.digest('sha256', 'tls-verified-ticket\n' +
+                          String(listener) + '\n' + String(ticket), 'hex');
 }
 
 /**
- * What the chain guards said of a leaf on its full handshake.
+ * How long a ticket's row stands: its listener's session lifetime, which is
+ * as long as the ticket can be presented, and a minute; without one, the
+ * longest lifetime the settings give.
  *
- * @param raw - the leaf's DER
- * @returns true, false, or null when nothing is remembered
+ * @param listenerMs - optional; the listener's own session lifetime in ms
+ * @returns milliseconds
  */
-function rememberedGuardVerdict(raw) {
-  log.debug("Entering rememberedGuardVerdict().");
-  const held = presentedChains.get(leafKey(raw));
-  const known = held && Number(held.until) > Date.now() &&
-                typeof held.guards === 'boolean';
-  log.debug("Leaving rememberedGuardVerdict().");
-  return known ? held.guards : null;
+function ticketLifetimeMs(listenerMs) {
+  log.debug("Entering ticketLifetimeMs().");
+  const own = Number(listenerMs) > 0 ? Number(listenerMs) + 60 * 1000 : 0;
+  log.debug("Leaving ticketLifetimeMs().");
+  return own || presentedChainLifetimeMs();
+}
+
+// Room for one more row: the oldest this process holds is forgotten here,
+// never journalled as a delete, so another node keeps its copy. Forgetting
+// a row only makes a session resume unverified.
+function makeRoomForTicket(store) {
+  log.debug("Entering makeRoomForTicket().");
+  let dropped = 0;
+  for (const key of store.keys()) {
+    if (store.size < VERIFIED_TICKET_ENTRIES) {
+      break;
+    }
+    if (verifiedTickets.dropHeld(realms.DEFAULT_ID, key) === true) {
+      dropped++;
+    }
+  }
+  if (dropped && typeof verifiedTicketCount.evicted === 'function') {
+    verifiedTicketCount.evicted(dropped);
+  }
+  log.debug("Leaving makeRoomForTicket(). " + dropped);
+}
+
+/**
+ * Records a ticket issued by a full handshake whose chain met the kinds of
+ * check named, for every session resumed from it on that listener. Never
+ * called for a refusal.
+ *
+ * @param listener - the listener's id, the same on every node
+ * @param ticket - the ticket's digest (`tls_server.js`'s `ticketOf()`)
+ * @param kinds - the kinds the handshake was asked and passed
+ * @param listenerMs - optional; the listener's own session lifetime in ms
+ * @returns whether a row was written
+ */
+function recordVerifiedTicket(listener, ticket, kinds, listenerMs) {
+  log.debug("Entering recordVerifiedTicket().");
+  const passed = (kinds || []).filter(function (kind) {
+    return VERDICT_KINDS.indexOf(kind) !== -1;
+  });
+  if (!ticket || !passed.length) {
+    log.debug("Leaving recordVerifiedTicket(). Nothing passed.");
+    return false;
+  }
+  const store = ticketsHere();
+  const key = ticketRowKey(listener, ticket);
+  if (!store.has(key)) {
+    makeRoomForTicket(store);
+  }
+  store.set(key, { listener: String(listener), kinds: passed.slice().sort(),
+                   until: Date.now() + ticketLifetimeMs(listenerMs) });
+  log.debug("Leaving recordVerifiedTicket(). " + passed.join(','));
+  return true;
+}
+
+// What a listener's record says of a resumed session's ticket, for the
+// kinds that listener asks NOW: true when its row stands and holds every
+// one, false when it stands and lacks one, null when there is no row (none
+// was written, it has not arrived, or it is gone). A HOT PATH (per
+// resumption), so no Entering/Leaving pair.
+function verifiedTicket(listener, ticket, kinds) {
+  const held = ticket ? ticketsHere().get(ticketRowKey(listener, ticket))
+                      : null;
+  const standing = !!held && Number(held.until) > Date.now();
+  if (standing) {
+    verifiedTicketCount.hit();
+  } else {
+    verifiedTicketCount.miss();
+  }
+  if (!standing) {
+    return null;
+  }
+  const has = Array.isArray(held.kinds) ? held.kinds : [];
+  return (kinds || []).every(function (kind) {
+    return has.indexOf(kind) !== -1;
+  });
+}
+
+/**
+ * Marks a resumed session as waiting for its ticket's row, for one kind of
+ * check; `awaitResumedChain()` settles it after a read barrier.
+ *
+ * @param socket - the TLS socket
+ * @param listener - the listener's id
+ * @param ticket - the ticket's digest
+ * @param kind - `guards` or `paths`
+ * @param barriers - optional; how many read barriers a miss is given (a
+ *   TLS 1.2 ticket's row can be a moment behind its ticket), at least one
+ */
+function markVerdictPending(socket, listener, ticket, kind, barriers) {
+  log.debug("Entering markVerdictPending(). " + kind);
+  const wanted = socket.stsResumedVerdictWanted ||
+    { listener: String(listener), ticket: String(ticket), kinds: [],
+      barriers: Math.max(1, Number(barriers) || 1) };
+  if (wanted.kinds.indexOf(kind) === -1) {
+    wanted.kinds.push(kind);
+  }
+  socket.stsResumedVerdictWanted = wanted;
+  log.debug("Leaving markVerdictPending().");
 }
 
 // A HOT PATH: one lookup per resumed connection and per pull while waiting,
@@ -816,48 +969,141 @@ function rememberedChain(raw) {
 // ---------------------------------------------------------------------------
 /**
  * Waits, bounded by `tls.resumedChainWaitMs`, for the replicated chain of a
- * resumed TLS session's client certificate, and for the verdict a marked
- * socket is waiting for.
+ * resumed TLS session's client certificate and for paranoid PKI mode's
+ * verdict, and by read barriers for its ticket's row (#3105), as a marked
+ * socket needs.
  *
  * @param socket - the request's TLS socket
  * @param options - optional; `verdictOnly` for a listener that needs the
- *   chain guards' verdict and not the chain (LDAPS and the debugger outside
- *   paranoid PKI mode, #3082)
+ *   ticket's row and not the chain (LDAPS and the debugger outside paranoid
+ *   PKI mode, #3082, #3105)
  * @returns a promise of true when no wait was needed or the chain arrived,
  *   false when the wait ran out
  */
-async function awaitResumedChain(socket, options) {
+function awaitResumedChain(socket, options) {
   log.debug("Entering awaitResumedChain().");
-  const arrived = await waitForResumedRow(socket, options || {});
-  settleResumedHold(socket);
-  log.debug("Leaving awaitResumedChain(). " + arrived);
-  return arrived;
+  // ONE SETTLEMENT PER SOCKET AND KIND OF WAIT WHILE A VERDICT IS PENDING
+  // (#3105 reviews): `tls_server.js`'s observer and `common/app.js`'s
+  // middleware both wait on a pending resumption, and a second caller asking
+  // for the same thing joins the first one's wait rather than pulling the
+  // store again. A wait for the verdict alone (`verdictOnly`) and one for the
+  // verdict and the chain are kept apart, so a caller that needs the chain
+  // never returns early on the other's, and one that does not is never held
+  // for a chain. Whichever settles first decides (`settleResumedHold()` acts
+  // once, on the marks it clears); the other's settlement finds nothing
+  // pending. Once settled the memo is dropped, so a later request on the
+  // connection asks afresh, as before.
+  const memo = options && options.verdictOnly
+    ? 'stsResumedVerdictSettling' : 'stsResumedSettling';
+  if (socket && socket[memo]) {
+    log.debug("Leaving awaitResumedChain(). Joining the wait in progress.");
+    return socket[memo];
+  }
+  const pending = resumedVerdictPending(socket);
+  // SETTLED ON EVERY EXIT (the merger's review of the redesign): a wait
+  // that rejects — a digest or the store throwing under `here()` — used to
+  // leave the marks on and `authorized` true, and a caller that went on
+  // after the rejection served the session as verified.
+  const settling = waitForResumedRow(socket, options || {})
+    .then(function (arrived) {
+      settleResumedHold(socket);
+      return arrived;
+    }, function (e) {
+      log.debug("Caught in awaitResumedChain(): " + ((e && e.message) || e));
+      demoteUnsettled(socket, e);
+      return false;
+    }).catch(function (e) {
+      // The settlement itself threw.
+      log.debug("Caught in awaitResumedChain(): " + ((e && e.message) || e));
+      demoteUnsettled(socket, e);
+      return false;
+    });
+  if (pending) {
+    socket[memo] = settling;
+    settling.then(function () {
+      socket[memo] = null;
+    }, function (e) {
+      log.debug("Caught in awaitResumedChain(): " + ((e && e.message) || e));
+      socket[memo] = null;
+    });
+  }
+  log.debug("Leaving awaitResumedChain().");
+  return settling;
 }
 
-// A RESUMED SESSION WHOSE HOLD IS NOT KNOWN HERE YET (#1360). The hold ran on
-// whichever node saw the full handshake and its verdict is on its way in the
-// same row as the chain, so the hold cannot answer inside the handshake that
-// resumes. It leaves the socket marked, this settles it before any request is
-// answered, and what nothing established after the wait is demoted.
-// THE CHAIN GUARDS' VERDICT IS SETTLED THE SAME WAY (#3082): in product,
-// outside paranoid PKI mode, `tls_server.js`'s `holdChainGuardVerdict()`
-// marks a resumed session whose leaf has no record here
-// (`stsResumedGuardPending`), and the same rule applies to it.
+// A WAIT THAT FAILED: whatever it was waiting for is not established, so a
+// socket still marked pending is demoted and its marks cleared, as a
+// settlement that found nothing would. One with nothing pending waited for
+// its chain alone (#406) and goes on, as before. If settling itself throws
+// the socket is demoted all the same.
+function demoteUnsettled(socket, e) {
+  log.debug("Entering demoteUnsettled().");
+  let pending = true;
+  try {
+    pending = resumedVerdictPending(socket);
+  } catch (again) {
+    log.debug("Caught in demoteUnsettled(): " +
+              ((again && again.message) || again));
+  }
+  if (socket && pending) {
+    socket.stsResumedHoldPending = false;
+    socket.stsResumedVerdictWanted = null;
+    socket.authorized = false;
+    socket.authorizationError = 'ERR_STS_PATH_RULES: not established';
+    log.warn(errorCodes.tag('STS-TLS-0058') + 'tls: a resumed client ' +
+             'certificate is treated as unverified: the wait for its full ' +
+             'handshake\'s verdict failed (' + ((e && e.message) || e) +
+             ').');
+  }
+  log.debug("Leaving demoteUnsettled(). " + pending);
+}
+
+// WHETHER A RESUMED SESSION'S VERDICT IS STILL TO BE SETTLED (#3105 review):
+// paranoid PKI mode's hold (#1360), or the row of the ticket it presents
+// (`stsResumedVerdictWanted`, `tls.verifiedTickets`, #3105).
+// Until `awaitResumedChain()` settles it, `authorized` is OpenSSL's `true`
+// for a chain this process may already have demoted, so every reader that
+// records or forwards a verdict — `tls_server.js`'s
+// `recordClientCertificate()`, `request_pool.peerOf()`, the RFC 9440
+// adopter — treats such a socket as unverified. One predicate, so the
+// readers cannot disagree.
+/**
+ * Says whether a socket's resumed-session verdict is still pending.
+ *
+ * @param socket - a TLS socket
+ * @returns true while a hold or a listener's record is awaited
+ */
+function resumedVerdictPending(socket) {
+  log.debug("Entering resumedVerdictPending().");
+  const pending = !!(socket && (socket.stsResumedHoldPending ||
+                                socket.stsResumedVerdictWanted));
+  log.debug("Leaving resumedVerdictPending(). " + pending);
+  return pending;
+}
+
+// A RESUMED SESSION WHOSE VERDICT IS NOT KNOWN HERE YET. Paranoid PKI mode's
+// hold (#1360) ran on whichever node saw the full handshake, and its verdict
+// is on its way in the same row as the chain; the row of the ticket the
+// session presents (#3105) may be on its way in `tls.verifiedTickets`.
+// Neither can answer inside the handshake that resumes, so the socket is
+// left marked, this settles it before any request is answered, and what
+// nothing established after the wait is demoted. A socket marked for both
+// needs both.
 function settleResumedHold(socket) {
   log.debug("Entering settleResumedHold().");
-  if (!socket || (!socket.stsResumedHoldPending &&
-                  !socket.stsResumedGuardPending)) {
+  if (!resumedVerdictPending(socket)) {
     log.debug("Leaving settleResumedHold(). Nothing pending.");
     return;
   }
   const holdPending = !!socket.stsResumedHoldPending;
+  const wanted = socket.stsResumedVerdictWanted || null;
   socket.stsResumedHoldPending = false;
-  socket.stsResumedGuardPending = false;
-  // The verdict the socket was marked for: the hold's, or the guards'.
+  socket.stsResumedVerdictWanted = null;
   let held = null;
+  let raw = null;
   try {
-    const raw = socket.getPeerCertificate().raw;
-    held = holdPending ? rememberedHold(raw) : rememberedGuardVerdict(raw);
+    raw = socket.getPeerCertificate().raw;
+    held = pendingVerdict(raw, holdPending, wanted);
   } catch (e) {
     log.debug("Caught in settleResumedHold(): " + ((e && e.message) || e));
   }
@@ -874,13 +1120,48 @@ function settleResumedHold(socket) {
   log.debug("Leaving settleResumedHold(). " + held);
 }
 
+// What the verdicts a socket is marked for say of it together: false when
+// either says false, true when every one asked says true, null while one is
+// still missing. A HOT PATH: read per pull while a resumed session waits,
+// so no Entering/Leaving pair.
+function pendingVerdict(raw, holdPending, wanted) {
+  const verdicts = [];
+  if (holdPending) {
+    verdicts.push(rememberedHold(raw));
+  }
+  if (wanted) {
+    verdicts.push(verifiedTicket(wanted.listener, wanted.ticket,
+                                 wanted.kinds));
+  }
+  if (verdicts.indexOf(false) !== -1) {
+    return false;
+  }
+  return verdicts.length && verdicts.indexOf(null) === -1 ? true : null;
+}
+
+// One read barrier: everything committed before now, pulled. A store that
+// cannot pull answers at once, and a barrier that fails is only one fewer
+// chance for a row to arrive.
+async function readBarrier(persistence) {
+  log.debug("Entering readBarrier().");
+  try {
+    if (persistence && typeof persistence.syncNow === 'function') {
+      await persistence.syncNow();
+    }
+  } catch (e) {
+    log.debug("Caught in readBarrier(): " + ((e && e.message) || e));
+  }
+  log.debug("Leaving readBarrier().");
+}
+
 async function waitForResumedRow(socket, options) {
   log.debug("Entering waitForResumedRow().");
   // What the socket is marked as waiting for: paranoid PKI mode's hold
-  // (#1360) needs the verdict AND the chain; the chain guards' verdict
-  // (#3082) the verdict, and the chain only where this wait is for it too.
+  // (#1360) needs the verdict AND the chain; the row of the ticket the
+  // session presents (#3105) the verdict, and the chain only where this
+  // wait is for it too.
   const holdPending = !!(socket && socket.stsResumedHoldPending);
-  const guardPending = !!(socket && socket.stsResumedGuardPending);
+  const wanted = (socket && socket.stsResumedVerdictWanted) || null;
   if (!socket || typeof socket.isSessionReused !== 'function' ||
       socket.authorized !== true || !socket.isSessionReused()) {
     log.debug("Leaving waitForResumedRow(). Nothing to wait for.");
@@ -898,22 +1179,21 @@ async function waitForResumedRow(socket, options) {
     peer.issuerCertificate.raw &&
     !peer.issuerCertificate.raw.equals(peer.raw));
   if (!peer || !peer.raw || !peer.raw.length ||
-      (!holdPending && !guardPending && chainShown)) {
+      (!holdPending && !wanted && chainShown)) {
     log.debug("Leaving waitForResumedRow(). No certificate, or a chain.");
     return true;
   }
   const key = leafKey(peer.raw);
-  const needsChain = !(options && options.verdictOnly) && !chainShown;
+  const needsChain = holdPending ||
+    (!(options && options.verdictOnly) && !chainShown);
   const here = function () {
     // A HOT PATH: one lookup per pull while waiting, so no Entering/Leaving
-    // pair. The chain alone will not do while the hold's verdict is awaited.
-    if (holdPending) {
-      return !!heldChain(key) && rememberedHold(peer.raw) !== null;
-    }
-    if (guardPending) {
-      // A refusal settles it at once; a verdict that held, with the chain
-      // when the chain is what this wait is also for.
-      const verdict = rememberedGuardVerdict(peer.raw);
+    // pair. The chain alone will not do while a verdict is awaited.
+    if (holdPending || wanted) {
+      // A refusal settles it at once; verdicts that held, with the chain
+      // when the chain is what this wait is also for. The ticket's row is
+      // asked through its barrier above, never waited for on a clock.
+      const verdict = pendingVerdict(peer.raw, holdPending, wanted);
       return verdict === false ||
              (verdict === true && (!needsChain || !!heldChain(key)));
     }
@@ -923,16 +1203,42 @@ async function waitForResumedRow(socket, options) {
     log.debug("Leaving waitForResumedRow(). Held.");
     return true;
   }
-  const budget = Number(config.value('tls.resumedChainWaitMs'));
-  const waitMs = Number.isFinite(budget) && budget > 0 ? budget : 0;
-  const started = Date.now();
-  const deadline = started + waitMs;
   let persistence = null;
   try {
     persistence = require('../persistence/persistence');
   } catch (e) {
     log.debug("Caught in waitForResumedRow(): " + ((e && e.message) || e));
   }
+  if (wanted) {
+    // THE TICKET'S ROW IS A READ BARRIER AWAY, NOT A TIMEOUT (#3105): a TLS
+    // 1.3 ticket left the node that issued it only once its row was
+    // flushed, so everything committed before this moment, pulled, holds
+    // it if it was ever written; a TLS 1.2 ticket's row is flushed as it
+    // is recorded, a moment after its ticket, so a miss there is given a
+    // few. What is still missing then was never written — a refused
+    // handshake — or is lost, and the settlement demotes it.
+    for (let i = 0; i < wanted.barriers &&
+         verifiedTicket(wanted.listener, wanted.ticket,
+                        wanted.kinds) === null; i++) {
+      if (i > 0) {
+        await new Promise(function (resolve) {
+          setTimeout(resolve, TICKET_BARRIER_PAUSE_MS);
+        });
+      }
+      await readBarrier(persistence);
+    }
+    if (verifiedTicket(wanted.listener, wanted.ticket,
+                       wanted.kinds) !== true || here()) {
+      // Refused, absent or lost: the settlement demotes it, and no chain
+      // is waited for a session that will not be trusted.
+      log.debug("Leaving waitForResumedRow(). Settled by the barrier.");
+      return true;
+    }
+  }
+  const budget = Number(config.value('tls.resumedChainWaitMs'));
+  const waitMs = Number.isFinite(budget) && budget > 0 ? budget : 0;
+  const started = Date.now();
+  const deadline = started + waitMs;
   while (Date.now() < deadline) {
     const left = deadline - Date.now();
     try {
@@ -974,6 +1280,58 @@ async function waitForResumedRow(socket, options) {
  *
  * @returns an express middleware
  */
+// A PROXY'S OWN RESUMED SESSION WAITS ONLY FOR A PENDING VERDICT (#3105,
+// fourth review). `common/app.js` mounts the middleware below above the RFC
+// 9440 adopter and the edge view, so for an edge proxy (`global.edgeProxies`)
+// or an RFC 9440 proxy (`tls.trustedProxyAddresses`) the socket here is the
+// proxy's own, whose chain the view discards or does not use. Waiting for
+// that chain would stall every resumed proxy connection for nothing, which
+// nothing did before #3105; a pending verdict is still settled, for itself
+// alone, before the adopter reads `authorized`.
+// Whether a request's peer is such a proxy. An RFC 9440 proxy is one only
+// by its address AND its pinned certificate, the adopter's own test
+// (`fromPinnedProxy()`, the fifth review): an ordinary client inside
+// `tls.trustedProxyAddresses` is not adopted, keeps its socket, and needs
+// its chain for the revocation check, so it keeps #406's wait. An edge is
+// one by address alone, because `common/app.js`'s `emptyEdgeCertificate`
+// replaces the certificate of EVERY peer in `global.edgeProxies`, so no
+// chain waited for there is ever used. A peer that cannot be classified is
+// not a proxy, so it gets the whole wait, which only costs time.
+function proxyPeer(req) {
+  log.debug("Entering proxyPeer().");
+  let proxy = false;
+  try {
+    proxy = require('./client_address').peerInEdgeProxies(req) === true ||
+      require('./forwarded_client_certificate').fromPinnedProxy(req) ===
+        true;
+  } catch (e) {
+    log.debug("Caught in proxyPeer(): " + ((e && e.message) || e));
+    proxy = false;
+  }
+  log.debug("Leaving proxyPeer(). " + proxy);
+  return proxy;
+}
+
+// A proxy's resumed session: its pending verdict settled, and no chain
+// waited for. A wait that fails demotes it.
+function settleProxyVerdict(socket, next) {
+  log.debug("Entering settleProxyVerdict().");
+  if (!resumedVerdictPending(socket)) {
+    log.debug("Leaving settleProxyVerdict(). Nothing pending.");
+    next();
+    return;
+  }
+  awaitResumedChain(socket, { verdictOnly: true }).then(function () {
+    next();
+  }, function (e) {
+    log.debug("Caught in settleProxyVerdict(): " + ((e && e.message) || e));
+    socket.authorized = false;
+    socket.authorizationError = 'ERR_STS_PATH_RULES: not established';
+    next();
+  });
+  log.debug("Leaving settleProxyVerdict(). Waiting for the verdict.");
+}
+
 function resumedChainMiddleware() {
   log.debug("Entering resumedChainMiddleware().");
   log.debug("Leaving resumedChainMiddleware().");
@@ -986,11 +1344,18 @@ function resumedChainMiddleware() {
       next();
       return;
     }
+    if (proxyPeer(req)) {
+      settleProxyVerdict(socket, next);
+      return;
+    }
     awaitResumedChain(socket).then(function () {
       next();
     }, function (e) {
+      // `awaitResumedChain()` settles on every exit; should anything still
+      // reject, nothing pending goes on verified.
       log.debug("Caught in awaitResumedChainFirst(): " +
                 ((e && e.message) || e));
+      demoteUnsettled(socket, e);
       next();
     });
   };
@@ -6232,6 +6597,62 @@ function registerCaches() {
       return out;
     }
   });
+  verifiedTicketCount = cacheRegistry.register({
+    name: 'tls.verified-tickets',
+    title: 'Verified client certificate tickets, for resumed sessions',
+    description: 'The session tickets issued by full TLS handshakes whose ' +
+      'client certificate chain met the chain guards and the path rules, ' +
+      'per listener, each with the kinds of check it passed (#3105). A ' +
+      'resumed session keeps its certificate verified only when its ' +
+      'ticket is here; nothing is written for a refused handshake, so a ' +
+      'lost row can only demote. Keyed by digests only: no ticket id or ' +
+      'session secret is held.',
+    owner: 'common/revocation_status.js',
+    scope: 'realm',
+    persisted: true,
+    maxEntries: function () {
+      return VERIFIED_TICKET_ENTRIES;
+    },
+    bound: 'Enforced: ' + VERIFIED_TICKET_ENTRIES + ' rows per realm; ' +
+      'the oldest row this process holds is forgotten here to make room, ' +
+      'which only makes a resumption of it unverified.',
+    lifetime: function () {
+      return 'Written once and replicated: the listener\'s session ' +
+        'lifetime and a minute from the full handshake, which is as long ' +
+        'as its ticket can be presented.';
+    },
+    // Ejected from THIS process's memory only (`dropHeld()`, no delete
+    // journalled); the database's copy goes by its `expires_at`
+    // (`persistence.minted-expiry-purge`).
+    eject: function (now) {
+      log.debug("Entering eject() (verified tickets).");
+      const at = Number(now) || Date.now();
+      const gone = [];
+      ticketsHere().forEach(function (row, key) {
+        if (!row || !(Number(row.until) > at)) {
+          gone.push(key);
+        }
+      });
+      const n = gone.filter(function (key) {
+        return verifiedTickets.dropHeld(realms.DEFAULT_ID, key) === true;
+      }).length;
+      log.debug("Leaving eject() (verified tickets). " + n);
+      return n;
+    },
+    entries: function () {
+      const out = [];
+      ticketsHere().forEach(function (row, key) {
+        const until = row && Number(row.until) > 0 ? Number(row.until) : null;
+        out.push({ realm: realms.DEFAULT_ID,
+                   key: String(key).slice(0, 16) + '\u2026 (' +
+                        String((row && row.listener) || '?') + ': ' +
+                        (row && Array.isArray(row.kinds)
+                          ? row.kinds.join(', ') : '-') + ')',
+                   validUntil: until, basis: 'content-keyed' });
+      });
+      return out;
+    }
+  });
   pemFilesCount = cacheRegistry.register({
     name: 'revocation.pem-files',
     title: 'Trust files read from disk',
@@ -6281,6 +6702,7 @@ function resetCache() {
   inFlight.clear();
   parsed.clear();
   presentedChains.clear();
+  ticketsHere().clear();
   certCache.clear();
   pemFiles.clear();
   log.debug("Leaving resetCache().");
@@ -6318,8 +6740,12 @@ module.exports = {
   rememberHold: rememberHold,
   rememberedHold: rememberedHold,
   awaitResumedChain: awaitResumedChain,
-  rememberGuardVerdict: rememberGuardVerdict,
-  rememberedGuardVerdict: rememberedGuardVerdict,
+  recordVerifiedTicket: recordVerifiedTicket,
+  verifiedTicket: verifiedTicket,
+  ticketLifetimeMs: ticketLifetimeMs,
+  demoteUnsettled: demoteUnsettled,
+  markVerdictPending: markVerdictPending,
+  resumedVerdictPending: resumedVerdictPending,
   resumedChainMiddleware: resumedChainMiddleware,
   // The walk itself, for `common/tls_client_certificates.js`, which asks the
   // same question about the same chain — which held authority signed each

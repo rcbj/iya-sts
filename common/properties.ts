@@ -696,6 +696,13 @@ class CommonProperties {
   static readonly PRESENTED_CHAIN_ENTRIES = 1024;
   // common/revocation_status.js
   static readonly PRESENTED_CHAIN_FLOOR_MS = 3600 * 1000;
+  // common/revocation_status.js: the rows of `tls.verifiedTickets` a
+  // process holds per realm before the oldest is forgotten to make room
+  // (#3105); forgetting one only demotes a resumption of it
+  static readonly VERIFIED_TICKET_ENTRIES = 65536;
+  // common/revocation_status.js: the pause between two read barriers for a
+  // TLS 1.2 ticket's row (#3105), as `tls_server.js`'s ticket names
+  static readonly VERIFIED_TICKET_BARRIER_PAUSE_MS = 250;
   // common/revocation_status.js
   static readonly ALL_REASONS = 0x1FE;
   // common/revocation_status.js
