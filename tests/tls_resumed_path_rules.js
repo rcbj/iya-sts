@@ -1284,6 +1284,52 @@ async function run(t) {
             'Z. three sockets\' tickets issued in one turn wait for ONE ' +
             'flush and are released together, a closed socket\'s not at all',
             JSON.stringify({ flushes: flushesZ, released: releasedZ }));
+
+    // -----------------------------------------------------------------------
+    t.log.info('AA. a store whose pull hangs: the row wait is bounded');
+    // -----------------------------------------------------------------------
+    // The re-review of #3106: every barrier was awaited to its end, so a
+    // store that does not answer held a resumed request for as long as its
+    // pulls took. The wait is bounded by `tls.resumedChainWaitMs`, and at 0
+    // it makes no pull at all; a row that has not arrived demotes.
+    sharing.add(nodes.a);
+    sharing.add(nodes.b);
+    const BOUND_AA = 600;
+    config.setOverride('tls.resumedChainWaitMs', BOUND_AA);
+    revocation.resetCache();
+    const hungMade = await ask(nodes.a, good, null);
+    revocation.resetCache();
+    const realSyncAA = persistence.syncNow;
+    let pullsAA = 0;
+    persistence.syncNow = function () {
+      pullsAA++;
+      return new Promise(function () {});
+    };
+    let hungAA = null;
+    let zeroAA = null;
+    let zeroPullsAA = -1;
+    try {
+      hungAA = await ask(nodes.b, good, hungMade.session);
+      config.setOverride('tls.resumedChainWaitMs', 0);
+      const zeroMade = await ask(nodes.a, good, null);
+      revocation.resetCache();
+      pullsAA = 0;
+      zeroAA = await ask(nodes.b, good, zeroMade.session);
+      zeroPullsAA = pullsAA;
+    } finally {
+      persistence.syncNow = realSyncAA;
+      config.setOverride('tls.resumedChainWaitMs', WAIT_MS);
+    }
+    t.check(hungAA.resumed && hungAA.line === 'unverified' &&
+            hungAA.ms < BOUND_AA + 500,
+            'AA. with every pull hanging, a resumption whose row is not ' +
+            'here is answered, unverified, within tls.resumedChainWaitMs ' +
+            'and a small margin', JSON.stringify(hungAA));
+    t.check(zeroAA.resumed && zeroAA.line === 'unverified' &&
+            zeroAA.ms < 400 && zeroPullsAA === 0,
+            'AA. and with tls.resumedChainWaitMs at 0 it makes no pull and ' +
+            'is unverified at once',
+            JSON.stringify({ zero: zeroAA, pulls: zeroPullsAA }));
   } finally {
     capture.stop();
     tickets.sharesKey = realSharesKey;

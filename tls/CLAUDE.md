@@ -1796,9 +1796,19 @@ things in this module's policy, all fixed here.
     the main port and the custom listeners, `holdConnectionsOn()` on LDAPS
     and the debugger's, which does that much even out of force); a TLS 1.2
     ticket leaves a moment before its row, so it gets #507's
-    `TICKET_NAME_BARRIERS`. Still missing, it is demoted.
-    `tls.resumedChainWaitMs` no longer applies to it; it still bounds
-    #406's chain wait and #1360's hold. Elsewhere the session was made
+    `TICKET_NAME_BARRIERS`. Still missing, it is demoted. **The barriers
+    and their pauses are bounded together by `tls.resumedChainWaitMs`**
+    (the re-review of #3106, which reverses "no longer applies to it"):
+    each was awaited to its end, and with a slow or failing store four
+    pulls of up to SYNC_DEADLINE_MS held one resumed request about 19 s,
+    LDAPS paused all that time. Each is raced against the time left; run
+    out, the row is missing and the session is demoted (decision (d)); `0`
+    makes no barrier. TLS 1.2 keeps its extra barriers, because its row
+    trails its ticket. A refused chain's TLS 1.2 resumption still pays
+    them, up to the bound: a negative row would end that early, but the
+    design records NOTHING for a refusal, so that is rcbj's to decide.
+    The setting still bounds #406's chain wait and #1360's hold.
+    Elsewhere the session was made
     here, so a missing row was never written or was lost;
   - **a lost row only demotes**: forgotten for room
     (`VERIFIED_TICKET_ENTRIES`, sized as rate × life and evicted by EXPIRY,

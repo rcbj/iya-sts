@@ -260,8 +260,11 @@ with every check that listener asks now, in every mode:
   verified handshake is sent only once its record is committed, so the
   node makes one read of the store before any request on the connection is
   answered or relayed to another cell; a TLS 1.2 session, whose ticket
-  leaves a moment before its record, gets a few. Nothing waits on a clock.
-  A session whose record is still missing then is unverified.
+  leaves a moment before its record, gets a few. All of them together are
+  bounded by `tls.resumedChainWaitMs` (2000 ms by default), so a slow or
+  failing store cannot hold the connection longer; `0` makes no read at
+  all, and only a record already on the node verifies. A session whose
+  record is still missing then is unverified.
 * **The record is lost** (the store dropped it to make room, or a node lost
   its copy): the session is unverified (`STS-TLS-0058`) until the client's
   next full handshake. A lost record can only demote a good session; it
