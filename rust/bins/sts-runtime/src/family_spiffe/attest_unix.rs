@@ -9,6 +9,7 @@
 //! `unknownConfigured`, and nothing it would have established is a selector.
 
 use async_trait::async_trait;
+use serde_json::Value as Json;
 use sts_spiffe::registry::Selector;
 use sts_spiffe::workload::{PeerFacts, WorkloadAttestation, WorkloadAttestor};
 
@@ -114,6 +115,19 @@ impl WorkloadAttestor for Unix<'_> {
 }
 
 impl Spiffe {
+    /// `state()` of the attestors this build has.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn workload_attestors(&self) -> Result<Json, String> {
+        let nobody = Observed::default();
+        let mut table = WorkloadAttestation::default();
+        table.register(Box::new(Unix {
+            of: &nobody,
+            path: false,
+            size_limit: 0,
+        }))?;
+        Ok(table.state(&*self.service))
+    }
+
     /// `workloadAttestation().attest(facts)`: what every attestor the realm
     /// names establishes about a process, on a crypto thread.
     #[tracing::instrument(level = "debug", skip_all)]

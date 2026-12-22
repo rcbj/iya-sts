@@ -6,6 +6,7 @@
 //!
 //! | What | Where |
 //! |---|---|
+//! | `GET /spiffe` and `/admin-api/spiffe` | [`console`] |
 //! | the bundle endpoint and a federated bundle | [`Spiffe::router`], on the main port |
 //! | the Workload API and the SPIRE Server API | gRPC on the realm's own sockets and ports, [`listeners`] |
 //!
@@ -30,6 +31,7 @@ mod broker;
 mod caller;
 mod calls;
 mod connection;
+mod console;
 mod directory;
 #[cfg(test)]
 mod grpc_tests;
@@ -66,6 +68,8 @@ use sts_core::realm::{self, Realm};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::settings::Settings;
 use sts_directory::LiveIndex;
+use sts_mgmt_api::families::Asked;
+use sts_mgmt_api::setup::Answered;
 use sts_spiffe::attest::join_token::JoinTokens;
 use sts_spiffe::authority::SpiffeAuthority;
 use sts_spiffe::id::trust_domain_id;
@@ -99,6 +103,8 @@ pub struct Spiffe {
     pub(crate) claims: Arc<ClaimPorts>,
     pub(crate) services: OnceLock<Services>,
     process_trust_domain: String,
+    /// `BUNDLE_PATH`, read as the process starts.
+    bundle_path: String,
     /// When this process started, which `Debug.GetInfo` counts from.
     pub(crate) started_ms: i64,
     authority: OnceLock<Arc<SpiffeAuthority>>,
@@ -188,6 +194,14 @@ impl Spiffe {
             process_trust_domain: match configured.as_str() {
                 "" => "example.org".into(),
                 name => name.to_string(),
+            },
+            bundle_path: match parts
+                .settings
+                .value_of("spiffe.bundlePath")
+                .as_str()
+            {
+                "" => "/spiffe/bundle".into(),
+                path => path.to_string(),
             },
             service: Arc::new(Service {
                 settings: parts.settings.clone(),
@@ -400,19 +414,21 @@ impl Spiffe {
         self.enabled_in(&realm::current())
     }
 
-    /// The routes on the main port. `/spiffe`, the description page, is not
-    /// one of them yet.
+    /// The routes on the main port.
     #[tracing::instrument(level = "debug", skip_all)]
     fn router(self: &Arc<Self>) -> axum::Router {
-        // `BUNDLE_PATH`, read as the process starts.
-        let path = match self.settings.value_of("spiffe.bundlePath").as_str() {
-            "" => "/spiffe/bundle".to_string(),
-            path => path.to_string(),
-        };
         let (bundle, federated) = (self.clone(), self.clone());
+        let described = self.clone();
         axum::Router::new()
             .route(
-                &path,
+                "/spiffe",
+                get(move |request: axum::extract::Request| {
+                    let me = described.clone();
+                    async move { me.serve_description(request).await }
+                }),
+            )
+            .route(
+                &self.bundle_path,
                 get(move || {
                     let me = bundle.clone();
                     async move { me.serve_bundle().await }
@@ -568,5 +584,9 @@ impl Family for Spiffe {
 
     fn stop(&self) {
         self.sockets.stop();
+    }
+
+    fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
+        self.admin_answer(asked)
     }
 }

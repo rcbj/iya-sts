@@ -650,6 +650,7 @@ fn unknown_action(
             let asked = crate::families::Asked {
                 operation_id: "",
                 family: crate::families::family_of(&path),
+                path: &path,
                 action,
                 query,
                 body,
@@ -856,6 +857,7 @@ fn run(
             let asked = crate::families::Asked {
                 operation_id: row.id,
                 family: crate::families::family_of(row.path),
+                path: row.path,
                 action: &action,
                 query,
                 body,
@@ -887,6 +889,7 @@ fn run(
             let asked = crate::families::Asked {
                 operation_id: row.id,
                 family: "",
+                path: row.path,
                 action: &action,
                 query,
                 body,

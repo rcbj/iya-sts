@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use rustix::event::{poll, PollFd, PollFlags, Timespec};
 use rustix::process::{pidfd_open, Pid, PidfdFlags};
+use serde_json::{json, Value as Json};
 use sts_spiffe::registry::Selector;
 use tokio::net::UnixStream;
 
@@ -46,6 +47,8 @@ pub struct Observed {
     exe: (u64, u64),
     pub selectors: Vec<Selector>,
     pub error: String,
+    /// What of it could not be attested, and why.
+    pub note: &'static str,
     pub local_socket: Option<Boundary>,
 }
 
@@ -114,17 +117,15 @@ impl Observed {
                 facts.gid = Some(cred.gid());
                 facts.look();
                 if !facts.visible {
-                    tracing::debug!(
-                        "spiffe: {}",
-                        if facts.pid > 0 {
-                            "the peer's process could not be read, so only \
-                             its uid and gid are attested"
-                        } else {
-                            "the peer is in another pid namespace (pid 0), \
-                             so only its uid and gid are attested — share \
-                             the pid namespace for the rest"
-                        }
-                    );
+                    facts.note = if facts.pid > 0 {
+                        "the peer's process could not be read, so only its \
+                         uid and gid are attested"
+                    } else {
+                        "the peer is in another pid namespace (pid 0), so \
+                         only its uid and gid are attested — share the pid \
+                         namespace for the rest"
+                    };
+                    tracing::debug!("spiffe: {}", facts.note);
                 }
             }
         }
@@ -170,6 +171,20 @@ impl Observed {
         self.starttime = starttime_of(&self.proc_root, self.pid);
         self.exe = exe_of(&self.proc_root, self.pid);
         self.visible = !self.starttime.is_empty() && self.pidfd.is_some();
+    }
+
+    /// A connection's row in `state()`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn to_json(&self) -> Json {
+        let id = |id: Option<u32>| id.map_or(-1, i64::from);
+        json!({
+            "tag": self.tag, "pid": self.pid, "uid": id(self.uid),
+            "gid": id(self.gid), "visible": self.visible,
+            "pidfdSource":
+                if self.pidfd.is_some() { "pidfd_open" } else { "" },
+            "selectors": self.selectors.len(), "error": self.error,
+            "note": self.note,
+        })
     }
 
     /// `stillValid(facts)`: why this is no longer the process it was, or

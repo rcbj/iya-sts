@@ -173,7 +173,23 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetScep
         | Operation::GetScepMonitor
         | Operation::GetScim
-        | Operation::GetScimMonitor => Some(Handler::Family),
+        | Operation::GetScimMonitor
+        | Operation::GetSpiffe
+        | Operation::RotateSpiffeAuthority
+        | Operation::SetSpiffeFederatedBundle
+        | Operation::RemoveSpiffeFederatedBundle
+        | Operation::GetSpiffeEntries
+        | Operation::CreateSpiffeEntry
+        | Operation::UpdateSpiffeEntry
+        | Operation::DeleteSpiffeEntry
+        | Operation::GetSpiffeBrokers
+        | Operation::SetSpiffeBroker
+        | Operation::RemoveSpiffeBroker
+        | Operation::GetSpiffeAgents
+        | Operation::BanSpiffeAgent
+        | Operation::UnbanSpiffeAgent
+        | Operation::DeleteSpiffeAgent
+        | Operation::CreateSpiffeJoinToken => Some(Handler::Family),
         not_yet_ported!() => None,
     }
 }
@@ -190,7 +206,11 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         "/admin-api/groups/:action" => Some(Handler::GroupsAction),
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"
-        | "/admin-api/scep/:action" => Some(Handler::Family),
+        | "/admin-api/scep/:action"
+        | "/admin-api/spiffe/:action"
+        | "/admin-api/spiffe/entries/:action"
+        | "/admin-api/spiffe/brokers/:action"
+        | "/admin-api/spiffe/agents/:action" => Some(Handler::Family),
         _ => None,
     }
 }

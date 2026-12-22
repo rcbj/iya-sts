@@ -28,7 +28,7 @@ use tokio::net::{TcpStream, UnixStream};
 use tokio_openssl::SslStream;
 use tonic::{Code, Request, Status};
 
-use super::route_tests::{realm, started_with, Store};
+use super::route_tests::{asked_with, realm, started_with, Store};
 use crate::stack::Stack;
 
 use brokers::api_client::ApiClient;
@@ -1136,6 +1136,155 @@ async fn what_the_store_did_not_take_did_not_happen(units: bool) {
     service.stop().await;
 }
 
+/// `/admin-api`, whose token is not these tests' subject.
+async fn console(service: &Service, path: &str, act: Json) -> (u16, Json) {
+    let open = ("adminApi.authRequired", json!(false));
+    if service.stack.settings.set_override(open.0, open.1).is_err() {
+        panic!("the management API stays closed");
+    }
+    asked_with(&service.stack, &format!("/admin-api/spiffe{path}"), act).await
+}
+
+async fn an_administrator_changes_what_the_server_api_answers(units: bool) {
+    let service = Service::new(units, "console", json!({})).await;
+    let before = counted(&service).await;
+    let ask = json!({ "spiffeId": "spiffe://one.example/web",
+                      "selectors": "unix:uid:7" });
+    let (status, made) = console(&service, "/entries/create", ask).await;
+    assert_eq!(status, 200, "{made}");
+    assert_eq!(counted(&service).await, before + 1);
+    let id = made["id"].as_str().unwrap();
+    let ask = json!({ "entry": id, "field": "x509SvidTtl", "value": "900" });
+    let (status, now) = console(&service, "/entries/update", ask).await;
+    assert_eq!((status, &now["entry"]["x509SvidTtl"]), (200, &json!(900)));
+    let one = format!("/entries?entry={id}");
+    let (_, one) = console(&service, &one, Json::Null).await;
+    assert_eq!(
+        one["entry"]["attributes"]["entryUUID"][0].as_str(),
+        now["entry"]["attributes"]["entryUUID"][0].as_str()
+    );
+    assert_eq!(one["entry"]["selectorTexts"], json!(["unix:uid:7"]));
+    let ask = json!({ "entry": id });
+    let gone = console(&service, "/entries/delete", ask.clone()).await;
+    assert_eq!(gone.0, 200);
+    assert_eq!(counted(&service).await, before);
+    let (status, _) = console(&service, "/entries/delete", ask).await;
+    assert_eq!(status, 400);
+    service.stop().await;
+}
+
+async fn an_administrator_bans_an_agent_a_token_attested(units: bool) {
+    let service = Service::new(units, "bans", json!({})).await;
+    let ask = json!({ "ttl": 600 });
+    let (status, token) = console(&service, "/agents/join-token", ask).await;
+    assert_eq!(status, 200, "{token}");
+    let token = token["token"].as_str().unwrap().to_string();
+    let (csr, _) = request_for(None);
+    attested(service.server_port, token, csr).await.unwrap();
+    let (_, all) = console(&service, "/agents", Json::Null).await;
+    let id = &all["agents"][0]["id"];
+    for (act, banned) in [("ban", true), ("unban", false)] {
+        let path = format!("/agents/{act}");
+        let ask = json!({ "agent": id });
+        let (status, done) = console(&service, &path, ask).await;
+        assert_eq!(status, 200, "{done}");
+        assert_eq!(done["agent"]["banned"], banned);
+    }
+    let ask = json!({ "agent": id });
+    assert_eq!(console(&service, "/agents/delete", ask).await.0, 200);
+    let (_, all) = console(&service, "/agents", Json::Null).await;
+    assert_eq!(all["total"], 0);
+    service.stop().await;
+}
+
+/// Administrators and callers of the Server API at once: each waits for the
+/// other's turn, and nothing either did is lost.
+async fn administrators_and_callers_write_side_by_side(units: bool) {
+    let service =
+        std::sync::Arc::new(Service::new(units, "beside", json!({})).await);
+    let store = Store::under(&service.stack);
+    store.slow.store(true, Ordering::SeqCst);
+    let before = counted(&service).await;
+    let at = service.place.at("server");
+    let calls = (0..6).map(|i| {
+        let (at, service) = (at.clone(), service.clone());
+        tokio::spawn(async move {
+            let path = format!("/caller/{i}");
+            assert_eq!(created(unix(&at).await, &path).await.unwrap(), 0);
+            let ask = json!({
+                "spiffeId": format!("spiffe://one.example/admin/{i}"),
+                "selectors": "unix:uid:7",
+            });
+            let done = console(&service, "/entries/create", ask).await;
+            assert_eq!(done.0, 200, "{}", done.1);
+        })
+    });
+    for done in futures_util::future::join_all(calls).await {
+        done.unwrap();
+    }
+    assert_eq!(counted(&service).await, before + 12);
+    let service = std::sync::Arc::into_inner(service).unwrap();
+    service.stop().await;
+}
+
+async fn an_act_the_store_did_not_take_did_not_happen(units: bool) {
+    let service = Service::new(units, "act", json!({})).await;
+    let store = Store::under(&service.stack);
+    let before = counted(&service).await;
+    let ask = json!({ "spiffeId": "spiffe://one.example/lost",
+                      "selectors": "unix:uid:7" });
+    if units {
+        store.fails.store(true, Ordering::SeqCst);
+        let lost = console(&service, "/entries/create", ask.clone()).await;
+        assert!(lost.0 >= 500, "{lost:?}");
+        assert_eq!(counted(&service).await, before);
+        store.fails.store(false, Ordering::SeqCst);
+    }
+    let made = console(&service, "/entries/create", ask).await;
+    assert_eq!(made.0, 200, "{}", made.1);
+    assert_eq!(counted(&service).await, before + 1);
+    service.stop().await;
+}
+
+async fn the_pages_say_who_listens_and_who_is_connected(units: bool) {
+    let service = Service::new(units, "pages", json!({})).await;
+    let open = service.workload().await;
+    let port = service.server_port;
+    drop(soon!(TcpStream::connect(("127.0.0.1", port))));
+    let (status, said) =
+        asked_with(&service.stack, "/spiffe", Json::Null).await;
+    assert_eq!(status, 200);
+    let row = &said["workloadApi"]["listeners"][0];
+    assert_eq!(
+        (&row["listening"], &row["attested"]),
+        (&json!(true), &json!(true))
+    );
+    assert_eq!(said["serverApi"]["listeners"][0]["restricted"], true);
+    let tls = &said["serverApi"]["listeners"][1];
+    assert_eq!(
+        (&tls["port"], &tls["tls"]),
+        (&json!(service.server_port), &json!(true))
+    );
+    let connections = || async {
+        let (_, view) = console(&service, "", Json::Null).await;
+        let all = &view["workloadAttestation"]["connections"];
+        all.as_array().unwrap().clone()
+    };
+    let listed = connections().await;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0]["pid"], std::process::id());
+    drop(open);
+    let closed = async {
+        while !connections().await.is_empty() {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), closed)
+        .await
+        .unwrap();
+    service.stop().await;
+}
+
 /// Each of them as it is shipped, and with `persistence.atomicUnits` on.
 macro_rules! both {
     ($($name:ident,)*) => {
@@ -1167,4 +1316,9 @@ both! {
     a_broker_is_given_what_the_process_it_names_is_entitled_to,
     an_entry_asked_for_by_many_at_once_is_made_once,
     what_the_store_did_not_take_did_not_happen,
+    an_administrator_changes_what_the_server_api_answers,
+    an_administrator_bans_an_agent_a_token_attested,
+    administrators_and_callers_write_side_by_side,
+    an_act_the_store_did_not_take_did_not_happen,
+    the_pages_say_who_listens_and_who_is_connected,
 }

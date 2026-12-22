@@ -235,6 +235,9 @@ pub struct Denied {
 /// Whether the Workload API is answered over TCP in this realm.
 pub struct Posture {
     pub refusal: Option<Refusal>,
+    /// `POSTURE_STATES`, and why it is so.
+    pub state: &'static str,
+    pub why: String,
 }
 
 /// `spiffeIdFromCertificate()`.
@@ -387,15 +390,16 @@ impl Spiffe {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn workload_tcp_posture(&self) -> Posture {
         let host = self.text("spiffe.grpcHost");
-        let refusal = if self.number("spiffe.workloadPort") == 0 {
-            Some(refused(
-                codes::STS_SPIFFE_0120,
-                "the Workload API TCP port is turned off",
-            ))
+        let (state, refusal) = if self.number("spiffe.workloadPort") == 0 {
+            let why = "the Workload API TCP port is turned off";
+            let refusal = refused(codes::STS_SPIFFE_0120, why);
+            ("off (spiffe.workloadPort is 0)", Some(refusal))
         } else if self.may("servesUnattestedWorkloadTcp") {
-            None
+            ("served (development, not attested)", None)
         } else if !self.on("spiffe.workloadTcpSourceAuthenticated") {
-            Some(refused(
+            let state =
+                "not served (product, source not declared authenticated)";
+            let refusal = refused(
                 codes::STS_SPIFFE_0120,
                 "this realm is in product mode, where the Workload API is \
                  not served over TCP unless \
@@ -404,9 +408,11 @@ impl Spiffe {
                  Workload Endpoint specification, section 3, allows TCP on \
                  no other condition. Use the Unix socket, or declare the \
                  network and name its address in spiffe.grpcHost",
-            ))
+            );
+            (state, Some(refusal))
         } else if ["0.0.0.0", "::", "[::]", ""].contains(&host.as_str()) {
-            Some(refused(
+            let state = "not served (product, wildcard bind address)";
+            let refusal = refused(
                 codes::STS_SPIFFE_0121,
                 format!(
                     "spiffe.workloadTcpSourceAuthenticated declares one \
@@ -416,11 +422,32 @@ impl Spiffe {
                      Product mode refuses it: set spiffe.grpcHost to the \
                      address on the network you vouch for"
                 ),
-            ))
+            );
+            (state, Some(refusal))
         } else {
-            None
+            ("served (product, source declared authenticated)", None)
         };
-        Posture { refusal }
+        let why = match &refusal {
+            Some(refusal) => refusal.why.clone(),
+            None if self.may("servesUnattestedWorkloadTcp") => {
+                "development mode serves the Workload API over TCP; a caller \
+                 there is identified by its transport, the endpoint it \
+                 reached and its source address, and nothing attests it"
+                    .into()
+            }
+            None => format!(
+                "spiffe.workloadTcpSourceAuthenticated declares that the \
+                 network at {host} authenticates source addresses, so a TCP \
+                 caller is identified by its peer: address, and a \
+                 registration entry must select one (or another identifying \
+                 selector) to answer it"
+            ),
+        };
+        Posture {
+            refusal,
+            state,
+            why,
+        }
     }
 
     /// `authorityCertificates()`: this trust domain's authorities, and
@@ -966,22 +993,10 @@ impl Spiffe {
                 ),
             });
         }
-        let raw = self.text("spiffe.brokers");
-        raw.split_whitespace()
-            .filter_map(|entry| {
-                let (id, types) = entry.split_once('=')?;
-                let id = SpiffeId::parse(id).ok()?;
-                let types: Vec<String> = types
-                    .split(',')
-                    .map(|one| one.trim().to_lowercase())
-                    .filter(|one| !one.is_empty())
-                    .collect();
-                let known =
-                    types.iter().all(|t| ["pid", "k8s", "*"].contains(&&**t));
-                (id.id == caller.spiffe_id && known && !types.is_empty())
-                    .then_some(types)
-            })
-            .next()
+        sts_spiffe::brokers::parse(&self.text("spiffe.brokers"))
+            .into_iter()
+            .find(|b| b.problem.is_empty() && b.id == caller.spiffe_id)
+            .map(|b| b.types)
             .ok_or_else(|| Denied {
                 unauthenticated: false,
                 code: codes::STS_SPIFFE_0134,
@@ -1099,7 +1114,26 @@ impl Spiffe {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)] // tests
+
     use super::*;
+    use sts_spiffe::surface;
+
+    /// What the pages say a method asks for is what it asks for.
+    #[test]
+    fn the_policy_drawn_is_the_policy_applied() {
+        let said = surface::authentication(&Default::default());
+        let rows = said["policy"].as_array().unwrap();
+        assert!(rows.len() > 30, "{}", rows.len());
+        for row in rows {
+            let names = match policy(row["method"].as_str().unwrap()) {
+                None => panic!("no row for {row}"),
+                Some(Row::Any) => vec!["any"],
+                Some(Row::Of(who)) => who.names(),
+            };
+            assert_eq!(json!(names), row["allow"], "{row}");
+        }
+    }
 
     #[test]
     fn a_method_without_a_row_has_none_and_debug_is_local_alone() {

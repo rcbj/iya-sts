@@ -10,13 +10,15 @@
 //! and stopped by one task at a time, so two of them never race for one
 //! address.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::os::unix::fs::{
     DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt,
 };
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
+use indexmap::IndexMap;
+use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_core::realm::{self, Realm};
@@ -25,6 +27,7 @@ use sts_spiffe::id::trust_domain_id;
 use sts_spiffe::proto::broker::api_server::ApiServer;
 use sts_spiffe::proto::spire::api::server as spire;
 use sts_spiffe::proto::workload::spiffe_workload_api_server as workload;
+use sts_spiffe::surface::{listener_sentence, not_private};
 use tokio::net::{TcpListener, UnixListener};
 use tokio::runtime::Handle;
 use tokio::task::{JoinHandle, JoinSet};
@@ -49,8 +52,6 @@ const LISTENS: &str = "a listener, started by no operation";
 
 /// One address, bound or not.
 #[derive(Clone, Debug)]
-// `/spiffe` and `/admin-api/spiffe` draw it, and neither is here yet.
-#[allow(dead_code)]
 pub struct Binding {
     /// '' for the default realm.
     pub realm: String,
@@ -61,6 +62,61 @@ pub struct Binding {
     pub port: u16,
     pub tls: bool,
     pub socket: bool,
+    /// What a caller has to present here.
+    pub authentication: String,
+    /// What was looked at to bind it; `None` where nothing was tried, and
+    /// for the Broker API, which has no socket.
+    pub peer: Option<Peer>,
+    /// Whether the SPIRE Server API's socket was made private.
+    pub restricted: Option<bool>,
+}
+
+/// Whether a binding reads who is at the other end.
+#[derive(Clone, Copy, Debug)]
+pub struct Peer {
+    /// It attests the workload.
+    pub attested: bool,
+    /// It reads the peer's credentials.
+    pub credentials: bool,
+}
+
+impl Binding {
+    /// Its row on the pages.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn to_json(&self) -> Json {
+        let mut row = json!({
+            "address": self.address, "listening": self.listening,
+            "error": self.error, "port": self.port, "tls": self.tls,
+            "socket": self.socket, "realm": self.realm,
+            "authentication": self.authentication,
+        });
+        if let Some(peer) = self.peer {
+            row["attested"] = json!(peer.attested);
+            row["peerCredentials"] = json!(peer.credentials);
+        }
+        if let Some(restricted) = self.restricted {
+            row["restricted"] = json!(restricted);
+        }
+        row
+    }
+}
+
+/// An open connection's row, listed until this is dropped.
+pub struct Listed {
+    sockets: Arc<Sockets>,
+    id: u64,
+}
+
+impl Drop for Listed {
+    fn drop(&mut self) {
+        self.sockets.open().rows.remove(&self.id);
+    }
+}
+
+#[derive(Default)]
+struct Open {
+    rows: BTreeMap<u64, Json>,
+    next: u64,
 }
 
 #[derive(Default)]
@@ -73,7 +129,8 @@ struct Held {
 
 #[derive(Default)]
 struct State {
-    realms: HashMap<String, Held>,
+    /// In the order they were started.
+    realms: IndexMap<String, Held>,
     stopped: bool,
 }
 
@@ -83,6 +140,7 @@ pub struct Sockets {
     /// `pending`: one reconciliation at a time.
     one: tokio::sync::Mutex<()>,
     started: OnceLock<Handle>,
+    open: Mutex<Open>,
 }
 
 fn unlink(path: &Path) {
@@ -98,7 +156,6 @@ impl Sockets {
 
     /// `bindingsNow()`.
     #[tracing::instrument(level = "debug", skip_all)]
-    #[allow(dead_code)] // The views' and the tests', as `Binding` is.
     pub fn bindings(&self) -> Vec<Binding> {
         let state = self.state();
         state
@@ -106,6 +163,29 @@ impl Sockets {
             .values()
             .flat_map(|held| held.bindings.iter().cloned())
             .collect()
+    }
+
+    fn open(&self) -> MutexGuard<'_, Open> {
+        self.open.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Lists a connection to a Unix socket while what is returned is held.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn opened(self: &Arc<Self>, row: Json) -> Listed {
+        let mut open = self.open();
+        open.next += 1;
+        let id = open.next;
+        open.rows.insert(id, row);
+        Listed {
+            sockets: self.clone(),
+            id,
+        }
+    }
+
+    /// `spiffe_peer.state()`'s connections.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn connections(&self) -> Vec<Json> {
+        self.open().rows.values().cloned().collect()
     }
 
     /// `close()`: at once, and for good.
@@ -163,7 +243,7 @@ impl Sockets {
 
     /// `stopRealm(realmId)`. Its connections are gone when this returns.
     async fn stop_realm(&self, id: &str) {
-        let Some(held) = self.state().realms.remove(id) else {
+        let Some(held) = self.state().realms.shift_remove(id) else {
             return;
         };
         for task in held.tasks {
@@ -441,9 +521,49 @@ impl Spiffe {
                 port: 0,
                 tls: false,
                 socket: matches!(address, Address::Unix(_)),
+                authentication: listener_sentence("nothingListening", None),
+                peer: None,
+                restricted: None,
             },
             None,
         );
+    }
+
+    /// What a caller of an address has to present (`bindAll()`).
+    fn has_to_present(
+        &self,
+        surface: Surface,
+        address: &Address,
+        tls: bool,
+        restricted: bool,
+    ) -> String {
+        let name = match (address, surface) {
+            (Address::Unix(_), Surface::Server) => {
+                if !self.on("spiffe.trustLocalSocket") {
+                    "svidRequired"
+                } else if self.may("trustsUnverifiedLocalSocket") {
+                    "localTrusted"
+                } else if restricted {
+                    "localVerified"
+                } else {
+                    let why = not_private();
+                    let why = Some(("reason", why.as_str()));
+                    return listener_sentence("nobodyLocal", why);
+                }
+            }
+            (Address::Unix(_), _) => "workloadNone",
+            (_, Surface::Broker) => "brokerMutualTls",
+            _ if tls => "mutualTls",
+            (_, Surface::Server) => "serverOpen",
+            (_, Surface::Workload)
+                if self.on("spiffe.workloadTcpSourceAuthenticated")
+                    && !self.may("servesUnattestedWorkloadTcp") =>
+            {
+                "workloadTcpDeclared"
+            }
+            (_, Surface::Workload) => "workloadTcpUnattested",
+        };
+        listener_sentence(name, None)
     }
 
     fn not_bound(&self, code: ErrorCode, what: &str, why: &str) {
@@ -591,14 +711,46 @@ impl Spiffe {
                     }
                 }
             };
+            let tls = identity.is_some();
             if let Err(e) = self.bind_one(surface, &address, identity).await {
                 tracing::error!(
                     "{}spiffe: could not bind {}: {e}",
                     tag(codes::STS_SPIFFE_0011),
                     address.text()
                 );
-                self.unbound(surface, &address, e.to_string());
+                let mut row = self.binding(surface, &address, tls, false);
+                row.listening = false;
+                row.error = e.to_string();
+                self.sockets.keep(row, None);
             }
+        }
+    }
+
+    /// An address that listens.
+    fn binding(
+        &self,
+        surface: Surface,
+        address: &Address,
+        tls: bool,
+        restricted: bool,
+    ) -> Binding {
+        let socket = matches!(address, Address::Unix(_));
+        Binding {
+            realm: ambient(),
+            surface,
+            address: address.text(),
+            listening: true,
+            error: String::new(),
+            port: 0,
+            tls,
+            socket,
+            authentication: self
+                .has_to_present(surface, address, tls, restricted),
+            peer: (surface != Surface::Broker).then_some(Peer {
+                attested: socket && surface == Surface::Workload,
+                credentials: socket,
+            }),
+            restricted: None,
         }
     }
 
@@ -608,16 +760,7 @@ impl Spiffe {
         address: &Address,
         identity: Option<Identity>,
     ) -> std::io::Result<()> {
-        let mut binding = Binding {
-            realm: ambient(),
-            surface,
-            address: address.text(),
-            listening: true,
-            error: String::new(),
-            port: 0,
-            tls: identity.is_some(),
-            socket: false,
-        };
+        let tls = identity.is_some();
         let door = |identity, restricted| {
             Arc::new(Door {
                 spiffe: self.clone(),
@@ -632,17 +775,20 @@ impl Spiffe {
             Address::Tcp(host, port) => {
                 let host = host.trim_matches(['[', ']']);
                 let listener = TcpListener::bind((host, *port)).await?;
+                let mut binding = self.binding(surface, address, tls, false);
                 binding.port = listener.local_addr()?.port();
                 let door = door(identity, false);
                 let task = background(LISTENS, accept_tcp(door, listener));
                 self.sockets.keep(binding, Some((task, None)));
             }
             Address::Unix(path) => {
-                binding.socket = true;
                 let private = surface == Surface::Server;
                 prepare_path(path, private);
                 let listener = UnixListener::bind(path)?;
                 let restricted = private && restrict(path);
+                let mut binding =
+                    self.binding(surface, address, tls, restricted);
+                binding.restricted = private.then_some(restricted);
                 let (door, at) = (door(None, restricted), path.as_path());
                 let work = accept_unix(door, listener, at.into());
                 let task = background(LISTENS, work);
@@ -804,7 +950,22 @@ mod tests {
             port: 0,
             tls: false,
             socket: false,
+            authentication: String::new(),
+            peer: None,
+            restricted: None,
         }
+    }
+
+    #[test]
+    fn a_connection_is_listed_while_it_is_open() {
+        let sockets = Arc::new(Sockets::default());
+        let first = sockets.opened(json!(1));
+        let second = sockets.opened(json!(2));
+        assert_eq!(sockets.connections(), [json!(1), json!(2)]);
+        drop(first);
+        assert_eq!(sockets.connections(), [json!(2)]);
+        drop(second);
+        assert!(sockets.connections().is_empty());
     }
 
     #[tokio::test]

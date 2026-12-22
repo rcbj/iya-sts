@@ -94,14 +94,38 @@ pub(super) fn realm(stack: &Stack, id: &str, own: &[(&str, Json)]) {
 }
 
 async fn asked(stack: &Stack, path: &str) -> (u16, Json) {
-    let request = Request::get(path).body(Body::empty()).unwrap();
+    asked_with(stack, path, Json::Null).await
+}
+
+/// A GET, or a POST of what is sent.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) async fn asked_with(
+    stack: &Stack,
+    path: &str,
+    sent: Json,
+) -> (u16, Json) {
+    let request = Request::builder()
+        .uri(path)
+        .header("accept", "application/json")
+        .header("content-type", "application/json");
+    let request = if sent.is_null() {
+        request.body(Body::empty())
+    } else {
+        request.method("POST").body(Body::from(sent.to_string()))
+    };
+    let request = request.unwrap();
     let answer = stack.router().oneshot(request).await.unwrap();
     let status = answer.status().as_u16();
-    assert_eq!(answer.headers()["cache-control"], "no-store");
+    // A commit that failed is the unit's to answer, and not a document.
+    if status < 500 {
+        assert_eq!(answer.headers()["cache-control"], "no-store");
+    }
     let body = axum::body::to_bytes(answer.into_body(), usize::MAX)
         .await
         .unwrap();
-    (status, serde_json::from_slice(&body).unwrap())
+    let text = String::from_utf8_lossy(&body);
+    let read = serde_json::from_str(&text);
+    (status, read.unwrap_or_else(|_| Json::from(&*text)))
 }
 
 #[tokio::test]
@@ -186,5 +210,40 @@ async fn authorities_made_for_a_call_outlive_its_unit() {
     store.fails.store(false, Ordering::SeqCst);
     let again = asked(&stack, "/realm/acme/spiffe/bundle").await;
     assert_eq!(again, (200, first));
+    stack.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_action_nobody_defined_is_told_its_own_resources() {
+    let stack = started(json!({})).await;
+    let open = stack
+        .settings
+        .set_override("adminApi.authRequired", json!(false));
+    assert!(open.is_ok());
+    for (resource, known) in [
+        ("", "rotate, federation-set, federation-remove"),
+        ("entries/", "create, update, delete"),
+        ("brokers/", "set, remove"),
+        ("agents/", "ban, unban, delete, join-token"),
+    ] {
+        let path = format!("/admin-api/spiffe/{resource}nope");
+        let (status, said) = asked_with(&stack, &path, json!({})).await;
+        assert_eq!(status, 400);
+        let want =
+            format!("Unknown action \"nope\". The actions here are: {known}.");
+        assert_eq!(said["errors"], json!([want]));
+    }
+    stack.stop().await;
+}
+
+#[tokio::test]
+async fn a_person_is_sent_a_page_and_a_program_the_document() {
+    let stack = started(json!({})).await;
+    let (status, said) = asked(&stack, "/spiffe").await;
+    assert_eq!((status, &said["enabled"]), (200, &json!(true)));
+    let request = Request::get("/spiffe").body(Body::empty()).unwrap();
+    let answer = stack.router().oneshot(request).await.unwrap();
+    let kind = answer.headers()["content-type"].to_str().unwrap();
+    assert!(kind.starts_with("text/html"), "{kind}");
     stack.stop().await;
 }

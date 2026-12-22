@@ -421,6 +421,8 @@ impl Door {
                 }
             }
         }
+        // Listed for as long as it is open.
+        let _listed = self.spiffe.sockets.opened(facts.to_json());
         let of = Connected {
             unix: true,
             peer: facts.tag.clone(),
