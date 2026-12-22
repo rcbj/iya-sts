@@ -306,23 +306,6 @@ fn print(value: Option<&Json>) -> String {
     }
 }
 
-/// `Number(value)`, for `trunc`'s count.
-fn number(value: Option<&Json>) -> f64 {
-    match value {
-        Some(Json::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
-        Some(Json::Null) => 0.0,
-        Some(Json::Bool(b)) => f64::from(u8::from(*b)),
-        None | Some(Json::Object(_)) => f64::NAN,
-        other => {
-            let text = js::string(other);
-            match js::trim(&text) {
-                "" => 0.0,
-                some => some.parse().unwrap_or(f64::NAN),
-            }
-        }
-    }
-}
-
 fn call(name: &str, args: &[Option<Json>]) -> Result<Json, String> {
     let raw = |i: usize| args.get(i).and_then(Option::as_ref);
     let arg = |i: usize| js::string(raw(i));
@@ -354,7 +337,7 @@ fn call(name: &str, args: &[Option<Json>]) -> Result<Json, String> {
             }
         }
         "trunc" => {
-            let (count, text) = (number(raw(0)), arg(1));
+            let (count, text) = (js::number(raw(0)), arg(1));
             let length = text.encode_utf16().count();
             if count.is_nan() {
                 // `slice(NaN)` begins at the beginning.

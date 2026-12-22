@@ -166,6 +166,9 @@ impl Random for World {
     fn bytes(&self, n: usize) -> Result<Vec<u8>, String> {
         Ok(vec![self.made.fetch_add(1, SeqCst) + 1; n])
     }
+    fn string(&self, _: &str, _: usize) -> Result<String, String> {
+        Err("the registry draws no text".into())
+    }
 }
 
 fn selectors(v: &Json) -> Vec<Selector> {

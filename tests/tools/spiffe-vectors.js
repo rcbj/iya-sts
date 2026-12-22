@@ -19,7 +19,9 @@
 //               held in memory, each step's answer, what was audited and
 //               signalled, and the directory at the end;
 //   patterns    the two `csvPatterns` settings: what a save refuses, and
-//               what a pattern that compiles matches.
+//               what a pattern that compiles matches;
+//   attestation node and workload attestation, in
+//               `spiffe-attest-vectors.js`.
 //
 // A builder is a tool, not service code, and logs nothing.
 // ---------------------------------------------------------------------------
@@ -649,7 +651,7 @@ function patternVectors(at) {
   return { saves: saves, subjects: SUBJECTS, matches: matches };
 }
 
-function build(ROOT) {
+async function build(ROOT) {
   const at = function (name) {
     return require(path.join(ROOT, name));
   };
@@ -660,7 +662,8 @@ function build(ROOT) {
     templates: templateVectors(at('spiffe/spiffe_agent_path')
       .AgentPathTemplate),
     registry: registryVectors(at),
-    patterns: patternVectors(at)
+    patterns: patternVectors(at),
+    attestation: await require('./spiffe-attest-vectors.js').build(ROOT)
   };
 }
 

@@ -99,6 +99,55 @@ pub(crate) fn locale_compare(a: &str, b: &str) -> Ordering {
         })
 }
 
+/// `String(value || '')`: nothing for an absent, null, false, zero or empty
+/// value.
+// A hot path, every reader's one-line helper: no span.
+pub(crate) fn text_or_empty(value: &Json) -> String {
+    if truthy(value) {
+        string(Some(value))
+    } else {
+        String::new()
+    }
+}
+
+/// `Number(value)`, `None` for an absent one.
+// A hot path, every reader's one-line helper: no span.
+pub(crate) fn number(value: Option<&Json>) -> f64 {
+    match value {
+        Some(Json::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
+        Some(Json::Null) => 0.0,
+        Some(Json::Bool(b)) => f64::from(u8::from(*b)),
+        None | Some(Json::Object(_)) => f64::NAN,
+        other => {
+            let text = string(other);
+            match trim(&text) {
+                "" => 0.0,
+                some => some.parse().unwrap_or(f64::NAN),
+            }
+        }
+    }
+}
+
+/// `list.sort()`: by UTF-16 units.
+// A hot path, every reader's one-line helper: no span.
+pub(crate) fn sort(list: &mut [String]) {
+    list.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+}
+
+/// `encodeURIComponent(text)`.
+// A hot path, every reader's one-line helper: no span.
+pub(crate) fn encode_uri_component(text: &str) -> String {
+    let mut out = String::new();
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 /// Whether JavaScript takes the value for true.
 // A hot path, every reader's one-line helper: no span.
 pub(crate) fn truthy(value: &Json) -> bool {

@@ -9,6 +9,9 @@
 //! | [`model`] | `spiffe/spiffe_model.ts` over `models/generated/spiffe.json` |
 //! | [`agent_path`] | `spiffe/spiffe_agent_path.ts` |
 //! | [`registry`] | `spiffe/spiffe_registry.ts` |
+//! | [`attest`] | `spiffe/spiffe_node_attestation.ts` and its nine attestors |
+//! | [`tpm`] | `spiffe/spiffe_tpm.ts` |
+//! | [`workload`] | `spiffe/spiffe_workload_attestation.ts` |
 //! | [`patterns`] | `csvPatternProblem()`, `common/pattern_safety.js` |
 //!
 //! A library: no socket, no gRPC server, no route, no timer. What a module
@@ -19,9 +22,12 @@
 #![forbid(unsafe_code)]
 
 pub mod agent_path;
+pub mod attest;
 pub mod id;
 mod js;
 pub mod model;
 pub mod patterns;
 pub mod ports;
 pub mod registry;
+pub mod tpm;
+pub mod workload;
