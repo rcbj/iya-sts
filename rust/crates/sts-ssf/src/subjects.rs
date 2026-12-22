@@ -371,7 +371,8 @@ fn aliases(given: &Object, format: &str, at: &str, errors: &mut Vec<String>) {
 }
 
 /// `^[A-Za-z][A-Za-z0-9_.-]{0,63}$`, the model's `memberName`.
-fn member_name(name: &str) -> bool {
+// A hot path of every subject held: no span.
+pub(crate) fn is_member_name(name: &str) -> bool {
     name.len() <= 64
         && name.starts_with(|c: char| c.is_ascii_alphabetic())
         && name
@@ -423,7 +424,7 @@ pub fn validate_subject_id(
         ));
     }
     for (name, value) in given.iter().filter(|(name, _)| *name != "format") {
-        if !COMPLEX_MEMBERS.contains(&name.as_str()) && !member_name(name) {
+        if !COMPLEX_MEMBERS.contains(&name.as_str()) && !is_member_name(name) {
             errors.push(format!(
                 "{path} carries a member named {}, which is not a name a \
                  receiver could refer to. The seven SSF defines are {}, and \

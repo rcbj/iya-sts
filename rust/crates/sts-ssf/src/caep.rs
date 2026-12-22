@@ -131,7 +131,10 @@ pub fn subject_for(row: &Object) -> Json {
             ("session", session),
         ]);
     }
-    let named = |sub: String| json!({ "format": "iss_sub", "iss": field(row, "iss"), "sub": sub });
+    let named = |sub: String| {
+        let iss = field(row, "iss");
+        json!({ "format": "iss_sub", "iss": iss, "sub": sub })
+    };
     let device = field(row, "deviceId");
     let tenant = field(row, "tenant");
     subjects::complex_subject(vec![

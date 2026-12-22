@@ -68,6 +68,11 @@ fn object(map: &Object, sorted: bool) -> String {
     format!("{{{}}}", parts.join(","))
 }
 
+/// `JSON.stringify(value)` with every object's members in name order.
+pub(crate) fn canonical(value: &Json) -> String {
+    write(value, true)
+}
+
 /// `JSON.stringify(map)` with every object's members in name order.
 pub(crate) fn canonical_of(map: &Object) -> String {
     object(map, true)

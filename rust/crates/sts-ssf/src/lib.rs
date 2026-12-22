@@ -12,6 +12,11 @@
 //! | [`set`] | `ssf_events.js`: the Security Event Token |
 //! | [`caep`] | `caep.ts`: the session register |
 //! | [`risc`] | `risc.ts`: the account register and the opt-out |
+//! | [`streams`], [`stream_rows`] | `ssf_streams.ts`, `ssf_stream_rows.ts` |
+//! | [`owner`] | `ssf_streams.ts`: whose stream it is, and what it covers |
+//! | [`queue`] | `ssf_streams.ts`: the queue, the poll, the dead letters |
+//! | [`transmit`] | `ssf.ts`: one event onto one stream, and its status |
+//! | [`push`] | `ssf_http.ts`: RFC 8935 delivery |
 //!
 //! A library: no route, no socket, no timer and no store of its own. What a
 //! step needs of the service arrives through a trait ([`ports`],
@@ -27,9 +32,15 @@
 pub mod caep;
 pub mod events;
 pub mod model;
+pub mod owner;
 pub mod ports;
+pub mod push;
+pub mod queue;
 pub mod register;
 pub mod risc;
 pub mod set;
+pub mod stream_rows;
+pub mod streams;
 pub mod subjects;
 mod text;
+pub mod transmit;

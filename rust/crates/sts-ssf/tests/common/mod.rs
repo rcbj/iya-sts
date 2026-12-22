@@ -54,6 +54,21 @@ fn numbers(v: &Json) -> Json {
     }
 }
 
+fn sorted(v: &Json) -> Json {
+    match v {
+        Json::Array(all) => all.iter().map(sorted).collect(),
+        Json::Object(map) => {
+            let mut all: Vec<_> = map
+                .iter()
+                .map(|(k, one)| (k.clone(), sorted(one)))
+                .collect();
+            all.sort_by(|a, b| a.0.cmp(&b.0));
+            Json::Object(all.into_iter().collect())
+        }
+        other => other.clone(),
+    }
+}
+
 /// The failures of a set, printed a few at a time.
 #[derive(Default)]
 pub struct Tally {
@@ -92,6 +107,11 @@ impl Tally {
         self.same(what, &text(ours), &text(node));
     }
 
+    /// The same values, whatever order the members are in.
+    pub fn value(&mut self, what: &str, ours: &Json, node: &Json) {
+        self.json(what, &sorted(ours), &sorted(node));
+    }
+
     pub fn done(self, what: &str) {
         println!("{what}: {} compared", self.cases);
         let shown: Vec<&String> = self.wrong.iter().take(8).collect();
@@ -118,6 +138,8 @@ pub struct TestWorld {
     pub invents: bool,
     pub now_ms: i64,
     pub random: String,
+    /// What a step drew, in order, before `random`.
+    pub draws: Mutex<std::collections::VecDeque<String>>,
     pub names: Json,
     pub audit: Mutex<Vec<AuditRow>>,
 }
@@ -131,6 +153,7 @@ impl TestWorld {
             invents: invents || b(&how["invents"]),
             now_ms: count_of(&all["now"]),
             random: "random".to_string(),
+            draws: Mutex::default(),
             names: all["names"].clone(),
             audit: Mutex::new(Vec::new()),
         }
@@ -193,7 +216,8 @@ impl Clock for TestWorld {
 
 impl Random for TestWorld {
     fn id(&self, _bytes: usize) -> String {
-        self.random.clone()
+        let next = self.draws.lock().unwrap().pop_front();
+        next.unwrap_or_else(|| self.random.clone())
     }
 }
 

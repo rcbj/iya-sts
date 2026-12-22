@@ -21,7 +21,8 @@
 //               seeded generator, each with its answer, its audit rows and
 //               the whole register after it;
 //   claims      token-claims-change's claims;
-//   merges      two nodes' copies of one account's row.
+//   merges      two nodes' copies of one account's row;
+//   streams     `ssf-stream-vectors.js`.
 //
 // The service is the real one. What is replaced is what holds state beside
 // the registers (names, the clock) and the settings of a case. A builder is
@@ -29,6 +30,7 @@
 // ---------------------------------------------------------------------------
 
 const path = require('path');
+const streamVectors = require('./ssf-stream-vectors');
 
 const NOW = Date.parse('2026-12-01T12:00:00.000Z');
 const ISSUER = 'https://idp.vectors.example:8443';
@@ -50,6 +52,21 @@ class HeldDate extends RealDate {
     return now;
   }
 }
+
+// The same clock, for `ssf-stream-vectors.js`.
+const CLOCK = {
+  count: 0,
+  now: function () {
+    return now;
+  },
+  move: function (ms) {
+    now += ms;
+  },
+  restart: function (seed) {
+    now = NOW + seed * 1000;
+    CLOCK.count = 0;
+  }
+};
 
 function plain(value) {
   return value === undefined ? null : JSON.parse(JSON.stringify(value));
@@ -87,7 +104,11 @@ function bench(ROOT) {
   mode.inventsClaimValues = function () {
     return state.invents;
   };
+  const realInForce = mode.valueInForce;
   mode.valueInForce = function (key) {
+    if (!/^(ssf|caep|risc)\./.test(key)) {
+      return realInForce.apply(mode, arguments);
+    }
     return key in state.inForce ? state.inForce[key] : false;
   };
   const config = at('common/config');
@@ -115,6 +136,10 @@ function bench(ROOT) {
                              target: row.target, summary: row.summary,
                              detail: row.detail || {},
                              code: row.errorCode || '' }));
+  };
+  audit.failure = function (code, row) {
+    return audit.audit(Object.assign({ action: 'protocol.failure' }, row,
+                                     { errorCode: code }));
   };
   const b = { at: at, state: state, helpers: helpers, maps: maps,
               names: names, config: config, realValue: realValue,
@@ -941,12 +966,17 @@ async function build(ROOT) {
     const risc = registerRuns(b, b.maps['risc.register'], RISC_HOWS,
                               riscSteps, 64, 40);
     now = NOW;
-    return { now: NOW, issuer: ISSUER, names: b.names,
+    const out = { now: NOW, issuer: ISSUER, names: b.names,
              settings: settings(b), subjects: subjectVectors(b),
              events: eventVectors(b), sets: signing,
              documents: documentVectors(b), caep: caep, risc: risc,
              entries: entryFacts(b), merges: mergeVectors(b, risc),
              claims: claimVectors(b) };
+    const made = await streamVectors.build(b, CLOCK, chooser);
+    global.Date = RealDate;
+    out.streams = made.vectors;
+    out.streams.answers = await streamVectors.answered(b, made.bench);
+    return out;
   } finally {
     global.Date = RealDate;
   }

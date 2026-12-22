@@ -1157,8 +1157,8 @@ impl<'a> Risc<'a> {
     }
 
     /// `trim()`: settled markers first, then rows with no choice, never the
-    /// one just made (`keep`), whose act would go with it. A register over its cap with nothing but choices left stays
-    /// over it (STS-SSF-0130).
+    /// one just made (`keep`), whose act would go with it. A register over
+    /// its cap with nothing but choices left stays over it (STS-SSF-0130).
     fn trim(&mut self, keep: &str) {
         let cap = match self.world.number("risc.maxAccountsTracked") {
             n if n.is_nan() || n == 0.0 => 200.0,
