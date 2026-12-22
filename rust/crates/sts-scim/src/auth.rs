@@ -49,7 +49,6 @@ use sts_crypto::raw_sig::{
     Salt,
 };
 use sts_crypto::secrets::{constant_time_equals, credential_digest};
-use sts_crypto::sigstore::spki_from_public_key_pem;
 use sts_directory::{Attributes, Entry};
 
 use crate::challenges::{Bounds, Kind, Ledger, Spent};
@@ -129,15 +128,19 @@ pub enum Certificate {
     Refused(String),
     /// The gate could not answer.
     Unknown,
-    /// Verified, and issued by this realm to an application.
+    /// Verified, and issued by this realm to an application. `subject` is
+    /// the certificate's own, in RFC 4514 form: one without a subject is
+    /// nobody's credential, whatever the gate found.
     Application {
         name: String,
+        subject: String,
         fingerprint: Option<String>,
     },
     /// Verified, from an outside authority, and stored on one entry.
     Stored {
         person: String,
         dn: String,
+        subject: String,
         fingerprint: Option<String>,
     },
     /// Verified, and named by its subject in RFC 4514 form.
@@ -1409,7 +1412,15 @@ impl Turnstile<'_> {
                 );
                 return None;
             }
-            Certificate::Application { name, fingerprint } => Caller {
+            Certificate::Application { subject, .. }
+            | Certificate::Stored { subject, .. }
+                if subject.is_empty() =>
+            {
+                return None;
+            }
+            Certificate::Application {
+                name, fingerprint, ..
+            } => Caller {
                 is_client: true,
                 client_id: name.clone(),
                 application: Some(name.clone()),
@@ -1427,6 +1438,7 @@ impl Turnstile<'_> {
                 person,
                 dn,
                 fingerprint,
+                ..
             } => {
                 let on = if dn.is_empty() { &person } else { &dn };
                 let note = format!(
@@ -1681,11 +1693,15 @@ impl Turnstile<'_> {
         }
         let of =
             format!("scim {} {}", caller.scheme.facts().id, caller.principal);
-        let hex = sts_crypto::sigstore::sha256_hex(of.as_bytes());
-        let key = hex.get(..24).unwrap_or(&hex);
+        let key: String = Hash::Sha256
+            .digest(of.as_bytes())
+            .iter()
+            .take(12)
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
         self.deps
             .sessions
-            .record(caller, key)
+            .record(caller, &key)
             .map_err(|e| {
                 tracing::error!(
                     "{}scim: a session could not be recorded and the request \
@@ -1746,9 +1762,7 @@ impl Turnstile<'_> {
                     .to_string(),
             );
         }
-        let spki = Some(pem)
-            .filter(|p| p.contains("-----BEGIN PUBLIC KEY-----"))
-            .and_then(spki_from_public_key_pem);
+        let spki = spki_of(pem);
         let Some(spki) = spki else {
             return refuse(
                 400,
@@ -2048,4 +2062,19 @@ fn encoded(der: &[u8]) -> String {
     use base64::engine::general_purpose::STANDARD;
     use base64::Engine;
     STANDARD.encode(der)
+}
+
+// The DER of a `PUBLIC KEY` PEM that sts-crypto reads a key from; nothing
+// for a certificate, a private key or a body with no armour.
+fn spki_of(pem: &str) -> Option<Vec<u8>> {
+    let (_, rest) = pem.split_once("-----BEGIN PUBLIC KEY-----")?;
+    let (body, _) = rest.split_once("-----END PUBLIC KEY-----")?;
+    let body: String = body.split_ascii_whitespace().collect();
+    let plain =
+        |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=');
+    if body.is_empty() || !body.chars().all(plain) {
+        return None;
+    }
+    let der = js::base64(&body);
+    (!public_key_from_spki(&der).kind.is_empty()).then_some(der)
 }

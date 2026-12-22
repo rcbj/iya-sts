@@ -287,6 +287,7 @@ impl AuthSettings {
             .filter(|(token, _)| self.digest_md5 || *token != "MD5")
     }
 
+    // A hot path: a list of names, for a refusal's sentence.
     /// The names of the schemes offered.
     pub(crate) fn offered_names(&self) -> String {
         let names: Vec<&str> = ALL

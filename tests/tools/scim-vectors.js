@@ -19,12 +19,14 @@
 //   filter      filters read, evaluated case-insensitively as the service
 //               does it, and as `attributes` and `excludedAttributes`;
 //   patch       PATCH bodies over resources, and what each came to;
-//   service     requests to every route, and what each answered and left.
+//   service     requests to every route, and what each answered and left;
+//   auth        credentials of every scheme, and HOBA registrations.
 //
 // Every case carries its input, so the Rust side makes none of its own. A
 // builder is a tool, not service code, and logs nothing.
 // ---------------------------------------------------------------------------
 
+const crypto = require('crypto');
 const path = require('path');
 
 const USER = 'urn:ietf:params:scim:schemas:core:2.0:User';
@@ -37,7 +39,7 @@ const UUID = '6f1c1d5e-0000-4000-8000-00000000000';
 
 function text() {
   const values = [null, true, false, 0, -0, 1, 1.5, -2.25, 1e21, 1.5e300,
-    1e-7, 0.000001, 1e20, 9007199254740993, '', 'a',
+    1e-7, 0.000001, 1e20, Number('9007199254740993'), '', 'a',
     ' \u00a0x\ufeff ', [], [1, null, 'x', [2, 3]], {}, { a: 1 }];
   const numbers = ['', ' ', '12', ' 12 ', '-3.5', '+4', '1e3', '0x1f', '0b11',
     '0o17', 'Infinity', '-Infinity', 'inf', 'nan', 'NaN', '1_000', '1.', '.5',
@@ -684,7 +686,7 @@ function fakeDirectory(state) {
       }
       state.entries[dn] = { entryuuid: ['new-' + (++state.made)],
                             uid: [name] };
-      if (options.invent) {
+      if (options.invent !== false) {
         state.entries[dn].preferredlanguage = ['en'];
       }
       return { ok: true, dn: dn };
@@ -1183,6 +1185,516 @@ async function service(ROOT) {
   return { base: base, cases: out };
 }
 
+// ---------------------------------------------------------------------------
+// The turnstile: every scheme, well shown and badly. A case is a story: its
+// steps share the nonces and challenges handed out. Randomness is the count
+// of the calls for it, so a step can use a nonce an earlier one was given.
+// ---------------------------------------------------------------------------
+
+const ORIGIN = 'https://sts.example:8443';
+
+function filled(n, bytes) {
+  return Buffer.alloc(bytes, n);
+}
+
+function hashed(name, text) {
+  return crypto.createHash(name).update(text, 'utf8').digest('hex');
+}
+
+// A Digest credential over the n-th value the service drew.
+function digestOf(n, more) {
+  const p = Object.assign({ username: 'alice', realm: 'SCIM',
+    nonce: filled(n, 18).toString('base64'), uri: '/scim/v2/Users',
+    qop: 'auth', nc: '00000001', cnonce: 'c', algorithm: 'SHA-256',
+    password: 'shared', method: 'GET' }, more || {});
+  const name = { 'SHA-256': 'sha256', 'SHA-512-256': 'sha512-256',
+                 MD5: 'md5' }[p.algorithm.replace(/-sess$/i, '')
+                 .toUpperCase()] || 'sha256';
+  const h = function (text) { return hashed(name, text); };
+  let ha1 = h(p.username + ':' + p.realm + ':' + p.password);
+  if (/-sess$/i.test(p.algorithm)) {
+    ha1 = h(ha1 + ':' + p.nonce + ':' + p.cnonce);
+  }
+  const ha2 = h(p.method + ':' + p.uri);
+  const response = p.response !== undefined ? p.response
+    : p.qop ? h([ha1, p.nonce, p.nc, p.cnonce, 'auth', ha2].join(':'))
+      : h([ha1, p.nonce, ha2].join(':'));
+  const out = [];
+  ['username', 'realm', 'nonce', 'uri', 'cnonce', 'userhash']
+    .forEach(function (key) {
+      if (p[key] !== undefined && p[key] !== null) {
+        out.push(key + '="' + p[key] + '"');
+      }
+    });
+  ['algorithm', 'qop', 'nc'].forEach(function (key) {
+    if (p[key]) {
+      out.push(key + '=' + p[key]);
+    }
+  });
+  out.push('response="' + response + '"');
+  return 'Digest ' + out.join(', ');
+}
+
+function hobaOf(n, keys, more) {
+  const p = Object.assign({ kid: 'k1', nonce: 'n1', origin: ORIGIN,
+    realm: 'SCIM', challenge: filled(n, 16).toString('base64url'),
+    key: keys.own.privateKey, alg: '0' }, more || {});
+  const tbs = [p.nonce, p.alg, p.origin, p.realm, p.kid, p.challenge]
+    .map(function (one) {
+      return Buffer.byteLength(one) + ':' + one;
+    }).join('');
+  const signature = crypto.sign('sha256', Buffer.from(tbs), p.key)
+    .toString('base64url');
+  return 'HOBA result="' + [p.kid, p.challenge, p.nonce,
+                            p.signature || signature].join('.') + '"';
+}
+
+function basicOf(text) {
+  return 'Basic ' + Buffer.from(text).toString('base64');
+}
+
+function tokenOf(claims, more) {
+  const said = Object.assign({ scheme: 'bearer', verified: true,
+    claims: Object.assign({ typ: 'Bearer', jti: 'j', scope:
+      'scim:read scim:write', client_id: 'app' }, claims) }, more || {});
+  return (said.scheme === 'dpop' ? 'DPoP ' : 'Bearer ') +
+    Buffer.from(JSON.stringify(said)).toString('base64url');
+}
+
+function authCases(keys) {
+  const out = [];
+  const add = function (steps, more) {
+    out.push(Object.assign({ steps: [].concat(steps).map(function (one) {
+      return Object.assign({ method: 'GET', target: '/scim/v2/Users',
+        need: 'read', at: 0 }, typeof one === 'string'
+        ? { authorization: one } : one);
+    }) }, more || {}));
+  };
+  const none = {};
+  const product = { flags: { verifiesCredentials: true,
+    opensTestControls: false, autoCreates: false,
+    restrictsUnscopedPeople: true } };
+  // Nothing, and nothing this service offers.
+  [{}, product, { settings: { 'scim.authDiscovery': true } },
+   { settings: { 'scim.digestMd5': true } },
+   { settings: { 'scim.authRealm': ' a "b" é ', 'scim.scopeRead': 'r',
+                 'scim.scopeWrite': 'w' } },
+   { settings: { 'scim.authRealm': '"é"' } },
+   { settings: { 'scim.authBearer': false, 'scim.authBasic': false,
+                 'scim.authDigest': false, 'scim.authHoba': false,
+                 'scim.authCookie': false, 'scim.authClientCert': false } },
+   { settings: { 'scim.authBasic': false } }].forEach(function (more) {
+    ['none', 'read', 'write'].forEach(function (need) {
+      [none, { authorization: 'Negotiate x' }, { authorization: ' ' },
+       { authorization: 'Digest x' }, { authorization: basicOf('alice:x') },
+       { authorization: tokenOf({}) },
+       { cookie: '{"id":"s1","username":"alice","acr":"2"}' }
+      ].forEach(function (step) {
+        add(Object.assign({ need: need }, step), more);
+      });
+    });
+  });
+  // Tokens.
+  [{}, { username: 'bob', sub: 'x' }, { sub: 'app' },
+   { sub: 'urn:sts:client:app' }, { sub: 'urn:uuid:alice' },
+   { sub: 'urn:uuid:other' }, { sub: 'x', client_id: '' }, { sub: '' },
+   { typ: 'Refresh' }, { typ: undefined }, { jti: 'revoked' },
+   { scope: 'scim:read' }, { scope: 'scim:write' }, { scope: '' },
+   { scope: 'scim:readwrite' }, { scope: undefined },
+   { client_id: 'undeclared' }, { client_id: undefined }, { sub: ' ' }
+  ].forEach(function (claims) {
+    ['read', 'write', 'none'].forEach(function (need) {
+      add({ authorization: tokenOf(claims), need: need });
+      add({ authorization: tokenOf(claims, { scheme: 'dpop',
+        jkt: 'abcdefghijklmnopq' }), need: need }, product);
+    });
+  });
+  add(tokenOf({}, { verified: false }));
+  add([tokenOf({}, { refuse: { status: 401, code: 'STS-OAUTH-0002',
+    headers: { 'WWW-Authenticate': 'DPoP error="invalid_token"' },
+    body: { error: 'invalid_token', error_description: 'Too old.' } } })]);
+  add([tokenOf({}, { refuse: { body: {} } })]);
+  // Basic.
+  ['alice:x', 'alice:', ':x', ' :x', 'alice', '', 'a:b:c', ' alice :x',
+   'alice:invalid', 'alice:wrong', 'alice:app', 'blocked:x', 'denied:x',
+   'nosession:x', 'uncounted:x', 'é:x'].forEach(function (text) {
+    add(basicOf(text));
+    add(Object.assign({ authorization: basicOf(text), need: 'write' }),
+        product);
+  });
+  ['Basic', 'Basic ', 'basic ' + Buffer.from('a:b').toString('base64'),
+   'BASIC   ' + Buffer.from('a:b').toString('base64url') + '==',
+   'Basic YTpiYQ', 'Basic YTpiYR==', 'Basic *&^', 'Basic YT pi',
+   'Basic /zo/', '  Basic YTpi  '].forEach(function (header) {
+    add(header);
+  });
+  // Digest: a first answer hands out the nonce drawn first.
+  const digests = [{}, { password: 'other' }, { algorithm: 'SHA-512-256' },
+    { algorithm: 'SHA-256-sess' }, { algorithm: 'sha-256' },
+    { algorithm: 'MD5' }, { algorithm: 'MD5-sess' }, { algorithm: 'SHA-1' },
+    { algorithm: '' }, { qop: 'auth-int' }, { qop: 'AUTH' }, { qop: '' },
+    { nc: '' }, { cnonce: '' }, { cnonce: null }, { username: '' },
+    { username: ' alice ' }, { nonce: '' }, { nonce: 'made-up' },
+    { response: '' }, { response: 'ABC' }, { uri: '/scim/v2/Groups' },
+    { uri: '' }, { uri: null }, { userhash: 'true' }, { userhash: 'TRUE' },
+    { userhash: 'false' }, { method: 'POST' }, { realm: 'Other' },
+    { username: 'a\\"b' }, { username: 'denied' }];
+  digests.forEach(function (more) {
+    [{}, { settings: { 'scim.digestMd5': true } }].forEach(function (how) {
+      add([none, digestOf(1, more)], how);
+    });
+  });
+  add([none, digestOf(1, { response: digestOf(1)
+    .split('response="')[1].slice(0, -1).toUpperCase() })]);
+  add([none, digestOf(1), digestOf(1), digestOf(1, { nc: '00000002' }),
+       digestOf(1, { nc: '00000002', cnonce: 'd' })]);
+  add([none, { authorization: digestOf(1), at: 299000 },
+       { authorization: digestOf(1, { nc: '2' }), at: 300000 },
+       { authorization: digestOf(1, { nc: '3' }), at: 300001 },
+       { authorization: digestOf(1, { nc: '4' }), at: 300002 }]);
+  add([none, none, none, none, digestOf(1), digestOf(10)],
+      { settings: { 'scim.maxDigestNonces': 2 } });
+  add([none, digestOf(1)], { cluster: 'used' });
+  add([none, digestOf(1)], { cluster: 'away' });
+  add([none, digestOf(1)], product);
+  ['Digest', 'Digest username=alice', 'Digest username="a, b", nonce="',
+   'Digest a==,b="c\\"d"', 'Digest nonce="x" username="y" response=z']
+    .forEach(function (header) {
+      add([none, header]);
+    });
+  // HOBA: the challenge is the third value the first answer draws.
+  const hobas = [{}, { nonce: 'n2' }, { kid: 'k2' }, { kid: 'k3' },
+    { kid: 'kec' }, { kid: 'kbad' }, { kid: 'none' },
+    { key: keys.other.privateKey }, { origin: 'https://sts.example' },
+    { origin: 'http://sts.example:8443' }, { realm: 'x' }, { alg: '1' },
+    { challenge: 'made-up' }, { signature: '***' }, { signature: 'AAAA' },
+    { nonce: '' }, { nonce: 'a.b' }];
+  hobas.forEach(function (more) {
+    add([none, hobaOf(3, keys, more)]);
+  });
+  [['https://sts.example', 'https://sts.example:443'],
+   ['http://sts.example/realm/a', 'http://sts.example:80'],
+   ['HTTPS://sts.example:1/x', 'https://sts.example:1']]
+    .forEach(function (pair) {
+      add([none, hobaOf(3, keys, { origin: pair[1] })], { base: pair[0] });
+    });
+  add([none, hobaOf(1, keys)], product);
+  add([none, hobaOf(3, keys), hobaOf(3, keys),
+       hobaOf(3, keys, { nonce: 'n2' })]);
+  add([none, { authorization: hobaOf(3, keys), at: 300000 },
+       { authorization: hobaOf(3, keys, { nonce: '2' }), at: 300001 },
+       { authorization: hobaOf(3, keys, { nonce: '3' }), at: 300002 }]);
+  add([none, hobaOf(3, keys), hobaOf(3, keys, { nonce: '2' }),
+       hobaOf(3, keys, { nonce: '3' }), hobaOf(3, keys)],
+      { settings: { 'scim.maxHobaSeen': 2 } });
+  add([none, none, none, hobaOf(3, keys), hobaOf(9, keys)],
+      { settings: { 'scim.maxHobaChallenges': 2 } });
+  add([none, hobaOf(3, keys)], { cluster: 'used' });
+  add([none, hobaOf(3, keys)], { cluster: 'away' });
+  ['HOBA', 'HOBA result=a.b.c', 'HOBA result="a.b.c.d.e"',
+   'HOBA result="..."'].forEach(function (header) {
+    add([none, header]);
+  });
+  // A session, and a certificate.
+  ['{"id":"s1","username":"alice","acr":""}', '{"id":"s1","username":" "}',
+   '{"id":"s1","username":"denied","acr":"1"}'].forEach(function (cookie) {
+    add({ cookie: cookie });
+    add({ cookie: cookie, authorization: 'Other x' });
+    add({ cookie: cookie, need: 'write' }, product);
+  });
+  [{ kind: 'none' }, { kind: 'revoked', code: 'STS-PKI-0117' },
+   { kind: 'revoked' }, { kind: 'notStored' }, { kind: 'storedTwice' },
+   { kind: 'refused' }, { kind: 'unknown' },
+   { kind: 'application', name: 'app', fingerprint: 'AB' },
+   { kind: 'application', name: 'undeclared' },
+   { kind: 'stored', name: 'alice', dn: 'uid=alice', fingerprint: 'AB' },
+   { kind: 'stored', name: 'alice', dn: '' },
+   { kind: 'subject', dn: 'CN=x', fingerprint: 'AB' },
+   { kind: 'subject', dn: 'CN=x' }, { kind: 'subject', dn: '' }
+  ].forEach(function (certificate) {
+    [{}, product].forEach(function (more) {
+      ['none', 'read', 'write'].forEach(function (need) {
+        add({ certificate: certificate, need: need }, more);
+      });
+      add({ certificate: certificate, authorization: 'Other x' }, more);
+    });
+  });
+  // Registering a HOBA key, and using it.
+  const pem = function (key) {
+    return key.export({ type: 'spki', format: 'pem' });
+  };
+  const register = function (more) {
+    return Object.assign({ register: Object.assign({
+      pub: pem(keys.other.publicKey), kid: 'new', username: 'bob' },
+    more || {}) });
+  };
+  const as = function (step, name, authenticated) {
+    return Object.assign({ cookie: JSON.stringify({ id: 's', username: name,
+      acr: '1', authenticated: authenticated }) }, step);
+  };
+  const registrations = [register(), register({ pub: '' }),
+    register({ pub: 'junk' }), register({ pub: pem(keys.ec.publicKey) }),
+    register({ pub: pem(keys.pss.publicKey) }), register({ kid: '' }),
+    register({ kid: 'a.b' }), register({ kid: 'a b' }),
+    register({ kid: ' new ' }), register({ kid: 'k1' }),
+    register({ kid: 'k1', username: 'alice' }), register({ username: '' }),
+    register({ username: ' ' }), register({ username: 'zoe' }),
+    register({ username: 'a,b' }), as(register(), 'bob', true),
+    as(register(), 'BOB', true), as(register(), 'alice', true),
+    as(register(), 'bob', false), as(register({ username: '' }), 'bob', true),
+    as(register({ username: 'zoe' }), 'zoe', true)];
+  registrations.forEach(function (step) {
+    add(step);
+    add(step, product);
+  });
+  add([none, register(), hobaOf(3, keys, { kid: 'new',
+    key: keys.other.privateKey }), register({ pub: pem(keys.own.publicKey) }),
+  hobaOf(3, keys, { kid: 'new', nonce: '2', key: keys.other.privateKey }),
+  hobaOf(3, keys, { kid: 'new', nonce: '3' })]);
+  add(register(), { settings: { 'scim.authHoba': false } });
+  return out;
+}
+
+async function auth(ROOT) {
+  const load = function (name) {
+    return require(path.join(ROOT, name));
+  };
+  const { ScimAuth } = load('scim/scim_auth');
+  const pair = function (kind, options) {
+    return crypto.generateKeyPairSync(kind, options);
+  };
+  const keys = { own: pair('rsa', { modulusLength: 2048 }),
+                 other: pair('rsa', { modulusLength: 2048 }),
+                 ec: pair('ec', { namedCurve: 'P-256' }),
+                 pss: pair('rsa-pss', { modulusLength: 2048 }) };
+  const der = function (key) {
+    return key.export({ type: 'spki', format: 'der' }).toString('base64');
+  };
+  const held = ['k1 ' + der(keys.own.publicKey),
+                'k2 ' + der(keys.other.publicKey),
+                'kec ' + der(keys.ec.publicKey), 'kbad AAAA'];
+  const state = {};
+  let one = null;
+  let step = null;
+  let now = 0;
+  const seen = [];
+  const hashes = {};
+  const errorCodes = load('common/error_codes');
+  const real = load('common/crypto');
+  let drawn = 0;
+  const stsCrypto = Object.assign({}, real, {
+    randomBytes: function (n) { return filled(++drawn, n); },
+    httpDigestHash: function (name, text) {
+      const hex = real.httpDigestHash(name, text);
+      if (name !== 'sha256') {
+        hashes[name + ' ' + text] = hex;
+      }
+      return hex;
+    }
+  });
+  const flag = function (name, or) {
+    return function () {
+      return one.flags && name in one.flags ? one.flags[name] : or;
+    };
+  };
+  const mode = Object.assign({}, load('common/mode'), {
+    verifiesCredentials: flag('verifiesCredentials', false),
+    opensTestControls: flag('opensTestControls', true),
+    autoCreates: flag('autoCreates', true),
+    restrictsUnscopedPeople: flag('restrictsUnscopedPeople', false),
+    gatesScim: function () { return true; },
+    valueInForce: function (key) { return config.value(key); }
+  });
+  const BASE = { 'scim.authDiscovery': false, 'scim.digestMd5': false,
+    'scim.digestPassword': 'shared', 'scim.digestNonceSeconds': 300,
+    'scim.hobaMaxAgeSeconds': 300, 'scim.maxDigestNonces': 100,
+    'scim.maxHobaChallenges': 100, 'scim.maxHobaSeen': 100 };
+  const config = { value: function (key) {
+    return Object.assign({}, BASE, one.settings || {})[key];
+  } };
+  const verify = function (username, password) {
+    return password === 'invalid' ? { ok: false, reason: 'reserved-refusal' }
+      : password === 'wrong' ? errorCodes.mark({ ok: false, reason: 'no' },
+                                               'STS-SCIM-0036')
+        : password === 'app' ? { ok: true, reason: 'app-password',
+                                 appPassword: { name: 'mail' } }
+          : { ok: true };
+  };
+  const sessionOf = function (req) {
+    if (!req.headers.cookie) {
+      return null;
+    }
+    const said = JSON.parse(req.headers.cookie);
+    return { id: said.id, acr: said.acr, authenticated: said.authenticated,
+             user: { username: said.username } };
+  };
+  const gateOf = function (c) {
+    return { revoked: { ok: true }, notStored: { ok: false,
+      error: 'NOT_STORED', why: 'nowhere' },
+    storedTwice: { ok: false, error: 'STORED_TWICE', why: 'twice' },
+    refused: { ok: false, error: 'OTHER', why: 'other' },
+    application: { ok: true, identity: { accepted: true,
+      kind: 'application', username: c.name } },
+    stored: { ok: true, identity: { accepted: true, stored: true,
+      kind: 'person', username: c.name, dn: c.dn } },
+    subject: { ok: true } }[c.kind];
+  };
+  const directory = fakeDirectory(state);
+  directory.personsHolding = function (name) {
+    return directory.allPersons().filter(function (entry) {
+      return entry.attributes[name.toLowerCase()];
+    });
+  };
+  const websecurity = load('common/websecurity');
+  websecurity.doorBlocked = function (door, req, name) {
+    return name === 'blocked' ? {} : null;
+  };
+  ['doorFailed', 'doorSucceeded'].forEach(function (act) {
+    websecurity[act] = function (door, req, name) {
+      seen.push(act + ' ' + name);
+    };
+  });
+  load('common/helpers').nameForSubject = function (sub) {
+    return sub === 'urn:uuid:alice' ? 'alice' : '';
+  };
+  load('admin-ui/admin_rbac').rolesOf = function (name) {
+    return { groups: [{ cn: 'g-' + name }] };
+  };
+  load('ssf/account_signals').credentialChanged = function (row) {
+    seen.push('signal ' + row.username + ' ' + row.changeType);
+  };
+  const RealDate = Date.now;
+  Date.now = function () { return now; };
+  const out = [];
+  try {
+    for (one of authCases(keys)) {
+      Object.assign(state, { entries: seed(), made: 0, settled: [] });
+      state.entries['uid=alice,' + PEOPLE].hobapublickey = held.slice(0);
+      drawn = 0;
+      const turnstile = new ScimAuth(Object.assign(ScimAuth.defaultDeps(), {
+        stsCrypto: stsCrypto, mode: mode, config: config,
+        directory: directory,
+        credentials: { verify: verify,
+          verifyAsync: function (username, password) {
+            return Promise.resolve(verify(username, password));
+          } },
+        baseUrlOf: function () { return one.base || ORIGIN; },
+        dpop: { presentedAccessToken: function (req, res) {
+          const said = JSON.parse(Buffer.from(
+            req.headers.authorization.split(' ')[1], 'base64url')
+            .toString());
+          const no = said.refuse;
+          if (!no) {
+            return said;
+          }
+          if (no.code) {
+            errorCodes.mark(res, no.code);
+          }
+          Object.keys(no.headers || {}).forEach(function (name) {
+            res.set(name, no.headers[name]);
+          });
+          if (no.status) {
+            res.status(no.status);
+          }
+          res.json(no.body);
+          return null;
+        } },
+        stats: { isRevoked: function (jti) { return jti === 'revoked'; },
+          recordAuthentication: function (row) {
+            if (row.presented === 'uncounted') {
+              throw new Error('no');
+            }
+            seen.push(['recorded', row.presented, row.method,
+                       row.amr.join(' '), row.note].join(' | '));
+          } },
+        authn: { sessionOf: sessionOf,
+          startSession: function (res, name, amr, acr, protocol, options) {
+            if (name === 'nosession') {
+              throw new Error('no');
+            }
+            seen.push(['session', name, options.key, options.application]
+              .join(' | '));
+            return { id: 'sid-' + name, user: { username: name } };
+          } },
+        accessGate: { RESOURCE: { SCIM: 'scim' },
+          ACTION: { READ: 'read', WRITE: 'write' },
+          check: function (asked) {
+            seen.push(['asked', asked.action, asked.subject.name,
+              (asked.requiredRoles || []).join(' '),
+              (asked.subject.groups || []).join(' '),
+              asked.subject.sessionId || '', asked.context.method,
+              asked.context.path, asked.context.scheme].join(' | '));
+            return asked.subject.name === 'denied'
+              ? { allowed: false, why: 'Not today.' } : { allowed: true };
+          } },
+        tlsServer: { dnRfc4514: function (subject) { return subject.dn; } },
+        audit: { failure: function (code, row) {
+          seen.push(['audit', code, row.target, row.summary].join(' | '));
+        } },
+        clusterClaims: { claim: function () {
+          return Promise.resolve(one.cluster
+            ? { ok: false, reason: one.cluster, why: 'gone' }
+            : { ok: true });
+        } },
+        scopePolicy: { declares: function (application) {
+          return application === 'app';
+        } },
+        loadTlsClientCertificates: function () {
+          return { checkSocket: function () {
+            if (step.certificate.kind === 'unknown') {
+              throw new Error('no');
+            }
+            return gateOf(step.certificate);
+          } };
+        },
+        digestNonces: new Map(), digestCounts: new Map(),
+        hobaChallenges: new Map(), hobaSeen: new Map()
+      }));
+      const answers = [];
+      for (step of one.steps) {
+        now = 1000000 + step.at;
+        seen.length = 0;
+        const c = step.certificate;
+        const headers = {};
+        ['authorization', 'cookie'].forEach(function (name) {
+          if (step[name] !== undefined) {
+            headers[name] = step[name];
+          }
+        });
+        const req = { method: step.method, originalUrl: step.target,
+          url: step.target, headers: headers,
+          certificateRevocation: c && c.kind === 'revoked'
+            ? (c.code ? errorCodes.mark({ refused: true, why: 'gone' },
+                                        c.code)
+              : { refused: true, why: 'gone' }) : null,
+          socket: c && c.kind !== 'none' ? { authorized: true,
+            getPeerCertificate: function () {
+              return { subject: { dn: c.dn === undefined ? 'CN=other'
+                                    : c.dn },
+                       fingerprint256: c.fingerprint };
+            } } : {} };
+        if (step.register) {
+          headers['content-type'] = 'application/x-www-form-urlencoded';
+          req.body = new URLSearchParams(step.register).toString();
+        }
+        const answer = step.register ? turnstile.registerHobaKey(req)
+          : await turnstile.authenticateSpent(req, step.need);
+        answers.push({ answer: copy(answer), code: codeOf(answer) || null,
+                       seen: seen.slice(0), entries: step.register
+                         ? copy(state.entries) : undefined });
+      }
+      const published = turnstile.schemesForConfig(ORIGIN).concat(
+        turnstile.schemesBeyondTheCanonicalList(ORIGIN));
+      out.push(Object.assign({}, one, { answers: answers,
+        published: published, primary: turnstile.primarySchemeId(),
+        describes: turnstile.describe() }));
+    }
+  } finally {
+    Date.now = RealDate;
+  }
+  return { origin: ORIGIN, hashes: hashes, held: held, cases: out };
+}
+
 async function build(ROOT) {
   require(path.join(ROOT, 'common/protocol_stack'));
   // The copy the service itself loaded, with its resources declared.
@@ -1199,8 +1711,9 @@ async function build(ROOT) {
     realm: await realm(ROOT, SCIMMY),
     filter: filters(SCIMMY, scim),
     patch: await patches(SCIMMY, scim),
-    // The last: it takes the service's own modules apart.
-    service: await service(ROOT)
+    // The last two take the service's own modules apart.
+    service: await service(ROOT),
+    auth: await auth(ROOT)
   };
 }
 

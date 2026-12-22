@@ -5,6 +5,9 @@
 //! directory and the same answers `tests/tools/scim-vectors.js` puts under
 //! Node.
 
+// Each test file uses a part of it.
+#![allow(dead_code)]
+
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use indexmap::IndexMap;
@@ -634,4 +637,79 @@ pub fn endpoint(world: World) -> Endpoint {
         },
         cells: Arc::new(OneCell),
     }
+}
+
+/// One family of `scim-node.json`, where the vectors have been made.
+pub fn vectors(family: &str) -> Option<Json> {
+    let dir = std::env::var("STS_CRYPTO_VECTORS").ok()?;
+    let path = std::path::Path::new(&dir).join("scim-node.json");
+    let text = std::fs::read_to_string(path).ok()?;
+    let all: Json = serde_json::from_str(&text).ok()?;
+    Some(all[family].clone())
+}
+
+pub fn s(v: &Json) -> &str {
+    v.as_str().unwrap_or_default()
+}
+
+pub fn rows(v: &Json) -> &[Json] {
+    v.as_array().map_or(&[], Vec::as_slice)
+}
+
+/// The directory every case starts from.
+pub fn seed() -> State {
+    let mut state = State::default();
+    let mut at = |dn: &str, n: usize, held: Json| {
+        let mut all = Attributes::new();
+        all.insert("entryuuid".to_string(), vec![format!("id-{n}")]);
+        for (name, values) in held.as_object().into_iter().flatten() {
+            let values = rows(values).iter().map(|v| s(v).to_string());
+            all.insert(name.clone(), values.collect());
+        }
+        state.entries.insert(dn.to_string(), all);
+    };
+    let person = |name: &str| format!("uid={name},ou=users,dc=x");
+    let group = |name: &str| format!("cn={name},ou=groups,dc=x");
+    at(
+        &person("alice"),
+        1,
+        json!({
+            "uid": ["alice"], "cn": ["alice cn"], "sn": ["Sn"],
+            "mail": ["a@x"], "title": ["Dr"], "givenname": ["Al"],
+            "manager": [person("bob")], "federationlink": ["p|i|s1"],
+        }),
+    );
+    for (n, name) in [
+        (2, "bob"),
+        (3, "admin"),
+        (4, "sec"),
+        (5, "boot"),
+        (6, "parent"),
+        (7, "last"),
+    ] {
+        let mut held = json!({
+            "uid": [name], "cn": [format!("{name} cn")], "sn": ["Sn"],
+        });
+        if name == "bob" {
+            held["departmentnumber"] = json!(["D"]);
+        }
+        at(&person(name), n, held);
+    }
+    at(
+        &group("staff"),
+        11,
+        json!({
+            "cn": ["staff"], "description": ["d"],
+            "member": [person("alice"), group("inner")],
+        }),
+    );
+    for (n, name) in [
+        (12, "inner"),
+        (13, "role"),
+        (14, "secadmins"),
+        (15, "parent"),
+    ] {
+        at(&group(name), n, json!({ "cn": [name] }));
+    }
+    state
 }
