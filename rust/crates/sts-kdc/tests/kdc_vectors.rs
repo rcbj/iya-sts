@@ -27,17 +27,23 @@ use sts_kerberos::Krb5Result;
 
 #[path = "kdc_vectors/delegation.rs"]
 mod delegation;
+#[path = "kdc_vectors/exchanges.rs"]
+mod exchanges;
 #[path = "kdc_vectors/kdc.rs"]
 mod kdc;
 #[path = "kdc_vectors/rules.rs"]
 mod rules;
 
 fn vectors(section: &str) -> Option<Json> {
+    vectors_of("kdc-node.json", section)
+}
+
+fn vectors_of(file: &str, section: &str) -> Option<Json> {
     let Ok(dir) = std::env::var("STS_CRYPTO_VECTORS") else {
         eprintln!("STS_CRYPTO_VECTORS is not set: {section} not compared");
         return None;
     };
-    let path = std::path::Path::new(&dir).join("kdc-node.json");
+    let path = std::path::Path::new(&dir).join(file);
     let Ok(text) = std::fs::read_to_string(&path) else {
         eprintln!("{} is not there: {section} not compared", path.display());
         return None;

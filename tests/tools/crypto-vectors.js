@@ -6632,6 +6632,11 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./kdc-vectors.js').build(ROOT);
                    } },
+                 // Its pre-authentication: kdc-preauth-vectors.js.
+                 { file: 'kdc-preauth-node.json',
+                   build: function () {
+                     return require('./kdc-preauth-vectors.js').build(ROOT);
+                   } },
                  // /admin-api, in process (#444, phase 4): mgmt-api-vectors.js.
                  { file: 'mgmt-api-node.json',
                    build: function () {

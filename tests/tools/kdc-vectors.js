@@ -1477,7 +1477,9 @@ const fakeProviders = function (W, ask, msgs) {
   return { fast: fast, pkinit: pkinit };
 };
 
-const buildKdcVectors = async function (ROOT) {
+// `more`, when given, puts its own requests to the same KDC in place of the
+// ones below: kdc-preauth-vectors.js, with providers that are not made up.
+const buildKdcVectors = async function (ROOT, more) {
   const at = function (file) { return require(path.join(ROOT, file)); };
   const config = at('common/config.js');
   const mode = at('common/mode.js');
@@ -1664,10 +1666,14 @@ const buildKdcVectors = async function (ROOT) {
     };
   });
   patch(p, 'preauthProvider', function () {
-    return function () { return W.fast ? providers.fast : null; };
+    return function () {
+      return W.realFast || (W.fast ? providers.fast : null);
+    };
   });
   patch(p, 'pkinitProvider', function () {
-    return function () { return W.pkinit ? providers.pkinit : null; };
+    return function () {
+      return W.realPkinit || (W.pkinit ? providers.pkinit : null);
+    };
   });
   const providers = fakeProviders(W, ask, msgs);
 
@@ -1807,6 +1813,11 @@ const buildKdcVectors = async function (ROOT) {
   patch(crypto, 'krb5RandomKey', function (before) {
     return function (etype) { return draw(before(etype).length); };
   });
+  patch(crypto, 'randomBytes', function (before) {
+    return function (n) {
+      return W.realFast || W.realPkinit ? Buffer.from(draw(n)) : before(n);
+    };
+  });
   let encrypting = null;
   patch(crypto, 'krb5Encrypt', function (before) {
     encrypting = before;
@@ -1869,6 +1880,8 @@ const buildKdcVectors = async function (ROOT) {
     into.push(Object.assign(row, { now: W.now, product: !!W.product,
       offset: W.offset || 0, legacy: W.legacy !== false, fast: !!W.fast,
       pkinit: !!W.pkinit, anonymous: W.anonymous !== false,
+      realFast: !!W.realFast, realPkinit: !!W.realPkinit,
+      second: W.second || {},
       wrapFails: !!W.wrapFails, indicators: W.indicators || [],
       indicatorProblem: W.indicatorProblem || '',
       claimsBroken: W.personClaims === 'broken',
@@ -1938,7 +1951,8 @@ const buildKdcVectors = async function (ROOT) {
         t.session.key, 7, auth) } });
     return msgs.encKdcReq({ msgType: 12, reqBody: { raw: body },
       padata: (o.noTicket ? [] : [{ type: PA.TGS,
-        value: o.brokenApReq || apReq }]).concat(o.padata || []) });
+        value: o.brokenApReq || apReq }]).concat(o.padata || [],
+        o.over ? await o.over(apReq, t.session) : []) });
   };
   // A ticket made by hand, under a key this KDC or its partner holds.
   const made = async function (o) {
@@ -2006,10 +2020,31 @@ const buildKdcVectors = async function (ROOT) {
   };
   const wantsRbcd = { type: PA.OPTIONS, value: msgs.encPaPacOptions([3]) };
 
+  // What every row's own settings lie over, and the providers' keys.
+  const settle = function () {
+    enter({});
+    seen.forEach(function (key) { out.settings[key] = config.value(key); });
+    ['armor', 'otp', 'dh', 'kx'].forEach(function (label) {
+      [17, 18, 19, 20, 23].forEach(function (etype) {
+        out.keys[label + ' ' + etype] = hex(keyFor(etype, label));
+      });
+    });
+  };
+
   try {
     // The world the helpers build their tickets in is nobody's: what they
     // ask is thrown away by the next `enter()`.
     enter({});
+    if (more) {
+      await more({ at: at, W: W, put: put, enter: enter, ask: ask, asReq:
+        asReq, tgsReq: tgsReq, bodyOf: bodyOf, ticketOf: ticketOf, stamp:
+        stamp, person: person, service: service, longTerm: longTerm, made:
+        made, hours: hours, out: out, web: web,
+      encrypting: function () { return encrypting.apply(null, arguments); },
+      sealed: function () { return sealed; } });
+      settle();
+      return out;
+    }
 
     // ---- The AS exchange.
     const alice = { cname: person('alice') };
@@ -2793,14 +2828,7 @@ const buildKdcVectors = async function (ROOT) {
           crealm: got.crealm, cname: got.cname })
         : { code: got.errorCode, reason: got.reason } }, out.minted);
     }
-    // What every row's own settings lie over, and the providers' keys.
-    enter({});
-    seen.forEach(function (key) { out.settings[key] = config.value(key); });
-    ['armor', 'otp', 'dh', 'kx'].forEach(function (label) {
-      [17, 18, 19, 20, 23].forEach(function (etype) {
-        out.keys[label + ' ' + etype] = hex(keyFor(etype, label));
-      });
-    });
+    settle();
   } finally {
     held.reverse().forEach(function (undo) { undo(); });
   }
@@ -2817,4 +2845,6 @@ const build = async function (ROOT) {
            kdc: await buildKdcVectors(ROOT) };
 };
 
-module.exports = { build: build };
+module.exports = { build: build, buildKdcVectors: buildKdcVectors,
+  // What kdc-preauth-vectors.js builds its own rows with.
+  helpers: { hex: hex, keyFor: keyFor, spoil: spoil, NOW: NOW } };

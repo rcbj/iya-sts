@@ -11,6 +11,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{LazyLock, Mutex};
 
 use serde_json::{json, Value as Json};
+use sts_crypto::signer::InPlace;
 use sts_kdc::claims::{ClaimInput, ClaimSpec};
 use sts_kdc::delegation::{
     CertificateIdentity, Decision, Delegation, DelegationPolicy, PartyFacts,
@@ -29,6 +30,8 @@ use sts_kdc::kdc::{
 };
 use sts_kdc::pac::DelegationSpec;
 use sts_kdc::ports::{KdcClock, KdcMode, Secret};
+use sts_kdc::preauth::fast::Fast;
+use sts_kdc::preauth::PreauthRealm;
 use sts_kdc::principals::{
     long_term_key, KerberosRealm, NameKind, People, Principal, RetainedKeys,
     SignOut,
@@ -47,7 +50,7 @@ use super::{bytes, js, list, to_hex, vectors, Tally};
 /// The questions whose order is the KDC's own, and compared. The lookups
 /// are answered by name instead: Node looks the same principal up again
 /// where this KDC still holds it.
-const ORDERED: [&str; 13] = [
+const ORDERED: [&str; 16] = [
     "gate",
     "roleChoice",
     "signIn",
@@ -61,10 +64,13 @@ const ORDERED: [&str; 13] = [
     "openTgs",
     "ticketIndicators",
     "outdatedKey",
+    "codeHeld",
+    "code",
+    "claim",
 ];
 
 /// Everything a row's KDC asks, answered as Node was.
-struct World<'a> {
+pub struct World<'a> {
     v: &'a Json,
     row: &'a Json,
     entries: Entries<'a>,
@@ -126,7 +132,7 @@ impl<'a> World<'a> {
         self.answer(&format!("{kind} {}@{realm}", name.join("/")))
     }
 
-    fn ask(&self, kind: &str, q: Json) -> &'a Json {
+    pub fn ask(&self, kind: &str, q: Json) -> &'a Json {
         self.asked
             .lock()
             .unwrap()
@@ -790,7 +796,7 @@ fn settings_of(v: &Json, row: &Json) -> Table {
     Table(all)
 }
 
-struct Seen {
+pub struct Seen {
     asked: Json,
     events: Json,
     unknown: Vec<String>,
@@ -798,7 +804,7 @@ struct Seen {
 }
 
 /// Runs one KDC over a row's world.
-fn over<T>(
+pub fn over<T>(
     v: &Json,
     row: &Json,
     run: impl FnOnce(&Kdc<'_>, &World<'_>) -> T,
@@ -808,6 +814,27 @@ fn over<T>(
     let settings = settings_of(v, row);
     let stored = records(&row["trusts"]);
     let trusts = Trusts::read(&realm.id, &stored, &settings, &world);
+    let fast = Fast {
+        realm: PreauthRealm {
+            realm: &realm,
+            settings: &settings,
+            mode: &world,
+            clock: &world,
+            random: &world,
+            database: &world,
+            claims: &world,
+            threads: &InPlace,
+            krbtgt_unavailable: "",
+        },
+        codes: &world,
+    };
+    let preauth: Option<&dyn Preauth> = if world.is("realFast") {
+        Some(&fast)
+    } else if world.is("fast") {
+        Some(&world)
+    } else {
+        None
+    };
     let kdc = Kdc {
         realm: &realm,
         default_realm: &realm.realm,
@@ -832,7 +859,7 @@ fn over<T>(
         failures: &world,
         claims: &world,
         records: &world,
-        preauth: world.is("fast").then_some(&world as &dyn Preauth),
+        preauth,
         pkinit: world.is("pkinit").then_some(&world as &dyn Pkinit),
     };
     let got = run(&kdc, &world);
@@ -845,7 +872,7 @@ fn over<T>(
     (got, seen)
 }
 
-fn compare(t: &mut Tally, row: &Json, seen: Seen) {
+pub fn compare(t: &mut Tally, row: &Json, seen: Seen) {
     let name = row["name"].as_str().unwrap();
     let ordered: Vec<Json> = list(&row["asked"])
         .iter()
@@ -894,7 +921,7 @@ fn opened(reply: &[u8], sealed: &Json) -> Result<Json, String> {
     Ok(json!({ "outer": to_hex(&rep.encode()), "plain": plain }))
 }
 
-fn is_reply(reply: &[u8]) -> bool {
+pub fn is_reply(reply: &[u8]) -> bool {
     matches!(reply.first(), Some(0x6b | 0x6d))
 }
 
@@ -944,7 +971,7 @@ async fn a_request_is_answered_as_node_answers_it() {
 }
 
 /// The exchange may be moved between a server's threads.
-fn movable<F: std::future::Future + Send>(f: F) -> F {
+pub fn movable<F: std::future::Future + Send>(f: F) -> F {
     f
 }
 

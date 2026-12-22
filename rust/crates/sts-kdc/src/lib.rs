@@ -14,6 +14,7 @@
 //! | [`s2k_grace`] | `kerberos/krb5_s2k_grace.js` |
 //! | [`delegation`] | `kerberos/krb5_delegation.ts` |
 //! | [`kdc`] | `kerberos/krb5_kdc.js` |
+//! | [`preauth`] | `kerberos/krb5_fast.ts` |
 //!
 //! Of the principals and the trusts it has the RULES: storing principals
 //! and editing trust records is not here. What it cannot decide by itself
@@ -33,6 +34,7 @@ pub mod kdc;
 pub mod ndr;
 pub mod pac;
 pub mod ports;
+pub mod preauth;
 pub mod principals;
 pub mod s2k_grace;
 pub mod sid_filter;
