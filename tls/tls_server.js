@@ -4506,7 +4506,9 @@ function recordIssuedTicket(socket, id) {
  * read barrier. Node writes nothing on the connection until `done` is
  * called (`TLSWrap::EncOut()`, `awaiting_new_session`), and one call
  * releases every ticket of the flight, so a socket's tickets are held
- * together and released by one flush.
+ * together and released by one flush — and so are every other socket's
+ * that issued tickets in the same turn of the event loop (the review of
+ * #3106): one commit, one budget, released together.
  *
  * @param socket - the issuing socket, or null
  * @param wrote - whether its row was written
@@ -4526,9 +4528,25 @@ function releaseTicket(socket, wrote, done) {
     log.debug("Leaving releaseTicket(). Joins the flight's flush.");
     return;
   }
+  // ONE COMMIT FOR EVERY SOCKET WAITING IN THIS TURN (the review of #3106).
+  // The wait itself is rcbj's decision (c) on #3105 and stays; what it cost
+  // was a flush, a timer and a race per socket. The window is the rest of
+  // the turn — every handshake the poll phase completed — so it adds no
+  // latency of its own; the minted flush already folds a call made while
+  // another is in flight into the next batch (`persistence_minted.js`).
+  if (ticketReleaseGroup) {
+    ticketReleaseGroup.push(socket);
+    log.debug("Leaving releaseTicket(). Joins this turn's flush.");
+    return;
+  }
+  const group = [socket];
+  ticketReleaseGroup = group;
   // On the next turn: every ticket of this flight has been issued by then,
   // since node emits them one after another inside one OpenSSL call.
   setImmediate(function () {
+    if (ticketReleaseGroup === group) {
+      ticketReleaseGroup = null;
+    }
     let timer = null;
     const late = new Promise(function (resolve) {
       timer = setTimeout(function () {
@@ -4547,13 +4565,15 @@ function releaseTicket(socket, wrote, done) {
       return null;
     }), late]).then(function () {
       clearTimeout(timer);
-      const all = socket.stsTicketsHeld || [];
-      socket.stsTicketsHeld = null;
-      if (!socket.destroyed) {
-        all.forEach(function (one) {
-          one();
-        });
-      }
+      group.forEach(function (member) {
+        const all = member.stsTicketsHeld || [];
+        member.stsTicketsHeld = null;
+        if (!member.destroyed) {
+          all.forEach(function (one) {
+            one();
+          });
+        }
+      });
     });
   });
   log.debug("Leaving releaseTicket(). After the flush.");
@@ -5022,6 +5042,8 @@ const TICKET_NAME_SHARED_ENTRIES = TlsProperties.TICKET_NAME_SHARED_ENTRIES;
 // before it is judged, and the pause between them (2026-10-27).
 const TICKET_NAME_BARRIERS = TlsProperties.TICKET_NAME_BARRIERS;
 const TICKET_RELEASE_WAIT_MS = TlsProperties.TICKET_RELEASE_WAIT_MS;
+// The sockets whose tickets wait for this turn's commit (`releaseTicket()`).
+let ticketReleaseGroup = null;
 const TICKET_NAME_BARRIER_PAUSE_MS = TlsProperties.TICKET_NAME_BARRIER_PAUSE_MS;
 // Rule 3ap: the replicated half describes itself to /admin/caches; each
 // listener's own record is reported beside its session cache.
@@ -9479,6 +9501,9 @@ module.exports = {
   heldListenerKeys: heldListenerKeys,
   // Exported for tests, which check these without opening a socket.
   splitPemCertificates: splitPemCertificates,
+  // How a verified ticket is let go (#3105), for the test that one commit
+  // releases every socket of a turn (the review of #3106).
+  releaseTicket: releaseTicket,
   // The RFC 4514 form of a subject. It now LIVES in common/helpers.js and is
   // re-exported here so that scim_auth.js and spiffe_auth.js — which require
   // this module for it and have done since before it moved — go on getting the
