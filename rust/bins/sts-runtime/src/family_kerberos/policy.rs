@@ -413,6 +413,26 @@ impl Policies {
             && (!self.world.mode.observes_risk_only()
                 || on("risk.enforceInDevelopment"))
     }
+
+    /// The refusal of a sign-in whose risk has to be decided on: a port with
+    /// nothing real behind it refuses. One answer for the KDC and for
+    /// `/authn/spnego`; `None` where risk decides nothing.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn refused_on_risk(&self, who: &str) -> Option<Unusable> {
+        if !self.enforces_risk() {
+            return None;
+        }
+        tracing::warn!(
+            "{}krb5: {who} was refused: risk.assessSignIns is on and its \
+             decisions are enforced here, and this runtime has no risk \
+             engine to ask yet.",
+            tag(codes::STS_RISK_0016)
+        );
+        Some(Unusable {
+            error_code: codes::STS_RISK_0016,
+            e_text: NOT_ASSESSED.to_string(),
+        })
+    }
 }
 
 /// What a client is told where no risk can be assessed: Node's own words
@@ -516,20 +536,10 @@ impl KdcPolicy for Policies {
         _detail: &'a SignInDetail,
     ) -> KdcFuture<'a, Option<Unusable>> {
         Box::pin(async move {
-            if !self.enforces_risk() {
-                return None;
-            }
-            tracing::warn!(
-                "{}krb5: {}@{kerberos_realm} was refused: risk.assessSignIns \
-                 is on and its decisions are enforced here, and this runtime \
-                 has no risk engine to ask yet.",
-                tag(codes::STS_RISK_0016),
+            self.refused_on_risk(&format!(
+                "{}@{kerberos_realm}",
                 name.join("/")
-            );
-            Some(Unusable {
-                error_code: codes::STS_RISK_0016,
-                e_text: NOT_ASSESSED.to_string(),
-            })
+            ))
         })
     }
 }

@@ -9,8 +9,9 @@
 //! on the crypto pool. The read barrier and the commit gate are the HTTP
 //! layer's, as for every route.
 //!
-//! NO RISK IS ASSESSED: this runtime has no risk engine, and a session is
-//! started here as a password sign-in starts one, without an assessment.
+//! NO RISK IS ASSESSED: this runtime has no risk engine. Where a sign-in's
+//! risk has to be decided on, no session is started, as the KDC issues no
+//! ticket there (`Policies::refused_on_risk()`).
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -630,15 +631,33 @@ impl KerberosFamily {
         });
         let mut detail = detail.as_object().cloned().unwrap_or_default();
         let request = page.arrived.session_request();
-        let session = p.sessions.start_session(
-            response,
-            username,
-            &factors.amr,
-            factors.acr,
-            VIA,
-            &mut detail,
-            Some(&request),
-        );
+        let risk = self.policies.refused_on_risk(client);
+        let session = if let Some(refused) = risk {
+            p.audit.audit(&json!({
+                "action": "session.refuse", "actor": username,
+                "errorCode": refused.error_code.to_string(),
+                "protocol": VIA, "channel": "http", "target": "",
+                "summary": format!(
+                    "a session for {username} was refused on risk at the \
+                     {VIA} door"
+                ),
+                "detail": {
+                    "application": application, "method": factors.method,
+                    "why": "no risk engine is there to assess it",
+                },
+            }));
+            None
+        } else {
+            p.sessions.start_session(
+                response,
+                username,
+                &factors.amr,
+                factors.acr,
+                VIA,
+                &mut detail,
+                Some(&request),
+            )
+        };
         let Some(session) = session else {
             tracing::info!(
                 "krb5-spnego-authn: the issuance policy refused a session \
