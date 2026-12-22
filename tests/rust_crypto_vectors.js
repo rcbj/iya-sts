@@ -902,9 +902,6 @@ async function krb5CodecFromRust(t, v) {
   const same = function (/** @type {any} */ a, /** @type {any} */ b) {
     return JSON.stringify(canon(a)) === JSON.stringify(canon(b));
   };
-  const tlvOf = function (/** @type {Uint8Array} */ b) {
-    return asn1.readTlv(b, 0);
-  };
   /** @type {Object<string, Array<Function>>} */
   const KINDS = {
     Ticket: [m.readTicket, m.encTicket],

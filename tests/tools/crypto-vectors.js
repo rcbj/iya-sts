@@ -777,7 +777,8 @@ function xmldsig() {
   let dsa = null;
   try {
     dsa = pair('dsa', { modulusLength: 2048, divisorLength: 256 });
-  } catch (e) {
+  } catch {
+    // An OpenSSL that makes no DSA key.
     dsa = null;
   }
   if (dsa) {
@@ -1784,7 +1785,8 @@ async function wssKeys() {
   const keyTypeOf = function (pem) {
     try {
       return String(crypto.recipientPublicKey(pem).asymmetricKeyType || '');
-    } catch (e) {
+    } catch {
+      // Not a certificate with a key: Rust answers none there.
       return null;
     }
   };
@@ -2699,7 +2701,8 @@ async function sigstore() {
                                     'pqc_x509.js'));
   const values = [
     null, true, 0, -0, 1, -17, 1e21, 1e20, 0.1, 1.5e-7, 123.456,
-    5e-324, 9007199254740993, '', 'plain', 'a"b\\c', 'tab\there\nnl\r',
+    // 2^53, the first integer whose successor is no double.
+    5e-324, 9007199254740992, '', 'plain', 'a"b\\c', 'tab\there\nnl\r',
     '\u0000\u0001\u001f\u007f', '  ', 'café 😀',
     [1, [2, [3, {}]], []],
     { b: 1, a: 2, A: 3, '': 4, 'é': 5, '😀': 6,
@@ -4394,7 +4397,7 @@ function schedulerVectors() {
                const guard = function (fn) {
                  try {
                    return fn(expr, t);
-                 } catch (e) {
+                 } catch {
                    return 'throws';
                  }
                };

@@ -374,7 +374,8 @@ function build(ROOT) {
     try {
       xml = hmacSign(envelope({ token: krbToken }), sigAlg,
                      '<wsse:Reference URI="#krb"/>');
-    } catch (e) {
+    } catch {
+      // A method this engine makes no signature with.
       return;
     }
     signed.push({ name: sigAlg.replace(/.*#/, '') + ' with a session key',
