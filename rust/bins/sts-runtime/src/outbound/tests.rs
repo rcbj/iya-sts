@@ -1,0 +1,342 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The door over real sockets, to servers of the test's own on loopback.
+
+#![allow(clippy::unwrap_used)] // tests
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use axum::extract::Request as Asked;
+use axum::response::IntoResponse;
+use serde_json::json;
+use sts_pki::listener::{bootstrap, ListenerCertificate, ListenerIdentity};
+use sts_tls::policy::{policy_for, ListenerKind};
+use sts_trust::outbound::policy::{Anchors, FEDERATION};
+use tokio::net::TcpListener;
+
+use super::*;
+use crate::listener::{build_context, TlsListener};
+use crate::stack::Stack;
+
+fn door(settings: &[(&str, &str)]) -> (Stack, Arc<OutboundDoor>) {
+    let own = Settings::new(
+        json!({ "persistence": { "mode": "memory" } }),
+        HashMap::new(),
+    );
+    for (key, value) in settings {
+        own.set_override(key, json!(value)).unwrap();
+    }
+    let stack = Stack::build(Arc::new(own)).unwrap();
+    let door = stack.trust.outbound.clone();
+    (stack, door)
+}
+
+fn ask(url: &str) -> Ask<'_> {
+    Ask {
+        family: &FEDERATION,
+        url,
+        method: Method::GET,
+        headers: vec![("x-asked", "yes".to_string())],
+        body: Vec::new(),
+        agent: "a-test",
+        timeout: Duration::from_secs(5),
+        cap: 1024,
+        ca: Vec::new(),
+        identity: None,
+        exemption: Exemption::default(),
+        signed_artifact: false,
+    }
+}
+
+async fn answers(
+    asked: Asked,
+    served: Arc<AtomicUsize>,
+) -> axum::response::Response {
+    served.fetch_add(1, Ordering::SeqCst);
+    match asked.uri().path() {
+        "/moved" => (
+            axum::http::StatusCode::FOUND,
+            [("location", "/echo")],
+            "gone",
+        )
+            .into_response(),
+        "/large" => vec![b'x'; 5000].into_response(),
+        "/slow" => {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            "late".into_response()
+        }
+        _ => {
+            let said = |name: &str| {
+                asked
+                    .headers()
+                    .get(name)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .to_string()
+            };
+            json!({
+                "method": asked.method().as_str(),
+                "target": asked.uri().to_string(),
+                "host": said("host"),
+                "agent": said("user-agent"),
+                "asked": said("x-asked"),
+                "length": said("content-length"),
+            })
+            .to_string()
+            .into_response()
+        }
+    }
+}
+
+fn router() -> (axum::Router, Arc<AtomicUsize>) {
+    let served = Arc::new(AtomicUsize::new(0));
+    let counted = served.clone();
+    let router = axum::Router::new()
+        .fallback(move |asked: Asked| answers(asked, counted.clone()));
+    (router, served)
+}
+
+/// A plain server, until the test ends.
+async fn plain() -> (u16, Arc<AtomicUsize>, tokio::task::JoinSet<()>) {
+    let (router, served) = router();
+    let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = tcp.local_addr().unwrap().port();
+    let mut tasks = tokio::task::JoinSet::new();
+    tasks.spawn(async move { axum::serve(tcp, router).await.unwrap() });
+    (port, served, tasks)
+}
+
+fn certificate(name: &str, ips: &[&str]) -> ListenerCertificate {
+    bootstrap(
+        &ListenerIdentity {
+            hostnames: vec![name.into()],
+            ips: ips.iter().map(ToString::to_string).collect(),
+            organisation: "a test".into(),
+            rsa_bits: 2048,
+            self_signed_years: 1,
+        },
+        "rsa",
+    )
+    .unwrap()
+}
+
+async fn secure(
+    certificate: &ListenerCertificate,
+) -> (u16, Arc<AtomicUsize>, tokio::task::JoinSet<()>) {
+    let (router, served) = router();
+    let settings = Settings::new(json!({}), HashMap::new());
+    let policy = policy_for(&settings, &ListenerKind::Main);
+    let applied = build_context(
+        "t",
+        &policy,
+        std::slice::from_ref(certificate),
+        &[],
+        Some(true),
+    )
+    .unwrap();
+    let listener = TlsListener::new("t", "t", 0, applied, true);
+    let tcp = listener.bind("127.0.0.1:0").await.unwrap();
+    let port = tcp.local_addr().unwrap().port();
+    let mut tasks = tokio::task::JoinSet::new();
+    tasks.spawn(async move {
+        listener.serve(tcp, router).await;
+    });
+    (port, served, tasks)
+}
+
+const PLAIN: (&str, &str) = ("federation.outboundAllowHttp", "true");
+
+#[tokio::test]
+async fn a_request_goes_out_as_it_was_asked_and_a_redirect_comes_back() {
+    let (_stack, door) = door(&[PLAIN]);
+    let (port, served, _tasks) = plain().await;
+    let url = format!("http://127.0.0.1:{port}/echo?a=b");
+    let answer = door
+        .send(Ask {
+            method: Method::POST,
+            body: b"four".to_vec(),
+            ..ask(&url)
+        })
+        .await
+        .unwrap();
+    let said: serde_json::Value = serde_json::from_slice(&answer.body).unwrap();
+    assert_eq!(answer.status, 200);
+    assert_eq!(said["method"], "POST");
+    assert_eq!(said["target"], "/echo?a=b");
+    assert_eq!(said["host"], format!("127.0.0.1:{port}"));
+    assert_eq!(said["asked"], "yes");
+    assert_eq!(said["length"], "4");
+    assert!(said["agent"].as_str().unwrap().ends_with("(a-test)"));
+
+    let url = format!("http://127.0.0.1:{port}/moved");
+    let answer = door.send(ask(&url)).await.unwrap();
+    assert_eq!((answer.status, answer.header("location")), (302, "/echo"));
+    assert_eq!(served.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn an_answer_is_bounded_in_size_and_in_time() {
+    let (_stack, door) = door(&[PLAIN]);
+    let (port, _, _tasks) = plain().await;
+    let url = format!("http://127.0.0.1:{port}/large");
+    let refused = door.send(ask(&url)).await.unwrap_err();
+    assert_eq!(refused.how, How::TooLarge);
+    let url = format!("http://127.0.0.1:{port}/slow");
+    let refused = door
+        .send(Ask {
+            timeout: Duration::from_millis(200),
+            ..ask(&url)
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(refused.how, How::TimedOut);
+    let url = format!("http://127.0.0.1:{port}/{}", "p".repeat(9000));
+    let refused = door.send(ask(&url)).await.unwrap_err();
+    assert_eq!(refused.code, Some(codes::STS_HTTP_0035));
+    let url = format!("http://127.0.0.1:{port}/");
+    let refused = door
+        .send(Ask {
+            headers: vec![("x-asked", "h".repeat(17000))],
+            ..ask(&url)
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, Some(codes::STS_HTTP_0036));
+}
+
+#[tokio::test]
+async fn what_the_settings_and_the_mode_refuse_reaches_no_server() {
+    let (port, served, _tasks) = plain().await;
+    let url = format!("http://127.0.0.1:{port}/");
+    let product = ("global.mode", "product");
+    let any = ("security.outboundAllowedHosts", "*");
+    for (settings, how, code) in [
+        (vec![], How::Url, None),
+        (
+            vec![PLAIN, ("federation.outbound", "false")],
+            How::Off,
+            None,
+        ),
+        (
+            vec![PLAIN, any, product],
+            How::Url,
+            Some(codes::STS_FED_0112),
+        ),
+    ] {
+        let (_stack, door) = door(&settings);
+        let refused = door.send(ask(&url)).await.unwrap_err();
+        assert_eq!((refused.how, refused.code), (how, code), "{settings:?}");
+    }
+    // A signed document may come over http, and still not from inside.
+    let (_stack, door) =
+        door(&[product, ("security.outboundAllowedHosts", "")]);
+    let refused = door
+        .send(Ask {
+            signed_artifact: true,
+            ..ask(&url)
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(refused.how, How::Host);
+    let refused = door.send(ask("ftp://a.example/")).await.unwrap_err();
+    assert_eq!(refused.how, How::Url);
+    assert_eq!(served.load(Ordering::SeqCst), 0);
+}
+
+fn to(host: &str, port: u16, pems: &[String]) -> Destination {
+    Destination {
+        host: host.to_string(),
+        port,
+        address: Some("127.0.0.1".parse().unwrap()),
+        path: None,
+        tls: Some(Tls {
+            verify: Verify::Against(Anchors {
+                system: false,
+                pems: pems.to_vec(),
+            }),
+            identity: None,
+            assess: false,
+        }),
+    }
+}
+
+#[tokio::test]
+async fn a_server_is_who_was_asked_for_or_nothing_is_sent() {
+    let (_stack, door) = door(&[]);
+    let own = certificate("localhost", &["127.0.0.1"]);
+    let anchors = vec![own.cert_pem.clone()];
+    let (port, served, _tasks) = secure(&own).await;
+    for host in ["localhost", "LOCALHOST", "127.0.0.1"] {
+        let opened = door.connect(&to(host, port, &anchors)).await;
+        assert!(opened.is_ok(), "{host}: {:?}", opened.err());
+    }
+    for (host, anchors) in [
+        ("other.example", &anchors),
+        ("127.0.0.2", &anchors),
+        ("localhost", &vec![]),
+        (
+            "localhost",
+            &vec![certificate("localhost", &[]).cert_pem.clone()],
+        ),
+    ] {
+        let refused = door.connect(&to(host, port, anchors)).await.err();
+        assert_eq!(refused.unwrap().how, How::Peer, "{host}");
+    }
+    assert_eq!(served.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_whole_https_request_and_the_switch_that_verifies_nobody() {
+    let own = certificate("localhost", &[]);
+    let (port, served, _tasks) = secure(&own).await;
+    let url = format!("https://localhost:{port}/echo");
+    let (_stack, door_on) = door(&[]);
+    let answer = door_on
+        .send(Ask {
+            ca: vec![own.cert_pem.clone()],
+            ..ask(&url)
+        })
+        .await
+        .unwrap();
+    assert_eq!(answer.status, 200);
+    let refused = door_on.send(ask(&url)).await.unwrap_err();
+    assert_eq!(refused.how, How::Peer);
+    let skip = ("federation.outboundSkipTlsVerification", "true");
+    let (_stack, development) = door(&[skip]);
+    assert_eq!(development.send(ask(&url)).await.unwrap().status, 200);
+    // Product ignores it.
+    let (_stack, product) = door(&[
+        skip,
+        ("global.mode", "product"),
+        ("security.outboundAllowedHosts", "*"),
+    ]);
+    let refused = product.send(ask(&url)).await.unwrap_err();
+    assert_eq!(refused.how, How::Peer);
+    assert_eq!(served.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn a_connection_waits_for_a_place_and_gives_it_back() {
+    let (_stack, door) = door(&[
+        ("federation.outboundMaxSockets", "1"),
+        ("federation.outboundMaxTotalSockets", "2"),
+    ]);
+    let (port, _, _tasks) = plain().await;
+    let there = Destination {
+        tls: None,
+        ..to("127.0.0.1", port, &[])
+    };
+    let first = door.connect(&there).await.unwrap();
+    let mut second = pin!(door.connect(&there));
+    assert!(timeout(Duration::from_millis(200), second.as_mut())
+        .await
+        .is_err());
+    drop(first);
+    let second = timeout(Duration::from_secs(5), second).await.unwrap();
+    assert!(second.is_ok());
+    drop(second);
+    assert_eq!(door.sockets.held().total, 0);
+    assert!(door.sockets.held().per.is_empty());
+}

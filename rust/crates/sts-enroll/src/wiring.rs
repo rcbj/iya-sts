@@ -490,6 +490,8 @@ pub struct RuntimeParts {
     pub http: Arc<sts_http::HttpLayer>,
     /// The threads passwords, keys and certificates are made on.
     pub crypto: Arc<CryptoPool>,
+    /// What paranoid PKI mode asks of a certificate.
+    pub fields: Arc<dyn crate::ports::CertificateFields>,
 }
 
 /// `audit.record(row)` and `audit.failure(code, row)` into the audit log;
@@ -602,6 +604,7 @@ impl EnrollStack {
                 settings: parts.settings.clone(),
             }),
             gate: quiet.clone(),
+            fields: parts.fields.clone(),
             audit: Arc::new(RingAudit(parts.http.audit_log())),
             signals: quiet.clone(),
             monitor: monitor.clone(),
