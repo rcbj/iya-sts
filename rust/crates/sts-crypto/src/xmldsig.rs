@@ -1332,7 +1332,7 @@ struct RsaFloorVerdict {
 }
 
 /// `xmlRsaThumbprint()`: the hex SHA-256 of the SubjectPublicKeyInfo.
-fn rsa_thumbprint(key: &PKeyRef<Public>) -> String {
+pub(crate) fn rsa_thumbprint(key: &PKeyRef<Public>) -> String {
     let spki = key.public_key_to_der().unwrap_or_default();
     hash(MessageDigest::sha256(), &spki)
         .map(|d| d.iter().map(|b| format!("{:02x}", b)).collect())

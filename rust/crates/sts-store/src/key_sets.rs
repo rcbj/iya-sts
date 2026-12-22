@@ -178,8 +178,8 @@ impl KeySet {
 }
 
 /// `pq_jose.js`'s `PQ_ALGS`, in Node's order: the three ML-DSA sets, the
-/// two SLH-DSA sets, then the six composites.
-pub const PQ_ALGS: [&str; 11] = [
+/// two SLH-DSA sets, then the seven composites.
+pub const PQ_ALGS: [&str; 12] = [
     "ML-DSA-44",
     "ML-DSA-65",
     "ML-DSA-87",
@@ -187,6 +187,7 @@ pub const PQ_ALGS: [&str; 11] = [
     "SLH-DSA-SHAKE-128s",
     "ML-DSA-44-ES256",
     "ML-DSA-65-ES256",
+    "ML-DSA-65-ES384",
     "ML-DSA-87-ES384",
     "ML-DSA-44-Ed25519",
     "ML-DSA-65-Ed25519",
@@ -385,7 +386,7 @@ impl KeySets {
     }
 
     /// `pqKeysForAsync()`: the realm's set WITH its post-quantum half,
-    /// made on first use — the eleven keys of `PQ_ALGS`, off the async
+    /// made on first use — a key for each of `PQ_ALGS`, off the async
     /// threads — and joined to the stored set under Node's rule
     /// (`decideKeys()`: the same set at the same generation gains a member
     /// it lacked). A set another process gave its keys first is the one
@@ -1551,11 +1552,15 @@ impl KeySet {
                 candidates.retain(|(kid, key)| names(kid, key));
             }
         }
-        let own = [alg];
-        let algorithms =
-            algorithms.or(if own_alg { Some(&own[..]) } else { None });
+        // `ownVerifyOptions()`: the list comes from the keys this realm
+        // holds, never from the token — its alg where one of them is of it,
+        // and RS256, for the realm's certificates, otherwise.
+        let own = [if own_alg { alg } else { "RS256" }];
+        let algorithms = algorithms.or(Some(&own[..]));
         let mut first = None;
-        for (_, key) in &candidates {
+        for (_, key) in candidates {
+            // This realm's own key, so RFC 7518's floor and not a peer's.
+            let key = &key.held_to_rfc_floor();
             match sts_crypto::jws::verify_jws(
                 token, key, algorithms, checks, policy,
             ) {

@@ -138,7 +138,7 @@ pub fn cose_sign1_sign(
             spec.name
         ))
     };
-    if spec.family == CoseFamily::MlDsa {
+    if spec.family == CoseFamily::PostQuantum {
         let CoseSigningKey::PostQuantum(seed) = key else {
             return Err(wrong());
         };

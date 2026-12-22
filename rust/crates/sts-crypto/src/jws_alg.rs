@@ -82,8 +82,14 @@ pub enum Traditional {
 }
 
 impl Traditional {
-    /// The public key as the composite carries it: `x || y` for the EC
-    /// curves (no 0x04 prefix), the raw key for EdDSA.
+    /// Whether the half is ECDSA, which the draft's -07 writes in another
+    /// form than its -03 did (#2545); an EdDSA half is raw in both.
+    pub fn is_ecdsa(self) -> bool {
+        matches!(self, Traditional::Es256 | Traditional::Es384)
+    }
+
+    /// The public key in the -03 form: `x || y` for the EC curves, the raw
+    /// key for EdDSA. A -07 ECDSA key is one byte longer (0x04).
     pub fn public_len(self) -> usize {
         match self {
             Traditional::Es256 => 64,
@@ -93,6 +99,8 @@ impl Traditional {
         }
     }
 
+    /// The private key in the -03 form, the bare scalar; a -07 ECDSA half
+    /// is an ECPrivateKey.
     pub fn private_len(self) -> usize {
         match self {
             Traditional::Es256 => 32,
@@ -102,6 +110,8 @@ impl Traditional {
         }
     }
 
+    /// The signature in the -03 form, `r || s`; a -07 ECDSA half is a DER
+    /// Ecdsa-Sig-Value of varying length.
     pub fn signature_len(self) -> usize {
         match self {
             Traditional::Es256 => 64,
@@ -217,7 +227,7 @@ const fn composite(
 
 /// Every algorithm, in `crypto.js`'s order: the classical rows, then the
 /// post-quantum ones as `pq_jose.js` lists them.
-pub static ALGS: [JwsAlg; 25] = [
+pub static ALGS: [JwsAlg; 26] = [
     row("HS256", Family::Hmac(Hash::Sha256)),
     row("HS384", Family::Hmac(Hash::Sha384)),
     row("HS512", Family::Hmac(Hash::Sha512)),
@@ -262,6 +272,13 @@ pub static ALGS: [JwsAlg; 25] = [
         "COMPSIG-MLDSA65-ECDSA-P256-SHA512",
     ),
     composite(
+        "ML-DSA-65-ES384",
+        "ML-DSA-65",
+        Traditional::Es384,
+        Hash::Sha512,
+        "COMPSIG-MLDSA65-ECDSA-P384-SHA512",
+    ),
+    composite(
         "ML-DSA-87-ES384",
         "ML-DSA-87",
         Traditional::Es384,
@@ -292,6 +309,30 @@ pub static ALGS: [JwsAlg; 25] = [
 ];
 
 impl JwsAlg {
+    /// `pq_jose.publicKeyLengths(alg)` (#2685): the lengths an AKP `pub` may
+    /// have; none for an algorithm that is not post-quantum. An ECDSA
+    /// composite has two, one per revision of the draft (#2545).
+    pub fn akp_public_lengths(&self) -> Vec<usize> {
+        match self.family {
+            Family::MlDsa { public_len, .. } => vec![public_len],
+            // FIPS 205 table 2: 2n, and both sets here have n = 16.
+            Family::SlhDsa { .. } => vec![32],
+            Family::Composite(c) => {
+                let ml = match JwsAlg::by_name(c.ml_dsa).map(|a| a.family) {
+                    Some(Family::MlDsa { public_len, .. }) => public_len,
+                    _ => return Vec::new(),
+                };
+                let base = ml + c.traditional.public_len();
+                if c.traditional.is_ecdsa() {
+                    vec![base, base + 1]
+                } else {
+                    vec![base]
+                }
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// The row for a name, or `None` for one this service does not speak.
     pub fn by_name(name: &str) -> Option<&'static JwsAlg> {
         ALGS.iter().find(|alg| alg.name == name)

@@ -271,8 +271,10 @@ pub fn alg(name: &str) -> Option<JweAlg> {
 }
 
 /// RFC 7518 section 4.8.1.2 gives no ceiling and says a recipient SHOULD
-/// pick one (`PBES2_MAX_ITERATIONS`).
-pub const PBES2_MAX_ITERATIONS: u64 = 1_000_000;
+/// pick one (`PBES2_MAX_ITERATIONS`): what this service itself stretches by,
+/// because a `p2c` a sender chose is the sender choosing how long a thread
+/// here is held.
+pub const PBES2_MAX_ITERATIONS: u64 = PBES2_DEFAULT_ITERATIONS;
 /// OWASP's figure for PBKDF2-HMAC-SHA256 (ASVS 5.0.0 11.4.4), what every
 /// PBES2 JWE this service makes is stretched by (`PBES2_DEFAULT_ITERATIONS`,
 /// 8192 until #1512).
@@ -1587,6 +1589,8 @@ pub fn decrypt_compact(
             )));
         }
     }
+    // RFC 7516 section 4.1.13, before any key is used.
+    crate::jws::refuse_critical_extensions(&header, "JWE")?;
     let check_rest = |header: &Map<String, Json>| -> CryptoResult<()> {
         if header.get("zip").is_some_and(|z| !z.is_null() && z != "") {
             return Err(err(
@@ -1778,6 +1782,8 @@ pub fn decrypt_compact_derived(
     else {
         return decrypt_compact(compact, options);
     };
+    // A header that door refuses for its `crit` costs no PBKDF2.
+    crate::jws::refuse_critical_extensions(&header, "JWE")?;
     let p2s = header.get("p2s");
     let p2s_truthy = match p2s {
         None | Some(Json::Null) | Some(Json::Bool(false)) => false,

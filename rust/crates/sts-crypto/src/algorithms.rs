@@ -29,8 +29,11 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+use openssl::pkey::{PKey, Public};
 use serde_json::Value as Json;
 use sts_core::errors::ErrorCode;
+
+use crate::keys::{KeyPolicy, PEER_RSA_RFC_BITS};
 
 // ---------------------------------------------------------------------------
 // THE POLICY'S DOOR (#1368). Node's `signature_policy.ts` answers, for the
@@ -38,9 +41,8 @@ use sts_core::errors::ErrorCode;
 // surface — from the realm's lists (`keys.acceptedSigningAlgorithms`,
 // `cose.acceptedAlgorithms`, …), `keys.postQuantumSigning`,
 // `keys.eddsaSigning`, `keys.pqcOnly` and the mode — and `crypto.js` asks it
-// at its chokepoints. That module reads settings and the mode, so it is
-// wiring for a later phase; what lives in `crypto.js`, and so here, is the
-// asking. A caller hands the chokepoint a [`SignaturePolicy`]; [`AcceptAll`]
+// at its chokepoints. [`crate::signature_policy`] is that module over
+// the settings; what lives in `crypto.js`, and so here, is the asking. A caller hands the chokepoint a [`SignaturePolicy`]; [`AcceptAll`]
 // is what a realm with every list empty, post-quantum on and development
 // mode answers.
 // ---------------------------------------------------------------------------
@@ -64,6 +66,26 @@ pub trait SignaturePolicy: Send + Sync {
     fn sign_cause(&self, surface: Surface, alg: &str) -> Option<Cause> {
         let _ = (surface, alg);
         None
+    }
+
+    /// What the realm's MODE allows a short key, which `rsaKeyProblem()` and
+    /// `hmacKeyProblem()` ask for themselves (`mode.usesBrokenAlgorithms()`),
+    /// so it outranks what a caller said. `None` where no realm is asked.
+    fn key_policy(&self) -> Option<KeyPolicy> {
+        None
+    }
+
+    /// `peerRsaFloorBits()`: the smallest RSA key a peer may verify with.
+    fn peer_rsa_floor(&self) -> u32 {
+        PEER_RSA_RFC_BITS
+    }
+
+    /// `peerRsaGrandfathered()`: whether the realm recorded this key before
+    /// the floor existed and still honours the record. Nothing recorded is
+    /// `false`.
+    fn rsa_grandfathered(&self, key: &PKey<Public>) -> bool {
+        let _ = key;
+        false
     }
 }
 
@@ -405,7 +427,7 @@ impl Registry {
     }
 
     /// `coseIds(consumer)`: one consumer's COSE identifiers, in its order —
-    /// `cose` (the verifier, all twenty), `cose.status`, `cose.mdoc`.
+    /// `cose` (the verifier, all of them), `cose.status`, `cose.mdoc`.
     pub fn cose_ids(&self, consumer: &str) -> Vec<i64> {
         self.recorded(consumer)
             .iter()
@@ -483,7 +505,7 @@ mod tests {
 
     fn registry() -> &'static Registry {
         let r = Registry::get();
-        assert_eq!(r.rows().len(), 81, "the exported table loaded");
+        assert_eq!(r.rows().len(), 83, "the exported table loaded");
         r
     }
 
@@ -563,7 +585,7 @@ mod tests {
                 CoseFamily::EdDsa => "eddsa",
                 CoseFamily::RsaPkcs1 => "rsa-pkcs1",
                 CoseFamily::RsaPss => "rsa-pss",
-                CoseFamily::MlDsa => "pq",
+                CoseFamily::PostQuantum => "pq",
             };
             assert_eq!(engine["name"], alg.name, "{}", alg.id);
             assert_eq!(engine["family"], family, "{}", alg.id);

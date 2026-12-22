@@ -314,6 +314,14 @@ impl Stack {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn build(settings: Arc<Settings>) -> Result<Stack, String> {
         let mode = Mode::shared(settings.clone());
+        // Every JWS verification in the process asks this from here on
+        // (#1368): `crypto.js` requires the policy itself.
+        sts_crypto::signature_policy::install(Arc::new(
+            sts_crypto::signature_policy::RealmSignaturePolicy::new(
+                settings.clone(),
+                mode.clone(),
+            ),
+        ));
         let environment =
             Arc::new(SettingsEnvironment::new(settings.clone(), Vec::new()));
         let registry = Arc::new(RealmRegistry::new(environment));

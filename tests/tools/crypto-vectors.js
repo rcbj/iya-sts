@@ -230,10 +230,14 @@ async function jwe() {
 // A PBES2 JWE with its header's `p2c` replaced: the ciphertext no longer
 // matters, because the count is refused before anything is derived.
 function withP2c(compact, p2c) {
+  return withHeader(compact, { p2c: p2c });
+}
+
+function withHeader(compact, members) {
   const parts = compact.split('.');
   const header = JSON.parse(Buffer.from(parts[0], 'base64url')
     .toString('utf8'));
-  header.p2c = p2c;
+  Object.assign(header, members);
   parts[0] = Buffer.from(JSON.stringify(header), 'utf8')
     .toString('base64url');
   return parts.join('.');
@@ -277,7 +281,13 @@ async function jweRefusals() {
     // npm-tests runs in development, whose floor is RFC 7518's 1000.
     await refused('async', withP2c(compact, 999), 1000);
     await refused('async', withP2c(compact, '12x'), 1000);
+    await refused('async', withP2c(compact, 600001), 1000);
     await refused('async', withP2c(compact, 1000001), 1000);
+    // RFC 7516 section 4.1.13, on both doors, before the count is looked at.
+    const critical = withHeader(compact, { crit: ['b64'], b64: false,
+                                           p2c: 1 });
+    await refused('sync', critical, null);
+    await refused('async', critical, 1000);
   }
   return out;
 }
@@ -962,6 +972,254 @@ function xmldsig() {
            queries: queries, queryChecks: queryChecks, policies: policies };
 }
 
+// WHAT THE JOSE VERIFIERS REFUSE BEFORE A SIGNATURE IS CHECKED (#1368 and
+// after): `crit` (STS-KEYS-0271), a key of another kind (0272), an AKP key
+// of the wrong shape (0295), a time claim that is no number (0270), no
+// algorithm list (0258) and a peer RSA key under the floor (0274), through
+// verifyCompactJws() and verifyJws(), with the settings each runs under.
+function jwsRefusals() {
+  const errorCodes = require(path.join(ROOT, 'common', 'error_codes.js'));
+  const pemOf = function (key, type) {
+    return key.export({ type: type, format: 'pem' });
+  };
+  const pair = function (kind, options) {
+    const made = nodeCrypto.generateKeyPairSync(kind, options);
+    return { priv: made.privateKey, pem: pemOf(made.publicKey, 'spki'),
+             jwk: kind === 'rsa-pss' ? null
+               : made.publicKey.export({ format: 'jwk' }) };
+  };
+  const rsa = pair('rsa', { modulusLength: 2048 });
+  const rsa1024 = pair('rsa', { modulusLength: 1024 });
+  const rsa3072 = pair('rsa', { modulusLength: 3072 });
+  const pss = pair('rsa-pss', { modulusLength: 2048 });
+  const ec = pair('ec', { namedCurve: 'P-256' });
+  const ec384 = pair('ec', { namedCurve: 'P-384' });
+  const k1 = pair('ec', { namedCurve: 'secp256k1' });
+  const ed = pair('ed25519');
+  const ed448 = pair('ed448');
+  const secret = nodeCrypto.randomBytes(32);
+  const ml = pqJose.generate('ML-DSA-44');
+  const comp = pqJose.generate('ML-DSA-44-ES256');
+  const akp = function (alg, pub) {
+    return pqJose.akpPublicJwk(alg, pub);
+  };
+  const mlJwk = akp('ML-DSA-44', ml.pub);
+  const token = function (alg, key, claims, header) {
+    const enc = function (o) {
+      return Buffer.from(typeof o === 'string' ? o : JSON.stringify(o))
+        .toString('base64url');
+    };
+    const input = enc(Object.assign({ alg: alg }, header || {})) + '.' +
+      enc(claims || { sub: 'alice' });
+    const bytes = Buffer.from(input, 'ascii');
+    const signature = /^(HS|RS|PS|ES(256|384|512)$)/.test(alg)
+      ? nodeSignature(alg, key, bytes)
+      : crypto.jwsSignatureOver(alg, key, bytes);
+    return input + '.' + Buffer.from(signature).toString('base64url');
+  };
+  const rs = token('RS256', rsa.priv);
+  const hs = token('HS256', secret);
+  const eddsa = token('EdDSA', ed.priv);
+  const mlToken = token('ML-DSA-44', ml.priv);
+  const oct = { kty: 'oct', k: secret.toString('base64url') };
+  const PRODUCT = [['global.mode', 'product']];
+  const rows = [
+    ['RS256', rs, { pem: rsa.pem }, ['RS256']],
+    ['the composite', token('ML-DSA-44-ES256', comp.priv),
+     { jwk: akp('ML-DSA-44-ES256', comp.pub) }, ['ML-DSA-44-ES256']],
+    ['no list', rs, { pem: rsa.pem }, []],
+    ['HS256 with an RSA PEM', hs, { pem: rsa.pem }, ['HS256']],
+    ['HS256 with an RSA JWK', hs, { jwk: rsa.jwk }, ['HS256']],
+    ['HS256 keyed by PEM text',
+     token('HS256', Buffer.from(rsa.pem)),
+     { secret: Buffer.from(rsa.pem).toString('base64url') }, ['HS256']],
+    ['HS256 with the secret', hs, { secret: oct.k }, ['HS256']],
+    ['RS256 with an EC key', rs, { pem: ec.pem }, ['RS256']],
+    ['RS256 with an RSA-PSS key', rs, { pem: pss.pem }, ['RS256']],
+    ['PS256 with an RSA-PSS key', token('PS256', pss.priv),
+     { pem: pss.pem }, ['PS256']],
+    ['ES256 with a P-384 key', token('ES256', ec.priv), { jwk: ec384.jwk },
+     ['ES256']],
+    ['ES256K with a P-256 key', token('ES256K', k1.priv), { jwk: ec.jwk },
+     ['ES256K']],
+    ['ES256K', token('ES256K', k1.priv), { jwk: k1.jwk }, ['ES256K']],
+    ['EdDSA with an EC key', eddsa, { jwk: ec.jwk }, ['EdDSA']],
+    ['EdDSA with an RSA key', eddsa, { pem: rsa.pem }, ['EdDSA']],
+    ['EdDSA with Ed448', token('EdDSA', ed448.priv), { jwk: ed448.jwk },
+     ['EdDSA']],
+    ['ML-DSA with its key', mlToken, { jwk: mlJwk }, ['ML-DSA-44']],
+    ['ML-DSA, an AKP key with no alg', mlToken,
+     { jwk: { kty: 'AKP', pub: mlJwk.pub } }, ['ML-DSA-44']],
+    ['ML-DSA, an AKP key for another alg', mlToken,
+     { jwk: Object.assign({}, mlJwk, { alg: 'ML-DSA-65' }) },
+     ['ML-DSA-44']],
+    ['ML-DSA, an EC JWK', mlToken, { jwk: ec.jwk }, ['ML-DSA-44']],
+    ['ML-DSA, a short pub', mlToken,
+     { jwk: akp('ML-DSA-44', ml.pub.subarray(0, 100)) }, ['ML-DSA-44']],
+    ['a composite, a short pub', token('ML-DSA-44-ES256', comp.priv),
+     { jwk: akp('ML-DSA-44-ES256', comp.pub.subarray(0, 1300)) },
+     ['ML-DSA-44-ES256']],
+    ['a 1024-bit key', token('RS256', rsa1024.priv), { pem: rsa1024.pem },
+     ['RS256']],
+    ['a 1024-bit key in product', token('RS256', rsa1024.priv),
+     { pem: rsa1024.pem }, ['RS256'], {}, PRODUCT],
+    ['a 2048-bit peer key in product', rs, { pem: rsa.pem }, ['RS256'], {},
+     PRODUCT],
+    ['a 2048-bit key held to RFC 7518 in product', rs, { pem: rsa.pem },
+     ['RS256'], { rfcRsaFloor: true }, PRODUCT],
+    ['a 3072-bit key in product', token('PS256', rsa3072.priv),
+     { pem: rsa3072.pem }, ['PS256'], {}, PRODUCT],
+    ['a 2048-bit key in product, the floor lowered', rs, { pem: rsa.pem },
+     ['RS256'], {}, PRODUCT.concat([['keys.peerRsaMinBits', 2048]])],
+    ['a 3072-bit floor in development', rs, { pem: rsa.pem }, ['RS256'], {},
+     [['keys.peerRsaMinBits', 3072]]]
+  ];
+  [['b64', { crit: ['b64'], b64: false }],
+   ['exp', { crit: ['exp'], exp: 1 }],
+   ['two', { crit: ['one', 'two'], one: 1, two: 2 }],
+   ['empty', { crit: [] }],
+   ['not a list', { crit: 'b64', b64: false }],
+   ['null', { crit: null }],
+   ['a number', { crit: [1] }],
+   ['an empty name', { crit: [''] }],
+   ['registered', { crit: ['kid'], kid: 'x' }],
+   ['not carried', { crit: ['b64'] }]].forEach(function (row) {
+    rows.push(['crit: ' + row[0], token('RS256', rsa.priv, null, row[1]),
+               { pem: rsa.pem }, ['RS256']]);
+    rows.push(['crit, EdDSA: ' + row[0],
+               token('EdDSA', ed.priv, null, row[1]), { jwk: ed.jwk },
+               ['EdDSA']]);
+  });
+  // Ahead of the caller's list on the library path, after it on the other.
+  rows.push(['crit and an unlisted alg',
+             token('RS256', rsa.priv, null, { crit: ['b64'], b64: false }),
+             { pem: rsa.pem }, ['ES256']]);
+  ['"exp":"soon"', '"exp":null', '"exp":true', '"nbf":"now"',
+   '"exp":1,"nbf":"now"', '"exp":1', '"nbf":99999999999',
+   '"exp":99999999999.5', '"exp":[1]'].forEach(function (claims) {
+    rows.push([claims, token('RS256', rsa.priv, '{' + claims + '}'),
+               { pem: rsa.pem }, ['RS256']]);
+    rows.push([claims + ', EdDSA', token('EdDSA', ed.priv,
+                                         '{' + claims + '}'),
+               { jwk: ed.jwk }, ['EdDSA']]);
+  });
+  const run = function (fn) {
+    try {
+      return { ok: true, claims: fn() };
+    } catch (e) {
+      return { ok: false, code: errorCodes.codeOf(e) || '',
+               message: e.message };
+    }
+  };
+  return rows.map(function (row) {
+    const key = row[2].secret ? Buffer.from(row[2].secret, 'base64url')
+      : (row[2].jwk || row[2].pem);
+    const options = Object.assign({ algorithms: row[3] }, row[4] || {});
+    return underSettings(row[5] || [], function () {
+      return { name: row[0], token: row[1], key: row[2], algorithms: row[3],
+               rfcRsaFloor: options.rfcRsaFloor === true,
+               settings: row[5] || [],
+               compact: run(function () {
+                 return crypto.verifyCompactJws(row[1], key, options).claims;
+               }),
+               jws: run(function () {
+                 return crypto.verifyJws(row[1], key, options);
+               }) };
+    });
+  });
+}
+
+// THE REALM'S SIGNATURE POLICY (#1368): what signature_policy.ts's
+// acceptCause() and signCause() answer for every spelling of every surface
+// that has a list, under settings that change the answer. `verified` is
+// what the JOSE chokepoint then does with a token in each algorithm.
+function signaturePolicyVectors() {
+  const policy = require(path.join(ROOT, 'common', 'signature_policy.js'));
+  const registry = require(path.join(ROOT, 'common', 'crypto_impl',
+                                     'algorithm_registry.js'));
+  const SURFACES = ['jose', 'cose', 'httpsig', 'xml', 'di'];
+  const SCENARIOS = [
+    ['the defaults', []],
+    ['product', [['global.mode', 'product']]],
+    ['a JOSE accept list',
+     [['keys.acceptedSigningAlgorithms', 'RS256,ML-DSA-65']]],
+    ['a JOSE accept list, spaced',
+     [['keys.acceptedSigningAlgorithms', ' RS256 , ES256 ']]],
+    ['ES256K listed in product', [['global.mode', 'product'],
+      ['keys.acceptedSigningAlgorithms', 'RS256,ES256K']]],
+    ['ES256K signed with in product', [['global.mode', 'product'],
+      ['keys.signingAlgorithms', 'ES256K']]],
+    ['post-quantum off', [['keys.postQuantumSigning', false]]],
+    ['pqcOnly', [['keys.pqcOnly', true]]],
+    ['EdDSA on', [['keys.eddsaSigning', true]]],
+    ['a JOSE sign list', [['keys.signingAlgorithms', 'ES384']]],
+    ['a COSE accept list', [['cose.acceptedAlgorithms', 'ES256,ML-DSA-44']]],
+    ['a COSE sign list', [['cose.algorithms', 'ES256,ML-DSA-65-ES384']]],
+    ['a COSE sign list, post-quantum off',
+     [['cose.algorithms', 'ES256,ML-DSA-65-ES384'],
+      ['keys.postQuantumSigning', false]]],
+    ['an HTTP signature accept list',
+     [['oauth2.httpSignatureAcceptedAlgorithms', 'ES256,RS256']]]
+  ];
+  const secret = nodeCrypto.randomBytes(64);
+  const rsa = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const p256 = nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const k1 = nodeCrypto.generateKeyPairSync('ec',
+                                            { namedCurve: 'secp256k1' });
+  const pem = function (key, type) {
+    return key.export({ type: type, format: 'pem' });
+  };
+  const tokens = [['RS256', rsa], ['PS256', rsa], ['ES256', p256],
+                  ['ES256K', k1]].map(function (row) {
+    return { alg: row[0], publicKeyPem: pem(row[1].publicKey, 'spki'),
+             token: crypto.signJws({ sub: row[0] },
+                                   pem(row[1].privateKey, 'pkcs8'),
+                                   { algorithm: row[0], noTimestamp: true }) };
+  });
+  tokens.push({ alg: 'HS256', secret: secret.toString('base64url'),
+                token: crypto.signJws({ sub: 'HS256' }, secret,
+                  { algorithm: 'HS256', noTimestamp: true }) });
+  const errorCodes = require(path.join(ROOT, 'common', 'error_codes.js'));
+  return { tokens: tokens, scenarios: SCENARIOS.map(function (scenario) {
+    return underSettings(scenario[1], function () {
+      const causes = [];
+      SURFACES.forEach(function (surface) {
+        registry.on(surface).forEach(function (row) {
+          const name = String(row[surface]);
+          causes.push({ surface: surface, alg: name,
+                        accept: policy.acceptCause(surface, name),
+                        sign: policy.signCause(surface, name) });
+        });
+      });
+      causes.push({ surface: 'jose', alg: 'none',
+                    accept: policy.acceptCause('jose', 'none'),
+                    sign: policy.signCause('jose', 'none') });
+      return { name: scenario[0], settings: scenario[1], causes: causes,
+               verified: tokens.map(function (one) {
+                 const key = one.secret ? secret : one.publicKeyPem;
+                 const run = function (fn) {
+                   try {
+                     fn();
+                     return { ok: true };
+                   } catch (e) {
+                     return { ok: false, code: errorCodes.codeOf(e) || '',
+                              message: e.message };
+                   }
+                 };
+                 return { alg: one.alg,
+                          compact: run(function () {
+                            crypto.verifyCompactJws(one.token, key,
+                              { algorithms: [one.alg] });
+                          }),
+                          jws: run(function () {
+                            crypto.verifyJws(one.token, key,
+                              { algorithms: [one.alg] });
+                          }) };
+               }) };
+    });
+  }) };
+}
+
 // The XML rows of the one algorithm registry (#1368), as crypto.js reads
 // them: each SignatureMethod with its row id, and the DigestMethods. Rust's
 // tables are held to these, row for row and in order.
@@ -1631,10 +1889,15 @@ function webauthn() {
   const plan = [
     [-7, 'ec256'], [-35, 'ec384'], [-36, 'ec521'], [-8, 'ed25519'],
     [-8, 'ed448'], [-257, 'rsa'], [-258, 'rsa'], [-259, 'rsa'],
+    // Under a key on a curve its algorithm does not name (#2744).
+    [-7, 'k1'], [-7, 'ec384'], [-35, 'ec256'], [-36, 'ec384'],
     [-37, 'rsa'], [-38, 'rsa'], [-39, 'rsa'], [-9, 'ec256'], [-9, 'ec384'],
     [-51, 'ec384'], [-52, 'ec521'], [-47, 'k1'], [-19, 'ed25519'],
     [-19, 'ed448'], [-53, 'ed448'], [-65535, 'rsa'], [-257, 'rsa1024'],
-    [-48, 'ML-DSA-44'], [-49, 'ML-DSA-65'], [-50, 'ML-DSA-87']
+    [-48, 'ML-DSA-44'], [-49, 'ML-DSA-65'], [-50, 'ML-DSA-87'],
+    [-57, 'ML-DSA-87-ES384'], [-56, 'ML-DSA-65-ES384'],
+    [-55, 'ML-DSA-65-ES256'], [-54, 'ML-DSA-44-ES256'],
+    [-58, 'ML-DSA-44-Ed25519']
   ];
   const cose = plan.map(function (row) {
     const spec = crypto.coseSignatureAlg(row[0]);
@@ -1837,7 +2100,10 @@ function coseSign1Vectors(keyFor) {
     [-8, 'ed448'], [-257, 'rsa'], [-258, 'rsa'], [-259, 'rsa'],
     [-37, 'rsa'], [-38, 'rsa'], [-39, 'rsa'], [-9, 'ec256'], [-51, 'ec384'],
     [-52, 'ec521'], [-47, 'k1'], [-19, 'ed25519'], [-53, 'ed448'],
-    [-48, 'ML-DSA-44'], [-49, 'ML-DSA-65'], [-50, 'ML-DSA-87']
+    [-48, 'ML-DSA-44'], [-49, 'ML-DSA-65'], [-50, 'ML-DSA-87'],
+    [-57, 'ML-DSA-87-ES384'], [-56, 'ML-DSA-65-ES384'],
+    [-55, 'ML-DSA-65-ES256'], [-54, 'ML-DSA-44-ES256'],
+    [-58, 'ML-DSA-44-Ed25519']
   ];
   const rows = plan.map(function (row) {
     const spec = crypto.coseSignatureAlg(row[0]);
@@ -1859,8 +2125,13 @@ function coseSign1Vectors(keyFor) {
               privatePem: pair.privateKey.export({ type: 'pkcs8',
                                                    format: 'pem' }) };
     }
-    const sig = crypto.coseSign1Sign(row[0], privateKey, protectedBytes,
-                                     payload, { external: external });
+    // A composite is signed with only where the realm lists it (#2635).
+    const sig = underSettings(
+      [-54, -55, -56, -57, -58].indexOf(row[0]) >= 0
+      ? [['cose.algorithms', 'ES256,' + spec.name]] : [], function () {
+      return crypto.coseSign1Sign(row[0], privateKey, protectedBytes,
+                                  payload, { external: external });
+    });
     const tampered = Buffer.from(sig);
     tampered[tampered.length - 1] ^= 1;
     const verdict = function (bytes, aad) {
@@ -5594,6 +5865,9 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                  { file: 'jwe-node.json', build: jwe },
                  { file: 'c14n-node.json', build: c14n },
                  { file: 'xmldsig-node.json', build: xmldsig },
+                 { file: 'jws-refusals-node.json', build: jwsRefusals },
+                 { file: 'signature-policy-node.json',
+                   build: signaturePolicyVectors },
                  { file: 'xmlenc-node.json', build: xmlenc },
                  { file: 'secrets-node.json', build: secrets },
                  { file: 'krb5-dkim-node.json', build: kerberosAndDkim },

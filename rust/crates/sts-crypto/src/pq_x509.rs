@@ -6,9 +6,8 @@
 //! ML-KEM.
 //!
 //! * **The registry**: ML-DSA (RFC 9881), all twelve SLH-DSA sets (RFC
-//!   9909), ML-KEM (RFC 9935), and the sixteen composite ML-DSA signatures
-//!   of draft-ietf-lamps-pq-composite-sigs this build implements — the two
-//!   brainpool ones are recorded as missing, as in Node.
+//!   9909), ML-KEM (RFC 9935), and the eighteen composite ML-DSA signatures
+//!   of RFC 10073.
 //! * **SubjectPublicKeyInfo and PKCS#8** for every one, the PKCS#8 CHOICE's
 //!   three arms (`seed`, `expandedKey`, `both`) for ML-DSA and ML-KEM, the
 //!   parameters ABSENT (RFC 9881 section 3 — an explicit NULL makes
@@ -135,10 +134,10 @@ const fn rsa(bits: u32, pss: bool, sig_hash: SigHash, salt: usize) -> Trad {
     }
 }
 
-/// The sixteen composites this build implements, transcribed one entry at a
+/// RFC 10073's eighteen composites (#2545 added the two brainpool ones), transcribed one entry at a
 /// time as Node's are — the PSS parameters go by RSA SIZE and the pre-hash
 /// by ALGORITHM, so neither is derived from the name.
-pub const COMPOSITES: [Composite; 16] = [
+pub const COMPOSITES: [Composite; 18] = [
     Composite {
         id: "mldsa44-rsa2048-pss-sha256",
         name: "id-MLDSA44-RSA2048-PSS-SHA256",
@@ -239,6 +238,18 @@ pub const COMPOSITES: [Composite; 16] = [
         },
     },
     Composite {
+        id: "mldsa65-ecdsa-brainpoolp256r1-sha512",
+        name: "id-MLDSA65-ECDSA-brainpoolP256r1-SHA512",
+        oid: "1.3.6.1.5.5.7.6.47",
+        label: "COMPSIG-MLDSA65-ECDSA-BP256-SHA512",
+        mldsa: "ML-DSA-65",
+        ph: Prehash::Sha512,
+        trad: Trad::Ec {
+            curve: "brainpoolP256r1",
+            sig_hash: SigHash::Sha256,
+        },
+    },
+    Composite {
         id: "mldsa65-ed25519-sha512",
         name: "id-MLDSA65-Ed25519-SHA512",
         oid: "1.3.6.1.5.5.7.6.48",
@@ -256,6 +267,18 @@ pub const COMPOSITES: [Composite; 16] = [
         ph: Prehash::Sha512,
         trad: Trad::Ec {
             curve: "P-384",
+            sig_hash: SigHash::Sha384,
+        },
+    },
+    Composite {
+        id: "mldsa87-ecdsa-brainpoolp384r1-sha512",
+        name: "id-MLDSA87-ECDSA-brainpoolP384r1-SHA512",
+        oid: "1.3.6.1.5.5.7.6.50",
+        label: "COMPSIG-MLDSA87-ECDSA-BP384-SHA512",
+        mldsa: "ML-DSA-87",
+        ph: Prehash::Sha512,
+        trad: Trad::Ec {
+            curve: "brainpoolP384r1",
             sig_hash: SigHash::Sha384,
         },
     },
@@ -298,12 +321,6 @@ pub const COMPOSITES: [Composite; 16] = [
             sig_hash: SigHash::Sha512,
         },
     },
-];
-
-/// The two the draft defines and this build does not implement, and why.
-pub const COMPOSITE_MISSING: [(&str, &str, &str); 2] = [
-    ("id-MLDSA65-ECDSA-brainpoolP256r1-SHA512", "1.3.6.1.5.5.7.6.47", "brainpoolP256r1 is in no library in this dependency tree and in no browser. Writing the curve here to fill the gap would be inventing cryptography, which this project does not do."),
-    ("id-MLDSA87-ECDSA-brainpoolP384r1-SHA512", "1.3.6.1.5.5.7.6.50", "brainpoolP384r1, for the same reason as brainpoolP256r1 above."),
 ];
 
 const SIG_OIDS: [(&str, &str); 15] = [
@@ -383,7 +400,7 @@ static ALGS: std::sync::LazyLock<Vec<Alg>> = std::sync::LazyLock::new(|| {
             family: Family::Composite,
             usage: Use::Sig,
             oid: c.oid,
-            spec: "I-D.lamps-composite-sigs",
+            spec: "RFC.10073",
             composite: Some(c),
         });
     }
@@ -614,6 +631,8 @@ fn curve_nid(curve: &str) -> Nid {
     match curve {
         "P-256" => Nid::X9_62_PRIME256V1,
         "P-384" => Nid::SECP384R1,
+        "brainpoolP256r1" => Nid::BRAINPOOL_P256R1,
+        "brainpoolP384r1" => Nid::BRAINPOOL_P384R1,
         _ => Nid::SECP521R1,
     }
 }
@@ -622,20 +641,25 @@ fn curve_oid(curve: &str) -> &'static str {
     match curve {
         "P-256" => "1.2.840.10045.3.1.7",
         "P-384" => "1.3.132.0.34",
+        "brainpoolP256r1" => "1.3.36.3.3.2.8.1.1.7",
+        "brainpoolP384r1" => "1.3.36.3.3.2.8.1.1.11",
         _ => "1.3.132.0.35",
     }
 }
 
 fn field_len(curve: &str) -> usize {
     match curve {
-        "P-256" => 32,
-        "P-384" => 48,
+        "P-256" | "brainpoolP256r1" => 32,
+        "P-384" | "brainpoolP384r1" => 48,
         _ => 66,
     }
 }
 
 /// RFC 5915 ECPrivateKey WITHOUT the public key, as the draft pins.
-fn ec_private_key_der(curve: &str, scalar: &[u8]) -> CryptoResult<Vec<u8>> {
+pub(crate) fn ec_private_key_der(
+    curve: &str,
+    scalar: &[u8],
+) -> CryptoResult<Vec<u8>> {
     Ok(der::sequence(&[
         der::small_integer(1),
         der::octet_string(scalar),
@@ -649,6 +673,16 @@ fn ec_scalar_from_der(curve: &str, ec_der: &[u8]) -> CryptoResult<Vec<u8>> {
         .ok_or_else(|| err("The ECDSA half of this composite private key is not an ECPrivateKey."))?;
     if parts.len() < 2 {
         return Err(err("An ECPrivateKey has at least a version and a key."));
+    }
+    // A key that names its curve names this one (`tradPrivateKey()`).
+    if parts.iter().skip(2).any(|p| {
+        p.tag == 0xa0
+            && der::oid(curve_oid(curve)).is_ok_and(|oid| p.content != oid)
+    }) {
+        return Err(err(format!(
+            "The ECDSA half of this composite private key is not on {}.",
+            curve
+        )));
     }
     let raw = parts[1].content;
     let want = field_len(curve);
@@ -1034,10 +1068,9 @@ pub fn label_for(id: &str) -> String {
     match alg(id) {
         None => id.to_string(),
         Some(a) => match a.family {
-            Family::Composite => format!(
-                "{} (composite, draft)",
-                a.name.trim_start_matches("id-")
-            ),
+            Family::Composite => {
+                format!("{} (composite)", a.name.trim_start_matches("id-"))
+            }
             Family::MlKem => format!("{} (key establishment)", a.name),
             _ => a.name.to_string(),
         },
