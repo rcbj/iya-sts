@@ -1568,6 +1568,21 @@ class WsTrust {
     return /text\/xml/i.test(contentType || '') ? '1.1' : '1.2';
   }
 
+  // The trust namespace an answer is written in: the request element's own
+  // where it is a version this service speaks, else 1.3's. The value goes
+  // into the answer's markup, so it is one of the model's own and never the
+  // request's text (2026-12-22).
+  private trustNsFor(element): string {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.trustNsFor().");
+    const named = String((element && element.namespaceURI) || '');
+    const known = WsModel.termsOf('wst.namespace').some(function (one) {
+      return one.value === named;
+    });
+    log.debug("Leaving WsTrust.trustNsFor(). " + known);
+    return known ? named : WST_NS;
+  }
+
   // The request's own trust namespace, for a fault raised before
   // handleRst() has read it (#183); 1.3's when there is none.
   private trustNsOf(doc): string {
@@ -1575,7 +1590,7 @@ class WsTrust {
     log.debug("Entering WsTrust.trustNsOf().");
     const rst = doc ? firstByLocal(doc, 'RequestSecurityToken') : null;
     log.debug("Leaving WsTrust.trustNsOf().");
-    return (rst && rst.namespaceURI) || WST_NS;
+    return this.trustNsFor(rst);
   }
 
   // Is `node` inside one of them?
@@ -3642,11 +3657,17 @@ class WsTrust {
       }
       log.debug("Leaving WsTrust.delegatedSubject(). Product: " +
                 checked.subject + " via " + element + ".");
+      // READ FROM THE ASSERTION THAT VERIFIED (2026-12-22), never from the
+      // element around it: an Audience or a Delegate beside the assertion is
+      // the requester's own word, and it reached the delegation policy as
+      // the application the assertion was issued for.
       return { subject: checked.subject, element: element,
                both: !!(oboEl && actAsEl),
-               tokenId: this.delegatedTokenId(obo), tokenKind: 'assertion',
-               audiences: this.delegatedAudiences(obo),
-               delegates: this.delegatedDelegates(obo) };
+               tokenId: String(inner.getAttribute('ID') ||
+                               inner.getAttribute('AssertionID') || '').trim(),
+               tokenKind: 'assertion',
+               audiences: this.delegatedAudiences(inner),
+               delegates: this.delegatedDelegates(inner) };
     }
     const nameId = firstByLocal(obo, 'NameID') ||
       firstByLocal(obo, 'NameIdentifier');
@@ -4394,7 +4415,7 @@ class WsTrust {
     const signed = this.signedReading(doc, options.connection, false);
     const earlyVersion = this.detectSoapVersion(doc, contentType);
     const earlyRst = firstByLocal(doc, 'RequestSecurityToken');
-    const earlyNs = (earlyRst && earlyRst.namespaceURI) || WST_NS;
+    const earlyNs = this.trustNsFor(earlyRst);
     if (signed && signed.ok === false) {
       this.noteSignatureRefusal(signed);
       log.debug("Leaving WsTrust.handleRst(). The signature was refused.");
@@ -4448,7 +4469,7 @@ class WsTrust {
     }
     if (!opened.ok) {
       const openedRst = firstByLocal(doc, 'RequestSecurityToken');
-      const openedNs = (openedRst && openedRst.namespaceURI) || earlyNs;
+      const openedNs = openedRst ? this.trustNsFor(openedRst) : earlyNs;
       log.debug("Leaving WsTrust.handleRst(). The request would not open.");
       return this.encryptionFault(earlyVersion, opened, openedNs);
     }
@@ -4467,10 +4488,10 @@ class WsTrust {
     // Operation from the LAST path segment of RequestType, so any WS-Trust
     // version's namespace works (2004/04, 2005/02, or ws-sx 200512).
     const op = requestType.split('/').pop().toLowerCase();
-    // Echo the request's trust namespace in the response (whatever version the
-    // client used); fall back to 200512.
+    // Echo the request's trust namespace in the response, where it is a
+    // version this service speaks; fall back to 200512.
     const rstEl = firstByLocal(doc, 'RequestSecurityToken');
-    const trustNs = (rstEl && rstEl.namespaceURI) || WST_NS;
+    const trustNs = this.trustNsFor(rstEl);
     const statusTokenType = WsModel.relative('wst.status', 'tokenType',
                                              trustNs);
     const statusValid = WsModel.relative('wst.status', 'valid', trustNs);

@@ -1569,6 +1569,82 @@ function withoutCertificateText(signatureXml) {
 // verified since 2026-09-17** — see the SignedInfo note further down, where
 // the in-scope namespace declarations are put back before the engine reads it.
 // ---------------------------------------------------------------------------
+
+// WHAT AN ENVELOPED ds:Signature MAY CARRY (2026-12-22): one SignedInfo, one
+// SignatureValue, at most one KeyInfo, and in the KeyInfo the elements that
+// describe a key. The enveloped-signature transform leaves the Signature out
+// of the digest, so apart from SignedInfo nobody signed what is in it, and
+// SAML puts it AHEAD of the Subject: a NameID in a ds:Object verified with the
+// assertion and was the first NameID a reader found. The names are a list
+// rather than a rule about namespaces, because a reader here looks an element
+// up by its local name in any namespace; no name on it is one a protocol
+// reads. The prefix of an entry is the namespace it is accepted in.
+const SIGNATURE_PARTS = ['SignedInfo', 'SignatureValue', 'KeyInfo'];
+const WSSE_NS = 'http://docs.oasis-open.org/wss/2004/01/' +
+  'oasis-200401-wss-wssecurity-secext-1.0.xsd';
+const KEY_INFO_ELEMENTS = {
+  [DS_NS]: ['KeyName', 'KeyValue', 'RetrievalMethod', 'Transforms',
+            'Transform', 'MgmtData', 'RSAKeyValue', 'Modulus', 'Exponent',
+            'DSAKeyValue', 'P', 'Q', 'G', 'Y', 'J', 'Seed', 'PgenCounter',
+            'X509Data', 'X509IssuerSerial', 'X509IssuerName',
+            'X509SerialNumber', 'X509SKI', 'X509SubjectName',
+            'X509Certificate', 'X509CRL', 'PGPData', 'PGPKeyID',
+            'PGPKeyPacket', 'SPKIData', 'SPKISexp'],
+  'http://www.w3.org/2009/xmldsig11#': [
+    'ECKeyValue', 'NamedCurve', 'PublicKey', 'ECParameters', 'FieldID',
+    'Prime', 'GnB', 'TnB', 'PnB', 'M', 'K', 'K1', 'K2', 'K3', 'Curve', 'A',
+    'B', 'Base', 'Order', 'CoFactor', 'ValidationData', 'seed',
+    'DEREncodedKeyValue', 'KeyInfoReference', 'X509Digest'],
+  'http://www.w3.org/2001/04/xmldsig-more#': [
+    'ECDSAKeyValue', 'DomainParameters', 'NamedCurve', 'PublicKey', 'X', 'Y',
+    'PKCS7signedData'],
+  [WSSE_NS]: ['SecurityTokenReference', 'Reference', 'KeyIdentifier']
+};
+
+/**
+ * Says what an enveloped signature carries that is no part of a signature, so
+ * that nothing unsigned stands inside the element a caller goes on to read.
+ *
+ * @param sigEl - the ds:Signature
+ * @returns the problem as a sentence, or ''
+ */
+function foreignSignatureContent(sigEl) {
+  log.debug("Entering foreignSignatureContent().");
+  let keyInfo = null;
+  for (let c = sigEl.firstChild; c; c = c.nextSibling) {
+    if (c.nodeType !== 1) {
+      continue;
+    }
+    if (c.namespaceURI !== DS_NS ||
+        SIGNATURE_PARTS.indexOf(c.localName) < 0) {
+      log.debug("Leaving foreignSignatureContent(). A foreign child.");
+      return 'the Signature carries a <' + c.localName + '>, which its own ' +
+             'signature does not cover';
+    }
+    if (c.localName === 'KeyInfo') {
+      if (keyInfo) {
+        log.debug("Leaving foreignSignatureContent(). Two KeyInfos.");
+        return 'the Signature carries more than one <KeyInfo>';
+      }
+      keyInfo = c;
+    }
+  }
+  const inside = keyInfo ? keyInfo.getElementsByTagName('*') : [];
+  for (let i = 0; i < inside.length; i++) {
+    const names = Object.prototype.hasOwnProperty.call(KEY_INFO_ELEMENTS,
+      String(inside[i].namespaceURI))
+      ? KEY_INFO_ELEMENTS[inside[i].namespaceURI] : [];
+    if (names.indexOf(inside[i].localName) < 0) {
+      log.debug("Leaving foreignSignatureContent(). A foreign KeyInfo.");
+      return 'the Signature\'s <KeyInfo> carries a <' +
+             inside[i].localName + '>, which describes no key and which the ' +
+             'signature does not cover';
+    }
+  }
+  log.debug("Leaving foreignSignatureContent(). Nothing.");
+  return '';
+}
+
 /**
  * Verifies the signature on one named element and on no other, against the
  * certificates the caller trusts. It answers rather than throws.
@@ -1680,6 +1756,15 @@ function verifyXmlSignature(xml, opts) {
     return errorCodes.mark({ ok: false, present: true,
              why: 'the signature on this <' + wanted + '> cannot be ' +
                   'checked: ' + parts.problem }, 'STS-KEYS-0267');
+  }
+
+  // AND NOTHING BESIDE THEM: see foreignSignatureContent().
+  const foreign = foreignSignatureContent(sigEl);
+  if (foreign) {
+    log.debug('Leaving verifyXmlSignature(). Signature content: ' + foreign);
+    return errorCodes.mark({ ok: false, present: true,
+             why: 'the signature on this <' + wanted + '> cannot be ' +
+                  'accepted: ' + foreign }, 'STS-KEYS-0301');
   }
 
   // The reference must name THIS element. A signature whose reference points
@@ -1957,8 +2042,6 @@ function verifyXmlSignature(xml, opts) {
 // Who the certificate IS, whether it is revoked and whether the message is
 // fresh and new are the caller's questions too (`ws-trust/wstrust.ts`).
 // ===========================================================================
-const WSSE_NS = 'http://docs.oasis-open.org/wss/2004/01/' +
-  'oasis-200401-wss-wssecurity-secext-1.0.xsd';
 const WSU_NS = 'http://docs.oasis-open.org/wss/2004/01/' +
   'oasis-200401-wss-wssecurity-utility-1.0.xsd';
 const EXC_C14N = 'http://www.w3.org/2001/10/xml-exc-c14n#';

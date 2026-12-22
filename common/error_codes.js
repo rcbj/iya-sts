@@ -4949,6 +4949,12 @@ const CODES = [
       'signing.retire run, or revoking it again, tries again (#1392, ' +
       'rcbj\'s D4).',
     spec: 'none — the revocation stands' },
+  { code: 'STS-KEYS-0301',
+    summary: 'An XML signature was not accepted: its ds:Signature carries ' +
+      'something other than a SignedInfo, a SignatureValue and one KeyInfo ' +
+      'describing a key. The signature does not cover what stands inside ' +
+      'it.',
+    spec: 'refusal by the calling protocol' },
   { code: 'STS-PKI-0001',
     summary: 'A certificate-authority use case prefers a key algorithm this ' +
       'service cannot use, so its Issuing CA was built with the ' +

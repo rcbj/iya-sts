@@ -981,6 +981,7 @@ Raised from: common/crypto.js, common/pq_jose.js, common/keystore.js, common/sec
 | `STS-KEYS-0298` | The next signing key of a unit could not be minted when the key set, or a lazily added unit, was made. The current key still signs. The hourly rotation in product, or the next act that asks, tries again (#1392). | none — the current key still signs |
 | `STS-KEYS-0299` | A revoked signing key was withdrawn, and the tokens it signed could not all be revoked or the sessions holding them could not all be ended. The key is withdrawn and its certificate stays revoked; what was not ended is named in the log (#1392, rcbj's D4). | none — the revocation stands |
 | `STS-KEYS-0300` | A signing key whose certificate was revoked for keyCompromise could not be withdrawn at once: its grace could not be ended or the rotation off it failed. The certificate stays revoked; the next signing.retire run, or revoking it again, tries again (#1392, rcbj's D4). | none — the revocation stands |
+| `STS-KEYS-0301` | An XML signature was not accepted: its ds:Signature carries something other than a SignedInfo, a SignatureValue and one KeyInfo describing a key. The signature does not cover what stands inside it. | refusal by the calling protocol |
 
 ## STS-PKI
 
