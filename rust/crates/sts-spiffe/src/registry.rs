@@ -76,6 +76,13 @@ impl Selector {
     }
 }
 
+fn selectors_json(selectors: &[Selector]) -> Json {
+    selectors
+        .iter()
+        .map(|s| json!({ "type": s.kind, "value": s.value }))
+        .collect()
+}
+
 fn selector_texts(selectors: &[Selector]) -> Vec<String> {
     selectors
         .iter()
@@ -221,6 +228,26 @@ impl Registration {
         }
     }
 
+    /// The record as `/admin-api` answers it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn to_json(&self) -> Json {
+        json!({
+            "id": self.id, "dn": self.dn, "spiffeId": self.spiffe_id,
+            "parentId": self.parent_id,
+            "selectors": selectors_json(&self.selectors),
+            "x509SvidTtl": self.x509_svid_ttl,
+            "jwtSvidTtl": self.jwt_svid_ttl,
+            "dnsNames": self.dns_names, "federatesWith": self.federates_with,
+            "hint": self.hint, "admin": self.admin,
+            "downstream": self.downstream, "storeSvid": self.store_svid,
+            "expiresAt": self.expires_at,
+            "revisionNumber": self.revision_number, "origin": self.origin,
+            "svidsIssued": self.svids_issued, "lastSvidAt": self.last_svid_at,
+            "createdAt": self.created_at, "modifiedAt": self.modified_at,
+            "attributes": self.attributes, "expired": self.expired,
+        })
+    }
+
     /// `attributesFromRecord(record, existing)`.
     fn to_attributes(
         &self,
@@ -340,6 +367,20 @@ impl Agent {
             attestations: whole(a, "spiffeattestations"),
             attributes: a.clone(),
         }
+    }
+
+    /// The record as `/admin-api` answers it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn to_json(&self) -> Json {
+        json!({
+            "id": self.id, "dn": self.dn,
+            "attestationType": self.attestation_type,
+            "selectors": selectors_json(&self.selectors),
+            "banned": self.banned, "canReattest": self.can_reattest,
+            "svidHash": self.svid_hash, "expiresAt": self.expires_at,
+            "firstSeen": self.first_seen, "lastSeen": self.last_seen,
+            "attestations": self.attestations, "attributes": self.attributes,
+        })
     }
 }
 
