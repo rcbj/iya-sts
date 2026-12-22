@@ -334,14 +334,14 @@ files that hold these stores compile unchanged. What does change:
 | `sts-cluster` | `CommitGate` ends the unit: commit on 2xx to 4xx, roll back on 5xx, a panic or an error marked by the handler |
 | `sts-http`, `sts-ldap`, `sts-kerberos` | open a unit per request, operation and exchange |
 | handlers | those that turn a refusal into their protocol's answer, spawn, call a partner, or hold a value across an `await` and write it back |
-| `sts-guards` | the checks of 5.3; no bare `tokio::spawn`; an outbound write asks `inside_unit()` |
+| `sts-guards` | the checks of 5.3; no bare `tokio::spawn`; every job and every outward connection says why |
 
 **Order of work**: (1) one transaction per flush, realms first, which is right
 under every design (done, 2026-12-22); (2) the unit and the stores, with units off by default
 (`persistence.atomicUnits`; done, 2026-12-22); (3) the committer (done,
 2026-12-22); (4) the doors, one protocol at a time (HTTP done, 2026-12-22; LDAP
-and Kerberos when the runtime has them); (5) partner calls and jobs. Each step
-leaves the runtime working.
+and Kerberos when the runtime has them); (5) partner calls and jobs (done for
+what the runtime runs, 2026-12-22). Each step leaves the runtime working.
 
 **What is on when.** `persistence.atomicUnits` counts only where somebody SET
 it: the row's own default is Node's, `true`. Off, `Units::run()` runs the
@@ -385,8 +385,24 @@ operation as it is and every store writes at once, as before.
   the runtime yet) are numbered by one task that every waiting request
   shares, so it does not see what a unit has not committed. An act that
   writes a policy and waits for its number has to wait after its commit.
-* **Step 5**: no call to a partner is made through `unit::outside()` yet, and
-  no job runs in a unit. No bulk operation of the runtime declares its steps.
+* **A job is nobody's unit** (Node's writer 0), and the scheduler opens none.
+  A body that changes several rows for one thing runs them in a unit. One that
+  goes through many rows uses `Units::in_steps()`: a hundred items to a step,
+  each read again inside it. What a step did is reported after it is stored. A
+  step refused for one item is done again an item at a time, so that item
+  loses only itself; a store that is out ends the run, which is then a failed
+  run, and the next one goes on from there. The session sweep and the
+  account-set sweep work this way.
+* **An outbound write is held back inside a unit** (`unit::held_back()`,
+  STS-STORE-0212). The mail channel asks it; a message handed over inside a
+  unit stays queued. GNAP's push and the SCIM client ask it through the port
+  the runtime will fill.
+* **Step 5 is done for what the runtime runs.** No request of the runtime
+  calls a partner yet, so `unit::outside()` has no caller outside the tests:
+  each family that is wired in puts its call there. Nor is an import wired in;
+  when it is, it declares its steps with `unit::step()`. `unit_rules.rs` lists
+  every job and every outward connection with its reason, both ways, so a new
+  one fails until somebody has said which it is.
 
 **Tests under real concurrency:**
 

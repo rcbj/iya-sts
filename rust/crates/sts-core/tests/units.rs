@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Map, Value as Json};
+use sts_core::errors::codes;
 use sts_core::mode::Mode;
 use sts_core::realm::{self, RealmRegistry, SettingsEnvironment};
 use sts_core::realm_lifecycle::RealmLifecycle;
@@ -27,7 +28,7 @@ use sts_core::realm_store::{
 };
 use sts_core::settings::Settings;
 use sts_core::unit::{
-    self, Committer, Ended, InMemory, Later, Refusal, Units, Work,
+    self, Committer, Ended, InMemory, Later, Refusal, Steps, Units, Work,
 };
 
 struct World {
@@ -1138,4 +1139,117 @@ async fn work_on_another_thread_is_the_operations() {
     let w = world(true);
     let work = async { drop(unit::carried()) };
     assert!(committed(&w.units.run("op", work, always).await));
+}
+
+/// A store that can never take one value, and is out for good after `most`
+/// commits.
+struct Picky {
+    inner: InMemory,
+    left: AtomicU64,
+}
+
+impl Committer for Picky {
+    fn commit(&self, work: Work) -> Later<Result<(), Refusal>> {
+        if self.left.load(Ordering::Relaxed) == 0 {
+            return Box::pin(async {
+                Err(Refusal::not_stored("the test took the store away"))
+            });
+        }
+        self.left.fetch_sub(1, Ordering::Relaxed);
+        let poison = work
+            .parts
+            .iter()
+            .any(|p| p.written().iter().any(|k| k == "item 7"));
+        if poison {
+            return Box::pin(async {
+                Err(Refusal::permanent("no store can hold item 7"))
+            });
+        }
+        self.inner.commit(work)
+    }
+}
+
+/// What thirty items in steps of ten leave, and which were told stored.
+async fn thirty(on: bool, commits: u64) -> (Vec<String>, Vec<usize>, Steps) {
+    let w = world(on);
+    w.units.commit_through(Arc::new(Picky {
+        inner: InMemory::default(),
+        left: AtomicU64::new(commits),
+    }));
+    let map = w.store("a.items");
+    let items: Vec<usize> = (0..30).collect();
+    let mut told = Vec::new();
+    let steps = w
+        .units
+        .in_steps(
+            "a job",
+            &items,
+            10,
+            |i: &usize| {
+                map.set(&format!("item {i}"), json!(i));
+                map.set(&format!("name {i}"), json!(i));
+                (*i != 12).then_some(*i)
+            },
+            |i| {
+                assert!(!unit::inside(), "told inside a unit");
+                told.push(i);
+            },
+        )
+        .await;
+    let mut keys = map.keys();
+    keys.sort();
+    (keys, told, steps)
+}
+
+#[tokio::test]
+async fn a_bulk_operation_of_a_job_loses_only_the_item_that_is_to_blame() {
+    let (keys, told, steps) = thirty(true, u64::MAX).await;
+    assert_eq!((steps.passed_over, steps.stopped), (1, None));
+    assert_eq!(keys.len(), 58, "item 7 and its name, and nothing else");
+    assert!(!keys.contains(&"item 7".to_string()));
+    assert!(!keys.contains(&"name 7".to_string()));
+    let want: Vec<usize> = (0..30).filter(|i| ![7, 12].contains(i)).collect();
+    assert_eq!(told, want);
+
+    // The store goes away: the first step alone (11 tries, one an item)
+    // and the second are there, and nothing is told of the third.
+    let (keys, told, steps) = thirty(true, 12).await;
+    assert_eq!(steps.stopped.unwrap().code, codes::STS_STORE_0066);
+    assert_eq!(keys.len(), 38);
+    assert_eq!(told.last(), Some(&19));
+
+    // With units off every item is written, whatever the store says.
+    let (keys, told, _) = thirty(false, 0).await;
+    assert_eq!((keys.len(), told.len()), (60, 29));
+}
+
+#[tokio::test]
+async fn an_outbound_write_is_held_back_while_a_unit_is_open() {
+    let w = world(true);
+    assert_eq!(unit::held_back("a message"), None);
+    let end = w
+        .units
+        .run(
+            "tell",
+            async {
+                assert!(unit::held_back("a message").is_some());
+                let sent = Arc::new(AtomicUsize::new(0));
+                let after = sent.clone();
+                unit::after_commit(move || {
+                    assert_eq!(unit::held_back("a message"), None);
+                    after.fetch_add(1, Ordering::SeqCst);
+                });
+                let outside = unit::outside(async {
+                    unit::held_back("a message").is_none()
+                });
+                assert!(outside.await.unwrap());
+                sent
+            },
+            always,
+        )
+        .await;
+    let Ended::Committed(sent) = end else {
+        panic!("it was not kept");
+    };
+    assert_eq!(sent.load(Ordering::SeqCst), 1);
 }

@@ -129,10 +129,11 @@ impl authn_ports::Realms for Environment {
         self.registry.list().iter().map(|r| r.id.clone()).collect()
     }
 
-    fn run_in(&self, _id: &str, work: &mut dyn FnMut()) {
-        // The sweep's realm is entered by the caller's store view; the work
-        // reads no ambient realm of its own here.
-        work()
+    fn run_in(&self, id: &str, work: &mut dyn FnMut()) {
+        // A realm removed since the ids were listed has nothing to do.
+        if let Some(realm) = self.registry.get(id) {
+            sts_core::realm::run_sync(realm, work);
+        }
     }
 }
 

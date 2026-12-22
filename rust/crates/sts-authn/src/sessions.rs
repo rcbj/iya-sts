@@ -51,6 +51,7 @@ use sts_core::log::tag;
 use sts_core::realm;
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, RealmView, StoreHandles};
+use sts_core::unit::Units;
 
 use crate::account_sets::AccountSets;
 use crate::cookie;
@@ -62,6 +63,9 @@ use crate::record::{MAX_SESSION_EVENTS, SESSION_COOKIE};
 
 pub mod accounts;
 
+/// The sessions one step of the sweep ends: few enough that a refused step
+/// puts little back, enough that a hundred thousand are a thousand commits.
+pub const SWEEP_STEP: usize = 100;
 /// The absolute lifetime's default, `authn.sessionLifetimeS` unset.
 const SESSION_TTL_MS: f64 = 60.0 * 60.0 * 1000.0;
 /// How long an interrupted request waits, `authn.pendingTtlS` unset.
@@ -2930,9 +2934,26 @@ impl Sessions {
         via: &str,
         why: &str,
     ) {
+        self.discard_session(id, session);
+        self.report_discarded(id, session, via, why);
+    }
+
+    /// The half of [`Self::expire_session`] that writes.
+    fn discard_session(&self, id: &str, session: &Value) {
         self.here().delete(id);
         // An expiry and an eviction move the account to remembered (#561).
         self.account_session_ended(Some(session));
+    }
+
+    /// The half that tells others, which a sweep does once its step is
+    /// stored: a session that was put back was not ended.
+    fn report_discarded(
+        &self,
+        id: &str,
+        session: &Value,
+        via: &str,
+        why: &str,
+    ) {
         let idle = why == "idle";
         let evicted = why == "capacity";
         let on_expiry = self
@@ -3037,35 +3058,40 @@ impl Sessions {
     }
 
     /// `sweepExpiredSessions()`: the body of the `authn.session-expiry` job —
-    /// every realm, inside each one, every session that ran out ended
-    /// through [`Sessions::expire_session`]; then each realm's
+    /// every realm, inside each one, every session that ran out ended as
+    /// [`Sessions::expire_session`] ends one; then each realm's
     /// `authn.sessionShedPerSweep` of one subject's surplus.
-    #[tracing::instrument(level = "debug", skip(self))]
-    pub fn sweep_expired_sessions(&self) -> u64 {
-        let now = self.now();
+    ///
+    /// [`SWEEP_STEP`] sessions are one unit of work, reported when it is
+    /// stored. `Err` where the store took no more: the sessions of the steps
+    /// before are ended and reported, the rest are still there for the next
+    /// run.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn sweep_expired_sessions(
+        &self,
+        units: &Arc<Units>,
+    ) -> Result<u64, String> {
         let mut gone = 0;
+        let mut left = String::new();
         for realm_id in self.deps.realms.ids() {
-            let mut expired: Vec<(String, Value, String)> = Vec::new();
-            self.deps.realms.run_in(&realm_id, &mut || {
-                for (id, s) in self.store.in_realm(&realm_id).entries() {
-                    if js::truthy(s.get("expires"))
-                        && js::number(s.get("expires")) <= now
-                    {
-                        expired.push((id, s, "expired".into()));
-                        continue;
-                    }
-                    let ended = self.session_ended(Some(&s), now);
-                    if !ended.is_empty() {
-                        expired.push((id, s, ended));
-                    }
-                }
-                for (id, s, why) in &expired {
-                    self.expire_session(id, s, "the session sweep", why);
-                    gone += 1;
-                }
+            let now = self.now();
+            let ids = self.in_realm_named(&realm_id, || {
+                self.here()
+                    .entries()
+                    .into_iter()
+                    .filter(|(_, s)| !self.over(s, now).is_empty())
+                    .map(|(id, _)| id)
+                    .collect()
             });
+            // Asked again in the step: a request may have used the session,
+            // or ended it, since the list was made.
+            let why = |s: &Value| self.over(s, now);
+            let ended = self.end_in_steps(units, ids, why, &mut gone).await;
+            if let Err(e) = ended {
+                left = e;
+                break;
+            }
         }
-        let shed = self.shed_subject_surplus();
         if gone > 0 {
             tracing::info!(
                 "authn: the session sweep ended {} expired session(s). Each \
@@ -3075,31 +3101,96 @@ impl Sessions {
                 gone
             );
         }
-        gone + shed
+        if left.is_empty() {
+            match self.shed_subject_surplus(units).await {
+                Ok(shed) => return Ok(gone + shed),
+                Err(e) => left = e,
+            }
+        }
+        Err(format!("the store took no more of the sweep: {left}"))
+    }
+
+    /// Why a session is over at `now`, or nothing.
+    fn over(&self, s: &Value, now: f64) -> String {
+        let expires = s.get("expires");
+        if js::truthy(expires) && js::number(expires) <= now {
+            return "expired".into();
+        }
+        self.session_ended(Some(s), now)
+    }
+
+    /// Runs `work` in a realm and answers the realm with what it said;
+    /// `None` where the realm is gone.
+    fn in_realm_named<T>(
+        &self,
+        id: &str,
+        work: impl Fn() -> T,
+    ) -> Option<(Arc<realm::Realm>, T)> {
+        let mut out = None;
+        self.deps.realms.run_in(id, &mut || {
+            out = Some((realm::current(), work()));
+        });
+        out
+    }
+
+    /// Ends the listed sessions of one realm, [`SWEEP_STEP`] to a unit;
+    /// `why` is asked of each as it now is, and spares it by saying nothing.
+    async fn end_in_steps(
+        &self,
+        units: &Arc<Units>,
+        listed: Option<(Arc<realm::Realm>, Vec<String>)>,
+        why: impl Fn(&Value) -> String,
+        ended: &mut u64,
+    ) -> Result<(), String> {
+        let Some((at, ids)) = listed else {
+            return Ok(());
+        };
+        let steps = units.in_steps(
+            "the session sweep",
+            &ids,
+            SWEEP_STEP,
+            |id: &String| {
+                let live = self.here().get(id)?;
+                let why = Some(why(&live)).filter(|w| !w.is_empty())?;
+                self.discard_session(id, &live);
+                Some((id.clone(), live, why))
+            },
+            |(id, session, why)| {
+                self.report_discarded(&id, &session, "the session sweep", &why);
+                *ended += 1;
+            },
+        );
+        match realm::run(at, steps).await.stopped {
+            Some(refusal) => Err(refusal.why),
+            None => Ok(()),
+        }
     }
 
     /// `shedSubjectSurplus()`: a lowered per-subject cap does not mass-end;
     /// each sweep ends at most `authn.sessionShedPerSweep` such rows per
     /// realm, oldest first, one subject at a time.
-    fn shed_subject_surplus(&self) -> u64 {
+    async fn shed_subject_surplus(
+        &self,
+        units: &Arc<Units>,
+    ) -> Result<u64, String> {
         let mut shed = 0;
         for realm_id in self.deps.realms.ids() {
-            self.deps.realms.run_in(&realm_id, &mut || {
+            let ids = self.in_realm_named(&realm_id, || {
+                let mut ids = Vec::new();
                 let budget = js::number(Some(
                     &self.setting("authn.sessionShedPerSweep"),
                 ))
                 .floor();
                 if budget.is_nan() || budget < 1.0 {
-                    return;
+                    return ids;
                 }
                 let per = self.subject_cap();
                 if per.is_nan() || per < 1.0 {
-                    return;
+                    return ids;
                 }
-                let view = self.store.in_realm(&realm_id);
                 let mut by_subject: Vec<(String, Vec<(String, Value)>)> =
                     Vec::new();
-                for (id, s) in view.entries() {
+                for (id, s) in self.here().entries() {
                     if !Self::counts_toward_subject(&s) {
                         continue;
                     }
@@ -3133,30 +3224,20 @@ impl Sessions {
                 let mut left = budget;
                 for rows in groups {
                     let mut held = rows.len() as f64;
-                    for (id, _) in &rows {
+                    for (id, _) in rows {
                         if !(left > 0.0 && held > per) {
                             break;
                         }
-                        let Some(live) = view.get(id) else {
-                            held -= 1.0;
-                            continue;
-                        };
-                        self.expire_session(
-                            id,
-                            &live,
-                            "the session sweep",
-                            "capacity",
-                        );
-                        shed += 1;
+                        ids.push(id);
                         held -= 1.0;
                         left -= 1.0;
                     }
                 }
+                ids
             });
+            let why = |_: &Value| "capacity".to_string();
+            self.end_in_steps(units, ids, why, &mut shed).await?;
         }
-        if shed > 0 {
-            self.note_capacity_end(shed);
-        }
-        shed
+        Ok(shed)
     }
 }

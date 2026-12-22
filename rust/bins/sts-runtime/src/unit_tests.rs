@@ -596,6 +596,47 @@ async fn first_sign_ins_at_once_make_one_person() {
 }
 
 // ---------------------------------------------------------------------------
+// A job.
+// ---------------------------------------------------------------------------
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_session_sweep_ends_what_is_over_in_every_realm() {
+    let (stack, store) = stack(true).await;
+    stack
+        .lifecycle
+        .create("acme", "", "", "", &serde_json::Map::new(), false)
+        .unwrap();
+    let handles = stack.handles.handles();
+    let rows = handles.iter().find(|h| h.handle == "authn.sessions");
+    let rows = &rows.unwrap().access;
+    let now = sts_core::time::now_ms_f64();
+    for realm in [REALM, "acme"] {
+        for (id, expires) in [("over", 1.0), ("live", now + 3_600_000.0)] {
+            let row = json!({ "id": id, "startedAt": now, "expires": expires,
+                              "updatedAt": now });
+            rows.write(realm, id, Some(row)).unwrap();
+        }
+    }
+    let held = |id: &str| [REALM, "acme"].map(|r| rows.read(r, id).is_some());
+    let sessions = &stack.signin.sessions;
+
+    // The store is out: the sweep says so, and no session is ended.
+    store.fails.store(true, Ordering::SeqCst);
+    sessions
+        .sweep_expired_sessions(&stack.units)
+        .await
+        .unwrap_err();
+    assert_eq!(held("over"), [true, true]);
+
+    store.fails.store(false, Ordering::SeqCst);
+    let ended = sessions.sweep_expired_sessions(&stack.units).await;
+    assert_eq!(ended, Ok(2));
+    assert_eq!(held("over"), [false, false]);
+    assert_eq!(held("live"), [true, true]);
+    stack.stop().await;
+}
+
+// ---------------------------------------------------------------------------
 // Every store and its declaration.
 // ---------------------------------------------------------------------------
 

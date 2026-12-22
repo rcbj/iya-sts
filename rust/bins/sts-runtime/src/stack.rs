@@ -908,9 +908,11 @@ impl Stack {
         }));
         scheduler.register(sts_authn::job::session_expiry_job(
             signin.sessions.clone(),
+            units.clone(),
         ))?;
         scheduler.register(sts_authn::job::account_set_expiry_job(
             signin.sessions.clone(),
+            units.clone(),
         ))?;
         // THE AUTHORIZATION SERVER (`9`, #444 phase 5): its stores declared
         // before the store opens, over the sign-in stack's session core and

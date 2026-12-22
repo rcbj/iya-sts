@@ -39,7 +39,7 @@
 //! `tokio::task::yield_now()` between slices of [`SWEEP_SLICE_MS`].
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use serde_json::{json, Value};
@@ -50,6 +50,7 @@ use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{
     expiry_field, RealmMap, RealmView, Retain, StoreHandles, StoreSpec,
 };
+use sts_core::unit::Units;
 
 use crate::cookie;
 use crate::js::{self, Object};
@@ -72,6 +73,8 @@ const DAY_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
 pub const SWEEP_SLICE_MS: u128 = 25;
 /// How much sweeping one run of the job may do (#784).
 pub const SWEEP_RUN_BUDGET_MS: u128 = 1000;
+/// The sets one step of that run brings up to date, all or none.
+pub const SWEEP_STEP: usize = 100;
 
 /// What a sweep did: `{ sets, ended, expired, deleted }`, and for the
 /// budgeted one the slices and how far through the pass it is.
@@ -87,6 +90,13 @@ pub struct SweepCounts {
 }
 
 impl SweepCounts {
+    fn add(&mut self, one: &SweepCounts) {
+        self.sets += one.sets;
+        self.ended += one.ended;
+        self.expired += one.expired;
+        self.deleted += one.deleted;
+    }
+
     /// `{ sets, ended, expired, deleted }`, Node's answer of `sweep()`.
     // A hot path: every sweep's answer; no span.
     pub fn plain(&self) -> Value {
@@ -702,18 +712,22 @@ impl AccountSets {
     /// work from where the last run in this realm stopped, yielding
     /// between slices of [`SWEEP_SLICE_MS`]; a pass ends when every set it
     /// began with has been visited.
+    ///
+    /// [`SWEEP_STEP`] sets are one unit of work. The second answer is why
+    /// the run stopped, where the store took no more: what it counts is
+    /// stored, and the next run begins at the step that was not.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn sweep_budgeted(
         &self,
-        is_live: &mut (dyn FnMut(&str) -> bool + Send),
+        units: &Arc<Units>,
+        is_live: &(dyn Fn(&str) -> bool + Send + Sync),
         budget_ms: Option<u128>,
-    ) -> SweepCounts {
+    ) -> (SweepCounts, Option<String>) {
         let budget =
             budget_ms.filter(|b| *b > 0).unwrap_or(SWEEP_RUN_BUDGET_MS);
         let realm = realm::current_id();
-        let ids = {
-            let mut passes =
-                self.passes.lock().unwrap_or_else(PoisonError::into_inner);
+        let (ids, mut at) = {
+            let mut passes = self.passes();
             let pass = passes.entry(realm.clone()).or_default();
             if pass.ids.as_ref().is_none_or(|ids| pass.at >= ids.len()) {
                 pass.ids = Some(
@@ -721,7 +735,7 @@ impl AccountSets {
                 );
                 pass.at = 0;
             }
-            pass.ids.clone().unwrap_or_default()
+            (pass.ids.clone().unwrap_or_default(), pass.at)
         };
         let now = self.clock.now_ms();
         let started = Instant::now();
@@ -731,37 +745,48 @@ impl AccountSets {
             of: ids.len() as u64,
             ..SweepCounts::default()
         };
-        loop {
-            let at = self
-                .passes
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .get(&realm)
-                .map_or(ids.len(), |p| p.at);
-            if at >= ids.len() || started.elapsed().as_millis() >= budget {
-                out.at = at as u64;
-                break;
-            }
+        let mut stopped = None;
+        while at < ids.len() && started.elapsed().as_millis() < budget {
             if slice.elapsed().as_millis() >= SWEEP_SLICE_MS {
                 tokio::task::yield_now().await;
                 out.slices += 1;
                 slice = Instant::now();
             }
-            if let Some(p) = self
-                .passes
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .get_mut(&realm)
-            {
-                p.at += 1;
+            let step = &ids[at..ids.len().min(at + SWEEP_STEP)];
+            let ended = units.in_steps(
+                "the account-set sweep",
+                step,
+                SWEEP_STEP,
+                |id: &String| {
+                    let stored = self.here().get(id)?;
+                    let mut one = SweepCounts::default();
+                    if js::truthy(stored.get("id")) {
+                        self.sweep_one(
+                            &stored,
+                            &mut |sid| is_live(sid),
+                            now,
+                            &mut one,
+                        );
+                    }
+                    Some(one)
+                },
+                |one| out.add(&one),
+            );
+            if let Some(refusal) = ended.await.stopped {
+                stopped = Some(refusal.why);
+                break;
             }
-            if let Some(stored) = self.here().get(&ids[at]) {
-                if js::truthy(stored.get("id")) {
-                    self.sweep_one(&stored, is_live, now, &mut out);
-                }
+            at += step.len();
+            if let Some(pass) = self.passes().get_mut(&realm) {
+                pass.at = at;
             }
         }
-        out
+        out.at = at as u64;
+        (out, stopped)
+    }
+
+    fn passes(&self) -> MutexGuard<'_, HashMap<String, Pass>> {
+        self.passes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn swept_rows(&self) -> Vec<(String, Value)> {

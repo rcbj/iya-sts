@@ -92,6 +92,14 @@ impl Refusal {
         }
     }
 
+    /// Whether the work itself is why, and not a store that is briefly out:
+    /// the next item of a bulk operation may do better, and another try at
+    /// this one now would not.
+    // Hot path (a refusal is read, not entered): no span.
+    pub fn is_of_the_work(&self) -> bool {
+        self.permanent || self.conflict.is_some()
+    }
+
     /// Whether another unit's commit is why, and in which store.
     // Hot path (a refusal is built, not entered): no span.
     pub fn conflict_in(&self) -> Option<&str> {
@@ -122,6 +130,17 @@ impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.why)
     }
+}
+
+/// What became of a bulk operation ([`Units::in_steps`]).
+#[derive(Debug, Default)]
+pub struct Steps {
+    /// Items left as they were, each refused alone: the store can never
+    /// take it, or another operation changed the same row first.
+    pub passed_over: usize,
+    /// The refusal it stopped at, where the store took no more. The steps
+    /// before stand.
+    pub stopped: Option<Refusal>,
 }
 
 /// A unit handed over to be committed.
@@ -487,6 +506,74 @@ impl Units {
         }
     }
 
+    /// A BULK OPERATION THAT IS NOBODY'S REQUEST, such as a job's sweep:
+    /// `most` items to a step, each step a unit of its own (5.7), so a store
+    /// that fails half way leaves whole steps and the next run goes on from
+    /// them. `each` writes for one item, reading the row again inside the
+    /// step, and answers `None` where there is nothing to do any more.
+    /// `stored` is told what it answered once the step is stored, with no
+    /// unit open: an audit row, a notification or a counter belongs there,
+    /// and is not made for an item that was put back.
+    ///
+    /// A step refused for one of its items is done again an item at a time,
+    /// so that item loses only itself. A store that is out ends the
+    /// operation: every further step would wait for it in vain.
+    ///
+    /// Not for a request: its steps are [`step`]. With units off each item
+    /// is written at once, as before.
+    #[tracing::instrument(level = "debug", skip(self, items, each, stored))]
+    pub async fn in_steps<I, R>(
+        self: &Arc<Self>,
+        name: &str,
+        items: &[I],
+        most: usize,
+        each: impl Fn(&I) -> Option<R>,
+        mut stored: impl FnMut(R),
+    ) -> Steps {
+        let mut out = Steps::default();
+        for step in items.chunks(most.max(1)) {
+            let refused = match self.one_step(name, step, &each).await {
+                Ok(done) => {
+                    done.into_iter().for_each(&mut stored);
+                    continue;
+                }
+                Err(refused) => refused,
+            };
+            if !refused.is_of_the_work() {
+                out.stopped = Some(refused);
+                return out;
+            }
+            if step.len() == 1 {
+                out.passed_over += 1;
+                continue;
+            }
+            for alone in step.chunks(1) {
+                match self.one_step(name, alone, &each).await {
+                    Ok(done) => done.into_iter().for_each(&mut stored),
+                    Err(r) if r.is_of_the_work() => out.passed_over += 1,
+                    Err(r) => {
+                        out.stopped = Some(r);
+                        return out;
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    async fn one_step<I, R>(
+        self: &Arc<Self>,
+        name: &str,
+        items: &[I],
+        each: &impl Fn(&I) -> Option<R>,
+    ) -> Result<Vec<R>, Refusal> {
+        let work = async { items.iter().filter_map(each).collect() };
+        match self.run(name, work, |_| true).await {
+            Ended::Committed(done) | Ended::RolledBack(done) => Ok(done),
+            Ended::Refused(_, refusal) => Err(refusal),
+        }
+    }
+
     /// Commits a unit, in a task that outlives the caller.
     async fn end(
         self: &Arc<Self>,
@@ -622,6 +709,25 @@ where
 // Hot path: no span.
 pub fn inside() -> bool {
     scope().is_some()
+}
+
+/// The rule, asked at a funnel an outbound WRITE passes through
+/// (`insideUnit()`): none is made while a unit is open, because a rollback
+/// could not take it back. `Some` says why it may not go, already logged;
+/// `what` names the call, never a URL's query or a credential. A request
+/// makes the call through [`outside`] or [`after_commit`].
+#[tracing::instrument(level = "debug")]
+pub fn held_back(what: &str) -> Option<String> {
+    let open = scope()?;
+    tracing::error!(
+        "{}units: {} was about to be sent while the operation \"{}\" was \
+         open. It was not sent: a rollback could not take it back. Send it \
+         from unit::outside() or unit::after_commit().",
+        tag(codes::STS_STORE_0212),
+        what,
+        open.name
+    );
+    Some("it was asked for inside an operation that has not committed".into())
 }
 
 /// A part of the operation that may fail alone: its writes are kept when it
