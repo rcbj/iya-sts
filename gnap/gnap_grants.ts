@@ -1767,6 +1767,11 @@ class GnapGrants {
         // derived token the original's (`deriveToken()`).
         grant: grant.limitsGrant || grant.id
       };
+      // A passed projection stashed these for the JWT (#3028). Only
+      // a non-empty string is copied. No stash, and a value that is
+      // not one, adds nothing. They are not put on `response`, and
+      // `subject` does not replace `sub`.
+      this.copyAgentClaims(grant.agentClaims, model);
       const rs = rsIds.length === 1 ? applications.get(rsIds[0]) : null;
       let jweKey = null;
       if (rs && this.field(rs, 'jweKey')) {
@@ -2906,10 +2911,11 @@ class GnapGrants {
     // is not an agent id. No agent party keeps the token this
     // derivation already decided. A party the projection refuses is
     // not issued. One it allows carries only the intersection as the
-    // access token's scope. situation, subject, actor and
-    // relationshipId stay on `projected`. They are not members of
+    // access token's scope. A pass stashes situation, subject, actor
+    // and relationshipId on `grant.agentClaims` when each is a
+    // non-empty string, for the JWT only. They are not members of
     // this response, of the continuation, or of the token
-    // `scopesOnly` rewrites.
+    // `scopesOnly` rewrites. A skip and a refusal stash nothing.
     const projected = this.projectDerived(grant, app, existing,
       derivedJudged.tokens, originalRo);
     let issuedTokens = derivedJudged.tokens;
@@ -2932,6 +2938,14 @@ class GnapGrants {
         return this.refusal('STS-AGENT-0106',
           'The intersection of the request and the relationship ' +
           'is empty.', 'request_denied', HttpStatus.FORBIDDEN);
+      }
+      // Present strings only, and only after the intersection is
+      // non-empty. The grant response, the continuation and the
+      // token requests do not carry them. A skip never reaches
+      // here, and a refusal returned above.
+      const stashed: Record<string, string> = {};
+      if (this.copyAgentClaims(projected, stashed)) {
+        grant.agentClaims = stashed;
       }
     }
     // The original's acr carried over (#432 phase 6), so the issue stage
@@ -2985,7 +2999,8 @@ class GnapGrants {
    * and `relationshipId` when evaluate already gave each as a
    * non-empty string. An object, a blank and a missing field are
    * omitted, not written as ''. A skip and a refusal omit all four.
-   * Nothing here invents one. `deriveToken` does not copy them onto
+   * Nothing here invents one. `deriveToken` stashes each present
+   * string for the access token's JWT and does not copy them onto
    * the grant response, the continuation, or the token requests.
    *
    * @param grant - the derived grant
@@ -3135,6 +3150,39 @@ class GnapGrants {
     log.debug("Leaving GnapGrants.projectDerived(). applies=" +
       applies + " ok=" + ok);
     return answer;
+  }
+
+  /**
+   * Copies `situation`, `subject`, `actor` and `relationshipId`.
+   *
+   * Only a non-empty string is copied. A whitespace-only string
+   * counts. An object, '', null, a number and a missing field are
+   * left off, and '' is not written. Nothing is invented, and
+   * `subject` is not `sub`.
+   *
+   * @param source - a projection, the grant's stash, or a stored
+   *   model
+   * @param target - the stash object or a token model
+   * @returns true when at least one field was copied
+   */
+  private copyAgentClaims(source, target): boolean {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.copyAgentClaims().");
+    let copied = false;
+    if (source && typeof source === 'object' && target) {
+      const names = ['situation', 'subject', 'actor',
+        'relationshipId'];
+      for (let i = 0; i < names.length; i++) {
+        const name = names[i];
+        const value = source[name];
+        if (typeof value === 'string' && value) {
+          target[name] = value;
+          copied = true;
+        }
+      }
+    }
+    log.debug("Leaving GnapGrants.copyAgentClaims().");
+    return copied;
   }
 
   /**
@@ -4886,6 +4934,12 @@ class GnapGrants {
                     // phase 5): a rotation that changed it would be a fresh
                     // budget for the asking.
                     grant: record.grant || record.grantId || null };
+    // A rotation re-mints from the stored record (#3028). A situation
+    // field already there as a non-empty string stays on the new JWT.
+    // A token that never passed an agent projection has none, and
+    // none are invented. The rotation response below does not carry
+    // them.
+    this.copyAgentClaims(record, model);
     let minted;
     try {
       const rs = record.rsIdentifiers && record.rsIdentifiers.length === 1
