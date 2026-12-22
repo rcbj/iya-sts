@@ -17,9 +17,9 @@ use super::rules::{records, strings, Product, Table};
 use super::{attempt_of, bytes, js, key, list, to_hex, vectors, Tally};
 
 /// The register and the facts the vectors were made over.
-struct Entries<'a> {
-    v: &'a Json,
-    certificate: Option<CertificateIdentity>,
+pub struct Entries<'a> {
+    pub v: &'a Json,
+    pub certificate: Option<CertificateIdentity>,
 }
 
 /// A directory value as a list, single or not.
@@ -78,7 +78,7 @@ impl DelegationPolicy for Entries<'_> {
 }
 
 /// The question in the shape Node hands its policy.
-fn shown(q: &PolicyQuestion) -> Json {
+pub fn shown(q: &PolicyQuestion) -> Json {
     let mut out = json!({
         "protocol": "Kerberos", "targetKind": "audience",
         "requested": q.requested(), "actor": q.actor, "subject": q.subject,

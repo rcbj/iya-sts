@@ -44,7 +44,8 @@ pub struct Filtered {
 }
 
 impl Filtered {
-    fn untouched(bytes: &[u8], boundary: Boundary) -> Filtered {
+    // A hot path: a copy of the bytes, once per ticket; no span.
+    pub(crate) fn untouched(bytes: &[u8], boundary: Boundary) -> Filtered {
         Filtered {
             bytes: bytes.to_vec(),
             boundary,
@@ -54,6 +55,16 @@ impl Filtered {
             refused: String::new(),
             sids: None,
             principal: String::new(),
+        }
+    }
+
+    /// The SIDs a grant may be read from: none of a PAC that is refused.
+    // A hot path: a copy, a few times a request; no span.
+    pub(crate) fn believed(&self) -> Vec<String> {
+        if self.refused.is_empty() {
+            self.sids.clone().unwrap_or_default()
+        } else {
+            Vec::new()
         }
     }
 

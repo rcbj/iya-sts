@@ -1339,13 +1339,1482 @@ const buildDelegationVectors = async function (ROOT) {
   return out;
 };
 
+// ---- The exchanges --------------------------------------------------------
+
+const PA = { TGS: 1, TIMESTAMP: 2, PK: 16, PAC: 128, FOR_USER: 129,
+             X509: 130, FAST: 136, CHALLENGE: 138, OTP: 142, ENC_PA_REP: 149,
+             OPTIONS: 167 };
+const utf8 = function (s) { return new Uint8Array(Buffer.from(s, 'utf8')); };
+const CORP = 'CORP.EXAMPLE';
+
+const fullPrincipal = function (p) {
+  if (!p) {
+    return null;
+  }
+  return Object.assign(principalOf(p), {
+    requiresPreAuth: p.requiresPreAuth !== false, revoked: !!p.revoked,
+    passwordExpired: !!p.passwordExpired, pac: specOf(p.pac),
+    storedKeys: p.directoryKeys
+      ? norm(Array.from(p.keys || [])) : [],
+    retained: norm((p.retainedKeys || []).map(function (one) {
+      return { kvno: one.kvno, expiresAt: one.expiresAt,
+               keys: Array.from(one.keys) };
+    })),
+    signOut: specOf({ at: p.signedOutAt || null,
+                      horizon: p.signOutHorizon || null,
+                      cleared: p.signOutClearedAt || null }) });
+};
+
+// What the KDC is told of FAST and PKINIT, which are ports of `sts-kdc`: two
+// providers that do the least that shows every value they are given.
+const fakeProviders = function (W, ask, msgs) {
+  const state = { armorKey: { etype: 18, key: keyFor(18, 'armor') },
+                  tag: 'fast' };
+  const open = function (value) {
+    if (!value.length || value[0] === 0) {
+      return { ok: false, code: 24, errorCode: 'STS-KRB-0016',
+               eText: 'the armor does not open' };
+    }
+    let inner = null;
+    try {
+      inner = msgs.readKdcReq(value);
+    } catch (e) {
+      return { ok: false, code: 60, errorCode: 'STS-KRB-0016',
+               eText: 'the armor holds ' + e.message };
+    }
+    return { ok: true, fast: state, padata: inner.padata,
+             reqBody: inner.reqBody };
+  };
+  const word = function (pa) { return Buffer.from(pa.value).toString(); };
+  const fast = {
+    openAsRequest: async function (request, pa) { return open(pa.value); },
+    openTgsRequest: async function (pa, given) {
+      ask('openTgs', norm({ apReq: given.apReqBytes, key: given.ticketKey,
+        subkey: given.subkey ? { etype: given.subkey.etype,
+                                 key: given.subkey.key } : null,
+        realm: given.realm, client: given.client }), null);
+      return open(pa.value);
+    },
+    offers: async function (client, given, offer) {
+      return [{ type: PA.FAST, value: utf8(given.tag) }].concat(offer.otp
+        ? [{ type: 141, value: utf8(client.name.join('/')) }] : []);
+    },
+    outerAdvertisement: function () {
+      return { type: PA.FAST, value: new Uint8Array(0) };
+    },
+    checkOtpRequest: async function (client, etype, pa) {
+      return word(pa) === 'good'
+        ? { ok: true, indicators: ['otp', 'x'],
+            replyKey: { etype: etype, key: keyFor(etype, 'otp') } }
+        : { ok: false, code: word(pa) === 'late' ? 37 : 24,
+            errorCode: 'STS-KRB-0016', eText: 'the code is ' + word(pa) };
+    },
+    checkEncryptedChallenge: async function (client, etype, pa) {
+      return word(pa) === 'good'
+        ? { ok: true, etype: 17,
+            kdcPadata: [{ type: PA.CHALLENGE, value: utf8('kdc') }] }
+        : { ok: false, code: word(pa) === 'late' ? 37 : 24,
+            errorCode: 'STS-KRB-0016', eText: 'the challenge is ' +
+              word(pa) };
+    },
+    wrapError: async function (reply) {
+      if (W.wrapFails) {
+        throw new Error('no armor left');
+      }
+      return new Uint8Array(Buffer.concat([utf8('armored:'), reply]));
+    },
+    finishAsReply: async function (given) {
+      return { padata: [{ type: PA.FAST, value: utf8(given.crealm + '|' +
+          given.cname.name.join('/') + '|' + given.ticket.realm) }]
+          .concat(given.padata),
+        replyKey: { etype: given.replyKey.etype,
+          key: given.replyKey.key.map(function (b) { return b ^ 0x5a; }) } };
+    },
+    outerClient: function (given, crealm, cname) {
+      return { crealm: 'HIDDEN.' + crealm,
+               cname: { type: 11, name: ['hidden'].concat(cname.name) } };
+    },
+    ticketIndicators: async function (data, key) {
+      ask('ticketIndicators', norm({ entries: data.length,
+        key: { etype: key.etype, key: key.key } }), null);
+      return { indicators: W.indicators || [],
+               problem: W.indicatorProblem || '' };
+    },
+    indicatorAuthData: async function (given) {
+      return [{ type: 97, data: new Uint8Array(Buffer.concat([
+        utf8(given.indicators.join(',')), given.kdcKey.key,
+        given.serviceKey.key, given.encodeTicketPart(null)])) }];
+    }
+  };
+  const pkinit = {
+    enabled: function () { return true; },
+    anonymousEnabled: function () { return W.anonymous !== false; },
+    offers: async function (request, realm) {
+      return [{ type: PA.PK, value: utf8(realm) }];
+    },
+    checkRequest: async function (given) {
+      const said = word(given.pa);
+      if (!said.startsWith('good')) {
+        return { ok: false, code: 65, errorCode: 'STS-KRB-0016',
+                 eText: 'the certificate is ' + said,
+                 eData: said === 'bad' ? utf8('td') : null };
+      }
+      return { ok: true, method: 'a certificate' +
+          (given.anonymous ? ' of nobody' : ''),
+        indicators: said === 'good' ? [] : ['pkinit'],
+        replyKey: { etype: given.etype, key: keyFor(given.etype, 'dh') },
+        kdcPadata: [{ type: 17, value: utf8('kdc') }],
+        hardware: said === 'good card',
+        notAfter: said === 'good short' ? new Date(NOW + 60000) : null,
+        verifiedCas: said === 'good card'
+          ? { type: 9, data: utf8('cas') } : null,
+        sessionKeyFor: async function (etype) {
+          return { sessionKey: keyFor(etype, 'kx'),
+                   padata: { type: 147, value: utf8('kx') } };
+        } };
+    }
+  };
+  return { fast: fast, pkinit: pkinit };
+};
+
+const buildKdcVectors = async function (ROOT) {
+  const at = function (file) { return require(path.join(ROOT, file)); };
+  const config = at('common/config.js');
+  const mode = at('common/mode.js');
+  const crypto = at('common/crypto.js');
+  const stats = at('common/admin_stats.js');
+  const applications = at('common/applications.js');
+  const register = at('common/delegation.js');
+  const policy = at('common/delegation_policy.js');
+  const certificates = at('common/tls_client_certificates.js');
+  const gate = at('common/issuance_gate.js');
+  const audit = at('common/audit.js');
+  const websecurity = at('common/websecurity.js');
+  const credentials = at('common/credentials.js');
+  const selection = at('authn/role_selection.js');
+  const p = at('kerberos/krb5_principals.js');
+  const kpac = at('kerberos/krb5_pac.js');
+  const msgs = at('kerberos/krb5_messages.js');
+  const asn1 = at('kerberos/krb5_asn1.js');
+  const kdc = at('kerberos/krb5_kdc.js');
+  const R = p.REALM;
+  const D = p.DOMAIN;
+  const web = ['HTTP', 'web.' + D];
+  const front = ['HTTP', 'frontend.' + D];
+  const back = ['HTTP', 'backend.' + D];
+  const rbcd = ['HTTP', 'rbcd.' + D];
+  const far = ['HTTP', 'app.corp.example'];
+  const spn = function (name, realm) {
+    return name.join('/') + '@' + (realm || R);
+  };
+
+  // The register of applications, whose links the S4U requests follow.
+  const entries = {
+    [spn(web)]: { fields: { krb5TrustedForDelegation: 'TRUE' } },
+    [spn(front)]: { fields: { appAllowedToDelegateTo: [spn(back),
+      spn(far, CORP)] } },
+    [spn(back)]: { fields: {} },
+    'rbcd-app': { fields: { appAllowedToActOnBehalfOf: [spn(front)] } }
+  };
+  Object.keys(entries).forEach(function (id) {
+    entries[id].identifier = id;
+  });
+  const listed = { [spn(rbcd)]: 'rbcd-app' };
+  const facts = {
+    [spn(front)]: { delegatesTo: [spn(back), spn(far, CORP)], accepts: [] },
+    'rbcd-app': { delegatesTo: [], accepts: [spn(front),
+      spn(['HTTP', 'svc.corp.example'], CORP)] }
+  };
+  const guarded = ['sensitive'];
+
+  // One world the calls are answered from, and what was asked of it.
+  const W = {};
+  let asked = [];
+  let events = [];
+  let sealed = [];
+  let random = [];
+  let draws = 0;
+  const seen = new Set();
+  const cfg = {};
+  const ask = function (kind, question, answer) {
+    asked.push({ kind: kind, q: norm(question), a: norm(answer) });
+    return answer;
+  };
+  const held = [];
+  const patch = function (object, name, make) {
+    const before = object[name];
+    held.push(function () { object[name] = before; });
+    object[name] = make(before);
+  };
+  const nameKey = function (name, realm) {
+    return (name || []).join('/') + '@' + (realm || R);
+  };
+  patch(Date, 'now', function () { return function () { return W.now; }; });
+  patch(config, 'value', function (before) {
+    return function (key) {
+      if (/^(krb5|logout)\./.test(key)) {
+        seen.add(key);
+      }
+      return Object.prototype.hasOwnProperty.call(cfg, key) ? cfg[key]
+        : before.apply(config, arguments);
+    };
+  });
+  patch(mode, 'allowsValue', function (before) {
+    return function (key, value) {
+      return key === 'krb5.enctypes'
+        ? !(W.product && [].concat(value).map(String).includes('23'))
+        : before.apply(mode, arguments);
+    };
+  });
+  patch(mode, 'valueInForce', function (before) {
+    return function (key) {
+      return key === 'krb5.clockOffset' ? W.offset || 0
+        : before.apply(mode, arguments);
+    };
+  });
+  [['issuesTicketsOnPasswordAlone', false], ['verifiesCredentials', true],
+   ['inventsClaimValues', false],
+   ['requiresSidFilteringOnTrusts', true]].forEach(function (one) {
+    patch(mode, one[0], function () {
+      return function () { return W.product ? one[1] : !one[1]; };
+    });
+  });
+  patch(mode, 'allowsLegacyHashes', function () {
+    return function () { return W.legacy !== false; };
+  });
+
+  // The database: what it answered, a record of its state at that moment.
+  patch(p, 'find', function (before) {
+    return function (name, realm) {
+      const out = W.gone && W.gone.includes(nameKey(name, realm)) ? null
+        : before(name, realm);
+      if (name && name.length && !(name.length === 2 &&
+          name[0] === 'krbtgt' && name[1] !== (realm || R) &&
+          ((realm || R) === R || name[1] === R))) {
+        ask('find', nameKey(name, realm), fullPrincipal(out));
+      }
+      return out;
+    };
+  });
+  patch(p, 'lookupUser', function (before) {
+    return function (name, realm) {
+      const out = W.lookup ? { principal: null, refusal: W.lookup }
+        : before(name, realm);
+      ask('lookup', nameKey(name, realm), { principal:
+        fullPrincipal(out.principal), refusal: out.refusal || null });
+      return out;
+    };
+  });
+  patch(p, 'findOrCreateUser', function (before) {
+    return function (name, realm) {
+      const out = before(name, realm);
+      ask('lookup', nameKey(name, realm), { principal: fullPrincipal(out),
+                                            refusal: null });
+      return out;
+    };
+  });
+  patch(p, 'signedOutAt', function (before) {
+    return function (name, realm) {
+      ask('find', nameKey(name, realm), fullPrincipal(p.all().filter(
+        function (one) {
+          return nameKey(one.name, one.realm) === nameKey(name, realm);
+        })[0] || null));
+      return before(name, realm);
+    };
+  });
+  ['findOrCreateService', 'certificatePerson'].forEach(function (method) {
+    patch(p, method, function (before) {
+      return function (name, realm) {
+        const out = method === 'certificatePerson' && W.keyless
+          ? before.call(p, ['bob'], realm) || p.all().filter(function (one) {
+            return one.name[0] === 'bob';
+          })[0] : before(name, realm);
+        ask(method, nameKey(name, realm), fullPrincipal(out));
+        return out;
+      };
+    });
+  });
+  patch(p, 'personDisabled', function () {
+    return function (name, realm) {
+      return ask('personDisabled', nameKey(name, realm),
+                 (W.disabled || []).includes(nameKey(name, realm)));
+    };
+  });
+  patch(p, 'personSecondFactor', function () {
+    return function (name, realm) {
+      return ask('secondFactor', nameKey(name, realm), W.factor ||
+        { needed: false, holds: false, byUser: false, totp: false });
+    };
+  });
+  patch(p, 'outdatedKeyRefusal', function () {
+    return function (client, etype) {
+      return ask('outdatedKey', { client: nameKey(client.name, client.realm),
+                                  etype: etype }, W.outdated || null);
+    };
+  });
+  // Node asks for every client, and its own function answers only for a
+  // person of this realm; `sts-kdc` asks its port only for those.
+  patch(p, 'decideSignIn', function () {
+    return async function (name, realm, detail) {
+      if (name.length !== 1 || !name[0] || realm !== R) {
+        return null;
+      }
+      return ask('signIn', { name: nameKey(name, realm), detail: detail },
+                 W.risk || null);
+    };
+  });
+  patch(p, 'preauthProvider', function () {
+    return function () { return W.fast ? providers.fast : null; };
+  });
+  patch(p, 'pkinitProvider', function () {
+    return function () { return W.pkinit ? providers.pkinit : null; };
+  });
+  const providers = fakeProviders(W, ask, msgs);
+
+  // The policy, the register and the limits.
+  patch(applications, 'registryAvailable', function () {
+    return function () { return false; };
+  });
+  patch(applications, 'get', function () {
+    return function (id) { return entries[id] || null; };
+  });
+  patch(applications, 'kerberosServiceOf', function () {
+    return function (principal) {
+      const id = entries[principal] ? principal : listed[principal];
+      return { identifier: id || principal, via: id ? 'entry' : 'none',
+               application: id ? entries[id] : null };
+    };
+  });
+  patch(policy, 'partyFacts', function () {
+    return function (name) { return facts[name] || null; };
+  });
+  patch(policy, 'subjectProtected', function () {
+    return function (name) { return guarded.includes(name); };
+  });
+  patch(policy, 'decide', function () {
+    return function (question) {
+      return ask('decide', question, W.decide ||
+        { allowed: true, refusal: '', why: '', authorizedBy: 'the policy.' });
+    };
+  });
+  patch(certificates, 'identityOf', function () {
+    return function (one) {
+      return { accepted: one.leaf[0] === 48, kind: 'person',
+               why: 'it is odd',
+               username: Buffer.from(one.leaf.slice(1)).toString() };
+    };
+  });
+  patch(gate, 'check', function () {
+    return function (q) {
+      const refused = W.gate && (!W.gateFor ||
+                                 W.gateFor === q.subject.name);
+      return ask('gate', { application: q.application, name: q.subject.name,
+        crossRealm: !!q.subject.crossRealm, sids: q.subject.sids || [],
+        actor: q.actor || null }, { allowed: !refused,
+                                    why: refused ? W.gate : '' });
+    };
+  });
+  patch(selection, 'noBrowserRefusal', function () {
+    return function (q) {
+      return ask('roleChoice', { username: q.username,
+        application: q.application || null }, W.choice
+        ? { why: W.choice } : null);
+    };
+  });
+  patch(credentials, 'passwordResetRequired', function () {
+    return function (name) {
+      return ask('passwordReset', name, !!W.reset);
+    };
+  });
+  patch(websecurity, 'doorBlocked', function () {
+    return function (what, req, who) {
+      return ask('blocked', who, !!W.blocked);
+    };
+  });
+  patch(websecurity, 'doorFailed', function () {
+    return function (what, req, who) { ask('failed', who, null); };
+  });
+  patch(websecurity, 'doorSucceeded', function () {
+    return function (what, req, who) { ask('succeeded', who, null); };
+  });
+  patch(stats, 'kerberosPacClaims', function () {
+    return function (context) {
+      if (W.personClaims === 'broken') {
+        throw new Error('the claims are away');
+      }
+      return ask('personClaims', context.username, W.personClaims || []);
+    };
+  });
+  patch(stats, 'kerberosApplicationPacClaims', function () {
+    return function (name, context) {
+      return ask('applicationClaims', { spn: name,
+        username: context.username }, W.applicationClaims || []);
+    };
+  });
+
+  // What happened.
+  patch(stats, 'recordRefusedAuthentication', function () {
+    return function (o) {
+      events.push({ refused: o.presented, error: o.note,
+                    code: o.errorCode });
+    };
+  });
+  patch(stats, 'recordTicket', function () {
+    return function (kind, o) {
+      events.push(Object.assign({ ticket: kind, claimSet: '', username: '',
+                                  pacClaims: 0 }, o));
+    };
+  });
+  patch(stats, 'recordAuthentication', function () {
+    return function (o) {
+      events.push({ authenticated: o.presented, method: o.method,
+                    application: o.application || null, note: o.note });
+    };
+  });
+  patch(stats, 'noteActivityForReview', function () {
+    return function (username) { events.push({ activity: username }); };
+  });
+  patch(register, 'record', function () {
+    return function (o) {
+      const out = norm(o);
+      delete out.protocol;
+      events.push({ delegation: out });
+    };
+  });
+  patch(applications, 'seen', function () {
+    return function (o) {
+      events.push({ seen: o.identifier, user: o.user,
+        spn: o.fields.krb5ServicePrincipalName || null });
+    };
+  });
+  patch(audit, 'audit', function () {
+    return function (o) {
+      if (o.action === 'krb5.trust.sid-filtered') {
+        events.push({ filtered: o.summary });
+      }
+    };
+  });
+
+  // Every key drawn is written down, and so is everything sealed.
+  const draw = function (n) {
+    draws += 1;
+    const out = new Uint8Array(nodeCrypto.createHash('sha512')
+      .update('draw ' + draws).digest().subarray(0, n));
+    random.push(hex(out));
+    return out;
+  };
+  patch(crypto, 'krb5RandomBytes', function () { return draw; });
+  patch(crypto, 'krb5RandomKey', function (before) {
+    return function (etype) { return draw(before(etype).length); };
+  });
+  let encrypting = null;
+  patch(crypto, 'krb5Encrypt', function (before) {
+    encrypting = before;
+    return function (etype, key, usage, plain) {
+      sealed.push({ etype: etype, key: hex(key), usage: usage,
+                    plain: hex(plain) });
+      return before.apply(crypto, arguments);
+    };
+  });
+
+  // The trusts: PARTNER.COM as development seeds it, and one of our own
+  // with a forest nobody here serves.
+  const seeded = p.trustRegister().seedEntries().map(function (e) {
+    return { dn: 'cn=' + e.cn, data: e.attributes.stsKrb5TrustData,
+             keys: e.attributes.stsKrb5TrustKeys };
+  });
+  const b64 = function (label) {
+    return { keys: { 18: Buffer.from(keyFor(18, label)).toString('base64'),
+                     17: Buffer.from(keyFor(17, label)).toString('base64') } };
+  };
+  const corpTrust = function (over) {
+    return seeded.concat([{ dn: 'cn=corp', data: JSON.stringify(Object.assign(
+      { v: 1, partnerRealm: CORP, netbiosName: 'CORP', partnerSid: FOREST_SID,
+        type: 'external', attributes: [], suffixes: ['corp.example'],
+        enctypes: [18, 17], incoming: { kvno: 2 }, outgoing: { kvno: 3 },
+        previousIncoming: { kvno: 1, source: 'password',
+          retiredAt: new Date(NOW - 60000).toISOString() },
+        claimsTransformation: 'allow-all', enabled: true }, over)),
+      keys: JSON.stringify({ incoming: b64('corp in'),
+        outgoing: b64('corp out'), previousIncoming: b64('corp old') }) }]);
+  };
+  p.trustRegister().setDirectory({
+    listKerberosTrustEntries: function () {
+      return W.trusts.map(function (r) {
+        return { dn: r.dn, attributes: { stsKrb5TrustData: r.data,
+                                         stsKrb5TrustKeys: r.keys } };
+      });
+    },
+    writeKerberosTrustEntry: function () { return false; },
+    deleteKerberosTrustEntry: function () { return false; }
+  });
+
+  const rows = [];
+  const out = { realm: { id: 'default', realm: R, domain: D,
+    domainSid: p.DOMAIN_SID, serviceDomains: p.SERVICE_DOMAINS },
+    configured: p.KDC_ETYPES, served: p.realmsServed(), entries: entries,
+    listed: listed, facts: facts, guarded: guarded, rows: rows, minted: [],
+    settings: {}, keys: {} };
+  const enter = function (world) {
+    Object.keys(W).forEach(function (k) { delete W[k]; });
+    Object.keys(cfg).forEach(function (k) { delete cfg[k]; });
+    Object.assign(W, { now: NOW + 250, trusts: corpTrust({}) }, world);
+    Object.assign(cfg, W.cfg || {});
+    asked = [];
+    events = [];
+    sealed = [];
+    random = [];
+  };
+  const leave = function (row, into) {
+    into.push(Object.assign(row, { now: W.now, product: !!W.product,
+      offset: W.offset || 0, legacy: W.legacy !== false, fast: !!W.fast,
+      pkinit: !!W.pkinit, anonymous: W.anonymous !== false,
+      wrapFails: !!W.wrapFails, indicators: W.indicators || [],
+      indicatorProblem: W.indicatorProblem || '',
+      claimsBroken: W.personClaims === 'broken',
+      trusts: W.trusts, settings: W.cfg || {}, asked: asked,
+      events: norm(events), sealed: sealed, random: random }));
+  };
+
+  // One message put to the KDC, and what it said to it.
+  const put = async function (name, bytes, world) {
+    enter(world);
+    const reply = await kdc.handleMessage(bytes, W.pinned
+      ? { realm: at('common/realms.js').DEFAULT_REALM } : undefined);
+    const got = { reply: reply, sealed: sealed };
+    leave({ name: name, request: hex(bytes), pinned: !!W.pinned,
+            reply: hex(reply), refusal: norm(kdc.refusalOf(reply)) }, rows);
+    return got;
+  };
+  // The ticket a reply brought and the key to use it with.
+  const ticketOf = function (got) {
+    const rep = msgs.readKdcRep(got.reply);
+    const part = msgs.readEncKdcRepPart(Buffer.from(
+      got.sealed[got.sealed.length - 1].plain, 'hex'));
+    return { ticket: rep.ticket, session: { etype: part.key.etype,
+      key: part.key.key }, crealm: rep.crealm, cname: rep.cname };
+  };
+  const hours = function (n) { return new Date(NOW + n * 3600000); };
+  const person = function (name, type) {
+    return { type: type || 1, name: [].concat(name) };
+  };
+  const service = function (name) { return { type: 2, name: name }; };
+  const longTerm = function (name, etype, realm) {
+    return p.longTermKey(p.all().filter(function (one) {
+      return nameKey(one.name, one.realm) === nameKey(name, realm);
+    })[0], etype);
+  };
+  const stamp = async function (name, etype, when, realm, key) {
+    const value = msgs.encPaEncTsEnc(when || new Date(NOW), 0);
+    return { type: PA.TIMESTAMP, value: msgs.encEncryptedData({ etype: etype,
+      cipher: await encrypting(etype, key ||
+        await longTerm([].concat(name), etype, realm), 1, value) }) };
+  };
+  const bodyOf = function (o) {
+    return { kdcOptions: o.options || [1, 8], cname: o.cname,
+             realm: o.realm || R, sname: o.sname === undefined
+               ? service(['krbtgt', o.realm || R]) : o.sname,
+             till: o.till || hours(8), rtime: o.rtime || null,
+             nonce: o.nonce === undefined ? 77 : o.nonce,
+             etypes: o.etypes || [18, 17],
+             additionalTickets: o.additional || null };
+  };
+  const asReq = function (o) {
+    return msgs.encKdcReq({ msgType: 10, padata: o.padata || [],
+                            reqBody: bodyOf(o) });
+  };
+  const tgsReq = async function (t, o) {
+    const body = msgs.encKdcReqBody(bodyOf(Object.assign({ cname: null },
+                                                         o)));
+    const etype = o.authEtype || t.session.etype;
+    const cksum = { type: 16, checksum: await crypto.krb5Checksum(etype,
+      t.session.key, 6, o.cksum === 'bad' ? utf8('x') : body) };
+    const auth = msgs.encAuthenticator({ crealm: o.asRealm || t.crealm,
+      cname: o.as || t.cname, cksum: o.cksum === 'none' ? null : cksum,
+      ctime: o.ctime || new Date(NOW), cusec: 5, subkey: o.subkey || null,
+      authorizationData: o.authData || null });
+    const apReq = msgs.encApReq({ ticket: t.ticket, authenticator: {
+      etype: etype, cipher: await encrypting(etype, o.authKey ||
+        t.session.key, 7, auth) } });
+    return msgs.encKdcReq({ msgType: 12, reqBody: { raw: body },
+      padata: (o.noTicket ? [] : [{ type: PA.TGS,
+        value: o.brokenApReq || apReq }]).concat(o.padata || []) });
+  };
+  // A ticket made by hand, under a key this KDC or its partner holds.
+  const made = async function (o) {
+    const session = o.session || { etype: 18, key: keyFor(18, 'session') };
+    const sname = o.sname || ['krbtgt', R];
+    const etype = o.etype || 18;
+    const key = o.key || await longTerm(sname, etype, o.realm);
+    const part = Object.assign({ flags: [1, 8, 10], key: session,
+      crealm: o.crealm || R, cname: o.cname || person('alice'),
+      transited: { type: 1, contents: new Uint8Array(0) },
+      authtime: new Date(NOW - 60000), starttime: new Date(NOW - 60000),
+      endtime: hours(6), renewTill: hours(100), caddr: null }, o.part);
+    const sign = o.signer || { etype: etype, key: key };
+    const blank = msgs.encEncTicketPart(Object.assign({}, part, {
+      authorizationData: kpac.wrapPacAsAuthorizationData(
+        new Uint8Array([0])) }));
+    const pac = o.pac === null ? null : o.pac || await kpac.buildPac(
+      Object.assign({ logonInfo: Object.assign({}, logonSpecs().alice, {
+        effectiveName: part.cname.name[0],
+        logonDomainId: o.domain || p.DOMAIN_SID }),
+      clientInfo: { clientId: part.authtime, name: o.about ||
+        part.cname.name.join('/') },
+      upnDns: { upn: 'x@y', dnsDomainName: o.aboutRealm || part.crealm },
+      serverKey: { etype: etype, key: key }, kdcKey: sign,
+      includeTicketSignature: true, includeExtendedKdcSignature:
+        sname[0] !== 'krbtgt', ticketBytes: blank }, o.pacSpec));
+    const data = (pac ? kpac.wrapPacAsAuthorizationData(pac) : [])
+      .concat(o.extra || []);
+    const plain = msgs.encEncTicketPart(Object.assign({}, part, {
+      authorizationData: data.length ? data : null }));
+    const cipher = await encrypting(etype, key, 2, plain);
+    if (o.spoil) {
+      cipher[cipher.length - 1] ^= 1;
+    }
+    return { ticket: { realm: o.realm || R, sname: service(sname),
+      encPart: { etype: etype, kvno: o.kvno === undefined ? null : o.kvno,
+                 cipher: cipher } },
+      session: session, crealm: part.crealm, cname: part.cname };
+  };
+  const forUser = async function (t, name, realm, over) {
+    const user = Object.assign({ userName: person(name),
+      userRealm: realm || R, authPackage: 'Kerberos' }, over);
+    const covered = Buffer.concat([Buffer.from([user.userName.type, 0, 0,
+      0])].concat(user.userName.name.map(utf8), [utf8(user.userRealm),
+      utf8(user.authPackage || 'Kerberos')]));
+    const sum = await crypto.krb5Checksum(23, t.session.key, 17, covered);
+    if (user.wrong) {
+      sum[0] ^= 1;
+    }
+    return { type: PA.FOR_USER, value: msgs.encPaForUser(Object.assign(
+      { cksum: { type: user.sumType || -138, checksum: sum } }, user)) };
+  };
+  const x509User = async function (key, o) {
+    const raw = asn1.encTaggedSequence([
+      { tag: 0, value: asn1.encInteger(o.nonce === undefined ? 77
+        : o.nonce) },
+      { tag: 1, value: o.cname ? msgs.encPrincipalName(o.cname) : null },
+      { tag: 2, value: asn1.encGeneralString(o.crealm || R) },
+      { tag: 3, value: o.cert ? asn1.encOctetString(o.cert) : null },
+      { tag: 4, value: asn1.encFlags([2]) }]);
+    return { type: PA.X509, value: asn1.encTaggedSequence([
+      { tag: 0, value: raw }, { tag: 1, value: msgs.encChecksum({ type: 16,
+        checksum: await crypto.krb5Checksum(key.etype, key.key, 26,
+                                            raw) }) }]) };
+  };
+  const wantsRbcd = { type: PA.OPTIONS, value: msgs.encPaPacOptions([3]) };
+
+  try {
+    // The world the helpers build their tickets in is nobody's: what they
+    // ask is thrown away by the next `enter()`.
+    enter({});
+
+    // ---- The AS exchange.
+    const alice = { cname: person('alice') };
+    const proof = await stamp('alice', 18);
+    const good = Object.assign({ padata: [proof] }, alice);
+    const asRows = [
+      ['no pre-authentication', alice, {}],
+      ['old enctypes only', Object.assign({ etypes: [23, 3] }, alice), {}],
+      ['product, old enctypes only', Object.assign({ etypes: [23, 3] },
+                                                   alice), { product: true }],
+      ['no common enctype', Object.assign({ etypes: [3, 16] }, alice), {}],
+      ['good', good, {}],
+      ['good, product', good, { product: true }],
+      ['every option', Object.assign({}, good, { options: [1, 2, 8, 27],
+        rtime: hours(50) }), {}],
+      ['renewable-ok', Object.assign({}, good, { options: [27],
+        till: hours(40) }), {}],
+      ['a till gone by', Object.assign({}, good, { till: hours(-4),
+        nonce: 0 }), {}],
+      ['a checksum asked for', Object.assign({}, good, { padata: [proof,
+        { type: PA.ENC_PA_REP, value: new Uint8Array(0) }] }), {}],
+      ['the same, with FAST spoken', Object.assign({}, good, { padata: [
+        proof, { type: PA.ENC_PA_REP, value: new Uint8Array(0) }] }),
+      { fast: true }],
+      ['no PAC', Object.assign({}, good, { padata: [proof, { type: PA.PAC,
+        value: msgs.encPaPacRequest(false) }] }), {}],
+      ['a PAC', Object.assign({}, good, { padata: [proof, { type: PA.PAC,
+        value: msgs.encPaPacRequest(true) }] }), {}],
+      ['a PAC request nobody can read', Object.assign({}, good, { padata: [
+        proof, { type: PA.PAC, value: utf8('?') }] }), {}],
+      ['claims', good, { cfg: { 'krb5.pacClaims': true }, personClaims: [
+        { id: 'ad://ext/a', type: 'string', values: ['x', 'y'] },
+        { id: 'ad://ext/n', type: 'int64', values: ['5'] }] }],
+      ['claims that cannot be carried', good, { cfg: { 'krb5.pacClaims':
+        true }, personClaims: [{ id: 'ad://ext/a', type: 'string',
+                                 values: [] }] }],
+      ['claims that are too long', good, { cfg: { 'krb5.pacClaims': true },
+        personClaims: [{ id: 'ad://ext/a', type: 'string',
+                         values: ['é'.repeat(40000)] }] }],
+      ['claims nobody could read', good, { cfg: { 'krb5.pacClaims': true },
+                                           personClaims: 'broken' }],
+      ['a service at the AS', Object.assign({}, good, {
+        sname: service(web) }), { cfg: { 'krb5.pacClaims': true },
+        applicationClaims: [{ id: 'app', type: 'string',
+                              values: ['1'] }] }],
+      ['refused a role', Object.assign({}, good, { sname: service(web) }),
+       { gate: 'no role for it' }],
+      ['a role to choose', good, { choice: 'choose one first' }],
+      ['a risk', good, { risk: { refused: true, errorCode: 'STS-KRB-0135',
+                                 eText: 'too risky' } }],
+      ['a wrong key', Object.assign({}, alice, { padata: [await stamp(
+        'alice', 18, null, R, keyFor(18, 'guess'))] }), {}],
+      ['another enctype', Object.assign({}, alice, { padata: [await stamp(
+        'alice', 17)] }), {}],
+      ['a timestamp that is none', Object.assign({}, alice, { padata: [
+        { type: PA.TIMESTAMP, value: utf8('0') }] }), {}],
+      ['a timestamp of rubbish', Object.assign({}, alice, { padata: [
+        { type: PA.TIMESTAMP, value: msgs.encEncryptedData({ etype: 18,
+          cipher: await encrypting(18, await longTerm(['alice'], 18), 1,
+                                   utf8('no')) }) }] }), {}],
+      ['an old timestamp', Object.assign({}, alice, { padata: [await stamp(
+        'alice', 18, new Date(NOW - 301000))] }), {}],
+      ['a timestamp just in time', Object.assign({}, alice, { padata: [
+        await stamp('alice', 18, new Date(NOW - 299000))] }), {}],
+      ['a clock that is ahead', good, { offset: 3600 }],
+      ['blocked', good, { blocked: true }],
+      ['a reset due', good, { product: true, reset: true }],
+      ['a reset due, in development', good, { reset: true }],
+      ['an old key', good, { outdated: { errorCode: 'STS-KRB-0104',
+                                         eText: 'derived too weakly' } }],
+      ['a factor held', good, { product: true, factor: { needed: true,
+        holds: true, byUser: true, totp: true } }],
+      ['a factor asked of them', good, { product: true, factor: {
+        needed: true, holds: false, byUser: true, totp: false } }],
+      ['a factor asked of everybody', good, { product: true, factor: {
+        needed: true, holds: false, byUser: false, totp: false } }],
+      ['a factor in development', good, { factor: { needed: true,
+        holds: true, byUser: true, totp: true } }],
+      ['disabled', good, { disabled: ['alice@' + R] }],
+      ['no client', { cname: null }, {}],
+      ['no service', Object.assign({}, good, { sname: null }), {}],
+      ['a service nobody has', Object.assign({}, good, { sname: service(
+        ['HTTP', 'nowhere.' + D]) }), {}],
+      ['another realm', Object.assign({}, good, { realm: 'ELSEWHERE' }), {}],
+      ['the partner realm', { cname: person('carol'), realm: 'PARTNER.COM',
+        padata: [await stamp('carol', 18, null, 'PARTNER.COM')] }, {}],
+      ['a referral at the AS', Object.assign({}, good, { sname: service(
+        ['krbtgt', 'PARTNER.COM']) }), {}],
+      ['a reserved name', { cname: person('unknown') }, {}],
+      ['a service name', { cname: person(['a', 'b']) }, {}],
+      ['no krbtgt', Object.assign({}, good, { sname: service(web) }),
+       { gone: ['krbtgt/' + R + '@' + R] }],
+      ['created on sight', { cname: person('newcomer') }, {}],
+      ['no key in the directory', alice, { lookup: { errorCode:
+        'STS-KRB-0104', eText: 'no Kerberos key yet' } }],
+      ['the same, with a certificate possible', alice, { pkinit: true,
+        keyless: true, lookup: { errorCode: 'STS-KRB-0104',
+                                 eText: 'no Kerberos key yet' } }],
+      ['the same, with a password', good, { pkinit: true, keyless: true,
+        lookup: { errorCode: 'STS-KRB-0104', eText: 'no key yet' } }],
+      ['an enterprise name for a trust', { cname: person('x@partner.com',
+                                                         10) }, {}],
+      ['an enterprise name', { cname: person('alice@' + D, 10),
+                               padata: [proof] }, {}],
+      ['pinned here', good, { pinned: true }],
+      ['pinned here, for another', Object.assign({}, good, {
+        realm: 'ELSEWHERE' }), { pinned: true }],
+      ['a certificate', Object.assign({ padata: [{ type: PA.PK,
+        value: utf8('good') }] }, alice), { pkinit: true }],
+      ['a card', Object.assign({ options: [1, 8, 27], padata: [{
+        type: PA.PK, value: utf8('good card') }] }, alice),
+      { pkinit: true, fast: true }],
+      ['a certificate about to end', Object.assign({ options: [8],
+        padata: [{ type: PA.PK, value: utf8('good short') }] }, alice),
+      { pkinit: true }],
+      ['a bad certificate', Object.assign({ padata: [{ type: PA.PK,
+        value: utf8('bad') }] }, alice), { pkinit: true }],
+      ['a worse certificate', Object.assign({ padata: [{ type: PA.PK,
+        value: utf8('worse') }] }, alice), { pkinit: true }],
+      ['a certificate where none is taken', Object.assign({ padata: [{
+        type: PA.PK, value: utf8('good') }] }, alice), {}]];
+    ['noreauth', 'locked', 'expired', 'aesonly', 'rc4only', 'sensitive',
+     'bob'].forEach(function (name) {
+      [[18, 17], [23], [17, 23, 18]].forEach(function (etypes) {
+        [false, true].forEach(function (product) {
+          asRows.push([name + ' ' + etypes, { cname: person(name),
+            etypes: etypes }, { product: product }]);
+        });
+      });
+    });
+    asRows.push(['sensitive, proven', { cname: person('sensitive'),
+      padata: [await stamp('sensitive', 18)] }, {}],
+    ['rc4only, proven', { cname: person('rc4only'), etypes: [23],
+      padata: [await stamp('rc4only', 23)] }, {}]);
+    const nobody = { cname: { type: 11, name: ['WELLKNOWN', 'ANONYMOUS'] },
+                     options: [16] };
+    const agreed = [{ type: PA.PK, value: utf8('good') }];
+    [['anonymous', { padata: agreed }, {}],
+     ['anonymous, off', { padata: agreed }, { anonymous: false }],
+     ['anonymous, no option', { padata: agreed, options: [1] }, {}],
+     ['anonymous, a service', { padata: agreed, sname: service(web) }, {}],
+     ['anonymous, no service', { padata: agreed, sname: null }, {}],
+     ['anonymous, no padata', {}, {}],
+     ['anonymous, RC4', { padata: agreed, etypes: [23] }, {}],
+     ['anonymous, refused', { padata: [{ type: PA.PK,
+                                         value: utf8('bad') }] }, {}],
+     ['anonymous, no krbtgt', { padata: agreed },
+      { gone: ['krbtgt/' + R + '@' + R] }]].forEach(function (one) {
+      asRows.push([one[0], Object.assign({}, nobody, one[1]),
+                   Object.assign({ pkinit: true }, one[2])]);
+    });
+    asRows.push(['anonymous, no PKINIT', Object.assign({ padata: agreed },
+                                                       nobody), {}]);
+    for (const [name, o, world] of asRows) {
+      await put('AS: ' + name, asReq(o), world);
+    }
+    // The same, armored.
+    const outer = function (inner) {
+      return asReq({ cname: person('outer'), padata: [{ type: PA.FAST,
+        value: inner }] });
+    };
+    for (const [name, o, world] of [
+      ['a service at the AS', Object.assign({}, good, {
+        sname: service(web) }), {}],
+      ['nothing', alice, { factor: { needed: true, totp: true } }],
+      ['nothing, PKINIT too', alice, { pkinit: true }],
+      ['a timestamp', good, {}],
+      ['the anonymous', Object.assign({ padata: agreed }, nobody),
+       { pkinit: true }],
+      ['a wrong timestamp', Object.assign({ padata: [await stamp('alice',
+        18, null, R, keyFor(18, 'guess'))] }, alice), {}],
+      ['the same, armor gone', Object.assign({ padata: [await stamp('alice',
+        18, null, R, keyFor(18, 'guess'))] }, alice), { wrapFails: true }]]
+      .concat([PA.OTP, PA.CHALLENGE].flatMap(function (type) {
+        return ['good', 'late', 'bad'].map(function (word) {
+          return [type + ' ' + word, Object.assign({ padata: [{ type: type,
+            value: utf8(word) }] }, alice), { product: true,
+            factor: { needed: true, holds: true, totp: true } }];
+        }).concat([[type + ' good, no factor', Object.assign({ padata: [{
+          type: type, value: utf8('good') }] }, alice), {}]]);
+      }))) {
+      await put('armored AS: ' + name, outer(asReq(o)),
+                Object.assign({ fast: true }, world));
+    }
+    await put('armor that is none', outer(new Uint8Array(3)),
+              { fast: true });
+    await put('armor that breaks', outer(utf8('zz')), { fast: true });
+    await put('armor nobody opens', outer(asReq(good)), {});
+
+    // A sign-out in the very second is refused from before it.
+    const who = p.all().filter(function (one) {
+      return nameKey(one.name, one.realm) === 'alice@' + R;
+    })[0];
+    const signedOut = function (ms, horizon) {
+      Object.assign(who, { signedOutAt: ms === null ? null : new Date(ms),
+        signOutHorizon: horizon ? new Date(horizon) : null,
+        signOutClearedAt: null });
+    };
+    const byHand = await made({});
+    for (const [name, ms, horizon] of [['before', NOW - 90000, 0],
+      ['after', NOW - 30000, 0], ['after, and past', NOW - 30000, NOW],
+      ['far ahead', NOW + 5000, 0]]) {
+      for (const on of [true, false]) {
+        const world = { cfg: { 'logout.kerberosSignOut': on } };
+        signedOut(ms, horizon);
+        await put('signed out ' + name + ': AS', asReq(good), world);
+        await put('signed out ' + name + ': TGS', await tgsReq(byHand,
+          { sname: service(web) }), world);
+      }
+    }
+    signedOut(null);
+
+    // ---- The TGS exchange.
+    const tgt = ticketOf(await put('a TGT to use', asReq(good), {}));
+    const sub = { etype: 17, key: keyFor(17, 'subkey') };
+    const toWeb = { sname: service(web) };
+    const claimsOn = { 'krb5.pacClaims': true };
+    const claimed = ticketOf(await put('a TGT with claims', asReq(good), {
+      cfg: claimsOn, personClaims: [
+        { id: 'ad://ext/a', type: 'string', values: ['x'] },
+        { id: 'ad://ext/b', type: 'boolean', values: [true] }] }));
+    const noPac = await made({ pac: null });
+    const renewable = await made({ part: { endtime: hours(1),
+                                           renewTill: hours(20) } });
+    const rc4 = { etype: 23, key: keyFor(23, 'session') };
+    const short = { etype: 17, key: keyFor(17, 'session') };
+    const tgsRows = [
+      ['a service', tgt, toWeb, {}],
+      ['a service, product', tgt, toWeb, { product: true }],
+      ['with a subkey', tgt, Object.assign({ subkey: sub }, toWeb), {}],
+      ['a session key of another enctype', await made({ session: short }),
+       toWeb, {}],
+      ['the same, with a subkey', await made({ session: short }),
+       Object.assign({ subkey: sub }, toWeb), {}],
+      ['a checksum asked for', tgt, Object.assign({ padata: [{
+        type: PA.ENC_PA_REP, value: new Uint8Array(0) }] }, toWeb), {}],
+      ['one made by hand', byHand, toWeb, {}],
+      ['no PAC', noPac, toWeb, {}],
+      ['a PAC of rubbish', await made({ pac: utf8('rubbish') }), toWeb, {}],
+      ['the same, with claims', await made({ pac: utf8('rubbish') }), toWeb,
+       { cfg: claimsOn }],
+      ['a client nobody has', await made({ cname: person('ghost') }), toWeb,
+       {}],
+      ['claims carried', claimed, toWeb, { cfg: claimsOn }],
+      ['claims carried and own', claimed, toWeb, { cfg: claimsOn,
+        applicationClaims: [{ id: 'ad://ext/a', type: 'int64',
+                              values: ['4'] }] }],
+      ['a TGT again', tgt, {}, { cfg: claimsOn }],
+      ['a service created on sight', tgt, { sname: service(['HTTP',
+        'fresh.' + D]) }, {}],
+      ['a service nobody has', tgt, { sname: service(['HTTP',
+        'x.nowhere.org']) }, {}],
+      ['no service', tgt, { sname: null }, {}],
+      ['a one-part service', tgt, { sname: service(['bob']) }, {}],
+      ['old enctypes', tgt, Object.assign({ etypes: [3] }, toWeb), {}],
+      ['RC4', tgt, Object.assign({ etypes: [23] }, toWeb), {}],
+      ['RC4 in product', tgt, Object.assign({ etypes: [23] }, toWeb),
+       { product: true }],
+      ['an RC4 session', await made({ session: rc4 }), toWeb, {}],
+      ['an RC4 session in product', await made({ session: rc4 }), toWeb,
+       { product: true }],
+      ['an RC4 subkey in product', tgt, Object.assign({ subkey: rc4 },
+        toWeb), { product: true }],
+      ['another realm', tgt, Object.assign({ realm: 'ELSEWHERE' }, toWeb),
+       {}],
+      ['no ticket', tgt, Object.assign({ noTicket: true }, toWeb), {}],
+      ['an AP-REQ of rubbish', tgt, Object.assign({ brokenApReq:
+        utf8('rubbish') }, toWeb), {}],
+      ['a spoiled ticket', await made({ spoil: true }), toWeb, {}],
+      ['a ticket for nobody', await made({ sname: ['HTTP', 'gone'],
+        key: keyFor(18, 'x') }), toWeb, {}],
+      ['a ticket from a stranger', await made({ realm: 'STRANGER',
+        crealm: 'STRANGER', key: keyFor(18, 'x') }), toWeb, {}],
+      ['a service ticket', await made({ sname: web }), { sname: service(
+        back) }, {}],
+      ['an Authenticator in another key', tgt, Object.assign({
+        authKey: keyFor(18, 'other') }, toWeb), {}],
+      ['an Authenticator of another', tgt, Object.assign({
+        as: person('mallory') }, toWeb), {}],
+      ['an Authenticator of another realm', tgt, Object.assign({
+        asRealm: 'X' }, toWeb), {}],
+      ['an old Authenticator', tgt, Object.assign({ ctime: new Date(NOW -
+        400000) }, toWeb), {}],
+      ['no checksum', tgt, Object.assign({ cksum: 'none' }, toWeb), {}],
+      ['a wrong checksum', tgt, Object.assign({ cksum: 'bad' }, toWeb), {}],
+      ['an expired ticket', await made({ part: { endtime: hours(-1) } }),
+       toWeb, {}],
+      ['a ticket for later', await made({ part: { starttime: hours(1) } }),
+       toWeb, {}],
+      ['an anonymous ticket', await made({ part: { flags: [16] } }), toWeb,
+       {}],
+      ['armor as a ticket', await made({ extra: [{ type: 71,
+        data: utf8('x') }] }), toWeb, {}],
+      ['armor inside', await made({ extra: [{ type: 1,
+        data: msgs.encAuthorizationData([{ type: 71, data: utf8('x') }])
+      }] }), toWeb, {}],
+      ['FAST once used', tgt, Object.assign({ authData: [{ type: 72,
+        data: utf8('x') }] }, toWeb), {}],
+      ['refused a role', tgt, toWeb, { gate: 'no role' }],
+      ['a role to choose', tgt, toWeb, { choice: 'choose first' }],
+      ['no krbtgt here', tgt, toWeb, { gone: ['krbtgt/' + R + '@' + R] }],
+      ['forwarded', tgt, { options: [1, 2] }, {}],
+      ['forwarded, not forwardable', await made({ part: { flags: [10] } }),
+       { options: [2] }, {}],
+      ['forwarded, protected', await made({ cname: person('sensitive') }),
+       { options: [2] }, {}],
+      ['a renewal', renewable, { options: [30], till: hours(90) }, {}],
+      ['a renewal for longer', renewable, { options: [8, 30],
+                                            till: hours(5) }, {}],
+      ['a renewal of what cannot be', await made({ part: { flags: [1] } }),
+       { options: [30] }, {}],
+      ['a renewal with no end', await made({ part: { renewTill: null } }),
+       { options: [30] }, {}],
+      ['a renewal too late', await made({ part: { renewTill: hours(-1) } }),
+       { options: [30] }, {}],
+      ['a renewal for another', renewable, Object.assign({ options: [30] },
+                                                         toWeb), {}],
+      ['a service ticket renewed', await made({ sname: web }),
+       Object.assign({ options: [30] }, toWeb), {}],
+      ['not renewable', await made({ part: { flags: [1] } }),
+       Object.assign({ options: [8] }, toWeb), {}],
+      ['renewable to a time', tgt, Object.assign({ options: [8],
+        rtime: hours(30) }, toWeb), {}],
+      ['to a trust', tgt, { sname: service(far) }, {}],
+      ['to a trust, no enctype', tgt, { sname: service(far),
+                                        etypes: [23] }, {}],
+      ['to a trust that is off', tgt, { sname: service(far) },
+       { trusts: corpTrust({ enabled: false }) }],
+      ['to a trust, by name', tgt, { sname: service(['krbtgt', CORP]) },
+       {}],
+      ['to a trust that lets TGTs over', tgt, { sname: service(far) },
+       { trusts: corpTrust({ attributes: ['enable-tgt-delegation'] }) }],
+      ['to the partner', tgt, { sname: service(['HTTP',
+        'app.partner.com']) }, {}]];
+    for (const [name, t, o, world] of tgsRows) {
+      await put('TGS: ' + name, await tgsReq(t, o), world);
+    }
+
+    // Across a trust: from the partner this KDC serves too, and from the
+    // forest it does not.
+    const corpKey = keyFor(18, 'corp in');
+    const corpUser = { realm: CORP, crealm: CORP, key: corpKey, kvno: 2,
+      cname: person('eve'), domain: FOREST_SID };
+    const eve = await made(corpUser);
+    const drop = corpTrust({ claimsTransformation: 'drop-all' });
+    const corpClaims = await made(Object.assign({ pacSpec: {
+      clientClaims: CLAIMS.mixed } }, corpUser));
+    const transited = at('kerberos/krb5_trusts.js').Krb5Trusts
+      .encodeTransited(['MID.CORP.EXAMPLE']);
+    for (const [name, t, o, world] of [
+      ['a service', eve, toWeb, {}],
+      ['a service that may delegate', await made(Object.assign({ part: {
+        flags: [1, 8, 10, 13] } }, corpUser)), toWeb, {}],
+      ['the same, refused', await made(Object.assign({ part: {
+        flags: [1, 8, 10, 13] } }, corpUser)), toWeb, { decide: {
+        allowed: false, refusal: 'tgt-delegation', why: 'no' } }],
+      ['forwarded', eve, { options: [2] }, {}],
+      ['forwarded, refused', eve, { options: [2] }, { decide: {
+        allowed: false, refusal: 'trust-disabled', why: 'off' } }],
+      ['forwarded, refused by a rule', eve, { options: [2] }, { decide: {
+        allowed: false, refusal: 'rule', why: 'a rule' } }],
+      ['refused a role', eve, toWeb, { gate: 'no role' }],
+      ['back out by name', eve, { sname: service(['krbtgt', CORP]) }, {}],
+      ['onward', eve, { sname: service(['HTTP', 'app.partner.com']) }, {}],
+      ['onward, transitive', eve, { sname: service(['HTTP',
+        'app.partner.com']) }, { trusts: corpTrust({ attributes: [
+        'forest-transitive'] }) }],
+      ['a TGT here', eve, {}, {}],
+      ['claims', corpClaims, toWeb, { cfg: claimsOn }],
+      ['claims dropped', corpClaims, toWeb, { cfg: claimsOn,
+                                              trusts: drop }],
+      ['claims dropped, one of its own', corpClaims, toWeb, { cfg: claimsOn,
+        trusts: drop, applicationClaims: [{ id: 'own', type: 'string',
+                                            values: ['1'] }] }],
+      ['the old key', await made(Object.assign({}, corpUser, { kvno: 1,
+        key: keyFor(18, 'corp old') })), toWeb, {}],
+      ['a key nobody kept', await made(Object.assign({}, corpUser, {
+        kvno: 9 })), toWeb, {}],
+      ['the trust off', eve, toWeb, { trusts: corpTrust({
+        enabled: false }) }],
+      ['a SID of ours', await made(Object.assign({}, corpUser, {
+        domain: p.DOMAIN_SID })), toWeb, {}],
+      ['a SID of a stranger', await made(Object.assign({}, corpUser, {
+        domain: CHILD_SID })), toWeb, {}],
+      ['quarantined', eve, toWeb, { trusts: corpTrust({ attributes: [
+        'quarantined'] }), product: true }],
+      ['no PAC', await made(Object.assign({}, corpUser, { pac: null })),
+       toWeb, {}],
+      ['a PAC of rubbish', await made(Object.assign({}, corpUser, {
+        pac: utf8('?') })), toWeb, {}],
+      ['through another realm', await made(Object.assign({}, corpUser, {
+        crealm: 'X.CORP.EXAMPLE', part: { transited: { type: 1,
+          contents: transited } } })), toWeb, { trusts: corpTrust({
+        attributes: ['forest-transitive'] }) }],
+      ['through another realm, not transitive', await made(Object.assign({},
+        corpUser, { crealm: 'X.CORP.EXAMPLE', part: { transited: { type: 1,
+          contents: transited } } })), toWeb, { trusts: corpTrust({
+        attributes: ['non-transitive'] }) }],
+      ['a path of another kind', await made(Object.assign({}, corpUser, {
+        part: { transited: { type: 2, contents: utf8('x') } } })), toWeb,
+      {}],
+      ['one of ours, from there', await made(Object.assign({}, corpUser, {
+        crealm: R, cname: person('alice') })), toWeb, {}]]) {
+      await put('across: ' + name, await tgsReq(t, o), world);
+    }
+    const referred = ticketOf(await put('a referral to the partner',
+      await tgsReq(tgt, { sname: service(['HTTP', 'app.partner.com']) }),
+      {}));
+    await put('the partner answers it', await tgsReq(referred, {
+      realm: 'PARTNER.COM', sname: service(['HTTP', 'app.partner.com']) }),
+    {});
+    const carol = ticketOf(await put('carol\'s TGT', asReq({
+      cname: person('carol'), realm: 'PARTNER.COM', padata: [await stamp(
+        'carol', 18, null, 'PARTNER.COM')] }), {}));
+    const toUs = await put('carol\'s referral', await tgsReq(carol, {
+      realm: 'PARTNER.COM', sname: service(['krbtgt', R]) }), {});
+    await put('carol here', await tgsReq(ticketOf(toUs), toWeb), {});
+
+    // User-to-user.
+    const bobs = await made({ cname: person('bob') });
+    const u2u = function (extra, name) {
+      return { options: [28], sname: service([].concat(name || 'bob')),
+               additional: extra ? [extra] : null };
+    };
+    for (const [name, o, world] of [
+      ['good', u2u(bobs.ticket), {}], ['nothing sent', u2u(null), {}],
+      ['a service ticket', u2u((await made({ sname: web })).ticket), {}],
+      ['another\'s', u2u(byHand.ticket), {}],
+      ['expired', u2u((await made({ cname: person('bob'), part: {
+        endtime: hours(-1) } })).ticket), {}],
+      ['spoiled', u2u((await made({ cname: person('bob'),
+                                    spoil: true })).ticket), {}],
+      ['RC4 in product', u2u((await made({ cname: person('bob'),
+        session: rc4 })).ticket), { product: true }],
+      ['for a service', u2u(bobs.ticket, web), {}]]) {
+      await put('user-to-user: ' + name, await tgsReq(tgt, o), world);
+    }
+
+    // FAST at the TGS, and what the TGT says about the sign-in.
+    const inner = function (o) {
+      return msgs.encKdcReq({ msgType: 12, padata: o.padata || [],
+        reqBody: bodyOf(Object.assign({ cname: null }, o)) });
+    };
+    const cas = await made({ extra: [{ type: 1,
+      data: msgs.encAuthorizationData([{ type: 9, data: utf8('cas') }]) },
+    { type: 1, data: utf8('?') }] });
+    for (const [name, t, value, o, world] of [
+      ['good', tgt, inner(toWeb), { subkey: sub }, {}],
+      ['a realm hidden outside', tgt, inner(toWeb), { realm: 'HIDDEN' }, {}],
+      ['a realm hidden inside', tgt, inner(Object.assign({
+        realm: 'ELSEWHERE' }, toWeb)), {}, {}],
+      ['a refusal', tgt, inner({ sname: service(['HTTP', 'x.org']) }), {},
+       {}],
+      ['a refusal, armor gone', tgt, inner({ sname: service(['HTTP',
+        'x.org']) }), {}, { wrapFails: true }],
+      ['armor that is none', tgt, new Uint8Array(1), {}, {}]]) {
+      await put('armored TGS: ' + name, await tgsReq(t, Object.assign({
+        padata: [{ type: PA.FAST, value: value }] }, o)),
+      Object.assign({ fast: true }, world));
+    }
+    for (const [name, t, o, world] of [
+      ['carried', tgt, toWeb, { indicators: ['otp', 'pkinit'] }],
+      ['not believed', tgt, toWeb, { indicatorProblem: 'a forged MAC' }],
+      ['with the CAs', cas, toWeb, { indicators: ['pkinit'] }],
+      ['not across a trust', eve, toWeb, { indicators: ['otp'] }]]) {
+      await put('indicators: ' + name, await tgsReq(t, o),
+                Object.assign({ fast: true }, world));
+    }
+
+    // ---- S4U.
+    const frontTgt = await made({ cname: service(front), pacSpec: {
+      clientInfo: { clientId: AT, name: front.join('/') } } });
+    const toSelf = { sname: service(front) };
+    const refusedBy = function (refusal) {
+      return { decide: { allowed: false, refusal: refusal,
+                         why: 'the rule says ' + refusal,
+                         authorizedBy: '' } };
+    };
+    const cert = function (text) {
+      return new Uint8Array(Buffer.concat([Buffer.from([48]),
+                                           utf8(text)]));
+    };
+    const selfRows = [];
+    for (const [name, user, realm, over, world] of [
+      ['bob', 'bob', R, {}, {}], ['refused by policy', 'bob', R, {},
+                                  refusedBy('rule')],
+      ['sensitive', 'sensitive', R, {}, {}],
+      ['disabled', 'bob', R, {}, { disabled: ['bob@' + R] }],
+      ['reserved', 'unknown', R, {}, {}],
+      ['created on sight', 'another', R, {}, {}],
+      ['a wrong checksum', 'bob', R, { wrong: true }, {}],
+      ['a checksum of another type', 'bob', R, { sumType: 7 }, {}],
+      ['no package', 'bob', R, { authPackage: '' }, {}],
+      ['no old hashes', 'bob', R, {}, { legacy: false }],
+      ['by an enterprise name', 'alice@' + D, R, { userName: person(
+        'alice@' + D, 10) }, {}],
+      ['by one that is routed', 'x@corp.example', R, { userName: person(
+        'x@corp.example', 10) }, {}],
+      ['a role refused', 'bob', R, {}, { gate: 'no', gateFor: 'bob' }],
+      ['a role asked of the service', 'bob', R, {}, { gate: 'no',
+        gateFor: 'bob', cfg: { 'krb5.s4uRoleSubject': 'service' } }],
+      ['somebody of the forest', 'eve', CORP, {}, {}],
+      ['somebody of nowhere', 'eve', 'NOWHERE', {}, {}],
+      ['a name of two parts', 'x', R, { userName: person(['x', 'y']) }, {}],
+      ['somebody of the forest, no key to it', 'eve', CORP, {}, { trusts:
+        corpTrust({ outgoing: null }) }],
+      ['claims', 'bob', R, {}, { cfg: claimsOn, personClaims: [
+        { id: 'a', type: 'string', values: ['b'] }] }]]) {
+      selfRows.push([name, [await forUser(frontTgt, user, realm, over)],
+                     {}, world]);
+    }
+    selfRows.push(['rubbish', [{ type: PA.FOR_USER, value: utf8('?') }], {},
+                   {}],
+    ['both halves', [await forUser(frontTgt, 'bob')], { options: [14] }, {}],
+    ['for another service', [await forUser(frontTgt, 'bob')], toWeb, {}],
+    ['for no service', [await forUser(frontTgt, 'bob')], { sname: null },
+     {}]);
+    for (const [name, o, over] of [
+      ['by name', { cname: person('bob') }, {}],
+      ['by name, with a subkey', { cname: person('bob') }, { subkey: sub }],
+      ['by certificate', { cert: cert('bob') }, {}],
+      ['by both', { cert: cert('bob'), cname: person('bob') }, {}],
+      ['by two', { cert: cert('bob'), cname: person('alice') }, {}],
+      ['by an odd certificate', { cert: utf8('x') }, {}],
+      ['by both, enterprise', { cert: cert('alice'), cname: person(
+        'alice@' + D, 10) }, {}],
+      ['by an enterprise name', { cname: person('alice@' + D, 10) }, {}],
+      ['by nothing', {}, {}],
+      ['another nonce', { cname: person('bob'), nonce: 4 }, {}]]) {
+      selfRows.push(['X509 ' + name, [await x509User(over.subkey ||
+        frontTgt.session, o)], over, {}]);
+      if (name === 'by name') {
+        selfRows.push(['X509 armored', [await x509User(frontTgt.session, o)],
+                       {}, {}],
+        ['X509 in another key', [await x509User(sub, o)], {}, {}]);
+      }
+    }
+    selfRows.push(['X509 rubbish', [{ type: PA.X509, value: utf8('?') }], {},
+                   {}]);
+    for (const [name, padata, o, world] of selfRows) {
+      await put('S4U2Self: ' + name, await tgsReq(frontTgt, Object.assign({
+        padata: padata }, toSelf, o)), world);
+    }
+
+    const krbtgtKey = { etype: 18, key: await longTerm(['krbtgt', R], 18) };
+    const evidence = async function (o) {
+      return (await made(Object.assign({ sname: front, signer: krbtgtKey,
+        cname: person('bob') }, o))).ticket;
+    };
+    const proven = await evidence({});
+    const proxy = function (target, ticket, padata, options) {
+      return { sname: service(target), options: options || [1, 14],
+               additional: ticket ? [ticket] : null, padata: padata || [] };
+    };
+    const viaCorp = await made({ realm: CORP, crealm: CORP, key: corpKey,
+      kvno: 2, cname: service(['HTTP', 'svc.corp.example']),
+      domain: FOREST_SID });
+    const corpProof = async function (o) {
+      return (await made(Object.assign({}, corpUser, o))).ticket;
+    };
+    const eves = await corpProof({});
+    for (const [name, t, o, world] of [
+      ['classic', frontTgt, proxy(back, proven), {}],
+      ['classic, by policy not', frontTgt, proxy(back, proven),
+       refusedBy('rule')],
+      ['classic, target refused', frontTgt, proxy(back, proven),
+       refusedBy('target')],
+      ['classic, not to be passed on', frontTgt, proxy(back, proven, [],
+                                                       [14]), {}],
+      ['classic, a role refused', frontTgt, proxy(back, proven),
+       { gate: 'no', gateFor: 'bob' }],
+      ['classic, claims', frontTgt, proxy(back, proven), { cfg: claimsOn,
+        applicationClaims: [{ id: 'own', type: 'string',
+                              values: ['1'] }] }],
+      ['resource-based', frontTgt, proxy(rbcd, proven, [wantsRbcd]), {}],
+      ['resource-based, not said', frontTgt, proxy(rbcd, proven), {}],
+      ['resource-based, options of rubbish', frontTgt, proxy(rbcd, proven,
+        [{ type: PA.OPTIONS, value: utf8('?') }]), {}],
+      ['resource-based, not forwardable', frontTgt, proxy(rbcd,
+        await evidence({ part: { flags: [10] } }), [wantsRbcd]), {}],
+      ['neither', frontTgt, proxy(web, proven), {}],
+      ['no evidence', frontTgt, proxy(back, null), {}],
+      ['evidence for another', frontTgt, proxy(back, (await made({
+        sname: web })).ticket), {}],
+      ['evidence spoiled', frontTgt, proxy(back, await evidence({
+        spoil: true })), {}],
+      ['evidence not forwardable', frontTgt, proxy(back, await evidence({
+        part: { flags: [10] } })), {}],
+      ['evidence long expired', frontTgt, proxy(back, await evidence({
+        part: { endtime: hours(-5) } })), {}],
+      ['evidence signed by the service', frontTgt, proxy(back,
+        await evidence({ signer: null })), {}],
+      ['evidence without a PAC', frontTgt, proxy(back, await evidence({
+        pac: null })), {}],
+      ['evidence delegated before', frontTgt, proxy(back, await evidence({
+        pacSpec: { delegationInfo: { s4u2proxyTarget: 'a',
+          transitedServices: ['HTTP/first@' + R] } } })), {}],
+      ['evidence of the protected', frontTgt, proxy(back, await evidence({
+        cname: person('sensitive') })), {}],
+      ['evidence of somebody afar', frontTgt, proxy(back, await evidence({
+        crealm: CORP, domain: FOREST_SID })), {}],
+      ['to the forest', frontTgt, proxy(far, proven), {}],
+      ['to the forest, refused', frontTgt, proxy(far, proven),
+       refusedBy('classic-across-realms')],
+      ['to the forest, resource-based', frontTgt, proxy(['HTTP',
+        'other.corp.example'], proven, [wantsRbcd]), {}],
+      ['to the forest, off', frontTgt, proxy(far, proven), { trusts:
+        corpTrust({ outgoing: null }) }],
+      ['from the forest', viaCorp, proxy(back, eves), {}],
+      ['from the forest, refused', viaCorp, proxy(back, eves),
+       refusedBy('classic-across-realms')],
+      ['from the forest, resource-based', viaCorp, proxy(rbcd, eves,
+                                                         [wantsRbcd]), {}],
+      ['from the forest, no PAC', viaCorp, proxy(back, await corpProof({
+        pac: null })), {}],
+      ['from the forest, the PAC changed', viaCorp, proxy(back,
+        await corpProof({ signer: { etype: 18, key: keyFor(18, 'z') } })),
+      {}],
+      ['from the forest, a SID of ours', viaCorp, proxy(back,
+        await corpProof({ domain: p.DOMAIN_SID })), {}],
+      ['from the forest, the trust off', frontTgt, proxy(back, eves),
+       { trusts: corpTrust({ enabled: false }) }],
+      ['ours with their evidence', frontTgt, proxy(back, eves), {}]]) {
+      await put('S4U2Proxy: ' + name, await tgsReq(t, o), world);
+    }
+
+    // S4U2Self over a trust: a service of the forest asks about one of
+    // ours, and one of ours gets the forest's user back.
+    for (const [name, t, user, realm, o, world] of [
+      ['their service, our user', viaCorp, 'bob', R, {}, {}],
+      ['their service, a protected user', viaCorp, 'sensitive', R, {}, {}],
+      ['their service, a disabled user', viaCorp, 'bob', R, {},
+       { disabled: ['bob@' + R] }],
+      ['their service, nobody', viaCorp, 'unknown', R, {}, {}],
+      ['their service, a name of two parts', viaCorp, ['x', 'y'], R, {},
+       {}],
+      ['back with their user', await made({ realm: CORP, key: corpKey,
+        kvno: 2, cname: service(front), domain: FOREST_SID, about: 'eve',
+        aboutRealm: CORP }), 'eve', CORP, toSelf, {}],
+      ['the same, refused', await made({ realm: CORP, key: corpKey, kvno: 2,
+        cname: service(front), domain: FOREST_SID, about: 'eve',
+        aboutRealm: CORP }), 'eve', CORP, toSelf, refusedBy('self-realm')],
+      ['the same, not by policy', await made({ realm: CORP, key: corpKey,
+        kvno: 2, cname: service(front), domain: FOREST_SID, about: 'eve',
+        aboutRealm: CORP }), 'eve', CORP, toSelf, refusedBy('rule')]]) {
+      await put('S4U2Self across: ' + name, await tgsReq(t, Object.assign({
+        sname: t.cname, padata: [await forUser(t, user, realm)] }, o)),
+      world);
+    }
+
+    // A stored key and the versions its rotation kept.
+    p.setKeySource({ personKeys: function () { return null; },
+      serviceKeys: function (name) {
+        return [].concat(name).join('/').includes('web.') ? { kvno: 6,
+          keys: [[18, keyFor(18, 'r6')]], retained: [
+            { kvno: 5, expiresAt: NOW + 9e6, keys: [[18, keyFor(18,
+                                                              'r5')]] },
+            { kvno: 4, expiresAt: NOW - 1, keys: [[18, keyFor(18,
+                                                             'r4')]] }] }
+          : null;
+      } });
+    for (const kvno of [6, 5, 4, 1, undefined]) {
+      const t = await made({ sname: web, kvno: kvno, key: keyFor(18,
+        'r' + (kvno || 6)) });
+      await put('a stored key, version ' + kvno, await tgsReq(t,
+        Object.assign({ options: [30] }, toWeb)), {});
+    }
+    await put('a ticket in a stored key', await tgsReq(tgt, toWeb), {});
+    p.setKeySource({ personKeys: function () {
+      return { state: 'unknown' };
+    }, serviceKeys: function () { return null; } });
+
+    // ---- What is no request at all, and requests that were damaged.
+    for (const [name, bytes] of [['nothing', new Uint8Array(0)],
+      ['a byte', utf8('0')], ['no tag', utf8('hello there')],
+      ['an AP-REQ', msgs.encApReq({ ticket: tgt.ticket,
+        authenticator: { etype: 18, cipher: utf8('x') } })],
+      ['a reply', msgs.encKrbError({ stime: AT, susec: 0, errorCode: 6,
+        realm: R, sname: service(web) })],
+      ['an empty AS-REQ', new Uint8Array([0x6a, 0])],
+      ['an empty TGS-REQ', new Uint8Array([0x6c, 0])]]) {
+      await put('no request: ' + name, bytes, {});
+    }
+    const damaged = [asReq(good), await tgsReq(tgt, Object.assign({
+      subkey: sub }, toWeb)), await tgsReq(frontTgt, Object.assign({
+      padata: [await forUser(frontTgt, 'bob')] }, toSelf)),
+    await tgsReq(frontTgt, proxy(back, proven))];
+    for (let i = 0; i < damaged.length; i++) {
+      for (const bytes of spoil(damaged[i], 60)) {
+        await put('damaged ' + i, bytes, {});
+      }
+    }
+
+    // Any combination of them.
+    const pick = chooser('exchanges');
+    const tickets = [tgt, byHand, claimed, noPac, renewable, eve, corpClaims,
+                     frontTgt, carol, viaCorp];
+    const names = [web, front, back, rbcd, far, ['krbtgt', R],
+      ['krbtgt', 'PARTNER.COM'], ['krbtgt', CORP], ['bob'],
+      ['HTTP', 'app.partner.com']];
+    for (let i = 0; i < 400; i++) {
+      const options = [1, 2, 8, 14, 27, 28, 30].filter(function (bit) {
+        return pick([true, false, false, bit === 1 || bit === 8]);
+      });
+      const world = { product: pick([true, false]), fast: pick([true, false]),
+        pkinit: pick([true, false]), indicators: pick([[], ['otp']]),
+        gate: pick(['', '', '', 'no']), legacy: pick([true, true, false]),
+        trusts: corpTrust({ attributes: pick([[], ['forest-transitive'],
+          ['quarantined'], ['enable-tgt-delegation']]),
+        claimsTransformation: pick(['drop-all', 'allow-all']) }),
+        applicationClaims: pick([[], [{ id: 'own', type: 'string',
+                                        values: ['1'] }]]),
+        cfg: { 'krb5.pacClaims': pick([true, false]),
+               'krb5.s4uRoleSubject': pick(['user', 'service']),
+               'krb5.renewLifetimeSeconds': pick([3600, 604800]) } };
+      const o = { options: options, etypes: pick([[18, 17], [17], [23, 18],
+        [23], [20, 19, 18]]), till: hours(pick([-1, 1, 9, 400])),
+      rtime: pick([null, hours(3), hours(900)]), nonce: pick([1, 0,
+        2147483647]) };
+      if (pick([true, false, false])) {
+        const user = pick(['alice', 'bob', 'sensitive', 'noreauth']);
+        await put('AS mix ' + i, asReq(Object.assign(o, {
+          cname: person(user), sname: service(pick(names)),
+          padata: pick([[], [await stamp(user, pick([18, 17]))]]) })),
+        world);
+      } else {
+        const t = pick(tickets);
+        await put('TGS mix ' + i, await tgsReq(t, Object.assign(o, {
+          sname: service(pick(names)), realm: t === carol ? 'PARTNER.COM'
+            : pick([R, R, 'PARTNER.COM']), subkey: pick([null, sub]),
+          additional: pick([null, [proven], [bobs.ticket], [eves]]),
+          padata: pick([[], [], [wantsRbcd], [await forUser(t, 'bob')]])
+        })), world);
+      }
+    }
+
+    // ---- A ticket nobody asked the KDC for.
+    const theirPac = await kpac.buildPac({ logonInfo: logonSpecs().alice,
+      clientInfo: { clientId: AT, name: 'eve' }, attributes: 1,
+      requestorSid: FOREST_SID + '-1105',
+      serverKey: { etype: 18, key: keyFor(18, 'a') },
+      kdcKey: { etype: 18, key: keyFor(18, 'b') } });
+    for (const [name, spec, world] of [
+      ['a service', { service: web, forwardable: true }, {}],
+      ['claims', { service: web }, { cfg: claimsOn, personClaims: [
+        { id: 'a', type: 'string', values: ['b'] }] }],
+      ['a TGT', { service: ['krbtgt', R], forwarded: true,
+                  forwardable: true }, {}],
+      ['a referral', { service: ['krbtgt', CORP] }, {}],
+      ['nobody\'s service', { service: ['HTTP', 'gone'] }, {}],
+      ['a wanted enctype', { service: web, etypes: [3, 17] }, {}],
+      ['no such enctype', { service: web, etypes: [3] }, {}],
+      ['RC4 in product', { service: web, etypes: [23] }, { product: true }],
+      ['a protected client', { client: ['sensitive'], service: web,
+                               forwardable: true }, {}],
+      ['a disabled client', { service: web }, { disabled: ['alice@' + R] }],
+      ['no client', { client: ['unknown'], service: web }, {}],
+      ['an unusable client', { service: web }, { lookup: { errorCode:
+        'STS-KRB-0104', eText: 'no key yet' } }],
+      ['another realm\'s', { client: ['eve'], realm: CORP, service: web },
+       {}],
+      ['another realm\'s, with a PAC', { client: ['eve'], realm: CORP,
+        service: web, pac: theirPac }, {}],
+      ['delegated', { service: back, lifetime: 60, authtime: NOW - 5000,
+        delegation: { s4u2proxyTarget: 'HTTP/x', transitedServices: [
+          'HTTP/y@' + R] } }, {}],
+      ['for too long', { service: back, lifetime: 1e9 }, {}],
+      ['no krbtgt', { service: web }, { gone: ['krbtgt/' + R + '@' +
+                                               R] }]]) {
+      enter(world);
+      const got = await kdc.mintTicket({ client: { name: spec.client ||
+          ['alice'], realm: spec.realm }, service: { name: spec.service },
+        etypes: spec.etypes, forwardable: spec.forwardable,
+        forwarded: spec.forwarded, lifetimeSeconds: spec.lifetime,
+        authtime: spec.authtime ? new Date(spec.authtime) : undefined,
+        carriedPac: spec.pac, delegationInfo: spec.delegation });
+      leave({ name: 'mint: ' + name, spec: norm(spec), got: got.ok
+        ? specOf({ ticket: msgs.encTicket(got.ticket), session:
+          got.sessionKey, flags: got.flagBits, authtime: got.authtime,
+          starttime: got.starttime, endtime: got.endtime,
+          crealm: got.crealm, cname: got.cname })
+        : { code: got.errorCode, reason: got.reason } }, out.minted);
+    }
+    // What every row's own settings lie over, and the providers' keys.
+    enter({});
+    seen.forEach(function (key) { out.settings[key] = config.value(key); });
+    ['armor', 'otp', 'dh', 'kx'].forEach(function (label) {
+      [17, 18, 19, 20, 23].forEach(function (etype) {
+        out.keys[label + ' ' + etype] = hex(keyFor(etype, label));
+      });
+    });
+  } finally {
+    held.reverse().forEach(function (undo) { undo(); });
+  }
+  return out;
+};
+
 const build = async function (ROOT) {
   const K = path.join(ROOT, 'kerberos');
   return { pac: await buildPacVectors(K),
            principals: await buildPrincipalVectors(ROOT),
            trusts: await buildTrustVectors(ROOT),
            grace: await buildGraceVectors(ROOT),
-           delegation: await buildDelegationVectors(ROOT) };
+           delegation: await buildDelegationVectors(ROOT),
+           kdc: await buildKdcVectors(ROOT) };
 };
 
 module.exports = { build: build };
