@@ -456,6 +456,35 @@ function create(options) {
     }
   }
 
+  // One of this driver's own JSON files, or an empty object where there is
+  // none, or none that reads.
+  function storedJson(name) {
+    log.debug("Entering storedJson().");
+    try {
+      const text = readIfPresent(path.join(dir, name));
+      log.debug("Leaving storedJson().");
+      return (text && JSON.parse(text)) || {};
+    } catch (err) {
+      log.debug("Caught in storedJson(): " + ((err && err.message) || err));
+      log.debug("Leaving storedJson(). It does not read.");
+      return {};
+    }
+  }
+
+  // `map` with the named overrides as the file already holds them. A sealed
+  // value stays sealed: it is copied, not opened.
+  function keepRefused(map, was, keys) {
+    log.debug("Entering keepRefused().");
+    const out = Object.assign({}, map);
+    keys.forEach(function (key) {
+      if (Object.prototype.hasOwnProperty.call(was || {}, key)) {
+        out[key] = was[key];
+      }
+    });
+    log.debug("Leaving keepRefused().");
+    return out;
+  }
+
   return {
     name: 'ldif',
 
@@ -597,26 +626,46 @@ function create(options) {
       });
     },
 
-    saveRealms: function (rows) {
+    // The whole file, with the stored overrides this process refused
+    // (`delta.kept`, realm id -> keys, #3127) carried over from the last one.
+    saveRealms: function (rows, delta) {
       log.debug('Entering the ldif driver saveRealms().');
       log.debug("Leaving saveRealms().");
       return Promise.resolve().then(function () {
+        const kept = (delta && delta.kept) || {};
+        const before = Object.keys(kept).length
+          ? storedJson('realms.json').realms || [] : [];
+        const written = rows.map(function (row) {
+          const was = before.filter(function (one) {
+            return one.id === row.id;
+          })[0];
+          return was && kept[row.id]
+            ? Object.assign({}, row, { overrides:
+                keepRefused(row.overrides, was.overrides, kept[row.id]) })
+            : row;
+        });
         writeAtomic(path.join(dir, 'realms.json'), JSON.stringify({
           version: 1,
           note: 'The trust realms iya-sts had defined when this was ' +
                 'written. The DEFAULT realm is not here and never will be: ' +
                 'it is a constant in common/realms.js, not a row.',
-          realms: rows
+          realms: written
         }, null, 2) + '\n');
         log.debug('Leaving the ldif driver saveRealms(). ' + rows.length +
                   ' realm(s).');
       });
     },
 
-    saveOverrides: function (map) {
+    // The whole file, with the stored settings this process refused
+    // (`delta.kept`, #3127) carried over from the last one as they are there.
+    saveOverrides: function (map, delta) {
       log.debug('Entering the ldif driver saveOverrides().');
       log.debug("Leaving saveOverrides().");
       return Promise.resolve().then(function () {
+        const kept = (delta && delta.kept) || [];
+        const written = kept.length
+          ? keepRefused(map, storedJson('appconfig.json').overrides, kept)
+          : map;
         writeAtomic(path.join(dir, 'appconfig.json'), JSON.stringify({
           version: 1,
           note: 'Runtime appconfig overrides — the TOP of config.js\'s five ' +
@@ -625,10 +674,10 @@ function create(options) {
                 'through the same setOverride() a caller uses, so this file ' +
                 'adds no layer. Only a runtime-changeable setting can be ' +
                 'here; a restart-only one is refused at the writing end.',
-          overrides: map
+          overrides: written
         }, null, 2) + '\n');
         log.debug('Leaving the ldif driver saveOverrides(). ' +
-                  Object.keys(map).length + ' override(s).');
+                  Object.keys(written).length + ' override(s).');
       });
     },
 
