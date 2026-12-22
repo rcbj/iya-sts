@@ -214,16 +214,22 @@ pub fn selected(names: &[String]) -> Vec<&'static Row> {
         .collect()
 }
 
+/// An application's selection that is not names of the catalogue.
+#[derive(Debug, PartialEq)]
+pub struct NotListed;
+
 /// `applicationRows()`: an application's own selection, out of its
 /// `vcCredentialClaimAttributes`. `Err` is a value that is not a JSON array
 /// of names in the catalogue, which the caller says and ignores.
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn application_rows(raw: &str) -> Result<Option<Vec<&'static Row>>, ()> {
+pub fn application_rows(
+    raw: &str,
+) -> Result<Option<Vec<&'static Row>>, NotListed> {
     if raw.trim_matches(js::is_space).is_empty() {
         return Ok(None);
     }
     let Ok(Json::Array(named)) = serde_json::from_str(raw) else {
-        return Err(());
+        return Err(NotListed);
     };
     let mut wanted = Vec::new();
     for one in &named {
@@ -236,7 +242,7 @@ pub fn application_rows(raw: &str) -> Result<Option<Vec<&'static Row>>, ()> {
             continue;
         }
         if !CATALOGUE.iter().any(|row| row.ldap.to_lowercase() == name) {
-            return Err(());
+            return Err(NotListed);
         }
         wanted.push(name);
     }
@@ -438,7 +444,7 @@ mod tests {
         let names: Vec<_> = rows.unwrap().iter().map(|r| r.ldap).collect();
         assert_eq!(names, ["sn", "mail"]);
         for bad in ["mail", "{}", r#"["shoeSize"]"#] {
-            assert_eq!(application_rows(bad), Err(()), "{bad}");
+            assert_eq!(application_rows(bad), Err(NotListed), "{bad}");
         }
     }
 
