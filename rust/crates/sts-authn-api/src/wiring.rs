@@ -463,6 +463,22 @@ impl cred_ports::CredentialDirectory for DirectoryPorts {
             .is_some_and(|(_, _, e)| is_true(&e, "stsMfaRequired")))
     }
 
+    fn entry_uuids(&self, name: &str) -> Vec<String> {
+        let Some((_, _, e)) = self.person(name) else {
+            return Vec::new();
+        };
+        let mut out: Vec<String> = Vec::new();
+        for attribute in ["entryuuid", "stsentryuuidalias"] {
+            for one in e.attributes.get(attribute).into_iter().flatten() {
+                let one = one.to_lowercase();
+                if !one.is_empty() && !out.contains(&one) {
+                    out.push(one);
+                }
+            }
+        }
+        out
+    }
+
     fn read_totp(&self, name: &str) -> Hook<Option<String>> {
         Ok(self.person(name).and_then(|(_, _, e)| {
             first(&e, sts_credentials::credentials::TOTP_ATTRIBUTE)
@@ -556,8 +572,44 @@ impl cred_ports::Keystore for KeystorePort {
         self.persistence.data_keys().sealed()
     }
 
+    /// `scope` is Node's data-key TIER, and this store holds the service's
+    /// only; the realm is the ambient one, as `keystore.seal()` takes it.
     fn seal(&self, plain: &str, label: &str, scope: &str) -> Option<String> {
-        self.persistence.data_keys().seal(plain, label, scope)
+        self.seal_bound(plain, label, scope, None)
+    }
+
+    fn seal_bound(
+        &self,
+        plain: &str,
+        label: &str,
+        _scope: &str,
+        binding: Option<&str>,
+    ) -> Option<String> {
+        self.persistence.data_keys().seal_bound(
+            plain,
+            label,
+            &sts_core::realm::current_id(),
+            binding,
+        )
+    }
+
+    fn open_bound(
+        &self,
+        sealed: &str,
+        label: &str,
+        bindings: &[String],
+    ) -> Option<String> {
+        let realm = sts_core::realm::current_id();
+        let named = !bindings.is_empty();
+        self.persistence.data_keys().open_as(
+            sealed,
+            label,
+            sts_store::keystore::OpenAs {
+                realm: named.then_some(realm.as_str()),
+                bindings,
+                any_class: false,
+            },
+        )
     }
 
     fn open(&self, sealed: &str, label: &str) -> Option<String> {

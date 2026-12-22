@@ -1428,7 +1428,11 @@ function xmlenc() {
 // the deterministic derivations (deriveDek(), deriveSharedCredential(),
 // kekBytes()) — which Rust must reproduce byte for byte.
 function secrets() {
-  const kekText = 'an operator\'s passphrase long enough to be a KEK';
+  // A passphrase is not a key since 815bc0756 (STS-KEYS-0262); what is left
+  // that is neither hex nor base64 is a raw key file's unprintable octets.
+  const kekText = Buffer.concat([Buffer.from([0xff, 1, 0x80, 7]),
+                                 nodeCrypto.randomBytes(40)])
+    .toString('utf8').trim() + '\u0001\ufffd';
   const kekHex = nodeCrypto.randomBytes(32).toString('hex');
   const kekB64 = nodeCrypto.randomBytes(48).toString('base64');
   const hotp = [];
@@ -1448,13 +1452,60 @@ function secrets() {
                   'x'.repeat(300)].map(function (plain) {
     return { plain: plain, stored: crypto.hashSecret(plain) };
   });
-  const envelopes = ['aes-256-gcm', 'aes-256-siv'].map(function (alg) {
-    const key = crypto.generateDek(alg);
-    const id = crypto.generateDekId();
-    return { alg: alg, key: key.toString('base64'), id: id,
-             plain: 'a value é 中',
-             sealed: crypto.encryptWithDek(id, key, 'a value é 中',
-                                           'vectors') };
+  const envelopes = [];
+  ['aes-256-gcm', 'aes-256-siv'].forEach(function (alg) {
+    [null, 'person|default|0b1c|totp-secret'].forEach(function (binding) {
+      const key = crypto.generateDek(alg);
+      const id = crypto.generateDekId();
+      const cls = binding ? 'totp-secret' : null;
+      envelopes.push({ alg: alg, key: key.toString('base64'), id: id,
+        plain: 'a value é 中', cls: cls, binding: binding,
+        sealed: crypto.encryptWithDek(id, key, 'a value é 中', 'vectors',
+          binding ? { cls: cls, digest: crypto.bindingDigest(binding) }
+                  : undefined) });
+    });
+  });
+  // What decryptWithDek() refuses: an unread version, a bound value with no
+  // class or another's, another record's digest, and a tag that was cut
+  // (which OpenSSL alone would check against fewer bits).
+  const openRefusals = [];
+  envelopes.forEach(function (e) {
+    const parts = e.sealed.split('$');
+    const at = e.binding ? 6 : 5;
+    const cut = function (n) {
+      const out = parts.slice();
+      out[at] = Buffer.from(out[at], 'base64').subarray(0, n)
+        .toString('base64');
+      return out.join('$');
+    };
+    const other = parts.slice();
+    other[4] = crypto.bindingDigest('person|default|other|totp-secret');
+    const four = parts.slice();
+    four[2] = '4';
+    const swapped = parts.slice();
+    swapped[2] = e.binding ? '2' : '3';
+    [['version 4', four.join('$'), e.cls],
+     ['the other version', swapped.join('$'), e.cls],
+     ['a tag of 12 octets', cut(12), e.cls],
+     ['a tag of 4 octets', cut(4), e.cls],
+     ['no tag', cut(0), e.cls]
+    ].concat(e.binding ? [['no class', e.sealed, null],
+                          ['a malformed class', e.sealed, 'Totp|x'],
+                          ['another class', e.sealed, 'sessions'],
+                          ['another record', other.join('$'), e.cls]] : [])
+      .concat([['not an envelope', '$dekwrap$1$a$b$c', e.cls]])
+      .forEach(function (r) {
+        try {
+          crypto.decryptWithDek(Buffer.from(e.key, 'base64'), r[1], undefined,
+                                r[2]);
+        } catch (err) {
+          openRefusals.push({ name: e.alg + ' ' + (e.binding ? 'bound ' : '') +
+                                    r[0], key: e.key, sealed: r[1],
+                              cls: r[2], error: err.message });
+          return;
+        }
+        throw new Error('Node opened "' + r[0] + '"');
+      });
   });
   const dek = crypto.generateDek('aes-256-gcm');
   const wraps = [kekText, kekHex, kekB64].map(function (kek) {
@@ -1467,14 +1518,36 @@ function secrets() {
              key: d.key.toString('base64'),
              kekBytes: crypto.kekBytes(kek).toString('base64') };
   });
-  const kekRefusals = ['', 'short', 'ab'.repeat(15)].map(function (kek) {
-    let refused = false;
+  const unwrapRefusals = [0, 4, 12, 15].map(function (n) {
+    const parts = wraps[1].wrapped.split('$');
+    parts[4] = Buffer.from(parts[4], 'base64').subarray(0, n)
+      .toString('base64');
+    let error = '';
     try {
-      crypto.kekBytes(kek);
+      crypto.unwrapDek(wraps[1].kek, parts.join('$'), wraps[1].aad);
     } catch (e) {
-      refused = true;
+      error = e.message;
     }
-    return { kek: kek, refused: refused };
+    return { name: 'a tag of ' + n + ' octets', kek: wraps[1].kek,
+             aad: wraps[1].aad, wrapped: parts.join('$'), error: error };
+  });
+  const canonical43 = nodeCrypto.randomBytes(32).toString('base64url');
+  const lettersOnly = 'QWxsTGV0dGVyc09ubHlCYXNlU2l4dHlGb3VyVGV4dElz'
+    .replace(/[0-9]/g, 'x');
+  const kekRefusals = ['', 'short', 'ab'.repeat(15), 'ab'.repeat(40) + 'c',
+    'an operator\'s passphrase long enough to be a KEK',
+    'a pässphrase long enough to be a key, not one',
+    // 43 characters whose last one sets bits no encoder writes.
+    canonical43.slice(0, 42) + 'B', 'x'.repeat(45), canonical43,
+    canonical43 + '=', canonical43 + '==', canonical43 + '===',
+    ' ' + canonical43 + '\n', lettersOnly, 'x'.repeat(40) + '\ufffd',
+    'x'.repeat(40) + '\u{1f511}', 'x'.repeat(40) + '\u0085y',
+    'line one of a phrase\nand line two of it'].map(function (kek) {
+    try {
+      return { kek: kek, bytes: crypto.kekBytes(kek).toString('base64') };
+    } catch (e) {
+      return { kek: kek, error: e.message };
+    }
   });
   const credentials = [
     ['secret', 'ssf-receiver', ['default', 'console']],
@@ -1486,7 +1559,8 @@ function secrets() {
                [row[0], row[1]].concat(row[2])) };
   });
   return Object.assign({ hotp: hotp, hashes: hashes, envelopes: envelopes,
-                         wraps: wraps, derived: derived,
+                         openRefusals: openRefusals, wraps: wraps,
+                         unwrapRefusals: unwrapRefusals, derived: derived,
                          kekRefusals: kekRefusals,
                          credentials: credentials }, passwordVectors());
 }
@@ -1541,6 +1615,16 @@ function passwordVectors() {
     '$argon2id$v=19$m=19456,t=2,p=1$AAAA$' + tag,
     '$scrypt$30000$8$1$' + salt + '$' + tag,
     '$scrypt$x$8$1$' + salt + '$' + tag,
+    // A cost no hash of this service's names, trivial or ruinous.
+    '$scrypt$2$1$1$' + salt + '$' + tag,
+    '$scrypt$4096$8$1$' + salt + '$' + tag,
+    '$scrypt$8192$8$1$' + salt + '$' + tag,
+    '$scrypt$2097152$8$1$' + salt + '$' + tag,
+    '$scrypt$16384$7$1$' + salt + '$' + tag,
+    '$scrypt$16384$8$17$' + salt + '$' + tag,
+    '$scrypt$16384x$8$1$' + salt + '$' + tag,
+    '$scrypt$16384$8$1$AAAA$' + tag,
+    '$scrypt$16384$8$1$' + salt + '$AAAAAAAAAAAA',
     'plain-text', '', '{SSHA}abc'
   ]);
   const storedRows = stored.map(function (one) {
@@ -6239,6 +6323,41 @@ function keystoreVectors() {
     '  });',
     '  await keystore.start();',
     '  const durable = { sealed: sealAll(), digests: digests() };',
+    '  const mine = "person|default|0b1c|totp-secret";',
+    '  const bound = ["", "acme"].map(function (realm) {',
+    '    return { label: "totp-secret", realm: realm, binding: mine,',
+    '             text: "bound é", cipher: keystore.seal("bound é",',
+    '               "totp-secret", "service",',
+    '               { realm: realm, binding: mine }) };',
+    '  });',
+    '  const plain = keystore.seal("v2", "totp-secret", undefined, {});',
+    '  const other = "person|default|zzzz|totp-secret";',
+    '  durable.bound = bound;',
+    '  durable.opens = [',
+    '    ["its record", bound[0].cipher, "totp-secret", { binding: mine }],',
+    '    ["no record named", bound[0].cipher, "totp-secret", {}],',
+    '    ["one of several", bound[0].cipher, "totp-secret",',
+    '     { binding: [other, "", mine], realm: "default" }],',
+    '    ["another record", bound[0].cipher, "totp-secret",',
+    '     { binding: other }],',
+    '    ["another class", bound[0].cipher, "recovery-codes",',
+    '     { binding: mine }],',
+    '    ["any class", bound[0].cipher, "recovery-codes",',
+    '     { binding: mine, anyClass: true }],',
+    '    ["another realm", bound[1].cipher, "totp-secret",',
+    '     { binding: mine, realm: "" }],',
+    '    ["its realm", bound[1].cipher, "totp-secret",',
+    '     { binding: mine, realm: "acme" }],',
+    '    ["no label", bound[0].cipher, "", {}],',
+    '    ["version 2 as another class", plain, "recovery-codes", {}],',
+    '    ["version 2 for another realm", plain, "totp-secret",',
+    '     { realm: "acme" }],',
+    '    ["version 2 for a record", plain, "totp-secret",',
+    '     { binding: other }]',
+    '  ].map(function (r) {',
+    '    return { name: r[0], cipher: r[1], label: r[2], options: r[3],',
+    '             text: keystore.open(r[1], r[2], r[3]) };',
+    '  });',
     '  if (keystore.persists()) {',
     '    // The default realm\'s signing key set, made and stored as the',
     '    // service makes it, and what the service calls it.',

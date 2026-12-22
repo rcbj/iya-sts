@@ -295,6 +295,27 @@ fn decode_stored_secret(stored: &str) -> Option<Decoded> {
     if expected.is_empty() {
         return None;
     }
+    // THE STORED COST IS BOUNDED ON READ, as argon2id's is: a value naming
+    // its own parameters must be able to name neither trivial ones nor a
+    // cost every sign-in would pay. Out of bounds is no match, never an
+    // error.
+    let digits = [parts[2], parts[3], parts[4]]
+        .iter()
+        .all(|t| t.bytes().all(|b| b.is_ascii_digit()));
+    if !digits || !scrypt_params_in_bounds(n, r, p, salt.len(), expected.len())
+    {
+        tracing::warn!(
+            "{}crypto: a stored scrypt hash names parameters outside what \
+             this service writes or will compute (N={}, r={}, p={}, {}-byte \
+             hash) and is being treated as no match.",
+            sts_core::log::tag(codes::STS_KEYS_0263),
+            n,
+            r,
+            p,
+            expected.len()
+        );
+        return None;
+    }
     Some(Decoded {
         params: StoredParameters::Scrypt {
             n,
@@ -305,6 +326,26 @@ fn decode_stored_secret(stored: &str) -> Option<Decoded> {
         salt,
         expected,
     })
+}
+
+/// `scryptStoredParamsInBounds()`: the password policy's own limits, and a
+/// hash of 16 to 64 bytes over a salt of at least 8.
+fn scrypt_params_in_bounds(
+    n: u64,
+    r: u64,
+    p: u64,
+    salt_bytes: usize,
+    hash_bytes: usize,
+) -> bool {
+    let within =
+        |value: u64, limit: &Limit| (limit.min..=limit.max).contains(&value);
+    let limits = &SCRYPT_PASSWORD_LIMITS;
+    n.is_power_of_two()
+        && within(u64::from(n.trailing_zeros()), &limits.log_n)
+        && within(r, &limits.r)
+        && within(p, &limits.p)
+        && salt_bytes >= 8
+        && (16..=64).contains(&hash_bytes)
 }
 
 /// Whether every character of a PHC field is in the standard base64
@@ -789,6 +830,9 @@ pub const SIV_KEY_BYTES: usize = 64;
 pub const SIV_NONCE_BYTES: usize = 16;
 const BLOCK: usize = 16;
 pub const DEK_ENVELOPE_VERSION: &str = "2";
+/// A value BOUND to the record it belongs to.
+pub const DEK_BOUND_ENVELOPE_VERSION: &str = "3";
+const DEK_BINDING_INFO: &str = "sts envelope binding v1|";
 const DEK_WRAP_INFO: &str = "sts dek wrapping v1";
 const DEK_DERIVE_INFO: &str = "sts derived dek v1|";
 const DEK_ID_INFO: &str = "sts derived dek id v1";
@@ -800,15 +844,29 @@ pub enum KekInput<'a> {
 }
 
 fn kek_refused(message: String) -> CryptoError {
-    err(format!(
-        "{}{}",
-        sts_core::log::tag(codes::STS_KEYS_0002),
-        message
-    ))
+    CryptoError::coded(
+        format!("{}{}", sts_core::log::tag(codes::STS_KEYS_0002), message),
+        codes::STS_KEYS_0002,
+    )
 }
 
-/// `kekBytes()`: raw bytes, else hex, else base64, else the text's UTF-8 —
-/// at least 32 bytes, refused rather than stretched.
+/// `/^[\x20-\x7e\u00a0-\ufffc]+$/u`: text somebody typed. A replacement
+/// character is a byte of a raw key file that is not UTF-8, and it is the
+/// end of the range on purpose.
+fn is_printable(text: &str) -> bool {
+    text.chars()
+        .all(|c| matches!(c, ' '..='~' | '\u{a0}'..='\u{fffc}'))
+}
+
+/// `kekBytes()`: raw bytes, else hex, else base64 or base64url in its one
+/// canonical encoding — at least 32 bytes, refused rather than stretched.
+///
+/// **A PASSPHRASE IS NOT A KEY** (STS-KEYS-0262): printable text that is
+/// neither is refused in both modes. Unprintable text is the raw octets of a
+/// key file as the file provider's UTF-8 reading left them, and is used as
+/// it is, because stored data is sealed under exactly those bytes. Letters
+/// only and unpadded is the one form a phrase and a key can share: read as
+/// base64, as it always was, and said (STS-KEYS-0264).
 pub fn kek_bytes(value: KekInput) -> CryptoResult<Vec<u8>> {
     match value {
         KekInput::Bytes(b) => {
@@ -850,7 +908,21 @@ pub fn kek_bytes(value: KekInput) -> CryptoResult<Vec<u8>> {
                 })
             {
                 let decoded = lenient_b64(text);
-                if decoded.len() >= KEK_KEY_BYTES {
+                let canonical = URL_SAFE_NO_PAD.encode(&decoded)
+                    == body.replace('+', "-").replace('/', "_");
+                if canonical && decoded.len() >= KEK_KEY_BYTES {
+                    if text.bytes().all(|b| b.is_ascii_alphabetic()) {
+                        tracing::warn!(
+                            "{}crypto: the key-encryption key is unpadded \
+                             base64 made only of letters, which cannot be \
+                             told from a typed passphrase. It is read as \
+                             base64 ({} bytes); supply the same bytes as hex \
+                             or as padded base64 so that it is never \
+                             ambiguous.",
+                            sts_core::log::tag(codes::STS_KEYS_0264),
+                            decoded.len()
+                        );
+                    }
                     return Ok(decoded);
                 }
             }
@@ -862,6 +934,19 @@ pub fn kek_bytes(value: KekInput) -> CryptoResult<Vec<u8>> {
                     raw.len(),
                     KEK_KEY_BYTES
                 )));
+            }
+            if is_printable(text) {
+                return Err(CryptoError::coded(
+                    format!(
+                        "{}the key-encryption key is text that is neither \
+                         hex (64 or more hex digits) nor base64 decoding to \
+                         at least {} bytes, and a passphrase is not a key. \
+                         Generate one with `openssl rand -base64 32`.",
+                        sts_core::log::tag(codes::STS_KEYS_0262),
+                        KEK_KEY_BYTES
+                    ),
+                    codes::STS_KEYS_0262,
+                ));
             }
             Ok(raw.to_vec())
         }
@@ -1125,8 +1210,117 @@ fn dek_id_ok(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
 }
 
-fn envelope_aad(dek_id: &str) -> Vec<u8> {
-    format!("sts envelope v{}|{}", DEK_ENVELOPE_VERSION, dek_id).into_bytes()
+/// What a version-3 value is bound to: its DEK's class and
+/// [`binding_digest`] of the record it belongs to.
+#[derive(Clone, Copy, Debug)]
+pub struct Bound<'a> {
+    pub cls: &'a str,
+    pub digest: &'a str,
+}
+
+impl Bound<'_> {
+    /// `boundOrNull()`: neither may carry a `$` or a `|` into the envelope.
+    fn check(&self) -> CryptoResult<()> {
+        let cls_ok = (1..=48).contains(&self.cls.len())
+            && self
+                .cls
+                .bytes()
+                .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-'));
+        if cls_ok && binding_ok(self.digest) {
+            return Ok(());
+        }
+        Err(err(
+            "a bound envelope needs a data class and a binding digest",
+        ))
+    }
+}
+
+/// A binding digest: base64url SHA-256, 43 characters.
+fn binding_ok(digest: &str) -> bool {
+    digest.len() == 43
+        && digest
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
+/// `bindingDigest()`: what a bound envelope carries in place of the record's
+/// name, so a reader of the store can tell that a value is bound and not to
+/// what.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn binding_digest(binding: &str) -> CryptoResult<String> {
+    Ok(URL_SAFE_NO_PAD.encode(openssl::hash::hash(
+        MessageDigest::sha256(),
+        format!("{}{}", DEK_BINDING_INFO, binding).as_bytes(),
+    )?))
+}
+
+/// `envelopeAad()`: the version and the DEK id, and for a bound value the
+/// class and the binding digest as well.
+fn envelope_aad(dek_id: &str, bound: Option<&Bound>) -> Vec<u8> {
+    match bound {
+        Some(b) => format!(
+            "sts envelope v{}|{}|{}|{}",
+            DEK_BOUND_ENVELOPE_VERSION, dek_id, b.cls, b.digest
+        ),
+        None => format!("sts envelope v{}|{}", DEK_ENVELOPE_VERSION, dek_id),
+    }
+    .into_bytes()
+}
+
+/// An envelope of either version, in its parts (`envelopeParts()`).
+struct EnvelopeParts<'a> {
+    siv: bool,
+    dek_id: &'a str,
+    /// Empty for a version-2 value.
+    binding: &'a str,
+    /// The IV or nonce, the tag or synthetic IV, the ciphertext.
+    fields: [&'a str; 3],
+}
+
+fn envelope_parts(stored: &str) -> Option<EnvelopeParts<'_>> {
+    let parts: Vec<&str> = stored.split('$').collect();
+    let siv = match parts.get(1) {
+        Some(&"aesgcm") => false,
+        Some(&"aessiv") => true,
+        _ => return None,
+    };
+    let dek_id = *parts.get(3)?;
+    if !dek_id_ok(dek_id) {
+        return None;
+    }
+    let (binding, fields) = match (parts.len(), parts[2]) {
+        (7, DEK_ENVELOPE_VERSION) => ("", &parts[4..]),
+        (8, DEK_BOUND_ENVELOPE_VERSION) if binding_ok(parts[4]) => {
+            (parts[4], &parts[5..])
+        }
+        _ => return None,
+    };
+    Some(EnvelopeParts {
+        siv,
+        dek_id,
+        binding,
+        fields: [fields[0], fields[1], fields[2]],
+    })
+}
+
+/// `storedTagRefusal()`: a stored tag that is not GCM's full 128 bits is
+/// refused before the cipher (ASVS 5.0.0 11.3.3), since OpenSSL takes one
+/// from 4 octets up and a tag that had been cut would be held to fewer bits.
+fn stored_tag_refusal(length: usize) -> CryptoError {
+    tracing::warn!(
+        "{}a stored AES-GCM value carries a {}-octet authentication tag and \
+         was refused; this service writes 16.",
+        sts_core::log::tag(codes::STS_KEYS_0254),
+        length
+    );
+    CryptoError::coded(
+        format!(
+            "a stored AES-GCM value carries a 128-bit authentication tag; \
+             this one has {} bits",
+            length * 8
+        ),
+        codes::STS_KEYS_0254,
+    )
 }
 
 /// Whether a stored value is a sealed value this service wrote.
@@ -1134,14 +1328,15 @@ pub fn is_encrypted_with_kek(stored: &str) -> bool {
     stored.starts_with("$aesgcm$") || stored.starts_with("$aessiv$")
 }
 
-/// The DEK a version-2 envelope names, or `None`.
+/// `dekIdOf()`: the DEK an envelope of either version names, or `None`.
 pub fn dek_id_of(stored: &str) -> Option<&str> {
-    let parts: Vec<&str> = stored.split('$').collect();
-    (parts.len() == 7
-        && (parts[1] == "aesgcm" || parts[1] == "aessiv")
-        && parts[2] == DEK_ENVELOPE_VERSION
-        && dek_id_ok(parts[3]))
-    .then_some(parts[3])
+    envelope_parts(stored).map(|e| e.dek_id)
+}
+
+/// `envelopeBindingOf()`: the binding digest an envelope carries, empty for
+/// a version-2 value, `None` for what is not an envelope.
+pub fn envelope_binding_of(stored: &str) -> Option<&str> {
+    envelope_parts(stored).map(|e| e.binding)
 }
 
 /// The cipher a DEK is for, from its length.
@@ -1177,27 +1372,35 @@ fn dek_len_ok(key: &[u8]) -> CryptoResult<()> {
     Ok(())
 }
 
-/// `encryptWithDek()`: a value sealed under a DEK, counted under `label`.
+/// `encryptWithDek()`: a value sealed under a DEK, counted under `label`;
+/// version 3, bound to its record, where `bound` is given.
 pub fn encrypt_with_dek(
     dek_id: &str,
     key: &[u8],
     plaintext: &str,
     label: Option<&str>,
+    bound: Option<Bound>,
 ) -> CryptoResult<String> {
     if !dek_id_ok(dek_id) {
         return Err(err("a data encryption key id must be base64url"));
     }
+    let head = match &bound {
+        Some(b) => {
+            b.check()?;
+            format!("{}${}${}", DEK_BOUND_ENVELOPE_VERSION, dek_id, b.digest)
+        }
+        None => format!("{}${}", DEK_ENVELOPE_VERSION, dek_id),
+    };
+    let aad = envelope_aad(dek_id, bound.as_ref());
     dek_len_ok(key)?;
     let plain = plaintext.as_bytes();
     if key.len() == SIV_KEY_BYTES {
         let nonce = random(SIV_NONCE_BYTES)?;
-        let sealed =
-            aes_siv_encrypt(key, plain, &[&envelope_aad(dek_id), &nonce])?;
+        let sealed = aes_siv_encrypt(key, plain, &[&aad, &nonce])?;
         count(label, Op::Encryption, plain.len(), sealed.len());
         return Ok(format!(
-            "$aessiv${}${}${}${}${}",
-            DEK_ENVELOPE_VERSION,
-            dek_id,
+            "$aessiv${}${}${}${}",
+            head,
             STANDARD.encode(&nonce),
             STANDARD.encode(&sealed[..BLOCK]),
             STANDARD.encode(&sealed[BLOCK..])
@@ -1209,15 +1412,14 @@ pub fn encrypt_with_dek(
         Cipher::aes_256_gcm(),
         key,
         Some(&iv),
-        &envelope_aad(dek_id),
+        &aad,
         plain,
         &mut tag,
     )?;
     count(label, Op::Encryption, plain.len(), body.len());
     Ok(format!(
-        "$aesgcm${}${}${}${}${}",
-        DEK_ENVELOPE_VERSION,
-        dek_id,
+        "$aesgcm${}${}${}${}",
+        head,
         STANDARD.encode(&iv),
         STANDARD.encode(tag),
         STANDARD.encode(&body)
@@ -1225,44 +1427,52 @@ pub fn encrypt_with_dek(
 }
 
 /// `decryptWithDek()`: a value `encrypt_with_dek` wrote, under the DEK it
-/// names. Every refusal is counted as a failure.
+/// names. Every refusal is counted as a failure. `cls` is the DEK's class,
+/// which a bound value needs: the digest is read off the envelope (the
+/// caller compares it, [`envelope_binding_of`]) and the class is not in it.
 pub fn decrypt_with_dek(
     key: &[u8],
     stored: &str,
     label: Option<&str>,
+    cls: Option<&str>,
 ) -> CryptoResult<String> {
-    let parts: Vec<&str> = stored.split('$').collect();
-    let fail = |message: String| {
+    let refused = |e: CryptoError| {
         count(label, Op::Failure, 0, 0);
-        err(message)
+        e
     };
-    if parts.len() != 7 || (parts[1] != "aesgcm" && parts[1] != "aessiv") {
+    let fail = |message: String| refused(err(message));
+    if !is_encrypted_with_kek(stored) {
         return Err(fail(
             "this is not a record encrypted by this service".to_string(),
         ));
     }
-    if parts[2] != DEK_ENVELOPE_VERSION {
+    let Some(env) = envelope_parts(stored) else {
         return Err(fail(format!(
             "the record names encryption version \"{}\", which this build \
              does not read (version 1 records were written before data \
              encryption keys, #391)",
-            parts[2]
+            stored.split('$').nth(2).unwrap_or_default()
         )));
+    };
+    let bound = (!env.binding.is_empty()).then(|| Bound {
+        cls: cls.unwrap_or_default(),
+        digest: env.binding,
+    });
+    if let Some(b) = &bound {
+        b.check().map_err(refused)?;
     }
-    if parts[1] == "aessiv" {
+    let aad = envelope_aad(env.dek_id, bound.as_ref());
+    let [first, second, third] = env.fields;
+    if env.siv {
         if key.len() != SIV_KEY_BYTES {
             return Err(fail(
                 "an AES-256-SIV value needs a 64-byte key".to_string(),
             ));
         }
-        let mut sealed = lenient_b64(parts[5]);
-        sealed.extend(lenient_b64(parts[6]));
-        let plain = aes_siv_decrypt(
-            key,
-            &sealed,
-            &[&envelope_aad(parts[3]), &lenient_b64(parts[4])],
-        )
-        .map_err(|e| fail(e.to_string()))?;
+        let mut sealed = lenient_b64(second);
+        sealed.extend(lenient_b64(third));
+        let plain = aes_siv_decrypt(key, &sealed, &[&aad, &lenient_b64(first)])
+            .map_err(refused)?;
         count(label, Op::Decryption, plain.len(), plain.len() + BLOCK);
         return String::from_utf8(plain)
             .map_err(|_| err("the value is not UTF-8"));
@@ -1272,14 +1482,18 @@ pub fn decrypt_with_dek(
             "an AES-256-GCM value needs a 32-byte key".to_string(),
         ));
     }
-    let body = lenient_b64(parts[6]);
+    let body = lenient_b64(third);
+    let tag = lenient_b64(second);
+    if tag.len() != BLOCK {
+        return Err(refused(stored_tag_refusal(tag.len())));
+    }
     let plain = decrypt_aead(
         Cipher::aes_256_gcm(),
         key,
-        Some(&lenient_b64(parts[4])),
-        &envelope_aad(parts[3]),
+        Some(&lenient_b64(first)),
+        &aad,
         &body,
-        &lenient_b64(parts[5]),
+        &tag,
     )
     .map_err(|_| {
         fail("Unsupported state or unable to authenticate data".to_string())
@@ -1349,6 +1563,11 @@ pub fn unwrap_dek(
             "this is not a data encryption key wrapped by this service",
         ));
     }
+    let tag = lenient_b64(parts[4]);
+    if tag.len() != BLOCK {
+        count(Some("data-keys"), Op::Failure, 0, 0);
+        return Err(stored_tag_refusal(tag.len()));
+    }
     let key = wrapping_key(kek).map_err(|e| fail(&e.to_string()))?;
     let out = decrypt_aead(
         Cipher::aes_256_gcm(),
@@ -1356,7 +1575,7 @@ pub fn unwrap_dek(
         Some(&lenient_b64(parts[3])),
         aad.as_bytes(),
         &lenient_b64(parts[5]),
-        &lenient_b64(parts[4]),
+        &tag,
     )
     .map_err(|_| fail("Unsupported state or unable to authenticate data"))?;
     count(Some("data-keys"), Op::Decryption, out.len(), out.len());
@@ -1433,25 +1652,46 @@ mod tests {
             let key = generate_dek(alg).unwrap();
             let id = generate_dek_id().unwrap();
             let sealed =
-                encrypt_with_dek(&id, &key, "hello \u{e9}", Some("test"))
+                encrypt_with_dek(&id, &key, "hello \u{e9}", Some("test"), None)
                     .unwrap();
             assert_eq!(dek_id_of(&sealed), Some(id.as_str()));
             assert_eq!(
-                decrypt_with_dek(&key, &sealed, None).unwrap(),
+                decrypt_with_dek(&key, &sealed, None, None).unwrap(),
                 "hello \u{e9}"
             );
             let moved = sealed.replace(&id, "another-id-1234");
-            assert!(decrypt_with_dek(&key, &moved, None).is_err(), "{}", alg);
+            assert!(decrypt_with_dek(&key, &moved, None, None).is_err());
+
+            // Bound: the class is the caller's to know, and the digest is
+            // in the AAD, so neither can be another record's.
+            let digest = binding_digest("person|default|u|totp").unwrap();
+            let bound = Bound {
+                cls: "totp-secret",
+                digest: &digest,
+            };
+            let sealed =
+                encrypt_with_dek(&id, &key, "x", None, Some(bound)).unwrap();
+            assert_eq!(dek_id_of(&sealed), Some(id.as_str()));
+            assert_eq!(envelope_binding_of(&sealed), Some(digest.as_str()));
+            let open = |text: &str, cls| {
+                decrypt_with_dek(&key, text, None, cls).is_ok()
+            };
+            assert!(open(&sealed, Some("totp-secret")));
+            assert!(!open(&sealed, Some("sessions")));
+            assert!(!open(&sealed, None));
+            let other = binding_digest("person|default|v|totp").unwrap();
+            assert!(!open(
+                &sealed.replace(&digest, &other),
+                Some("totp-secret")
+            ));
         }
-        let kek =
-            KekInput::Text("an operator's passphrase that is long enough");
+        const KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+        let kek = KekInput::Text(KEY);
         let dek = generate_dek("aes-256-gcm").unwrap();
         let w = wrap_dek(kek, &dek, "id|realm|class").unwrap();
-        let kek =
-            KekInput::Text("an operator's passphrase that is long enough");
+        let kek = KekInput::Text(KEY);
         assert_eq!(unwrap_dek(kek, &w, "id|realm|class").unwrap(), dek);
-        let kek =
-            KekInput::Text("an operator's passphrase that is long enough");
+        let kek = KekInput::Text(KEY);
         assert!(unwrap_dek(kek, &w, "id|other|class").is_err());
         assert!(kek_bytes(KekInput::Text("short")).is_err());
     }

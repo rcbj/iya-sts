@@ -975,6 +975,13 @@ impl Stack {
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn start(&self) -> Result<(), String> {
         self.persistence.start().await?;
+        // A VALUE BOUND TO ITS RECORD waits for every node of a cluster to
+        // read one (`clusterReadsBoundEnvelopes()`). This runtime does not
+        // read the members' versions yet, which Node answers with no: such
+        // values are written unbound in a cluster, and opened either way.
+        self.persistence
+            .data_keys()
+            .write_bound(self.cluster_mode.0 == ClusterMode::Off);
         // The ring the store kept, per realm (`realms.arr()` restored).
         let realms: Vec<String> =
             self.registry.list().iter().map(|r| r.id.clone()).collect();
