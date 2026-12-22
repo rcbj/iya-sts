@@ -659,14 +659,13 @@ function kindOfTyp(typ) {
 // deliberately not kept.
 //
 // `context` is the third parameter signJwt() offers and is what ties a token to
-// the browser session it was issued under. It cannot be read off the payload,
-// and that is the whole reason it exists: no token this service issues carries
-// a session identifier — OIDC's `sid` claim is for front-channel logout and
-// inventing one here would change what every client receives to make a console
-// page easier to write. So the issuer states it out of band instead. A caller
-// that says nothing (the credential issuer, WS-Trust's JWT) leaves both fields
-// empty, which the users page reports as "not through a browser session" rather
-// than as unknown.
+// the browser session it was issued under. That sign-on id is not read off
+// the payload. OIDC's `sid` is front-channel logout, and treating it as this
+// session would file the token under a session the issuer did not state.
+// An agent execution session is a different claim, `sessionId` (#3028). It
+// is kept as `agentSessionId` and does not become the sign-on session.
+// A caller that says nothing leaves both sign-on fields empty, which the
+// users page reports as "not through a browser session" rather than unknown.
 // A claim as text for a register row, or ''. These rows hold what an UNVERIFIED
 // token said in development mode (token exchange, the Credential Endpoint), so
 // a `sub` of any JSON type reached them and made the tokens page or a person's
@@ -1143,6 +1142,17 @@ function recordJwt(payload, signed, context) {
     // sessionsFromArtifacts().
     length: String(signed || '').length
   };
+  // THE AGENT EXECUTION SESSION (#3028). `sessionId` above is the
+  // browser sign-on session from the issuance context. A token
+  // exchange often has none. The claim is the agent execution
+  // session, a different value, and it is not `sid`. A non-empty
+  // string is kept exactly, whitespace included and not trimmed.
+  // Anything else sets no key, so a token without the claim stays
+  // the shape it always was. The Management API view does not name
+  // the member, so it stays on the register record only.
+  if (typeof payload.sessionId === 'string' && payload.sessionId) {
+    record.agentSessionId = payload.sessionId;
+  }
   // WHERE A REFRESH CAME FROM (#1072): the grant the refreshed chain
   // descends from, its refresh token's `grant_type`, stated by the issuer.
   // Only on a refresh, so every other row is the shape it always was;
