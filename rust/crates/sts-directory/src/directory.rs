@@ -33,6 +33,7 @@
 //! (SSF, RISC, the identity register, mail verification), which goes to the
 //! [`DirectoryObserver`] as a [`DirectoryNotice`] instead.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use indexmap::IndexMap;
@@ -60,6 +61,9 @@ use crate::read_policy::{
 };
 use crate::uuid::backfilled_entry_uuid;
 
+mod back_links;
+pub use back_links::{GROUP_LINK, ROLE_LINK, VERSION_ATTRIBUTE};
+
 /// The default realm's id.
 pub const DEFAULT_REALM: &str = "default";
 
@@ -86,11 +90,29 @@ const CLIENT_WRITTEN_OPERATIONAL: &[&str] = &[
     "entryuuid",
     ENTRY_UUID_ALIAS,
     PROVISIONED_BY,
+    "stsregistrationstatus",
+    "stsregistrationapprovedat",
+    "stsregistrationconsent",
+    "stsdeletionrequestedat",
+    GROUP_LINK,
+    ROLE_LINK,
+    VERSION_ATTRIBUTE,
 ];
 
-// Refused in every mode: `entryUUID` is a person's subject.
-const ALWAYS_PROTECTED_OPERATIONAL: &[&str] =
-    &["entryuuid", ENTRY_UUID_ALIAS, PROVISIONED_BY];
+// Refused in every mode: `entryUUID` is a person's subject, the
+// registration's facts (#1395) and the back-links (#1622) this service's.
+const ALWAYS_PROTECTED_OPERATIONAL: &[&str] = &[
+    "entryuuid",
+    ENTRY_UUID_ALIAS,
+    PROVISIONED_BY,
+    "stsregistrationstatus",
+    "stsregistrationapprovedat",
+    "stsregistrationconsent",
+    "stsdeletionrequestedat",
+    GROUP_LINK,
+    ROLE_LINK,
+    VERSION_ATTRIBUTE,
+];
 
 const GROUP_CLASSES: &[&str] = &[
     "groupofnames",
@@ -130,6 +152,7 @@ const SERVICE_ACCOUNT_ATTRIBUTES: &[&str] = &[
     "stsrotationlastattempt",
     "stsownerprotected",
     "stsserviceaccountpolicy",
+    "stsrotationtarget",
 ];
 
 const SERVICE_ACCOUNT_MAINTAINED: &[&str] = &[
@@ -164,6 +187,11 @@ const CREDENTIAL_ATTRIBUTE_DOORS: &[(&str, &str)] = &[
         "the first post-quantum passkey registered at /portal/keys or the sign-in screen, which mints it",
     ),
     ("ststotpcredential", "/portal/mfa, or /admin/users (clear)"),
+    (
+        "stshotpcredential",
+        "/portal/mfa, the OATH tab of /portal/tokens-and-keys, or /admin/hardware-tokens (assign)",
+    ),
+    ("stsyubiotpcredential", "/portal/mfa, or /admin/hardware-tokens (assign)"),
     ("stsbackupcodes", "/portal/mfa, or /admin/users (clear)"),
     ("stsapppassword", "/portal/app-passwords, or /admin/users"),
     ("hobapublickey", "the SCIM HOBA registration (/scim/v2 with Hobareg)"),
@@ -304,6 +332,8 @@ pub struct Directory {
     registers: Arc<dyn RegisterCascade>,
     observer: Arc<dyn DirectoryObserver>,
     sasl_external: bool,
+    /// Each realm's `roleIndex()`, kept until its `ou=roles` changes.
+    role_names: HashMap<String, back_links::RoleNames>,
 }
 
 impl std::fmt::Debug for Directory {
@@ -489,6 +519,7 @@ impl Directory {
             registers: Arc::new(NoRegisters),
             observer: Arc::new(NoObserver),
             sasl_external: false,
+            role_names: HashMap::new(),
         }
     }
 
@@ -618,6 +649,7 @@ impl Directory {
     pub fn remove_realm(&mut self, id: &str) {
         if id != DEFAULT_REALM {
             self.realms.retain(|r| r.id != id);
+            self.role_names.remove(id);
         }
     }
 
@@ -629,6 +661,7 @@ impl Directory {
         let Some(r) = self.realms.iter().position(|t| t.id == realm) else {
             return;
         };
+        self.role_names.remove(realm);
         for mut entry in entries {
             let key = normalize_dn(Some(&entry.dn));
             if entry.entry_uuid().is_empty() {
@@ -1121,8 +1154,15 @@ impl Directory {
                     .insert(PROVISIONED_BY.to_string(), vec![p.to_string()]);
             }
         }
+        self.place_links(r, &mut stored, previous.as_ref());
         self.realms[r].entries.insert(key.clone(), stored.clone());
-        self.journal.touched(&self.realms[r].id, &key);
+        self.touched(r, &key);
+        self.follow_write(
+            r,
+            dn,
+            previous.as_ref().map(|p| &p.attributes),
+            &stored.attributes,
+        );
         self.observer.notice(DirectoryNotice::Written {
             realm: self.realms[r].id.clone(),
             before: previous.map(Box::new),
@@ -1164,13 +1204,24 @@ impl Directory {
     ) -> Option<Entry> {
         let key = normalize_dn(Some(dn));
         let removed = self.realms.get_mut(r)?.entries.shift_remove(&key)?;
-        self.journal.touched(&self.realms[r].id, &key);
+        self.touched(r, &key);
+        self.follow_removal(r, &removed);
         self.observer.notice(DirectoryNotice::Removed {
             realm: self.realms[r].id.clone(),
             entry: Box::new(removed.clone()),
         });
         self.forget_group_memberships(r, &removed.dn, via);
         Some(removed)
+    }
+
+    // A removed group or role followed onto its members and holders.
+    fn follow_removal(&mut self, r: usize, removed: &Entry) {
+        let (dn, was) = (&removed.dn, &removed.attributes);
+        if !self.group_rule(r, dn, was).is_empty() {
+            self.group_written(r, dn, dn, was, &Attributes::new());
+        } else if self.is_role_dn(r, dn) {
+            self.role_written(r, dn, dn, was, &Attributes::new());
+        }
     }
 
     // ---- refusals -------------------------------------------------------
@@ -1252,7 +1303,6 @@ impl Directory {
         operation: &str,
         dn: &str,
         types: &[String],
-        values: &[(String, Vec<String>)],
         bound: &str,
     ) -> String {
         let target = normalize_dn(Some(dn));
@@ -1291,21 +1341,6 @@ impl Directory {
                 named.join(", ")
             );
         }
-        let member_of = values
-            .iter()
-            .filter(|(t, _)| t.to_lowercase() == "memberof")
-            .flat_map(|(_, v)| v.iter())
-            .any(|v| {
-                let text = v.trim();
-                !security_dn.is_empty()
-                    && (normalize_dn(Some(text)) == security_dn
-                        || text.to_lowercase() == cn.to_lowercase())
-            });
-        if member_of {
-            return format!(
-                "it writes a memberOf naming {cn}, which grants the Security Administrator's role"
-            );
-        }
         if operation != "add"
             && !bound.is_empty()
             && normalize_dn(Some(bound)) != target
@@ -1331,7 +1366,6 @@ impl Directory {
         request: &Request,
         operation: &str,
         types: &[String],
-        values: &[(String, Vec<String>)],
     ) -> Option<LdapError> {
         if !self.mode_at(r).authorizes_directory_writes() {
             return None;
@@ -1350,7 +1384,7 @@ impl Directory {
                 dn,
             ));
         }
-        let need = self.security_need(r, operation, dn, types, values, &bound);
+        let need = self.security_need(r, operation, dn, types, &bound);
         if !need.is_empty() {
             if self.holds_role(&bound, "security")
                 || self.holds_realm_role(r, &bound, "security")
@@ -1449,6 +1483,132 @@ impl Directory {
             ),
             dn,
         ))
+    }
+
+    // `protectedLdapRefusal()` (#2971): a change to a protected field of an
+    // existing entry needs Admin Write, in every mode.
+    fn protected_refusal(
+        &self,
+        r: usize,
+        request: &Request,
+        operation: &str,
+        before: &Attributes,
+        after: &Attributes,
+    ) -> Option<LdapError> {
+        let dn = &request.dn;
+        let fields =
+            crate::protected_fields::changed(self.model, dn, before, after);
+        if fields.is_empty() {
+            return None;
+        }
+        let bound = Self::bound_dn(request);
+        if !bound.is_empty()
+            && (self.holds_role(&bound, "write")
+                || self.holds_realm_role(r, &bound, "write"))
+        {
+            return None;
+        }
+        let who = if bound.is_empty() {
+            "an anonymous connection"
+        } else {
+            &bound
+        };
+        let list = fields.join(", ");
+        Some(self.refuse(
+            Some(codes::STS_LDAP_0309),
+            format!(
+                "{who} asked for a {operation} of {dn} changing the protected \
+field(s) {list} without holding Admin Write"
+            ),
+            LdapError::new(
+                "InsufficientAccessRightsError",
+                format!(
+                    "only an administrator may change {list} on {dn}: \
+protected fields, in every mode"
+                ),
+                None,
+            ),
+            dn,
+        ))
+    }
+
+    // `ownerChangeRefusal()` with the LDAP modify's codes: an account that
+    // named an owner keeps one, and the bound DN does not take itself off,
+    // nor the one group it owned the account through.
+    fn owner_change_refusal(
+        &self,
+        r: usize,
+        before: &[String],
+        after: &[String],
+        bound: &str,
+    ) -> Option<LdapError> {
+        let key = |dn: &str| {
+            dn.trim()
+                .split(',')
+                .map(str::trim)
+                .collect::<Vec<_>>()
+                .join(",")
+                .to_lowercase()
+        };
+        let keys = |list: &[String]| -> Vec<String> {
+            list.iter()
+                .map(|v| key(v))
+                .filter(|v| !v.is_empty())
+                .collect()
+        };
+        let (was, now) = (keys(before), keys(after));
+        let refused = |message: &str, code| {
+            Some(LdapError::new(
+                "ConstraintViolationError",
+                message,
+                Some(code),
+            ))
+        };
+        if !was.is_empty() && now.is_empty() {
+            return refused(
+                "A service account always keeps at least one owner once it \
+has one: this change would take away the last. Add another owner first, then \
+remove this one.",
+                codes::STS_SVCACCT_0065,
+            );
+        }
+        let bound = bound.trim();
+        if bound.is_empty() {
+            return None;
+        }
+        let mut mine = Vec::new();
+        if bound.find('=').is_some_and(|at| at > 0) {
+            mine.push(key(bound));
+        }
+        let caller = self.locate(r, bound).map(|e| e.dn.clone());
+        if let Some(dn) = &caller {
+            mine.push(key(dn));
+        }
+        if was.iter().any(|k| !now.contains(k) && mine.contains(k)) {
+            return refused(
+                "An owner cannot remove themselves from a service account's \
+owners. Another administrator may.",
+                codes::STS_SVCACCT_0066,
+            );
+        }
+        if let Some(dn) = caller {
+            for group in self.groups_listing(r, &normalize_dn(Some(&dn))) {
+                if let Some(e) = self.realms[r].entries.get(&group) {
+                    mine.push(key(&e.dn));
+                }
+            }
+        }
+        if was.iter().any(|k| mine.contains(k))
+            && !now.iter().any(|k| mine.contains(k))
+        {
+            return refused(
+                "This would take off the only group through which you own \
+this service account, and an owner cannot remove themselves. Another \
+administrator may.",
+                codes::STS_SVCACCT_0067,
+            );
+        }
+        None
     }
 
     fn credential_refusal(
@@ -1688,8 +1848,9 @@ itself (over LDAPS), or set it through /admin-api/users/set-password",
         }
     }
 
-    // `resolveServiceAccountOwner()`: a person's or a group's kind, or "".
-    fn owner_kind(&self, r: usize, value: &str) -> &'static str {
+    // `resolveServiceAccountOwner()`: a person's or a group's kind (or ""),
+    // and its DN.
+    fn resolve_owner(&self, r: usize, value: &str) -> (&'static str, String) {
         let text = value.trim();
         let mut stored = if text.is_empty() {
             None
@@ -1707,17 +1868,42 @@ itself (over LDAPS), or set it through /admin-api/users/set-password",
                 ),
             );
         }
-        let Some(stored) = stored else { return "" };
+        let Some(stored) = stored else {
+            return ("", String::new());
+        };
         if self.is_person_dn(r, &stored.dn) {
-            return "person";
+            return ("person", stored.dn.clone());
         }
         let groups = self.groups_dn(r);
         if is_under(Some(&stored.dn), Some(&groups))
             && normalize_dn(Some(&stored.dn)) != normalize_dn(Some(&groups))
         {
-            return "group";
+            return ("group", stored.dn.clone());
         }
-        ""
+        ("", stored.dn.clone())
+    }
+
+    // `realmAdministratorOwner()`: who a service account whose last owner
+    // was deleted belongs to — the Admin Write group, then the bootstrap
+    // administrator — or `None`.
+    fn realm_administrator_owner(
+        &self,
+        r: usize,
+        excluded: &[&str],
+    ) -> Option<String> {
+        [
+            self.settings.write_group(),
+            self.settings.bootstrap_username(),
+        ]
+        .iter()
+        .map(|name| name.trim())
+        .filter(|name| !name.is_empty())
+        .map(|name| self.resolve_owner(r, name))
+        .find(|(kind, dn)| {
+            !kind.is_empty()
+                && !excluded.contains(&normalize_dn(Some(dn)).as_str())
+        })
+        .map(|(_, dn)| dn)
     }
 
     // `serviceAccountWriteRefusal()`.
@@ -1726,6 +1912,7 @@ itself (over LDAPS), or set it through /admin-api/users/set-password",
         r: usize,
         working: &Attributes,
         touched: &[String],
+        modified: Option<(&Attributes, &str)>,
     ) -> Option<LdapError> {
         let changed: Vec<&String> = touched
             .iter()
@@ -1733,6 +1920,18 @@ itself (over LDAPS), or set it through /admin-api/users/set-password",
             .collect();
         if changed.is_empty() {
             return None;
+        }
+        // The entry as it was and who is bound, on a modify: once a service
+        // account, always one (rcbj, 2026-11-15).
+        let was = modified.filter(|(b, _)| Self::is_service_account(b));
+        if was.is_some() && !Self::is_service_account(working) {
+            return Some(LdapError::new(
+                "ConstraintViolationError",
+                "a service account cannot be made an ordinary person again: \
+stsServiceAccount may not be removed or changed; delete the entry to end the \
+account",
+                Some(codes::STS_SVCACCT_0064),
+            ));
         }
         let maintained: Vec<String> = changed
             .iter()
@@ -1782,6 +1981,16 @@ itself (over LDAPS), or set it through /admin-api/users/set-password",
                     .collect()
             })
             .unwrap_or_default();
+        if let Some((before, bound)) = was {
+            let held = before
+                .get("stsserviceaccountowner")
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            if let Some(e) = self.owner_change_refusal(r, held, &owners, bound)
+            {
+                return Some(e);
+            }
+        }
         if owners.is_empty()
             && self.rules.service_account_requires_owner(
                 &first("stsserviceaccountpolicy"),
@@ -1801,10 +2010,7 @@ itself (over LDAPS), or set it through /admin-api/users/set-password",
                 Some(codes::STS_SVCACCT_0031),
             ));
         }
-        if owners
-            .iter()
-            .any(|o| !matches!(self.owner_kind(r, o), "person" | "group"))
-        {
+        if owners.iter().any(|o| self.resolve_owner(r, o).0.is_empty()) {
             return Some(LdapError::new(
                 "ConstraintViolationError",
                 "stsServiceAccountOwner must name a person or a group in this realm",
@@ -2144,7 +2350,7 @@ itself (over LDAPS), or set it through /admin-api/users/set-password",
         let dn = request.dn.clone();
         let r = self.realm_for(&dn);
         let types = values_of(given);
-        if let Some(e) = self.write_refusal(r, request, "add", &types, given) {
+        if let Some(e) = self.write_refusal(r, request, "add", &types) {
             return Err(e);
         }
         if let Some(e) = self.operational_refusal(r, "add", &dn, &types) {
@@ -2254,7 +2460,9 @@ itself (over LDAPS), or set it through /admin-api/users/set-password",
         if under_users {
             let lowered = lowered(&attributes);
             let keys: Vec<String> = lowered.keys().cloned().collect();
-            if let Some(e) = self.service_account_refusal(r, &lowered, &keys) {
+            if let Some(e) =
+                self.service_account_refusal(r, &lowered, &keys, None)
+            {
                 return Err(self.refuse(None, format!("an add of {dn} was refused by the service-account rules"), e, &dn));
             }
             if let Some(e) = self.password_refusal(
@@ -2356,14 +2564,7 @@ itself (over LDAPS), or set it through /admin-api/users/set-password",
         let r = self.realm_for(&dn);
         let types: Vec<String> =
             changes.iter().map(|c| c.attribute.to_lowercase()).collect();
-        let written: Vec<(String, Vec<String>)> = changes
-            .iter()
-            .filter(|c| c.operation.to_lowercase() != "delete")
-            .map(|c| (c.attribute.clone(), c.values.clone()))
-            .collect();
-        if let Some(e) =
-            self.write_refusal(r, request, "modify", &types, &written)
-        {
+        if let Some(e) = self.write_refusal(r, request, "modify", &types) {
             return Err(e);
         }
         if let Some(e) = self.operational_refusal(r, "modify", &dn, &types) {
@@ -2469,6 +2670,15 @@ itself (over LDAPS), or set it through /admin-api/users/set-password",
                 }
             }
         }
+        if let Some(e) = self.protected_refusal(
+            r,
+            request,
+            "modify",
+            &stored.attributes,
+            &working,
+        ) {
+            return Err(e);
+        }
         if self.is_person_dn(r, &stored.dn) {
             let mut pairs: Vec<(String, Vec<String>)> = working
                 .iter()
@@ -2491,7 +2701,13 @@ itself (over LDAPS), or set it through /admin-api/users/set-password",
                 ));
             }
             working = pairs.into_iter().collect();
-            if let Some(e) = self.service_account_refusal(r, &working, &types) {
+            let bound = Self::bound_dn(request);
+            if let Some(e) = self.service_account_refusal(
+                r,
+                &working,
+                &types,
+                Some((&stored.attributes, &bound)),
+            ) {
                 return Err(self.refuse(None, format!("a modify of {dn} was refused by the service-account rules"), e, &dn));
             }
             if !Self::is_service_account(&working) {
@@ -2563,7 +2779,21 @@ itself (over LDAPS), or set it through /admin-api/users/set-password",
             entry.attributes = working;
             entry.modified_at = Some(now);
             let after = entry.clone();
-            self.journal.touched(&self.realms[r].id, &key);
+            self.touched(r, &key);
+            // Node asks which kind of entry it is in this order, so a group
+            // filed under `ou=users` is a person here and its members' links
+            // wait for the repair.
+            let (dn, was, now) =
+                (&after.dn, &before.attributes, &after.attributes);
+            if self.is_person_dn(r, dn) {
+                if self.group_rule(r, dn, now).is_empty()
+                    && back_links::names_moved(was, now)
+                {
+                    self.refresh_links(r, dn);
+                }
+            } else {
+                self.follow_write(r, dn, Some(was), now);
+            }
             self.observer.notice(DirectoryNotice::Written {
                 realm: self.realms[r].id.clone(),
                 before: Some(Box::new(before)),
@@ -2589,7 +2819,7 @@ itself (over LDAPS), or set it through /admin-api/users/set-password",
     fn delete(&mut self, request: &Request) -> Result<(), LdapError> {
         let dn = request.dn.clone();
         let r = self.realm_for(&dn);
-        if let Some(e) = self.write_refusal(r, request, "delete", &[], &[]) {
+        if let Some(e) = self.write_refusal(r, request, "delete", &[]) {
             return Err(e);
         }
         let Some(stored) = self.get(r, &dn).cloned() else {
@@ -2626,7 +2856,10 @@ administrator, which cannot be deleted",
             .is_empty();
         let key = normalize_dn(Some(&stored.dn));
         self.realms[r].entries.shift_remove(&key);
-        self.journal.touched(&self.realms[r].id, &key);
+        self.touched(r, &key);
+        if !person {
+            self.follow_removal(r, &stored);
+        }
         self.observer.notice(DirectoryNotice::Removed {
             realm: self.realms[r].id.clone(),
             entry: Box::new(stored.clone()),
@@ -2672,7 +2905,29 @@ administrator, which cannot be deleted",
         } else {
             format!("{new_rdn},{superior}")
         };
-        if let Some(e) = self.write_refusal(r, request, "rename", &[], &[]) {
+        if let Some(e) = self.write_refusal(r, request, "rename", &[]) {
+            return Err(e);
+        }
+        // A rename changes the naming attribute, and a move to another
+        // container takes it away (#2971).
+        let naming = |name: &str| -> Attributes {
+            split_rdns(Some(name))
+                .first()
+                .and_then(|rdn| rdn_pairs(Some(rdn)).into_iter().next())
+                .map(|p| (p.attribute, vec![unescape_dn_value(Some(&p.value))]))
+                .into_iter()
+                .collect()
+        };
+        let renamed = if normalize_dn(Some(&superior))
+            == normalize_dn(Some(&parent_dn(Some(&dn))))
+        {
+            naming(&target)
+        } else {
+            Attributes::new()
+        };
+        if let Some(e) =
+            self.protected_refusal(r, request, "rename", &naming(&dn), &renamed)
+        {
             return Err(e);
         }
         if let Some(e) = self.key_refusal(r, "a rename", &dn, &target) {
@@ -2781,8 +3036,8 @@ administrator, and a rename would delete that account under another name",
         self.realms[r]
             .entries
             .insert(new_key.clone(), moved.clone());
-        self.journal.touched(&self.realms[r].id, &old_key);
-        self.journal.touched(&self.realms[r].id, &new_key);
+        self.touched(r, &old_key);
+        self.touched(r, &new_key);
         self.observer.notice(DirectoryNotice::Renamed {
             realm: self.realms[r].id.clone(),
             from: dn.clone(),
@@ -2812,6 +3067,17 @@ administrator, and a rename would delete that account under another name",
         {
             self.rewrite_owner_references(r, &dn, &target, "an LDAP rename");
         }
+        if !person {
+            let (was, now) = (&stored.attributes, &moved.attributes);
+            if !self.group_rule(r, &target, now).is_empty() {
+                self.group_written(r, &dn, &target, was, now);
+            } else if self.is_role_dn(r, &target) {
+                self.role_written(r, &dn, &target, was, now);
+            } else if self.is_role_dn(r, &dn) {
+                self.role_written(r, &dn, &target, was, &Attributes::new());
+            }
+        }
+        self.refresh_links(r, &target);
         Ok(())
     }
 
@@ -3347,9 +3613,15 @@ for less with a filter, or raise ldap.sizeLimit"
                 && names(stored.values("stsserviceaccountowner"))
             {
                 // `writeServiceAccount()`.
-                let owners = replaced(stored.values("stsserviceaccountowner"));
+                let mut owners =
+                    replaced(stored.values("stsserviceaccountowner"));
                 let now = self.clock.generalized_time();
                 let skey = normalize_dn(Some(&stored.dn));
+                if owners.is_empty() {
+                    owners.extend(
+                        self.realm_administrator_owner(r, &[&key, &skey]),
+                    );
+                }
                 let mut working = stored.attributes.clone();
                 if owners.is_empty() {
                     working.shift_remove("stsserviceaccountowner");
@@ -3363,7 +3635,7 @@ for less with a filter, or raise ldap.sizeLimit"
                     entry.attributes = working;
                     changed += 1;
                 }
-                self.journal.touched(&self.realms[r].id, &skey);
+                self.touched(r, &skey);
             }
         }
         changed

@@ -11,6 +11,8 @@
 //! | [`model`] | the generated tables (`ModelTables`), `learnName()`, `canonicalName()`, `SECRET_ATTRIBUTES` |
 //! | [`entry`] | one stored entry |
 //! | [`directory`] | the per-realm trees, `putEntry()`, the add, modify, delete, modify DN, compare and search handlers, and the group and owner rewrites they cause |
+//! | `directory::back_links` | `ldap/back_links.ts`: `memberOf` and `stsMemberOfRole` kept with every group and role write |
+//! | [`protected_fields`] | `common/protected_fields.ts`: what a write changes that only Admin Write may |
 //! | [`matching`] | `ldap/ldap_matching.ts` over `@ldapjs/filter`'s leaves |
 //! | [`read_policy`] | `ldap/directory_read_policy.ts` |
 //! | [`uuid`] | `entryUUID`: `nameBasedUuid()`, `backfilledEntryUuid()` |
@@ -33,6 +35,7 @@ pub mod funnel;
 pub mod matching;
 pub mod model;
 pub mod ports;
+pub mod protected_fields;
 pub mod read_policy;
 pub mod uuid;
 

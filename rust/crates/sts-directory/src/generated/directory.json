@@ -862,6 +862,205 @@
    "what": "The eligibility policy entry in ou=policies that it owns."
   }
  ],
+ "protected": {
+  "application": {
+   "container": "ou=applications",
+   "fields": [
+    {
+     "name": "appIdentifier",
+     "why": "The application's key, which every protocol finds it by."
+    },
+    {
+     "name": "cn",
+     "why": "It names the entry."
+    }
+   ]
+  },
+  "attributeSource": {
+   "container": "ou=attributesources",
+   "fields": [
+    {
+     "name": "cn",
+     "why": "It names the entry: the source's name."
+    }
+   ]
+  },
+  "claimProvider": {
+   "container": "ou=claimproviders",
+   "fields": []
+  },
+  "device": {
+   "container": "ou=devices",
+   "fields": [
+    {
+     "name": "cn",
+     "why": "It names the entry: the device id."
+    }
+   ]
+  },
+  "federationRelationship": {
+   "container": "ou=federations",
+   "fields": [
+    {
+     "name": "cn",
+     "why": "It names the entry: the relationship's id."
+    }
+   ]
+  },
+  "group": {
+   "container": "ou=groups",
+   "fields": [
+    {
+     "name": "cn",
+     "why": "It names the group, and is what a roster or a role names the group by."
+    },
+    {
+     "name": "member",
+     "why": "Group membership: who the group grants to."
+    },
+    {
+     "name": "uniqueMember",
+     "why": "Group membership, read as member is."
+    },
+    {
+     "name": "memberUid",
+     "why": "Group membership, read beside member."
+    }
+   ]
+  },
+  "kerberosTrust": {
+   "container": "ou=kerberosTrusts",
+   "fields": []
+  },
+  "oidfed": {
+   "container": "ou=oidfed",
+   "fields": []
+  },
+  "operational": {
+   "container": "",
+   "fields": [
+    {
+     "name": "memberOf",
+     "why": "The back-link of group membership (#1622). The directory writes it; no client may, administrator included."
+    },
+    {
+     "name": "stsMemberOfRole",
+     "why": "The back-link of role membership (#1622). The directory writes it; no client may, administrator included."
+    }
+   ]
+  },
+  "person": {
+   "container": "ou=users",
+   "fields": [
+    {
+     "name": "uid",
+     "why": "It names the entry and is what every sign-in finds the person by."
+    },
+    {
+     "name": "cn",
+     "why": "On person's MUST list (RFC 4519), and released as the name claim."
+    },
+    {
+     "name": "sn",
+     "why": "On person's MUST list (RFC 4519), and released as the family_name claim."
+    }
+   ]
+  },
+  "policy.attributes": {
+   "container": "ou=attributePolicies",
+   "fields": []
+  },
+  "policy.authn": {
+   "container": "ou=authnPolicies",
+   "fields": []
+  },
+  "policy.locale": {
+   "container": "ou=localePolicies",
+   "fields": []
+  },
+  "policy.passkey": {
+   "container": "ou=passkeyPolicies",
+   "fields": []
+  },
+  "policy.password": {
+   "container": "ou=passwordPolicies",
+   "fields": []
+  },
+  "policy.postLogin": {
+   "container": "ou=postLoginPolicies",
+   "fields": []
+  },
+  "policy.serviceAccount": {
+   "container": "ou=serviceAccountPolicies",
+   "fields": []
+  },
+  "role": {
+   "container": "ou=roles",
+   "fields": [
+    {
+     "name": "roleName",
+     "why": "It names the role."
+    },
+    {
+     "name": "roleMemberUser",
+     "why": "Role membership: a person who holds the role."
+    },
+    {
+     "name": "roleMemberGroup",
+     "why": "Role membership: a group whose members hold the role."
+    },
+    {
+     "name": "roleMemberApplication",
+     "why": "Role membership: an application that holds the role as itself."
+    }
+   ]
+  },
+  "serviceAccount": {
+   "container": "ou=users",
+   "fields": []
+  },
+  "signerTrustAnchor": {
+   "container": "ou=signerTrustAnchors",
+   "fields": []
+  },
+  "spiffe": {
+   "container": "ou=spiffe",
+   "fields": [
+    {
+     "name": "cn",
+     "why": "It names the entry."
+    }
+   ]
+  },
+  "trustAnchor": {
+   "container": "ou=trustAnchors",
+   "fields": []
+  },
+  "truststore": {
+   "container": "ou=truststores",
+   "fields": []
+  },
+  "truststoreAssignments": {
+   "container": "ou=truststores",
+   "fields": []
+  },
+  "xacmlPep": {
+   "container": "ou=peps",
+   "fields": []
+  },
+  "xacmlPepCluster": {
+   "container": "ou=pepClusters",
+   "fields": []
+  },
+  "xacmlPolicy": {
+   "container": "ou=policies",
+   "fields": []
+  },
+  "xacmlPolicyRepository": {
+   "container": "ou=policies",
+   "fields": []
+  }
+ },
  "schemas": {
   "application": {
    "objectClasses": [

@@ -31,6 +31,7 @@
 //                outcome (entries sent, the compare's answer, or the
 //                refusal's name, result code, sentence and STS code) and the
 //                entries it changed, before and after
+//   administrators  who holds Admin Write (a member of its group)
 //   concepts     every entry of the final state as each domain concept the
 //                model makes from an entry (`DomainMap.fromEntry()`), with
 //                and without the secrets named
@@ -705,7 +706,118 @@ async function child(ROOT, outFile) {
   by(pat);
   compare('ou=users,' + P, 'description', 'x');
   by(pat);
+  // ---- an administrator's writes (#1622, #2971) --------------------------
+  // What a holder of Admin Write may change that nobody else may, and the
+  // `memberOf` and `stsMemberOfRole` each write moves with it.
+  const W = 'uid=warden,' + users;
+  const team = function (cn, members, more) {
+    return attrs([['objectClass', 'groupOfNames'], ['cn', cn]]
+      .concat(members.map(function (one) {
+        return ['member', one + ',' + users];
+      })).concat(more || []));
+  };
+  add('uid=ida,' + users, person('ida'));
+  add('uid=jon,' + users, person('jon', [['memberOf', 'cn=x,' + groups]]));
+  add('uid=jon,' + users, person('jon'));
+  add('uid=kim,' + users, person('kim'));
+  modify('uid=ida,' + users, [['replace', 'stsMemberOfRole', 'x']]);
+  by(W);
+  add('cn=crew,' + groups, team('crew', ['uid=ida', 'uid=jon']));
+  add('cn=nested,' + groups, attrs([['objectClass', 'groupOfNames'],
+    ['cn', 'nested'], ['member', 'cn=crew,' + groups],
+    ['member', 'uid=ida,' + users]]));
+  modify('cn=crew,' + groups, [['add', 'member', 'uid=kim,' + users]]);
+  by('uid=ida,' + users);
+  modify('cn=crew,' + groups, [['add', 'member', 'UID=Jon, ' + users]]);
+  modify('cn=crew,' + groups, [['add', 'member', 'uid=kim,' + users],
+                               ['delete', 'member', 'uid=jon,' + users]]);
+  by(W);
+  modify('cn=crew,' + groups, [['add', 'memberUid', 'jon', 'ida']]);
+  by(W);
+  // Roles: a person, an application and a group, each by its name, and a
+  // person made after the role already named them.
+  add('cn=VECTOR_LINKS,ou=roles,' + B, attrs([['objectClass', 'stsRole'],
+    ['cn', 'VECTOR_LINKS'], ['roleName', 'VECTOR_LINKS'],
+    ['roleMemberUser', 'ida'], ['roleMemberUser', 'late'],
+    ['roleMemberGroup', 'nested'], ['roleMemberApplication', 'vector-app']]));
+  add('uid=late,' + users, person('late'));
+  modify('cn=VECTOR_LINKS,ou=roles,' + B, [['add', 'roleMemberUser', 'kim'],
+                                           ['delete', 'roleMemberUser',
+                                            'ida']]);
+  modify('cn=VECTOR_LINKS,ou=roles,' + B, [['add', 'roleMemberUser', 'kim'],
+                                           ['delete', 'roleMemberUser',
+                                            'ida']]);
+  by(W);
+  // A name moved into and out of what the role names.
+  modify('uid=jon,' + users, [['add', 'uid', 'ida-was-here']]);
+  by('uid=jon,' + users);
+  modify('uid=late,' + users, [['add', 'uid', 'later']]);
+  by(W);
+  modify('cn=vector-app,ou=applications,' + B,
+         [['replace', 'appIdentifier', 'vector-app-2']]);
+  by(W);
+  // Renames: a person in groups, a group with members, a role.
+  rename('uid=jon,' + users, 'uid=jonas', '', true);
+  by(W);
+  rename('cn=crew,' + groups, 'cn=crew-two', '', true);
+  by(W);
+  rename('cn=VECTOR_LINKS,ou=roles,' + B, 'cn=VECTOR_LINKS_2', '', true);
+  by(W);
+  rename('uid=nobody,' + users, 'uid=x', '', true);
+  by(W);
+  rename(users, 'ou=people', '', true);
+  by(W);
+  rename('uid=kim,' + users, 'uid=ida', '', true);
+  by(W);
+  rename('uid=kim,' + users, 'uid=kim', 'ou=users,dc=nowhere,dc=test', true);
+  by(W);
+  rename('uid=kim,' + users, 'uid=kim', 'ou=users,' + A, true);
+  by(W);
+  rename('uid=admin,' + users, 'uid=root', '', true);
+  by(W);
+  rename('uid=kim,' + users, 'cn=Kim', '', false);
+  by(W);
+  // A dangling member, asked of somebody who may write one.
+  modify('cn=crew-two,' + groups, [['add', 'member', 'uid=nobody,' + users]]);
+  by(W);
+  // A service account's owners, by an administrator who is one of them.
+  add('cn=wardens,' + groups, team('wardens', ['uid=warden']));
+  add('uid=svc-links,' + users, person('svc-links',
+    [['stsServiceAccount', 'TRUE'], ['stsServiceAccountOwner', W],
+     ['stsServiceAccountOwner', 'uid=ida,' + users]]));
+  modify('uid=svc-links,' + users, [['delete', 'stsServiceAccountOwner']]);
+  by(W);
+  modify('uid=svc-links,' + users, [['delete', 'stsServiceAccountOwner',
+                                     W]]);
+  by(W);
+  modify('uid=svc-links,' + users, [['replace', 'stsServiceAccountOwner',
+    'cn=wardens,' + groups, 'uid=ida,' + users]]);
+  modify('uid=svc-links,' + users, [['delete', 'stsServiceAccountOwner',
+                                     'cn=wardens,' + groups]]);
+  by(W);
+  modify('uid=svc-links,' + users, [['delete', 'stsServiceAccount']]);
+  by(W);
+  // Deletes: a person, a group, a role.
+  del('uid=ida,' + users);
+  del('cn=nested,' + groups);
+  del('cn=VECTOR_LINKS_2,ou=roles,' + B);
+  del('cn=crew-two,' + groups);
+  search(B, 2, '(|(memberOf=*)(stsMemberOfRole=*))', ['memberOf',
+                                                      'stsMemberOfRole']);
   // ---- run them ----------------------------------------------------------
+  // The administrator, before the initial state is read: a member of the
+  // Admin Write group.
+  for (const one of [
+    { dn: W, attributes: person('warden') },
+    { dn: 'cn=' + config.value('admin.writeGroup') + ',' + groups,
+      attributes: team(config.value('admin.writeGroup'), ['uid=warden']) }
+  ]) {
+    const seeded = await drive('add', shapeOf('add', one));
+    if (!seeded.ok) {
+      throw new Error(one.dn + ' was not added: ' +
+                      JSON.stringify(seeded.error));
+    }
+  }
   const initial = snapshot();
   const operations = [];
   let before = initial;
@@ -816,11 +928,13 @@ async function child(ROOT, outFile) {
     settings: { maxEntries: Number(config.value('ldap.maxEntries')),
                 sizeLimit: Number(config.value('ldap.sizeLimit')),
                 bootstrapUsername: String(config.value(
-                  'admin.bootstrapUsername')) },
+                  'admin.bootstrapUsername')),
+                writeGroup: String(config.value('admin.writeGroup')) },
     initial: initial,
     operations: operations,
     concepts: concepts,
     subjects: subjects,
+    administrators: ['warden'],
     outsideSpellings: outside
   }));
 }

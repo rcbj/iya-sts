@@ -15,6 +15,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+use indexmap::IndexMap;
 use serde::Deserialize;
 use serde_json::Value as Json;
 
@@ -153,6 +154,22 @@ pub struct Concept {
     pub fields: Vec<ConceptField>,
 }
 
+/// One field the model marks `@protectedField` (#2971).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ProtectedField {
+    pub name: String,
+}
+
+/// One object's protected fields, and the container it is filed under
+/// (empty for the operational object, whose fields are on every entry).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ProtectedObject {
+    #[serde(default)]
+    pub container: String,
+    #[serde(default)]
+    pub fields: Vec<ProtectedField>,
+}
+
 #[derive(Debug, Default, Deserialize)]
 struct Bundle {
     #[serde(default)]
@@ -161,6 +178,7 @@ struct Bundle {
     facts: Json,
     #[serde(default)]
     links: Json,
+    protected: IndexMap<String, ProtectedObject>,
     #[serde(default)]
     schemas: HashMap<String, Schema>,
     #[serde(default)]
@@ -175,6 +193,7 @@ pub struct DirectoryModel {
     pub names: Names,
     pub facts: Json,
     pub links: Json,
+    pub protected: IndexMap<String, ProtectedObject>,
     pub schemas: HashMap<String, Schema>,
     pub fields: HashMap<String, Fields>,
     pub concepts: Vec<Concept>,
@@ -225,6 +244,7 @@ impl DirectoryModel {
             names: bundle.names,
             facts: bundle.facts,
             links: bundle.links,
+            protected: bundle.protected,
             schemas: bundle.schemas,
             fields: bundle.fields,
             concept_index: HashMap::new(),
