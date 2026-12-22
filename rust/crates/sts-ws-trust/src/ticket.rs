@@ -105,6 +105,7 @@ pub(crate) struct KerberosToken {
     pub key_identifier: String,
     pub created: String,
     pub expires: String,
+    pub service_principal: String,
 }
 
 /// Who and what a ticket is for.
@@ -294,6 +295,7 @@ fn answered(
         key_identifier: minted.key_identifier.clone(),
         created: iso(minted.created),
         expires: iso(minted.expires),
+        service_principal: minted.service_principal.clone(),
     }
 }
 

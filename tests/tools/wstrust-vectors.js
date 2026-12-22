@@ -709,13 +709,10 @@ function credentialRequests(n, p) {
     });
   };
   seat('a reference', p.keyId(' _ref '));
-  seat('an assertion with no ID and a reference',
-       p.saml2('bob', null) + p.keyId('_ref'));
-  seat('an assertion with a blank ID and a reference',
-       p.saml2('bob', '  ') + p.keyId('_ref'));
-  seat('two assertions', p.saml2('one', '_1', p.audiences(['urn:1'])) +
-       p.saml2('two', '_2', p.audiences(['urn:2'])));
-  seat('a bare name', '<NameID>typed</NameID>');
+  seat('an assertion with no ID', p.saml2('bob', null));
+  seat('an assertion with a blank ID', p.saml2('bob', '  '));
+  seat('two audiences', p.saml2('one', '_1', p.audiences(['urn:1', ' urn:2 ',
+                                                          'urn:1', ''])));
   seat('a UsernameToken', p.ut('typed', 'x'));
   seat('text', 'typed');
   seat('delegates', p.saml2('bob', '_b', p.delegates(

@@ -301,7 +301,21 @@ pub trait Directory: Send + Sync {
     /// address belongs to, or else of the one it names outright. The
     /// address is trimmed and never empty.
     fn application_at(&self, address: &str) -> Option<String>;
+    /// `forAppliesTo()`: the application that declares this address, and
+    /// not one merely named by it. The address is trimmed and never empty.
+    fn registered_for(&self, address: &str) -> Option<RegisteredFor>;
+    /// `applicationOfTransited()`: the application a service in a ticket's
+    /// S4U_DELEGATION_INFO is.
+    fn application_of_transited(&self, service: &str) -> Option<String>;
     fn account_disabled(&self, name: &str) -> bool;
+}
+
+/// The application that declares an address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RegisteredFor {
+    pub identifier: String,
+    /// The attribute it declares the address on.
+    pub attribute: String,
 }
 
 /// What a password came to.
@@ -513,7 +527,8 @@ pub struct Service<'a> {
 }
 
 /// `String(value)`, for a claim: nothing for one that is absent.
-fn text(value: &Json) -> String {
+// A hot path of every claim read: no span.
+pub(crate) fn text(value: &Json) -> String {
     match value {
         Json::Null => String::new(),
         Json::String(s) => s.clone(),
@@ -522,7 +537,8 @@ fn text(value: &Json) -> String {
 }
 
 /// A claim that is one string or a list of them.
-fn texts(value: &Json) -> Vec<String> {
+// A hot path of every claim read: no span.
+pub(crate) fn texts(value: &Json) -> Vec<String> {
     match value {
         Json::Null => Vec::new(),
         Json::Array(all) => all.iter().map(text).collect(),
@@ -572,6 +588,34 @@ impl Service<'_> {
             return String::new();
         }
         self.directory.application_at(wanted).unwrap_or_default()
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn registered_for(
+        &self,
+        address: &str,
+    ) -> Option<RegisteredFor> {
+        let wanted = js_trim(address);
+        if wanted.is_empty() {
+            return None;
+        }
+        self.directory.registered_for(wanted)
+    }
+
+    /// The person a token's `sub` is.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn name_of(&self, sub: &str) -> Option<String> {
+        self.directory.name_of(sub).filter(|name| !name.is_empty())
+    }
+
+    /// The application a service in a ticket's chain is, or the service as
+    /// it is written there.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn transited(&self, service: &str) -> String {
+        Some(service)
+            .filter(|one| !one.is_empty())
+            .and_then(|one| self.directory.application_of_transited(one))
+            .unwrap_or_else(|| service.to_string())
     }
 
     /// `applicationNamedBy()`: the application a token's subject names,

@@ -24,9 +24,12 @@ use sts_ws_trust::protection::CryptoPolicy;
 use sts_ws_trust::verification::{
     Application, ConnectionCertificate, Directory, GateAnswer, Holder,
     KerberosAcceptor, NoHolder, NotOurs, NotSpent, OneTimeValue, OneTimeValues,
-    OwnKeys, PasswordVerdict, Passwords, Pending, Service, Signers, Ticket,
-    TicketShape,
+    OwnKeys, PasswordVerdict, Passwords, Pending, RegisteredFor, Service,
+    Signers, Ticket, TicketShape,
 };
+
+/// The keys of the vectors, by name.
+pub type Keys = HashMap<String, Arc<DecryptionKey>>;
 
 /// A member of the vectors; `None`, said out loud, without them.
 pub fn vectors(member: &str) -> Option<Json> {
@@ -67,17 +70,13 @@ pub fn now<T>(future: impl std::future::Future<Output = T> + Send) -> T {
 pub struct World<'a> {
     pub all: &'a Json,
     pub case: &'a Json,
-    pub keys: &'a HashMap<String, Arc<DecryptionKey>>,
+    pub keys: &'a Keys,
     pub spent: Mutex<Vec<OneTimeValue>>,
     pub accepted: Mutex<Vec<Json>>,
 }
 
 impl<'a> World<'a> {
-    pub fn new(
-        all: &'a Json,
-        case: &'a Json,
-        keys: &'a HashMap<String, Arc<DecryptionKey>>,
-    ) -> World<'a> {
+    pub fn new(all: &'a Json, case: &'a Json, keys: &'a Keys) -> World<'a> {
         World {
             all,
             case,
@@ -174,6 +173,19 @@ impl Directory for World<'_> {
                 let known = &self.world()["applications"][address];
                 known.is_object().then(|| address.to_string())
             })
+    }
+
+    fn registered_for(&self, address: &str) -> Option<RegisteredFor> {
+        self.app_where(|one| rows(&one["addresses"]).contains(&json!(address)))
+            .map(|identifier| RegisteredFor {
+                identifier,
+                attribute: "wstrustAppliesTo".to_string(),
+            })
+    }
+
+    fn application_of_transited(&self, service: &str) -> Option<String> {
+        let known = &self.world()["applications"][service];
+        known.is_object().then(|| service.to_string())
     }
 
     fn account_disabled(&self, name: &str) -> bool {
@@ -353,8 +365,12 @@ impl KerberosAcceptor for World<'_> {
                 key_identifier: s(&self.all["identifiers"][token]).into(),
                 amr: strings(&one["amr"]),
                 method: s(&one["method"]).to_string(),
-                shape: TicketShape::Own,
-                transited: Vec::new(),
+                shape: match s(&one["shape"]) {
+                    "s4u2proxy" => TicketShape::S4u2Proxy,
+                    "forwarded" => TicketShape::Forwarded,
+                    _ => TicketShape::Own,
+                },
+                transited: strings(&one["transited"]),
                 pac: None,
                 signing_key: node_base64(s(&one["key"])),
             })
@@ -409,7 +425,7 @@ impl ConnectionCertificate for Connection<'_> {
     }
 }
 
-pub fn keys(all: &Json) -> HashMap<String, Arc<DecryptionKey>> {
+pub fn keys(all: &Json) -> Keys {
     let keys = all["keys"].as_object().unwrap().iter();
     keys.map(|(name, one)| {
         let key = DecryptionKey::from_pem(s(&one["key"]));

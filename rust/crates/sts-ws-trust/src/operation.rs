@@ -25,10 +25,12 @@ use sts_core::errors::{codes, ErrorCode};
 use crate::answer::{
     cancelled, issued, validated, IssuedToken, TokenReference,
 };
-use crate::credential::{
-    delegation_claim, is_kerberos_type, renew_target_name,
-};
+use crate::credential::{is_kerberos_type, renew_target_name};
 use crate::decryption_key::DecryptionKeys;
+use crate::delegation::{
+    self, delegated, held_by, Act, Allowed, Artifact, Delegated,
+    DelegationPolicy,
+};
 use crate::encryption::{beyond_policy, Arrival, RecipientTrust};
 use crate::integrity::{hold_request, protect};
 use crate::model::term;
@@ -113,6 +115,7 @@ pub struct Exchange<'a> {
     pub decryption_keys: &'a dyn DecryptionKeys,
     pub recipient_trust: &'a dyn RecipientTrust,
     pub policy: &'a dyn IssuancePolicy,
+    pub delegation: &'a dyn DelegationPolicy,
     pub claims: &'a dyn Claims,
     pub signer: RealmSigner<'a>,
     pub jwt: JwtSigner<'a>,
@@ -155,6 +158,8 @@ pub enum Record {
         saml2: bool,
         subject: String,
     },
+    /// Somebody acted for somebody, or was refused it.
+    Act(Box<Act>),
 }
 
 /// The person a token was issued to, who is signed in by it.
@@ -214,6 +219,8 @@ impl Read {
 /// Who a token is about, and who asked.
 struct Parties<'a> {
     requester: Option<&'a Verified<Requester>>,
+    /// Whom the requester acts for, where that is the subject.
+    acts: Option<&'a Allowed<'a>>,
     subject: String,
     is_client: bool,
 }
@@ -223,6 +230,21 @@ struct Answered {
     body: String,
     code: Option<ErrorCode>,
     sign_in: Option<SignIn>,
+}
+
+/// In product a request that presented nothing is refused, for every
+/// operation.
+fn nobody() -> Refusal {
+    Refusal::refused(
+        codes::STS_WSTRUST_0010,
+        TrustFault::FailedAuthentication,
+        "No credential was presented. In product mode every WS-Trust \
+                 operation requires one in the wsse:Security header — a \
+                 WS-Security UsernameToken verified against the directory, a \
+                 SAML assertion or JWT this security token service issued, \
+                 or a WS-Security signature over the request — or a TLS \
+                 client certificate this realm issued on the connection.",
+    )
 }
 
 const ANONYMOUS: &str = "anonymous";
@@ -376,13 +398,13 @@ impl Exchange<'_> {
             .authenticate(read, tickets, signed.as_ref(), records)
             .await
             .map_err(refuse)?;
-        if delegation_claim(doc).is_some() {
-            return Err(refuse(Refusal::refused(
-                codes::STS_WSTRUST_0008,
-                TrustFault::InvalidRequest,
-                "A delegated token is not accepted here.",
-            )));
+        let whom = delegated(doc, &self.service, tickets).map_err(refuse)?;
+        let source = match &whom {
+            Some(whom) => held_by(whom, who.as_ref(), &self.service),
+            None if who.is_none() && self.service.verifies => Err(nobody()),
+            None => Ok(Vec::new()),
         }
+        .map_err(refuse)?;
         if let Some(refusal) = rst.refusal(doc) {
             return Err(refuse(refusal));
         }
@@ -400,9 +422,73 @@ impl Exchange<'_> {
             }
             _ => {}
         }
-        let parties = self.parties(read, who.as_ref());
+        let acts = match &whom {
+            Some(whom) => {
+                Some(self.act(read, whom, &source, who.as_ref(), records)?)
+            }
+            None => None,
+        };
+        let parties = self.parties(read, who.as_ref(), acts.as_ref());
         self.allowed(read, &parties)?;
         self.issue(read, &parties, records).await
+    }
+
+    /// The delegation decided. A refused act is recorded, and so is a subject
+    /// somebody was allowed to act for.
+    fn act<'a>(
+        &self,
+        read: &Read,
+        whom: &'a Verified<Delegated>,
+        source: &[String],
+        who: Option<&Verified<Requester>>,
+        records: &mut Vec<Record>,
+    ) -> Result<Allowed<'a>, Stopped> {
+        if whom.both {
+            return Err(read.refuse(Refusal::refused(
+                codes::STS_WSTRUST_0025,
+                TrustFault::InvalidRequest,
+                "The request carries both <wst:OnBehalfOf> (impersonation) \
+                 and <wst14:ActAs> (delegation); send one.",
+            )));
+        }
+        let requester = who.map(|r| &**r);
+        let audience = read.rst.audience();
+        let allowed = delegation::decide(
+            whom,
+            source,
+            requester,
+            &self.mint().actor_names(requester),
+            audience,
+            self.delegation,
+            self.service.now,
+        )
+        .map_err(|(refusal, act)| {
+            records.push(Record::Act(act));
+            read.refuse(refusal)
+        })?;
+        records.push(Record::Authenticated {
+            name: whom.subject.clone(),
+            is_client: false,
+            method: "OnBehalfOf / ActAs (delegated)".to_string(),
+            note: "The requester named this subject; the subject presented \
+                   nothing. The delegation policy allowed the requester to \
+                   act for them, or — in development — said it would have \
+                   refused and was not enforced (#108, #186)."
+                .to_string(),
+            application: audience.to_string(),
+        });
+        Ok(allowed)
+    }
+
+    fn mint(&self) -> Mint<'_> {
+        Mint {
+            service: &self.service,
+            claims: self.claims,
+            signer: self.signer,
+            jwt: self.jwt,
+            namespaced: self.settings.client_subjects_namespaced,
+            assertion_skew_s: self.settings.assertion_skew_s,
+        }
     }
 
     /// `unregisteredApplication()` (#496): in product a token is issued only
@@ -453,8 +539,8 @@ impl Exchange<'_> {
         ))
     }
 
-    /// `authenticate()`: the requester, for every operation. In product one
-    /// that presented nothing is refused; in development it is nobody.
+    /// `authenticate()`: the requester, for every operation; `None` for one
+    /// that presented nothing.
     async fn authenticate(
         &self,
         read: &Read,
@@ -491,31 +577,30 @@ impl Exchange<'_> {
                 application,
             });
         }
-        if who.is_none() && self.service.verifies {
-            return Err(Refusal::refused(
-                codes::STS_WSTRUST_0010,
-                TrustFault::FailedAuthentication,
-                "No credential was presented. In product mode every WS-Trust \
-                 operation requires one in the wsse:Security header — a \
-                 WS-Security UsernameToken verified against the directory, a \
-                 SAML assertion or JWT this security token service issued, \
-                 or a WS-Security signature over the request — or a TLS \
-                 client certificate this realm issued on the connection.",
-            ));
-        }
         Ok(who)
     }
 
-    /// Whom the token is about: the requester, or, for a request that
+    /// Whom the token is about: whoever the requester acts for, else the
+    /// requester, or, for a request that
     /// presented nothing, whoever a RenewTarget names, else nobody.
     fn parties<'a>(
         &self,
         read: &Read,
         who: Option<&'a Verified<Requester>>,
+        acts: Option<&'a Allowed<'a>>,
     ) -> Parties<'a> {
+        if let Some(allowed) = acts {
+            return Parties {
+                requester: who,
+                acts,
+                subject: allowed.delegated.subject.clone(),
+                is_client: allowed.delegated.is_client,
+            };
+        }
         if let Some(who) = who {
             return Parties {
                 requester: Some(who),
+                acts: None,
                 subject: who.subject.clone(),
                 is_client: who.is_client,
             };
@@ -530,6 +615,7 @@ impl Exchange<'_> {
         }
         Parties {
             requester: None,
+            acts: None,
             subject,
             is_client: false,
         }
@@ -543,7 +629,9 @@ impl Exchange<'_> {
     ) -> Result<(), Stopped> {
         let audience = read.rst.audience();
         let subject = parties.subject.as_str();
-        let somebody = parties.requester.is_some() || subject != ANONYMOUS;
+        let somebody = parties.requester.is_some()
+            || parties.acts.is_some()
+            || subject != ANONYMOUS;
         let refused = |status, code, why: String| {
             tracing::info!(
                 "wstrust: a token for \"{subject}\" to \"{audience}\" was \
@@ -559,7 +647,10 @@ impl Exchange<'_> {
             subject,
             authenticated: somebody,
             is_client: parties.is_client,
-            actor: None,
+            actor: parties
+                .acts
+                .and(parties.requester)
+                .map(|r| r.subject.as_str()),
         };
         if let Err(no) = self.policy.may_issue(&question) {
             let code = if no.retiring {
@@ -662,12 +753,19 @@ impl Exchange<'_> {
             .minutes;
         let application = self.service.application_at(audience);
         let requester = parties.requester.map(|r| &**r);
+        // Whoever the token is about presented a ticket: the requester's own,
+        // or the one they delegate with.
+        let ticket = match parties.acts {
+            Some(allowed) => allowed.delegated.ticket.as_deref(),
+            None => requester.and_then(|r| r.ticket.as_deref()),
+        };
+        let delegates = parties.acts.map_or(&[][..], |a| &a.delegates);
         let minted = if is_kerberos_type(&rst.token_type_asked) {
             let wanted = Wanted {
                 rst,
                 subject: &parties.subject,
-                presented: requester.and_then(|r| r.ticket.as_deref()),
-                delegates: &[],
+                presented: ticket,
+                delegates,
                 application: &application,
                 minutes,
                 over_tls: self.over_tls,
@@ -683,19 +781,12 @@ impl Exchange<'_> {
                 audience,
                 application: &application,
                 minutes,
-                authenticated: requester,
-                delegates: &[],
+                authenticated: requester.filter(|_| parties.acts.is_none()),
+                delegates,
                 requester: requester.map_or("", |r| r.subject.as_str()),
             };
-            let mint = Mint {
-                service: &self.service,
-                claims: self.claims,
-                signer: self.signer,
-                jwt: self.jwt,
-                namespaced: settings.client_subjects_namespaced,
-                assertion_skew_s: settings.assertion_skew_s,
-            };
-            let built = mint.build(&order).await.map_err(Stopped::Failed)?;
+            let built =
+                self.mint().build(&order).await.map_err(Stopped::Failed)?;
             Minted::Token(token_type, built)
         };
         let clear = self.issued(read, &minted, minutes);
@@ -707,13 +798,25 @@ impl Exchange<'_> {
                 subject: parties.subject.clone(),
             });
         }
+        if let Some(allowed) = parties.acts {
+            records.push(Record::Act(Box::new(delegation::issued(
+                allowed,
+                requester,
+                audience,
+                minted.token_type(rst),
+                minted.artifact(),
+                &self.service,
+            ))));
+        }
         // An application is signed in nowhere, whatever it presented, and
         // neither is a subject who presented nothing.
-        let sign_in = requester.filter(|r| !r.is_client).map(|r| SignIn {
-            username: r.subject.clone(),
-            via: format!("WS-Trust {}", rst.operation.name()),
-            amr: r.amr(),
-        });
+        let sign_in = requester
+            .filter(|r| !r.is_client && parties.acts.is_none())
+            .map(|r| SignIn {
+                username: r.subject.clone(),
+                via: format!("WS-Trust {}", rst.operation.name()),
+                amr: r.amr(),
+            });
         Ok(Answered {
             body,
             code: None,
@@ -772,5 +875,42 @@ enum Minted {
 impl Minted {
     fn is(&self, wanted: &str) -> bool {
         matches!(self, Minted::Token(token_type, _) if *token_type == wanted)
+    }
+
+    fn token_type<'a>(&self, rst: &'a Rst) -> &'a str {
+        match self {
+            Minted::Token(token_type, _) => token_type,
+            Minted::Kerberos(_) => &rst.token_type_asked,
+        }
+    }
+
+    /// The token, as an act records it.
+    fn artifact(&self) -> Artifact {
+        let (kind, identifier, note) = match self {
+            Minted::Kerberos(one) => (
+                "Kerberos AP-REQ",
+                &one.key_identifier,
+                format!(
+                    "its Kerberosv5APREQSHA1 key identifier; the ticket \
+                     inside is for {}",
+                    one.service_principal
+                ),
+            ),
+            Minted::Token(_, one) => {
+                let (kind, note) = if self.is(term("wst.tokenType", "saml11")) {
+                    ("SAML 1.1 assertion", "AssertionID")
+                } else if self.is(term("wst.tokenType", "saml2")) {
+                    ("SAML 2.0 assertion", "AssertionID")
+                } else {
+                    ("JWT", "jti")
+                };
+                (kind, &one.id, note.to_string())
+            }
+        };
+        Artifact {
+            kind,
+            identifier: identifier.clone(),
+            note,
+        }
     }
 }

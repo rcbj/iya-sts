@@ -24,6 +24,11 @@ use sts_crypto::xmldsig::{verify_xml_signature, VerifyOptions};
 use sts_saml::assertion::AttributeRow;
 use sts_saml::binding::node_base64;
 use sts_saml::saml11::Attribute11;
+use sts_ws_trust::credential::DelegationElement;
+use sts_ws_trust::delegation::{
+    Act, ActorNames, Artifact, DelegationDecision, DelegationPolicy,
+    DelegationQuestion, FailedRule,
+};
 use sts_ws_trust::encryption::RecipientTrust;
 use sts_ws_trust::operation::{
     answer, Exchange, IssuancePolicy, IssueQuestion, IssueSettings, NotAllowed,
@@ -34,7 +39,7 @@ use sts_ws_trust::soap::SoapVersion;
 use sts_ws_trust::ticket::{Kdc, MintedTicket, TicketOrder};
 use sts_ws_trust::token::{ClaimQuestion, Claims, JwtSigner, RealmSigner};
 use sts_ws_trust::verification::{
-    ConnectionCertificate, KerberosAcceptor, NotSpent, OneTimeValue,
+    ConnectionCertificate, Directory, KerberosAcceptor, NotSpent, OneTimeValue,
     OneTimeValues, Pending,
 };
 
@@ -48,6 +53,109 @@ struct Facts<'a> {
     world: &'a World<'a>,
     asked: Mutex<Vec<Json>>,
     minted: Mutex<Vec<Json>>,
+    decided: Mutex<Vec<Json>>,
+}
+
+impl DelegationPolicy for Facts<'_> {
+    fn may_act_names(&self, may_act: &Json, actor: &ActorNames) -> bool {
+        let sub = s(&may_act["sub"]).to_string();
+        let names = !sub.is_empty()
+            && (actor.sub == sub || actor.aliases.contains(&sub));
+        let iss = s(&may_act["iss"]);
+        names && (iss.is_empty() || iss == actor.iss)
+    }
+
+    fn decide(&self, q: &DelegationQuestion<'_>) -> DelegationDecision {
+        let targets: Vec<&str> = Some(q.target)
+            .filter(|t| !t.is_empty())
+            .into_iter()
+            .collect();
+        let acts = q.requested == DelegationElement::ActAs;
+        let asked = if acts { "delegation" } else { "impersonation" };
+        self.decided.lock().unwrap().push(json!({
+            "protocol": "WS-Trust", "requested": asked, "actor": q.actor,
+            "subject": q.subject, "source": q.source, "targets": targets,
+            "targetKind": "appliesTo", "mayActPresent": q.may_act_present,
+            "mayActNamesActor": q.may_act_names_actor }));
+        let told = self.of("decision");
+        let refused = (told["allowed"] == json!(false)).then(|| {
+            let rule = match s(&told["refusal"]) {
+                "may-act" => FailedRule::MayAct,
+                "intermediary" => FailedRule::Intermediary,
+                "policy" => FailedRule::Policy,
+                "semantics" => FailedRule::Semantics,
+                "authority" => FailedRule::Authority,
+                "other" => FailedRule::Other,
+                _ => FailedRule::Target,
+            };
+            (rule, s(&told["why"]).to_string())
+        });
+        let known = &self.world.world()["applications"][q.actor];
+        let target = self.world.registered_for(q.target);
+        DelegationDecision {
+            refused,
+            enforced: !self.world.development(),
+            names_the_actor: told["semantics"].as_str().unwrap_or(asked)
+                == "delegation",
+            intermediary: if known.is_object() { q.actor } else { "" }
+                .to_string(),
+            target: target
+                .map_or_else(|| q.target.to_string(), |app| app.identifier),
+            authorized_by: "a rule".to_string(),
+        }
+    }
+}
+
+/// An act, as Node hands it to its register.
+fn act(one: &Act) -> Json {
+    let acts = one.element == DelegationElement::ActAs;
+    let artifacts = |all: &[Artifact]| -> Json {
+        all.iter()
+            .map(|a| {
+                let mut out = json!({ "kind": a.kind, "note": a.note });
+                if a.kind == "JWT" {
+                    out["identifier"] = json!(a.identifier.len());
+                } else if !a.identifier.is_empty() {
+                    out["identifier"] = json!(a.identifier);
+                }
+                out
+            })
+            .collect()
+    };
+    let mut out = json!({ "protocol": "WS-Trust",
+        "type": if acts { "wstrust-actas" } else { "wstrust-onbehalfof" },
+        "outcome": if one.issued { "issued" } else { "refused" },
+        "initial": { "presented": one.initial.presented,
+                     "what": one.initial.what },
+        "intermediary": { "presented": one.intermediary.presented,
+                          "application": one.intermediary.application,
+                          "what": one.intermediary.what },
+        "target": { "application": one.target.application,
+                    "what": one.target.what },
+        "authorizedBy": one.authorized_by,
+        "consumed": artifacts(&one.consumed),
+        "produced": artifacts(&one.produced) });
+    if one.issued {
+        out["note"] = json!(one.note);
+    } else {
+        out["reason"] = json!(one.reason);
+    }
+    json!({ "act": out })
+}
+
+/// What was recorded, without what is random.
+fn unnamed(records: &Json) -> Json {
+    let mut records: Json =
+        serde_json::from_str(&masked(&records.to_string())).unwrap();
+    for one in records.as_array_mut().unwrap() {
+        let Some(made) = one.pointer_mut("/act/produced/0") else {
+            continue;
+        };
+        if made["kind"] == json!("JWT") && made["identifier"].is_string() {
+            made["identifier"] = json!(s(&made["identifier"]).len());
+        }
+    }
+    records
 }
 
 impl Facts<'_> {
@@ -307,6 +415,7 @@ fn recorded(all: &[Record]) -> Json {
                 "method": "WS-Security UsernameToken",
                 "errorCode": code.as_str(), "codedElsewhere": true,
                 "application": application, "note": fault.name() }),
+            Record::Act(one) => act(one),
             Record::Sighting {
                 applies_to,
                 saml2,
@@ -351,6 +460,7 @@ fn answered(
         decryption_keys: world,
         recipient_trust: facts,
         policy: facts,
+        delegation: facts,
         claims: facts,
         signer: RealmSigner {
             key,
@@ -396,6 +506,7 @@ fn facts<'a>(world: &'a World<'a>) -> Facts<'a> {
         world,
         asked: Mutex::default(),
         minted: Mutex::default(),
+        decided: Mutex::default(),
     }
 }
 
@@ -408,6 +519,69 @@ fn apart(ours: &Json, theirs: &Json) -> (String, String) {
     (part(&ours), part(&theirs))
 }
 
+/// What this service and Node answer differently to a case.
+fn disagreements(
+    all: &Json,
+    case: &Json,
+    keys: &world::Keys,
+    key: &SoftwareKey,
+) -> Vec<String> {
+    let mut wrong = Vec::new();
+    let world = World::new(all, case, keys);
+    let facts = facts(&world);
+    let got = answered(&world, &facts, key, &world);
+    let node = &case["node"];
+    let mut differs = |what: &str, ours: Json, theirs: &Json| {
+        if ours != *theirs {
+            let (ours, theirs) = apart(&ours, theirs);
+            wrong.push(format!(
+                "{} ({}): {what}\n  rust {ours}\n  node {theirs}",
+                s(&case["name"]),
+                !world.development()
+            ));
+        }
+    };
+    differs("status", json!(got.status), &node["status"]);
+    let code = got.code.map_or("", |c| c.as_str());
+    differs("code", json!(code), &node["code"]);
+    let version = match got.version {
+        SoapVersion::V11 => "1.1",
+        SoapVersion::V12 => "1.2",
+    };
+    differs("version", json!(version), &node["version"]);
+    // The parser's own words are not compared.
+    if got.code != Some(codes::STS_WSTRUST_0001) {
+        let theirs = json!(masked(s(&node["body"])));
+        differs("body", json!(masked(&got.body)), &theirs);
+    }
+    signed_tokens(&got.body, &world);
+    let client = got.records.iter().any(|one| {
+        matches!(
+            one,
+            Record::Authenticated {
+                is_client: true,
+                ..
+            }
+        )
+    });
+    let sign_in = got.sign_in.as_ref().map(|one| {
+        json!({ "username": one.username, "via": one.via,
+                "amr": one.amr })
+    });
+    // An application is signed in nowhere.
+    let theirs = if client { &Json::Null } else { &node["signIn"] };
+    differs("sign-in", json!(sign_in), theirs);
+    let ours = unnamed(&recorded(&got.records));
+    differs("records", ours, &unnamed(&node["recorded"]));
+    let asked = json!(*facts.asked.lock().unwrap());
+    differs("policy", asked, &node["asked"]);
+    let decided = json!(*facts.decided.lock().unwrap());
+    differs("delegations asked", decided, &node["decided"]);
+    let minted = json!(*facts.minted.lock().unwrap());
+    differs("tickets minted", minted, &node["minted"]);
+    wrong
+}
+
 #[test]
 fn an_answer_is_what_node_answers() {
     let Some(all) = &vectors("operations") else {
@@ -415,59 +589,21 @@ fn an_answer_is_what_node_answers() {
     };
     let keys = keys(all);
     let key = realm_key(all);
-    let mut wrong = Vec::new();
     let cases = rows(&all["cases"]);
-    for case in cases {
-        let world = World::new(all, case, &keys);
-        let facts = facts(&world);
-        let got = answered(&world, &facts, &key, &world);
-        let node = &case["node"];
-        let mut differs = |what: &str, ours: Json, theirs: &Json| {
-            if ours != *theirs {
-                let (ours, theirs) = apart(&ours, theirs);
-                wrong.push(format!(
-                    "{} ({}): {what}\n  rust {ours}\n  node {theirs}",
-                    s(&case["name"]),
-                    !world.development()
-                ));
-            }
-        };
-        differs("status", json!(got.status), &node["status"]);
-        let code = got.code.map_or("", |c| c.as_str());
-        differs("code", json!(code), &node["code"]);
-        let version = match got.version {
-            SoapVersion::V11 => "1.1",
-            SoapVersion::V12 => "1.2",
-        };
-        differs("version", json!(version), &node["version"]);
-        // The parser's own words are not compared.
-        if got.code != Some(codes::STS_WSTRUST_0001) {
-            let theirs = json!(masked(s(&node["body"])));
-            differs("body", json!(masked(&got.body)), &theirs);
-        }
-        signed_tokens(&got.body, &world);
-        let client = got.records.iter().any(|one| {
-            matches!(
-                one,
-                Record::Authenticated {
-                    is_client: true,
-                    ..
-                }
-            )
-        });
-        let sign_in = got.sign_in.as_ref().map(|one| {
-            json!({ "username": one.username, "via": one.via,
-                    "amr": one.amr })
-        });
-        // An application is signed in nowhere.
-        let theirs = if client { &Json::Null } else { &node["signIn"] };
-        differs("sign-in", json!(sign_in), theirs);
-        differs("records", recorded(&got.records), &node["recorded"]);
-        let asked = json!(*facts.asked.lock().unwrap());
-        differs("policy", asked, &node["asked"]);
-        let minted = json!(*facts.minted.lock().unwrap());
-        differs("tickets minted", minted, &node["minted"]);
-    }
+    let wrong: Vec<String> = std::thread::scope(|scope| {
+        let (keys, key) = (&keys, &key);
+        let parts: Vec<_> = cases
+            .chunks(cases.len().div_ceil(16))
+            .map(|part| {
+                scope.spawn(move || -> Vec<String> {
+                    part.iter()
+                        .flat_map(|one| disagreements(all, one, keys, key))
+                        .collect()
+                })
+            })
+            .collect();
+        parts.into_iter().flat_map(|p| p.join().unwrap()).collect()
+    });
     assert!(
         wrong.is_empty(),
         "{} disagreements in {} requests:\n{}",
@@ -546,4 +682,47 @@ fn a_signed_request_sent_at_once_is_answered_once() {
         assert!(!one.body.contains("Assertion"));
     }
     assert_eq!(history.0.lock().unwrap().len(), 1);
+}
+
+/// Whom a delegation is about, whom it is addressed to and who acted before
+/// are what its assertion says, whatever else its element holds.
+#[test]
+fn a_delegation_is_what_its_assertion_says() {
+    const BESIDE: &str = "<saml:NameID xmlns:saml=\"urn:oasis:names:tc:SAML:\
+        2.0:assertion\">zed</saml:NameID><Audience>urn:beside</Audience>\
+        <d:Delegate xmlns:d=\"urn:oasis:names:tc:SAML:2.0:conditions:\
+        delegation\"><NameID>zed</NameID></d:Delegate>\
+        <wsse:KeyIdentifier>_beside</wsse:KeyIdentifier>";
+    let Some(all) = &vectors("operations") else {
+        return;
+    };
+    let keys = keys(all);
+    let key = realm_key(all);
+    let mut asked = 0;
+    for one in rows(&all["cases"]) {
+        let named = s(&one["name"]);
+        if !named.starts_with("ActAs an assertion")
+            || !named.ends_with("by the application for jwt")
+        {
+            continue;
+        }
+        let mut beside = one.clone();
+        let xml = s(&one["xml"])
+            .replace("<wst:ActAs>", &format!("<wst:ActAs>{BESIDE}"))
+            .replace("</wst:ActAs>", &format!("{BESIDE}</wst:ActAs>"));
+        assert_ne!(xml, s(&one["xml"]));
+        beside["xml"] = json!(xml);
+        let decided = |case: &Json| {
+            let world = World::new(all, case, &keys);
+            let facts = facts(&world);
+            let got = answered(&world, &facts, &key, &world);
+            let decided = facts.decided.lock().unwrap().clone();
+            let records = unnamed(&recorded(&got.records));
+            (got.status, masked(&got.body), records, decided)
+        };
+        let alone = decided(one);
+        asked += alone.3.len();
+        assert_eq!(alone, decided(&beside), "{named}");
+    }
+    assert!(asked >= 6, "{asked}");
 }

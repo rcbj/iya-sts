@@ -14,6 +14,7 @@
 //! | [`request`] | `ws-trust/wstrust.ts`: what a RequestSecurityToken asks |
 //! | [`credential`] | `ws-trust/wstrust.ts`: where a credential is read |
 //! | [`verification`] | `ws-trust/wstrust.ts`: whether it is good, and whose |
+//! | [`delegation`] | `ws-trust/wstrust.ts`: a token about somebody else |
 //! | [`token`] | `ws-trust/wstrust.ts`: an assertion or a JWT issued |
 //! | [`ticket`] | `ws-trust/wstrust.ts`: a Kerberos token issued |
 //! | [`operation`] | `ws-trust/wstrust.ts`: one request, answered |
@@ -36,6 +37,7 @@ pub mod answer;
 pub mod capabilities;
 pub mod credential;
 pub mod decryption_key;
+pub mod delegation;
 pub mod encryption;
 pub mod integrity;
 pub mod metadata;

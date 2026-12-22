@@ -27,6 +27,7 @@ use sts_saml::saml11::{self, Attribute11, Options11};
 
 use crate::answer::jwt_element;
 use crate::credential::Delegate;
+use crate::delegation::ActorNames;
 use crate::integrity::AnswerSigner;
 use crate::model::term;
 use crate::verification::{Kind, Requester, Service};
@@ -332,6 +333,30 @@ impl Mint<'_> {
             format!("urn:sts:client:{client_id}")
         } else {
             client_id.to_string()
+        }
+    }
+
+    /// `mayActActor()`: the names a `may_act` claim may know a requester by.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn actor_names(
+        &self,
+        requester: Option<&Requester>,
+    ) -> ActorNames {
+        let Some(requester) = requester else {
+            return ActorNames::default();
+        };
+        let sub = self.actor_subject_of(&requester.subject);
+        let client_id = self.client_id_of(&requester.subject);
+        let mut aliases = Vec::new();
+        if !client_id.is_empty() {
+            let named = format!("urn:sts:client:{client_id}");
+            aliases = vec![client_id, named];
+            aliases.retain(|one| *one != sub);
+        }
+        ActorNames {
+            sub,
+            iss: requester.issuer.clone(),
+            aliases,
         }
     }
 

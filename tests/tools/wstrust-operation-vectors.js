@@ -24,7 +24,8 @@ const SPN = /^([^@\s]+\/[^@\s]+)@([^@\s]+)$/;
 
 // The settings and answers of a case, where it says nothing.
 const FACTS = { scopes: {}, claims: {}, attributes: [], mayAct: {},
-                refuse: {}, roles: {}, kdc: {}, protected: {} };
+                refuse: {}, roles: {}, kdc: {}, protected: {},
+                decision: {} };
 
 // A WsTrust of the world, whose policies and stores answer as the case
 // says, and record what they were asked.
@@ -46,6 +47,11 @@ function open(W, c, seen) {
     }
     return one;
   };
+  stage.replace(global, 'Date', class extends Date {
+    constructor(...given) {
+      super(...(given.length ? given : [P.NOW]));
+    }
+  });
   stage.replace(helpers, 'keysInHsm', function () {
     return false;
   });
@@ -80,6 +86,9 @@ function open(W, c, seen) {
   });
   stage.replace(W.krb, 'settingOn', function (key) {
     return key === 'wstrust.issueKerberos' ? !c.issueOff : !c.kerberosOff;
+  });
+  stage.replace(W.krb, 'applicationOfTransited', function (name) {
+    return name;
   });
   stage.replace(W.krb, 'isProtected', function (name) {
     return !!facts.protected[name.join('/')];
@@ -154,6 +163,21 @@ function open(W, c, seen) {
     delegationPolicy: Object.assign({}, real.delegationPolicy, {
       mayActClaimFor: function (sub) {
         return facts.mayAct[sub] || null;
+      },
+      rowText: function (decision) {
+        return decision.authorizedBy;
+      },
+      decide: function (question) {
+        seen.decided.push(question);
+        const app = get(question.actor);
+        return Object.assign({ allowed: true, enforced: !c.development,
+          refusal: '', why: '', authorizedBy: 'a rule',
+          semantics: question.requested,
+          intermediary: app ? app.identifier : '',
+          targets: question.targets.map(function (one) {
+            const to = listed.forAppliesTo(one);
+            return { asked: one, application: to ? to.identifier : '' };
+          }) }, facts.decision);
       } }),
     delegation: Object.assign({}, real.delegation, {
       record: function (act) {
@@ -168,7 +192,8 @@ function open(W, c, seen) {
 
 async function answer(W, bench, c) {
   const seen = { assertions: [], jwts: [], spent: [], accepted: [],
-                 recorded: [], minted: [], asked: [] };
+                 recorded: [], minted: [], asked: [],
+                 decided: [] };
   const w = open(W, c, seen);
   try {
     const req = {};
@@ -398,6 +423,7 @@ function requests(W, bench, keys, n, p) {
   ticket('of somebody protected', p.el('Delegatable', '1'), { facts:
     { trusted: [service], protected: { alice: 1 } } });
   ticket('the KDC refuses', '', { facts: { kdc: { refuses: 'no & no' } } });
+  delegations(W, keys, n, p, add, typed);
   // --- what is refused before anything is decided --------------------------
   ['', 'x', '<a>', '<!DOCTYPE a [<!ENTITY b "c">]><a>&b;</a>'].forEach(
     function (body) {
@@ -423,6 +449,133 @@ function requests(W, bench, keys, n, p) {
   return out;
 }
 
+// Every way to ask for a token about somebody else.
+function delegations(W, keys, n, p, add, typed) {
+  const MID = 'https://mid.example/';
+  const SVC = 'https://svc.example/';
+  const sign = function (xml, by) {
+    return W.crypto.signXml(xml, { privateKeyPem: keys[by || 'realm'].key,
+                                   certPem: keys[by || 'realm'].cert });
+  };
+  const jwt = function (claims, by) {
+    return p.jwt(W.crypto.signJws(Object.assign({ iss: C.ISSUER,
+      sub: 'urn:uuid:b', aud: 'mid-client', exp: C.NOW_S + 60, jti: 'j9' },
+    claims), keys[by || 'realm'].key, { algorithm: 'RS256' }));
+  };
+  const to = p.audiences(['urn:mid', ' https://x.example ']);
+  const acted = { sub: 'urn:sts:client:mid-client', act: { sub: 'urn:uuid:a',
+    act: { sub: '', act: { sub: 'nobody', act: { sub: 'mid2' } } } } };
+  let deep = null;
+  for (let i = 0; i < 70; i += 1) {
+    deep = { sub: 's' + i, act: deep };
+  }
+  const window = function (from, until) {
+    return '<saml:Conditions NotBefore="' + from + '" NotOnOrAfter="' + until +
+      '"/>';
+  };
+  const tokens = {
+    'an assertion': sign(p.saml2('bob', '_d', to)),
+    'an assertion about an application': sign(p.saml2('mid2', '_d', to)),
+    'an assertion that somebody acted': sign(p.saml2('bob', '_d', to +
+      p.delegates([['mid2', '2026-01-01T00:00:00Z'], [' zed ']]))),
+    'an assertion naming nobody': sign(p.saml2(null, '_d', to)),
+    'an assertion to nobody': sign(p.saml2('bob', '_d')),
+    'a SAML 1.1 assertion': sign(p.saml11('bob', '_d', '<a:Conditions>' +
+      '<a:AudienceRestrictionCondition><a:Audience>urn:mid</a:Audience>' +
+      '</a:AudienceRestrictionCondition></a:Conditions>' +
+      p.delegates11(['mid', ' alice ']))),
+    'an unsigned assertion': p.saml2('bob', '_d', to),
+    'another issuer\'s assertion': sign(p.saml2('bob', '_d', to), 'other'),
+    'an expired assertion': sign(p.saml2('bob', '_d', window(
+      '2026-12-22T09:00:00Z', '2026-12-22T09:30:00Z'))),
+    'an assertion not yet valid': sign(p.saml2('bob', '_d', window(
+      '2026-12-23T09:00:00Z', '2026-12-23T09:30:00Z'))),
+    'a JWT': jwt({}),
+    'a JWT to several': jwt({ aud: ['urn:mid', '', 'c2'] }),
+    'a JWT about an application': jwt({ sub: 'urn:sts:client:mid-client' }),
+    'a JWT that somebody acted': jwt({ act: acted }),
+    'a JWT that many acted': jwt({ act: deep }),
+    'a JWT that names the actor': jwt({ may_act: {
+      sub: 'urn:sts:client:mid-client' } }),
+    'a JWT that names another actor': jwt({ may_act: { sub: 'x' } }),
+    'a JWT that names the actor of an issuer': jwt({ may_act: {
+      sub: 'mid-client', iss: C.ISSUER } }),
+    'a JWT whose actor is text': jwt({ may_act: 'mid' }),
+    'an expired JWT': jwt({ exp: C.NOW_S - 600 }),
+    'another key\'s JWT': jwt({ may_act: { sub: 'mid-client' } }, 'other'),
+    'another issuer\'s JWT': jwt({ iss: 'https://other.example' }),
+    'a JWT about nobody': jwt({ sub: 'zed' }),
+    'text that is no JWT': p.jwt('x'),
+    'a ticket': p.krb(C.ticketText('alice')),
+    'a proxied ticket': p.krb(C.ticketText('proxied')),
+    'a proxied ticket of a service': p.krb(C.ticketText('proxiedService')),
+    'a proxied ticket of nobody\'s': p.krb(C.ticketText('proxiedBlank')),
+    'a forwarded ticket': p.krb(C.ticketText('forwarded')),
+    'a partner\'s forwarded ticket': p.krb(C.ticketText('forwardedPartner')),
+    'a refused ticket': p.krb(C.ticketText('refused')),
+    'a reference': p.keyId('_ref'), 'nothing': '', 'text': 'bob'
+  };
+  const by = {
+    'the application': p.security(p.ut('mid', 's one')),
+    'a person': p.security(p.ut('alice', 'pw a')),
+    'nobody': '',
+    'a JWT': p.security(p.jwt(W.crypto.signJws({ iss: C.ISSUER,
+      sub: 'urn:sts:client:mid-client', aud: C.ISSUER, exp: C.NOW_S + 60 },
+    keys.realm.key, { algorithm: 'RS256' })))
+  };
+  const issued = ['saml2', 'saml11', 'jwt', 'ticket'];
+  const ask = function (name, header, inner, type, more, options) {
+    add(name, p.message(header, p.applies(type === 'ticket' ? SVC : MID) +
+      typed(type) + inner, options), more);
+  };
+  ['OnBehalfOf', 'ActAs'].forEach(function (el) {
+    Object.keys(tokens).forEach(function (token) {
+      const inner = p.el(el, tokens[token]);
+      Object.keys(by).forEach(function (who) {
+        issued.forEach(function (type) {
+          ask(el + ' ' + token + ' by ' + who + ' for ' + type, by[who],
+              inner, type, { facts: { trusted: ['mid'] } });
+        });
+      });
+      ask(el + ' ' + token + ' by one not trusted', by['the application'],
+          inner, 'saml2');
+      ask(el + ' ' + token + ' while tickets are off', by['the application'],
+          inner, 'saml2', { kerberosOff: true });
+      ['Renew', 'Validate', 'Cancel'].forEach(function (op) {
+        ask(op + ' with ' + el + ' ' + token, by['the application'], inner,
+            'saml2', {}, { op: op });
+      });
+    });
+    const inner = p.el(el, tokens['an assertion']);
+    ['may-act', 'intermediary', 'policy', 'semantics', 'authority',
+     'no-target', 'unregistered-target', 'targets', 'other'].forEach(
+      function (rule) {
+        ask(el + ' refused by ' + rule, by['the application'], inner, 'saml2',
+            { facts: { decision: { allowed: false, refusal: rule,
+                                   why: 'not <you> & me' } } });
+      });
+    ['delegation', 'impersonation'].forEach(function (semantics) {
+      issued.forEach(function (type) {
+        ask(el + ' decided as ' + semantics + ' for ' + type,
+            by['the application'], p.el(el, tokens['a JWT that somebody acted'
+            ]), type, { facts: { decision: { semantics: semantics } } });
+      });
+    });
+    ask(el + ' for somebody refused', by['the application'], inner, 'saml2',
+        { facts: { refuse: { bob: { why: 'no' } } } });
+    ask(el + ' for a role', by['the application'], inner, 'saml2',
+        { facts: { roles: { bob: 'choose' } } });
+    ['', p.applies('urn:none'), p.applies('mid')].forEach(function (one) {
+      add(el + ' to ' + one, p.message(by['the application'], one + inner));
+    });
+  });
+  issued.forEach(function (type) {
+    ask('both elements for ' + type, by['the application'],
+        p.el('ActAs', tokens['an assertion']) +
+        p.el('OnBehalfOf', tokens['a JWT']), type);
+  });
+}
+
 async function build(at) {
   const keys = {};
   for (const name of ['realm', 'own', 'other', 'stranger', 'alice']) {
@@ -439,7 +592,19 @@ async function build(at) {
         world.applications[id].principal = [m[1], m[2]];
       }
     });
-  world.tickets.partner.pac = null;
+  const proxied = function (more) {
+    return Object.assign({}, world.tickets.alice, { shape: 's4u2proxy',
+      transited: ['HTTP/first@STS.EXAMPLE', world.service, 'mid'] }, more);
+  };
+  Object.assign(world.tickets, {
+    proxied: proxied({}),
+    proxiedService: proxied({ name: world.service, isService: true,
+      components: ['HTTP', 'svc.example'], transited: ['mid'] }),
+    proxiedBlank: proxied({ transited: [] }),
+    forwarded: proxied({ shape: 'forwarded', transited: [] }),
+    forwardedPartner: Object.assign({}, world.tickets.partner,
+                                    { shape: 'forwarded' })
+  });
   const W = new C.World(at, stage, keys, world);
   const bench = new P.Bench(at, stage, keys);
   const Tool = require('./wstrust-vectors.js');
