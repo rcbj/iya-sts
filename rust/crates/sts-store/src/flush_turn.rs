@@ -26,6 +26,7 @@ pub(crate) struct FlushTurn {
 }
 
 impl FlushTurn {
+    // Not a hot path, but it only builds the lock [`Self::run`] takes: no span.
     pub(crate) fn new() -> FlushTurn {
         FlushTurn {
             started: AtomicU64::new(0),
@@ -55,6 +56,7 @@ impl FlushTurn {
     }
 
     /// Holds every flush off while another's row is read and applied.
+    // Hot path (every pull of the change log): no span.
     pub(crate) async fn hold(&self) -> MutexGuard<'_, impl Sized> {
         self.last.lock().await
     }
