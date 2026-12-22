@@ -746,9 +746,10 @@ pub struct XmlPolicy {
 /// (`common/xml_rsa_grandfathered.js`). The record is a per-realm store this
 /// crate does not read, so the caller hands in how it is asked.
 #[derive(Clone)]
-pub struct GrandfatheredKeys(
-    pub std::sync::Arc<dyn Fn(&str, u32) -> bool + Send + Sync>,
-);
+pub struct GrandfatheredKeys(pub std::sync::Arc<GrandfatheredKey>);
+
+/// The question: a key's hash and its size.
+pub type GrandfatheredKey = dyn Fn(&str, u32) -> bool + Send + Sync;
 
 impl std::fmt::Debug for GrandfatheredKeys {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

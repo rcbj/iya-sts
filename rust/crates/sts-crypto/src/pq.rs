@@ -504,7 +504,7 @@ mod tests {
             tls.read_exact(&mut [0]).unwrap();
             // OpenSSL does not resume a session whose connection was
             // dropped without a close_notify.
-            let _ = tls.shutdown();
+            tls.shutdown().unwrap();
         }
         assert_eq!(
             serving.join().unwrap(),

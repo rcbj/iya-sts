@@ -216,7 +216,7 @@ impl RealmSignaturePolicy {
     fn refuses_weak(&self, row: &Row, accepted: &[String]) -> bool {
         row.weak
             && !row.sha1
-            && !accepted.iter().any(|id| *id == row.id)
+            && !accepted.contains(&row.id)
             && !self.mode.uses_broken_algorithms()
     }
 }

@@ -6,6 +6,8 @@
 //! `tests/tools/crypto-vectors.js` wrote. In a test process of its own,
 //! because what it installs is the process's.
 
+#![allow(clippy::unwrap_used)] // a test file
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
