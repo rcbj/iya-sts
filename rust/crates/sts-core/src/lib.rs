@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod appconfig;
+pub mod cells;
 pub mod counters;
 pub mod errors;
 pub mod log;
@@ -20,5 +21,12 @@ pub mod secrets;
 pub mod settings;
 pub mod startup;
 pub mod time;
+pub mod unit;
 pub mod version;
 pub mod windows;
+
+/// Where [`cells`] takes its locks from: `std` here, `loom` in the model
+/// that runs the same source (`sts-store/tests/unit_model.rs`).
+mod sync {
+    pub use std::sync::{Mutex, MutexGuard, RwLock};
+}

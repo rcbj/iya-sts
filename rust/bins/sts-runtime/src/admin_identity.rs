@@ -31,7 +31,7 @@ use std::sync::Arc;
 use serde_json::{json, Map, Value as Json};
 use sts_authn::ports::People as _;
 use sts_core::realm_lifecycle::RealmLifecycle;
-use sts_core::realm_store::{Merge, RealmMap, StoreHandles, StoreSpec};
+use sts_core::realm_store::{Merge, RealmMap, Reason, StoreHandles, StoreSpec};
 
 /// `admin_stats.users`' handle.
 pub const USERS_HANDLE: &str = "admin_stats.users";
@@ -110,6 +110,13 @@ impl IdentityRecords {
     ) -> IdentityRecords {
         let spec = StoreSpec {
             merge: Merge::Own,
+            // Node's declaration does not say it: two requests of one
+            // person wait for each other there. Here the later one would
+            // be refused, for a register of who was seen.
+            independent: Some(Reason::new(
+                "an identity recorded was seen, whatever became of the \
+                 request",
+            )),
             ..StoreSpec::persisted(USERS_HANDLE)
         };
         IdentityRecords {

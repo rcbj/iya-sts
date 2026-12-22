@@ -11,6 +11,8 @@
 
 #![allow(clippy::unwrap_used, dead_code)] // test support
 
+pub mod proxy;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -22,11 +24,13 @@ use sts_core::realm::{RealmRegistry, SettingsEnvironment};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
+use sts_core::unit::Units;
 use sts_store::mariadb::MariadbDriver;
 use sts_store::persistence::{
     MemoryDirectory, Persistence, StoreMode, Through,
 };
 use sts_store::postgres::PostgresDriver;
+use sts_store::unit_commit::{Commits, UnitCommits};
 use sts_store::{Driver, StoredEntry};
 
 pub const ORG: &str = "saml.organizationName";
@@ -250,29 +254,45 @@ pub struct Process {
     pub settings: Arc<Settings>,
     pub directory: Arc<MemoryDirectory>,
     pub minted: RealmMap<Json>,
+    pub units: Arc<Units>,
 }
 
 pub fn kek_file() -> String {
-    let path = std::env::temp_dir()
-        .join(format!("sts-flush-kek-{}", std::process::id()));
-    std::fs::write(&path, KEK).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
-            .unwrap();
-    }
-    path.to_str().unwrap().to_string()
+    // Written once: a second write would empty it under a test reading it.
+    static PATH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        let path = std::env::temp_dir()
+            .join(format!("sts-flush-kek-{}", std::process::id()));
+        std::fs::write(&path, KEK).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::Permissions::from_mode(0o600);
+            std::fs::set_permissions(&path, mode).unwrap();
+        }
+        path.to_str().unwrap().to_string()
+    })
+    .clone()
 }
 
 pub fn process(mode: StoreMode, driver: Arc<dyn Driver>) -> Process {
+    process_with(mode, Some(driver), false)
+}
+
+/// The same, with the switch of the units of work.
+pub fn process_with(
+    mode: StoreMode,
+    driver: Option<Arc<dyn Driver>>,
+    atomic: bool,
+) -> Process {
     let settings = Arc::new(Settings::new(
         json!({ "mode": "product",
                 "keys": { "kekFile": kek_file() },
                 // The key-encryption key is this test's own file, which
                 // product refuses unless it is accepted by name.
                 "secrets": { "allowLocalSecrets": true },
-                "persistence": { "writeDelay": 0, "coordinate": true } }),
+                "persistence": { "writeDelay": 0, "coordinate": true,
+                                 "atomicUnits": atomic } }),
         HashMap::new(),
     ));
     let registry = Arc::new(RealmRegistry::new(Arc::new(
@@ -289,18 +309,21 @@ pub fn process(mode: StoreMode, driver: Arc<dyn Driver>) -> Process {
     let directory = Arc::new(MemoryDirectory::default());
     let persistence = Persistence::new(
         mode,
-        Some(driver),
+        driver,
         settings.clone(),
         lifecycle.clone(),
         directory.clone(),
     );
     persistence.attach_minted(handles);
+    let units = Units::new(settings.clone());
+    units.commit_through(Arc::new(Commits(UnitCommits::new(&persistence))));
     Process {
         persistence,
         lifecycle,
         settings,
         directory,
         minted,
+        units,
     }
 }
 

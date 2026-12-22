@@ -56,7 +56,8 @@ impl PathVerdict {
 
 /// `pathSigned()`: the names match as section 7.1 compares them, and the
 /// issuer's key verifies the signature.
-pub(crate) fn path_signed(cert: &Entry, issuer: &Entry) -> bool {
+// Hot path: asked of every candidate while a path is built.
+pub fn path_signed(cert: &Entry, issuer: &Entry) -> bool {
     let (a, b) = (cert.facts(), issuer.facts());
     if !a.problem.is_empty()
         || !b.problem.is_empty()
@@ -406,6 +407,17 @@ pub fn verify_issued_directly(
 /// `peerChainProblem()` over a chain OpenSSL already verified (leaf first):
 /// the same rules, and `None` when it holds or cannot be read.
 pub fn chain_rule_problem(chain_ders: &[Vec<u8>]) -> Option<Problem> {
+    chain_rule_problem_under(chain_ders, &[])
+}
+
+/// The same, where the realm lists the signature algorithms it accepts
+/// (`pki.acceptedSignatureAlgorithms`, parsed), which Node reads in the
+/// rule itself.
+// Hot path: asked of every handshake that carries a certificate.
+pub fn chain_rule_problem_under(
+    chain_ders: &[Vec<u8>],
+    accepted: &[String],
+) -> Option<Problem> {
     let entries: Option<Vec<Entry>> = chain_ders
         .iter()
         .take(PATH_MAX_LENGTH)
@@ -416,7 +428,13 @@ pub fn chain_rule_problem(chain_ders: &[Vec<u8>]) -> Option<Problem> {
         return None;
     }
     let path: Vec<&Entry> = entries.iter().collect();
-    rules::path_rule_problem(&path, &RuleOptions::default())
+    rules::path_rule_problem(
+        &path,
+        &RuleOptions {
+            accepted_signature_algorithms: accepted.to_vec(),
+            ..RuleOptions::default()
+        },
+    )
 }
 
 /// A certificate's parsed form, for callers holding only an entry.

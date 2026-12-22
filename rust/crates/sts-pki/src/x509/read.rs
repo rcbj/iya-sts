@@ -178,13 +178,6 @@ impl Certificate {
     pub fn extension(&self, oid: &str) -> Option<&Extension> {
         self.extensions.iter().find(|e| e.oid == oid)
     }
-
-    /// The hash OID inside a PSS AlgorithmIdentifier's parameters.
-    fn pss_hash_oid(&self) -> Option<String> {
-        pss_params(&self.signature_params)
-            .0
-            .map(|h| h.oid().to_string())
-    }
 }
 
 /// A PSS parameter block's hash (SHA-1 when absent, as its DEFAULT) and
@@ -308,39 +301,54 @@ pub fn verify_signature(
     cert: &Certificate,
     issuer: &Certificate,
 ) -> PkiResult<bool> {
-    if pq_x509::alg_for_oid(&cert.signature_oid).is_some()
-        || cert.signature_oid == ED25519_OID
-    {
-        let sig = algorithms::sig_alg_for_oid(&cert.signature_oid, None)
+    verify_signed(
+        &Signed {
+            tbs: &cert.tbs,
+            signature_oid: &cert.signature_oid,
+            signature_params: &cert.signature_params,
+            signature: &cert.signature,
+        },
+        &issuer.spki,
+    )
+}
+
+/// Any structure signed as RFC 5280 section 4.1.1 signs a certificate — a
+/// certificate, a CRL, an OCSP response: the bytes covered, the outer
+/// signatureAlgorithm taken apart, and the signature's bits.
+#[derive(Clone, Copy, Debug)]
+pub struct Signed<'a> {
+    pub tbs: &'a [u8],
+    pub signature_oid: &'a str,
+    pub signature_params: &'a [u8],
+    pub signature: &'a [u8],
+}
+
+/// One signed structure under a SubjectPublicKeyInfo.
+// Hot path: asked of every certificate, and no span.
+pub fn verify_signed(signed: &Signed<'_>, spki: &[u8]) -> PkiResult<bool> {
+    let oid = signed.signature_oid;
+    if pq_x509::alg_for_oid(oid).is_some() || oid == ED25519_OID {
+        let sig = algorithms::sig_alg_for_oid(oid, None)
             .ok_or_else(|| PkiError::new("Unsupported signature algorithm"))?;
-        return Ok(verify_bytes(
-            &sig,
-            &issuer.spki,
-            &cert.signature,
-            &cert.tbs,
-        ));
+        return Ok(verify_bytes(&sig, spki, signed.signature, signed.tbs));
     }
-    let hash_oid = cert.pss_hash_oid();
-    let sig =
-        algorithms::sig_alg_for_oid(&cert.signature_oid, hash_oid.as_deref())
-            .ok_or_else(|| {
-            PkiError::new(format!(
-                "Unsupported signature algorithm: {}",
-                cert.signature_oid
-            ))
+    let (pss_hash, salt) = pss_params(signed.signature_params);
+    let hash_oid = pss_hash.map(|h| h.oid().to_string());
+    let sig = algorithms::sig_alg_for_oid(oid, hash_oid.as_deref())
+        .ok_or_else(|| {
+            PkiError::new(format!("Unsupported signature algorithm: {}", oid))
         })?;
     if let SigKind::Rsa { hash, pss: true } = sig.kind {
-        let (_, salt) = pss_params(&cert.signature_params);
-        let key = PKey::public_key_from_der(&issuer.spki)?;
+        let key = PKey::public_key_from_der(spki)?;
         let mut v = Verifier::new(hash.digest(), &key)?;
         v.set_rsa_padding(Padding::PKCS1_PSS)?;
         v.set_rsa_mgf1_md(hash.digest())?;
         v.set_rsa_pss_saltlen(RsaPssSaltlen::custom(salt as i32))?;
         return Ok(v
-            .verify_oneshot(&cert.signature, &cert.tbs)
+            .verify_oneshot(signed.signature, signed.tbs)
             .unwrap_or(false));
     }
-    Ok(verify_bytes(&sig, &issuer.spki, &cert.signature, &cert.tbs))
+    Ok(verify_bytes(&sig, spki, signed.signature, signed.tbs))
 }
 
 /// The hybrid trio read back: the alternative public key's SPKI, the
@@ -769,11 +777,20 @@ pub fn describe_certificate(cert: &Certificate) -> PkiResult<Json> {
 /// `verifyChain()`: each certificate under the next, the last under
 /// itself, every link reported.
 pub fn verify_chain(pems: &[&str]) -> PkiResult<Vec<Json>> {
+    verify_chain_at(pems, Utc::now())
+}
+
+/// The same at a moment the caller names, for a caller with a clock of its
+/// own.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn verify_chain_at(
+    pems: &[&str],
+    now: DateTime<Utc>,
+) -> PkiResult<Vec<Json>> {
     let certs: Vec<Certificate> = pems
         .iter()
         .map(|p| Certificate::from_pem(p))
         .collect::<PkiResult<_>>()?;
-    let now = Utc::now();
     let mut out = Vec::new();
     for (i, cert) in certs.iter().enumerate() {
         let issuer = certs.get(i + 1).unwrap_or(cert);

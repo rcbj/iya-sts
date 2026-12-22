@@ -36,7 +36,7 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 
 use chrono::{TimeZone, Utc};
 use serde_json::{Map, Value as Json};
@@ -48,6 +48,7 @@ use crate::realm::{
     self, normalize_domain, Realm, RealmRegistry, Refusals, DEFAULT_ID,
 };
 use crate::settings::{RealmLayer, Settings};
+use crate::unit;
 
 /// How long past its delivery bound a retiring realm is still "in
 /// progress" rather than "interrupted".
@@ -216,6 +217,7 @@ type Purge = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// Every realm's life, and the realm layer of the settings.
 pub struct RealmLifecycle {
+    me: Weak<RealmLifecycle>,
     registry: Arc<RealmRegistry>,
     settings: Arc<Settings>,
     mode: Arc<Mode>,
@@ -289,7 +291,8 @@ impl RealmLifecycle {
         mode: Arc<Mode>,
         clock: Arc<dyn Fn() -> f64 + Send + Sync>,
     ) -> Arc<RealmLifecycle> {
-        let me = Arc::new(RealmLifecycle {
+        let me = Arc::new_cyclic(|me| RealmLifecycle {
+            me: me.clone(),
             registry,
             settings: settings.clone(),
             mode,
@@ -394,6 +397,72 @@ impl RealmLifecycle {
                 );
             }
         }
+    }
+
+    // -----------------------------------------------------------------
+    // Inside a unit of work.
+    //
+    // A REALM IS DEFINED AND CHANGED AT ONCE, not in the unit's write set:
+    // creating one opens sockets and builds a hierarchy, and what its
+    // builders do reads the realm back. So each change keeps a
+    // compensation instead, run when the unit is rolled back, and others
+    // can see the change before it is committed.
+    // -----------------------------------------------------------------
+
+    fn removed_unless_committed(&self, id: &str) {
+        let (me, id) = (self.me.clone(), id.to_string());
+        unit::compensate(move || async move {
+            let Some(me) = me.upgrade() else {
+                return Ok(());
+            };
+            match me.remove(&id) {
+                Ok(_) => Ok(()),
+                Err(_) if me.registry.get(&id).is_none() => Ok(()),
+                Err(r) => Err(r.sentences.join(" ")),
+            }
+        });
+    }
+
+    /// What the realm is before a change, where a unit may undo it.
+    fn before_change(&self, id: &str) -> Option<ReplicaBase> {
+        if !unit::inside() {
+            return None;
+        }
+        let realm = self.registry.get(id)?;
+        Some(ReplicaBase {
+            name: realm.name.clone(),
+            description: realm.description.clone(),
+            overrides: self.overrides(id)?,
+        })
+    }
+
+    /// Puts `was` back if the unit is rolled back, key by key, and only
+    /// where the realm still holds what this change made of it: the rule a
+    /// replicated row is merged by.
+    fn restored_unless_committed(&self, id: &str, was: Option<ReplicaBase>) {
+        let (Some(was), Some(made)) = (was, self.before_change(id)) else {
+            return;
+        };
+        let (me, id) = (self.me.clone(), id.to_string());
+        unit::compensate(move || async move {
+            let Some(me) = me.upgrade() else {
+                return Ok(());
+            };
+            let back = me.update_replicated(
+                &id,
+                &was.name,
+                &was.description,
+                &was.overrides,
+                None,
+                &made,
+            );
+            match back {
+                Ok(_) => Ok(()),
+                // Removed since: there is nothing to put back.
+                Err(_) if me.registry.get(&id).is_none() => Ok(()),
+                Err(r) => Err(r.sentences.join(" ")),
+            }
+        });
     }
 
     // -----------------------------------------------------------------
@@ -840,6 +909,7 @@ impl RealmLifecycle {
                 );
             }
         }
+        self.removed_unless_committed(&id);
         self.changed(&id, "create", restored, None);
         Ok(realm)
     }
@@ -984,6 +1054,7 @@ impl RealmLifecycle {
             return Err(r);
         }
         let before = self.overrides(&realm.id).unwrap_or_default();
+        let was = self.before_change(&realm.id);
         // Replicated: a stored value no longer valid is skipped, not the
         // change (restorable_overrides(), #39).
         let restorable;
@@ -1084,6 +1155,7 @@ impl RealmLifecycle {
             return Err(RealmLifecycle::not_defined(&realm.id));
         };
         tracing::info!("realms: \"{}\" updated.", realm.id);
+        self.restored_unless_committed(&realm.id, was);
         self.changed(&realm.id, "update", false, None);
         Ok((realm, overrides.cloned().unwrap_or(before)))
     }
@@ -1120,6 +1192,7 @@ impl RealmLifecycle {
         if let Some(r) = self.rule_problem(id, &after, &before) {
             return Err(r);
         }
+        let was = self.before_change(id);
         if let Some(h) = self
             .held
             .write()
@@ -1129,6 +1202,7 @@ impl RealmLifecycle {
             h.overrides.insert(key.to_string(), raw);
             h.rebuild();
         }
+        self.restored_unless_committed(id, was);
         tracing::info!("realms: \"{}\" sets {}.", id, key);
         self.changed(id, "set-override", false, None);
         Ok(())
@@ -1159,6 +1233,7 @@ impl RealmLifecycle {
         if let Some(r) = self.rule_problem(id, &after, &before) {
             return Err(r);
         }
+        let was = self.before_change(id);
         if let Some(h) = self
             .held
             .write()
@@ -1168,6 +1243,7 @@ impl RealmLifecycle {
             h.overrides.shift_remove(key);
             h.rebuild();
         }
+        self.restored_unless_committed(id, was);
         tracing::info!("realms: \"{}\" no longer sets {}.", id, key);
         self.changed(id, "clear-override", false, None);
         Ok(())
@@ -1514,6 +1590,7 @@ impl RealmLayer for RealmLifecycle {
     /// `overridesChanged(realm.id)` is.
     fn write_ambient(&self, key: &str, raw: Option<Json>) -> Option<String> {
         let id = self.ambient_id()?;
+        let was = self.before_change(&id);
         let what = {
             let mut held =
                 self.held.write().unwrap_or_else(PoisonError::into_inner);
@@ -1531,6 +1608,7 @@ impl RealmLayer for RealmLifecycle {
             h.rebuild();
             what
         };
+        self.restored_unless_committed(&id, was);
         self.changed(&id, what, false, None);
         Some(id)
     }

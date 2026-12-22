@@ -73,7 +73,7 @@ use sts_registers::applications::ApplicationRegistry;
 use sts_registers::port as rp;
 use sts_registers::security_roster::{self, NotClaimed, RosterClaims};
 use sts_store::key_sets::KeySet;
-use sts_store::persistence::{LiveDirectory, MemoryDirectory, Persistence};
+use sts_store::persistence::{MemoryDirectory, Persistence};
 
 use crate::live_copy::LiveCopy;
 
@@ -184,8 +184,14 @@ impl LiveDir {
             settings: settings.clone(),
             persistence,
             tree: tree.clone(),
-            copy: LiveCopy::new(settings, registry, live, tree),
+            copy: LiveCopy::new(settings, registry, live, tree).written_back(),
         })
+    }
+
+    /// The copy itself, for a test of what is written back from it.
+    #[cfg(test)]
+    pub(crate) fn tree(&self) -> std::sync::MutexGuard<'_, Directory> {
+        self.tree.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Refills the registers' directory from the live one, before a
@@ -198,13 +204,24 @@ impl LiveDir {
     /// Puts every entry the request wrote back into the live directory and
     /// marks it for the store's next flush; an entry the request removed is
     /// removed there.
+    ///
+    /// MERGED WITH WHAT ANOTHER WRITER PUT THERE SINCE IT WAS READ. Put back
+    /// whole, the entry undid every such change: a password set, or a second
+    /// factor enrolled, while an administrator's request ran. What the two
+    /// come to is taken into the copy as well.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn write_back(&self) {
         let touched = self.copy.touched.take();
         if touched.is_empty() {
             return;
         }
-        let tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
+        let in_a_unit = sts_core::unit::inside();
+        if in_a_unit {
+            // The copy shows these before they are committed, and is to
+            // show them no longer where they never are.
+            self.copy.undone_unless_committed(touched.clone());
+        }
+        let mut tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
         let before = self.copy.live.changes();
         let mut applied: u64 = 0;
         for (realm_id, key) in touched {
@@ -213,11 +230,31 @@ impl LiveDir {
                 continue;
             };
             let entry = tree.get(r, &key).cloned();
-            self.copy.live.apply_entry(&realm_id, &key, entry);
-            applied += 1;
-            self.persistence.directory_changed(Some(&key));
+            let was = self.copy.base(&realm_id, &key);
+            let over = self.copy.live.write_over(
+                &realm_id,
+                &key,
+                was.as_deref(),
+                entry.clone(),
+            );
+            if over.wrote {
+                applied += 1;
+                self.persistence.directory_changed(Some(&key));
+            }
+            if over.held != entry {
+                match &over.held {
+                    Some(held) => tree.restore(&realm_id, vec![held.clone()]),
+                    // Somebody deleted it.
+                    None => tree.forget(&realm_id, &key),
+                }
+            }
+            self.copy.set_base(&realm_id, &key, over.held.map(Arc::new));
         }
-        self.copy.wrote(before, applied);
+        // In a unit nothing is in the live directory yet: the commit logs
+        // each entry there, and the next refill takes them from the log.
+        if !in_a_unit {
+            self.copy.wrote(before, applied);
+        }
     }
 
     /// Reads the registers' directory. A hot path: every port's read goes
@@ -2625,22 +2662,33 @@ impl AdminStack {
     /// refilled before the request and its writes put back after it.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn router(&self) -> axum::Router {
+        self.one_at_a_time(
+            sts_mgmt_api::router::router(self.services.clone())
+                .merge(self.account.clone().router()),
+        )
+    }
+
+    /// The routes that work on the registers' directory.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn one_at_a_time(&self, routes: axum::Router) -> axum::Router {
         let dir = self.dir.clone();
         let serial = self.serial.clone();
-        sts_mgmt_api::router::router(self.services.clone())
-            .merge(self.account.clone().router())
-            .layer(axum::middleware::from_fn(
-                move |request: axum::extract::Request,
-                      next: axum::middleware::Next| {
-                    let (dir, serial) = (dir.clone(), serial.clone());
-                    async move {
-                        let _one = serial.lock().await;
-                        dir.reload();
-                        let response = next.run(request).await;
-                        dir.write_back();
-                        response
-                    }
-                },
-            ))
+        routes.layer(axum::middleware::from_fn(
+            move |request: axum::extract::Request,
+                  next: axum::middleware::Next| {
+                let (dir, serial) = (dir.clone(), serial.clone());
+                async move {
+                    let one = serial.lock_owned().await;
+                    dir.reload();
+                    let response = next.run(request).await;
+                    dir.write_back();
+                    // To the unit's end: the copy shows what the request
+                    // wrote, and the next one may read it once that is
+                    // committed or put back.
+                    sts_core::unit::hold(one);
+                    response
+                }
+            },
+        ))
     }
 }
