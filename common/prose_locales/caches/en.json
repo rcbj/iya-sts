@@ -381,7 +381,7 @@
   "caches.store.tls.ticket-names.lifetime": "Shared by every node and replicated: the listener's session lifetime (tls.sessionTimeoutS), which is as long as a ticket lives.",
   "caches.store.tls.verified-tickets.title": "Verified client certificate tickets, for resumed sessions",
   "caches.store.tls.verified-tickets.description": "The session tickets issued by full TLS handshakes whose client certificate chain met the chain guards and the path rules, per listener, each with the kinds of check it passed (#3105). A resumed session keeps its certificate verified only when its ticket is here; nothing is written for a refused handshake, so a lost row can only demote. Keyed by digests only: no ticket id or session secret is held.",
-  "caches.store.tls.verified-tickets.bound": "Enforced: 65536 rows per realm; the oldest row this process holds is forgotten here to make room, which only makes a resumption of it unverified.",
+  "caches.store.tls.verified-tickets.bound": "Enforced: 262144 rows per realm, rows from other nodes included; the row this process holds that expires soonest is forgotten here to make room, which only makes a resumption of it unverified. With nothing it can forget (every row still waiting for the store) a new ticket is sent unrecorded.",
   "caches.store.tls.verified-tickets.lifetime": "Written once and replicated: the listener's session lifetime and a minute from the full handshake, which is as long as its ticket can be presented.",
   "caches.store.vc-api.issued.title": "VC-API credentials with a status",
   "caches.store.vc-api.issued.description": "Each credential the W3C VC API issued with a status entry, and the status-list index it took, so that a status change can find it.",

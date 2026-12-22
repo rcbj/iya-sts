@@ -1798,7 +1798,8 @@ things in this module's policy, all fixed here.
     ticket leaves a moment before its row, so it gets #507's
     `TICKET_NAME_BARRIERS`. Still missing, it is demoted. **The barriers
     and their pauses are bounded together by `tls.resumedChainWaitMs`**
-    (the re-review of #3106, which reverses "no longer applies to it"):
+    (the re-review of #3106, which reverses "no longer applies to it";
+    rcbj accepted the reversal, rcbj, 2026-12-22):
     each was awaited to its end, and with a slow or failing store four
     pulls of up to SYNC_DEADLINE_MS held one resumed request about 19 s,
     LDAPS paused all that time. Each is raced against the time left; run
