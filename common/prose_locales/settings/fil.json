@@ -10568,8 +10568,8 @@
     "text": "Mga SET ng partner na iniingatan"
   },
   "ssf.foreignInboxMax|description": {
-    "en": "7587eccccb3cf813",
-    "text": "Ang pinakamaraming Security Event Token mula sa mga federation partner na iniingatan kada realm, unang tinatanggal ang pinakaluma. Ang iniingatan din ang ginagamit para makilala ang na-replay na jti."
+    "en": "00b3078e9fcebe97",
+    "text": "Ang pinakamaraming Security Event Token mula sa mga federation partner na iniingatan kada realm, unang tinatanggal ang pinakaluma."
   },
   "ssf.foreignTimeoutMs|label": {
     "en": "e44d029ff1277c96",

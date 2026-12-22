@@ -10568,8 +10568,8 @@
     "text": "Behållna SET:er från partner"
   },
   "ssf.foreignInboxMax|description": {
-    "en": "7587eccccb3cf813",
-    "text": "Det största antal Security Event Tokens från federationspartner som behålls per sfär, där de äldsta tas bort först. Det som behålls är också det som en återanvänd jti känns igen genom."
+    "en": "00b3078e9fcebe97",
+    "text": "Det största antal Security Event Tokens från federationspartner som behålls per sfär, där de äldsta tas bort först."
   },
   "ssf.foreignTimeoutMs|label": {
     "en": "e44d029ff1277c96",

@@ -10568,8 +10568,8 @@
     "text": "رموز SET من الشريك المحتفظ بها"
   },
   "ssf.foreignInboxMax|description": {
-    "en": "7587eccccb3cf813",
-    "text": "أقصى ما يُحتفظ به من Security Event Tokens من شركاء الاتحاد لكل نطاق ثقة، ويُسقط الأقدم أولًا. ما يُحتفظ به هو أيضًا ما يُتعرَّف به على jti المُعاد تشغيله."
+    "en": "00b3078e9fcebe97",
+    "text": "أقصى ما يُحتفظ به من Security Event Tokens من شركاء الاتحاد لكل نطاق ثقة، ويُسقط الأقدم أولًا."
   },
   "ssf.foreignTimeoutMs|label": {
     "en": "e44d029ff1277c96",

@@ -10568,8 +10568,8 @@
     "text": "保留的合作夥伴 SET 數"
   },
   "ssf.foreignInboxMax|description": {
-    "en": "7587eccccb3cf813",
-    "text": "每個領域保留的聯盟合作夥伴 Security Event Token 最大數量，最舊的最先捨棄。所保留的內容也用於辨識重送的 jti。"
+    "en": "00b3078e9fcebe97",
+    "text": "每個領域保留的聯盟合作夥伴 Security Event Token 最大數量，最舊的最先捨棄。"
   },
   "ssf.foreignTimeoutMs|label": {
     "en": "e44d029ff1277c96",

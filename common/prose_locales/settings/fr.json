@@ -10568,8 +10568,8 @@
     "text": "SET de partenaires conservés"
   },
   "ssf.foreignInboxMax|description": {
-    "en": "7587eccccb3cf813",
-    "text": "Le nombre maximal de Security Event Tokens provenant de partenaires de fédération conservés par domaine, les plus anciens étant abandonnés en premier. Ce qui est conservé est aussi ce qui permet de reconnaître un jti rejoué."
+    "en": "00b3078e9fcebe97",
+    "text": "Le nombre maximal de Security Event Tokens provenant de partenaires de fédération conservés par domaine, les plus anciens étant abandonnés en premier."
   },
   "ssf.foreignTimeoutMs|label": {
     "en": "e44d029ff1277c96",
