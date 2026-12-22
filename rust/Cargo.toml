@@ -147,6 +147,8 @@ sha3 = "0.10"
 md4 = "0.11"
 md-5 = "0.11"
 rc4 = "0.2"
+# Every order of a model's threads (sts-store's tests only, D17's units).
+loom = "0.7"
 thiserror = "2.0"
 # NFKC, for the password policy's context-word check (#1505), as node's
 # String.prototype.normalize does it.

@@ -46,11 +46,18 @@ use sts_core::errors::codes;
 use sts_core::log::tag;
 use tokio_postgres::Row;
 
+use crate::batch::{
+    FlushAnswer, FlushBatch, KeyAnswer, KeyRow, OverridesPart, RealmsPart,
+};
 use crate::codec::EntryCodec;
+use crate::commit::{
+    conflict_pause, resolve, Changes, CommitCounts, CommitOutcomes, KeyQueue,
+    Lost, TxnNumbers, CONFLICT_RETRIES,
+};
 use crate::driver::{
-    minted_change_key, ChangeLog, ChangeRow, Directory, Driver, KeyMerge,
-    MintedDecided, MintedFilter, MintedRow, MintedWrite, PurgeKind, StoreError,
-    StoreFuture, StoreResult,
+    minted_change_key, ChangeLog, ChangeRow, Directory, Driver, Fault,
+    KeyMerge, MergedRow, MintedDecided, MintedFilter, MintedRow, MintedWrite,
+    PurgeKind, StoreError, StoreFuture, StoreResult,
 };
 use crate::merge::{merge_entry, Outcome};
 use crate::model::{
@@ -58,7 +65,7 @@ use crate::model::{
 };
 use crate::origin::{
     fence_lock_name, fenced, AdoptOptions, Adopted, Holder, Origin,
-    OriginClaim, OriginEngine, ScopeClaim, ORIGIN_SCOPE,
+    OriginClaim, OriginEngine, ScopeClaim, ORIGIN_RETAIN_MS, ORIGIN_SCOPE,
 };
 use crate::schema::POSTGRES;
 use crate::shadow::{AppconfigDelta, RealmsDelta};
@@ -98,7 +105,7 @@ const SECRET_WRITE: &str = crate::written!(
 );
 /// What a statement writes to `sts_changes`.
 const CHANGE_WRITE: &str =
-    crate::written!(POSTGRES, "sts_changes", origin, kind, realm, key);
+    crate::written!(POSTGRES, "sts_changes", origin, kind, realm, key, txn);
 /// What a statement writes to `sts_ldap_entries`.
 const ENTRY_WRITE: &str = crate::written!(
     POSTGRES,
@@ -290,8 +297,39 @@ pub(crate) const INDEX_COLUMNS: &str = crate::written!(
     sort_at
 );
 
-fn err(e: impl std::fmt::Display) -> StoreError {
-    StoreError::new(e.to_string())
+/// The engine's failure as a store failure, and what may be done about it
+/// (`dialect.isRetryable()`, `dialect.isPermanentDataError()`).
+fn err<E: std::fmt::Display + 'static>(e: E) -> StoreError {
+    let any: &dyn std::any::Any = &e;
+    let engine = any.downcast_ref::<tokio_postgres::Error>();
+    let fault = engine.and_then(tokio_postgres::Error::code).map_or(
+        Fault::Other,
+        |code| match code.code() {
+            "40P01" | "40001" => Fault::Conflict,
+            c if c.starts_with("22") => Fault::Permanent,
+            _ => Fault::Other,
+        },
+    );
+    // The client library says "db error" and no more; the server's own
+    // sentence is what an operator can act on.
+    let said = engine
+        .and_then(tokio_postgres::Error::as_db_error)
+        .map(|d| format!("{} ({})", d.message(), d.code().code()));
+    StoreError::of(fault, said.unwrap_or_else(|| e.to_string()))
+}
+
+/// Whether a failed COMMIT leaves unknown what became of it: no SQLSTATE
+/// (the connection went), a connection exception, or the server ending the
+/// session or the statement. Any other error the server sent is its answer:
+/// rolled back.
+fn answer_lost(e: &tokio_postgres::Error) -> bool {
+    match e.code().map(tokio_postgres::error::SqlState::code) {
+        None => true,
+        Some(c) => {
+            c.starts_with("08")
+                || matches!(c, "57P01" | "57P02" | "57P03" | "57014")
+        }
+    }
 }
 
 /// The postgres store.
@@ -305,6 +343,12 @@ pub struct PostgresDriver {
     /// driver. Until then, and where nothing durable seals, the plaintext
     /// form.
     keys: std::sync::RwLock<std::sync::Weak<crate::keystore::DataKeys>>,
+    /// What numbers this process's transactions in the change log, and what
+    /// its lost COMMITs came to (`commit.rs`).
+    txns: TxnNumbers,
+    commits: CommitCounts,
+    /// The key rows waiting for a transaction.
+    waiting_keys: KeyQueue,
 }
 
 /// The advisory lock two joining nodes serialise on (`JOIN_LOCK`).
@@ -476,42 +520,61 @@ impl PostgresDriver {
             pool,
             origin: Origin::new()?,
             keys: std::sync::RwLock::new(std::sync::Weak::new()),
+            txns: TxnNumbers::new()?,
+            commits: CommitCounts::default(),
+            waiting_keys: KeyQueue::default(),
         })
     }
 
     /// Records what a transaction changed in the change log, and nudges the
-    /// other processes (`recordChanges()`): `(kind, realm, key)` rows.
+    /// other processes (`recordChanges()`). Answers the server process it
+    /// ran on, which is what a lost COMMIT is asked about; `None` when the
+    /// transaction changed nothing.
     async fn record_changes(
         &self,
         tx: &deadpool_postgres::Transaction<'_>,
-        rows: &[(&str, &str, &str)],
-    ) -> StoreResult<()> {
+        rows: &Changes,
+        txn: i64,
+    ) -> StoreResult<Option<i64>> {
+        let rows = &rows.0;
         if rows.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
+        let origin = self.origin.id();
         for chunk in rows.chunks(CHANGE_ROWS_PER_STATEMENT) {
             let kinds: Vec<&str> = chunk.iter().map(|r| r.0).collect();
-            let realms: Vec<&str> = chunk.iter().map(|r| r.1).collect();
-            let keys: Vec<&str> = chunk.iter().map(|r| r.2).collect();
+            let realms: Vec<&str> =
+                chunk.iter().map(|r| r.1.as_str()).collect();
+            let keys: Vec<&str> = chunk.iter().map(|r| r.2.as_str()).collect();
             tx.execute(
-                &format!("INSERT INTO sts_changes ({change_write}) SELECT $1, k, r, y FROM unnest($2::text[], \
-                 $3::text[], $4::text[]) WITH ORDINALITY AS u(k, r, y, n) ORDER BY n",
-                change_write = CHANGE_WRITE
-            ),
-                &[&self.origin.id(), &kinds, &realms, &keys],
+                &format!(
+                    "INSERT INTO sts_changes ({change_write}) SELECT $1, k, \
+                     r, y, $5 FROM unnest($2::text[], $3::text[], \
+                     $4::text[]) WITH ORDINALITY AS u(k, r, y, n) ORDER BY n",
+                    change_write = CHANGE_WRITE
+                ),
+                &[&origin, &kinds, &realms, &keys, &txn],
             )
             .await
             .map_err(err)?;
         }
+        // EACH KIND ONCE, wherever it is in the list: a payload over 8000
+        // bytes fails the transaction, and minted rows of both kinds
+        // alternate.
         let mut kinds: Vec<&str> = rows.iter().map(|r| r.0).collect();
+        kinds.sort_unstable();
         kinds.dedup();
         let payload =
-            json!({ "from": self.origin.id(), "kinds": kinds, "rows": rows.len() })
+            json!({ "from": origin, "kinds": kinds, "rows": rows.len() })
                 .to_string();
-        tx.execute("SELECT pg_notify($1, $2)", &[&CHANNEL, &payload])
+        let row = tx
+            .query_one(
+                "SELECT pg_notify($1, $2), pg_backend_pid() AS pid",
+                &[&CHANNEL, &payload],
+            )
             .await
             .map_err(err)?;
-        Ok(())
+        Ok(Some(i64::from(row.get::<_, i32>("pid"))))
     }
 
     async fn client(&self) -> StoreResult<deadpool_postgres::Object> {
@@ -859,20 +922,10 @@ impl Driver for PostgresDriver {
         material: &'a str,
     ) -> StoreFuture<'a, ()> {
         Box::pin(async move {
-            let mut client = self.client().await?;
-            let tx = client.transaction().await.map_err(err)?;
-            self.check_origin_fence(&tx).await?;
-            tx.execute(
-                &format!("INSERT INTO sts_keys ({key_write}) VALUES ($1, $2, now()) ON CONFLICT (realm) DO \
-                 UPDATE SET material = EXCLUDED.material, written_at = now()",
-                key_write = KEY_WRITE
-            ),
-                &[&realm, &material],
-            )
-            .await
-            .map_err(err)?;
-            self.record_changes(&tx, &[("keys", realm, "")]).await?;
-            tx.commit().await.map_err(err)
+            let material = material.to_string();
+            let merge: KeyMerge = Arc::new(move |_| Ok(Some(material.clone())));
+            self.merge_keys(realm, merge).await?;
+            Ok(())
         })
     }
 
@@ -1192,6 +1245,45 @@ impl Driver for PostgresDriver {
         })
     }
 
+    fn purge_windows(&self) -> StoreFuture<'_, u64> {
+        Box::pin(async move {
+            self.client()
+                .await?
+                .execute(
+                    &format!(
+                        "DELETE FROM sts_cluster_windows WHERE \
+                         window_ends_at <= {}",
+                        DB_NOW
+                    ),
+                    &[],
+                )
+                .await
+                .map_err(err)
+        })
+    }
+
+    fn shares_claims(&self) -> bool {
+        true
+    }
+
+    fn purge_claims(&self) -> StoreFuture<'_, u64> {
+        Box::pin(async move {
+            self.client()
+                .await?
+                .execute(
+                    &format!(
+                        "DELETE FROM sts_cluster_claims WHERE expires_at <= \
+                         {now} AND (scope <> $1 OR expires_at <= {now} - \
+                         $2::bigint)",
+                        now = DB_NOW
+                    ),
+                    &[&ORIGIN_SCOPE, &ORIGIN_RETAIN_MS],
+                )
+                .await
+                .map_err(err)
+        })
+    }
+
     fn mints(&self) -> bool {
         true
     }
@@ -1260,191 +1352,24 @@ impl Driver for PostgresDriver {
         deletes: Vec<MintedWrite>,
     ) -> StoreFuture<'_, MintedDecided> {
         Box::pin(async move {
-            let mut statements: Vec<(MintedWrite, bool)> = upserts
-                .into_iter()
-                .map(|w| (w, true))
-                .chain(deletes.into_iter().map(|w| (w, false)))
-                .collect();
-            statements.sort_by(|a, b| {
-                (&a.0.handle, &a.0.realm, &a.0.key).cmp(&(
-                    &b.0.handle,
-                    &b.0.realm,
-                    &b.0.key,
-                ))
-            });
-            let mut decided = MintedDecided::default();
-            let mut client = self.client().await?;
-            let tx = client.transaction().await.map_err(err)?;
-            self.check_origin_fence(&tx).await?;
-            let mut changes: Vec<(String, String, String)> = Vec::new();
-            for (mut row, upsert) in statements {
-                let change_key =
-                    minted_change_key(&row.handle, &row.key, &row.key_sealed);
-                let kind = if row.own { "minted-own" } else { "minted" };
-                if !upsert {
-                    if row.tombstone {
-                        // A TOMBSTONE HAS NO EXPIRY OF ITS OWN: it lives for
-                        // persistence.mintedRetention.
-                        tx.execute(
-                            &format!("INSERT INTO sts_minted ({minted_write}) \
-                             VALUES ($1, $2, $3, $4, now(), NULL, $5) ON CONFLICT (handle, realm, key) DO UPDATE \
-                             SET body = EXCLUDED.body, written_at = now(), expires_at = NULL, key_sealed = \
-                             EXCLUDED.key_sealed",
-                minted_write = MINTED_WRITE
-            ),
-                            &[&row.handle, &row.realm, &row.key, &TOMBSTONE, &row.key_sealed],
-                        )
-                        .await
-                        .map_err(err)?;
-                    } else {
-                        tx.execute(
-                            "DELETE FROM sts_minted WHERE handle = $1 AND realm = $2 AND key = $3",
-                            &[&row.handle, &row.realm, &row.key],
-                        )
-                        .await
-                        .map_err(err)?;
-                    }
-                    // THE SIDE ROWS GO WITH THE BODY (#350, #820).
-                    if row.handle == SESSIONS_HANDLE {
-                        PostgresDriver::unindex_session(
-                            &tx, &row.realm, &row.key,
-                        )
-                        .await?;
-                    }
-                    if row.indexed {
-                        PostgresDriver::refile(
-                            &tx,
-                            (&row.handle, &row.realm, &row.key),
-                            &[],
-                        )
-                        .await?;
-                    }
-                    changes.push((
-                        kind.to_string(),
-                        row.realm.clone(),
-                        change_key,
-                    ));
-                    continue;
-                }
-                let mut guarded = row.tombstone;
-                if let Some(merge) = row.merge.take() {
-                    guarded = true;
-                    let found: Option<String> = tx
-                        .query_opt(
-                            "SELECT body FROM sts_minted WHERE handle = $1 AND realm = $2 AND key = $3 FOR UPDATE",
-                            &[&row.handle, &row.realm, &row.key],
-                        )
-                        .await
-                        .map_err(err)?
-                        .map(|r| r.get(0));
-                    if found.as_deref() == Some(TOMBSTONE) {
-                        decided.refused.push((
-                            row.handle,
-                            row.realm,
-                            row.journal_key,
-                        ));
-                        continue;
-                    }
-                    if let Some(stored) = found.filter(|f| *f != row.body) {
-                        if let Some(merged) = merge(&stored) {
-                            if merged.body != row.body {
-                                row.body = merged.body;
-                                row.expires_at = merged.expires_at;
-                                row.session_index = merged.session_index;
-                                row.lookups = merged.lookups;
-                                row.sort_at = merged.sort_at;
-                                decided.merged.push((
-                                    row.handle.clone(),
-                                    row.realm.clone(),
-                                    row.journal_key.clone(),
-                                    row.body.clone(),
-                                ));
-                            }
-                        }
-                    }
-                }
-                let expires = row.expires_at.filter(|e| *e > 0);
-                let sql = format!(
-                    "INSERT INTO sts_minted ({minted_write}) VALUES \
-                     ($1, $2, $3, $4, now(), $5, $6) ON CONFLICT (handle, realm, key) DO UPDATE SET body = \
-                     EXCLUDED.body, written_at = now(), expires_at = EXCLUDED.expires_at, key_sealed = \
-                     EXCLUDED.key_sealed{}",
-                    if guarded { " WHERE sts_minted.body <> $7" } else { "" },
-                        minted_write = MINTED_WRITE
-                );
-                let written = if guarded {
-                    tx.execute(
-                        &sql,
-                        &[
-                            &row.handle,
-                            &row.realm,
-                            &row.key,
-                            &row.body,
-                            &expires,
-                            &row.key_sealed,
-                            &TOMBSTONE,
-                        ],
-                    )
-                    .await
-                } else {
-                    tx.execute(
-                        &sql,
-                        &[
-                            &row.handle,
-                            &row.realm,
-                            &row.key,
-                            &row.body,
-                            &expires,
-                            &row.key_sealed,
-                        ],
-                    )
-                    .await
-                }
-                .map_err(err)?;
-                if guarded && written == 0 {
-                    // A REFUSED UPSERT CHANGED NOTHING, so it tells nobody.
-                    decided.refused.push((
-                        row.handle,
-                        row.realm,
-                        row.journal_key,
-                    ));
-                    continue;
-                }
-                // THE SIDE TABLES, after the body and only for a body that
-                // was written (MINTED_FLUSH's `ses` and `ixi` read `ins`).
-                if row.handle == SESSIONS_HANDLE {
-                    if let Some(index) = row.session_index.as_ref() {
-                        PostgresDriver::index_session(
-                            &tx, &row.realm, &row.key, index,
-                        )
-                        .await?;
-                    }
-                }
-                if let Some(lookups) = row.lookups.as_ref() {
-                    let rows = filed(
-                        &row.handle,
-                        &row.realm,
-                        &row.key,
-                        lookups,
-                        row.sort_at,
-                    );
-                    PostgresDriver::refile(
-                        &tx,
-                        (&row.handle, &row.realm, &row.key),
-                        &rows,
-                    )
-                    .await?;
-                }
-                changes.push((kind.to_string(), row.realm.clone(), change_key));
-            }
-            let refs: Vec<(&str, &str, &str)> = changes
-                .iter()
-                .map(|(k, r, y)| (k.as_str(), r.as_str(), y.as_str()))
-                .collect();
-            self.record_changes(&tx, &refs).await?;
-            tx.commit().await.map_err(err)?;
-            Ok(decided)
+            let batch = FlushBatch {
+                upserts,
+                deletes,
+                ..FlushBatch::default()
+            };
+            Ok(self.store(&batch).await?.minted)
         })
+    }
+
+    fn save_together<'a>(
+        &'a self,
+        batch: &'a FlushBatch,
+    ) -> StoreFuture<'a, FlushAnswer> {
+        Box::pin(self.store(batch))
+    }
+
+    fn key_queue(&self) -> Option<&KeyQueue> {
+        Some(&self.waiting_keys)
     }
 
     fn read_minted_many(
@@ -1596,56 +1521,17 @@ impl Driver for PostgresDriver {
         realm: &'a str,
         merge: KeyMerge,
     ) -> StoreFuture<'a, Option<String>> {
-        Box::pin(async move {
-            let mut client = self.client().await?;
-            let tx = client.transaction().await.map_err(err)?;
-            self.check_origin_fence(&tx).await?;
-            let current: Option<String> = tx
-                .query_opt(
-                    "SELECT material FROM sts_keys WHERE realm = $1 FOR UPDATE",
-                    &[&realm],
-                )
-                .await
-                .map_err(err)?
-                .map(|r| r.get(0));
-            let next = merge(current.as_deref()).map_err(StoreError::new)?;
-            let Some(next) = next.filter(|n| Some(n) != current.as_ref())
-            else {
-                tx.commit().await.map_err(err)?;
-                return Ok(current);
-            };
-            if current.is_some() {
-                tx.execute(
-                    "UPDATE sts_keys SET material = $2, written_at = now() WHERE realm = $1",
-                    &[&realm, &next],
-                )
-                .await
-                .map_err(err)?;
-            } else {
-                let inserted = tx
-                    .execute(
-                        &format!("INSERT INTO sts_keys ({key_write}) VALUES ($1, $2, now()) ON CONFLICT \
-                         (realm) DO NOTHING",
-                key_write = KEY_WRITE
-            ),
-                        &[&realm, &next],
-                    )
-                    .await
-                    .map_err(err)?;
-                if inserted == 0 {
-                    // Another process inserted it first: nothing written
-                    // here; the caller reads again and merges once more.
-                    tx.rollback().await.map_err(err)?;
-                    return Err(StoreError::new(format!(
-                        "the \"{}\" key row was written by another process at the same moment; try again",
-                        realm
-                    )));
-                }
-            }
-            self.record_changes(&tx, &[("keys", realm, "")]).await?;
-            tx.commit().await.map_err(err)?;
-            Ok(Some(next))
-        })
+        Box::pin(self.waiting_keys.write(
+            realm,
+            merge,
+            move |keys| async move {
+                let batch = FlushBatch {
+                    keys,
+                    ..FlushBatch::default()
+                };
+                Ok(self.store(&batch).await?.keys)
+            },
+        ))
     }
 
     fn change_log(&self) -> Option<&dyn ChangeLog> {
@@ -1884,130 +1770,11 @@ impl Driver for PostgresDriver {
         change: &'a DirectoryChange,
     ) -> StoreFuture<'a, Vec<DirectoryOutcome>> {
         Box::pin(async move {
-            // THE KEYS FIRST (`prepareKeys()`, 2026-10-27): each realm's
-            // `directory` data key made, and its row written, before any
-            // entry sealed under it — a key first made inside the write
-            // would commit after the entries, and every other process's
-            // reader would drop them (STS-STORE-0042/0072).
-            let codec = self.codec();
-            if codec.sealing() {
-                let mut realms: Vec<String> =
-                    change.upserts.iter().map(|u| u.realm.clone()).collect();
-                realms.sort();
-                realms.dedup();
-                codec.prepare_keys(&realms);
-                codec.keys().settle().await;
-            }
-            let mut client = self.client().await?;
-            let tx = client.transaction().await.map_err(err)?;
-            self.check_origin_fence(&tx).await?;
-            let id = |realm: &str, key: &str| format!("{}\n{}", realm, key);
-            // Every row this flush changes is locked, in key order.
-            let mut locking: Vec<(String, String)> = change
-                .upserts
-                .iter()
-                .map(|u| (u.realm.clone(), u.key.clone()))
-                .chain(
-                    change
-                        .deletes
-                        .iter()
-                        .map(|d| (d.realm.clone(), d.key.clone())),
-                )
-                .collect();
-            locking.sort_by_key(|(r, k)| id(r, k));
-            let mut stored: std::collections::HashMap<String, StoredEntry> =
-                std::collections::HashMap::new();
-            for chunk in locking.chunks(500) {
-                let realms: Vec<&str> =
-                    chunk.iter().map(|(r, _)| r.as_str()).collect();
-                let keys: Vec<&str> =
-                    chunk.iter().map(|(_, k)| k.as_str()).collect();
-                let rows = tx
-                    .query(
-                        &format!(
-                            "SELECT {} FROM sts_ldap_entries WHERE (realm, dn_key) IN (SELECT r, k FROM \
-                             unnest($1::text[], $2::text[]) AS u(r, k)) ORDER BY realm, dn_key FOR UPDATE",
-                            ENTRY_COLUMNS
-                        ),
-                        &[&realms, &keys],
-                    )
-                    .await
-                    .map_err(err)?;
-                for row in &rows {
-                    let key = id(row.get("realm"), row.get("dn_key"));
-                    match PostgresDriver::entry_of(&codec, row) {
-                        Some(entry) => {
-                            stored.insert(key, entry);
-                        }
-                        None => {
-                            return Err(StoreError::new(format!(
-                                "{}the directory entry {} is sealed and does not open in this process",
-                                tag(codes::STS_STORE_0072),
-                                key.replace('\n', " in ")
-                            )))
-                        }
-                    }
-                }
-            }
-            let mut upserts: Vec<&DirectoryUpsert> =
-                change.upserts.iter().collect();
-            upserts.sort_by_key(|u| id(&u.realm, &u.key));
-            let mut outcomes = Vec::new();
-            for row in upserts {
-                let theirs = stored.get(&id(&row.realm, &row.key)).cloned();
-                PostgresDriver::settle(
-                    &codec,
-                    &tx,
-                    row,
-                    theirs,
-                    true,
-                    &mut outcomes,
-                )
-                .await?;
-            }
-            for d in &change.deletes {
-                tx.execute("DELETE FROM sts_ldap_entries WHERE realm = $1 AND dn_key = $2", &[&d.realm, &d.key])
-                    .await
-                    .map_err(err)?;
-            }
-            let decided_elsewhere = |realm: &str, key: &str| {
-                outcomes.iter().any(|o: &DirectoryOutcome| {
-                    o.realm == realm
-                        && o.key == key
-                        && matches!(
-                            o.outcome,
-                            Outcome::Theirs | Outcome::Deleted
-                        )
-                })
+            let batch = FlushBatch {
+                directory: Some(change.clone()),
+                ..FlushBatch::default()
             };
-            let mut moved: Vec<(&str, &str, &str)> = change
-                .upserts
-                .iter()
-                .filter(|u| !decided_elsewhere(&u.realm, &u.key))
-                .map(|u| ("directory", u.realm.as_str(), u.key.as_str()))
-                .collect();
-            moved.extend(
-                change
-                    .deletes
-                    .iter()
-                    .map(|d| ("directory", d.realm.as_str(), d.key.as_str())),
-            );
-            self.record_changes(&tx, &moved).await?;
-            for realm in &change.removed_realms {
-                for table in ["sts_ldap_entries", "sts_minted"] {
-                    tx.execute(
-                        &format!("DELETE FROM {} WHERE realm = $1", table),
-                        &[realm],
-                    )
-                    .await
-                    .map_err(err)?;
-                }
-                tx.execute("DELETE FROM sts_realms WHERE id = $1", &[realm])
-                    .await
-                    .map_err(err)?;
-            }
-            tx.commit().await.map_err(err)?;
-            Ok(outcomes)
+            Ok(self.store(&batch).await?.outcomes)
         })
     }
 
@@ -2027,11 +1794,12 @@ impl Driver for PostgresDriver {
                             .unwrap_or_default(),
                         cleared: Vec::new(),
                         retiring: false,
+                        new: false,
                     })
                     .collect(),
                 ..RealmsDelta::default()
             };
-            self.write_realms(&delta, true).await
+            self.write_realms(delta, true).await
         })
     }
 
@@ -2040,7 +1808,7 @@ impl Driver for PostgresDriver {
         _rows: &'a [Json],
         delta: &'a RealmsDelta,
     ) -> StoreFuture<'a, ()> {
-        Box::pin(async move { self.write_realms(delta, false).await })
+        Box::pin(async move { self.write_realms(delta.clone(), false).await })
     }
 
     fn save_overrides<'a>(
@@ -2052,7 +1820,7 @@ impl Driver for PostgresDriver {
                 set: overrides.clone(),
                 cleared: Vec::new(),
             };
-            self.write_overrides(&delta).await
+            self.write_overrides(delta).await
         })
     }
 
@@ -2061,25 +1829,205 @@ impl Driver for PostgresDriver {
         _overrides: &'a Map<String, Json>,
         delta: &'a AppconfigDelta,
     ) -> StoreFuture<'a, ()> {
-        Box::pin(async move { self.write_overrides(delta).await })
+        Box::pin(async move { self.write_overrides(delta.clone()).await })
     }
 }
 
 impl PostgresDriver {
     async fn write_realms(
         &self,
-        delta: &RealmsDelta,
+        delta: RealmsDelta,
         whole: bool,
     ) -> StoreResult<()> {
+        let batch = FlushBatch {
+            realms: Some(RealmsPart {
+                rows: Vec::new(),
+                delta,
+                whole,
+            }),
+            ..FlushBatch::default()
+        };
+        self.store(&batch).await.map(drop)
+    }
+
+    async fn write_overrides(&self, delta: AppconfigDelta) -> StoreResult<()> {
+        let batch = FlushBatch {
+            overrides: Some(OverridesPart {
+                live: Map::new(),
+                delta,
+            }),
+            ..FlushBatch::default()
+        };
+        self.store(&batch).await.map(drop)
+    }
+
+    /// What this process's lost COMMITs came to (`commitOutcomes()`).
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn commit_outcomes(&self) -> CommitOutcomes {
+        self.commits.read()
+    }
+
+    /// ONE BATCH, ONE TRANSACTION (`withTransaction()` around
+    /// `saveTogether()`): run again when the database undid it to break a
+    /// deadlock, every merge in it included.
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn store(&self, batch: &FlushBatch) -> StoreResult<FlushAnswer> {
+        let codec = self.codec();
+        // THE KEYS FIRST (`prepareKeys()`, 2026-10-27): each realm's
+        // `directory` data key made, and its row written, before any
+        // entry sealed under it — a key first made inside the write
+        // would commit after the entries, and every other process's
+        // reader would drop them (STS-STORE-0042/0072).
+        if let Some(change) = batch.directory.as_ref() {
+            if codec.sealing() && !change.upserts.is_empty() {
+                let mut realms: Vec<String> =
+                    change.upserts.iter().map(|u| u.realm.clone()).collect();
+                realms.sort();
+                realms.dedup();
+                codec.prepare_keys(&realms);
+                codec.keys().settle().await;
+            }
+        }
+        let mut attempt = 0;
+        loop {
+            match self.store_once(&codec, batch).await {
+                Err(e)
+                    if e.fault == Fault::Conflict
+                        && attempt < CONFLICT_RETRIES =>
+                {
+                    tracing::info!(
+                        "persistence: a flush was rolled back by the \
+                         database ({}); running it again (attempt {} of {}).",
+                        e,
+                        attempt + 2,
+                        CONFLICT_RETRIES + 1
+                    );
+                    conflict_pause(attempt).await;
+                    attempt += 1;
+                }
+                other => return other,
+            }
+        }
+    }
+
+    async fn store_once(
+        &self,
+        codec: &EntryCodec,
+        batch: &FlushBatch,
+    ) -> StoreResult<FlushAnswer> {
+        let txn = self.txns.next();
         let mut client = self.client().await?;
         let tx = client.transaction().await.map_err(err)?;
-        self.check_origin_fence(&tx).await?;
-        for id in &delta.removed {
+        let (answer, backend) =
+            match self.write_batch(codec, &tx, batch, txn).await {
+                Ok(done) => done,
+                Err(e) => {
+                    if let Err(undo) = tx.rollback().await {
+                        tracing::warn!(
+                            "{}persistence: a ROLLBACK failed: {}",
+                            tag(codes::STS_STORE_0032),
+                            undo
+                        );
+                    }
+                    return Err(e);
+                }
+            };
+        let Err(e) = tx.commit().await else {
+            return Ok(answer);
+        };
+        if !answer_lost(&e) {
+            return Err(err(e));
+        }
+        // Not given back to the pool while it is asked about.
+        drop(client);
+        let origin = self.origin.id();
+        let lost = Lost {
+            origin: &origin,
+            txn,
+            backend,
+            error: err(e),
+        };
+        resolve(
+            &self.commits,
+            lost,
+            |pid| async move {
+                let row = self
+                    .client()
+                    .await?
+                    .query_one(
+                        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity \
+                         WHERE pid = $1) AS alive",
+                        &[&(pid as i32)],
+                    )
+                    .await
+                    .map_err(err)?;
+                Ok(row.get("alive"))
+            },
+            || async {
+                let row = self
+                    .client()
+                    .await?
+                    .query_one(
+                        "SELECT EXISTS (SELECT 1 FROM sts_changes WHERE \
+                         origin = $1 AND txn = $2) AS found",
+                        &[&origin, &txn],
+                    )
+                    .await
+                    .map_err(err)?;
+                Ok(row.get("found"))
+            },
+        )
+        .await?;
+        Ok(answer)
+    }
+
+    /// The five parts, in `saveTogether()`'s order, then the change rows.
+    async fn write_batch(
+        &self,
+        codec: &EntryCodec,
+        tx: &deadpool_postgres::Transaction<'_>,
+        batch: &FlushBatch,
+        txn: i64,
+    ) -> StoreResult<(FlushAnswer, Option<i64>)> {
+        self.check_origin_fence(tx).await?;
+        let mut answer = FlushAnswer::default();
+        let mut changes = Changes::default();
+        if let Some(part) = &batch.realms {
+            PostgresDriver::realms_on(tx, part, &mut changes).await?;
+        }
+        if let Some(part) = &batch.overrides {
+            PostgresDriver::overrides_on(tx, &part.delta, &mut changes).await?;
+        }
+        for row in &batch.keys {
+            answer
+                .keys
+                .push(PostgresDriver::key_on(tx, row, &mut changes).await?);
+        }
+        if let Some(change) = &batch.directory {
+            answer.outcomes =
+                PostgresDriver::directory_on(codec, tx, change, &mut changes)
+                    .await?;
+        }
+        answer.minted =
+            PostgresDriver::minted_on(tx, batch, &mut changes).await?;
+        let backend = self.record_changes(tx, &changes, txn).await?;
+        Ok((answer, backend))
+    }
+
+    /// The realm rows, in id order on every node.
+    async fn realms_on(
+        tx: &deadpool_postgres::Transaction<'_>,
+        part: &RealmsPart,
+        changes: &mut Changes,
+    ) -> StoreResult<()> {
+        let whole = part.whole;
+        let (removed, upserts) = part.delta.in_order();
+        for id in removed {
             tx.execute("DELETE FROM sts_realms WHERE id = $1", &[id])
                 .await
                 .map_err(err)?;
         }
-        for one in &delta.upserts {
+        for one in upserts {
             let row = &one.row;
             let text =
                 |k: &str| row.get(k).and_then(Json::as_str).map(str::to_string);
@@ -2119,16 +2067,19 @@ impl PostgresDriver {
             .await
             .map_err(err)?;
         }
-        if !delta.upserts.is_empty() || !delta.removed.is_empty() {
-            self.record_changes(&tx, &[("realms", "", "")]).await?;
+        if !part.delta.upserts.is_empty() || !part.delta.removed.is_empty() {
+            changes.add("realms", "", "");
         }
-        tx.commit().await.map_err(err)
+        Ok(())
     }
 
-    async fn write_overrides(&self, delta: &AppconfigDelta) -> StoreResult<()> {
-        let mut client = self.client().await?;
-        let tx = client.transaction().await.map_err(err)?;
-        self.check_origin_fence(&tx).await?;
+    /// The process-wide settings, in key order on every node.
+    async fn overrides_on(
+        tx: &deadpool_postgres::Transaction<'_>,
+        delta: &AppconfigDelta,
+        changes: &mut Changes,
+    ) -> StoreResult<()> {
+        let set = delta.in_order();
         if !delta.cleared.is_empty() {
             tx.execute(
                 "DELETE FROM sts_appconfig WHERE key = ANY($1::text[])",
@@ -2137,7 +2088,7 @@ impl PostgresDriver {
             .await
             .map_err(err)?;
         }
-        for (key, value) in &delta.set {
+        for (key, value) in set {
             tx.execute(
                 &format!("INSERT INTO sts_appconfig ({appconfig_write}) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = \
                  EXCLUDED.value",
@@ -2148,10 +2099,356 @@ impl PostgresDriver {
             .await
             .map_err(err)?;
         }
-        if !delta.set.is_empty() || !delta.cleared.is_empty() {
-            self.record_changes(&tx, &[("appconfig", "", "")]).await?;
+        if !delta.is_empty() {
+            changes.add("appconfig", "", "");
         }
-        tx.commit().await.map_err(err)
+        Ok(())
+    }
+
+    /// One key row, under its lock. A row nobody has yet is locked by
+    /// inserting it, and the loser of that race merges against the winner's.
+    /// The merge's own refusal is this row's answer and fails nothing else.
+    async fn key_on(
+        tx: &deadpool_postgres::Transaction<'_>,
+        row: &KeyRow,
+        changes: &mut Changes,
+    ) -> StoreResult<KeyAnswer> {
+        for _ in 0..2 {
+            let current: Option<String> = tx
+                .query_opt(
+                    "SELECT material FROM sts_keys WHERE realm = $1 FOR UPDATE",
+                    &[&row.realm],
+                )
+                .await
+                .map_err(err)?
+                .map(|r| r.get(0));
+            let next = match (row.merge)(current.as_deref()) {
+                Ok(next) => next,
+                Err(why) => return Ok(Err(why)),
+            };
+            let Some(next) = next.filter(|n| Some(n) != current.as_ref())
+            else {
+                return Ok(Ok(current));
+            };
+            let written = if current.is_some() {
+                tx.execute(
+                    "UPDATE sts_keys SET material = $2, written_at = now() \
+                     WHERE realm = $1",
+                    &[&row.realm, &next],
+                )
+                .await
+            } else {
+                tx.execute(
+                    &format!(
+                        "INSERT INTO sts_keys ({key_write}) VALUES ($1, $2, \
+                         now()) ON CONFLICT (realm) DO NOTHING",
+                        key_write = KEY_WRITE
+                    ),
+                    &[&row.realm, &next],
+                )
+                .await
+            }
+            .map_err(err)?;
+            if written > 0 {
+                changes.add("keys", &row.realm, "");
+                return Ok(Ok(Some(next)));
+            }
+        }
+        Ok(Err(format!(
+            "the \"{}\" key row was written by another process at the same \
+             moment; try again",
+            row.realm
+        )))
+    }
+
+    /// The directory's rows, each merged with what the store holds.
+    async fn directory_on(
+        codec: &EntryCodec,
+        tx: &deadpool_postgres::Transaction<'_>,
+        change: &DirectoryChange,
+        changes: &mut Changes,
+    ) -> StoreResult<Vec<DirectoryOutcome>> {
+        let id = |realm: &str, key: &str| format!("{}\n{}", realm, key);
+        // Every row this flush changes is locked, in key order.
+        let mut locking: Vec<(String, String)> = change
+            .upserts
+            .iter()
+            .map(|u| (u.realm.clone(), u.key.clone()))
+            .chain(
+                change
+                    .deletes
+                    .iter()
+                    .map(|d| (d.realm.clone(), d.key.clone())),
+            )
+            .collect();
+        locking.sort_by_key(|(r, k)| id(r, k));
+        let mut stored: std::collections::HashMap<String, StoredEntry> =
+            std::collections::HashMap::new();
+        for chunk in locking.chunks(500) {
+            let realms: Vec<&str> =
+                chunk.iter().map(|(r, _)| r.as_str()).collect();
+            let keys: Vec<&str> =
+                chunk.iter().map(|(_, k)| k.as_str()).collect();
+            let rows = tx
+                .query(
+                    &format!(
+                        "SELECT {} FROM sts_ldap_entries WHERE (realm, dn_key) IN (SELECT r, k FROM \
+                         unnest($1::text[], $2::text[]) AS u(r, k)) ORDER BY realm, dn_key FOR UPDATE",
+                        ENTRY_COLUMNS
+                    ),
+                    &[&realms, &keys],
+                )
+                .await
+                .map_err(err)?;
+            for row in &rows {
+                let key = id(row.get("realm"), row.get("dn_key"));
+                match PostgresDriver::entry_of(codec, row) {
+                    Some(entry) => {
+                        stored.insert(key, entry);
+                    }
+                    None => {
+                        return Err(StoreError::new(format!(
+                            "{}the directory entry {} is sealed and does not open in this process",
+                            tag(codes::STS_STORE_0072),
+                            key.replace('\n', " in ")
+                        )))
+                    }
+                }
+            }
+        }
+        let mut upserts: Vec<&DirectoryUpsert> =
+            change.upserts.iter().collect();
+        upserts.sort_by_key(|u| id(&u.realm, &u.key));
+        let mut outcomes = Vec::new();
+        for row in upserts {
+            let theirs = stored.get(&id(&row.realm, &row.key)).cloned();
+            PostgresDriver::settle(codec, tx, row, theirs, true, &mut outcomes)
+                .await?;
+        }
+        for d in &change.deletes {
+            tx.execute(
+                "DELETE FROM sts_ldap_entries WHERE realm = $1 AND dn_key = $2",
+                &[&d.realm, &d.key],
+            )
+            .await
+            .map_err(err)?;
+        }
+        let decided_elsewhere = |realm: &str, key: &str| {
+            outcomes.iter().any(|o: &DirectoryOutcome| {
+                o.realm == realm
+                    && o.key == key
+                    && matches!(o.outcome, Outcome::Theirs | Outcome::Deleted)
+            })
+        };
+        for u in &change.upserts {
+            if !decided_elsewhere(&u.realm, &u.key) {
+                changes.add("directory", &u.realm, &u.key);
+            }
+        }
+        for d in &change.deletes {
+            changes.add("directory", &d.realm, &d.key);
+        }
+        for realm in &change.removed_realms {
+            for table in ["sts_ldap_entries", "sts_minted"] {
+                tx.execute(
+                    &format!("DELETE FROM {} WHERE realm = $1", table),
+                    &[realm],
+                )
+                .await
+                .map_err(err)?;
+            }
+            tx.execute("DELETE FROM sts_realms WHERE id = $1", &[realm])
+                .await
+                .map_err(err)?;
+        }
+        Ok(outcomes)
+    }
+
+    /// The minted rows, upserts and deletes in one lock order.
+    async fn minted_on(
+        tx: &deadpool_postgres::Transaction<'_>,
+        batch: &FlushBatch,
+        changes: &mut Changes,
+    ) -> StoreResult<MintedDecided> {
+        let mut statements: Vec<(&MintedWrite, bool)> = batch
+            .upserts
+            .iter()
+            .map(|w| (w, true))
+            .chain(batch.deletes.iter().map(|w| (w, false)))
+            .collect();
+        statements.sort_by(|a, b| {
+            (&a.0.handle, &a.0.realm, &a.0.key).cmp(&(
+                &b.0.handle,
+                &b.0.realm,
+                &b.0.key,
+            ))
+        });
+        let mut decided = MintedDecided::default();
+        for (row, upsert) in statements {
+            let change_key =
+                minted_change_key(&row.handle, &row.key, &row.key_sealed);
+            let kind = if row.own { "minted-own" } else { "minted" };
+            if !upsert {
+                if row.tombstone {
+                    // A TOMBSTONE HAS NO EXPIRY OF ITS OWN: it lives for
+                    // persistence.mintedRetention.
+                    tx.execute(
+                        &format!("INSERT INTO sts_minted ({minted_write}) \
+                         VALUES ($1, $2, $3, $4, now(), NULL, $5) ON CONFLICT (handle, realm, key) DO UPDATE \
+                         SET body = EXCLUDED.body, written_at = now(), expires_at = NULL, key_sealed = \
+                         EXCLUDED.key_sealed",
+            minted_write = MINTED_WRITE
+        ),
+                        &[&row.handle, &row.realm, &row.key, &TOMBSTONE, &row.key_sealed],
+                    )
+                    .await
+                    .map_err(err)?;
+                } else {
+                    tx.execute(
+                        "DELETE FROM sts_minted WHERE handle = $1 AND realm = $2 AND key = $3",
+                        &[&row.handle, &row.realm, &row.key],
+                    )
+                    .await
+                    .map_err(err)?;
+                }
+                // THE SIDE ROWS GO WITH THE BODY (#350, #820).
+                if row.handle == SESSIONS_HANDLE {
+                    PostgresDriver::unindex_session(tx, &row.realm, &row.key)
+                        .await?;
+                }
+                if row.indexed {
+                    PostgresDriver::refile(
+                        tx,
+                        (&row.handle, &row.realm, &row.key),
+                        &[],
+                    )
+                    .await?;
+                }
+                changes.add(kind, &row.realm, &change_key);
+                continue;
+            }
+            let mut guarded = row.tombstone;
+            let mut taken: Option<MergedRow> = None;
+            if let Some(merge) = row.merge.as_ref() {
+                guarded = true;
+                let found: Option<String> = tx
+                    .query_opt(
+                        "SELECT body FROM sts_minted WHERE handle = $1 AND realm = $2 AND key = $3 FOR UPDATE",
+                        &[&row.handle, &row.realm, &row.key],
+                    )
+                    .await
+                    .map_err(err)?
+                    .map(|r| r.get(0));
+                if found.as_deref() == Some(TOMBSTONE) {
+                    decided.refused.push((
+                        row.handle.clone(),
+                        row.realm.clone(),
+                        row.journal_key.clone(),
+                    ));
+                    continue;
+                }
+                if let Some(stored) = found.filter(|f| *f != row.body) {
+                    if let Some(merged) = merge(&stored) {
+                        if merged.body != row.body {
+                            decided.merged.push((
+                                row.handle.clone(),
+                                row.realm.clone(),
+                                row.journal_key.clone(),
+                                merged.body.clone(),
+                            ));
+                            taken = Some(merged);
+                        }
+                    }
+                }
+            }
+            // What is written: the merge's answer whole, or the row.
+            let (body, expires_at, session_index, lookups, sort_at) =
+                match taken.as_ref() {
+                    Some(m) => (
+                        &m.body,
+                        m.expires_at,
+                        m.session_index.as_ref(),
+                        m.lookups.as_ref(),
+                        m.sort_at,
+                    ),
+                    None => (
+                        &row.body,
+                        row.expires_at,
+                        row.session_index.as_ref(),
+                        row.lookups.as_ref(),
+                        row.sort_at,
+                    ),
+                };
+            let expires = expires_at.filter(|e| *e > 0);
+            let sql = format!(
+                "INSERT INTO sts_minted ({minted_write}) VALUES \
+                 ($1, $2, $3, $4, now(), $5, $6) ON CONFLICT (handle, realm, key) DO UPDATE SET body = \
+                 EXCLUDED.body, written_at = now(), expires_at = EXCLUDED.expires_at, key_sealed = \
+                 EXCLUDED.key_sealed{}",
+                if guarded { " WHERE sts_minted.body <> $7" } else { "" },
+                    minted_write = MINTED_WRITE
+            );
+            let written = if guarded {
+                tx.execute(
+                    &sql,
+                    &[
+                        &row.handle,
+                        &row.realm,
+                        &row.key,
+                        body,
+                        &expires,
+                        &row.key_sealed,
+                        &TOMBSTONE,
+                    ],
+                )
+                .await
+            } else {
+                tx.execute(
+                    &sql,
+                    &[
+                        &row.handle,
+                        &row.realm,
+                        &row.key,
+                        body,
+                        &expires,
+                        &row.key_sealed,
+                    ],
+                )
+                .await
+            }
+            .map_err(err)?;
+            if guarded && written == 0 {
+                // A REFUSED UPSERT CHANGED NOTHING, so it tells nobody.
+                decided.refused.push((
+                    row.handle.clone(),
+                    row.realm.clone(),
+                    row.journal_key.clone(),
+                ));
+                continue;
+            }
+            // THE SIDE TABLES, after the body and only for a body that
+            // was written (MINTED_FLUSH's `ses` and `ixi` read `ins`).
+            if row.handle == SESSIONS_HANDLE {
+                if let Some(index) = session_index {
+                    PostgresDriver::index_session(
+                        tx, &row.realm, &row.key, index,
+                    )
+                    .await?;
+                }
+            }
+            if let Some(lookups) = lookups {
+                let rows =
+                    filed(&row.handle, &row.realm, &row.key, lookups, sort_at);
+                PostgresDriver::refile(
+                    tx,
+                    (&row.handle, &row.realm, &row.key),
+                    &rows,
+                )
+                .await?;
+            }
+            changes.add(kind, &row.realm, &change_key);
+        }
+        Ok(decided)
     }
 
     fn pending<'a, T: Send + 'a>(

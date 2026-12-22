@@ -13,19 +13,49 @@ use std::pin::Pin;
 
 use serde_json::{Map, Value as Json};
 
+use crate::batch::{FlushAnswer, FlushBatch};
 use crate::model::{DirectoryChange, StoredEntry};
+
+/// What a failed write may be answered with, as the engine told it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Fault {
+    /// Nothing more is known: nothing was stored, and it is worth trying
+    /// again.
+    #[default]
+    Other,
+    /// The store can never hold what was sent (`isPermanentDataError()`, a
+    /// value over a MariaDB width): sending it again fails again.
+    Permanent,
+    /// A deadlock, a serialization failure or a lock wait that ran out: the
+    /// engine undid the transaction, and the same one may be run again.
+    Conflict,
+    /// The answer to COMMIT was lost and nothing told whether it committed
+    /// (STS-STORE-0206).
+    InDoubt,
+}
 
 /// A store failure: a sentence, and the error code its log line carries.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{message}")]
 pub struct StoreError {
     pub message: String,
+    pub fault: Fault,
 }
 
 impl StoreError {
     pub fn new(message: impl Into<String>) -> StoreError {
         StoreError {
             message: message.into(),
+            fault: Fault::Other,
+        }
+    }
+
+    /// The same failure, of a kind the caller can act on.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn of(fault: Fault, message: impl Into<String>) -> StoreError {
+        StoreError {
+            message: message.into(),
+            fault,
         }
     }
 }
@@ -200,6 +230,46 @@ pub trait Driver: Send + Sync {
     ) -> StoreFuture<'_, Vec<MintedRow>> {
         Box::pin(async { Ok(Vec::new()) })
     }
+    /// EVERYTHING ONE FLUSH WRITES (`saveTogether()`, #1590 P4a and P4b):
+    /// the realms, the settings, the key rows, the directory and the minted
+    /// rows, in that order. A database stores all of it in ONE transaction,
+    /// so a failure stores nothing. This is the order for a store that has
+    /// no transaction: a realm's row lands before its directory does.
+    fn save_together<'a>(
+        &'a self,
+        batch: &'a FlushBatch,
+    ) -> StoreFuture<'a, FlushAnswer> {
+        Box::pin(async move {
+            let mut answer = FlushAnswer::default();
+            if let Some(part) = &batch.realms {
+                self.save_realms_delta(&part.rows, &part.delta).await?;
+            }
+            if let Some(part) = &batch.overrides {
+                self.save_overrides_delta(&part.live, &part.delta).await?;
+            }
+            for row in &batch.keys {
+                answer.keys.push(
+                    self.merge_keys(&row.realm, row.merge.clone())
+                        .await
+                        .map_err(|e| e.message),
+                );
+            }
+            if let Some(change) = &batch.directory {
+                answer.outcomes = self.save_directory(change).await?;
+            }
+            if !batch.upserts.is_empty() || !batch.deletes.is_empty() {
+                answer.minted = self
+                    .save_minted(batch.upserts.clone(), batch.deletes.clone())
+                    .await?;
+            }
+            Ok(answer)
+        })
+    }
+    /// The key rows waiting in this process for a transaction to carry
+    /// them; `None` for a store that writes each on its own.
+    fn key_queue(&self) -> Option<&crate::commit::KeyQueue> {
+        None
+    }
     /// One transaction for a flush: upserts and deletes in one lock order.
     fn save_minted(
         &self,
@@ -303,6 +373,21 @@ pub trait Driver: Send + Sync {
         _key: &'a str,
     ) -> StoreFuture<'a, bool> {
         Box::pin(async { Ok(false) })
+    }
+    /// `purgeWindows()`: the windows that have passed, swept
+    /// (`cluster.rate-window-purge`).
+    fn purge_windows(&self) -> StoreFuture<'_, u64> {
+        Box::pin(async { Ok(0) })
+    }
+    /// `purgeClaims()`: the single-use claims whose lifetime has passed,
+    /// swept (`cluster.claims-purge`), a lapsed ORIGIN claim kept for
+    /// [`crate::origin::ORIGIN_RETAIN_MS`] more.
+    fn purge_claims(&self) -> StoreFuture<'_, u64> {
+        Box::pin(async { Ok(0) })
+    }
+    /// Whether this store holds the claims every process shares.
+    fn shares_claims(&self) -> bool {
+        false
     }
     /// `claimUsedAssertion(row, { cap, now })` (`common/used_assertions.js`,
     /// `sts_used_assertions`): one document's use claimed ONCE, the
@@ -481,9 +566,12 @@ pub struct MergedRow {
 
 /// An in-place edit's merge (`mergerFor()`): handed the stored body, it
 /// answers the merged row, or `None` to write this process's copy as it is.
-pub type MintedMerge = Box<dyn FnOnce(&str) -> Option<MergedRow> + Send>;
+/// Called again when the transaction is run again.
+pub type MintedMerge =
+    std::sync::Arc<dyn Fn(&str) -> Option<MergedRow> + Send + Sync>;
 
 /// One minted row to write or delete.
+#[derive(Clone)]
 pub struct MintedWrite {
     pub handle: String,
     pub realm: String,
@@ -540,6 +628,9 @@ pub enum PurgeKind {
     },
 }
 
-/// What [`Driver::merge_keys`] decides with.
-pub type KeyMerge =
-    Box<dyn FnOnce(Option<&str>) -> Result<Option<String>, String> + Send>;
+/// What [`Driver::merge_keys`] decides with. Called again when the
+/// transaction is run again, or when the row it meant to insert was inserted
+/// by another process first.
+pub type KeyMerge = std::sync::Arc<
+    dyn Fn(Option<&str>) -> Result<Option<String>, String> + Send + Sync,
+>;

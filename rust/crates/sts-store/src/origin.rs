@@ -41,6 +41,9 @@ use crate::driver::{StoreError, StoreFuture, StoreResult};
 
 /// The claim scope of an origin (`ORIGIN_SCOPE`).
 pub const ORIGIN_SCOPE: &str = "persistence.origin";
+/// How long a lapsed origin claim is kept by the claims' sweep: its row is
+/// the evidence that nobody took the origin since.
+pub const ORIGIN_RETAIN_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// `fenceLockName()`.
 // Hot path (every row a flush writes): no span.
