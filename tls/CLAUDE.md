@@ -1094,7 +1094,13 @@ The header is one of `common/request_headers.ts`'s internal names.
   workers, so the worker now names the Root its act REPLACED
   (`x-sts-pool-listener-root: NEW;REPLACED`, from `pki_admin.ts` through
   `pki.listenerRootReplaced()`), and the wait excludes that one instead
-  (the Root held when it began only when the worker named none).
+  (the Root held when it began only when the worker named none). **The
+  replaced Root is read inside `buildRootNow()`** (`built.replaced`), under
+  the per-process queue and the cluster claim with the row read again (the
+  review of #3139): read by the act before it was queued, a second act
+  behind a first named a Root two steps back, as did a worker's copy
+  behind the store, and the front ended its wait as superseded before the
+  port moved.
 
 **And the fourth review found the window of the hold itself unguarded.**
 While an answer is held (for the settings catch-up or the listener), its

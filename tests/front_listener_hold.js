@@ -382,6 +382,20 @@ function childSource() {
     '  // begins is the LATER one. The answer names the Root it replaced,',
     '  // and the wait ends as superseded.',
     '  keystore.applyStoredChange = realApply;',
+    '  // TWO OVERLAPPING ACTS (the review of #3139): the second build queues',
+    '  // behind the first and replaces the Root THAT build made, so the Root',
+    '  // each replaced is read inside the build, never before it was queued.',
+    '  const fpOverlap = rootFp();',
+    "  const overlapA = pki.buildRoot({ organisation: 'iya-sts' });",
+    "  const overlapB = pki.buildRoot({ organisation: 'iya-sts' });",
+    '  const builtA = await overlapA;',
+    '  const builtB = await overlapB;',
+    '  out.overlap = { aReplaced: builtA.replaced === fpOverlap,',
+    '                  bReplaced: !!builtB.replaced &&',
+    '                    builtB.replaced !== fpOverlap &&',
+    '                    builtB.replaced !== rootFp() };',
+    '  await pki.buildScope(pki.PROCESS_SCOPE, {});',
+    '  await tls.reconcileWithHierarchy({ buildBranch: false });',
     '  const fpBefore = rootFp();',
     "  await pki.buildRoot({ organisation: 'iya-sts' });",
     '  await pki.buildScope(pki.PROCESS_SCOPE, {});',
@@ -603,6 +617,12 @@ function checkChild(t, out) {
           'C15. **A STORE READ THAT NEVER SETTLES STILL FORWARDS AT THE ' +
           'BUDGET**, counted as run out (STS-WORKER-0060)',
           out.stalledMs + ' ms');
+  t.check(!!out.overlap && out.overlap.aReplaced && out.overlap.bReplaced,
+          'C15a. **TWO OVERLAPPING BUILD-ROOTS EACH NAME THE ROOT THEY ' +
+          'REPLACED**: the second, queued behind the first, names the ' +
+          'Root the first made, read under the build\'s claim, not the ' +
+          'Root held when it was asked (the review of #3139)',
+          JSON.stringify(out.overlap));
   t.check(out.earlySuperseded === 1 && out.earlyRunOut === 0 &&
           out.earlyChains === true && out.earlyMs < 3000,
           'C16. **A LATER ROOT THAT ARRIVED BEFORE THE WAIT BEGAN STILL ' +

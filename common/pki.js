@@ -1324,6 +1324,15 @@ async function buildRootNow(opts) {
                       '. Nothing was stored.'] }, 'STS-PKI-0005');
   }
   const row = serviceRow() || {};
+  // THE ROOT THIS BUILD REPLACES (#3102, the review of #3139), read HERE:
+  // inside the per-process queue and the cluster claim, after the row was
+  // read again, so it is the Root this build actually replaces. Read by the
+  // caller before `buildRoot()`, it was the Root of this worker's copy
+  // when the act began, and two overlapping acts (the second queued behind
+  // the first's build) or a copy behind the store named a Root two steps
+  // back; the front then ended the second answer's wait as superseded
+  // before the port moved to its Root.
+  const replaced = rootFingerprintOf(row.root);
   // **A ROOT CANNOT USEFULLY REVOKE ITSELF AND THIS DOES NOT PRETEND TO.**
   // The old Root is self-signed, so the only list that could carry it is the
   // one it signs — and a validator that does not already trust it will not
@@ -1349,7 +1358,7 @@ async function buildRootNow(opts) {
              : 'It is held in memory only — this service is in development ' +
                'mode, where key material is generated per start.'));
   log.debug('Leaving buildRoot().');
-  return { ok: true, root: describeTier(root) };
+  return { ok: true, root: describeTier(root), replaced: replaced };
 }
 
 /**
@@ -15725,7 +15734,8 @@ async function csrProofOfPossession(csr, spkiPem, desc) {
  * service Root and rebuilt the process branch under it.
  *
  * @param replacedRoot - the SHA-256 fingerprint of the Root the act
- *   replaced (serviceRootFingerprint() before it), or '' when unknown
+ *   replaced (`buildRoot()`'s `replaced`, read under its claim), or ''
+ *   when unknown
  */
 function listenerRootReplaced(replacedRoot) {
   log.debug('Entering listenerRootReplaced().');
@@ -15741,20 +15751,30 @@ function listenerRootReplaced(replacedRoot) {
  */
 function serviceRootFingerprint() {
   log.debug('Entering serviceRootFingerprint().');
+  log.debug('Leaving serviceRootFingerprint().');
+  return rootFingerprintOf(serviceRoot());
+}
+
+/**
+ * The SHA-256 fingerprint of a Root tier, as node spells it, or ''.
+ *
+ * @param root - a Root tier (`{ certificatePem }`), or nothing
+ * @returns the fingerprint
+ */
+function rootFingerprintOf(root) {
+  log.debug('Entering rootFingerprintOf().');
   let fingerprint = '';
   try {
-    const root = serviceRoot();
     if (root && root.certificatePem) {
       fingerprint = String(stsCrypto.parseCertificate(root.certificatePem)
         .fingerprint256 || '');
     }
   } catch (e) {
     // No Root, or one that will not parse: nothing to name.
-    log.debug('Caught in serviceRootFingerprint(): ' +
-              ((e && e.message) || e));
+    log.debug('Caught in rootFingerprintOf(): ' + ((e && e.message) || e));
     fingerprint = '';
   }
-  log.debug('Leaving serviceRootFingerprint().');
+  log.debug('Leaving rootFingerprintOf().');
   return fingerprint;
 }
 
