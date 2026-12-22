@@ -37,19 +37,34 @@ async fn a_failure_at_each_part(engine: Engine) {
     p.change("0");
     // Its data keys made and stored, so what follows writes no key row.
     p.persistence.flush().await.unwrap();
-    for (i, (table, _)) in FLUSHED.iter().enumerate() {
-        if *table == "sts_keys" {
+    let mut made = 0;
+    for (table, _) in FLUSHED {
+        if table == "sts_keys" {
             // A flush writes no key row of its own; `committer.rs` has one
             // that waited for it.
             continue;
         }
-        let n = (i + 1).to_string();
-        let before = owner.everything().await;
-        owner.refuse(table).await;
-        p.change(&n);
-        let answer = p.through().await;
-        let after = owner.everything().await;
-        owner.release(table).await;
+        // What `change()` marks is marked one thing after another, and a
+        // flush of its own accord may start in between and be stored without
+        // the refused part. That is another flush than the one asked about,
+        // so the change is made again.
+        let stored = || p.persistence.status()["writes"].clone();
+        let (n, before, answer, after) = loop {
+            made += 1;
+            assert!(made < 200, "{engine:?}, {table}: never taken whole");
+            let n = made.to_string();
+            let before = owner.everything().await;
+            let writes = stored();
+            owner.refuse(table).await;
+            p.change(&n);
+            let answer = p.through().await;
+            let after = owner.everything().await;
+            owner.release(table).await;
+            if stored() == writes {
+                break (n, before, answer, after);
+            }
+            p.persistence.flush().await.unwrap();
+        };
         assert!(
             matches!(&answer, Through::Failed(_)),
             "{engine:?}, {table}: {answer:?}"
