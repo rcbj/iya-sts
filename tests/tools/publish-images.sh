@@ -344,7 +344,8 @@ manifest_config() {
 # dispatch fallback, "Re-run all jobs", a fallback after the artifact
 # expired), would otherwise push its build over the first's. So it is
 # asked POSITIVELY, of the Actions API (release_push_runs): any run of
-# build-container.yml on this branch whose *Publish the release* job
+# build-container.yml on a branch that may release line M.N (main, M.N.x,
+# and this run's own) whose *Publish the release* job
 # reached *Publish the images* (the step started, and was not skipped) for
 # a commit whose VERSION is RELEASE_TAG makes the tag a release's. Another
 # run counts in any attempt. THIS run counts in every attempt before this
@@ -419,8 +420,9 @@ built_by() {
   echo "${sts}"
 }
 
-# The runs of build-container.yml on this branch whose *Publish the
-# release* job reached *Publish the images* for a commit whose VERSION is
+# The runs of build-container.yml on the branches that may release
+# RELEASE_TAG's line whose *Publish the release* job reached *Publish the
+# images* for a commit whose VERSION is
 # RELEASE_TAG — another run in any attempt, this run in an attempt before
 # GITHUB_RUN_ATTEMPT that pushed another build than STS_ID (argued above
 # candidate_of and in the loop below) — their ids, one a line,
@@ -458,13 +460,28 @@ release_push_runs() {
     done
     n=$((n + 1))
   done
-  runs="$(gh api --paginate \
-    "repos/${GITHUB_REPOSITORY}/actions/workflows/build-container.yml/runs?branch=${branch}&per_page=100" |
-    jq -rs --arg self "${self}" '[.[].workflow_runs[]]
-      | .[] | select((.id | tostring) != $self)
-      | "\(.id) \(.head_sha)"')" ||
-    die "the runs of build-container.yml on ${branch} could not be" \
-        "listed; nothing was published."
+  # NOT THIS BRANCH ONLY (#3119, the reviews of #3122 and #3123): main
+  # and M.N.x could both be releasing M.N.O at once (each has its own
+  # concurrency group), and the other's push read from this branch's runs
+  # alone would look like a candidate's and be pushed over. Every branch
+  # that may release line M.N is asked: main, M.N.x and this run's own
+  # (the release environment admits only main and M.N.x, and M.N.x
+  # releases its own line only). Not every branch: develop's runs are most
+  # of the workflow's, and each run listed costs a read of its jobs. A run
+  # listed under two of them is read once.
+  local mn="${RELEASE_TAG%.*}" b listed
+  runs=""
+  for b in $(printf '%s\n' "${branch}" main "${mn}.x" | sort -u); do
+    listed="$(gh api --paginate \
+      "repos/${GITHUB_REPOSITORY}/actions/workflows/build-container.yml/runs?branch=${b}&per_page=100" |
+      jq -rs --arg self "${self}" '[.[].workflow_runs[]]
+        | .[] | select((.id | tostring) != $self)
+        | "\(.id) \(.head_sha)"')" ||
+      die "the runs of build-container.yml on ${b} could not be" \
+          "listed; nothing was published."
+    runs="${runs}${listed}"$'\n'
+  done
+  runs="$(printf '%s' "${runs}" | sed '/^$/d' | sort -u)"
   while read -r run sha; do
     [ -n "${run}" ] || continue
     jobs="$(pushes_in "actions/runs/${run}/jobs?filter=all&per_page=100")" ||
