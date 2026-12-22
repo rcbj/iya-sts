@@ -1297,6 +1297,7 @@ function realmTextErrors(spec) {
 function restorableOverrides(id, overrides) {
   log.debug("Entering restorableOverrides(). id=" + id);
   const kept = {};
+  const refused = [];
   Object.keys(overrides || {}).forEach(function (key) {
     // `true`: what the value IS, not what is beside it (run #300) — see
     // config.js's checkStoredOverride().
@@ -1305,10 +1306,13 @@ function restorableOverrides(id, overrides) {
       log.warn(errorCodes.tag('STS-CORE-0008') + 'realms: the saved ' +
                'override "' + key + '" of the realm "' + id + '" was not ' +
                'applied: ' + problem + ' It is left in the store.');
+      refused.push(key);
       return;
     }
     kept[key] = overrides[key];
   });
+  // So that no flush deletes it, and a clear can (#3127).
+  config.noteRefusedStored(id, refused);
   log.debug("Leaving restorableOverrides().");
   return kept;
 }
@@ -1387,10 +1391,11 @@ function rememberRealmField(realm, field) {
   }
   const had = Object.prototype.hasOwnProperty.call(realm.overrides || {},
                                                     key);
+  const refused = config.isRefusedStored(realm.id, key);
   writeScope.remember('r', realm.id + '\u0000' + key, had
     ? { field: key, present: true,
-        value: snapValue(realm.overrides[key]) }
-    : { field: key, present: false });
+        value: snapValue(realm.overrides[key]), refused: refused }
+    : { field: key, present: false, refused: refused });
 }
 
 // Before update() replaces anything. Only a field this call will change,
@@ -1468,10 +1473,13 @@ function restorePersistedField(realmId, field, image) {
     realm.description = image.value;
   } else if (which === 'retiring') {
     realm.retiringSince = image.value;
-  } else if (image.present) {
-    realm.overrides[which] = image.value;
   } else {
-    delete realm.overrides[which];
+    if (image.present) {
+      realm.overrides[which] = image.value;
+    } else {
+      delete realm.overrides[which];
+    }
+    config.markRefusedStored(realm.id, which, !!image.refused);
   }
   log.debug("Leaving restorePersistedField().");
 }
@@ -1919,6 +1927,7 @@ function setOverride(id, key, raw) {
   }
   rememberRealmField(realm, key);
   realm.overrides[key] = raw;
+  config.markRefusedStored(realm.id, key, false);
   log.info('realms: "' + realm.id + '" sets ' + key + '.');
   changed(realm.id, 'set-override', { fields: [key] });
   log.debug("Leaving setOverride().");
@@ -1943,7 +1952,9 @@ function clearOverride(id, key) {
         'is defined.'] },
                            'STS-CORE-0013');
   }
-  if (!Object.prototype.hasOwnProperty.call(realm.overrides, key)) {
+  // A stored value this process refused is cleared too (#3127).
+  if (!Object.prototype.hasOwnProperty.call(realm.overrides, key) &&
+      !config.isRefusedStored(realm.id, key)) {
     log.debug("Leaving clearOverride(). Nothing was set.");
     return errorCodes.mark({ ok: false, errors: ['"' + key + '" is not set ' +
         'on realm "' +
@@ -1965,6 +1976,7 @@ function clearOverride(id, key) {
   }
   rememberRealmField(realm, key);
   delete realm.overrides[key];
+  config.markRefusedStored(realm.id, key, false);
   log.info('realms: "' + realm.id + '" no longer sets ' + key + '.');
   changed(realm.id, 'clear-override', { fields: [key] });
   log.debug("Leaving clearOverride().");
@@ -3007,6 +3019,7 @@ function remove(id, options) {
                            'STS-CORE-0013');
   }
   realms.delete(realm.id);
+  config.noteRefusedStored(realm.id, []);
   // Before the purges, so a replicated row arriving while they run is refused
   // rather than rebuilding a partition they just emptied. See acceptsRows().
   retired.add(realm.id);
