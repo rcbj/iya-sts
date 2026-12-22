@@ -18,6 +18,9 @@
 //!
 //! The policy, the fetches, the caches and the verdict are `sts-trust`'s;
 //! certificates are parsed and verified here and in `sts-crypto` only.
+//!
+//! Every function here is a hot path, asked of every certificate of every
+//! chain, and carries no span; the walk above them has its own.
 
 pub mod crl;
 pub mod held;

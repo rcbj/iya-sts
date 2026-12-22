@@ -573,6 +573,7 @@ fn serves(row: &SignerRow, purpose: &str) -> bool {
 }
 
 /// A refusal with the subject it is about, where it can be read.
+// Hot path: asked of every certificate, and no span.
 pub(crate) fn rejected(pem: &str, code: ErrorCode, why: String) -> Rejected {
     Rejected {
         subject: facts_of_pem(pem).map(|f| f.subject).unwrap_or_default(),
@@ -582,6 +583,7 @@ pub(crate) fn rejected(pem: &str, code: ErrorCode, why: String) -> Rejected {
 }
 
 /// A text's certificates, the self-signed first, each in its own order.
+// Hot path: asked of every certificate, and no span.
 pub(crate) fn ordered_blocks(text: &str) -> Vec<String> {
     let mut blocks = blocks_of(text);
     blocks.sort_by_key(|pem| !self_issued_pem(pem));

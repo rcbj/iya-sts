@@ -14,13 +14,20 @@
 //! | [`truststores`] | `truststores.ts`: the named truststores, built-ins, views and assignments |
 //! | [`signers`] | `signer_truststore.ts`: a realm's signer truststore |
 //! | [`shipped`] | `pki.js`'s shipped attestation roots, pinned by SHA-256 |
+//! | [`revocation`] | `revocation_status.js`: the register, and outside CRLs and OCSP |
+//! | [`realm_chain`] | `pki.js`'s `verifyLeaf()` and `verifySignerChain()` |
+//! | [`checks`] | the door's verdict, its field checks and its counters |
+//! | [`paths`] | `pki.js`'s `namedAnchors()`: the anchors held by name |
+//! | [`door`] | `certificate_trust.ts`: the one door every certificate goes through |
+//! | [`pins`] | `certificate_trust.ts`'s pinned-certificate audit |
+//! | [`android`] | `attestation_revocation.ts`'s consultation of Google's status list |
 //! | [`files`] | `outbound_tls.ts`'s reading of a file a setting names |
 //!
 //! NOTHING HERE TOUCHES THE NETWORK, THE DIRECTORY OR A SOCKET. Each is a
 //! trait in [`ports`], filled by the crate that owns the thing, and a fetch
 //! leaves only through [`ports::Outbound`] — vetted, bounded in bytes and in
 //! time, made with no lock held, and shared by everybody waiting for the
-//! same address .
+//! same address ([`revocation`]'s single flight).
 //!
 //! A FAULT IS NOT AN ANSWER. A truststore that cannot be read is a
 //! [`Fault`], which a caller has to treat as a refusal; Node throws at the
@@ -32,11 +39,18 @@
 
 #![forbid(unsafe_code)]
 
+pub mod android;
+pub mod checks;
+pub mod door;
 pub mod files;
 pub mod material;
 pub mod names;
+pub mod paths;
+pub mod pins;
 pub mod ports;
 pub mod purposes;
+pub mod realm_chain;
+pub mod revocation;
 pub mod rules;
 pub mod shipped;
 pub mod signers;
@@ -106,6 +120,7 @@ impl From<Refused> for ActError {
 
 /// A lock whose holder panicked still guards consistent data here: every
 /// critical section in this crate is a map operation, never a fetch.
+// Hot path: asked of every certificate, and no span.
 pub(crate) fn locked<T>(
     m: &std::sync::Mutex<T>,
 ) -> std::sync::MutexGuard<'_, T> {

@@ -4,6 +4,9 @@
 //! A directory name as the revocation code compares, prints and dials it:
 //! `nameKey()`, `describeName()`, `escapeDnValue()`, `wholeNameOf()`,
 //! `generalNameKey()`.
+//!
+//! Every function here is a hot path, asked of every certificate of every
+//! chain, and carries no span; the walk above them has its own.
 
 use crate::der::{self, Element};
 use crate::path::facts::{is_string_type, string_of};

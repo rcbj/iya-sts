@@ -324,6 +324,7 @@ pub struct Signed<'a> {
 }
 
 /// One signed structure under a SubjectPublicKeyInfo.
+// Hot path: asked of every certificate, and no span.
 pub fn verify_signed(signed: &Signed<'_>, spki: &[u8]) -> PkiResult<bool> {
     let oid = signed.signature_oid;
     if pq_x509::alg_for_oid(oid).is_some() || oid == ED25519_OID {
@@ -776,11 +777,20 @@ pub fn describe_certificate(cert: &Certificate) -> PkiResult<Json> {
 /// `verifyChain()`: each certificate under the next, the last under
 /// itself, every link reported.
 pub fn verify_chain(pems: &[&str]) -> PkiResult<Vec<Json>> {
+    verify_chain_at(pems, Utc::now())
+}
+
+/// The same at a moment the caller names, for a caller with a clock of its
+/// own.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn verify_chain_at(
+    pems: &[&str],
+    now: DateTime<Utc>,
+) -> PkiResult<Vec<Json>> {
     let certs: Vec<Certificate> = pems
         .iter()
         .map(|p| Certificate::from_pem(p))
         .collect::<PkiResult<_>>()?;
-    let now = Utc::now();
     let mut out = Vec::new();
     for (i, cert) in certs.iter().enumerate() {
         let issuer = certs.get(i + 1).unwrap_or(cert);

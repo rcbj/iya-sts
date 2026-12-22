@@ -6,7 +6,7 @@
 //! A synchronous port reads memory (the directory's, the keystore's rows)
 //! and is never called with a lock of this crate held, except the
 //! truststores' own act lock, which serialises administrators and no
-//! request. The two that wait — [`Outbound`] and [`ChainStore::sync_now`] —
+//! request. The two that wait — [`Outbound`] and [`ChainStore::next_pull`] —
 //! are asynchronous.
 
 use std::collections::BTreeMap;
@@ -367,12 +367,21 @@ pub struct Counts {
     pub last_refusal: Option<LastRefusal>,
 }
 
-/// The newest refusal.
+/// The newest refusal. A store writes the code as its text, and reads it
+/// back with `sts_core::errors::known()`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct LastRefusal {
-    pub code: String,
+    #[serde(serialize_with = "code_name")]
+    pub code: ErrorCode,
     pub why: String,
     pub at: i64,
+}
+
+fn code_name<S: serde::Serializer>(
+    code: &ErrorCode,
+    s: S,
+) -> Result<S::Ok, S::Error> {
+    s.serialize_str(code.as_str())
 }
 
 /// `pki.door.counts` and `pki.pins.lastAudit`: a realm's rows, replicated.
@@ -454,8 +463,9 @@ pub struct PresentedRow {
 pub trait ChainStore: Send + Sync {
     fn get(&self, key: &str) -> Option<PresentedRow>;
     /// `update` decides on the row held, in one step, and answers the row
-    /// to write or `None` to leave it. Where the key is new the store makes
-    /// room first: at most `max` rows, the oldest write gone.
+    /// to write or `None` to leave it. A row written is the newest, and the
+    /// store makes room for it first: at most `max` rows, the oldest write
+    /// gone.
     fn update(
         &self,
         key: &str,
@@ -463,6 +473,10 @@ pub trait ChainStore: Send + Sync {
         update: &mut dyn FnMut(Option<&PresentedRow>) -> Option<PresentedRow>,
     );
     fn entries(&self) -> Vec<(String, PresentedRow)>;
-    /// `persistence.syncNow()`: pulls what other nodes wrote.
-    fn sync_now(&self) -> BoxFuture<'_, Result<(), String>>;
+    /// One pull of what the other nodes wrote (`persistence.syncNow()`),
+    /// asked for in a loop by a handshake waiting for a row. A pull that
+    /// fails is the store's to log, and resolves like any other; the store
+    /// leaves the 50 ms between two pulls that Node's caller left, so that
+    /// a waiting handshake never spins on it.
+    fn next_pull(&self) -> BoxFuture<'_, ()>;
 }

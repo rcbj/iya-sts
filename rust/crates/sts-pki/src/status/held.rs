@@ -4,6 +4,9 @@
 //! A certificate as the revocation walk holds it: node's `X509Certificate`
 //! and the pkijs reading beside it, in one value (`x509Of()`, `pkijsOf()`),
 //! with the questions `revocation_status.js` asks of the pair.
+//!
+//! Every function here is a hot path, asked of every certificate of every
+//! chain, and carries no span; the walk above them has its own.
 
 use std::sync::{Arc, OnceLock};
 
@@ -102,16 +105,43 @@ impl Held {
     #[must_use]
     pub fn signed_by(&self, issuer: &Held) -> bool {
         self.issuer == issuer.subject
-            && issuer.x509.issued(&self.x509) == X509VerifyResult::OK
+            && self.may_be_issued_by(issuer)
             && self.verifies_under(issuer)
     }
 
-    fn verifies_under(&self, issuer: &Held) -> bool {
+    /// node's `x509.checkIssued(issuer)`: the names and the key identifiers
+    /// agree, and the issuer may sign certificates.
+    #[must_use]
+    pub fn may_be_issued_by(&self, issuer: &Held) -> bool {
+        issuer.x509.issued(&self.x509) == X509VerifyResult::OK
+    }
+
+    /// node's `x509.verify(issuer.publicKey)`; `Err` where OpenSSL cannot
+    /// load the key, which throws there.
+    pub fn verify_under(
+        &self,
+        issuer: &Held,
+    ) -> Result<bool, openssl::error::ErrorStack> {
         issuer
             .x509
             .public_key()
             .and_then(|key| self.x509.verify(&key))
-            .unwrap_or(false)
+    }
+
+    fn verifies_under(&self, issuer: &Held) -> bool {
+        self.verify_under(issuer).unwrap_or(false)
+    }
+
+    /// The SubjectPublicKeyInfo as OpenSSL encodes it, or as the
+    /// certificate has it where OpenSSL has no such key
+    /// (`certificateSpkiDer()`, #1713).
+    #[must_use]
+    pub fn spki_der(&self) -> Option<Vec<u8>> {
+        self.x509
+            .public_key()
+            .and_then(|key| key.public_key_to_der())
+            .ok()
+            .or_else(|| self.parts.as_ref().map(|p| p.spki.clone()))
     }
 
     /// `selfSigned()`: subject and issuer are one name and its own key

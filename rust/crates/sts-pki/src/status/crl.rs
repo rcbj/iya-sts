@@ -10,6 +10,9 @@
 //! it says issued it and whether a key verifies it, and
 //! [`CrlDocument::facts`] everything section 6.3.3 asks once a signer is
 //! settled.
+//!
+//! Every function here is a hot path, asked of every certificate of every
+//! chain, and carries no span; the walk above them has its own.
 
 use std::collections::HashMap;
 

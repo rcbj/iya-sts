@@ -9,6 +9,9 @@
 //! an address it refuses is kept, with the reason, rather than dropped: a
 //! certificate whose issuer published a list only where this service will
 //! not look is a different finding from one that names none (#174).
+//!
+//! Every function here is a hot path, asked of every certificate of every
+//! chain, and carries no span; the walk above them has its own.
 
 use super::held::Held;
 use super::names::{directory_name, GeneralName, Name};

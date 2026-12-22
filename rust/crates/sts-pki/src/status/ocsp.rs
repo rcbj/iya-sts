@@ -9,6 +9,9 @@
 //! Who may have signed an answer is asked of the network too — a delegated
 //! responder's own status — so [`BasicResponse`] says who it names and
 //! whether a key verifies it, and the caller decides.
+//!
+//! Every function here is a hot path, asked of every certificate of every
+//! chain, and carries no span; the walk above them has its own.
 
 use std::sync::Arc;
 
