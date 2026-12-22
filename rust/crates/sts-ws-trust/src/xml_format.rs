@@ -6,10 +6,17 @@
 //! document whose values are escaped and which holds no comment, CDATA
 //! section or mixed content. It is never for a caller's XML.
 
-/// JavaScript's `String.prototype.trim()`.
+/// JavaScript's `String.prototype.trim()`: Unicode's white space without
+/// U+0085, and with the byte order mark.
 // A hot path, once per token of a document: no span.
 pub(crate) fn js_trim(s: &str) -> &str {
-    s.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+    s.trim_matches(js_space)
+}
+
+/// One character of JavaScript's `\s`.
+// A hot path, once per character: no span.
+pub(crate) fn js_space(c: char) -> bool {
+    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
 }
 
 /// The document's tags and the text between them, the blank ones dropped.

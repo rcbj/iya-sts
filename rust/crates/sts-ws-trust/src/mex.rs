@@ -13,12 +13,12 @@
 //! marks [`Answer::code`], which is recorded and never sent.
 
 use sts_core::errors::{codes, ErrorCode};
-use sts_saml::request::parse_xml;
 use sts_xml::dom::{Document, NodeId};
 
 use crate::capabilities::{self, esc, Capabilities};
 use crate::metadata::{self, Flags};
 use crate::model::term;
+use crate::request::{parse, trimmed_text};
 use crate::xml_format::js_trim;
 
 /// The address, relative to the realm's base.
@@ -103,8 +103,7 @@ fn child(
 
 /// An element's text, trimmed; '' for none.
 fn text(doc: &Document, node: Option<NodeId>) -> String {
-    node.map(|n| js_trim(&doc.text(n)).to_string())
-        .unwrap_or_default()
+    node.map(|n| trimmed_text(doc, n)).unwrap_or_default()
 }
 
 /// The envelope version and the addressing one an answer is written in.
@@ -194,7 +193,7 @@ pub fn answer(
     issuer: &str,
     flags: &Flags,
 ) -> Answer {
-    let doc = match parse_xml(request, "request") {
+    let doc = match parse(request) {
         Ok(doc) => doc,
         Err(why) => {
             tracing::debug!("Caught in answer(): {why}");

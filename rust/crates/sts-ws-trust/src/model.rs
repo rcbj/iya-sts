@@ -118,6 +118,12 @@ pub fn relative(id: &str, name: &str, trust_ns: &str) -> String {
     format!("{trust_ns}{}", term(id, name))
 }
 
+/// `WsModel.message(id).element`: the local name a message is written by.
+// A hot path of every builder: no span.
+pub fn message_element(id: &str) -> &'static str {
+    text(&declared("messages", id)["element"])
+}
+
 /// `WsModel.childNames(id, flag)`: the local names of a message's children
 /// a flag marks, in the model's order.
 #[tracing::instrument(level = "debug")]
