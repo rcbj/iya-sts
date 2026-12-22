@@ -5291,6 +5291,7 @@ dependencies = [
  "flate2",
  "serde_json",
  "sts-core",
+ "sts-credentials",
  "sts-crypto",
  "sts-oauth",
  "tokio",

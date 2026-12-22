@@ -39,6 +39,8 @@ use sts_oid4vc::ports::{
 use sts_oid4vc::status_codec as codec;
 use sts_oid4vc::{VcError, VcResult};
 
+mod formats;
+
 static VECTORS: OnceLock<Option<Json>> = OnceLock::new();
 
 /// The named section, or `None` with a word about why.

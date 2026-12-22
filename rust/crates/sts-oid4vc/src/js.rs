@@ -125,6 +125,31 @@ pub fn stringify(value: Option<&Json>) -> String {
     }
 }
 
+/// The JSON Canonicalization Scheme (RFC 8785): members by the UTF-16 code
+/// units of their names, and numbers and strings as `JSON.stringify` writes
+/// them.
+pub fn jcs(value: &Json) -> String {
+    match value {
+        Json::Array(list) => {
+            let parts: Vec<String> = list.iter().map(jcs).collect();
+            format!("[{}]", parts.join(","))
+        }
+        Json::Object(map) => {
+            let mut members: Vec<(Vec<u16>, &String, &Json)> = map
+                .iter()
+                .map(|(k, v)| (k.encode_utf16().collect(), k, v))
+                .collect();
+            members.sort_by(|a, b| a.0.cmp(&b.0));
+            let parts: Vec<String> = members
+                .into_iter()
+                .map(|(_, k, v)| format!("{}:{}", js_string(k), jcs(v)))
+                .collect();
+            format!("{{{}}}", parts.join(","))
+        }
+        other => stringify(Some(other)),
+    }
+}
+
 /// `Number.isInteger(value)`, and the value.
 pub fn integer(value: Option<&Json>) -> Option<f64> {
     match value {
@@ -203,7 +228,7 @@ fn digits(text: &str, from: usize, count: usize) -> Option<i64> {
 
 /// Days from 1970-01-01 to a civil date (Howard Hinnant's algorithm); a day
 /// past the month's end runs on into the next, as `Date` counts it.
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+pub(crate) fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let (y, m) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;

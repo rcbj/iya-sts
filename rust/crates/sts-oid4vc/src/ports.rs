@@ -50,6 +50,66 @@ pub trait JosePolicy: Send + Sync {
     fn default_alg(&self) -> String;
 }
 
+/// Random values, which only `sts-crypto` makes.
+pub trait Randomness: Send + Sync {
+    fn bytes(&self, count: usize) -> VcResult<Vec<u8>>;
+    /// An integer from `min` up to and not including `max`.
+    fn integer(&self, min: u64, max: u64) -> VcResult<u64>;
+}
+
+/// The system's.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SystemRandom;
+
+impl Randomness for SystemRandom {
+    fn bytes(&self, count: usize) -> VcResult<Vec<u8>> {
+        Ok(sts_crypto::random::random_bytes(count)?)
+    }
+
+    fn integer(&self, min: u64, max: u64) -> VcResult<u64> {
+        Ok(sts_crypto::random::random_int(min, max)?)
+    }
+}
+
+/// The certificate path of something a wallet or an issuer sent, built and
+/// checked to anchors an administrator named (`certificate_trust.ts`, for
+/// the purpose `vc-issuer`).
+#[async_trait]
+pub trait CertificatePaths: Send + Sync {
+    /// `chain` is DER, the signer's certificate first and not empty;
+    /// `variant` is the profile its certificate is held to. A revocation
+    /// check may dial, and is the implementation's.
+    async fn path(
+        &self,
+        chain: &[Vec<u8>],
+        anchors_pem: &str,
+        now_ms: i64,
+        variant: Option<&str>,
+    ) -> PathAnswer;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PathAnswer {
+    /// The setting names no certificate, so nobody is trusted.
+    NoAnchors,
+    Refused(String),
+    Trusted(TrustedPath),
+}
+
+/// A path that was built and checked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrustedPath {
+    pub leaf_pem: String,
+    /// One relative name a line.
+    pub leaf_subject: String,
+    /// The certificate's own dates, as Node prints them.
+    pub leaf_valid_from: String,
+    pub leaf_valid_to: String,
+    pub leaf_valid_from_ms: i64,
+    pub leaf_valid_to_ms: i64,
+    pub anchor_pem: String,
+}
+
 /// `resourceBytes(url)`: the bytes of a JSON-LD context this service holds.
 /// It fetches none.
 pub trait HeldResources: Send + Sync {

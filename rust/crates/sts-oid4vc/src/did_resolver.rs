@@ -59,7 +59,8 @@ pub fn is_did(value: &str) -> bool {
 }
 
 /// `decodeURIComponent`, or `None` where it throws.
-fn decode_uri_component(text: &str) -> Option<String> {
+#[tracing::instrument(level = "trace", skip_all)]
+pub(crate) fn decode_uri_component(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;

@@ -18,6 +18,12 @@
 //! | [`did_resolver`] | `vc_did_resolver.ts` |
 //! | [`multikey`] | `vc_data_integrity.ts`'s key identifiers |
 //! | [`jws`] | signing a compact JWS with a key held elsewhere |
+//! | [`jose_cose`] | `vc_jose_cose.ts` |
+//! | [`data_integrity`] | `vc_data_integrity.ts`'s JCS suites |
+//! | [`mdoc`] | `vc_mdoc.ts` |
+//! | [`mdoc_issue`] | `vc_mdoc_issue.ts` |
+//! | [`sd_jwt`] | SD-JWT VC, from `vc_issuer.ts` and `vc_verifier.ts` |
+//! | [`checks`] | what each check of a presentation answered |
 //! | [`properties`] | `properties.ts` |
 //! | [`js`] | the JavaScript the sentences and values depend on |
 //!
@@ -34,17 +40,23 @@
 
 pub mod algorithms;
 pub mod cbor;
+pub mod checks;
 pub mod configs;
 pub mod cose_sign1;
+pub mod data_integrity;
 pub mod data_model;
 pub mod did;
 pub mod did_resolver;
 pub mod error;
+pub mod jose_cose;
 pub mod js;
 pub mod jws;
+pub mod mdoc;
+pub mod mdoc_issue;
 pub mod multikey;
 pub mod ports;
 pub mod properties;
+pub mod sd_jwt;
 pub mod status_codec;
 
 pub use error::{VcError, VcResult};

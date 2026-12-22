@@ -23,7 +23,9 @@
 //                break each rule;
 //   dids         Multikeys, did:key, did:jwk, the did:web identifiers and
 //                documents of a realm and of an application, the Domain
-//                Linkage Credentials and the resolver.
+//                Linkage Credentials and the resolver;
+//   formats      `oid4vc-format-vectors.js`'s sections, about a credential's
+//                bytes.
 //
 // THE SAME INPUTS EVERY RUN, the keys and signatures apart: the mutations
 // come from a fixed sequence. A builder is a tool, not service code, and
@@ -33,6 +35,8 @@
 const nodeCrypto = require('crypto');
 const path = require('path');
 const zlib = require('zlib');
+
+const formats = require('./oid4vc-format-vectors');
 
 const NOW = 1750000000;
 
@@ -968,7 +972,7 @@ const DID_KEYS = ['oid4vc.walletCompatibility', 'keys.postQuantumSigning',
   'oid4vci.ldpVcIssuerDid'];
 
 // `fn` under some settings, with what the settings and the policy answered.
-async function under(ROOT, settings, fn) {
+async function under(ROOT, settings, fn, more) {
   const config = require(path.join(ROOT, 'common/config'));
   const stsCrypto = require(path.join(ROOT, 'common/crypto'));
   const policy = stsCrypto.signaturePolicy;
@@ -979,7 +983,7 @@ async function under(ROOT, settings, fn) {
     }
   });
   const read = {};
-  DID_KEYS.forEach(function (key) {
+  DID_KEYS.concat(more || []).forEach(function (key) {
     read[key] = config.value(key);
   });
   const causes = {};
@@ -1318,7 +1322,10 @@ async function build(ROOT) {
     cose: coseVectors(ROOT, codec),
     references: referenceVectors(codec),
     model: modelVectors(ROOT),
-    dids: await didVectors(ROOT)
+    dids: await didVectors(ROOT),
+    formats: await formats.build(ROOT, function (settings, keys, fn) {
+      return under(ROOT, settings, fn, keys);
+    })
   };
 }
 
