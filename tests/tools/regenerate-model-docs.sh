@@ -118,6 +118,14 @@ docker run --rm --label com.docker.compose.project=none \
   "${TAG}" bash -c \
   "cp models/generated/saml.json /out/saml/saml.json && \
    chown $(id -u):$(id -g) /out/saml/saml.json"
+# sts-spiffe's copy of the SPIFFE model (#444, phase 9): the very file
+# spiffe/spiffe_model.ts reads, which the crate reads whole.
+mkdir -p rust/crates/sts-spiffe/src/generated
+docker run --rm --label com.docker.compose.project=none \
+  -v "${PWD}/rust/crates/sts-spiffe/src/generated:/out/spiffe" \
+  "${TAG}" bash -c \
+  "cp models/generated/spiffe.json /out/spiffe/spiffe.json && \
+   chown $(id -u):$(id -g) /out/spiffe/spiffe.json"
 # sts-authn-api's copy (#444, phase 5): the document /authn-api serves and
 # holds every answer to, as the image's model build wrote it.
 mkdir -p rust/crates/sts-authn-api/src/generated

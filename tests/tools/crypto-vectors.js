@@ -6262,6 +6262,12 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./saml-vectors.js').build(ROOT);
                    } },
+                 // SPIFFE's ids, model and attestation (#444 phase 9, the
+                 // `spiffe` slice): tests/tools/spiffe-vectors.js.
+                 { file: 'spiffe-node.json',
+                   build: function () {
+                     return require('./spiffe-vectors.js').build(ROOT);
+                   } },
                  // The token exchange's types, the `act` chain and who
                  // may act for whom (#444 phase 5, the `oauth8` slice):
                  // tests/tools/oauth8-vectors.js.
