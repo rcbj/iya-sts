@@ -1230,7 +1230,8 @@ impl OAuthStack {
 
     /// The ambient realm's key set, made where it has none yet, before an
     /// endpoint signs with it.
-    async fn ensure_keys(&self) {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn ensure_keys(&self) {
         if let Some(sets) = self.persistence.key_sets() {
             let realm = sts_core::realm::current_id();
             // THE POST-QUANTUM HALF TOO, where the realm signs with it
@@ -1260,7 +1261,8 @@ impl OAuthStack {
 
 /// A method nobody routed on these paths: Express's `Cannot <METHOD>`
 /// 404, as Node answers it (axum would say 405).
-async fn unrouted(request: AxumRequest) -> Response {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) async fn unrouted(request: AxumRequest) -> Response {
     let (parts, _) = request.into_parts();
     sts_http::not_found(parts.method, parts.uri, None).await
 }
