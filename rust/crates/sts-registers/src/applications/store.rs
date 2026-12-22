@@ -17,7 +17,7 @@
 use serde_json::{json, Map, Value};
 use sts_core::errors::codes;
 use sts_directory::directory::OPERATIONAL;
-use sts_directory::{Directory, DirectoryModel, Entry, EntryExt};
+use sts_directory::{Directory, DirectoryModel, Entry, EntryExt, Field};
 use sts_ldap::service_dn::{escape_dn_value, is_under, normalize_dn};
 
 use super::record::{generalized_time, label_for_with};
@@ -134,16 +134,7 @@ impl ApplicationRegistry {
 
     // `entriesUnder(applicationsDn())`, in the store's order.
     fn entries_under(dir: &Directory, r: usize) -> Vec<&Entry> {
-        let base = Self::applications_dn(dir, r);
-        let key = normalize_dn(Some(&base));
-        dir.realms()[r]
-            .entries
-            .values()
-            .filter(|e| {
-                is_under(Some(&e.dn), Some(&base))
-                    && normalize_dn(Some(&e.dn)) != key
-            })
-            .collect()
+        dir.in_container(r, "applications")
     }
 
     // `applicationEntry(identifier)`: at its DN, then the first entry
@@ -160,9 +151,16 @@ impl ApplicationRegistry {
         {
             return Some(direct);
         }
-        Self::entries_under(dir, r)
+        let base = Self::applications_dn(dir, r);
+        dir.realms()[r]
+            .entries
+            .holding(Field::Application, identifier)
             .into_iter()
-            .find(|e| e.first("appidentifier") == Some(identifier))
+            .map(|(_, e)| e)
+            .find(|e| {
+                e.first("appidentifier") == Some(identifier)
+                    && is_under(Some(&e.dn), Some(&base))
+            })
     }
 
     /// `readApplication(identifier)`.

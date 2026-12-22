@@ -1229,6 +1229,260 @@ impl Roles {
             "ownerProtected": flag}))
     }
 
+    // One consequence written back, and the names of the roles it changed;
+    // `failed` says what stays where the write is refused.
+    fn rewrite_each(
+        &self,
+        change: impl Fn(&RoleRow) -> Option<Value>,
+        failed: impl Fn(&RoleRow, &str),
+    ) -> Vec<String> {
+        // A CONSEQUENCE of a delete or a rename (#2971), so the
+        // directory's own write: no principal is asked for.
+        let _directory = sts_directory::ProtectedFields::enter_directory();
+        let mut changed = Vec::new();
+        for row in self.all() {
+            let Some(record) = change(&row) else {
+                continue;
+            };
+            let written = self.write(&row.name, &record);
+            if written.is_ok() {
+                changed.push(row.name);
+            } else {
+                failed(&row, &js::or_empty(written.answer.get("why")));
+            }
+        }
+        changed
+    }
+
+    // The names a role lists in one member field, where a consequence may
+    // write them: a console role's people and groups are the roster's.
+    fn member_list<'a>(row: &'a RoleRow, field: &str) -> &'a [String] {
+        match field {
+            "applications" => &row.applications,
+            "users" if !row.console => &row.users,
+            "groups" if !row.console => &row.groups,
+            _ => &[],
+        }
+    }
+
+    // The record of `row` with one field replaced.
+    fn record_with(row: &RoleRow, field: &str, list: Vec<String>) -> Value {
+        let mut record = Roles::record_with_owners(row, &row.owners);
+        record[field] = json!(list);
+        record
+    }
+
+    /// `forgetMember(field, name)`: a deleted member's name taken out of
+    /// every stored role that lists it. `field` is `users`, `groups` or
+    /// `applications`. Answers the roles changed.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn forget_member(&self, field: &str, name: &str) -> Vec<String> {
+        let wanted = js::lower(name);
+        if wanted.is_empty() {
+            return Vec::new();
+        }
+        let changed = self.rewrite_each(
+            |row| {
+                let held = Roles::member_list(row, field);
+                let kept: Vec<String> = held
+                    .iter()
+                    .filter(|one| js::lower(one) != wanted)
+                    .cloned()
+                    .collect();
+                (kept.len() != held.len())
+                    .then(|| Roles::record_with(row, field, kept))
+            },
+            |row, why| {
+                tracing::error!(
+                    "{}roles: could not take {field} \"{name}\" out of the \
+                     role \"{}\" after it was deleted: {why}",
+                    sts_core::log::tag(codes::STS_ADMIN_0919),
+                    row.name
+                );
+            },
+        );
+        if !changed.is_empty() {
+            tracing::info!(
+                "roles: the deleted {} \"{name}\" was taken out of {}.",
+                field.strip_suffix('s').unwrap_or(field),
+                changed.join(", ")
+            );
+        }
+        changed
+    }
+
+    /// `renameMember(field, from, to)`: a renamed member keeps its roles.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn rename_member(
+        &self,
+        field: &str,
+        from: &str,
+        to: &str,
+    ) -> Vec<String> {
+        let was = js::lower(from);
+        if was.is_empty() || to.is_empty() || was == js::lower(to) {
+            return Vec::new();
+        }
+        self.rewrite_each(
+            |row| {
+                let held = Roles::member_list(row, field);
+                if !held.iter().any(|one| js::lower(one) == was) {
+                    return None;
+                }
+                let mut list: Vec<String> = Vec::new();
+                for one in held {
+                    let one = if js::lower(one) == was { to } else { one };
+                    if !list.iter().any(|x| js::lower(x) == js::lower(one)) {
+                        list.push(one.to_string());
+                    }
+                }
+                Some(Roles::record_with(row, field, list))
+            },
+            |row, why| {
+                tracing::error!(
+                    "{}roles: could not rename {field} \"{from}\" to \
+                     \"{to}\" on the role \"{}\": {why}",
+                    sts_core::log::tag(codes::STS_ADMIN_0919),
+                    row.name
+                );
+            },
+        )
+    }
+
+    /// `forgetConferrer(identifier)`: a deleted application taken off
+    /// every role it conferred.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn forget_conferrer(&self, identifier: &str) -> Vec<String> {
+        let wanted = js::lower(identifier);
+        if wanted.is_empty() {
+            return Vec::new();
+        }
+        let changed = self.rewrite_each(
+            |row| {
+                let kept: Vec<String> = row
+                    .conferred_by
+                    .iter()
+                    .filter(|one| js::lower(one) != wanted)
+                    .cloned()
+                    .collect();
+                (kept.len() != row.conferred_by.len())
+                    .then(|| Roles::record_with(row, "conferredBy", kept))
+            },
+            |row, why| {
+                tracing::error!(
+                    "{}roles: the deleted application \"{identifier}\" \
+                     could not be taken off the clients conferring the role \
+                     \"{}\": {why}",
+                    sts_core::log::tag(codes::STS_ADMIN_0921),
+                    row.name
+                );
+            },
+        );
+        if !changed.is_empty() {
+            tracing::info!(
+                "roles: the deleted application \"{identifier}\" no longer \
+                 confers {}.",
+                changed.join(", ")
+            );
+        }
+        changed
+    }
+
+    /// `forgetApplicationRoles(identifier)`: the roles a deleted
+    /// application owns, deleted with it. The caller writes each one's
+    /// `roles.delete` audit row.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn forget_application_roles(&self, identifier: &str) -> Vec<String> {
+        let wanted = js::lower(identifier);
+        if wanted.is_empty() {
+            return Vec::new();
+        }
+        let _directory = sts_directory::ProtectedFields::enter_directory();
+        let mut deleted = Vec::new();
+        for row in self.all() {
+            if js::lower(&row.application) != wanted {
+                continue;
+            }
+            let gone = self.remove(&row.name);
+            if gone.is_ok() {
+                deleted.push(row.name);
+            } else {
+                tracing::error!(
+                    "{}roles: the role \"{}\" of the deleted application \
+                     \"{identifier}\" could not be deleted: {}",
+                    sts_core::log::tag(codes::STS_ADMIN_0924),
+                    row.name,
+                    js::or_empty(gone.answer.get("why"))
+                );
+            }
+        }
+        if !deleted.is_empty() {
+            tracing::info!(
+                "roles: the deleted application \"{identifier}\" took its \
+                 roles with it: {}.",
+                deleted.join(", ")
+            );
+        }
+        deleted
+    }
+
+    // `replaceOwner(from, to)`: an owner DN moved, or taken off where `to`
+    // is empty.
+    fn replace_owner(&self, from: &str, to: &str) -> Vec<String> {
+        let was = owner_key(js::trim(from));
+        let now = js::trim(to);
+        if was.is_empty() || was == owner_key(now) {
+            return Vec::new();
+        }
+        self.rewrite_each(
+            |row| {
+                let names = |one: &String| owner_key(js::trim(one)) == was;
+                if !row.owners.iter().any(names) {
+                    return None;
+                }
+                let mut owners: Vec<String> = Vec::new();
+                for one in &row.owners {
+                    let value = if names(one) { now } else { one.as_str() };
+                    if !value.is_empty()
+                        && !owners
+                            .iter()
+                            .any(|o| owner_key(o) == owner_key(value))
+                    {
+                        owners.push(value.to_string());
+                    }
+                }
+                Some(Roles::record_with_owners(row, &owners))
+            },
+            |row, why| {
+                tracing::error!(
+                    "{}roles: could not {} the role \"{}\": {why}",
+                    sts_core::log::tag(codes::STS_ADMIN_0922),
+                    if now.is_empty() {
+                        format!("take the deleted owner {from} off")
+                    } else {
+                        format!("move the owner {from} to {now} on")
+                    },
+                    row.name
+                );
+            },
+        )
+    }
+
+    /// `forgetOwner(dn)`: a deleted person or group owns no role.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn forget_owner(&self, dn: &str) -> Vec<String> {
+        self.replace_owner(dn, "")
+    }
+
+    /// `renameOwner(from, to)`: a renamed one still owns what it owned.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn rename_owner(&self, from: &str, to: &str) -> Vec<String> {
+        if js::trim(to).is_empty() {
+            return Vec::new();
+        }
+        self.replace_owner(from, to)
+    }
+
     /// `seedNativeRoles()`: each native role made where it is missing, and
     /// the groups the SSF and report roles name.
     #[tracing::instrument(level = "debug", skip(self))]

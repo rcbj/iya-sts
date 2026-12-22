@@ -54,6 +54,9 @@ mod views;
 #[cfg(test)]
 #[path = "admin_create_cost.rs"]
 mod create_cost;
+#[cfg(test)]
+#[path = "admin_register_tests.rs"]
+mod register_tests;
 
 use axum::http::HeaderMap;
 use serde_json::{json, Value as Json};
@@ -330,13 +333,15 @@ impl rp::RosterDirectory for Roster {
         dn: &str,
         attributes: &Json,
         origin: &str,
-        _claimed: &str,
+        claimed: &str,
     ) -> Json {
-        // NOT PORTED: the directory's own refusal of a write that takes a
-        // Security Administrator away without the claim (#3072), so nothing
-        // reads `_claimed` yet. `writeGroupEntry()`: the roster's writes (`rbac/grant`,
+        // `writeGroupEntry()`: the roster's writes (`rbac/grant`,
         // `rbac/revoke`, the bootstrap administrator's seeding) through the
-        // directory's group writer, in the roster's realm.
+        // directory's group writer, in the roster's realm. The directory
+        // itself refuses one that takes a Security Administrator away
+        // without the claim (#3072).
+        let _claim = (!claimed.is_empty())
+            .then(|| sts_directory::RosterClaim::hold(claimed));
         groups::write_group_json(
             &self.dir,
             &self.dir.settings,
@@ -393,19 +398,9 @@ impl rp::RoleDirectory for RoleDir {
             let Some(r) = LiveDir::realm_index(t, &realm::current_id()) else {
                 return Vec::new();
             };
-            let roles = format!("ou=roles,{}", t.realms()[r].base);
-            let key = sts_ldap::service_dn::normalize_dn(Some(&roles));
-            t.realms()[r]
-                .entries
-                .iter()
-                .filter(|(k, e)| {
-                    **k != key
-                        && sts_ldap::service_dn::is_under(
-                            Some(&e.dn),
-                            Some(&roles),
-                        )
-                })
-                .map(|(_, e)| {
+            t.in_container(r, "roles")
+                .into_iter()
+                .map(|e| {
                     let mut o =
                         sts_registers::applications::store::StoredApplication::of(e)
                             .to_json();
@@ -438,16 +433,10 @@ impl rp::RoleDirectory for RoleDir {
             return rp::Marked::plain(json!(false));
         };
         let roles = format!("ou=roles,{}", tree.realms()[r].base);
-        let roles_key = sts_ldap::service_dn::normalize_dn(Some(&roles));
         let in_roles: Vec<(String, Option<String>, Option<String>)> = tree
-            .realms()[r]
-            .entries
-            .iter()
-            .filter(|(k, e)| {
-                **k != roles_key
-                    && sts_ldap::service_dn::is_under(Some(&e.dn), Some(&roles))
-            })
-            .map(|(_, e)| {
+            .in_container(r, "roles")
+            .into_iter()
+            .map(|e| {
                 (
                     e.first("cn").unwrap_or("").to_string(),
                     Some(e.dn.clone()),
@@ -529,11 +518,31 @@ impl rp::RoleDirectory for RoleDir {
             },
         }
     }
-    fn delete_role(&self, _name: &str) -> bool {
-        false
+    fn delete_role(&self, name: &str) -> bool {
+        let mut tree =
+            self.0.tree.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(r) = LiveDir::realm_index(&tree, &realm::current_id()) else {
+            return false;
+        };
+        let dn = tree
+            .in_container(r, "roles")
+            .into_iter()
+            .find(|e| {
+                e.first("cn").unwrap_or("").to_lowercase()
+                    == name.to_lowercase()
+            })
+            .map(|e| e.dn.clone());
+        dn.is_some_and(|dn| tree.remove_entry(r, &dn, "roles").is_some())
     }
-    fn resolve_owner(&self, _text: &str) -> Json {
-        json!({ "kind": "", "dn": "", "name": "" })
+    fn resolve_owner(&self, text: &str) -> Json {
+        self.0.with(|t| {
+            let (kind, dn, name) =
+                match LiveDir::realm_index(t, &realm::current_id()) {
+                    Some(r) => groups::Groups { tree: t, r }.owner_of(text),
+                    None => Default::default(),
+                };
+            json!({ "kind": kind, "dn": dn, "name": name })
+        })
     }
     fn name_for_subject(&self, subject: &str) -> String {
         self.0
@@ -981,6 +990,14 @@ impl rp::PersonWriter for PersonWriter {
                     code: Some(codes::STS_LDAP_0005),
                 };
             }
+            if let Some(max) = tree.full() {
+                return Self::refused(
+                    codes::STS_LDAP_0007,
+                    format!(
+                        "This directory holds its maximum of {max} entries."
+                    ),
+                );
+            }
             let mut attributes: indexmap::IndexMap<String, Vec<String>> =
                 indexmap::IndexMap::new();
             attributes.insert(
@@ -995,6 +1012,7 @@ impl rp::PersonWriter for PersonWriter {
             // the catalogue and the editor's rows (STS-LDAP-0047, 0106).
             let supplied = match sts_registers::persona::person_attributes_from(
                 &options["attributes"],
+                &sts_registers::persona::EditableRow::of_realm(&tree, r),
             ) {
                 Ok(s) => s,
                 Err((code, value)) => {
@@ -2354,9 +2372,10 @@ impl AdminStack {
         let settings = parts.settings.clone();
         let mode = parts.mode.clone();
         let domain = settings.value_of("global.domain");
-        let tree = Arc::new(Mutex::new(Directory::new(
-            &realm::base_dn_of_domain(domain.as_str()),
-        )));
+        let tree = Arc::new(Mutex::new(
+            Directory::new(&realm::base_dn_of_domain(domain.as_str()))
+                .with_settings(settings.clone()),
+        ));
         let dir = LiveDir::new(
             settings.clone(),
             parts.registry.clone(),

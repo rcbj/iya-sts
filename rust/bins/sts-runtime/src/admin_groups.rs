@@ -153,6 +153,15 @@ pub fn write_group_json(
                 if let WriteRefusal::Stored(e) = &why {
                     out["errors"] = json!([e.message.clone()]);
                 }
+                if let WriteRefusal::Dangling(members) = &why {
+                    out["members"] = json!(members);
+                }
+                if let WriteRefusal::Roster(refused) = &why {
+                    out["errors"] = json!([refused.sentence]);
+                    if let Some(key) = &refused.claim_key {
+                        out["claimKey"] = json!(key);
+                    }
+                }
                 out
             }
             Ok(_) => {
@@ -277,7 +286,8 @@ impl<'a> Groups<'a> {
     }
 
     /// `resolveServiceAccountOwner(value)`: `{kind, dn, name}`.
-    fn owner_of(&self, value: &str) -> (String, String, String) {
+    // A hot path (asked per owner of a listing), so it carries no span.
+    pub fn owner_of(&self, value: &str) -> (String, String, String) {
         let text = value.trim();
         let mut stored = if text.is_empty() {
             None
@@ -514,7 +524,10 @@ pub enum WriteRefusal {
     NotAGroup,
     Full(i64),
     NoParent(String),
-    Dangling,
+    /// The members it would add that name nothing stored here.
+    Dangling(Vec<String>),
+    /// The Security Administrator roster's rule (#3072).
+    Roster(sts_directory::RosterRefusal),
     Stored(sts_directory::LdapError),
 }
 
@@ -526,7 +539,8 @@ impl WriteRefusal {
             WriteRefusal::NotAGroup => codes::STS_LDAP_0048,
             WriteRefusal::Full(_) => codes::STS_LDAP_0007,
             WriteRefusal::NoParent(_) => codes::STS_LDAP_0006,
-            WriteRefusal::Dangling => codes::STS_LDAP_0212,
+            WriteRefusal::Dangling(_) => codes::STS_LDAP_0212,
+            WriteRefusal::Roster(refused) => refused.code,
             WriteRefusal::Stored(e) => e.code.unwrap_or(codes::STS_LDAP_0008),
         }
     }
@@ -537,7 +551,8 @@ impl WriteRefusal {
             WriteRefusal::NotAGroup => "notAGroup",
             WriteRefusal::Full(_) => "full",
             WriteRefusal::NoParent(_) => "noParent",
-            WriteRefusal::Dangling => "danglingMember",
+            WriteRefusal::Dangling(_) => "danglingMember",
+            WriteRefusal::Roster(refused) => refused.reason(),
             WriteRefusal::Stored(_) => "nul",
         }
     }
@@ -601,41 +616,12 @@ pub fn write_group(
         if tree.get(r, &parent).is_none() {
             return Err(WriteRefusal::NoParent(parent));
         }
-        // `membersNamingNothing(before, after)`: a member the write ADDS
-        // must name a stored entry.
-        let mut missing: Vec<String> = Vec::new();
-        for (name, uid) in MEMBER_ATTRIBUTES {
-            let fold = |v: &str| {
-                if uid {
-                    v.trim().to_lowercase()
-                } else {
-                    normalize_dn(Some(v))
-                }
-            };
-            let had: Vec<String> = existing
-                .as_ref()
-                .map(|e| e.values(name).iter().map(|v| fold(v)).collect())
-                .unwrap_or_default();
-            for (k, values) in &attributes {
-                if k.to_lowercase() != name {
-                    continue;
-                }
-                for value in values {
-                    let raw = value.trim();
-                    if had.contains(&fold(raw)) {
-                        continue;
-                    }
-                    let there = if uid {
-                        tree.existing_user_entry(r, raw).is_some()
-                    } else {
-                        !raw.is_empty() && tree.get(r, raw).is_some()
-                    };
-                    if !there {
-                        missing.push(raw.to_string());
-                    }
-                }
-            }
-        }
+        // A member the write ADDS must name a stored entry.
+        let missing = tree.members_naming_nothing(
+            r,
+            existing.as_ref().map(|e| &e.attributes),
+            &attributes,
+        );
         if !missing.is_empty() {
             tracing::info!(
                 "{}ldap: not writing {}; it would list {}, and nothing is \
@@ -644,7 +630,17 @@ pub fn write_group(
                 dn,
                 missing.join(", ")
             );
-            return Err(WriteRefusal::Dangling);
+            return Err(WriteRefusal::Dangling(missing));
+        }
+        let after = attributes
+            .iter()
+            .map(|(k, v)| (k.to_lowercase(), v.clone()))
+            .collect();
+        if let Some(refused) = existing
+            .as_ref()
+            .and_then(|e| tree.roster_refusal(r, dn, &e.attributes, &after))
+        {
+            return Err(WriteRefusal::Roster(refused));
         }
         let created = existing.as_ref().and_then(|e| e.created_at.clone());
         let origin = existing
@@ -833,6 +829,7 @@ impl rp::GroupWriter for GroupWriter {
                 let reason = why.reason();
                 let error = match &why {
                     WriteRefusal::Stored(e) => e.message.clone(),
+                    WriteRefusal::Roster(refused) => refused.sentence.clone(),
                     WriteRefusal::Full(max) => format!(
                         "This directory holds its maximum of {max} entries \
                          (ldap.maxEntries). Nothing was written."
