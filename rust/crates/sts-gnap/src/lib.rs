@@ -29,6 +29,7 @@
 //! | [`callers`], [`issuing`], [`grants`], [`manage`] | `gnap/gnap_grants.ts` |
 //! | [`interact`] | the rules of `gnap/gnap_interact.ts` |
 //! | [`revocation`] | `gnap/gnap_revocation.ts` |
+//! | [`resource_servers`] | `gnap/gnap_rs.ts` |
 //! | [`tokens`] | `gnap/gnap_tokens.ts` |
 //! | [`token_macaroon`] | `gnap/token_macaroon.ts` and its codec |
 //! | [`token_biscuit`] | `gnap/token_biscuit.ts`, its engine a trait |
@@ -61,6 +62,7 @@ pub mod proof;
 pub mod push;
 pub mod refusal;
 pub mod request;
+pub mod resource_servers;
 pub mod revocation;
 pub mod rights;
 pub mod schemas;

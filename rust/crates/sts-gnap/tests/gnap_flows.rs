@@ -32,6 +32,7 @@ use sts_gnap::ownership::{DirectoryFacts, Fetched, OwnershipPorts};
 use sts_gnap::proof::{Claimed, MtlsTrust, NotVouched, ProofHistory, TlsPeer};
 use sts_gnap::push::{PushRefusal, PushSettings};
 use sts_gnap::refusal::Refusal;
+use sts_gnap::resource_servers::Demand;
 use sts_gnap::rights::{
     Interaction, LeftOut, Nonconformance, Question, Ruling, Verdict,
 };
@@ -529,7 +530,7 @@ impl RightsPolicy for World {
         } else {
             json!({ "seen_by": resource_server })
         };
-        json!({ "access": access, "claims": claims })
+        json!({ "rights": access, "claims": claims })
     }
     fn is_protected(&self, _name: &str) -> bool {
         false
@@ -935,13 +936,41 @@ impl TokenMint for Mint<'_> {
     }
     async fn check(
         &self,
-        _format: &str,
+        format: &str,
         _value: &str,
-        _with: &VerifyContext,
+        with: &VerifyContext,
     ) -> Result<Verified, Refusal> {
-        Err(Refusal::failed("nothing is checked here"))
+        let held_to = &with.presentation;
+        let code = match held_to.audience.as_deref() {
+            Some("the wrong audience") => Some(codes::STS_GNAP_0305),
+            _ if held_to.required_access == Some(json!("too much")) => {
+                Some(codes::STS_GNAP_0308)
+            }
+            _ => None,
+        };
+        if let Some(code) = code {
+            return Err(Refusal::new(code, "made to fail"));
+        }
+        Ok(Verified {
+            model: json!({
+                "format": format, "now": held_to.now,
+                "audience": held_to.audience, "base": with.base,
+                "key": held_to.key.as_ref().map(|key| key.to_json()),
+                "access": held_to.required_access, "rs": with.rs_identity,
+            }),
+            attenuated: false,
+        })
     }
-    async fn ensure_key(&self, _resource_server: &str) -> Result<(), String> {
+    async fn ensure_key(&self, resource_server: &str) -> Result<(), String> {
+        let app = self.0.application(resource_server).unwrap();
+        if app.value("gnapMacaroonKey").as_deref() != Some("a key") {
+            self.0.seen(&Seen {
+                identifier: resource_server,
+                kind: Some("gnap-resource-server"),
+                fields: vec![("gnapMacaroonKey", "a key".to_string())],
+                ..Seen::default()
+            });
+        }
         Ok(())
     }
 }
@@ -1104,6 +1133,30 @@ async fn take(world: &World, step: &Json) -> Json {
         "manage" => {
             let sent = Sent::read(&step["request"]);
             answered(grants.manage(&sent.incoming(), text("handle")).await)
+        }
+        "introspect" => {
+            let sent = Sent::read(&step["request"]);
+            answered(grants.introspect(&sent.incoming()).await)
+        }
+        "register" => {
+            let sent = Sent::read(&step["request"]);
+            answered(grants.register_resources(&sent.incoming()).await)
+        }
+        "present" => {
+            let sent = Sent::read(&step["request"]);
+            let asked = &step["demand"];
+            let demand = Demand {
+                audience: asked["audience"].as_str().map(str::to_string),
+                required_access: asked.get("requiredAccess").cloned(),
+            };
+            let got = grants.authenticate(&sent.incoming(), &demand).await;
+            match got {
+                Ok(one) => json!({
+                    "model": one.verified.model, "method": one.method,
+                    "jti": one.record["jti"],
+                }),
+                Err(e) => answered(Err(e)),
+            }
         }
         "follow" => {
             let how = if text("mode") == "app" {
@@ -1465,6 +1518,40 @@ async fn an_approval_page_is_answered_once() {
             .map(str::to_string)
             .collect();
         assert!(references.len() <= 1, "{references:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn a_proof_presents_a_token_once() {
+    let Some(v) = vectors() else { return };
+    let wanted = |step: &Json| {
+        step["op"] == "present" && step["out"]["method"] == "httpsig"
+    };
+    for (world, step) in worlds_before(v, 12, wanted).await {
+        world.held().any_proof = false;
+        let (_, answers) = all_at_once(world, step).await;
+        assert_eq!(answers.iter().filter(|a| won(a)).count(), 1);
+        for lost in answers.iter().filter(|a| !won(a)) {
+            assert_eq!(lost["code"], "STS-GNAP-0276");
+        }
+    }
+}
+
+#[tokio::test]
+async fn two_authorization_fields_present_no_token() {
+    let Some(v) = vectors() else { return };
+    let wanted =
+        |step: &Json| step["op"] == "present" && step["out"]["jti"].is_string();
+    for (world, step) in worlds_before(v, 5, wanted).await {
+        let mint = Mint(&world);
+        let grants = Grants::new(&world, &mint);
+        let mut sent = Sent::read(&step["request"]);
+        let field = sent.headers.iter().find(|h| h.0 == "authorization");
+        let field = field.unwrap().clone();
+        sent.headers.push(field);
+        let demand = Demand::default();
+        let got = grants.authenticate(&sent.incoming(), &demand).await;
+        assert_eq!(got.unwrap_err().code, codes::STS_GNAP_0540);
     }
 }
 

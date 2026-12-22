@@ -134,9 +134,11 @@ function applicationsOf(made) {
                           gnapKey: member(made.d) }, { registeredBy: '' }),
     app('rs-photo', server, { gnapKey: member(made.r),
       gnapResourceServerUri: ['https://photo.example/api'],
+      gnapInstanceId: 'rs-instance',
       gnapAccessTokenFormat: 'macaroon' }),
     app('rs-pay', server, { gnapKey: member(made.s),
-      gnapResourceServerUri: ['https://pay.example'] }),
+      gnapResourceServerUri: ['https://pay.example'],
+      gnapAllowedAccess: ['pay', 'level', 'read'] }),
     app('plain', ['oauth-client'], {}, { allowedProtocols: ['oauth2'] })
   ];
 }
@@ -267,7 +269,7 @@ function worldOf(at, made, changes) {
         })[0] || '';
     },
     introspectionView: function (access, server, username) {
-      return { access: access, claims: username ? { seen_by: server } : {} };
+      return { rights: access, claims: username ? { seen_by: server } : {} };
     }
   };
   const judge = function (asked) {
@@ -529,6 +531,19 @@ function worldOf(at, made, changes) {
     },
     macaroonKeyFor: function () {
       return 'a key';
+    },
+    // What it was asked to hold the token to is the answer.
+    verify: async function (format, value, how) {
+      const refused = { 'the wrong audience': 'STS-GNAP-0305' }[how.audience];
+      const short = how.requiredAccess === 'too much';
+      return refused || short
+        ? errorCodes.mark({ ok: false, why: 'made to fail' },
+                          refused || 'STS-GNAP-0308')
+        : { ok: true, model: { format: format, now: how.now,
+                               audience: how.audience, base: how.base,
+                               key: how.presentedKey,
+                               access: how.requiredAccess,
+                               rs: how.rsIdentity } };
     }
   });
   const signals = {
@@ -625,6 +640,9 @@ function worldOf(at, made, changes) {
   grants.sendFinish = async function (grant, uri, message) {
     tell('push', [grant.id, uri, message]);
   };
+
+  const rs = make('gnap_rs', 'GnapRs', Object.assign({}, common, {
+    proof: proof, revocation: revocation }));
 
   // The routes, with a browser made here.
   const routes = {};
@@ -899,6 +917,27 @@ function worldOf(at, made, changes) {
       return step('manage', { request: request, handle: handle },
         async function () {
           return answered(await grants.manageToken(asReq(request), handle));
+        });
+    },
+    // A resource server.
+    ask: function (op, body, how) {
+      const request = signed('POST', op === 'introspect' ? '/gnap/introspect'
+        : '/gnap/rs/resource', body, how);
+      return step(op, { request: request }, async function () {
+        return answered(await rs[op](asReq(request)));
+      });
+    },
+    present: function (method, how) {
+      const request = signed(method, '/thing', undefined, how);
+      if (how.scheme) {
+        request.headers.authorization = how.scheme;
+      }
+      return step('present', { request: request, demand: how.demand },
+        async function () {
+          const got = await rs.authenticate(asReq(request), Object.assign(
+            { base: BASE }, how.demand));
+          return got.ok ? { model: got.model, method: got.method,
+                            jti: got.record.jti } : answered(got);
         });
     },
     // The browser.
@@ -1360,6 +1399,62 @@ async function walk(world, keys, random) {
                                  form: random.chance(0.4)
                                    ? { lim_t0r0_count: '2' } : undefined });
   };
+  const served = async function () {
+    const by = random.chance(0.9) ? keys.r : keys.s;
+    const how = { key: random.chance(0.04) ? keys.other : by };
+    const server = random.pick([{ key: { proof: 'httpsig', jwk: by.jwk } },
+      { key: { proof: 'httpsig', jwk: by.jwk } }, 'rs-instance']);
+    const kind = random.upto(5);
+    if (kind === 0) {
+      const access = random.pick([[right('photo', { identifier: 'p1',
+        actions: ['read'] })], [right('pay')], ['read'],
+        [right('photo', { identifier: 'p1' }), right('album')], []]);
+      const body = { access: access, resource_server: server };
+      if (random.chance(0.3)) {
+        body.token_formats_supported = random.pick([['macaroon', 'zcap'],
+          ['zcap', 'macaroon'], ['none'], []]);
+      }
+      if (random.chance(0.3)) {
+        body.token_introspection_required = random.chance(0.7);
+      }
+      if (random.chance(0.3)) {
+        body.resource_owners = { p1: random.pick(['uid=alice,ou=people',
+          'uid=nobody,ou=people', 'text']) };
+      }
+      await world.ask('register', body, how);
+      if (random.chance(0.4)) {
+        await world.ask('register', body, how);
+      }
+      return;
+    }
+    if (!tokens.length) {
+      return;
+    }
+    const token = random.pick(tokens);
+    if (kind < 3) {
+      const body = { access_token: random.chance(0.05) ? 'nothing'
+        : token.value, resource_server: server };
+      if (random.chance(0.3)) {
+        body.proof = random.pick(['httpsig', 'httpsig', 'mtls']);
+      }
+      if (random.chance(0.3)) {
+        body.access = random.pick([[right('photo', { actions: ['read'] })],
+          [right('album')], [right('pay')]]);
+      }
+      await world.ask('introspect', body, how);
+      return;
+    }
+    const demand = random.pick([{}, {}, { audience: 'rs-photo' },
+      { audience: 'the wrong audience' }, { requiredAccess: 'too much' },
+      { requiredAccess: [right('photo')] }]);
+    const scheme = random.pick([undefined, undefined, undefined,
+      'Bearer ' + token.value, 'bearer  ' + token.value, 'gnap ' +
+      token.value, 'GNAP', 'Basic x', 'GNAP nothing', 'GNAP a b']);
+    await world.present(random.pick(['GET', 'POST']), { key:
+      random.chance(0.08) ? keys.other : token.key, token: token.value,
+                                                       scheme: scheme,
+                                                       demand: demand });
+  };
   const elsewhere = async function () {
     const kind = random.upto(13);
     const grant = random.pick(hold);
@@ -1432,7 +1527,9 @@ async function walk(world, keys, random) {
     const grant = !hold.length ? null
       : random.chance(0.7) ? hold[hold.length - 1] : random.pick(hold);
     const kind = random.upto(24);
-    if (kind % 2 && ownerQueue) {
+    if (tokens.length && random.chance(0.35)) {
+      await served();
+    } else if (kind % 2 && ownerQueue) {
       await owned();
     } else if (!grant || kind < 2) {
       await requested();
@@ -1446,8 +1543,11 @@ async function walk(world, keys, random) {
       await managed();
     } else if (kind < 21 && tokens.length) {
       await derived();
-    } else if (kind < 23) {
+    } else if (kind < 22) {
       await owned();
+    } else if (kind < 23) {
+      await served();
+      await served();
     } else {
       await elsewhere();
     }
@@ -1463,6 +1563,8 @@ const VARIANTS = [{}, {}, {}, { settings: { 'gnap.ownerApproval': true } },
                 'gnap.ownerApproval': true } },
   { settings: { 'gnap.durableTokens': true, 'gnap.keyRotation': false } },
   { settings: { 'gnap.continueAfterApproval': false } },
+  { settings: { 'gnap.introspection': false } },
+  { settings: { 'gnap.resourceRegistration': false } },
   { settings: { 'gnap.tokenManagement': false,
                 'gnap.tokenDerivation': false } },
   { settings: { 'gnap.instanceIds': false, 'gnap.pushFinish': false,
@@ -1477,7 +1579,7 @@ const HASHES = ['sha-256', 'sha-256-128', 'sha-256-120', 'sha-256-96',
 async function build(at, tools) {
   const keys = keysOf(tools.made);
   const flows = [];
-  for (let n = 0; n < 900; n++) {
+  for (let n = 0; n < 1200; n++) {
     const variant = VARIANTS[n % VARIANTS.length];
     const world = worldOf(at, keys, variant);
     try {

@@ -4,7 +4,7 @@
 [package]
 name = "sts-gnap"
 version = "0.1.0"
-description = "GNAP (gnap/; RFC 9635 and RFC 9767): the documents and their model, access rights and their limits, client keys, the key proofs and the access token formats. A library; nothing here is a route yet."
+description = "GNAP (gnap/; RFC 9635 and RFC 9767): the documents and their model, access rights and their limits, client keys, the key proofs, the access token formats, the grant from request to end, and what a resource server asks. A library; nothing here is a route yet."
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
