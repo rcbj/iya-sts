@@ -17,6 +17,7 @@ members = [
   "crates/sts-core",
   "crates/sts-xacml",
   "crates/sts-oauth",
+  "crates/sts-oid4vc",
   "crates/sts-mgmt-api",
   "crates/sts-model",
   # The API types sts-model gathers (models/lib/rust_lib.mjs, `SPLIT`).
@@ -87,6 +88,7 @@ sts-cluster = { path = "crates/sts-cluster" }
 sts-http = { path = "crates/sts-http" }
 sts-xacml = { path = "crates/sts-xacml" }
 sts-oauth = { path = "crates/sts-oauth" }
+sts-oid4vc = { path = "crates/sts-oid4vc" }
 sts-mgmt-api = { path = "crates/sts-mgmt-api" }
 sts-model = { path = "crates/sts-model" }
 sts-xml = { path = "crates/sts-xml" }

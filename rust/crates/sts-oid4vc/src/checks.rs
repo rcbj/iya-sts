@@ -1,0 +1,61 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What a check answered, in the words an operator and a relying party read.
+
+use serde_json::{json, Value as Json};
+
+/// One check of a presentation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Check {
+    pub name: &'static str,
+    pub ok: bool,
+    pub detail: String,
+}
+
+/// The checks of one presentation, in the order they were made. It holds
+/// when there is at least one and every one passed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Checks(Vec<Check>);
+
+impl Checks {
+    /// Records one, and answers whether it passed.
+    #[tracing::instrument(level = "trace", skip(self, detail))]
+    pub fn add(
+        &mut self,
+        name: &'static str,
+        ok: bool,
+        detail: impl Into<String>,
+    ) -> bool {
+        self.0.push(Check {
+            name,
+            ok,
+            detail: detail.into(),
+        });
+        ok
+    }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn ok(&self) -> bool {
+        !self.0.is_empty() && self.0.iter().all(|one| one.ok)
+    }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn list(&self) -> &[Check] {
+        &self.0
+    }
+
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn to_json(&self) -> Json {
+        self.0
+            .iter()
+            .map(|c| json!({ "name": c.name, "ok": c.ok, "detail": c.detail }))
+            .collect()
+    }
+}
+
+/// A sentence with exactly one full stop at its end.
+#[tracing::instrument(level = "trace", skip_all)]
+pub fn sentence(text: &str) -> String {
+    format!("{}.", text.trim_end_matches('.'))
+}
