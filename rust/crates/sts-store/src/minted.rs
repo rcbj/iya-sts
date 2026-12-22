@@ -24,6 +24,7 @@
 //!   audit ring) is never put into this process's store: it goes to the
 //!   fan-in (`fan_in.rs`), which the reporting code sums.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -36,6 +37,8 @@ use sts_core::realm::{self, RealmRegistry};
 use sts_core::realm_store::{DeclaredHandle, Merge, Retain, StoreHandles};
 use sts_core::settings::Settings;
 
+use crate::batch::FlushBatch;
+use crate::committer::{Committer, Fate, Poison};
 use crate::driver::{
     ChangeRow, Driver, MergedRow, MintedDecided, MintedFilter, MintedMerge,
     MintedRow, MintedWrite, PurgeKind,
@@ -44,14 +47,18 @@ use crate::fan_in::FanIn;
 use crate::keystore::DataKeys;
 use crate::side::{IndexHooks, SESSIONS_HANDLE};
 
+/// What a flush answers when a value it held can never be stored.
+pub(crate) const DROPPED: &str =
+    "a value the store can never hold was not stored";
 /// What a row's NAME is sealed and digested under.
 const NAME_LABEL: &str = "minted-key";
 /// What a row's BODY is sealed under.
 const BODY_LABEL: &str = "minted-rows";
 const EXPIRY_PURGE_BATCH: i64 = 5000;
 const EXPIRY_PURGE_MAX_BATCHES: usize = 20;
-/// A realm another node is creating writes its minted rows and its registry
-/// row in two transactions; an hour is far longer than the gap.
+/// A realm another node is creating may have its minted rows stored before
+/// its registry row (a Node process of an older build, a realm marked after
+/// the journal was taken); an hour is far longer than the gap.
 const ORPHAN_GRACE_MS: i64 = 60 * 60 * 1000;
 
 /// A page read ahead: `(handle, realm, key)` to the row, or `None` for
@@ -60,10 +67,41 @@ type Page = HashMap<(String, String, String), Option<MintedRow>>;
 
 type Journal = BTreeMap<String, BTreeMap<String, BTreeSet<String>>>;
 
+thread_local! {
+    // `restoring` for one synchronous step, ON THIS THREAD ONLY. As a flag
+    // of the process it silenced every other thread's write while one row
+    // was applied, so a session made at that moment was never stored; and
+    // two threads that applied at once could each put back what the other
+    // had set, which left it on, and nothing journalled, for good.
+    static RESTORING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs one step whose writes are what the store already holds.
+fn restoring<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            RESTORING.set(self.0);
+        }
+    }
+    let _restore = Restore(RESTORING.replace(true));
+    f()
+}
+
+/// The journal taken for one flush, and what it comes to.
+pub(crate) struct TakenMinted {
+    journal: Journal,
+    at: u64,
+    written: u64,
+    deleted: u64,
+    unsealable: u64,
+    pub(crate) upserts: Vec<MintedWrite>,
+    pub(crate) deletes: Vec<MintedWrite>,
+}
+
 #[derive(Default)]
 struct State {
     journal: Journal,
-    restoring: bool,
     stopped: bool,
     asked: bool,
     generation: u64,
@@ -216,8 +254,11 @@ impl Minted {
     /// whole-store write, journalled as the empty key.
     pub fn note(&self, handle: &str, realm: &str, key: Option<&str>) {
         let ask = {
+            if RESTORING.get() {
+                return;
+            }
             let mut st = self.state();
-            if st.restoring || st.stopped {
+            if st.stopped {
                 return;
             }
             st.journal
@@ -326,20 +367,63 @@ impl Minted {
         (at.is_finite() && at > 0.0).then_some(at.floor() as i64)
     }
 
-    /// `flush()`: every journalled key written, sealed, or deleted. One at a
-    /// time; on failure the keys go back into the journal. Answers whether
-    /// anything was written.
+    /// `flush()` of the minted rows alone, one at a time: what a stop
+    /// writes last. A flush of the process takes them with the other parts
+    /// (`Persistence::flush()`), in one transaction.
     pub async fn flush(&self, keys: &Arc<DataKeys>) -> Result<bool, String> {
         self.flushing.run(|| self.flush_now(keys)).await
     }
 
+    /// This process's turn to take the journal, held until what was taken is
+    /// settled or given back.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn turn(&self) -> tokio::sync::MutexGuard<'_, impl Sized> {
+        self.flushing.hold().await
+    }
+
     async fn flush_now(&self, keys: &Arc<DataKeys>) -> Result<bool, String> {
+        let Some(mut taken) = self.take(keys)? else {
+            return Ok(false);
+        };
+        // The data keys first: nothing is stored before the keys it was
+        // sealed under.
+        keys.settle().await;
+        let batch = FlushBatch {
+            upserts: std::mem::take(&mut taken.upserts),
+            deletes: std::mem::take(&mut taken.deletes),
+            ..FlushBatch::default()
+        };
+        let committer = Committer::new(self.driver.clone());
+        match committer.commit(batch, Poison::Drop).await {
+            Fate::Stored(answer) => {
+                self.settled(keys, taken, answer.minted, 0);
+                Ok(true)
+            }
+            Fate::Partly(answer, dropped) => {
+                self.settled(keys, taken, answer.minted, dropped.len() as u64);
+                Err(DROPPED.to_string())
+            }
+            Fate::Refused(e) | Fate::NotStored(e) | Fate::InDoubt(e) => {
+                self.give_back(taken, &e.message);
+                Err(e.message)
+            }
+        }
+    }
+
+    /// Every journalled key taken, and the row each comes to, sealed or
+    /// deleted; `None` when there is nothing to write. Holds
+    /// [`Minted::turn`].
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn take(
+        &self,
+        keys: &Arc<DataKeys>,
+    ) -> Result<Option<TakenMinted>, String> {
         if !self.enabled(keys) {
             let mut st = self.state();
             st.journal.clear();
             st.asked = false;
             st.committed = st.generation;
-            return Ok(false);
+            return Ok(None);
         }
         if !keys.sealed() {
             let mut st = self.state();
@@ -355,7 +439,7 @@ impl Minted {
             );
             return Err(st.last_error.clone());
         }
-        let (taken, taken_at) = {
+        let (journal, at) = {
             let mut st = self.state();
             st.asked = false;
             (std::mem::take(&mut st.journal), st.generation)
@@ -363,7 +447,7 @@ impl Minted {
         let mut upserts: Vec<MintedWrite> = Vec::new();
         let mut deletes: Vec<MintedWrite> = Vec::new();
         let mut unsealable = 0;
-        for (handle, by_realm) in &taken {
+        for (handle, by_realm) in &journal {
             let Some(h) = self.handles.handle_for(handle) else {
                 tracing::error!(
                     "{}persistence: \"{}\" reported a write and is not a declared store. Its rows cannot be \
@@ -430,7 +514,7 @@ impl Minted {
                         let hook = h.spec.expires_at.clone();
                         let hooks = hooks.clone();
                         let (handle, realm, key) = (handle.clone(), realm.clone(), key.clone());
-                        Box::new(move |stored: &str| {
+                        Arc::new(move |stored: &str| {
                             let Some(text) = keys.open(stored, BODY_LABEL) else {
                                 tracing::warn!(
                                     "{}persistence: the \"{}\" row another node wrote will not open here, so this \
@@ -480,55 +564,69 @@ impl Minted {
         }
         if upserts.is_empty() && deletes.is_empty() {
             let mut st = self.state();
-            st.committed = st.committed.max(taken_at);
-            return Ok(false);
+            st.committed = st.committed.max(at);
+            return Ok(None);
         }
-        let (n_up, n_del) = (upserts.len() as u64, deletes.len() as u64);
-        // The data keys first: nothing is stored before the keys it was
-        // sealed under.
-        keys.settle().await;
-        match self.driver.save_minted(upserts, deletes).await {
-            Ok(decided) => {
-                {
-                    let mut st = self.state();
-                    st.committed = st.committed.max(taken_at);
-                    st.writes += 1;
-                    st.rows_written += n_up;
-                    st.rows_deleted += n_del;
-                    st.last_error.clear();
-                }
-                self.settle_decided(keys, decided);
-                if unsealable > 0 {
-                    tracing::warn!(
-                        "persistence: {} minted row(s) could not be sealed and were not written.",
-                        unsealable
-                    );
-                }
-                Ok(true)
-            }
-            Err(e) => {
-                let mut st = self.state();
-                for (handle, by_realm) in taken {
-                    for (realm, journalled) in by_realm {
-                        st.journal
-                            .entry(handle.clone())
-                            .or_default()
-                            .entry(realm)
-                            .or_default()
-                            .extend(journalled);
-                    }
-                }
-                st.generation += 1;
-                st.failures += 1;
-                st.last_error = e.to_string();
-                tracing::error!(
-                    "{}persistence: minted state could not be written: {}. It is retried at the next flush.",
-                    tag(codes::STS_STORE_0021),
-                    e
-                );
-                Err(e.to_string())
+        Ok(Some(TakenMinted {
+            journal,
+            at,
+            written: upserts.len() as u64,
+            deleted: deletes.len() as u64,
+            unsealable,
+            upserts,
+            deletes,
+        }))
+    }
+
+    /// What was taken is stored, but for `dropped` rows the store can never
+    /// hold, which are not journalled again: they would fail again.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn settled(
+        &self,
+        keys: &DataKeys,
+        taken: TakenMinted,
+        decided: MintedDecided,
+        dropped: u64,
+    ) {
+        {
+            let mut st = self.state();
+            st.committed = st.committed.max(taken.at);
+            st.writes += 1;
+            st.rows_written += taken.written.saturating_sub(dropped);
+            st.rows_deleted += taken.deleted;
+            st.last_error.clear();
+        }
+        self.settle_decided(keys, decided);
+        if taken.unsealable > 0 {
+            tracing::warn!(
+                "persistence: {} minted row(s) could not be sealed and were not written.",
+                taken.unsealable
+            );
+        }
+    }
+
+    /// What was taken was not stored: every key is journalled again.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn give_back(&self, taken: TakenMinted, why: &str) {
+        let mut st = self.state();
+        for (handle, by_realm) in taken.journal {
+            for (realm, journalled) in by_realm {
+                st.journal
+                    .entry(handle.clone())
+                    .or_default()
+                    .entry(realm)
+                    .or_default()
+                    .extend(journalled);
             }
         }
+        st.generation += 1;
+        st.failures += 1;
+        st.last_error = why.to_string();
+        tracing::error!(
+            "{}persistence: minted state could not be written: {}. It is retried at the next flush.",
+            tag(codes::STS_STORE_0021),
+            why
+        );
     }
 
     /// `settleDecided()`: a row a tombstone refused is ended here too; a
@@ -584,12 +682,10 @@ impl Minted {
         key: &str,
         value: Option<Json>,
     ) {
-        let was = std::mem::replace(&mut self.state().restoring, true);
-        match value {
+        restoring(|| match value {
             Some(v) => h.access.restore(realm, key, v),
             None => h.access.remove(realm, key),
-        }
-        self.state().restoring = was;
+        });
     }
 
     /// `restoreFilter()`.
@@ -813,11 +909,6 @@ impl Minted {
                 e
             )
         })?;
-        let pending = {
-            let mut st = self.state();
-            st.restoring = true;
-            std::mem::take(&mut st.journal)
-        };
         let (mut restored, mut unreadable, mut unknown, mut foreign) =
             (0u64, 0u64, 0u64, 0u64);
         let mut stale: BTreeSet<String> = BTreeSet::new();
@@ -854,17 +945,15 @@ impl Minted {
                 foreign += 1;
                 continue;
             }
-            h.access.restore(&row.realm, &key, value);
+            restoring(|| h.access.restore(&row.realm, &key, value));
             restored += 1;
         }
         {
             let mut st = self.state();
-            st.restoring = false;
             st.restored = restored;
             st.dropped_unreadable = unreadable;
             st.dropped_unknown = unknown;
             st.foreign_own = foreign;
-            st.journal = pending;
         }
         if !stale.is_empty() {
             tracing::info!(
@@ -1220,5 +1309,79 @@ impl Minted {
                 "droppedUnknown": st.dropped_unknown, "contributedOnRestore": st.foreign_own, "prefetchHits": st.prefetch_hits,
                 "otherProcesses": self.fan_in.origins().len(),
                 "lastError": st.last_error })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)] // tests
+
+    use sts_core::mode::Mode;
+    use sts_core::realm::SettingsEnvironment;
+    use sts_core::realm_lifecycle::RealmLifecycle;
+    use sts_core::realm_store::{RealmMap, StoreSpec};
+
+    use super::*;
+
+    /// A row another process wrote is put into a store without being
+    /// journalled, and what another thread writes at that moment is
+    /// journalled all the same. The suppression was a flag of the process:
+    /// that write was lost, and two threads that applied at once could leave
+    /// the flag on for good.
+    #[test]
+    fn applying_a_row_silences_no_other_thread() {
+        let settings = Arc::new(Settings::new(json!({}), HashMap::new()));
+        let registry = Arc::new(RealmRegistry::new(Arc::new(
+            SettingsEnvironment::new(settings.clone(), Vec::new()),
+        )));
+        let lifecycle = RealmLifecycle::new(
+            registry.clone(),
+            settings.clone(),
+            Arc::new(Mode::new(settings.clone())),
+        );
+        let handles = StoreHandles::new();
+        let map: RealmMap<Json> =
+            RealmMap::new(&lifecycle, &handles, StoreSpec::persisted("t.m"));
+        let minted = Minted::new(
+            handles.clone(),
+            settings,
+            registry,
+            Arc::new(crate::memory::MemoryDriver),
+            Arc::new(|| true),
+            true,
+            "here".to_string(),
+        );
+        let noting = minted.clone();
+        handles.set_persist_observer(Arc::new(move |h, r, k| {
+            noting.note(h, r, k);
+        }));
+        let h = handles.handle_for("t.m").unwrap();
+        std::thread::scope(|s| {
+            for t in 0..3 {
+                let (minted, h) = (&minted, &h);
+                s.spawn(move || {
+                    for i in 0..20_000 {
+                        let key = format!("theirs-{t}-{i}");
+                        minted.apply_locally(
+                            h,
+                            "default",
+                            &key,
+                            Some(json!(i)),
+                        );
+                    }
+                });
+            }
+            let map = &map;
+            s.spawn(move || {
+                for i in 0..20_000 {
+                    map.set(&format!("mine-{i}"), json!(i));
+                }
+            });
+        });
+        map.set("last", json!(1));
+        let st = minted.state();
+        let held = &st.journal["t.m"]["default"];
+        assert!(held.contains("last"), "journalling is on again");
+        assert_eq!(held.len(), 20_001, "every write made here, and no other");
     }
 }

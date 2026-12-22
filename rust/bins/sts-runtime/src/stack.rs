@@ -697,6 +697,11 @@ impl Stack {
             }));
             scheduler.register(job)?;
         }
+        // The two sweeps of the tables every node shares: the single-use
+        // claims and the rate-limit windows.
+        for job in sts_store::clean_up::jobs(persistence.driver()) {
+            scheduler.register(job)?;
+        }
         // The caches' two jobs: ejection in every process, and the
         // snapshot a joined node's heartbeat carries.
         let caches = Arc::new(sts_cache::CacheRegistry::new());

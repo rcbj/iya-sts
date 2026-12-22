@@ -515,6 +515,13 @@ fn check_delegation(doc: &Document, at: &Places, one: &Json) {
 }
 
 fn check_claim(one: &Json) {
+    if one["name"] == "deep" {
+        // A deliberate difference: Node reads any depth, and Rust refuses
+        // past `MAX_DEPTH` (rust/DESIGN.md, section 11.3).
+        let why = request::parse(s(&one["xml"])).unwrap_err();
+        assert!(why.contains("elements deep"), "{why}");
+        return;
+    }
     let doc = request::parse(s(&one["xml"])).unwrap();
     let at = Places(doc.descendants(Document::ROOT));
     let scope = credential::credential_scope(&doc);
@@ -707,13 +714,16 @@ fn a_request_is_read_and_answered_as_node_does() {
     agree("requests", rows(&m["requests"]).len(), &wrong);
 }
 
-/// A request may be nested as deep as its size allows: every reader walks
-/// it, and none calls itself once per level.
+/// A request nested as deep as the parser allows is read by every reader,
+/// and one nested as deep as its size allows is refused, not a stack that
+/// runs out.
 #[test]
 fn a_deep_request_costs_no_stack() {
-    let deep = 140_000;
-    let xml = format!("{}x{}", "<a>".repeat(deep), "</a>".repeat(deep));
-    let doc = request::parse(&xml).unwrap();
+    let nested =
+        |deep: usize| format!("{}x{}", "<a>".repeat(deep), "</a>".repeat(deep));
+    let why = request::parse(&nested(140_000)).unwrap_err();
+    assert!(why.contains("elements deep"), "{why}");
+    let doc = request::parse(&nested(sts_xml::dom::MAX_DEPTH)).unwrap();
     assert!(credential::requester_claim(&doc).is_none());
     assert!(credential::delegation_claim(&doc).is_none());
     assert!(credential::parts_outside_signed_body(&doc).is_empty());
