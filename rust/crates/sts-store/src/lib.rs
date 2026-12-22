@@ -19,6 +19,7 @@ pub mod codec;
 pub mod dialect;
 pub mod driver;
 pub mod fan_in;
+mod flush_turn;
 pub mod key_sets;
 pub mod keystore;
 pub mod ldif;
@@ -35,6 +36,7 @@ pub mod replication;
 pub mod schema;
 pub mod shadow;
 pub mod side;
+pub mod windows;
 
 pub use driver::{Driver, StoreError, StoreFuture, StoreResult};
 pub use model::{

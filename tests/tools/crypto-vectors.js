@@ -4222,6 +4222,12 @@ async function httpVectors() {
   app.get('/probe/css', raw('text/css', 'a{}'));
   app.get('/probe/named', raw('text/plain; charset=iso-8859-1', 'x'));
   app.get('/probe/octets', raw('application/octet-stream', 'x'));
+  // The PKI's types are not pages either (#2236), and a document on a path a
+  // relying party may open in a popup keeps its opener (#2181).
+  app.get('/probe/crl', raw('application/pkix-crl', 'x'));
+  app.get('/probe/mixed', raw('multipart/mixed; boundary=b', 'x'));
+  app.get('/authn/probe', raw('text/html', '<p>p</p>'));
+  app.get('/authnx/probe', raw('text/html', '<p>p</p>'));
   const server = http.createServer(app);
   await new Promise(function (resolve) {
     server.listen(0, '127.0.0.1', resolve);
@@ -4233,7 +4239,9 @@ async function httpVectors() {
                  '/realm/acme/probe/realm?x=1', '/nope', '/realm/nope/x',
                  '/realm/acme/nope', '/probe/<script>', '/probe/json',
                  '/probe/jrd', '/probe/xml', '/probe/text-xml', '/probe/svg',
-                 '/probe/css', '/probe/named', '/probe/octets'];
+                 '/probe/css', '/probe/named', '/probe/octets', '/probe/crl',
+                 '/probe/mixed', '/authn/probe', '/realm/acme/authn/probe',
+                 '/authnx/probe'];
   const answers = [];
   for (const p of paths) {
     const got = await new Promise(function (resolve, reject) {
@@ -4245,7 +4253,8 @@ async function httpVectors() {
           const h = {};
           ['content-type', 'content-security-policy', 'x-frame-options',
            'x-content-type-options', 'referrer-policy', 'location',
-           'permissions-policy']
+           'permissions-policy', 'reporting-endpoints',
+           'cross-origin-resource-policy', 'cross-origin-opener-policy']
             .forEach(function (k) {
               h[k] = res.headers[k] === undefined ? null : res.headers[k];
             });

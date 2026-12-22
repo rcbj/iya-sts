@@ -531,6 +531,7 @@ Raised from: persistence/.
 | `STS-STORE-0213` | A change made at another party and never recorded here (a process stopped, or a commit failed) could not be undone there, and is given up. What it left — a registered client, a stream — is the operator's to remove at the partner. On a persistence.remote-compensation audit row naming it (#1590). | none — recorded on an audit row, never sent |
 | `STS-STORE-0214` | Undoing a change made at another party and never recorded here failed, and the persistence.remote-compensate job tries it again later (#1590). | none — a warning in the log |
 | `STS-STORE-0215` | Another party answered so late that this process's claim on the change was about to end. The result was not recorded, and the change is undone there (#1590). | none — carried on the refusal |
+| `STS-STORE-0216` | The database records a schema version newer than the one this build was made for, so the store is not opened and nothing in it is read or written. Start a build of the version that wrote it, or restore the database as it was before the upgrade. | none — the service refuses to start |
 
 ## STS-CLUSTER
 

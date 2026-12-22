@@ -11,7 +11,9 @@
 //!    Express's `res.send()`: the weak `ETag`, a 304 for a fresh
 //!    conditional GET, no body for a HEAD ([`express::finish`]); then the
 //!    CSP re-check, the narrowing of a response that is not a page, the
-//!    charset, HSTS and the cookie prefixes ([`cookie_wire`]).
+//!    directives and header a page reports a violation by
+//!    ([`csp_reports`]), the cross-origin headers, the charset, HSTS and
+//!    the cookie prefixes ([`cookie_wire`]).
 //! 2. **The realm, first of all and with nothing above it.** A path under
 //!    `/<segment>/<id>` is served in that realm with the prefix stripped,
 //!    and the prefix is put back on a redirect and on every root-relative
@@ -29,9 +31,8 @@
 //! 5. **Chrome's private-network preflight header, the CORS preflight**
 //!    (204 here, GNAP's discovery excepted), **the body** (five
 //!    megabytes, [`body`]), **CORS on every other answer** ([`cors`]),
-//!    **SAML's and WS-Federation's repeated parameters** (product,
-//!    `common/protocol_repeats.ts`), **the validation guard** ([`guard`]),
-//!    and **the fault boundary** ([`fault`], #355) around the route.
+//!    **the validation guard** ([`guard`]), **SAML's and WS-Federation's
+//!    repeated parameters** (product, [`repeats`]), and **the fault boundary** ([`fault`], #355) around the route.
 //! 6. **The 404 is Express's** — `Cannot GET /path` — because the endpoint
 //!    drift check tells an unrouted path from an endpoint answering 404 by
 //!    it. Do not make it prettier.
@@ -52,6 +53,7 @@ pub mod client_address;
 pub mod cookie_wire;
 pub mod cors;
 pub mod csp;
+pub mod csp_reports;
 pub mod error_page;
 pub mod express;
 pub mod fault;
@@ -59,6 +61,8 @@ pub mod files;
 pub mod footer;
 pub mod guard;
 pub mod i18n;
+pub mod repeats;
+pub mod scripts;
 pub mod shell;
 pub mod surfaces;
 
@@ -305,9 +309,95 @@ fn charset_owed(content_type: &str) -> bool {
         || (sub.ends_with("+xml") && sub.len() > 4)
 }
 
+/// What the flush needs of the request, left by [`inner`] on an answer that
+/// came from below the security headers. One written above them (a refusal
+/// at the CDN edge, over budget, a pre-route layer's) has none, as in Node,
+/// where the `writeHead` hooks are not installed yet.
+#[derive(Clone, Debug)]
+struct Flushed {
+    /// The path, the realm's prefix stripped.
+    path: String,
+    /// The realm's prefix.
+    prefix: String,
+}
+
+/// The paths a relying party may open in a popup of its own (#2181): a
+/// document there with a Cross-Origin-Opener-Policy would be severed from
+/// its opener for good, and the sign-in's answer never reach it.
+const POPUP_PATHS: &[&str] = &[
+    "/oauth2/authorize",
+    "/oauth2/autopost",
+    "/oauth2/consent",
+    "/oauth2/logout",
+    "/oauth2/check_session",
+    "/authn",
+    "/saml2",
+    "/saml11",
+    "/wsfed",
+    "/gnap",
+    "/federation",
+    "/launch",
+    "/logout",
+    "/tls/sign-in",
+];
+
+/// `opensInRelyingPartyPopup()`.
+fn opens_in_popup(path: &str) -> bool {
+    POPUP_PATHS.iter().any(|p| {
+        path.strip_prefix(p)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    })
+}
+
+/// Every page reports a violation (#2164), and every response says who may
+/// embed it and what may open it (#2181). A value a route set stands.
+fn page_headers(headers: &mut HeaderMap, at: &Flushed, shown: &str) {
+    let policy = headers
+        .get(header::CONTENT_SECURITY_POLICY)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    if !policy.is_empty()
+        && !policy.contains("report-uri")
+        && !csp::not_a_page_type(shown)
+    {
+        let gained =
+            format!("{}; {}", policy, csp_reports::directives(&at.prefix));
+        let endpoints = csp_reports::reporting_endpoints(&at.prefix);
+        if let (Ok(p), Ok(e)) = (
+            HeaderValue::from_str(&gained),
+            HeaderValue::from_str(&endpoints),
+        ) {
+            headers.insert(header::CONTENT_SECURITY_POLICY, p);
+            headers.insert("reporting-endpoints", e);
+        }
+    }
+    if !headers.contains_key("cross-origin-resource-policy") {
+        headers.insert(
+            "cross-origin-resource-policy",
+            HeaderValue::from_static("same-site"),
+        );
+    }
+    let html = shown
+        .trim_start()
+        .get(..9)
+        .is_some_and(|t| t.eq_ignore_ascii_case("text/html"));
+    if html
+        && !headers.contains_key("cross-origin-opener-policy")
+        && !opens_in_popup(&at.path)
+    {
+        headers.insert(
+            "cross-origin-opener-policy",
+            HeaderValue::from_static("same-origin"),
+        );
+    }
+}
+
 /// The writeHead hooks: the CSP re-check, the narrowing of a response that
-/// is not a page, and the charset.
+/// is not a page, a page's reports and cross-origin headers, and the
+/// charset.
 fn flush_headers(response: &mut Response) {
+    let page = response.extensions().get::<Flushed>().cloned();
     let headers = response.headers_mut();
     let base = csp::base_policy();
     let current = headers
@@ -337,6 +427,9 @@ fn flush_headers(response: &mut Response) {
         if let Ok(v) = HeaderValue::from_str(&csp::not_a_page_policy()) {
             headers.insert(header::CONTENT_SECURITY_POLICY, v);
         }
+    }
+    if let Some(page) = page {
+        page_headers(headers, &page, &shown);
     }
     if charset_owed(&shown) {
         if let Ok(v) =
@@ -524,6 +617,8 @@ pub struct HttpLayer {
     /// row, as before the audit slice.
     audit: RwLock<Option<Arc<sts_audit::AuditLog>>>,
     actors: RwLock<Option<Arc<dyn call_log::ActorResolver>>>,
+    repeat_doors: repeats::Doors,
+    csp_reports: csp_reports::CspReports,
 }
 
 impl HttpLayer {
@@ -563,6 +658,8 @@ impl HttpLayer {
             }),
             audit: RwLock::new(None),
             actors: RwLock::new(None),
+            repeat_doors: repeats::Doors::default(),
+            csp_reports: csp_reports::CspReports::default(),
         }
     }
 
@@ -610,6 +707,19 @@ impl HttpLayer {
         if let Ok(mut list) = self.routes.write() {
             list.push(routes);
         }
+    }
+
+    /// Declares a door that refuses a repeated SAML or WS-Federation
+    /// parameter in its own protocol's shape (`ProtocolRepeats.door()`).
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn declare_repeat_door(&self, method: Method, route: &str) {
+        self.repeat_doors.declare(method, route);
+    }
+
+    /// The CSP violation reports taken by this process.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn csp_reports(&self) -> &csp_reports::CspReports {
+        &self.csp_reports
     }
 
     /// The realm registry.
@@ -743,6 +853,7 @@ impl HttpLayer {
             prefixes: mode.prefixes_cookies(),
             hsts: !mode.omits_strict_transport_security(),
             include_sub_domains: self.bool_of("security.hstsIncludeSubDomains"),
+            preload: self.bool_of("security.hstsPreload"),
             shared_domain: self.settings.as_ref().is_some_and(|s| {
                 !s.value_of("authn.cookieDomain").as_str().is_empty()
             }),
@@ -801,30 +912,6 @@ impl HttpLayer {
             .insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
         Some(mark(response, codes::STS_CORE_0172))
     }
-}
-
-/// `protocolRepeats()`: in product, SAML's and WS-Federation's parameters
-/// may be given once (ASVS 5.0.0 15.3.7).
-fn repeated_parameter(path: &str, query: &str, body: Option<&str>) -> bool {
-    let family = ["/saml2", "/saml11", "/wsfed"]
-        .iter()
-        .any(|p| path == *p || path.starts_with(&format!("{}/", p)));
-    if !family {
-        return false;
-    }
-    let names = |text: &str| -> Vec<String> {
-        text.split('&')
-            .filter(|p| !p.is_empty())
-            .map(|p| cors::form_decode(p.split('=').next().unwrap_or("")))
-            .collect()
-    };
-    let q = names(query);
-    let b = body.map(names).unwrap_or_default();
-    let repeated = |list: &[String], n: &String| {
-        list.iter().filter(|x| *x == n).count() > 1
-    };
-    q.iter().any(|n| repeated(&q, n) || b.contains(n))
-        || b.iter().any(|n| repeated(&b, n))
 }
 
 /// The whole of the middleware, in Node's order, inside the request's
@@ -995,8 +1082,13 @@ async fn inner(
         early_headers(answer.headers_mut());
         return answer;
     }
+    let flushed = Flushed {
+        path: request.uri().path().to_string(),
+        prefix: layer.registry.current_prefix(),
+    };
     let mut response = below_security(layer, request, next).await;
     security_defaults(response.headers_mut());
+    response.extensions_mut().insert(flushed);
     response
 }
 
@@ -1084,7 +1176,25 @@ async fn below_security(
         scheme: if over_tls { "https" } else { "http" }.to_string(),
         body: String::new(),
     };
-    let mut response = if method == Method::OPTIONS {
+    // A violation report's body is read by its own endpoint, ahead of the
+    // parsers, whose limit is three hundred times a report's.
+    let mut response = if method == Method::POST && path == csp_reports::PATH {
+        let address = layer.client_address_of(request.headers(), peer.as_ref());
+        let (parts, body) = request.into_parts();
+        let mut answered = match guard::refusal(method.as_str(), &path, &query)
+        {
+            Some(refused) => refused,
+            None => {
+                layer
+                    .csp_reports
+                    .receive(&address, &parts.headers, body)
+                    .await
+            }
+        };
+        vary_first(answered.headers_mut(), &["Origin"]);
+        cors::response_headers(&cors_request, &ctx, &mut answered);
+        answered
+    } else if method == Method::OPTIONS {
         preflight(&layer, request, next, &cors_request, &ctx).await
     } else {
         match body::parse(request, &path).await {
@@ -1095,6 +1205,20 @@ async fn below_security(
                     .get::<body::ParsedBody>()
                     .and_then(|p| p.text.clone())
                     .unwrap_or_default();
+                let repeats =
+                    layer.mode.as_ref().is_some_and(|m| {
+                        m.refuses_repeated_protocol_parameters()
+                    }) && repeats::refused(
+                        &layer.repeat_doors,
+                        &method,
+                        &path,
+                        &query,
+                        request.headers(),
+                        request
+                            .extensions()
+                            .get::<body::ParsedBody>()
+                            .map_or(&[], |p| &p.bytes[..]),
+                    );
                 if !cors_request.body.is_empty() {
                     let content_type = request
                         .headers()
@@ -1103,22 +1227,15 @@ async fn below_security(
                         .unwrap_or("");
                     call_log::keep_body(content_type, &cors_request.body);
                 }
-                let refuses_repeats = layer
-                    .mode
-                    .as_ref()
-                    .is_some_and(|m| m.refuses_repeated_token_parameters());
-                let posted = (method == Method::POST)
-                    .then_some(cors_request.body.as_str());
-                let mut answered = if refuses_repeats
-                    && repeated_parameter(&path, &query, posted)
-                {
-                    let mut r = text("A parameter may be given only once.\n");
-                    *r.status_mut() = StatusCode::BAD_REQUEST;
-                    mark(r, codes::STS_CORE_0173)
-                } else if let Some(refused) =
+                // The guard first, then the repeats, as `app.js` has them.
+                let mut answered = if let Some(refused) =
                     guard::refusal(method.as_str(), &path, &query)
                 {
                     refused
+                } else if repeats {
+                    let mut r = text("A parameter may be given only once.\n");
+                    *r.status_mut() = StatusCode::BAD_REQUEST;
+                    mark(r, codes::STS_CORE_0173)
                 } else {
                     route(&layer, request, next, &method, &path).await
                 };

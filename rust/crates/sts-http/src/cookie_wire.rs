@@ -19,6 +19,8 @@
 //! request worker behind a unix socket cannot see the TLS; this runtime is
 //! one process, so the layer runs wherever the request is served.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use axum::http::{header, HeaderMap, HeaderValue};
 
 /// Put in a request's extensions by a listener that terminated TLS.
@@ -38,8 +40,37 @@ pub struct WireRules {
     pub hsts: bool,
     /// `security.hstsIncludeSubDomains`.
     pub include_sub_domains: bool,
+    /// `security.hstsPreload`.
+    pub preload: bool,
     /// `authn.cookieDomain` is set: `__Secure-` is a form written here.
     pub shared_domain: bool,
+}
+
+/// Whether `preload` is being withheld, so the change is logged once.
+static PRELOAD_WITHHELD: AtomicBool = AtomicBool::new(false);
+
+/// `CookieWire.strictTransportSecurity()` (#1438, #2165). The browsers' list
+/// takes a host only with `includeSubDomains` beside `preload`, and the two
+/// settings are in force together only here, so `preload` alone is WITHHELD
+/// rather than sent as a promise the list would reject.
+// A hot path: every response over TLS; no span.
+fn strict_transport_security(rules: WireRules) -> &'static str {
+    let withheld = rules.preload && !rules.include_sub_domains;
+    if PRELOAD_WITHHELD.swap(withheld, Ordering::Relaxed) != withheld
+        && withheld
+    {
+        tracing::warn!(
+            "{}hsts: security.hstsPreload is on and \
+             security.hstsIncludeSubDomains is off, so \
+             Strict-Transport-Security is sent without preload.",
+            sts_core::log::tag(sts_core::errors::codes::STS_CORE_0181)
+        );
+    }
+    match (rules.include_sub_domains, rules.preload) {
+        (true, true) => "max-age=31536000; includeSubDomains; preload",
+        (true, false) => "max-age=31536000; includeSubDomains",
+        (false, _) => "max-age=31536000",
+    }
 }
 
 /// `prefixFor()`: `__Host-` for a cookie at `/` with no `Domain`.
@@ -152,11 +183,7 @@ pub fn on_response(headers: &mut HeaderMap, rules: WireRules) {
         return;
     }
     if rules.hsts {
-        let value = if rules.include_sub_domains {
-            "max-age=31536000; includeSubDomains"
-        } else {
-            "max-age=31536000"
-        };
+        let value = strict_transport_security(rules);
         headers.insert(
             header::STRICT_TRANSPORT_SECURITY,
             HeaderValue::from_static(value),

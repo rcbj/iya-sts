@@ -73,6 +73,13 @@ fn app(registry: Arc<RealmRegistry>) -> axum::Router {
         .route("/probe/css", get(|| async { raw("text/css", "a{}") }))
         .route("/probe/named", get(|| async { raw("text/plain; charset=iso-8859-1", "x") }))
         .route("/probe/octets", get(|| async { raw("application/octet-stream", "x") }))
+        .route("/probe/crl", get(|| async { raw("application/pkix-crl", "x") }))
+        .route(
+            "/probe/mixed",
+            get(|| async { raw("multipart/mixed; boundary=b", "x") }),
+        )
+        .route("/authn/probe", get(|| async { raw("text/html", "<p>p</p>") }))
+        .route("/authnx/probe", get(|| async { raw("text/html", "<p>p</p>") }))
         .route(
             "/probe/html",
             get(|| async {
@@ -159,6 +166,9 @@ async fn the_http_layer_is_nodes() {
             "referrer-policy",
             "location",
             "permissions-policy",
+            "reporting-endpoints",
+            "cross-origin-resource-policy",
+            "cross-origin-opener-policy",
         ] {
             headers.insert(
                 k.to_string(),

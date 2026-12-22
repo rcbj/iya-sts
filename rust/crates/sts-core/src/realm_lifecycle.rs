@@ -469,6 +469,18 @@ impl RealmLifecycle {
         key: &str,
         raw: &Json,
     ) -> Option<(ErrorCode, String)> {
+        self.realm_override_problem(key, raw, false)
+    }
+
+    /// `checkRealmOverride(key, raw, stored)`: `stored` is a value read back
+    /// or replicated, checked without the rules between settings
+    /// ([`Settings::check_stored_override`]).
+    fn realm_override_problem(
+        &self,
+        key: &str,
+        raw: &Json,
+        stored: bool,
+    ) -> Option<(ErrorCode, String)> {
         if key.starts_with("realms.") {
             return Some((
                 codes::STS_CORE_0014,
@@ -492,9 +504,12 @@ impl RealmLifecycle {
                 ),
             ));
         }
-        self.settings
-            .check_override(key, raw, Some(true))
-            .map(|r| (r.code, r.problem))
+        let refusal = if stored {
+            self.settings.check_stored_override(key, raw, Some(true))
+        } else {
+            self.settings.check_override(key, raw, Some(true))
+        };
+        refusal.map(|r| (r.code, r.problem))
     }
 
     /// `restorableOverrides(id, overrides)` (Node's #39, 2026-11-15): A
@@ -507,6 +522,9 @@ impl RealmLifecycle {
     /// another process the one value is reported under STS-CORE-0008 and
     /// left out, so the realm reads the row's default; the stored row is
     /// not rewritten. A write made here is still refused whole.
+    ///
+    /// Each is checked for what it IS (4d8af71d5): the rules between
+    /// settings are not asked of it.
     fn restorable_overrides(
         &self,
         id: &str,
@@ -514,7 +532,9 @@ impl RealmLifecycle {
     ) -> Overrides {
         let mut kept = Overrides::new();
         for (key, raw) in overrides {
-            if let Some((_, problem)) = self.check_realm_override(key, raw) {
+            if let Some((_, problem)) =
+                self.realm_override_problem(key, raw, true)
+            {
                 tracing::warn!(
                     "{}realms: the saved override \"{}\" of the realm \
                      \"{}\" was not applied: {} It is left in the store.",
@@ -740,9 +760,14 @@ impl RealmLifecycle {
         {
             return Err(r);
         }
-        let errors = self.check_overrides(overrides);
-        if !errors.sentences.is_empty() {
-            return Err(errors);
+        // A REALM READ BACK OR REPLICATED IS NOT RE-JUDGED AS A WHOLE
+        // (4d8af71d5): a pair the writing door took one at a time refused
+        // the REALM, so a replica or a restart lost it.
+        if !restored {
+            let errors = self.check_overrides(overrides);
+            if !errors.sentences.is_empty() {
+                return Err(errors);
+            }
         }
         let seeded = self.seeded(&id, &domain);
         if !restored {
@@ -875,6 +900,65 @@ impl RealmLifecycle {
         replicated: bool,
         retiring_since: Option<f64>,
     ) -> Result<Arc<Realm>, Refused> {
+        self.update_from(
+            id,
+            name,
+            description,
+            overrides,
+            domain,
+            replicated,
+            retiring_since,
+            None,
+        )
+        .map(|(realm, _)| realm)
+    }
+
+    /// [`RealmLifecycle::update`] of a REPLICATED row, over a realm whose
+    /// overrides were `base` when the caller made `overrides`. Node replaces
+    /// the object in the turn that read it; here another thread may set or
+    /// clear a setting between the read and the replacement, and replacing
+    /// the object would drop that write. So a key the realm holds
+    /// differently from `base` keeps what the realm holds, decided under the
+    /// one lock every write takes: nothing is retried, and a busy writer
+    /// cannot hold a replicated change off. Answers the overrides TAKEN from
+    /// the row, a refused value left out and no other thread's write in it.
+    #[tracing::instrument(level = "debug", skip_all, fields(id = id))]
+    pub fn update_replicated(
+        &self,
+        id: &str,
+        name: &str,
+        description: &str,
+        overrides: &Overrides,
+        retiring_since: Option<f64>,
+        base: &Overrides,
+    ) -> Result<Overrides, Refused> {
+        self.update_from(
+            id,
+            Some(name),
+            Some(description),
+            Some(overrides),
+            None,
+            true,
+            retiring_since,
+            Some(base),
+        )
+        .map(|(_, taken)| taken)
+    }
+
+    /// Both updates' body; the overrides answered are the ones taken from
+    /// the argument.
+    #[allow(clippy::too_many_arguments)]
+    fn update_from(
+        &self,
+        id: &str,
+        name: Option<&str>,
+        description: Option<&str>,
+        overrides: Option<&Overrides>,
+        domain: Option<&str>,
+        replicated: bool,
+        retiring_since: Option<f64>,
+        base: Option<&Overrides>,
+    ) -> Result<(Arc<Realm>, Overrides), Refused> {
         let Some(realm) = self.registry.get(id).filter(|r| !r.builtin) else {
             return Err(RealmLifecycle::not_defined(id));
         };
@@ -906,11 +990,13 @@ impl RealmLifecycle {
             other => other,
         };
         if let Some(next) = overrides {
-            let errors = self.check_overrides(next);
-            if !errors.sentences.is_empty() {
-                return Err(errors);
-            }
+            // A replicated update is not re-judged as a whole either
+            // (4d8af71d5): the process that took the write judged it.
             if !replicated {
+                let errors = self.check_overrides(next);
+                if !errors.sentences.is_empty() {
+                    return Err(errors);
+                }
                 let mode = self.mode_write_problems(&Overrides::new(), next);
                 let pinned = self.pinned_signer_clear_problems(&before, next);
                 if !mode.sentences.is_empty() || !pinned.sentences.is_empty() {
@@ -936,7 +1022,20 @@ impl RealmLifecycle {
                 self.held.write().unwrap_or_else(PoisonError::into_inner);
             if let Some(h) = held.get_mut(&realm.id) {
                 if let Some(next) = overrides {
-                    h.overrides = next.clone();
+                    let mut next = next.clone();
+                    if let Some(base) = base {
+                        for (k, v) in &h.overrides {
+                            if base.get(k) != Some(v) {
+                                next.insert(k.clone(), v.clone());
+                            }
+                        }
+                        for k in base.keys() {
+                            if !h.overrides.contains_key(k) {
+                                next.shift_remove(k);
+                            }
+                        }
+                    }
+                    h.overrides = next;
                     h.rebuild();
                 }
                 // The retiring mark arrives only on a replicated update, and
@@ -969,7 +1068,7 @@ impl RealmLifecycle {
         let realm = self.registry.insert(next);
         tracing::info!("realms: \"{}\" updated.", realm.id);
         self.changed(&realm.id, "update", false, None);
-        Ok(realm)
+        Ok((realm, overrides.cloned().unwrap_or(before)))
     }
 
     /// Sets one setting on one realm.

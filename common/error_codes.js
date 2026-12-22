@@ -2720,6 +2720,14 @@ const CODES = [
       'on the change was about to end. The result was not recorded, and ' +
       'the change is undone there (#1590).',
     spec: 'none — carried on the refusal' },
+  // Raised by the Rust runtime only (rust/crates/sts-store, #444): a build
+  // that creates no schema cannot say what a later one changed.
+  { code: 'STS-STORE-0216',
+    summary: 'The database records a schema version newer than the one this ' +
+      'build was made for, so the store is not opened and nothing in it is ' +
+      'read or written. Start a build of the version that wrote it, or ' +
+      'restore the database as it was before the upgrade.',
+    spec: 'none — the service refuses to start' },
   { code: 'STS-CLUSTER-0001',
     summary: 'A write transaction was refused by the fence: this node\'s ' +
       'membership row had expired, or a lease the write needed was no longer ' +

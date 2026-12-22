@@ -590,13 +590,23 @@ impl sts_oauth::token_endpoint::GrantSessions for GrantSessionsOf {
     }
 }
 
-/// `cluster_counters.js`' windows in the store every process shares
-/// (`sts_cluster_windows`, realm `''`), where the driver shares them.
-struct StoreWindows(Arc<Persistence>);
+/// `cluster_counters.js`' windows in the store every process shares, for
+/// the token endpoint's limits (`sts_store::windows`, which digests the
+/// key).
+struct StoreWindows(sts_store::windows::StoreWindows);
+
+fn window_of(
+    w: sts_core::windows::WindowCount,
+) -> sts_oauth::secret_limit::Window {
+    sts_oauth::secret_limit::Window {
+        count: w.count,
+        remaining_ms: w.remaining_ms,
+    }
+}
 
 impl sts_oauth::secret_limit::SharedWindows for StoreWindows {
     fn shares(&self) -> bool {
-        self.0.driver().is_some_and(|d| d.shares_windows())
+        sts_core::windows::SharedWindows::shares(&self.0)
     }
 
     fn count<'a>(
@@ -607,22 +617,12 @@ impl sts_oauth::secret_limit::SharedWindows for StoreWindows {
         'a,
         Result<sts_oauth::secret_limit::Window, String>,
     > {
+        use sts_core::windows::SharedWindows;
         Box::pin(async move {
-            let driver = self.0.driver().ok_or("no store")?;
-            let w = driver
-                .count_window(
-                    sts_oauth::secret_limit::SHARED_SCOPE,
-                    "",
-                    key,
-                    window_ms,
-                )
+            self.0
+                .count(sts_oauth::secret_limit::SHARED_SCOPE, key, window_ms)
                 .await
-                .map_err(|e| e.to_string())?
-                .ok_or("unshared")?;
-            Ok(sts_oauth::secret_limit::Window {
-                count: w.count,
-                remaining_ms: w.remaining_ms,
-            })
+                .map(window_of)
         })
     }
 
@@ -633,17 +633,12 @@ impl sts_oauth::secret_limit::SharedWindows for StoreWindows {
         'a,
         Result<sts_oauth::secret_limit::Window, String>,
     > {
+        use sts_core::windows::SharedWindows;
         Box::pin(async move {
-            let driver = self.0.driver().ok_or("no store")?;
-            let w = driver
-                .peek_window(sts_oauth::secret_limit::SHARED_SCOPE, "", key)
+            self.0
+                .peek(sts_oauth::secret_limit::SHARED_SCOPE, key)
                 .await
-                .map_err(|e| e.to_string())?
-                .ok_or("unshared")?;
-            Ok(sts_oauth::secret_limit::Window {
-                count: w.count,
-                remaining_ms: w.remaining_ms,
-            })
+                .map(window_of)
         })
     }
 
@@ -651,13 +646,8 @@ impl sts_oauth::secret_limit::SharedWindows for StoreWindows {
         &'a self,
         key: &'a str,
     ) -> sts_oauth::secret_limit::WindowFuture<'a, Result<bool, String>> {
-        Box::pin(async move {
-            let driver = self.0.driver().ok_or("no store")?;
-            driver
-                .clear_window(sts_oauth::secret_limit::SHARED_SCOPE, "", key)
-                .await
-                .map_err(|e| e.to_string())
-        })
+        use sts_core::windows::SharedWindows;
+        Box::pin(self.0.clear(sts_oauth::secret_limit::SHARED_SCOPE, key))
     }
 }
 
@@ -1041,7 +1031,9 @@ impl OAuthStack {
             sessions: Arc::new(GrantSessionsOf(parts.sessions.clone())),
             limits: Some(Arc::new(sts_oauth::secret_limit::SharedLimits::new(
                 settings.clone(),
-                Arc::new(StoreWindows(parts.persistence.clone())),
+                Arc::new(StoreWindows(sts_store::windows::StoreWindows::new(
+                    &parts.persistence,
+                ))),
                 Arc::new(|| chrono::Utc::now().timestamp_millis()),
             ))),
             passwords: Some(Arc::new(RopcChecks(parts.credentials.clone()))),

@@ -300,4 +300,9 @@ async fn a_job_runs_on_exactly_one_of_two_nodes_and_moves_when_it_dies() {
     }
     assert!(b_ran >= 2, "the job moved: {:?}", after);
     drop(b);
+    // Killed, both would read as live members until they expire, and the
+    // next test to join this store in another mode would be refused.
+    for id in [&a_id, &b_id] {
+        store.leave(id).await.unwrap();
+    }
 }
