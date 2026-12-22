@@ -303,6 +303,11 @@ class GnapRs {
     if (record.grant || record.grantId) {
       answer.grant_id = record.grant || record.grantId;
     }
+    // The stored situation (#3028), from the token record only.
+    // A non-empty string is copied, including whitespace. An
+    // object, '', null, a number and a missing field are omitted.
+    // subject does not replace sub, and nothing is invented.
+    this.copyAgentClaims(record, answer);
     // RFC 9767 section 2.2: "The AS can return the token's format in an
     // introspection response". The registry names no member for it; `format`
     // is the obvious spelling and is what this AS uses.
@@ -314,6 +319,35 @@ class GnapRs {
     });
     log.debug("Leaving GnapRs.introspect(). Active.");
     return { ok: true, status: HttpStatus.OK, body: answer };
+  }
+
+  /**
+   * Copies `situation`, `subject`, `actor` and `relationshipId`
+   * from a stored token record onto an active introspection answer.
+   *
+   * Only a non-empty string is copied. A whitespace-only string
+   * counts and is not trimmed. An object, '', null, a number and a
+   * missing field are left off, and '' is not written. The record
+   * is the only source. `subject` is not `sub`.
+   *
+   * @param record - the stored token record
+   * @param answer - the active introspection answer
+   */
+  private copyAgentClaims(record: any, answer: any): void {
+    const { log } = this.deps;
+    log.debug("Entering GnapRs.copyAgentClaims().");
+    if (record && typeof record === 'object' && answer) {
+      const names = ['situation', 'subject', 'actor',
+        'relationshipId'];
+      for (let i = 0; i < names.length; i++) {
+        const name = names[i];
+        const value = record[name];
+        if (typeof value === 'string' && value) {
+          answer[name] = value;
+        }
+      }
+    }
+    log.debug("Leaving GnapRs.copyAgentClaims().");
   }
 
   // -------------------------------------------------------------------------
