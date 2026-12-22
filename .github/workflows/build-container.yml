@@ -83,7 +83,9 @@
 # be absent and VERSION above every tag of its line), and is refused before
 # anything is built when VERSION is not M.N.O, when a maintenance branch's
 # VERSION is not of its line or the line is not below main's (1.2.x beside a
-# main at 1.2, 3.0.x beside a main at 2.0), or when the `## M.N.O` section
+# main at 1.2, 3.0.x beside a main at 2.0), when main's VERSION is of a line
+# that has its maintenance branch (main 1.2.1 beside 1.2.x; rule 6's
+# main-side half, #3119), or when the `## M.N.O` section
 # of the release's page (docs/release-notes/vM.N.O.md) is missing, empty
 # or still a Liquid loop.
 #
@@ -340,6 +342,21 @@ jobs:
                    "VERSION to ${next}; nothing was built."
               exit 1
             }
+            if [ "${kind}" = main ]; then
+              # Rule 6's main-side half (release-floats.js, #3119): main
+              # releases no patch of a line that has its maintenance branch
+              # on origin, since 1.2.x and a main hotfix to 1.2.1 would
+              # otherwise both build 1.2.1. The tool asks ls-remote itself,
+              # and a failed ask refuses.
+              node tests/tools/release-floats.js --main-release \
+                "${release}" </dev/null >/dev/null || {
+                echo "::error::main may not release ${release}: line" \
+                     "${line} has its maintenance branch ${line}.x on" \
+                     "origin, or origin could not be asked. A line's" \
+                     "patches come from its branch once it exists."
+                exit 1
+              }
+            fi
             if [ "${kind}" = maintenance ]; then
               test "${line}" = "${REF_NAME%.x}" || {
                 echo "::error::VERSION says ${release}, which is not a" \

@@ -1494,7 +1494,10 @@ const FIXED_JOBS = {
 };
 const FIXED_STEPS = {
   'build-container.yml/build': {
-    'Work out the release': '11da911f829c5374'
+    // #3119: on main it asks release-floats.js --main-release, rule 6's
+    // main-side half (the reviews of #3122 and #3123), before anything is
+    // built (was 11da911f829c5374).
+    'Work out the release': '1d9d901969a52492'
   },
   'build-container.yml/release': {
     'Check the release is still this run\'s': '6bc64807a0892799',
@@ -2341,6 +2344,13 @@ function mutants(texts) {
       replaceOnce(b, '              node tests/tools/release-floats.js ' +
         '--line "${line}" \\\n                --main-version ' +
         '"${main_version}" >/dev/null || {', '              true || {'),
+      /the fixed step \*Work out the release\* changed/],
+    // Rule 6's main-side half (#3119): main asks whether its line has a
+    // maintenance branch before it releases.
+    ['the main-side line check removed from *Work out the release*', B,
+      replaceOnce(b, '              node tests/tools/release-floats.js ' +
+        '--main-release \\\n', '              true || node ' +
+        'tests/tools/release-floats.js --main-release \\\n'),
       /the fixed step \*Work out the release\* changed/],
     ['`--main` dropped from *Work out the release*', B,
       replaceOnce(b, '              on_main=--main\n', '              :\n'),
