@@ -91,6 +91,7 @@ fn first_lower(attributes: &Attributes, name: &str) -> String {
 
 /// `backLinkNamesMoved()`: whether a write moved a name a role holds an
 /// entry by.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn names_moved(before: &Attributes, after: &Attributes) -> bool {
     ["uid", "stspseudonym", "appidentifier", "cn"]
         .iter()
@@ -112,6 +113,7 @@ pub(super) fn names_moved(before: &Attributes, after: &Attributes) -> bool {
 impl Directory {
     /// A write of `key` told to the journal, and the realm's role names
     /// dropped when it was under `ou=roles`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn touched(&mut self, r: usize, key: &str) {
         let roles = self.roles_dn(r);
         let id = self.realms[r].id.clone();
@@ -124,6 +126,7 @@ impl Directory {
     /// `place()`: an entry's links as it is about to be stored. An
     /// overwrite keeps the entry's own; a create starts with the roles that
     /// already name it.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn place_links(
         &mut self,
         r: usize,
@@ -160,6 +163,7 @@ impl Directory {
     /// The links a write of one entry moves: a group's onto its members, a
     /// role's onto its holders, and any other entry's own when a name a
     /// role holds it by moved. `before` is `None` for a create.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn follow_write(
         &mut self,
         r: usize,
@@ -189,6 +193,7 @@ impl Directory {
     /// `groupWritten()`: a group's write followed onto its members, and a
     /// group that was made, renamed or given another `cn` onto its own role
     /// links. No attributes before is a create, none after a delete.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn group_written(
         &mut self,
         r: usize,
@@ -231,6 +236,7 @@ impl Directory {
     }
 
     /// `roleWritten()`: a role's write followed onto its holders.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn role_written(
         &mut self,
         r: usize,
@@ -259,6 +265,7 @@ impl Directory {
     }
 
     /// `refresh()`: one entry's links worked out afresh.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn refresh_links(&mut self, r: usize, dn: &str) {
         let Some(stored) = self.get(r, dn).cloned() else {
             return;

@@ -190,6 +190,9 @@ impl SecretBox for NoSealing {
     }
 }
 
+/// Why the outbound list does not admit a bare host, or `None`.
+pub type OutboundList = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 /// What the exporter is built with.
 pub struct ExportPorts {
     pub settings: Arc<Settings>,
@@ -216,7 +219,7 @@ pub struct ExportPorts {
     /// does not admit a bare host, or `None` when it may be dialled. The
     /// list is the one outbound door's to read; no door is a refusal to
     /// build an exporter, never a host let through.
-    pub outbound_list: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+    pub outbound_list: OutboundList,
     /// `localDatabaseKept()`: whether audit rows are written to `sts_audit`
     /// now, so the log survives a restart (#2572).
     pub kept: Arc<dyn Fn() -> bool + Send + Sync>,

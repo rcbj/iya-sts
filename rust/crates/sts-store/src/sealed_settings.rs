@@ -177,7 +177,7 @@ impl SealedSettings {
                 return;
             }
             if n > 0 {
-                tokio::time::sleep(ADOPT_PAUSE).await;
+                crate::commit::pause(ADOPT_PAUSE).await;
             }
             if let Err(e) = self.keys.load(false).await {
                 tracing::debug!("the data keys could not be read again: {}", e);
