@@ -5283,6 +5283,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-oid4vc"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "flate2",
+ "serde_json",
+ "sts-core",
+ "sts-crypto",
+ "sts-oauth",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "sts-pki"
 version = "0.1.0"
 dependencies = [

@@ -6262,6 +6262,12 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./saml-vectors.js').build(ROOT);
                    } },
+                 // OpenID4VCI, OpenID4VP, DID Core and the credential
+                 // formats (#444, `sts-oid4vc`).
+                 { file: 'oid4vc-node.json',
+                   build: function () {
+                     return require('./oid4vc-vectors.js').build(ROOT);
+                   } },
                  // The token exchange's types, the `act` chain and who
                  // may act for whom (#444 phase 5, the `oauth8` slice):
                  // tests/tools/oauth8-vectors.js.
