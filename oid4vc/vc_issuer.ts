@@ -2595,6 +2595,86 @@ class VcIssuer {
   }
 
   /**
+   * The caller an access token this endpoint already verified names,
+   * as the configuration `buildCredentialFor` reads. The subject is
+   * that token's `sub`, and only when a directory read finds the
+   * entry. A client id, `urn:sts:client:`, a username and
+   * `preferred_username` are not read, and nothing here says the
+   * entry is an administrator. Null when the token was not verified
+   * or the entry cannot be read.
+   *
+   * @param presented - what `presentedIssuerToken()` accepted
+   * @returns `{ caller }` for that entry, or null
+   */
+  private issuanceCallerFromToken(presented): any {
+    const { log, stats } = this.deps;
+    log.debug("Entering VcIssuer.issuanceCallerFromToken().");
+    const token = presented && typeof presented === 'object' &&
+      !Array.isArray(presented) ? presented : null;
+    const claims = token && token.claims &&
+      typeof token.claims === 'object' &&
+      !Array.isArray(token.claims) ? token.claims : null;
+    if (!token || token.verified !== true || !claims) {
+      log.debug("Leaving VcIssuer.issuanceCallerFromToken(). " +
+        "Not verified.");
+      return null;
+    }
+    if (claims.jti && stats.isRevoked(claims.jti)) {
+      log.debug("Leaving VcIssuer.issuanceCallerFromToken(). " +
+        "Disowned.");
+      return null;
+    }
+    const sub = typeof claims.sub === 'string' ? claims.sub.trim() : '';
+    if (!sub || sub.toLowerCase().indexOf('urn:sts:client:') === 0 ||
+        !/^urn:uuid:/i.test(sub)) {
+      log.debug("Leaving VcIssuer.issuanceCallerFromToken(). " +
+        "Not an entry subject.");
+      return null;
+    }
+    try {
+      const ldap = require('../ldap/ldap_server');
+      const entry = ldap.entryByUuid(sub);
+      if (!entry || !entry.dn) {
+        log.debug("Leaving VcIssuer.issuanceCallerFromToken(). " +
+          "No entry.");
+        return null;
+      }
+      const uuid = String(ldap.entryUuidOf(entry) || '');
+      const dn = String(entry.dn || '');
+      const name = String(ldap.personNameOf(entry) || '');
+      if (!uuid || !dn) {
+        log.debug("Leaving VcIssuer.issuanceCallerFromToken(). " +
+          "The entry has no subject.");
+        return null;
+      }
+      const caller: any = {
+        name: name,
+        sub: 'urn:uuid:' + uuid,
+        dn: dn,
+        administrator: false
+      };
+      // An application entry is that entry. It is not an agent, and
+      // its client id was not what selected it.
+      const apps = ldap.normalizeDn(ldap.applicationsDn());
+      const normalized = ldap.normalizeDn(dn);
+      if (apps && normalized !== apps &&
+          normalized.endsWith(',' + apps)) {
+        caller.kind = 'application';
+      }
+      log.debug("Leaving VcIssuer.issuanceCallerFromToken().");
+      return { caller: caller };
+    } catch (e) {
+      // The entry could not be read. The request's own subject is
+      // not the caller on the strength of the token text.
+      log.debug("Caught in VcIssuer.issuanceCallerFromToken(): " +
+        ((e && e.message) || e));
+      log.debug("Leaving VcIssuer.issuanceCallerFromToken(). " +
+        "The directory read failed.");
+      return null;
+    }
+  }
+
+  /**
    * The caller the request names. A string is that person's name and
    * is not an administrator. Whitespace is nobody.
    *
@@ -4770,6 +4850,11 @@ class VcIssuer {
         }
       }
       const holderJwk = holderJwks[0];
+      // THE CALLER (#3028) is the directory entry this verified token
+      // names. The holder name and the sign-in subject are not it. A
+      // token this realm did not verify, or an entry that cannot be
+      // read, is no caller, and the raw token is not kept.
+      const issuanceCaller = this.issuanceCallerFromToken(presented);
 
       // A deferred issuance (OID4VCI section 8.3 / Appendix H.3): the issuer
       // cannot produce the credential yet, so it answers 202 with a
@@ -4795,6 +4880,9 @@ class VcIssuer {
           // WHOM these credentials may sign in (#38), decided NOW against
           // the token that made the request — see signInSubjectOf().
           signInSubject: this.signInSubjectOf(presented),
+          // The caller object, not the token and not signInSubject.
+          // Collection passes this object back. No `accessToken`.
+          caller: issuanceCaller ? issuanceCaller.caller : null,
           // The format was chosen in the request that was deferred, not in the
           // one that collects it — the wallet asked for a credential, and
           // postponing the answer must not change which credential it gets.
@@ -4842,7 +4930,8 @@ class VcIssuer {
                                          issuerDidFor(requestedConfigId, req),
                                          this.holderNameFrom(accessToken),
                                          signInSubject, signingAlg,
-                                         bindKids[i] || '');
+                                         bindKids[i] || '',
+                                         issuanceCaller);
         }));
       } catch (e) {
         log.debug("Caught in the OID4VCI credential endpoint: " +
@@ -4888,10 +4977,14 @@ class VcIssuer {
       };
       logArtifact('OID4VCI Credential Response', 'as returned', response);
       this.sendCredentialResponse(res, HttpStatus.OK, response, encryption);
+      // An agent credential has no disclosure list. The other formats
+      // keep an array, empty when the format discloses nothing.
+      const disclosureCount = issued[0] && issued[0].disclosures ?
+        issued[0].disclosures.length : 0;
       log.debug("Leaving the OID4VCI credential endpoint. Issued " +
                 issued.length + " " +
                 vciFormatOf(requestedConfigId) + " credential(s), " +
-                issued[0].disclosures.length +
+                disclosureCount +
                 " disclosure(s) each" +
                 (encryption ? ", encrypted to the wallet's key" : "") + ".");
     });
@@ -4987,6 +5080,14 @@ class VcIssuer {
       // The format the DEFERRED request asked for, not a fresh choice: see the
       // note where it was recorded.
       const deferredConfigId = record.configId || VCI_CONFIG_ID;
+      // The caller stored when the issuance was deferred. The token
+      // that collects it is not the caller, and neither is
+      // signInSubject. A record with no caller object passes none.
+      let storedCaller = null;
+      if (record.caller && typeof record.caller === 'object' &&
+          !Array.isArray(record.caller)) {
+        storedCaller = { caller: record.caller };
+      }
       let issued;
       try {
         issued = await Promise.all(holderKeys.map((jwk, i) => {
@@ -4996,7 +5097,8 @@ class VcIssuer {
                                          record.holderName,
                                          String(record.signInSubject || ''),
                                          String(record.signingAlg || ''),
-                                         deferredKids[i] || '');
+                                         deferredKids[i] || '',
+                                         storedCaller);
         }));
       } catch (e) {
         log.debug("Caught in the OID4VCI deferred credential endpoint: " +
@@ -5241,6 +5343,11 @@ export = {
   // that has not yet caught up looks like.
   spendProofNonces: slot.forward('spendProofNonces'),
   buildCredentialFor: slot.forward('buildCredentialFor'),
+  // The caller a verified access token names (#3028). Private on the
+  // class; the credential tests call it with a token fixture.
+  issuanceCallerFromToken: (slot as unknown as {
+    forward(key: string): (presented: unknown) => any
+  }).forward('issuanceCallerFromToken'),
   presentCredential: slot.forward('presentCredential'),
   verifyKeyAttestation: slot.forward('verifyKeyAttestation'),
   subjectClaimsFrom: slot.forward('subjectClaimsFrom'),

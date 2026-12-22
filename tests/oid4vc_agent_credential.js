@@ -219,6 +219,16 @@ async function run(t) {
     log.debug('Leaving run().');
     return;
   }
+  const ownerUuid = String(ldap.entryUuidOf(madeAlice.entry) || '');
+  const agentUuid = String(ldap.resourceIdOfDn(agent.dn) || '');
+  const uuidShape = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  t.check(uuidShape.test(ownerUuid) && uuidShape.test(agentUuid),
+    'precondition: the entries have subjects',
+    ownerUuid + ' ' + agentUuid);
+  if (!uuidShape.test(ownerUuid) || !uuidShape.test(agentUuid)) {
+    log.debug('Leaving run().');
+    return;
+  }
   const agentDn = agent.dn;
   const storedOwner = agent.owner;
   const base = ldap.baseDn();
@@ -235,6 +245,8 @@ async function run(t) {
     liveWatch = watchLive();
     await issuance(t, {
       agent: agent, other: other, ownerDn: storedOwner,
+      ownerName: alice, ownerSub: 'urn:uuid:' + ownerUuid,
+      agentSub: 'urn:uuid:' + agentUuid,
       carolDn: carolDn, username: username, client: client,
       nested: nested,
       secret: secret, smith: smith, urn: urn, clientUrn: clientUrn,
@@ -271,6 +283,7 @@ async function issuance(t, ctx) {
     const type = TYPES[i];
     await refused(t, ctx, type);
     await admitted(t, ctx, type);
+    await tokenCaller(t, ctx, type);
   }
   log.debug('Leaving issuance().');
 }
@@ -381,6 +394,101 @@ async function admitted(t, ctx, type) {
   }, { agent: ctx.agent.dn, caller: { name: ctx.ownerDn } });
   granted(t, typed, type + ': the type list selects it and copies no scope');
   log.debug('Leaving admitted().');
+}
+
+async function tokenCaller(t, ctx, type) {
+  log.debug('Entering tokenCaller().');
+  const who = claims({ sub: 'from-the-request',
+    preferred_username: ctx.username });
+  const shaped = {
+    verified: true,
+    sub: ctx.ownerSub,
+    preferred_username: ctx.username,
+    credential_configuration_id: type
+  };
+  const unread = issuer.issuanceCallerFromToken(shaped);
+  t.check(unread == null,
+    type + ': a sub or preferred_username on a request-body-shaped ' +
+      'object is not what the method reads',
+    JSON.stringify(unread));
+  expect(t, await issued(type, who, unread), PARTY_CODE, NAME,
+    type + ': that object is not a caller');
+  const start = ctx.oneSeen.length;
+  const clientRead = issuer.issuanceCallerFromToken({
+    verified: true,
+    claims: {
+      sub: ctx.client,
+      client_id: ctx.client,
+      preferred_username: ctx.username
+    }
+  });
+  const urnRead = issuer.issuanceCallerFromToken({
+    verified: true,
+    claims: { sub: ctx.clientUrn, preferred_username: ctx.username }
+  });
+  const nameRead = issuer.issuanceCallerFromToken({
+    verified: true,
+    claims: { sub: ctx.username, preferred_username: ctx.username }
+  });
+  t.check(clientRead == null && urnRead == null && nameRead == null &&
+    ctx.oneSeen.length === start,
+    type + ': a client id, urn:sts:client and a username are not ' +
+      'the caller',
+    JSON.stringify({ client: clientRead, urn: urnRead, name: nameRead,
+      seen: ctx.oneSeen.slice(start) }));
+  const presented = {
+    verified: true,
+    accessToken: 'not-stored',
+    claims: {
+      sub: ctx.ownerSub,
+      preferred_username: 'not-the-owner',
+      client_id: ctx.client,
+      administrator: true
+    }
+  };
+  const fromToken = issuer.issuanceCallerFromToken(presented);
+  const caller = fromToken && fromToken.caller;
+  t.check(!!caller && caller.name === ctx.ownerName &&
+    caller.sub === ctx.ownerSub && caller.dn === ctx.ownerDn &&
+    caller.administrator !== true && caller.kind !== 'application' &&
+    fromToken.accessToken === undefined,
+    type + ': the caller is the directory entry the verified token ' +
+      'names',
+    JSON.stringify(fromToken));
+  expect(t, await issued(type, who, fromToken), PARTY_CODE, NAME,
+    type + ': the token subject does not name the configuration');
+  if (caller && caller.dn === ctx.ownerDn) {
+    granted(t, await issued(type, who,
+      Object.assign({ agent: ctx.agent.dn }, fromToken)),
+      type + ': the verified token\'s entry can be issued it, with ' +
+        'no token');
+  }
+  const agentFrom = issuer.issuanceCallerFromToken({
+    verified: true,
+    claims: { sub: ctx.agentSub, preferred_username: ctx.client }
+  });
+  const agentCaller = agentFrom && agentFrom.caller;
+  t.check(!!agentCaller && agentCaller.dn === ctx.agent.dn &&
+    agentCaller.administrator !== true &&
+    agentCaller.kind !== 'application' &&
+    agentFrom.accessToken === undefined,
+    type + ': the agent entry is the caller when the token names it',
+    JSON.stringify(agentFrom));
+  if (agentCaller && agentCaller.dn === ctx.agent.dn) {
+    granted(t, await issued(type, who,
+      Object.assign({ agent: ctx.agent.dn }, agentFrom)),
+      type + ': that agent can be issued it, with no token');
+  }
+  const unverified = issuer.issuanceCallerFromToken({
+    verified: false,
+    claims: { sub: ctx.ownerSub, preferred_username: ctx.ownerName }
+  });
+  t.check(unverified == null,
+    type + ': an unverified token is not a caller',
+    JSON.stringify(unverified));
+  expect(t, await issued(type, who, unverified), PARTY_CODE, NAME,
+    type + ': an unverified token is refused');
+  log.debug('Leaving tokenCaller().');
 }
 
 async function presentation(t, ctx) {
