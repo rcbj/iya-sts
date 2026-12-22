@@ -415,20 +415,19 @@ impl Scep {
     fn prune(&self) {
         let now = now_ms();
         let store = self.store.transactions.in_realm(&realm::current_id());
-        for (key, value) in store.entries() {
-            if value
+        store.retain(|_, value| {
+            value
                 .get("expiresAtMs")
                 .and_then(Json::as_f64)
-                .is_none_or(|e| e <= now)
-            {
-                store.delete(&key);
-            }
-        }
+                .is_some_and(|e| e > now)
+        });
         while store.len() > MAX_TRANSACTIONS {
             let Some(first) = store.keys().into_iter().next() else {
                 break;
             };
-            store.delete(&first);
+            if !store.evict(&first) {
+                break;
+            }
         }
     }
 

@@ -1483,7 +1483,7 @@ impl TokenEndpoint {
             let keys = self.grants.redeemed.keys();
             let over = keys.len() as i64 - cap + 1;
             for key in keys.iter().take(over.max(0) as usize) {
-                self.grants.redeemed.delete(key);
+                self.grants.redeemed.evict(key);
             }
         }
     }

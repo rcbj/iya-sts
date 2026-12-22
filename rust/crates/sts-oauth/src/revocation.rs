@@ -33,7 +33,7 @@ use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::realm;
 use sts_core::realm_lifecycle::RealmLifecycle;
-use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
+use sts_core::realm_store::{RealmMap, Reason, StoreHandles, StoreSpec};
 use sts_core::settings::{keys, Settings};
 
 /// The store's name, Node's.
@@ -75,7 +75,12 @@ impl RevokedTokens {
             set: RealmMap::new(
                 lifecycle,
                 handles,
-                StoreSpec::persisted(HANDLE),
+                StoreSpec {
+                    independent: Some(Reason::new(
+                        "a revoked token stays revoked",
+                    )),
+                    ..StoreSpec::persisted(HANDLE)
+                },
             ),
             forgotten: Mutex::new((0, 0)),
             observer: Mutex::new(None),

@@ -340,7 +340,7 @@ impl DeviceCodes {
             }
         }
         for key in &gone {
-            self.codes.delete(key);
+            self.codes.evict(key);
         }
         format!(
             "{} device code(s) expired, {} row(s) removed",

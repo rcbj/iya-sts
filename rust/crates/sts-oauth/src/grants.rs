@@ -25,7 +25,7 @@ use std::sync::Arc;
 use serde_json::{json, Value as Json};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{
-    expiry_field, RealmMap, Retain, StoreHandles, StoreSpec,
+    expiry_field, RealmMap, Reason, Retain, StoreHandles, StoreSpec,
 };
 use sts_core::settings::Settings;
 
@@ -127,7 +127,13 @@ impl GrantStores {
             transactions: RealmMap::new(
                 lifecycle,
                 handles,
-                aged("oauth2_bcp.transactions", "forget", false),
+                StoreSpec {
+                    independent: Some(Reason::new(
+                        "a PKCE challenge or a nonce is used once it has \
+                         been sent",
+                    )),
+                    ..aged("oauth2_bcp.transactions", "forget", false)
+                },
             ),
             refresh_tokens: RealmMap::new(lifecycle, handles, refresh),
             refresh_families: RealmMap::new(
@@ -474,15 +480,16 @@ impl GrantStores {
             if self.refresh_tokens.len() <= cap {
                 break;
             }
-            self.refresh_tokens.delete(&jti);
+            self.refresh_tokens.evict(&jti);
         }
         let mut dropped = 0;
         for key in self.refresh_tokens.keys() {
             if self.refresh_tokens.len() <= cap {
                 break;
             }
-            self.refresh_tokens.delete(&key);
-            dropped += 1;
+            if self.refresh_tokens.evict(&key) {
+                dropped += 1;
+            }
         }
         if dropped > 0 {
             tracing::warn!(
@@ -528,8 +535,9 @@ impl GrantStores {
                 if self.grant_tokens.len() <= cap {
                     break;
                 }
-                self.grant_tokens.delete(&key);
-                dropped += 1;
+                if self.grant_tokens.evict(&key) {
+                    dropped += 1;
+                }
             }
             if dropped > 0 {
                 tracing::warn!(

@@ -723,12 +723,11 @@ impl KeyDoors {
     fn sweep_pending(&self) {
         let view = self.d.pending.in_realm(&self.realm());
         let now = self.now();
-        for (key, value) in view.entries() {
-            let expires = js::number_opt(value.get("expires"));
-            if !js::truthy(&value) || expires < now {
-                view.delete(&key);
-            }
-        }
+        view.retain(|_, value| {
+            let past = !js::truthy(value)
+                || js::number_opt(value.get("expires")) < now;
+            !past
+        });
     }
 
     /// `beginKeyEnrolment(username, { kind, lane, classicalOnly })`.

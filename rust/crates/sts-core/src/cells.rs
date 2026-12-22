@@ -1,0 +1,765 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The shared copy of one keyed store, a unit's write set over it, and the
+//! two steps that end a unit in memory: [`check`] and [`publish`]
+//! (`rust/UNITS_OF_WORK.md`, 5.1 to 5.3).
+//!
+//! * [`Cells`] is what every request reads: the rows of one partition.
+//! * [`Staged`] is what ONE unit wrote over them, private until the unit is
+//!   published. For each key it keeps the BASE, the row the unit first saw.
+//! * [`check`] asks whether each base is still what the shared copy holds,
+//!   and settles a base that moved as the store declared ([`Settle`]).
+//! * [`publish`] puts every settled row into the shared copy under one lock.
+//!
+//! **A base is compared by IDENTITY, not by value.** A row is an `Arc`, a
+//! write makes a new one, and a held base keeps its allocation, so a row put
+//! back to an equal value is still seen as moved, and the values need no
+//! `PartialEq`. An edit in place goes through `Arc::make_mut`, which copies
+//! whenever a unit holds the row.
+//!
+//! **The locks come from `crate::sync`** and the file knows nothing of tokio,
+//! so `sts-store/tests/unit_model.rs` compiles THIS source under `loom` and
+//! runs it through every order of its threads. Keep it that way: a model of
+//! a copy of the code proves the copy.
+//!
+//! **The order of the locks**: the publication, then a write set, then the
+//! rows. Two things of a caller run under the last: the closure of
+//! [`Cells::update`], and the NOTE of a write to its journal. A note made
+//! after the lock was let go left a moment in which the row was newer than
+//! the store and nothing said so, and another node's row put there then
+//! undid the write. Neither may ask a store anything.
+//!
+//! Every function here is on the hot path (a request reads tens of rows) and
+//! carries no span.
+
+use std::any::Any;
+use std::sync::{Arc, PoisonError};
+
+use indexmap::IndexMap;
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use serde_json::Value as Json;
+
+use crate::sync::{Mutex, MutexGuard, RwLock};
+
+/// A row as it is held, or its absence.
+pub type Row<V> = Option<Arc<V>>;
+
+fn same<V>(a: &Row<V>, b: &Row<V>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        _ => false,
+    }
+}
+
+/// The shared copy of one partition's rows, in the order they were put.
+pub struct Cells<V> {
+    rows: RwLock<IndexMap<String, Arc<V>>>,
+}
+
+impl<V> Default for Cells<V> {
+    fn default() -> Self {
+        Cells {
+            rows: RwLock::new(IndexMap::new()),
+        }
+    }
+}
+
+impl<V> Cells<V> {
+    pub fn get(&self, key: &str) -> Row<V> {
+        let rows = self.rows.read().unwrap_or_else(PoisonError::into_inner);
+        rows.get(key).cloned()
+    }
+
+    pub fn has(&self, key: &str) -> bool {
+        let rows = self.rows.read().unwrap_or_else(PoisonError::into_inner);
+        rows.contains_key(key)
+    }
+
+    pub fn len(&self) -> usize {
+        self.rows
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn keys(&self) -> Vec<String> {
+        let rows = self.rows.read().unwrap_or_else(PoisonError::into_inner);
+        rows.keys().cloned().collect()
+    }
+
+    pub fn entries(&self) -> Vec<(String, Arc<V>)> {
+        let rows = self.rows.read().unwrap_or_else(PoisonError::into_inner);
+        rows.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+    }
+
+    /// Puts a row, or takes it out, and answers the one it replaced. The
+    /// write of an independent store, of work no unit holds, and of a row
+    /// another node sent. A unit's rows go through [`publish`].
+    pub fn put(&self, key: &str, row: Row<V>, note: impl FnOnce()) -> Row<V> {
+        let mut rows =
+            self.rows.write().unwrap_or_else(PoisonError::into_inner);
+        let was = match row {
+            Some(v) => rows.insert(key.to_string(), v),
+            None => rows.shift_remove(key),
+        };
+        note();
+        was
+    }
+
+    /// Puts a row only where `was` is still held: whether it did.
+    pub fn swap(
+        &self,
+        key: &str,
+        was: &Row<V>,
+        row: Row<V>,
+        note: impl FnOnce(),
+    ) -> bool {
+        let mut rows =
+            self.rows.write().unwrap_or_else(PoisonError::into_inner);
+        if !same(&rows.get(key).cloned(), was) {
+            return false;
+        }
+        match row {
+            Some(v) => rows.insert(key.to_string(), v),
+            None => rows.shift_remove(key),
+        };
+        note();
+        true
+    }
+
+    /// Decides a row under the lock every write of it takes: `f` is handed
+    /// the row held and answers what to hold instead, or `None` to leave it.
+    pub fn decide(
+        &self,
+        key: &str,
+        f: impl FnOnce(Option<&V>) -> Option<Row<V>>,
+    ) {
+        let mut rows =
+            self.rows.write().unwrap_or_else(PoisonError::into_inner);
+        let answer = f(rows.get(key).map(|v| v.as_ref()));
+        match answer {
+            Some(Some(v)) => {
+                rows.insert(key.to_string(), v);
+            }
+            Some(None) => {
+                rows.shift_remove(key);
+            }
+            None => {}
+        }
+    }
+
+    pub fn clear(&self) {
+        self.rows
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+}
+
+impl<V: Clone> Cells<V> {
+    /// Edits a row where it is; a copy of it is made first when a unit
+    /// holds it as its base.
+    pub fn update<R>(
+        &self,
+        key: &str,
+        f: impl FnOnce(&mut V) -> R,
+        note: impl FnOnce(),
+    ) -> Option<R> {
+        let mut rows =
+            self.rows.write().unwrap_or_else(PoisonError::into_inner);
+        let answer = rows.get_mut(key).map(|v| f(Arc::make_mut(v)))?;
+        note();
+        Some(answer)
+    }
+}
+
+/// How one key whose base moved is settled.
+pub enum Settled<V> {
+    /// The later unit is refused.
+    Refused,
+    /// The unit's own row stands.
+    Mine,
+    /// What the shared copy holds stands, and the unit's write of this key
+    /// is dropped.
+    Theirs,
+    /// This row stands.
+    Row(Row<V>),
+}
+
+/// A store's declaration, asked only of a key whose base moved.
+pub trait Settle<V>: Send + Sync {
+    fn settle(
+        &self,
+        key: &str,
+        base: Option<&V>,
+        mine: Option<&V>,
+        theirs: Option<&V>,
+    ) -> Settled<V>;
+}
+
+/// The default of every store: the later unit is refused.
+pub struct Checked;
+
+impl<V> Settle<V> for Checked {
+    fn settle(
+        &self,
+        _key: &str,
+        _base: Option<&V>,
+        _mine: Option<&V>,
+        _theirs: Option<&V>,
+    ) -> Settled<V> {
+        Settled::Refused
+    }
+}
+
+/// Which partition a write set is over. The order is the order a commit
+/// writes its parts in (5.2, step 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Kind {
+    /// The runtime overrides of the process.
+    Setting,
+    /// The entries of one realm's directory.
+    Directory,
+    /// A declared store's rows.
+    Store,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Place {
+    pub kind: Kind,
+    /// The store's handle, or the name it is known by.
+    pub store: String,
+    pub realm: String,
+}
+
+/// Why a unit could not be committed: the first key found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Conflict {
+    pub place: Place,
+    pub key: String,
+    /// The two writers were parts of ONE unit running at once.
+    pub within: bool,
+}
+
+/// A unit's write set over one partition, whatever its rows are.
+pub trait Part: Any + Send + Sync {
+    fn place(&self) -> &Place;
+    /// The keys written, in the order they first were.
+    fn written(&self) -> Vec<String>;
+    /// Step 1 of a commit, for this partition: every written key and every
+    /// key relied on is still at its base, or is settled.
+    fn check(&self) -> Result<(), Conflict>;
+    /// What [`Part::check`] settled for one written key: the row, `None` for
+    /// a delete. Answers `Err` for a key the check left alone.
+    fn settled(&self, key: &str) -> Result<Option<Json>, NotWritten>;
+    /// What the STORE decided for a key instead (another node's row merged
+    /// in): published in place of the unit's.
+    fn decided(&self, key: &str, row: Option<Json>) -> Result<(), String>;
+    /// Step 3, for this partition. Only [`publish`] calls it. Answers the
+    /// keys a writer outside every unit changed since the check.
+    fn put_all(&self) -> Vec<String>;
+    /// Tells the store's journal that a key must be written again.
+    fn journal(&self, key: &str);
+    /// A savepoint's end: its writes go into the write set below it.
+    fn merge_down(&self);
+    fn as_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync>;
+}
+
+/// The key asked for is not one this commit writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NotWritten;
+
+enum Held<V> {
+    /// Only read.
+    Read,
+    Put(Arc<V>),
+    Gone,
+}
+
+struct Slot<V> {
+    /// The row the unit first saw, for a savepoint the one below it.
+    base: Row<V>,
+    held: Held<V>,
+    /// The unit's answer rests on the row though it did not write it, or
+    /// whatever its store says about a move.
+    relied: bool,
+    /// It means to replace whatever is there.
+    overwrites: bool,
+    /// What the check saw in the shared copy, and what it settled on;
+    /// `None` until then, and for a key it leaves alone.
+    checked: Option<(Row<V>, Row<V>)>,
+}
+
+impl<V> Slot<V> {
+    fn seen(base: Row<V>) -> Slot<V> {
+        Slot {
+            base,
+            held: Held::Read,
+            relied: false,
+            overwrites: false,
+            checked: None,
+        }
+    }
+
+    fn row(&self) -> Option<Row<V>> {
+        match &self.held {
+            Held::Read => None,
+            Held::Put(v) => Some(Some(v.clone())),
+            Held::Gone => Some(None),
+        }
+    }
+}
+
+struct Slots<V> {
+    rows: IndexMap<String, Slot<V>>,
+    /// Two parts of this unit, running at once, changed one key and one of
+    /// them did not see the other's change.
+    torn: Option<String>,
+}
+
+type Journal = Arc<dyn Fn(&str) + Send + Sync>;
+type StillThere = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// One unit's (or savepoint's) writes over one [`Cells`].
+pub struct Staged<V> {
+    place: Place,
+    cells: Arc<Cells<V>>,
+    settle: Arc<dyn Settle<V>>,
+    under: Option<Arc<Staged<V>>>,
+    slots: Mutex<Slots<V>>,
+    journal: Journal,
+    /// Whether the store still has this partition: a realm removed while
+    /// the unit ran takes its rows with it, and the unit is refused rather
+    /// than published into rows nobody reads.
+    there: StillThere,
+}
+
+/// What a store says about one partition when a unit first touches it.
+pub struct Opening<V> {
+    pub place: Place,
+    pub cells: Arc<Cells<V>>,
+    pub settle: Arc<dyn Settle<V>>,
+    pub journal: Journal,
+    pub there: StillThere,
+}
+
+impl<V> Staged<V> {
+    pub fn new(
+        opening: Opening<V>,
+        under: Option<Arc<Staged<V>>>,
+    ) -> Staged<V> {
+        Staged {
+            place: opening.place,
+            cells: opening.cells,
+            settle: opening.settle,
+            under,
+            slots: Mutex::new(Slots {
+                rows: IndexMap::new(),
+                torn: None,
+            }),
+            journal: opening.journal,
+            there: opening.there,
+        }
+    }
+
+    fn slots(&self) -> MutexGuard<'_, Slots<V>> {
+        self.slots.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What this level's reader sees beneath its own writes.
+    fn below(&self, key: &str) -> Row<V> {
+        match &self.under {
+            Some(under) => under.peek(key),
+            None => self.cells.get(key),
+        }
+    }
+
+    /// The row the unit sees, recording nothing.
+    fn peek(&self, key: &str) -> Row<V> {
+        let own = self.slots().rows.get(key).and_then(Slot::row);
+        own.unwrap_or_else(|| self.below(key))
+    }
+
+    /// The row the unit sees: its own write, else the shared copy as it is
+    /// NOW. The base stays the first one seen, so a unit that decided on an
+    /// older row and then writes the key is still refused.
+    pub fn get(&self, key: &str) -> Row<V> {
+        let mut slots = self.slots();
+        if let Some(row) = slots.rows.get(key).and_then(Slot::row) {
+            return row;
+        }
+        let row = self.below(key);
+        slots
+            .rows
+            .entry(key.to_string())
+            .or_insert_with(|| Slot::seen(row.clone()));
+        row
+    }
+
+    /// Answers the row the unit saw, and whether it was its own.
+    fn write(
+        &self,
+        key: &str,
+        held: Held<V>,
+        overwrites: bool,
+    ) -> (Row<V>, bool) {
+        let mut slots = self.slots();
+        let below = self.below(key);
+        let slot = slots
+            .rows
+            .entry(key.to_string())
+            .or_insert_with(|| Slot::seen(below.clone()));
+        let (was, own) = match slot.row() {
+            Some(row) => (row, true),
+            None => (below, false),
+        };
+        slot.held = held;
+        // A key overwritten and then written plainly was decided on what
+        // the unit itself put there: it still replaces whatever is shared.
+        slot.overwrites = slot.overwrites || overwrites;
+        (was, own)
+    }
+
+    /// Stages a row, or a delete, and answers what the unit saw before.
+    pub fn put(&self, key: &str, row: Row<V>) -> Row<V> {
+        self.write(key, row.map_or(Held::Gone, Held::Put), false).0
+    }
+
+    /// Stages a row that replaces whatever is there at the end.
+    pub fn overwrite(&self, key: &str, row: Row<V>) {
+        self.write(key, row.map_or(Held::Gone, Held::Put), true);
+    }
+
+    /// The unit's answer rests on this row being what it is now.
+    pub fn rely_on(&self, key: &str) {
+        let mut slots = self.slots();
+        let below = self.below(key);
+        slots
+            .rows
+            .entry(key.to_string())
+            .or_insert_with(|| Slot::seen(below))
+            .relied = true;
+    }
+
+    /// Whether this unit wrote the key, at this level or below it.
+    pub fn wrote(&self, key: &str) -> bool {
+        self.slots()
+            .rows
+            .get(key)
+            .is_some_and(|s| !matches!(s.held, Held::Read))
+            || self.under.as_ref().is_some_and(|u| u.wrote(key))
+    }
+
+    /// The keys this unit sees: the shared ones, with its own over them.
+    pub fn keys(&self) -> Vec<String> {
+        let mut keys = match &self.under {
+            Some(under) => under.keys(),
+            None => self.cells.keys(),
+        };
+        let slots = self.slots();
+        if slots.rows.values().all(|s| matches!(s.held, Held::Read)) {
+            return keys;
+        }
+        keys.retain(|k| {
+            !slots
+                .rows
+                .get(k)
+                .is_some_and(|s| matches!(s.held, Held::Gone))
+        });
+        let held: std::collections::HashSet<String> =
+            keys.iter().cloned().collect();
+        keys.extend(
+            slots
+                .rows
+                .iter()
+                .filter(|(k, s)| {
+                    matches!(s.held, Held::Put(_)) && !held.contains(*k)
+                })
+                .map(|(k, _)| k.clone()),
+        );
+        keys
+    }
+
+    /// The rows this unit sees, each recorded as read.
+    pub fn entries(&self) -> Vec<(String, Arc<V>)> {
+        self.keys()
+            .into_iter()
+            .filter_map(|k| self.get(&k).map(|v| (k, v)))
+            .collect()
+    }
+}
+
+impl<V: Clone> Staged<V> {
+    /// Edits the row the unit sees, as a write of the unit. `f` runs under
+    /// no lock; when another part of this unit changed the row meanwhile,
+    /// one of the two edits would be lost, so the unit is torn and refused.
+    pub fn update<R>(
+        &self,
+        key: &str,
+        f: impl FnOnce(&mut V) -> R,
+    ) -> Option<R> {
+        let seen = self.get(key)?;
+        let mut row = V::clone(&seen);
+        let answer = f(&mut row);
+        let (was, own) = self.write(key, Held::Put(Arc::new(row)), false);
+        // Another UNIT's publication since is the check's to find: the base
+        // did not move with it.
+        if own && !same(&was, &Some(seen)) {
+            self.slots().torn = Some(key.to_string());
+        }
+        Some(answer)
+    }
+}
+
+impl<V> Staged<V> {
+    fn conflict(&self, key: &str, within: bool) -> Conflict {
+        Conflict {
+            place: self.place.clone(),
+            key: key.to_string(),
+            within,
+        }
+    }
+
+    /// What stands for one key, against the row held in the shared copy:
+    /// `Ok(None)` leaves the shared copy alone.
+    fn stands(&self, key: &str, slot: &Slot<V>, now: &Row<V>) -> Verdict<V> {
+        let moved = !same(&slot.base, now);
+        if moved && slot.relied {
+            return Verdict::Refused;
+        }
+        let Some(mine) = slot.row() else {
+            return Verdict::Leave;
+        };
+        if !moved || slot.overwrites {
+            return Verdict::Row(mine);
+        }
+        match self.settle.settle(
+            key,
+            slot.base.as_deref(),
+            mine.as_deref(),
+            now.as_deref(),
+        ) {
+            Settled::Refused => Verdict::Refused,
+            Settled::Mine => Verdict::Row(mine),
+            Settled::Theirs => Verdict::Leave,
+            Settled::Row(row) => Verdict::Row(row),
+        }
+    }
+}
+
+enum Verdict<V> {
+    Refused,
+    Leave,
+    Row(Row<V>),
+}
+
+impl<V> Part for Staged<V>
+where
+    V: Clone + Serialize + DeserializeOwned + Send + Sync + 'static,
+{
+    fn place(&self) -> &Place {
+        &self.place
+    }
+
+    fn written(&self) -> Vec<String> {
+        self.slots()
+            .rows
+            .iter()
+            .filter(|(_, s)| !matches!(s.held, Held::Read))
+            .map(|(k, _)| k.clone())
+            .collect()
+    }
+
+    fn check(&self) -> Result<(), Conflict> {
+        let mut slots = self.slots();
+        if let Some(key) = &slots.torn {
+            return Err(self.conflict(key, true));
+        }
+        let touched = slots
+            .rows
+            .iter()
+            .find(|(_, s)| s.relied || !matches!(s.held, Held::Read))
+            .map(|(k, _)| k.clone());
+        if let Some(key) = touched.filter(|_| !(self.there)()) {
+            return Err(self.conflict(&key, false));
+        }
+        for (key, slot) in &mut slots.rows {
+            let now = self.cells.get(key);
+            slot.checked = match self.stands(key, slot, &now) {
+                Verdict::Refused => return Err(self.conflict(key, false)),
+                Verdict::Leave => None,
+                Verdict::Row(row) => Some((now, row)),
+            };
+        }
+        Ok(())
+    }
+
+    fn settled(&self, key: &str) -> Result<Option<Json>, NotWritten> {
+        let slots = self.slots();
+        let (_, row) = slots
+            .rows
+            .get(key)
+            .and_then(|s| s.checked.as_ref())
+            .ok_or(NotWritten)?;
+        // A row that does not serialise is not a row: `null`, which the
+        // committer refuses as a value the store cannot hold.
+        Ok(row
+            .as_ref()
+            .map(|v| serde_json::to_value(v.as_ref()).unwrap_or(Json::Null)))
+    }
+
+    fn decided(&self, key: &str, row: Option<Json>) -> Result<(), String> {
+        let row = match row {
+            None => None,
+            Some(j) => Some(Arc::new(
+                serde_json::from_value::<V>(j).map_err(|e| e.to_string())?,
+            )),
+        };
+        let mut slots = self.slots();
+        let checked = slots
+            .rows
+            .get_mut(key)
+            .and_then(|s| s.checked.as_mut())
+            .ok_or_else(|| "the commit does not write this key".to_string())?;
+        checked.1 = row;
+        Ok(())
+    }
+
+    fn put_all(&self) -> Vec<String> {
+        let mut slots = self.slots();
+        let mut overtaken = Vec::new();
+        for (key, slot) in &mut slots.rows {
+            let Some((at, row)) = slot.checked.take() else {
+                continue;
+            };
+            let mut late = false;
+            self.cells.decide(key, |now| {
+                late = !std::ptr::eq(
+                    now.map_or(std::ptr::null(), std::ptr::from_ref),
+                    at.as_deref().map_or(std::ptr::null(), std::ptr::from_ref),
+                );
+                if !late {
+                    return Some(row);
+                }
+                // Written since the check by a writer that is no unit's (a
+                // job). The store already holds the unit's row and the unit
+                // cannot be refused any more, so the declaration settles
+                // the two, and where it would refuse, the unit's stands.
+                match self.settle.settle(
+                    key,
+                    at.as_deref(),
+                    row.as_deref(),
+                    now,
+                ) {
+                    Settled::Refused | Settled::Mine => Some(row),
+                    Settled::Theirs => None,
+                    Settled::Row(merged) => Some(merged),
+                }
+            });
+            if late {
+                overtaken.push(key.clone());
+            }
+        }
+        overtaken
+    }
+
+    fn journal(&self, key: &str) {
+        (self.journal)(key)
+    }
+
+    fn merge_down(&self) {
+        let Some(under) = &self.under else {
+            return;
+        };
+        let mut mine = self.slots();
+        let rows = std::mem::take(&mut mine.rows);
+        let mut below = under.slots();
+        if below.torn.is_none() {
+            below.torn = mine.torn.take();
+        }
+        for (key, slot) in rows {
+            let Some(lower) = below.rows.get_mut(&key) else {
+                below.rows.insert(key, slot);
+                continue;
+            };
+            lower.relied = lower.relied || slot.relied;
+            lower.overwrites = lower.overwrites || slot.overwrites;
+            if matches!(slot.held, Held::Read) {
+                continue;
+            }
+            // What the savepoint was written over is no longer what the
+            // unit holds: another part of the unit wrote the key meanwhile.
+            // Where the unit had only READ it, its base is the older one and
+            // stays: whatever another unit published since is the check's.
+            if lower.row().is_some_and(|over| !same(&over, &slot.base)) {
+                below.torn = Some(key);
+                continue;
+            }
+            lower.held = slot.held;
+        }
+    }
+
+    fn as_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+        self
+    }
+}
+
+/// Step 1 of a commit: every part, or the first conflict.
+pub fn check(parts: &[Arc<dyn Part>]) -> Result<(), Conflict> {
+    for part in parts {
+        part.check()?;
+    }
+    Ok(())
+}
+
+/// The lock a publication takes whole, and [`Publication::view`] shares.
+pub struct Publication {
+    lock: RwLock<()>,
+}
+
+impl Default for Publication {
+    fn default() -> Self {
+        Publication {
+            lock: RwLock::new(()),
+        }
+    }
+}
+
+impl Publication {
+    /// Runs `f` while nothing is published, so several keys read in it are
+    /// of one moment. It may not be nested: a second read of the lock can
+    /// wait behind a writer that waits for the first.
+    pub fn view<R>(&self, f: impl FnOnce() -> R) -> R {
+        let _whole = self.lock.read().unwrap_or_else(PoisonError::into_inner);
+        f()
+    }
+}
+
+/// A key a writer outside every unit changed between a unit's check and its
+/// publication, by the index of its part.
+pub type Overtaken = (usize, String);
+
+/// Step 3 of a commit: every settled row into the shared copy at once.
+/// ONLY A COMMITTER CALLS IT (`sts-guards`, `unit_rules.rs`), holding what
+/// keeps every other committer out from the check to here.
+pub fn publish(
+    publication: &Publication,
+    parts: &[Arc<dyn Part>],
+) -> Vec<Overtaken> {
+    let _alone = publication
+        .lock
+        .write()
+        .unwrap_or_else(PoisonError::into_inner);
+    let mut overtaken = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        overtaken.extend(part.put_all().into_iter().map(|k| (i, k)));
+    }
+    overtaken
+}
