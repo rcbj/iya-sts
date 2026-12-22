@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+SPDX-License-Identifier: BUSL-1.1
+-->
+<Policy xmlns="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17"
+        PolicyId="urn:sts:xacml:policy:seeded-rbac"
+        Version="1.0"
+        RuleCombiningAlgId="urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-unless-permit">
+  <Description>
+    Seeded by IYA STS so that the PDP answers something before
+    anybody has authored a policy. Anyone whose directory entry carries
+    employeeType=staff may GET; anyone with employeeType=admin may do
+    anything. Everybody else is denied, because deny-unless-permit cannot
+    return NotApplicable. Replace it rather than editing it.
+  </Description>
+  <Target/>
+  <Rule RuleId="urn:sts:xacml:rule:admin-anything" Effect="Permit">
+    <Description>An admin may do anything.</Description>
+    <Target>
+      <AnyOf><AllOf>
+        <Match MatchId="urn:oasis:names:tc:xacml:1.0:function:string-equal">
+          <AttributeValue
+            DataType="http://www.w3.org/2001/XMLSchema#string">admin</AttributeValue>
+          <AttributeDesignator
+            Category="urn:oasis:names:tc:xacml:1.0:subject-category:access-subject"
+            AttributeId="employeeType"
+            DataType="http://www.w3.org/2001/XMLSchema#string"
+            MustBePresent="false"/>
+        </Match>
+      </AllOf></AnyOf>
+    </Target>
+  </Rule>
+  <Rule RuleId="urn:sts:xacml:rule:staff-read" Effect="Permit">
+    <Description>Staff may GET.</Description>
+    <Target>
+      <AnyOf><AllOf>
+        <Match MatchId="urn:oasis:names:tc:xacml:1.0:function:string-equal">
+          <AttributeValue
+            DataType="http://www.w3.org/2001/XMLSchema#string">staff</AttributeValue>
+          <AttributeDesignator
+            Category="urn:oasis:names:tc:xacml:1.0:subject-category:access-subject"
+            AttributeId="employeeType"
+            DataType="http://www.w3.org/2001/XMLSchema#string"
+            MustBePresent="false"/>
+        </Match>
+      </AllOf></AnyOf>
+      <AnyOf><AllOf>
+        <Match MatchId="urn:oasis:names:tc:xacml:1.0:function:string-equal">
+          <AttributeValue
+            DataType="http://www.w3.org/2001/XMLSchema#string">GET</AttributeValue>
+          <AttributeDesignator
+            Category="urn:oasis:names:tc:xacml:3.0:attribute-category:action"
+            AttributeId="urn:oasis:names:tc:xacml:1.0:action:action-id"
+            DataType="http://www.w3.org/2001/XMLSchema#string"
+            MustBePresent="false"/>
+        </Match>
+      </AllOf></AnyOf>
+    </Target>
+  </Rule>
+</Policy>

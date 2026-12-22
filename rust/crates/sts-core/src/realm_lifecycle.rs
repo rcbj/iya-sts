@@ -56,6 +56,15 @@ pub const RETIRING_GRACE_MS: f64 = 30_000.0;
 pub type Overrides = Map<String, Json>;
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+/// What a realm was when a replicated row of it was merged: what it holds
+/// differently since is this process's own, and is kept.
+#[derive(Clone, Debug, Default)]
+pub struct ReplicaBase {
+    pub name: String,
+    pub description: String,
+    pub overrides: Overrides,
+}
+
 /// What happened to a realm, for whoever watches (the store writes the
 /// registry down; the certificate authority builds a branch for a realm
 /// created here and not for one only restored).
@@ -394,11 +403,7 @@ impl RealmLifecycle {
     /// A restored realm reports when it was really defined, not when this
     /// process last started.
     pub fn set_created_at(&self, id: &str, ms: i64) {
-        if let Some(realm) = self.registry.get(id).filter(|r| !r.builtin) {
-            let mut next = (*realm).clone();
-            next.created_at = Some(ms);
-            self.registry.insert(next);
-        }
+        let _known = self.registry.update(id, |r| r.created_at = Some(ms));
     }
 
     /// A defined realm's overrides; `None` for the default realm (which
@@ -913,13 +918,13 @@ impl RealmLifecycle {
         .map(|(realm, _)| realm)
     }
 
-    /// [`RealmLifecycle::update`] of a REPLICATED row, over a realm whose
-    /// overrides were `base` when the caller made `overrides`. Node replaces
+    /// [`RealmLifecycle::update`] of a REPLICATED row, over a realm that was
+    /// `base` when the caller made the row's values. Node replaces
     /// the object in the turn that read it; here another thread may set or
     /// clear a setting between the read and the replacement, and replacing
     /// the object would drop that write. So a key the realm holds
-    /// differently from `base` keeps what the realm holds, decided under the
-    /// one lock every write takes: nothing is retried, and a busy writer
+    /// differently from `base` keeps what the realm holds, its name and its
+    /// description too, decided under the one lock every write takes: nothing is retried, and a busy writer
     /// cannot hold a replicated change off. Answers the overrides TAKEN from
     /// the row, a refused value left out and no other thread's write in it.
     #[tracing::instrument(level = "debug", skip_all, fields(id = id))]
@@ -930,7 +935,7 @@ impl RealmLifecycle {
         description: &str,
         overrides: &Overrides,
         retiring_since: Option<f64>,
-        base: &Overrides,
+        base: &ReplicaBase,
     ) -> Result<Overrides, Refused> {
         self.update_from(
             id,
@@ -957,7 +962,7 @@ impl RealmLifecycle {
         domain: Option<&str>,
         replicated: bool,
         retiring_since: Option<f64>,
-        base: Option<&Overrides>,
+        base: Option<&ReplicaBase>,
     ) -> Result<(Arc<Realm>, Overrides), Refused> {
         let Some(realm) = self.registry.get(id).filter(|r| !r.builtin) else {
             return Err(RealmLifecycle::not_defined(id));
@@ -1023,7 +1028,7 @@ impl RealmLifecycle {
             if let Some(h) = held.get_mut(&realm.id) {
                 if let Some(next) = overrides {
                     let mut next = next.clone();
-                    if let Some(base) = base {
+                    if let Some(base) = base.map(|b| &b.overrides) {
                         for (k, v) in &h.overrides {
                             if base.get(k) != Some(v) {
                                 next.insert(k.clone(), v.clone());
@@ -1053,19 +1058,31 @@ impl RealmLifecycle {
                 }
             }
         }
-        let mut next = (*realm).clone();
-        if let Some(n) = name {
-            let n = n.trim();
-            next.name = if n.is_empty() {
-                realm.id.clone()
-            } else {
-                n.to_string()
-            };
-        }
-        if let Some(d) = description {
-            next.description = d.trim().to_string();
-        }
-        let realm = self.registry.insert(next);
+        let name = name.map(|n| match n.trim() {
+            "" => realm.id.clone(),
+            n => n.to_string(),
+        });
+        let description = description.map(|d| d.trim().to_string());
+        // UNDER THE REGISTRY'S LOCK, and only what was given: a rename on
+        // another thread since `realm` was read above stands beside a new
+        // description here. A replicated name is taken only while the one
+        // held is the one it was merged against.
+        let updated = self.registry.update(&realm.id, |held| {
+            if let Some(n) = name {
+                if base.is_none_or(|b| b.name == held.name) {
+                    held.name = n;
+                }
+            }
+            if let Some(d) = description {
+                if base.is_none_or(|b| b.description == held.description) {
+                    held.description = d;
+                }
+            }
+        });
+        let Some(realm) = updated else {
+            // Removed by another thread meanwhile: it is not defined again.
+            return Err(RealmLifecycle::not_defined(&realm.id));
+        };
         tracing::info!("realms: \"{}\" updated.", realm.id);
         self.changed(&realm.id, "update", false, None);
         Ok((realm, overrides.cloned().unwrap_or(before)))
