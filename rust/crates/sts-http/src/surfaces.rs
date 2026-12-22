@@ -41,7 +41,8 @@ use sts_core::realm::RealmRegistry;
 use crate::assets::PublicAssets;
 use crate::branding::Branding;
 use crate::files::{self, BuiltFile, WebRoot};
-use crate::shell::{ServeOptions, ShellSpec, Surfaces};
+use crate::scripts::ScriptBytes;
+use crate::shell::{ServeOptions, Shell, ShellSpec, Surfaces};
 use crate::{Ask, Routes};
 
 /// Express 4's path matching (`path-to-regexp` 0.1): case-insensitive, an
@@ -165,7 +166,7 @@ impl Shells {
 
     /// The front door's shell (`Home.shellDocument()`).
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn home(&self, request: &HeaderMap, authn_at: &str) -> String {
+    pub fn home(&self, request: &HeaderMap, authn_at: &str) -> Shell {
         let mut attributes = vec![
             ("data-sts-prefix".to_string(), self.prefix()),
             ("data-sts-authn".to_string(), authn_at.to_string()),
@@ -204,7 +205,7 @@ impl Shells {
         request: &HeaderMap,
         refused: Option<&str>,
         elsewhere: &(String, String, String),
-    ) -> String {
+    ) -> Shell {
         let esc_apos =
             |v: &str| crate::escape_html(v).replace("&#39;", "&apos;");
         self.surfaces.document(request, &ShellSpec {
@@ -247,7 +248,7 @@ impl Shells {
         request: &HeaderMap,
         refused: Option<&str>,
         elsewhere: &(String, String, String),
-    ) -> String {
+    ) -> Shell {
         self.surfaces.document(request, &ShellSpec {
             title: "Your account — IYA STS".into(),
             attributes: vec![
@@ -287,7 +288,7 @@ impl Shells {
         request: &HeaderMap,
         refused: Option<&str>,
         elsewhere: &(String, String, String),
-    ) -> String {
+    ) -> Shell {
         self.surfaces.document(
             request,
             &ShellSpec {
@@ -329,7 +330,7 @@ impl Shells {
         request: &HeaderMap,
         application: &str,
         person: &str,
-    ) -> String {
+    ) -> Shell {
         let mut attributes = vec![
             ("data-sts-prefix".to_string(), self.prefix()),
             (
@@ -389,7 +390,7 @@ impl Shells {
         authn_at: &str,
         client_id: &str,
         username: &str,
-    ) -> String {
+    ) -> Shell {
         let mut attributes = vec![
             ("data-sts-prefix".to_string(), self.prefix()),
             ("data-sts-authn".to_string(), authn_at.to_string()),
@@ -426,7 +427,7 @@ impl Shells {
 
     /// The sign-out's shell (`Logout.shell()`).
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn signout(&self, request: &HeaderMap, person: &str) -> String {
+    pub fn signout(&self, request: &HeaderMap, person: &str) -> Shell {
         let mut attributes =
             vec![("data-sts-prefix".to_string(), self.prefix())];
         attributes.extend(self.surfaces.locale_attributes(request, "", person));
@@ -482,7 +483,7 @@ impl Shells {
         state: &Json,
         application: &str,
         person: &str,
-    ) -> String {
+    ) -> Shell {
         let mut attributes =
             self.with_state(request, authn_at, state, application, person);
         if state.is_null() {
@@ -515,7 +516,7 @@ impl Shells {
         state: &Json,
         application: &str,
         person: &str,
-    ) -> String {
+    ) -> Shell {
         self.surfaces.document(request, &ShellSpec {
             title: "Federation — IYA STS".into(),
             attributes: self.with_state(request, authn_at, state, application, person),
@@ -543,7 +544,7 @@ impl Shells {
         base: &str,
         title: &str,
         view: &Json,
-    ) -> String {
+    ) -> Shell {
         let state = serde_json::json!({ "view": view });
         self.surfaces.document(
             request,
@@ -578,7 +579,7 @@ impl Shells {
         state: &Json,
         application: &str,
         person: &str,
-    ) -> String {
+    ) -> Shell {
         let mut attributes = vec![
             ("data-sts-prefix".to_string(), self.prefix()),
             ("data-sts-state".to_string(), state.to_string()),
@@ -643,6 +644,9 @@ const fn bundle(
     }
 }
 
+/// The description pages' bundle, served under each family's own path.
+const DESCRIPTION: &str = "/description.js";
+
 /// The families whose description page loads `<family>/description.js`.
 // `/xacml/description.js` is not here: everything under `/xacml` is behind
 // the XACML family's client-certificate gate, which that family's phase
@@ -670,13 +674,28 @@ const STYLESHEETS: &[(&str, &str)] = &[
     ),
 ];
 
+/// Every surface's bundle and the tree it is read from.
+struct Bundles {
+    root: WebRoot,
+    list: Vec<Bundle>,
+}
+
+impl Bundles {
+    /// The bytes of the bundle a path names, read once.
+    fn built(&self, path: &str) -> Option<BuiltFile> {
+        let b = self.list.iter().find(|b| b.path == path)?;
+        let read =
+            || files::read_file(&self.root.join(b.dir), b.file, b.placeholder);
+        Some(b.cell.get_or_init(read).clone())
+    }
+}
+
 /// The static surfaces' host.
 pub struct SurfaceHost {
     shells: Shells,
     assets: PublicAssets,
     branding: Arc<Branding>,
-    root: WebRoot,
-    bundles: Vec<Bundle>,
+    bundles: Arc<Bundles>,
     gates: RwLock<Arc<dyn SurfaceGates>>,
 }
 
@@ -701,12 +720,9 @@ impl SurfaceHost {
         );
         let branding = shells.surfaces.branding.clone();
         let placeholder = |what: &'static str| what;
-        Arc::new(SurfaceHost {
-            shells,
-            assets,
-            branding,
+        let bundles = Arc::new(Bundles {
             root,
-            bundles: vec![
+            list: vec![
                 bundle("/home.js", "home", "home-spa.js", placeholder(
                     "document.body.textContent = \"This service has no front page script (home/home-spa.js): it was not built by build-typescript.sh.\";")),
                 bundle("/admin/console.js", "admin-ui", "console.js", placeholder(
@@ -725,9 +741,35 @@ impl SurfaceHost {
                     "document.body.textContent = \"This service has no GNAP interaction script (gnap/gnap-interaction-spa.js): it was not built by build-typescript.sh.\";")),
                 bundle("/federation/pages.js", "federation", "federation-pages-spa.js", placeholder(
                     "document.body.textContent = \"This service has no federation pages script (federation/federation-pages-spa.js): it was not built by build-typescript.sh.\";")),
-                bundle("/description.js", "common", "description-pages-spa.js", placeholder(
+                bundle(DESCRIPTION, "common", "description-pages-spa.js", placeholder(
                     "document.body.textContent = \"This service has no description pages script (common/description-pages-spa.js): it was not built by build-typescript.sh.\";")),
             ],
+        });
+        // The bytes a shell's script tag is hashed from are the ones its
+        // route sends. A description page's path is one of several over the
+        // one bundle.
+        let described: Vec<String> = DESCRIBED
+            .iter()
+            .map(|family| format!("/{}/description.js", family))
+            .collect();
+        let served = bundles
+            .list
+            .iter()
+            .map(|b| (b.path, b.path))
+            .filter(|(path, _)| *path != DESCRIPTION)
+            .chain(described.iter().map(|p| (p.as_str(), DESCRIPTION)));
+        for (path, bundle) in served {
+            let from = bundles.clone();
+            shells.surfaces.scripts.register(
+                path,
+                Arc::new(move || from.built(bundle).map(|f| f.raw)),
+            );
+        }
+        Arc::new(SurfaceHost {
+            shells,
+            assets,
+            branding,
+            bundles,
             gates: RwLock::new(Arc::new(NoGates)),
         })
     }
@@ -752,6 +794,7 @@ impl SurfaceHost {
             version,
             branding,
             locales: Arc::new(crate::shell::EnglishDefault),
+            scripts: ScriptBytes::default(),
         });
         let shells = Shells {
             surfaces,
@@ -780,14 +823,6 @@ impl SurfaceHost {
             .read()
             .map(|g| g.clone())
             .unwrap_or_else(|_| Arc::new(NoGates))
-    }
-
-    fn built(&self, b: &Bundle) -> BuiltFile {
-        b.cell
-            .get_or_init(|| {
-                files::read_file(&self.root.join(b.dir), b.file, b.placeholder)
-            })
-            .clone()
     }
 
     /// `GET /healthcheck`.
@@ -902,6 +937,17 @@ impl SurfaceHost {
     }
 }
 
+/// `ShellDocument.isFilePath()`: whether a path's last segment ends in a
+/// file extension. No surface puts an identifier in its path.
+// A hot path: every shell; no span.
+fn is_file_path(path: &str) -> bool {
+    let last = path.rsplit('/').next().unwrap_or("");
+    last.rsplit_once('.').is_some_and(|(_, ext)| {
+        (1..=10).contains(&ext.len())
+            && ext.bytes().all(|c| c.is_ascii_alphanumeric())
+    })
+}
+
 impl Routes for SurfaceHost {
     fn answer(&self, ask: &Ask<'_>) -> Option<Response> {
         let get = *ask.method == Method::GET || *ask.method == Method::HEAD;
@@ -961,13 +1007,13 @@ impl Routes for SurfaceHost {
                     }
                 });
             }
-            for b in &self.bundles {
-                if b.path == "/description.js" {
+            for b in &self.bundles.list {
+                if b.path == DESCRIPTION {
                     continue;
                 }
                 if m(b.path).is_some() {
                     if b.path == "/admin/console.js" {
-                        let file = self.built(b);
+                        let file = self.bundles.built(b.path)?;
                         let mut headers = HeaderMap::new();
                         headers.insert(
                             header::CACHE_CONTROL,
@@ -990,20 +1036,16 @@ impl Routes for SurfaceHost {
                     }
                     return Some(files::send_file(
                         ask.headers,
-                        &self.built(b),
+                        &self.bundles.built(b.path)?,
                         "application/javascript",
                     ));
                 }
             }
             for family in DESCRIBED {
                 if m(&format!("/{}/description.js", family)).is_some() {
-                    let b = self
-                        .bundles
-                        .iter()
-                        .find(|b| b.path == "/description.js")?;
                     return Some(files::send_file(
                         ask.headers,
-                        &self.built(b),
+                        &self.bundles.built(DESCRIPTION)?,
                         "application/javascript",
                     ));
                 }
@@ -1037,6 +1079,12 @@ impl Routes for SurfaceHost {
             Method::DELETE,
         ];
         if ssf || explorer || !methods.contains(ask.method) {
+            return None;
+        }
+        // A file that is not one of the surfaces' is a 404, never the shell:
+        // the "different, valid file" a web cache deception relies on
+        // (ASVS 5.0.0 14.2.5).
+        if get && is_file_path(path) {
             return None;
         }
         for surface in ["admin", "portal", "report"] {

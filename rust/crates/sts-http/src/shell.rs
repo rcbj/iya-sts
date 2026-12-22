@@ -16,7 +16,8 @@
 //! through [`document`], so none can forget either.
 //!
 //! It is sent `no-store`, with its Content-Security-Policy ONLY through
-//! [`crate::csp::content_security_policy`] — `script-src 'self'`,
+//! [`crate::csp::content_security_policy`] — `script-src` the nonce and
+//! hashes of the scripts it drew ([`crate::scripts`], #2402),
 //! `connect-src 'self'` and the other listeners' origins, `style-src
 //! 'self'`, the logo origins a sign-in page names (#1300), what a surface
 //! adds — so `frame-ancestors` and `base-uri` cannot be dropped. The
@@ -34,6 +35,7 @@ use sts_core::version::VersionInfo;
 use crate::branding::Branding;
 use crate::express::escape_html;
 use crate::i18n::{self, Catalogs};
+use crate::scripts::{ScriptBytes, ScriptSet};
 
 /// The card's stylesheet, whose shells take the realm's appearance.
 pub const CARD_PATH: &str = "/web/card.css";
@@ -68,6 +70,25 @@ pub struct Surfaces {
     pub version: VersionInfo,
     pub branding: Arc<Branding>,
     pub locales: Arc<dyn LocaleDefaults>,
+    /// Where the bytes each script path serves come from.
+    pub scripts: ScriptBytes,
+}
+
+/// A drawn shell: its document, and the scripts drawn into it, which its
+/// policy is made of. The two are one value so that neither can be sent
+/// without the other.
+#[derive(Clone, Debug)]
+pub struct Shell {
+    html: String,
+    scripts: ScriptSet,
+}
+
+impl Shell {
+    /// The document as drawn.
+    // A hot path: every shell; no span.
+    pub fn html(&self) -> &str {
+        &self.html
+    }
 }
 
 /// What a shell is drawn from (`ShellSpec`).
@@ -193,7 +214,7 @@ impl Surfaces {
 
     /// `ShellDocument.document()`.
     #[tracing::instrument(level = "debug", skip_all, fields(title = %spec.title))]
-    pub fn document(&self, request: &HeaderMap, spec: &ShellSpec) -> String {
+    pub fn document(&self, request: &HeaderMap, spec: &ShellSpec) -> Shell {
         let esc = |v: &str| {
             if spec.apos {
                 esc_apos(v)
@@ -248,6 +269,7 @@ impl Surfaces {
             .iter()
             .map(|h| format!("<link rel=\"stylesheet\" href=\"{}\">", esc(h)))
             .collect();
+        let mut scripts = ScriptSet::new();
         let mut html = String::with_capacity(4096);
         html.push_str("<!DOCTYPE html>\n<html lang=\"");
         html.push_str(&esc(spec.lang.as_deref().unwrap_or("en")));
@@ -265,9 +287,10 @@ impl Surfaces {
         html.push_str("</title>");
         html.push_str(&links);
         if !refused {
-            html.push_str(&format!(
-                "<script src=\"{}\" defer></script>",
-                esc(&spec.script)
+            html.push_str(&scripts.tag(
+                &esc(&spec.script),
+                &self.scripts.for_path(&spec.script),
+                true,
             ));
         }
         html.push_str("</head><body>");
@@ -284,7 +307,7 @@ impl Surfaces {
         html.push_str(&spec.close);
         html.push_str(&footer);
         html.push_str("</body></html>\n");
-        html
+        Shell { html, scripts }
     }
 }
 
@@ -321,13 +344,14 @@ fn image_sources(origins: &[String]) -> Option<String> {
     Some(format!("'self' data: {}", named.join(" ")))
 }
 
-/// `ShellDocument.policy()`.
+/// `ShellDocument.policy()`: `script-src` is what `scripts` drew, never
+/// `'self'` and never read off the document.
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn policy(options: &ServeOptions) -> String {
+pub fn policy(options: &ServeOptions, scripts: &ScriptSet) -> String {
     let mut connect = vec!["'self'".to_string()];
     connect.extend(options.connect.iter().cloned());
     let mut directives: Vec<(String, Option<String>)> = vec![
-        ("script-src".into(), Some("'self'".into())),
+        ("script-src".into(), Some(scripts.sources())),
         ("connect-src".into(), Some(connect.join(" "))),
         ("style-src".into(), Some("'self'".into())),
     ];
@@ -353,11 +377,12 @@ pub fn policy(options: &ServeOptions) -> String {
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn serve(
     request: &HeaderMap,
-    html: String,
+    shell: Shell,
     options: &ServeOptions,
 ) -> Response {
+    let Shell { html, scripts } = shell;
     let mut headers = HeaderMap::new();
-    if let Ok(v) = HeaderValue::from_str(&policy(options)) {
+    if let Ok(v) = HeaderValue::from_str(&policy(options, &scripts)) {
         headers.insert(header::CONTENT_SECURITY_POLICY, v);
     }
     if options.isolated {

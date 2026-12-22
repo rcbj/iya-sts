@@ -4,7 +4,7 @@
 //! The Content-Security-Policy every response carries, and the two doors a
 //! page relaxes it through. `script-src 'none'` makes the family of
 //! reflected-content problems moot rather than unlikely; a page that needs a
-//! script names one resource (`'self'`), never `'unsafe-inline'`.
+//! script names it exactly ([`crate::scripts`]), never `'unsafe-inline'`.
 
 /// The base policy, in order.
 const BASE: &[(&str, &str)] = &[
@@ -74,9 +74,29 @@ pub fn not_a_page_policy() -> String {
     content_security_policy(&[("style-src", None), ("img-src", None)])
 }
 
+/// The `application/` types of the PKI's answers: bytes a certificate
+/// client reads, some of which refuse a header line too many (libest).
+const PKI_TYPES: &[&str] = &[
+    "pkcs7-mime",
+    "pkcs8",
+    "pkcs10",
+    "pkix-cert",
+    "pkix-crl",
+    "pkix-pkipath",
+    "ocsp-response",
+    "csrattrs",
+    "pem-certificate-chain",
+    "x-pki-message",
+    "x-x509-ca-cert",
+    "x-x509-ca-ra-cert",
+    "x-x509-next-ca-cert",
+    "x-pkcs7-certificates",
+];
+
 /// Whether a `Content-Type` is one [`not_a_page_policy`] is for
 /// (`NOT_A_PAGE_TYPES`): JSON, XML (`application/…+xml`, `text/xml`) or
-/// plain text. An SVG is XML that may style itself, and keeps the base.
+/// plain text, the PKI media types, and `multipart/mixed` (#2236). An SVG is
+/// XML that may style itself, and keeps the base.
 pub fn not_a_page_type(content_type: &str) -> bool {
     let essence = content_type
         .split(';')
@@ -87,12 +107,18 @@ pub fn not_a_page_type(content_type: &str) -> bool {
     if essence.contains(char::is_whitespace) {
         return false;
     }
-    if essence == "text/plain" || essence == "text/xml" {
+    if matches!(
+        essence.as_str(),
+        "text/plain" | "text/xml" | "multipart/mixed"
+    ) {
         return true;
     }
     let Some(sub) = essence.strip_prefix("application/") else {
         return false;
     };
+    if PKI_TYPES.contains(&sub) {
+        return true;
+    }
     let last = sub.rsplit('+').next().unwrap_or(sub);
     (last == "json" || last == "xml")
         && !sub.is_empty()
