@@ -228,9 +228,10 @@ fn parse_int(s: &str) -> Option<u64> {
     digits.parse().ok()
 }
 
-/// Node's lenient `Buffer.from(text, 'base64')`, for a caller elsewhere in
-/// this crate reading what Node reads that way.
-pub(crate) fn node_base64(text: &str) -> Vec<u8> {
+/// Node's lenient `Buffer.from(text, 'base64')`, for a caller elsewhere
+/// reading what Node reads that way.
+// No span: it reads one header's text, on a hot path.
+pub fn node_base64(text: &str) -> Vec<u8> {
     lenient_b64(text)
 }
 
