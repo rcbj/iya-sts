@@ -4868,8 +4868,11 @@ class WsTrust {
    * A live agent execution session for this agent, audience and
    * relationship.
    *
-   * The newest match is used. A browser session is not one, and none
-   * is opened here: a missing session is the projection's refusal.
+   * The rows are that agent's index (`forAgent`), not every session.
+   * No sessions array is no rows, and an empty answer is not a
+   * failure. The newest match is used, so the walk starts at the
+   * last row. A browser session is not one, and none is opened here:
+   * a missing session is the projection's refusal.
    *
    * @param agentId - the agent, never a client id
    * @param audience - the AppliesTo; empty matches any audience
@@ -4887,7 +4890,7 @@ class WsTrust {
     let id = '';
     try {
       const sessions = require('../common/agent_sessions');
-      const listed = sessions.list();
+      const listed = sessions.forAgent(agentId);
       const rows = listed && Array.isArray(listed.sessions)
         ? listed.sessions : [];
       let i = rows.length - 1;
