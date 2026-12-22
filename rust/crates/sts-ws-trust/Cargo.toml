@@ -4,7 +4,7 @@
 [package]
 name = "sts-ws-trust"
 version = "0.1.0"
-description = "WS-Trust 1.0 to 1.4 (ws-trust/): the SOAP and WS-Trust message model and the token capabilities. A library; nothing here is a route yet."
+description = "WS-Trust 1.0 to 1.4 (ws-trust/): the message model, the WSDL and its policies, the token capabilities and WS-MetadataExchange. A library; nothing here is a route yet."
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,7 @@ publish.workspace = true
 
 [dependencies]
 sts-core.workspace = true
+sts-saml.workspace = true
 sts-xml.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

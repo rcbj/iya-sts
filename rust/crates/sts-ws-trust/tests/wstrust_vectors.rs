@@ -10,7 +10,8 @@
 
 use serde_json::Value as Json;
 use sts_ws_trust::capabilities::{self, Capabilities, Flags};
-use sts_ws_trust::model;
+use sts_ws_trust::metadata::{self, Live, Suite};
+use sts_ws_trust::{mex, model};
 
 fn vectors() -> Option<Json> {
     let Some(dir) = std::env::var_os("STS_CRYPTO_VECTORS") else {
@@ -154,4 +155,132 @@ fn the_capabilities_are_nodes_bytes() {
     }
     assert_eq!(rows(&c["documents"]).len(), 48);
     assert_eq!(capabilities::schema(), s(&c["schema"]));
+}
+
+fn on(flags: &Json, name: &str) -> bool {
+    flags[name].as_bool().unwrap()
+}
+
+/// Node's flags, as the Rust ones.
+fn flags_of(f: &Json) -> metadata::Flags {
+    metadata::Flags {
+        tokens: Flags {
+            accept_kerberos: on(f, "acceptKerberos"),
+            issue_kerberos: on(f, "issueKerberos"),
+            accept_client_certificate: on(f, "acceptClientCertificate"),
+            verifies_credentials: on(f, "verifiesCredentials"),
+        },
+        decrypts_requests: on(f, "decryptsRequests"),
+        reads_basic256: on(f, "readsBasic256"),
+        response_suite: match s(&f["responseSuite"]) {
+            "basic256sha256" => Some(Suite::Basic256Sha256),
+            "iya" => Some(Suite::Iya),
+            other => {
+                assert_eq!(other, "");
+                None
+            }
+        },
+        encryption_certificate: s(&f["encryptionCertificate"]).to_string(),
+        advertise_endpoint_identity: on(f, "advertiseEndpointIdentity"),
+        signs_responses: on(f, "signsResponses"),
+        encrypts_before_signing: on(f, "encryptsBeforeSigning"),
+        encrypts_signature: on(f, "encryptsSignature"),
+        response_encryption_on: on(f, "responseEncryptionOn"),
+    }
+}
+
+/// The first line two documents differ on, rather than both of them.
+fn same_text(rust: &str, node: &str, what: &str) {
+    for (i, (r, n)) in rust.lines().zip(node.lines()).enumerate() {
+        assert_eq!(r, n, "{what}, line {}", i + 1);
+    }
+    assert!(rust == node, "{what}: {} and {}", rust.len(), node.len());
+}
+
+#[test]
+fn the_wsdl_is_nodes_bytes() {
+    let Some(v) = vectors() else { return };
+    let m = &v["metadata"];
+    let documents = rows(&m["documents"]);
+    for one in documents {
+        let flags = flags_of(&one["flags"]);
+        let got =
+            metadata::document(s(&one["base"]), s(&one["issuer"]), &flags);
+        same_text(&got, s(&one["document"]), &format!("{flags:?}"));
+    }
+    assert_eq!(metadata::suite_schema(), s(&m["suiteSchema"]));
+    eprintln!("{} WSDL documents as Node's", documents.len());
+    assert_eq!(documents.len(), 75);
+}
+
+#[test]
+fn the_live_flags_are_nodes() {
+    let Some(v) = vectors() else { return };
+    let live = rows(&v["metadata"]["live"]);
+    for one in live {
+        let f = &one["facts"];
+        let setting = |name: &str| on(f, &format!("wstrust.{name}"));
+        let facts = Live {
+            accept_kerberos: setting("acceptKerberos"),
+            issue_kerberos: setting("issueKerberos"),
+            accept_client_certificate: setting("acceptClientCertificate"),
+            accept_encrypted_elements: setting("acceptEncryptedElements"),
+            advertise_endpoint_identity: setting("advertiseEndpointIdentity"),
+            sign_response: setting("signResponse"),
+            encrypt_signature: setting("encryptSignature"),
+            encrypt_response: setting("encryptResponse"),
+            response_protection_order: s(&f["order"]).to_string(),
+            effective_cipher: s(&f["cipher"]).to_string(),
+            effective_transport: s(&f["transport"]).to_string(),
+            verifies_credentials: on(f, "verifiesCredentials"),
+            uses_broken_algorithms: on(f, "usesBrokenAlgorithms"),
+            allows_legacy_hashes: on(f, "allowsLegacyHashes"),
+            encryption_certificate_pem: s(&f["pem"]).to_string(),
+            encryption_certificate_is_rsa: on(f, "rsa"),
+        };
+        assert_eq!(
+            metadata::Flags::live(&facts),
+            flags_of(&one["flags"]),
+            "{f}"
+        );
+    }
+    eprintln!("{} sets of live flags as Node's", live.len());
+    assert!(live.len() > 50);
+}
+
+#[test]
+fn a_metadata_exchange_is_answered_as_node_answers_it() {
+    let Some(v) = vectors() else { return };
+    let all = rows(&v["mex"]);
+    let mut wrong = Vec::new();
+    let mut refused = 0;
+    for one in all {
+        let request = s(&one["request"]);
+        let got = mex::answer(
+            request,
+            s(&one["place"][0]),
+            s(&one["place"][1]),
+            &flags_of(&one["flags"]),
+        );
+        let node = &one["answer"];
+        refused += usize::from(got.code.is_some());
+        if u64::from(got.status) != node["status"].as_u64().unwrap()
+            || got.content_type != s(&node["type"])
+            || got.body != s(&node["body"])
+            || got.code.map(|c| c.as_str()) != node["errorCode"].as_str()
+        {
+            let head = |t: &str| t.chars().take(400).collect::<String>();
+            wrong.push(format!(
+                "{}\n  Rust {} {}\n  Node {} {}",
+                head(request),
+                got.status,
+                head(&got.body),
+                node["status"],
+                head(s(&node["body"]))
+            ));
+        }
+    }
+    eprintln!("{} exchanges, {refused} refused", all.len());
+    let first = &wrong[..wrong.len().min(6)];
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), first.join("\n"));
 }

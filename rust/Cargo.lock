@@ -5425,6 +5425,7 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "sts-core",
+ "sts-saml",
  "sts-xml",
  "tracing",
 ]
