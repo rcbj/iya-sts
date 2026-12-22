@@ -24,6 +24,13 @@
 // live hop adds one nested entry. A hop that is not stored is not
 // added.
 //
+// A caller who passes `read` or `relationships` is read once, and
+// every hop scans that array. A caller who passes neither is not
+// answered by listing the store. Each hop asks `delegatorsOf` for
+// that party only. A throw on a hop stops the walk. Actors already
+// found stay. The first hop throwing is `act` null. Neither is a
+// refusal. This file is not required from token issuance.
+//
 // THE HOP IS ONE DIRECTION. A row matches only when its delegate is
 // the party being explained. The reverse row, the child named as the
 // delegator of the parent, is a different relationship and is not a
@@ -115,8 +122,8 @@ const log = bunyan.createLogger({
  * The nested `act` of a grandchild agent token (#3028).
  *
  * The exported instance holds no rows. A caller passes `iss` and may
- * pass a reader. The default reader is the delegation store. Neither
- * reader is authority.
+ * pass a reader. With no reader, each hop asks the delegate index.
+ * Neither the reader nor the index is authority.
  */
 class AgentActChain {
   /**
@@ -133,8 +140,10 @@ class AgentActChain {
    * copied onto every entry. `clientId` is dropped wherever it would
    * have been an actor. `presentedAct` is not read. `read` is an
    * optional reader: a function, an object with `list`, or the rows.
-   * Omitted, the delegation store is listed. The result is never a
-   * refusal.
+   * `relationships` is that list. When either is passed, it is read
+   * once and each hop scans it. When neither is passed, each hop asks
+   * the delegate index and the store is not listed. The result is
+   * never a refusal.
    *
    * @param input - subject, iss, clientId, and an optional reader
    * @returns `{ ok: true, act }`
@@ -147,7 +156,10 @@ class AgentActChain {
       const subject = this.text(body.subject);
       const iss = this.text(body.iss);
       const clientId = this.text(body.clientId);
-      const rows = this.rowsOf(body, subject);
+      let rows: Row[] | null = null;
+      if (this.handed(body)) {
+        rows = this.rowsOf(body, subject);
+      }
       act = this.chain(subject, iss, clientId, rows, Date.now());
     }
     const out: Built = { ok: true, act: act };
@@ -195,11 +207,28 @@ class AgentActChain {
   }
 
   /**
-   * The rows the caller handed in, or the store when the caller
-   * handed in no reader.
+   * Whether the caller passed a reader. The store is not that reader.
    *
-   * A reader that throws is no live parent. It is not a refusal: this
-   * module does not decide issuance.
+   * `read` and `relationships` are the two names `rowsOf` understands.
+   * Absent both, the walk asks the delegate index one hop at a time.
+   *
+   * @param body - the call
+   * @returns true when the caller passed a reader
+   */
+  private handed(body: Record<string, unknown>): boolean {
+    log.debug("Entering AgentActChain.handed().");
+    const yes = Object.prototype.hasOwnProperty.call(body, 'read') ||
+      Object.prototype.hasOwnProperty.call(body, 'relationships');
+    log.debug("Leaving AgentActChain.handed(). " + yes);
+    return yes;
+  }
+
+  /**
+   * The rows the caller handed in.
+   *
+   * The caller has passed `read` or `relationships`. The store is not
+   * listed here. A reader that throws is no live parent. It is not a
+   * refusal: this module does not decide issuance.
    *
    * @param body - the call
    * @param subject - the issued subject, passed to a function reader
@@ -245,35 +274,10 @@ class AgentActChain {
       }
     } else if (source !== undefined && source !== null) {
       got = source;
-    } else if (!hasRead && !hasRows) {
-      got = this.stored();
     }
     const rows = failed ? [] : this.rowsFrom(got);
     log.debug("Leaving AgentActChain.rowsOf().");
     return rows;
-  }
-
-  /**
-   * Every relationship the delegation module currently lists.
-   *
-   * The list is not filtered here. `chain` keeps the one direction.
-   * A failure is an empty answer, not a thrown refusal.
-   *
-   * @returns the module's list, or null when it cannot be read
-   */
-  private stored(): unknown {
-    log.debug("Entering AgentActChain.stored().");
-    let listed: unknown = null;
-    try {
-      listed = agentDelegations.list();
-    } catch (e) {
-      // The store is not authority. A failed read records no actor.
-      const err = e as { message?: string };
-      log.debug("Caught in AgentActChain.stored(): " +
-        ((err && err.message) || e));
-    }
-    log.debug("Leaving AgentActChain.stored().");
-    return listed;
   }
 
   /**
@@ -362,17 +366,20 @@ class AgentActChain {
    *
    * The subject is not an entry. Each step asks for a delegator of
    * the party just recorded, so a reversed row does not point the
-   * walk at the child.
+   * walk at the child. A caller-supplied array is that array on
+   * every hop. Null asks the delegate index for the cursor only.
+   * A throw there is an empty hop: the walk stops, and actors
+   * already recorded stay.
    *
    * @param subject - the issued subject
    * @param iss - the caller's issuer, or ''
    * @param clientId - the client id to drop, or ''
-   * @param rows - the relationships
+   * @param rows - the caller's relationships, or null for the index
    * @param now - milliseconds
    * @returns the chain, or null
    */
   private chain(subject: string, iss: string, clientId: string,
-      rows: Row[], now: number): Act | null {
+      rows: Row[] | null, now: number): Act | null {
     log.debug("Entering AgentActChain.chain().");
     let act: Act | null = null;
     if (subject) {
@@ -382,7 +389,11 @@ class AgentActChain {
       let cursor = subject;
       let depth = 0;
       while (depth < AgentActChain.DEPTH_MAX) {
-        const parent = this.parentOf(cursor, rows, seen, clientId, now);
+        const hop = this.hopRows(cursor, rows);
+        if (hop === null) {
+          break;
+        }
+        const parent = this.parentOf(cursor, hop, seen, clientId, now);
         if (!parent) {
           break;
         }
@@ -397,6 +408,37 @@ class AgentActChain {
     }
     log.debug("Leaving AgentActChain.chain().");
     return act;
+  }
+
+  /**
+   * The rows for one hop.
+   *
+   * A caller-supplied list is that list. Otherwise the delegation
+   * index is asked for this delegate only, and the store is not
+   * listed. A throw is no hop: null stops the walk. It is not a
+   * refusal.
+   *
+   * @param cursor - the party whose delegators are wanted
+   * @param rows - the caller's rows, or null to ask the index
+   * @returns the rows, or null when the index threw
+   */
+  private hopRows(cursor: string, rows: Row[] | null): Row[] | null {
+    log.debug("Entering AgentActChain.hopRows().");
+    let hop: Row[] | null = rows;
+    if (rows === null) {
+      try {
+        const got = agentDelegations.delegatorsOf(cursor);
+        hop = this.rowsFrom(got);
+      } catch (e) {
+        // A failed hop is not a refusal. Actors already found stay.
+        const err = e as { message?: string };
+        log.debug("Caught in AgentActChain.hopRows(): " +
+          ((err && err.message) || e));
+        hop = null;
+      }
+    }
+    log.debug("Leaving AgentActChain.hopRows().");
+    return hop;
   }
 
   /**

@@ -12,6 +12,8 @@
 // the assertion that names it. One case uses AgentDelegations.grant on
 // a memory store, which does not need a directory. presentedAct is
 // passed and must not become the chain. The chain is not authority.
+// delegatorsOf answers one delegate. A second call does not list the
+// store. A walk with no reader asks that index once per hop.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -288,6 +290,42 @@ function engine() {
   return eng;
 }
 
+function countedEngine() {
+  log.debug('Entering countedEngine().');
+  const rows = new Map();
+  const stats = { lists: 0 };
+  const store = {
+    list: function () {
+      stats.lists += 1;
+      const out = [];
+      rows.forEach(function (row) {
+        out.push(row);
+      });
+      return out;
+    },
+    write: function (row) {
+      rows.set(row.id, row);
+    },
+    read: function (id) {
+      let row = null;
+      if (rows.has(id)) {
+        row = rows.get(id);
+      }
+      return row;
+    },
+    delete: function (id) {
+      rows.delete(id);
+    }
+  };
+  const eng = new delegations.AgentDelegations({
+    log: log,
+    errorCodes: errorCodes,
+    store: store
+  });
+  log.debug('Leaving countedEngine().');
+  return { eng: eng, stats: stats };
+}
+
 function stored(t) {
   log.debug('Entering stored().');
   t.log.info('=== 6. AgentDelegations.grant on a memory store ===');
@@ -425,6 +463,308 @@ function exported(t) {
   log.debug('Leaving exported().');
 }
 
+function delegateIndex(t) {
+  log.debug('Entering delegateIndex().');
+  t.log.info('=== 9. delegatorsOf is one delegate, not the store ===');
+  const made = countedEngine();
+  const eng = made.eng;
+  const stats = made.stats;
+  const root = eng.grant({
+    delegator: H,
+    delegate: P,
+    sponsor: SPONSOR,
+    expiresAt: FUTURE,
+    depth: 2,
+    delegates: [C]
+  });
+  let child = { ok: false };
+  if (root.ok === true) {
+    child = eng.grant({
+      delegator: P,
+      delegate: C,
+      sponsor: SPONSOR,
+      parent: root.relationship.id,
+      expiresAt: FUTURE
+    });
+  }
+  let other = { ok: false };
+  if (child.ok === true) {
+    other = eng.grant({
+      delegator: H,
+      delegate: EVIL,
+      sponsor: SPONSOR,
+      expiresAt: FUTURE
+    });
+  }
+  let second = { ok: false };
+  if (other.ok === true) {
+    second = eng.grant({
+      delegator: SPONSOR,
+      delegate: EVIL,
+      sponsor: H,
+      expiresAt: FUTURE
+    });
+  }
+  t.check(root.ok === true && child.ok === true &&
+    other.ok === true && second.ok === true,
+    '9. grant stores the rows without ldap',
+    JSON.stringify({
+      root: root,
+      child: child,
+      other: other,
+      second: second
+    }));
+  const rootId = root.ok === true ? root.relationship.id : '';
+  const childId = child.ok === true ? child.relationship.id : '';
+  const otherId = other.ok === true ? other.relationship.id : '';
+  const secondId = second.ok === true ? second.relationship.id : '';
+  const before = stats.lists;
+  const ofC = eng.delegatorsOf(C);
+  const once = stats.lists;
+  const ofDn = eng.delegatorsOf(C_DN);
+  const ofP = eng.delegatorsOf(P);
+  const ofH = eng.delegatorsOf(H);
+  const ofClient = eng.delegatorsOf(CLIENT);
+  const ofUrn = eng.delegatorsOf(CLIENT_URN);
+  const ofName = eng.delegatorsOf('helen');
+  const ofEvil = eng.delegatorsOf(EVIL);
+  const after = stats.lists;
+  const cRows = ofC.relationships || [];
+  t.check(ofC.ok === true && ofC.authority === false &&
+    cRows.length === 1 && cRows[0].id === childId &&
+    cRows[0].delegator === P && cRows[0].delegate === C,
+    '9. delegatorsOf(C) is only P to C', JSON.stringify(ofC));
+  const dnRows = ofDn.relationships || [];
+  t.check(ofDn.ok === true && ofDn.authority === false &&
+    dnRows.length === 1 && dnRows[0].id === childId &&
+    dnRows[0].delegate === C,
+    '9. the child DN and the child urn are one delegate',
+    JSON.stringify(ofDn));
+  const pRows = ofP.relationships || [];
+  t.check(ofP.ok === true && ofP.authority === false &&
+    pRows.length === 1 && pRows[0].id === rootId &&
+    pRows[0].delegator === H && pRows[0].delegate === P,
+    '9. delegatorsOf(P) is only H to P', JSON.stringify(ofP));
+  const hRows = ofH.relationships || [];
+  t.check(ofH.ok === true && ofH.authority === false &&
+    hRows.length === 0 && errorCodes.codeOf(ofH) === '',
+    '9. the human with no incoming row is an empty answer',
+    JSON.stringify(ofH));
+  const clientRows = ofClient.relationships || [];
+  t.check(ofClient.ok === true && ofClient.authority === false &&
+    clientRows.length === 0 && errorCodes.codeOf(ofClient) === '',
+    '9. a client id is an empty answer, not an agent',
+    JSON.stringify(ofClient));
+  const urnRows = ofUrn.relationships || [];
+  t.check(ofUrn.ok === true && ofUrn.authority === false &&
+    urnRows.length === 0 && errorCodes.codeOf(ofUrn) === '',
+    '9. a client urn is an empty answer, not an agent',
+    JSON.stringify(ofUrn));
+  const nameRows = ofName.relationships || [];
+  t.check(ofName.ok === true && ofName.authority === false &&
+    nameRows.length === 0 && errorCodes.codeOf(ofName) === '',
+    '9. a bare username is an empty answer, not an agent',
+    JSON.stringify(ofName));
+  const evilRows = ofEvil.relationships || [];
+  t.check(ofEvil.ok === true && ofEvil.authority === false &&
+    evilRows.length === 2 && evilRows[0].id === otherId &&
+    evilRows[0].delegator === H && evilRows[1].id === secondId &&
+    evilRows[1].delegator === SPONSOR,
+    '9. the first delegator of the unrelated delegate stays first',
+    JSON.stringify(ofEvil));
+  t.check(once - before <= 1 && after === once,
+    '9. the first delegatorsOf lists at most once and the rest do not',
+    String(before) + ',' + String(once) + ',' + String(after));
+  const listed = eng.list();
+  const found = {};
+  const rows = listed.relationships || [];
+  for (let i = 0; i < rows.length; i++) {
+    found[rows[i].id] = true;
+  }
+  t.check(listed.ok === true && listed.authority === false &&
+    rows.length === 4 && found[rootId] === true &&
+    found[childId] === true && found[otherId] === true &&
+    found[secondId] === true,
+    '9. list still returns every planted row', JSON.stringify(rows));
+  const revoked = eng.revoke(otherId);
+  const kept = eng.delegatorsOf(EVIL);
+  const keptRows = kept.relationships || [];
+  t.check(revoked.ok === true && kept.ok === true &&
+    kept.authority === false && keptRows.length === 2 &&
+    keptRows[0].id === otherId && keptRows[0].status === 'revoked' &&
+    keptRows[1].id === secondId,
+    '9. a revoked row stays, and the first stays first',
+    JSON.stringify(kept));
+  log.debug('Leaving delegateIndex().');
+}
+
+function defaultWalk(t) {
+  log.debug('Entering defaultWalk().');
+  t.log.info('=== 10. no reader asks delegatorsOf per hop ===');
+  // installInstance cannot put the default instance back, so it is
+  // not called. build() with no reader calls the facade. Point that
+  // facade at these rows and restore it even when a build throws.
+  // The process instance stays the default. list() is not the store.
+  const previousOf = delegations.delegatorsOf;
+  const previousList = delegations.list;
+  const calls = [];
+  let lists = 0;
+  try {
+    delegations.list = function () {
+      lists += 1;
+      return { ok: true, authority: false, relationships: [] };
+    };
+    delegations.delegatorsOf = function (who) {
+      calls.push(who);
+      return { ok: true, authority: false, relationships: [] };
+    };
+    const supplied = chain.build({
+      subject: C,
+      iss: ISS,
+      clientId: CLIENT,
+      read: function () {
+        return [hop(H, P), hop(P, C)];
+      }
+    });
+    expectAct(t, supplied, {
+      sub: P,
+      iss: ISS,
+      act: { sub: H, iss: ISS }
+    }, '10. a passed reader is still one read, not the index');
+    const named = chain.build({
+      subject: C,
+      iss: ISS,
+      clientId: CLIENT,
+      relationships: [hop(H, P), hop(P, C)]
+    });
+    expectAct(t, named, {
+      sub: P,
+      iss: ISS,
+      act: { sub: H, iss: ISS }
+    }, '10. passed relationships are still that array');
+    t.check(calls.length === 0 && lists === 0,
+      '10. a passed reader does not ask delegatorsOf or list',
+      calls.join(',') + ' lists ' + String(lists));
+    calls.length = 0;
+    delegations.delegatorsOf = function (who) {
+      calls.push(who);
+      let relationships = [];
+      if (who === C) {
+        relationships = [hop(CLIENT_URN, C), hop(M, C)];
+      } else if (who === M) {
+        relationships = [hop(P, M)];
+      } else if (who === P) {
+        relationships = [hop(H, P)];
+      }
+      return {
+        ok: true,
+        authority: false,
+        relationships: relationships
+      };
+    };
+    const built = chain.build({
+      subject: C,
+      iss: ISS,
+      clientId: CLIENT
+    });
+    expectAct(t, built, {
+      sub: M,
+      iss: ISS,
+      act: {
+        sub: P,
+        iss: ISS,
+        act: { sub: H, iss: ISS }
+      }
+    }, '10. no reader nests outer M, middle P, inner H');
+    const text = JSON.stringify(built);
+    t.check(lists === 0 && calls.join(',') === [C, M, P, H].join(',') &&
+      text.indexOf('urn:sts:client:') < 0 && text.indexOf(CLIENT) < 0,
+      '10. each hop asks for that delegate and does not list',
+      calls.join(',') + ' lists ' + String(lists) + ' ' + text);
+    calls.length = 0;
+    delegations.delegatorsOf = function (who) {
+      calls.push(who);
+      if (who === C) {
+        return {
+          ok: true,
+          authority: false,
+          relationships: [hop(CLIENT_URN, C), hop(H, CLIENT_URN)]
+        };
+      }
+      return {
+        ok: true,
+        authority: false,
+        relationships: [hop(H, who)]
+      };
+    };
+    const spliced = chain.build({
+      subject: C,
+      iss: ISS,
+      clientId: CLIENT
+    });
+    expectAct(t, spliced, null,
+      '10. a client parent is not spliced to its delegator');
+    t.check(calls.join(',') === C && lists === 0,
+      '10. the walk does not continue through the client',
+      calls.join(',') + ' lists ' + String(lists));
+    delegations.delegatorsOf = function () {
+      throw new Error('down');
+    };
+    let thrown = null;
+    try {
+      thrown = chain.build({
+        subject: C,
+        iss: ISS,
+        clientId: CLIENT
+      });
+    } catch (e) {
+      // A throw would refuse issuance. The assertion wants ok.
+      log.debug('Caught in defaultWalk(): ' + ((e && e.message) || e));
+      thrown = null;
+    }
+    expectAct(t, thrown, null,
+      '10. the first hop throwing is act null, not a refusal');
+    delegations.delegatorsOf = function (who) {
+      if (who === M) {
+        throw new Error('down');
+      }
+      if (who === C) {
+        return {
+          ok: true,
+          authority: false,
+          relationships: [hop(M, C)]
+        };
+      }
+      return { ok: true, authority: false, relationships: [] };
+    };
+    let partial = null;
+    try {
+      partial = chain.build({
+        subject: C,
+        iss: ISS,
+        clientId: CLIENT
+      });
+    } catch (e) {
+      // The actors already found have to survive the throw.
+      log.debug('Caught in defaultWalk(): ' + ((e && e.message) || e));
+      partial = null;
+    }
+    expectAct(t, partial, { sub: M, iss: ISS },
+      '10. a later hop throwing keeps the actor already found');
+    t.check(lists === 0 && delegations.instanceOrigin() === 'default',
+      '10. the walk never lists and the process instance stays',
+      String(lists) + ' ' + delegations.instanceOrigin());
+  } finally {
+    delegations.delegatorsOf = previousOf;
+    delegations.list = previousList;
+  }
+  t.check(delegations.delegatorsOf === previousOf &&
+    delegations.list === previousList,
+    '10. the facade is restored',
+    typeof delegations.delegatorsOf);
+  log.debug('Leaving defaultWalk().');
+}
+
 function run(t) {
   log.debug('Entering run().');
   forwardChain(t);
@@ -435,6 +775,8 @@ function run(t) {
   stored(t);
   deeper(t);
   exported(t);
+  delegateIndex(t);
+  defaultWalk(t);
   log.debug('Leaving run().');
 }
 

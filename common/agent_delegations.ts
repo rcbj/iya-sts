@@ -51,6 +51,10 @@
 // new live row is never refused merely because dead rows filled the
 // cap. A directory row is not evicted. Revoke replaces the entry. The
 // index lives on the instance. Nothing here is a module-global array.
+// The delegate index is the other one: an identity to the ids of rows
+// whose delegate is that party, in store order, then newly written
+// ids. delegatorsOf reads it. A client id is not a party. The list is
+// not filtered, and it is not authority.
 //
 // Parties are syntactic. A person, a group, an application, an agent
 // urn:uuid, or a DN whose immediate parent RDN is exactly ou=agents.
@@ -558,6 +562,11 @@ class AgentDelegations {
   private backing: 'memory' | 'directory' | 'explicit' = 'memory';
   private readonly pairs = new Map<string, string>();
   private readonly children = new Map<string, Set<string>>();
+  /**
+   * Delegate identity to relationship ids. Store order, then ids
+   * written after the index was built. It grants nothing.
+   */
+  private readonly byDelegate = new Map<string, string[]>();
   private indexed = false;
   private seq = 0;
 
@@ -1027,8 +1036,8 @@ class AgentDelegations {
   }
 
   /**
-   * Builds the pair and parent indexes from the store, once. Later
-   * writes update them. A hop does not list the store.
+   * Builds the pair, parent, and delegate indexes from the store,
+   * once. Later writes update them. A hop does not list the store.
    */
   private ensure(): void {
     const { log } = this.deps;
@@ -1040,10 +1049,12 @@ class AgentDelegations {
     }
     this.pairs.clear();
     this.children.clear();
+    this.byDelegate.clear();
     const rows = this.readAll();
     for (let i = 0; i < rows.length; i++) {
       this.remember(rows[i]);
       this.link(rows[i]);
+      this.indexDelegate(rows[i]);
     }
     this.indexed = true;
     log.debug("Leaving AgentDelegations.ensure().");
@@ -1091,6 +1102,61 @@ class AgentDelegations {
       this.pairs.delete(key);
     }
     log.debug("Leaving AgentDelegations.forget().");
+  }
+
+  /**
+   * Records the row under its delegate's identity. A party that does
+   * not parse is not indexed. The same id is not recorded twice, and
+   * a new id is appended so the first stays first.
+   *
+   * @param row - the stored row
+   */
+  private indexDelegate(row: Row): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.indexDelegate().");
+    const to = AgentDelegations.party(row && row.delegate);
+    if (!to || !row.id) {
+      log.debug("Leaving AgentDelegations.indexDelegate(). None.");
+      return;
+    }
+    let ids = this.byDelegate.get(to.identity);
+    if (!ids) {
+      ids = [];
+      this.byDelegate.set(to.identity, ids);
+    }
+    if (ids.indexOf(row.id) < 0) {
+      ids.push(row.id);
+    }
+    log.debug("Leaving AgentDelegations.indexDelegate().");
+  }
+
+  /**
+   * Drops the row's id from the delegate index. A missing id is left
+   * alone. The remaining ids keep their order.
+   *
+   * @param row - the row being removed
+   */
+  private dropDelegate(row: Row): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.dropDelegate().");
+    const to = AgentDelegations.party(row && row.delegate);
+    if (!to) {
+      log.debug("Leaving AgentDelegations.dropDelegate(). None.");
+      return;
+    }
+    const ids = this.byDelegate.get(to.identity);
+    if (!ids) {
+      log.debug("Leaving AgentDelegations.dropDelegate(). Missing.");
+      return;
+    }
+    const at = ids.indexOf(row.id);
+    if (at >= 0) {
+      ids.splice(at, 1);
+    }
+    if (ids.length === 0) {
+      this.byDelegate.delete(to.identity);
+    }
+    log.debug("Leaving AgentDelegations.dropDelegate().");
   }
 
   /**
@@ -1315,6 +1381,7 @@ class AgentDelegations {
       seen.add(victim.id);
       this.ensure();
       this.forget(victim);
+      this.dropDelegate(victim);
       this.unlink(victim);
       this.removeRow(victim.id);
     }
@@ -1957,6 +2024,7 @@ class AgentDelegations {
       return refused;
     }
     this.forget(row);
+    this.dropDelegate(row);
     this.unlink(row);
     this.removeRow(row.id);
     log.debug("Leaving AgentDelegations.takePair(). Replaced.");
@@ -2000,6 +2068,7 @@ class AgentDelegations {
     this.makeRoom(id);
     this.writeRow(row);
     this.remember(row);
+    this.indexDelegate(row);
     this.link(row);
     const out = {
       ok: true,
@@ -2465,6 +2534,46 @@ class AgentDelegations {
   }
 
   /**
+   * Every row whose delegate is this party, in index order.
+   *
+   * Not a refusal when the text is not a party: a client id, a bare
+   * username, and `urn:sts:client:` are not agents. Revoked, expired,
+   * and client delegators stay in the list. The caller decides what
+   * is live. `authority` is false. This method grants nothing.
+   *
+   * @param delegate - the delegate, as a urn or a DN
+   * @returns `{ ok: true, authority: false, relationships }`
+   */
+  delegatorsOf(delegate: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.delegatorsOf().");
+    this.ensure();
+    const party = AgentDelegations.party(delegate);
+    const relationships: Json[] = [];
+    if (party) {
+      const ids = this.byDelegate.get(party.identity) || [];
+      for (let i = 0; i < ids.length; i++) {
+        const row = this.readRow(ids[i]);
+        if (!row) {
+          continue;
+        }
+        const stored = AgentDelegations.party(row.delegate);
+        if (!stored || stored.identity !== party.identity) {
+          continue;
+        }
+        relationships.push(this.view(row));
+      }
+    }
+    const out = {
+      ok: true,
+      authority: false,
+      relationships: relationships
+    };
+    log.debug("Leaving AgentDelegations.delegatorsOf().");
+    return out;
+  }
+
+  /**
    * Every relationship the store holds.
    *
    * @returns the relationships
@@ -2536,5 +2645,6 @@ export = {
   revoke: slot.forward('revoke'),
   read: slot.forward('read'),
   list: slot.forward('list'),
+  delegatorsOf: slot.forward('delegatorsOf'),
   SCHEMA: AgentDelegations.SCHEMA
 };
