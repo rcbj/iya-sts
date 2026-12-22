@@ -422,6 +422,52 @@ pub fn set_connection_session_id_context(
     })
 }
 
+/// A distinguished name as node prints `X509Certificate.issuer`: one RDN to
+/// a line, RFC 2253 and control-character escaping, UTF-8, short field
+/// names (`X509_NAME_print_ex`, unbound by the `openssl` crate).
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn name_lines(name: &openssl::x509::X509NameRef) -> CryptoResult<String> {
+    use std::os::raw::{c_int, c_ulong};
+    extern "C" {
+        fn X509_NAME_print_ex(
+            out: *mut ffi::BIO,
+            name: *const ffi::X509_NAME,
+            indent: c_int,
+            flags: c_ulong,
+        ) -> c_int;
+    }
+    // ASN1_STRFLGS_ESC_2253 | ESC_CTRL | UTF8_CONVERT, and
+    // XN_FLAG_SEP_MULTILINE; XN_FLAG_FN_SN is zero.
+    const FLAGS: c_ulong = 0x01 | 0x02 | 0x10 | (4 << 16);
+    // SAFETY: the name is borrowed for the call. The memory BIO is made
+    // here, checked, freed once on the only path out after that, and the
+    // slice over its buffer is copied before it is freed.
+    unsafe {
+        let bio = ffi::BIO_new(ffi::BIO_s_mem());
+        if bio.is_null() {
+            return Err(openssl::error::ErrorStack::get().into());
+        }
+        let written = X509_NAME_print_ex(bio, name.as_ptr(), 0, FLAGS);
+        let mut data: *mut std::os::raw::c_char = ptr::null_mut();
+        let len = ffi::BIO_get_mem_data(bio, &mut data);
+        let text = if written < 0 {
+            None
+        } else if data.is_null() || len <= 0 {
+            Some(Vec::new())
+        } else {
+            Some(
+                std::slice::from_raw_parts(data.cast::<u8>(), len as usize)
+                    .to_vec(),
+            )
+        };
+        ffi::BIO_free_all(bio);
+        match text {
+            Some(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+            None => Err(openssl::error::ErrorStack::get().into()),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

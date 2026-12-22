@@ -318,6 +318,15 @@ impl Nist {
         )?)?)
     }
 
+    /// A fresh private scalar, `scalar_len()` octets.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn generate_scalar(self) -> CryptoResult<Vec<u8>> {
+        let group = EcGroup::from_curve_name(self.nid())?;
+        let key = EcKey::generate(&group)?;
+        let width = i32::try_from(self.scalar_len()).unwrap_or(i32::MAX);
+        Ok(key.private_key().to_vec_padded(width)?)
+    }
+
     /// The uncompressed public point of a scalar.
     pub fn public(self, scalar: &[u8]) -> CryptoResult<Vec<u8>> {
         let key = self.private_key(scalar)?;

@@ -63,12 +63,13 @@
 //! `a = ? AND b = ?`; the two row constructors Node keeps in its directory
 //! flush are kept with it, and `tests/mariadb_write_keys.rs` holds the line.
 //!
-//! Not here, as on PostgreSQL: a deadlocked transaction is reported rather
-//! than run again (Node's `withTransaction()` retries it), and the queries a
-//! windowed worker asks beyond [`MariadbDriver::directory_children_page`]
-//! and [`MariadbDriver::directory_count`]. So the same commit's other fix —
-//! `saveDirectory()` clearing `outcomes` on a retry — has nothing to port:
-//! a flush's outcomes are made inside the one attempt that commits them.
+//! ONE BATCH IS ONE TRANSACTION ([`MariadbDriver::store`]), run again when
+//! the engine undid it over a deadlock or a lock wait (`retryingConflicts()`).
+//! Its outcomes are made inside the one attempt that commits them.
+//!
+//! Not here, as on PostgreSQL: the queries a windowed worker asks beyond
+//! [`MariadbDriver::directory_children_page`] and
+//! [`MariadbDriver::directory_count`].
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -86,12 +87,19 @@ use sts_cluster::schedule::BoxFuture;
 use sts_core::errors::codes;
 use sts_core::log::tag;
 
+use crate::batch::{
+    FlushAnswer, FlushBatch, KeyAnswer, KeyRow, OverridesPart, RealmsPart,
+};
 use crate::codec::EntryCodec;
+use crate::commit::{
+    conflict_pause, resolve, Changes, CommitCounts, CommitOutcomes, KeyQueue,
+    Lost, TxnNumbers, CONFLICT_RETRIES,
+};
 use crate::dialect::MARIADB_NOW as NOW;
 use crate::driver::{
-    minted_change_key, ChangeLog, ChangeRow, Directory, Driver, KeyMerge,
-    MintedDecided, MintedFilter, MintedRow, MintedWrite, PurgeKind, StoreError,
-    StoreFuture, StoreResult,
+    minted_change_key, ChangeLog, ChangeRow, Directory, Driver, Fault,
+    KeyMerge, MergedRow, MintedDecided, MintedFilter, MintedRow, MintedWrite,
+    PurgeKind, StoreError, StoreFuture, StoreResult,
 };
 use crate::merge::{merge_entry, Outcome};
 use crate::model::{
@@ -99,7 +107,7 @@ use crate::model::{
 };
 use crate::origin::{
     fence_lock_name, fenced, AdoptOptions, Adopted, Holder, Origin,
-    OriginClaim, OriginEngine, ScopeClaim, ORIGIN_SCOPE,
+    OriginClaim, OriginEngine, ScopeClaim, ORIGIN_RETAIN_MS, ORIGIN_SCOPE,
 };
 use crate::postgres::{missing_of, TOMBSTONE};
 use crate::schema::MARIADB;
@@ -233,7 +241,7 @@ const DEK_COUNT_KEY: &str =
 const DEK_COUNT_WRITE: &str =
     crate::written!(MARIADB, "sts_ldap_dek_counts", dek_id, shard, n);
 const CHANGE_WRITE: &str =
-    crate::written!(MARIADB, "sts_changes", origin, kind, realm, key);
+    crate::written!(MARIADB, "sts_changes", origin, kind, realm, key, txn);
 const CHANGE_READ: &str =
     crate::columns!(MARIADB, "sts_changes", seq, origin, kind, realm, key);
 const KEY_WRITE: &str =
@@ -417,8 +425,31 @@ const WINDOW_WRITE: &str = crate::written!(
 const MINTED_LIMITS: &[(&str, usize)] =
     &[("handle", 64), ("realm", 64), ("key", 512)];
 
-fn err(e: impl std::fmt::Display) -> StoreError {
-    StoreError::new(e.to_string())
+/// The engine's failure as a store failure, and what may be done about it
+/// (`dialect.isRetryable()`, `dialect.isPermanentDataError()`): 1213 is a
+/// deadlock and 1205 a lock wait that ran out.
+fn err<E: std::fmt::Display + 'static>(e: E) -> StoreError {
+    let any: &dyn std::any::Any = &e;
+    let fault = match any
+        .downcast_ref::<mysql_async::Error>()
+        .and_then(server_code)
+    {
+        Some(1213 | 1205) => Fault::Conflict,
+        Some(1264 | 1690 | 1406 | 1292 | 1366) => Fault::Permanent,
+        _ => Fault::Other,
+    };
+    StoreError::of(fault, e.to_string())
+}
+
+/// Whether a failed COMMIT leaves unknown what became of it: no answer from
+/// the server, or the server ending the session or the statement.
+fn answer_lost(e: &mysql_async::Error) -> bool {
+    match e {
+        mysql_async::Error::Server(s) => {
+            s.state.starts_with("08") || s.state == "70100"
+        }
+        _ => true,
+    }
 }
 
 /// The server's error number, for the dialect's questions.
@@ -813,6 +844,12 @@ pub struct MariadbDriver {
     pool: Pool,
     origin: Origin,
     keys: std::sync::RwLock<std::sync::Weak<crate::keystore::DataKeys>>,
+    /// What numbers this process's transactions in the change log, and what
+    /// its lost COMMITs came to (`commit.rs`).
+    txns: TxnNumbers,
+    commits: CommitCounts,
+    /// The key rows waiting for a transaction.
+    waiting_keys: KeyQueue,
 }
 
 type Tx = mysql_async::Transaction<'static>;
@@ -852,22 +889,14 @@ impl MariadbDriver {
             pool: Pool::new(Opts::from(opts)),
             origin: Origin::new()?,
             keys: std::sync::RwLock::new(std::sync::Weak::new()),
+            txns: TxnNumbers::new()?,
+            commits: CommitCounts::default(),
+            waiting_keys: KeyQueue::default(),
         })
     }
 
     async fn conn(&self) -> StoreResult<Conn> {
         self.pool.get_conn().await.map_err(err)
-    }
-
-    /// A write transaction, its origin fence checked first.
-    async fn begin(&self) -> StoreResult<Tx> {
-        let mut tx = self
-            .pool
-            .start_transaction(TxOpts::default())
-            .await
-            .map_err(err)?;
-        self.check_origin_fence(&mut tx).await?;
-        Ok(tx)
     }
 
     fn codec(&self) -> EntryCodec {
@@ -899,21 +928,23 @@ impl MariadbDriver {
     async fn record_changes(
         &self,
         tx: &mut Tx,
-        rows: &[(&str, &str, &str)],
+        rows: &Changes,
+        txn: i64,
     ) -> StoreResult<()> {
         let origin = self.origin.id();
-        for chunk in rows.chunks(CHANGE_ROWS_PER_STATEMENT) {
-            let mut values = Vec::with_capacity(chunk.len() * 4);
+        for chunk in rows.0.chunks(CHANGE_ROWS_PER_STATEMENT) {
+            let mut values = Vec::with_capacity(chunk.len() * 5);
             for (kind, realm, key) in chunk {
                 values.push(Value::from(origin.as_str()));
                 values.push(Value::from(*kind));
-                values.push(Value::from(*realm));
-                values.push(Value::from(*key));
+                values.push(Value::from(realm.as_str()));
+                values.push(Value::from(key.as_str()));
+                values.push(Value::from(txn));
             }
             let sql = format!(
                 "INSERT INTO sts_changes ({}) VALUES {}",
                 CHANGE_WRITE,
-                vec!["(?, ?, ?, ?)"; chunk.len()].join(", ")
+                vec!["(?, ?, ?, ?, ?)"; chunk.len()].join(", ")
             );
             tx.exec_drop(sql, values).await.map_err(err)?;
         }
@@ -1207,7 +1238,7 @@ impl MariadbDriver {
     fn check_sizes(change: &DirectoryChange) -> StoreResult<()> {
         for u in &change.upserts {
             if chars(&u.key) > DN_KEY_LIMIT || chars(&u.realm) > REALM_LIMIT {
-                return Err(StoreError::new(format!(
+                return Err(StoreError::of(Fault::Permanent, format!(
                     "{}the directory entry {}… in the \"{}\" realm cannot be stored on MariaDB: its DN key is {} \
                      characters (at most {}) or its realm over {}.",
                     tag(codes::STS_STORE_0140),
@@ -1325,7 +1356,7 @@ impl MariadbDriver {
             .any(|v| chars(v) > 255)
             || chars(&i.parent_key) > 512
         {
-            return Err(StoreError::new(format!(
+            return Err(StoreError::of(Fault::Permanent, format!(
                 "{}persistence: a minted flush holds an sts_sessions value longer than its MariaDB column; the \
                  flush is refused rather than truncated (realm {}).",
                 tag(codes::STS_STORE_0120),
@@ -1392,7 +1423,7 @@ impl MariadbDriver {
             || chars(handle) > 64
             || chars(key) > 512
         {
-            return Err(StoreError::new(format!(
+            return Err(StoreError::of(Fault::Permanent, format!(
                 "{}persistence: a minted flush holds an sts_minted_index value longer than its MariaDB column; \
                  the flush is refused rather than truncated (handle {}).",
                 tag(codes::STS_STORE_0120),
@@ -1883,98 +1914,23 @@ impl Driver for MariadbDriver {
         change: &'a DirectoryChange,
     ) -> StoreFuture<'a, Vec<DirectoryOutcome>> {
         Box::pin(async move {
-            MariadbDriver::check_sizes(change)?;
-            let codec = self.codec();
-            if codec.sealing() {
-                let mut realms: Vec<String> =
-                    change.upserts.iter().map(|u| u.realm.clone()).collect();
-                realms.sort();
-                realms.dedup();
-                codec.prepare_keys(&realms);
-                codec.keys().settle().await;
-            }
-            let mut tx = self.begin().await?;
-            let id = |realm: &str, key: &str| format!("{}\n{}", realm, key);
-            let mut locking: Vec<(String, String)> = change
-                .upserts
-                .iter()
-                .map(|u| (u.realm.clone(), u.key.clone()))
-                .chain(
-                    change
-                        .deletes
-                        .iter()
-                        .map(|d| (d.realm.clone(), d.key.clone())),
-                )
-                .collect();
-            locking.sort_by_key(|(r, k)| id(r, k));
-            locking.dedup();
-            let mut locked =
-                MariadbDriver::lock_rows(&mut tx, &locking).await?;
-            let mut tally = Tally::default();
-            let mut keyed = BTreeMap::new();
-            let mut outcomes = Vec::new();
-            // Each key once: its last upsert.
-            let mut chosen: BTreeMap<String, &DirectoryUpsert> =
-                BTreeMap::new();
-            for u in &change.upserts {
-                chosen.insert(id(&u.realm, &u.key), u);
-            }
-            let mut moved: Vec<(String, String)> = Vec::new();
-            for row in chosen.values() {
-                let old = locked.remove(&(row.realm.clone(), row.key.clone()));
-                if MariadbDriver::settle(
-                    &codec,
-                    &mut tx,
-                    row,
-                    old,
-                    &mut outcomes,
-                    &mut tally,
-                    &mut keyed,
-                )
-                .await?
-                {
-                    moved.push((row.realm.clone(), row.key.clone()));
-                }
-            }
-            // A ROW BEING DELETED is deleted only if this transaction holds
-            // it: one the first lock did not find is read again under a
-            // lock, so what is subtracted is what was removed.
-            let mut misses: Vec<(String, String)> = change
-                .deletes
-                .iter()
-                .map(|d| (d.realm.clone(), d.key.clone()))
-                .filter(|k| !locked.contains_key(k))
-                .collect();
-            misses.sort_by_key(|(r, k)| id(r, k));
-            let late = MariadbDriver::lock_rows(&mut tx, &misses).await?;
-            locked.extend(late);
-            for d in &change.deletes {
-                let at = (d.realm.clone(), d.key.clone());
-                if let Some(row) = locked.remove(&at) {
-                    tx.exec_drop(
-                        "DELETE FROM sts_ldap_entries WHERE realm = ? AND dn_key = ?",
-                        (d.realm.as_str(), d.key.as_str()),
-                    )
-                    .await
-                    .map_err(err)?;
-                    tally.contribute(&state_of_row(&row), -1);
-                }
-                keyed.insert(at.clone(), Vec::new());
-                moved.push(at);
-            }
-            MariadbDriver::rewrite_keys(&mut tx, &keyed).await?;
-            for realm in &change.removed_realms {
-                MariadbDriver::remove_realm(&mut tx, realm, &mut tally).await?;
-            }
-            self.fold_tally(&mut tx, &tally).await?;
-            let rows: Vec<(&str, &str, &str)> = moved
-                .iter()
-                .map(|(r, k)| ("directory", r.as_str(), k.as_str()))
-                .collect();
-            self.record_changes(&mut tx, &rows).await?;
-            tx.commit().await.map_err(err)?;
-            Ok(outcomes)
+            let batch = FlushBatch {
+                directory: Some(change.clone()),
+                ..FlushBatch::default()
+            };
+            Ok(self.store(&batch).await?.outcomes)
         })
+    }
+
+    fn save_together<'a>(
+        &'a self,
+        batch: &'a FlushBatch,
+    ) -> StoreFuture<'a, FlushAnswer> {
+        Box::pin(self.store(batch))
+    }
+
+    fn key_queue(&self) -> Option<&KeyQueue> {
+        Some(&self.waiting_keys)
     }
 
     fn save_realms<'a>(&'a self, rows: &'a [Json]) -> StoreFuture<'a, ()> {
@@ -1993,11 +1949,12 @@ impl Driver for MariadbDriver {
                             .unwrap_or_default(),
                         cleared: Vec::new(),
                         retiring: false,
+                        new: false,
                     })
                     .collect(),
                 ..RealmsDelta::default()
             };
-            self.write_realms(&delta, true).await
+            self.write_realms(delta, true).await
         })
     }
 
@@ -2006,7 +1963,7 @@ impl Driver for MariadbDriver {
         _rows: &'a [Json],
         delta: &'a RealmsDelta,
     ) -> StoreFuture<'a, ()> {
-        Box::pin(async move { self.write_realms(delta, false).await })
+        Box::pin(async move { self.write_realms(delta.clone(), false).await })
     }
 
     fn save_overrides<'a>(
@@ -2018,7 +1975,7 @@ impl Driver for MariadbDriver {
                 set: overrides.clone(),
                 cleared: Vec::new(),
             };
-            self.write_overrides(&delta).await
+            self.write_overrides(delta).await
         })
     }
 
@@ -2027,7 +1984,7 @@ impl Driver for MariadbDriver {
         _overrides: &'a Map<String, Json>,
         delta: &'a AppconfigDelta,
     ) -> StoreFuture<'a, ()> {
-        Box::pin(async move { self.write_overrides(delta).await })
+        Box::pin(async move { self.write_overrides(delta.clone()).await })
     }
 
     fn load_keys(&self) -> StoreFuture<'_, Vec<(String, String)>> {
@@ -2048,27 +2005,10 @@ impl Driver for MariadbDriver {
         material: &'a str,
     ) -> StoreFuture<'a, ()> {
         Box::pin(async move {
-            if chars(realm) > REALM_LIMIT {
-                return Err(StoreError::new(format!(
-                    "{}sts_keys.realm is {} characters, and the MariaDB column holds {}",
-                    tag(codes::STS_STORE_0120),
-                    chars(realm),
-                    REALM_LIMIT
-                )));
-            }
-            let mut tx = self.begin().await?;
-            tx.exec_drop(
-                format!(
-                    "INSERT INTO sts_keys ({}) VALUES (?, ?, NOW(6)) ON DUPLICATE KEY UPDATE material = \
-                     VALUES(material), written_at = VALUES(written_at)",
-                    KEY_WRITE
-                ),
-                (realm, material),
-            )
-            .await
-            .map_err(err)?;
-            self.record_changes(&mut tx, &[("keys", realm, "")]).await?;
-            tx.commit().await.map_err(err)
+            let material = material.to_string();
+            let merge: KeyMerge = Arc::new(move |_| Ok(Some(material.clone())));
+            self.merge_keys(realm, merge).await?;
+            Ok(())
         })
     }
 
@@ -2128,44 +2068,17 @@ impl Driver for MariadbDriver {
         realm: &'a str,
         merge: KeyMerge,
     ) -> StoreFuture<'a, Option<String>> {
-        Box::pin(async move {
-            let mut tx = self.begin().await?;
-            let current: Option<String> = tx
-                .exec_first(
-                    "SELECT material FROM sts_keys WHERE realm = ? FOR UPDATE",
-                    (realm,),
-                )
-                .await
-                .map_err(err)?;
-            let next = merge(current.as_deref()).map_err(StoreError::new)?;
-            let Some(next) = next.filter(|n| Some(n) != current.as_ref())
-            else {
-                tx.commit().await.map_err(err)?;
-                return Ok(current);
-            };
-            if current.is_some() {
-                tx.exec_drop("UPDATE sts_keys SET material = ?, written_at = NOW(6) WHERE realm = ?", (next.as_str(), realm))
-                    .await
-                    .map_err(err)?;
-            } else {
-                tx.exec_drop(
-                    format!("INSERT IGNORE INTO sts_keys ({}) VALUES (?, ?, NOW(6))", KEY_WRITE),
-                    (realm, next.as_str()),
-                )
-                .await
-                .map_err(err)?;
-                if tx.affected_rows() == 0 {
-                    tx.rollback().await.map_err(err)?;
-                    return Err(StoreError::new(format!(
-                        "the \"{}\" key row was written by another process at the same moment; try again",
-                        realm
-                    )));
-                }
-            }
-            self.record_changes(&mut tx, &[("keys", realm, "")]).await?;
-            tx.commit().await.map_err(err)?;
-            Ok(Some(next))
-        })
+        Box::pin(self.waiting_keys.write(
+            realm,
+            merge,
+            move |keys| async move {
+                let batch = FlushBatch {
+                    keys,
+                    ..FlushBatch::default()
+                };
+                Ok(self.store(&batch).await?.keys)
+            },
+        ))
     }
 
     fn holds_used_assertions(&self) -> bool {
@@ -2435,6 +2348,40 @@ impl Driver for MariadbDriver {
         })
     }
 
+    fn purge_windows(&self) -> StoreFuture<'_, u64> {
+        Box::pin(async move {
+            let mut conn = self.conn().await?;
+            conn.query_drop(format!(
+                "DELETE FROM sts_cluster_windows WHERE window_ends_at <= {}",
+                NOW
+            ))
+            .await
+            .map_err(err)?;
+            Ok(conn.affected_rows())
+        })
+    }
+
+    fn shares_claims(&self) -> bool {
+        true
+    }
+
+    fn purge_claims(&self) -> StoreFuture<'_, u64> {
+        Box::pin(async move {
+            let mut conn = self.conn().await?;
+            conn.exec_drop(
+                format!(
+                    "DELETE FROM sts_cluster_claims WHERE expires_at <= {now} \
+                     AND (scope <> ? OR expires_at <= {now} - ?)",
+                    now = NOW
+                ),
+                (ORIGIN_SCOPE, ORIGIN_RETAIN_MS),
+            )
+            .await
+            .map_err(err)?;
+            Ok(conn.affected_rows())
+        })
+    }
+
     fn mints(&self) -> bool {
         true
     }
@@ -2494,218 +2441,12 @@ impl Driver for MariadbDriver {
         deletes: Vec<MintedWrite>,
     ) -> StoreFuture<'_, MintedDecided> {
         Box::pin(async move {
-            for row in upserts.iter().chain(deletes.iter()) {
-                for (column, limit) in MINTED_LIMITS {
-                    let value = match *column {
-                        "handle" => &row.handle,
-                        "realm" => &row.realm,
-                        _ => &row.key,
-                    };
-                    if chars(value) > *limit {
-                        return Err(StoreError::new(format!(
-                            "{}persistence: a minted flush holds a sts_minted.{} of {} characters, and the MariaDB \
-                             column holds {}; the flush is refused rather than truncated (handle {}, realm {}).",
-                            tag(codes::STS_STORE_0120),
-                            column,
-                            chars(value),
-                            limit,
-                            row.handle,
-                            row.realm
-                        )));
-                    }
-                }
-            }
-            let mut statements: Vec<(MintedWrite, bool)> = upserts
-                .into_iter()
-                .map(|w| (w, true))
-                .chain(deletes.into_iter().map(|w| (w, false)))
-                .collect();
-            statements.sort_by(|a, b| {
-                (&a.0.handle, &a.0.realm, &a.0.key).cmp(&(
-                    &b.0.handle,
-                    &b.0.realm,
-                    &b.0.key,
-                ))
-            });
-            let mut decided = MintedDecided::default();
-            let mut tx = self.begin().await?;
-            let mut changes: Vec<(String, String, String)> = Vec::new();
-            for (mut row, upsert) in statements {
-                let change_key =
-                    minted_change_key(&row.handle, &row.key, &row.key_sealed);
-                let kind = if row.own { "minted-own" } else { "minted" };
-                if !upsert {
-                    if row.tombstone {
-                        MariadbDriver::put_minted(
-                            &mut tx,
-                            (
-                                &row.handle,
-                                &row.realm,
-                                &row.key,
-                                &row.key_sealed,
-                            ),
-                            TOMBSTONE,
-                            None,
-                        )
-                        .await?;
-                    } else {
-                        tx.exec_drop(
-                            "DELETE FROM sts_minted WHERE handle = ? AND realm = ? AND `key` = ?",
-                            (row.handle.as_str(), row.realm.as_str(), row.key.as_str()),
-                        )
-                        .await
-                        .map_err(err)?;
-                    }
-                    if row.handle == SESSIONS_HANDLE {
-                        tx.exec_drop(
-                            "DELETE FROM sts_sessions WHERE realm = ? AND `key` = ?",
-                            (row.realm.as_str(), row.key.as_str()),
-                        )
-                        .await
-                        .map_err(err)?;
-                    }
-                    if row.indexed {
-                        MariadbDriver::refile(
-                            &mut tx,
-                            (&row.handle, &row.realm, &row.key),
-                            &[],
-                        )
-                        .await?;
-                    }
-                    changes.push((
-                        kind.to_string(),
-                        row.realm.clone(),
-                        change_key,
-                    ));
-                    continue;
-                }
-                let guarded = row.tombstone || row.merge.is_some();
-                let mut stored: Option<String> = None;
-                if guarded {
-                    stored = tx
-                        .exec_first(
-                            "SELECT body FROM sts_minted WHERE handle = ? AND realm = ? AND `key` = ? FOR UPDATE",
-                            (row.handle.as_str(), row.realm.as_str(), row.key.as_str()),
-                        )
-                        .await
-                        .map_err(err)?;
-                }
-                if guarded && stored.as_deref() == Some(TOMBSTONE) {
-                    decided.refused.push((
-                        row.handle,
-                        row.realm,
-                        row.journal_key,
-                    ));
-                    continue;
-                }
-                if let Some(merge) = row.merge.take() {
-                    if let Some(s) = stored.as_ref().filter(|s| **s != row.body)
-                    {
-                        if let Some(merged) = merge(s) {
-                            if merged.body != row.body {
-                                row.body = merged.body;
-                                row.expires_at = merged.expires_at;
-                                row.session_index = merged.session_index;
-                                row.lookups = merged.lookups;
-                                row.sort_at = merged.sort_at;
-                                decided.merged.push((
-                                    row.handle.clone(),
-                                    row.realm.clone(),
-                                    row.journal_key.clone(),
-                                    row.body.clone(),
-                                ));
-                            }
-                        }
-                    }
-                }
-                let expires = row.expires_at.filter(|e| *e > 0);
-                if guarded && stored.is_none() {
-                    // A KEY NO ROW HELD AT THE LOCK: inserted or nothing,
-                    // and one another flush got to first judged by the rule
-                    // under its lock (`freshRun()`).
-                    tx.exec_drop(
-                        format!("INSERT IGNORE INTO sts_minted ({}) VALUES (?, ?, ?, ?, NOW(6), ?, ?)", MINTED_WRITE),
-                        vec![
-                            Value::from(row.handle.as_str()),
-                            Value::from(row.realm.as_str()),
-                            Value::from(row.key.as_str()),
-                            Value::from(row.body.as_str()),
-                            Value::from(expires),
-                            Value::from(row.key_sealed.as_str()),
-                        ],
-                    )
-                    .await
-                    .map_err(err)?;
-                    if tx.affected_rows() == 0 {
-                        let now: Option<String> = tx
-                            .exec_first(
-                                "SELECT body FROM sts_minted WHERE handle = ? AND realm = ? AND `key` = ? FOR UPDATE",
-                                (row.handle.as_str(), row.realm.as_str(), row.key.as_str()),
-                            )
-                            .await
-                            .map_err(err)?;
-                        if now.as_deref() == Some(TOMBSTONE) {
-                            decided.refused.push((
-                                row.handle,
-                                row.realm,
-                                row.journal_key,
-                            ));
-                            continue;
-                        }
-                        MariadbDriver::put_minted(
-                            &mut tx,
-                            (
-                                &row.handle,
-                                &row.realm,
-                                &row.key,
-                                &row.key_sealed,
-                            ),
-                            &row.body,
-                            expires,
-                        )
-                        .await?;
-                    }
-                } else {
-                    MariadbDriver::put_minted(
-                        &mut tx,
-                        (&row.handle, &row.realm, &row.key, &row.key_sealed),
-                        &row.body,
-                        expires,
-                    )
-                    .await?;
-                }
-                if row.handle == SESSIONS_HANDLE {
-                    if let Some(index) = row.session_index.as_ref() {
-                        MariadbDriver::index_session(
-                            &mut tx, &row.realm, &row.key, index,
-                        )
-                        .await?;
-                    }
-                }
-                if let Some(lookups) = row.lookups.as_ref() {
-                    let rows = filed(
-                        &row.handle,
-                        &row.realm,
-                        &row.key,
-                        lookups,
-                        row.sort_at,
-                    );
-                    MariadbDriver::refile(
-                        &mut tx,
-                        (&row.handle, &row.realm, &row.key),
-                        &rows,
-                    )
-                    .await?;
-                }
-                changes.push((kind.to_string(), row.realm.clone(), change_key));
-            }
-            let refs: Vec<(&str, &str, &str)> = changes
-                .iter()
-                .map(|(k, r, y)| (k.as_str(), r.as_str(), y.as_str()))
-                .collect();
-            self.record_changes(&mut tx, &refs).await?;
-            tx.commit().await.map_err(err)?;
-            Ok(decided)
+            let batch = FlushBatch {
+                upserts,
+                deletes,
+                ..FlushBatch::default()
+            };
+            Ok(self.store(&batch).await?.minted)
         })
     }
 
@@ -2852,28 +2593,219 @@ impl Driver for MariadbDriver {
 }
 
 impl MariadbDriver {
-    // `writeRealm()`: each row under its lock, as the native upsert writes
-    // it — the retiring mark, the domain and the creation time kept once
-    // set, the name and description replaced only when the delta says, the
-    // overrides replaced whole or merged with the cleared keys removed.
     async fn write_realms(
         &self,
-        delta: &RealmsDelta,
+        delta: RealmsDelta,
         whole: bool,
     ) -> StoreResult<()> {
-        let mut tx = self.begin().await?;
-        for id in &delta.removed {
+        let batch = FlushBatch {
+            realms: Some(RealmsPart {
+                rows: Vec::new(),
+                delta,
+                whole,
+            }),
+            ..FlushBatch::default()
+        };
+        self.store(&batch).await.map(drop)
+    }
+
+    async fn write_overrides(&self, delta: AppconfigDelta) -> StoreResult<()> {
+        let batch = FlushBatch {
+            overrides: Some(OverridesPart {
+                live: Map::new(),
+                delta,
+            }),
+            ..FlushBatch::default()
+        };
+        self.store(&batch).await.map(drop)
+    }
+
+    /// What this process's lost COMMITs came to (`commitOutcomes()`).
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn commit_outcomes(&self) -> CommitOutcomes {
+        self.commits.read()
+    }
+
+    /// ONE BATCH, ONE TRANSACTION (`withTransaction()` around
+    /// `saveTogether()`): run again when the engine undid it to break a
+    /// deadlock, every merge in it included. What this engine cannot hold
+    /// is refused before anything is written.
+    #[tracing::instrument(level = "debug", skip_all)]
+    async fn store(&self, batch: &FlushBatch) -> StoreResult<FlushAnswer> {
+        let codec = self.codec();
+        if let Some(change) = batch.directory.as_ref() {
+            MariadbDriver::check_sizes(change)?;
+            // THE KEYS FIRST (`prepareKeys()`), as on PostgreSQL.
+            if codec.sealing() && !change.upserts.is_empty() {
+                let mut realms: Vec<String> =
+                    change.upserts.iter().map(|u| u.realm.clone()).collect();
+                realms.sort();
+                realms.dedup();
+                codec.prepare_keys(&realms);
+                codec.keys().settle().await;
+            }
+        }
+        MariadbDriver::check_minted(batch)?;
+        let mut attempt = 0;
+        loop {
+            match self.store_once(&codec, batch).await {
+                Err(e)
+                    if e.fault == Fault::Conflict
+                        && attempt < CONFLICT_RETRIES =>
+                {
+                    tracing::info!(
+                        "persistence: a flush was rolled back by the \
+                         database ({}); running it again (attempt {} of {}).",
+                        e,
+                        attempt + 2,
+                        CONFLICT_RETRIES + 1
+                    );
+                    conflict_pause(attempt).await;
+                    attempt += 1;
+                }
+                other => return other,
+            }
+        }
+    }
+
+    async fn store_once(
+        &self,
+        codec: &EntryCodec,
+        batch: &FlushBatch,
+    ) -> StoreResult<FlushAnswer> {
+        let txn = self.txns.next();
+        let mut tx: Tx = self
+            .pool
+            .start_transaction(TxOpts::default())
+            .await
+            .map_err(err)?;
+        let (answer, recorded) =
+            match self.write_batch(codec, &mut tx, batch, txn).await {
+                Ok(done) => done,
+                Err(e) => {
+                    if let Err(undo) = tx.rollback().await {
+                        tracing::warn!(
+                            "{}persistence: a ROLLBACK failed: {}",
+                            tag(codes::STS_STORE_0032),
+                            undo
+                        );
+                    }
+                    return Err(e);
+                }
+            };
+        let backend = recorded.then(|| i64::from(tx.id()));
+        let Err(e) = tx.commit().await else {
+            return Ok(answer);
+        };
+        if !answer_lost(&e) {
+            return Err(err(e));
+        }
+        let origin = self.origin.id();
+        let lost = Lost {
+            origin: &origin,
+            txn,
+            backend,
+            error: err(e),
+        };
+        resolve(
+            &self.commits,
+            lost,
+            |id| async move {
+                let n: Option<i64> = self
+                    .conn()
+                    .await?
+                    .exec_first(
+                        "SELECT EXISTS (SELECT 1 FROM \
+                         information_schema.PROCESSLIST WHERE ID = ?)",
+                        (id,),
+                    )
+                    .await
+                    .map_err(err)?;
+                Ok(n == Some(1))
+            },
+            || async {
+                let n: Option<i64> = self
+                    .conn()
+                    .await?
+                    .exec_first(
+                        "SELECT EXISTS (SELECT 1 FROM sts_changes WHERE \
+                         origin = ? AND txn = ?)",
+                        (origin.as_str(), txn),
+                    )
+                    .await
+                    .map_err(err)?;
+                Ok(n == Some(1))
+            },
+        )
+        .await?;
+        Ok(answer)
+    }
+
+    /// The five parts, in `saveTogether()`'s order, then the counts'
+    /// changes and the change rows. Answers whether it recorded any.
+    async fn write_batch(
+        &self,
+        codec: &EntryCodec,
+        tx: &mut Tx,
+        batch: &FlushBatch,
+        txn: i64,
+    ) -> StoreResult<(FlushAnswer, bool)> {
+        self.check_origin_fence(tx).await?;
+        let mut answer = FlushAnswer::default();
+        let mut changes = Changes::default();
+        let mut tally = Tally::default();
+        if let Some(part) = &batch.realms {
+            MariadbDriver::realms_on(tx, part, &mut changes).await?;
+        }
+        if let Some(part) = &batch.overrides {
+            MariadbDriver::overrides_on(tx, &part.delta, &mut changes).await?;
+        }
+        for row in &batch.keys {
+            answer
+                .keys
+                .push(MariadbDriver::key_on(tx, row, &mut changes).await?);
+        }
+        if let Some(change) = &batch.directory {
+            answer.outcomes = MariadbDriver::directory_on(
+                codec,
+                tx,
+                change,
+                &mut tally,
+                &mut changes,
+            )
+            .await?;
+        }
+        answer.minted =
+            MariadbDriver::minted_on(tx, batch, &mut changes).await?;
+        // LAST, so the shard's rows are locked for as little as they can be.
+        self.fold_tally(tx, &tally).await?;
+        self.record_changes(tx, &changes, txn).await?;
+        Ok((answer, !changes.0.is_empty()))
+    }
+
+    /// `writeRealm()`: each row under its lock, as the native upsert writes
+    /// it — the retiring mark, the domain and the creation time kept once
+    /// set, the name and description replaced only when the delta says, the
+    /// overrides replaced whole or merged with the cleared keys removed.
+    async fn realms_on(
+        tx: &mut Tx,
+        part: &RealmsPart,
+        changes: &mut Changes,
+    ) -> StoreResult<()> {
+        let whole = part.whole;
+        let (removed, upserts) = part.delta.in_order();
+        for id in removed {
             tx.exec_drop("DELETE FROM sts_realms WHERE id = ?", (id.as_str(),))
                 .await
                 .map_err(err)?;
         }
-        for one in &delta.upserts {
+        for one in upserts {
             let row = &one.row;
             let get =
                 |k: &str| row.get(k).and_then(Json::as_str).map(str::to_string);
             let id = get("id").unwrap_or_default();
             if chars(&id) > REALM_LIMIT {
-                return Err(StoreError::new(format!(
+                return Err(StoreError::of(Fault::Permanent, format!(
                     "{}sts_realms.id is {} characters, and the MariaDB column holds {}",
                     tag(codes::STS_STORE_0120),
                     chars(&id),
@@ -2978,14 +2910,18 @@ impl MariadbDriver {
                 )));
             }
         }
-        if !delta.upserts.is_empty() || !delta.removed.is_empty() {
-            self.record_changes(&mut tx, &[("realms", "", "")]).await?;
+        if !part.delta.upserts.is_empty() || !part.delta.removed.is_empty() {
+            changes.add("realms", "", "");
         }
-        tx.commit().await.map_err(err)
+        Ok(())
     }
 
-    async fn write_overrides(&self, delta: &AppconfigDelta) -> StoreResult<()> {
-        let mut tx = self.begin().await?;
+    /// The process-wide settings, in key order on every node.
+    async fn overrides_on(
+        tx: &mut Tx,
+        delta: &AppconfigDelta,
+        changes: &mut Changes,
+    ) -> StoreResult<()> {
         if !delta.cleared.is_empty() {
             tx.exec_drop(
                 format!(
@@ -3001,9 +2937,9 @@ impl MariadbDriver {
             .await
             .map_err(err)?;
         }
-        for (key, value) in &delta.set {
+        for (key, value) in delta.in_order() {
             if chars(key) > 255 {
-                return Err(StoreError::new(format!(
+                return Err(StoreError::of(Fault::Permanent, format!(
                     "{}sts_appconfig.key is {} characters, and the MariaDB column holds 255",
                     tag(codes::STS_STORE_0120),
                     chars(key)
@@ -3020,10 +2956,367 @@ impl MariadbDriver {
             .map_err(err)?;
         }
         if !delta.is_empty() {
-            self.record_changes(&mut tx, &[("appconfig", "", "")])
-                .await?;
+            changes.add("appconfig", "", "");
         }
-        tx.commit().await.map_err(err)
+        Ok(())
+    }
+
+    /// One key row: locked, the merge deciding; a row nobody has yet
+    /// inserted first-writer-wins, and the loser of that race merges against
+    /// the winner's. The merge's own refusal is this row's answer and fails
+    /// nothing else.
+    async fn key_on(
+        tx: &mut Tx,
+        row: &KeyRow,
+        changes: &mut Changes,
+    ) -> StoreResult<KeyAnswer> {
+        let realm = row.realm.as_str();
+        if chars(realm) > REALM_LIMIT {
+            return Ok(Err(format!(
+                "{}sts_keys.realm is {} characters, and the MariaDB column \
+                 holds {}",
+                tag(codes::STS_STORE_0120),
+                chars(realm),
+                REALM_LIMIT
+            )));
+        }
+        for _ in 0..2 {
+            let current: Option<String> = tx
+                .exec_first(
+                    "SELECT material FROM sts_keys WHERE realm = ? FOR UPDATE",
+                    (realm,),
+                )
+                .await
+                .map_err(err)?;
+            let next = match (row.merge)(current.as_deref()) {
+                Ok(next) => next,
+                Err(why) => return Ok(Err(why)),
+            };
+            let Some(next) = next.filter(|n| Some(n) != current.as_ref())
+            else {
+                return Ok(Ok(current));
+            };
+            if current.is_some() {
+                tx.exec_drop(
+                    "UPDATE sts_keys SET material = ?, written_at = NOW(6) \
+                     WHERE realm = ?",
+                    (next.as_str(), realm),
+                )
+                .await
+                .map_err(err)?;
+            } else {
+                tx.exec_drop(
+                    format!(
+                        "INSERT IGNORE INTO sts_keys ({}) VALUES (?, ?, \
+                         NOW(6))",
+                        KEY_WRITE
+                    ),
+                    (realm, next.as_str()),
+                )
+                .await
+                .map_err(err)?;
+            }
+            if tx.affected_rows() > 0 {
+                changes.add("keys", realm, "");
+                return Ok(Ok(Some(next)));
+            }
+        }
+        Ok(Err(format!(
+            "the \"{}\" key row was written by another process at the same \
+             moment; try again",
+            realm
+        )))
+    }
+
+    /// The directory's rows, each merged with what the store holds.
+    async fn directory_on(
+        codec: &EntryCodec,
+        tx: &mut Tx,
+        change: &DirectoryChange,
+        tally: &mut Tally,
+        changes: &mut Changes,
+    ) -> StoreResult<Vec<DirectoryOutcome>> {
+        let id = |realm: &str, key: &str| format!("{}\n{}", realm, key);
+        let mut locking: Vec<(String, String)> = change
+            .upserts
+            .iter()
+            .map(|u| (u.realm.clone(), u.key.clone()))
+            .chain(
+                change
+                    .deletes
+                    .iter()
+                    .map(|d| (d.realm.clone(), d.key.clone())),
+            )
+            .collect();
+        locking.sort_by_key(|(r, k)| id(r, k));
+        locking.dedup();
+        let mut locked = MariadbDriver::lock_rows(tx, &locking).await?;
+        let mut keyed = BTreeMap::new();
+        let mut outcomes = Vec::new();
+        // Each key once: its last upsert.
+        let mut chosen: BTreeMap<String, &DirectoryUpsert> = BTreeMap::new();
+        for u in &change.upserts {
+            chosen.insert(id(&u.realm, &u.key), u);
+        }
+        for row in chosen.values() {
+            let old = locked.remove(&(row.realm.clone(), row.key.clone()));
+            if MariadbDriver::settle(
+                codec,
+                tx,
+                row,
+                old,
+                &mut outcomes,
+                tally,
+                &mut keyed,
+            )
+            .await?
+            {
+                changes.add("directory", &row.realm, &row.key);
+            }
+        }
+        // A ROW BEING DELETED is deleted only if this transaction holds
+        // it: one the first lock did not find is read again under a
+        // lock, so what is subtracted is what was removed.
+        let mut misses: Vec<(String, String)> = change
+            .deletes
+            .iter()
+            .map(|d| (d.realm.clone(), d.key.clone()))
+            .filter(|k| !locked.contains_key(k))
+            .collect();
+        misses.sort_by_key(|(r, k)| id(r, k));
+        let late = MariadbDriver::lock_rows(tx, &misses).await?;
+        locked.extend(late);
+        for d in &change.deletes {
+            let at = (d.realm.clone(), d.key.clone());
+            if let Some(row) = locked.remove(&at) {
+                tx.exec_drop(
+                    "DELETE FROM sts_ldap_entries WHERE realm = ? AND dn_key = ?",
+                    (d.realm.as_str(), d.key.as_str()),
+                )
+                .await
+                .map_err(err)?;
+                tally.contribute(&state_of_row(&row), -1);
+            }
+            keyed.insert(at, Vec::new());
+            changes.add("directory", &d.realm, &d.key);
+        }
+        MariadbDriver::rewrite_keys(tx, &keyed).await?;
+        for realm in &change.removed_realms {
+            MariadbDriver::remove_realm(tx, realm, tally).await?;
+        }
+        Ok(outcomes)
+    }
+
+    /// A minted key over its column's width, refused rather than truncated.
+    fn check_minted(batch: &FlushBatch) -> StoreResult<()> {
+        for row in batch.upserts.iter().chain(&batch.deletes) {
+            for (column, limit) in MINTED_LIMITS {
+                let value = match *column {
+                    "handle" => &row.handle,
+                    "realm" => &row.realm,
+                    _ => &row.key,
+                };
+                if chars(value) > *limit {
+                    return Err(StoreError::of(Fault::Permanent, format!(
+                        "{}persistence: a minted flush holds a sts_minted.{} of {} characters, and the MariaDB \
+                         column holds {}; the flush is refused rather than truncated (handle {}, realm {}).",
+                        tag(codes::STS_STORE_0120),
+                        column,
+                        chars(value),
+                        limit,
+                        row.handle,
+                        row.realm
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The minted rows, upserts and deletes in one lock order.
+    async fn minted_on(
+        tx: &mut Tx,
+        batch: &FlushBatch,
+        changes: &mut Changes,
+    ) -> StoreResult<MintedDecided> {
+        let mut statements: Vec<(&MintedWrite, bool)> = batch
+            .upserts
+            .iter()
+            .map(|w| (w, true))
+            .chain(batch.deletes.iter().map(|w| (w, false)))
+            .collect();
+        statements.sort_by(|a, b| {
+            (&a.0.handle, &a.0.realm, &a.0.key).cmp(&(
+                &b.0.handle,
+                &b.0.realm,
+                &b.0.key,
+            ))
+        });
+        let mut decided = MintedDecided::default();
+        for (row, upsert) in statements {
+            let change_key =
+                minted_change_key(&row.handle, &row.key, &row.key_sealed);
+            let kind = if row.own { "minted-own" } else { "minted" };
+            if !upsert {
+                if row.tombstone {
+                    MariadbDriver::put_minted(
+                        tx,
+                        (&row.handle, &row.realm, &row.key, &row.key_sealed),
+                        TOMBSTONE,
+                        None,
+                    )
+                    .await?;
+                } else {
+                    tx.exec_drop(
+                        "DELETE FROM sts_minted WHERE handle = ? AND realm = ? AND `key` = ?",
+                        (row.handle.as_str(), row.realm.as_str(), row.key.as_str()),
+                    )
+                    .await
+                    .map_err(err)?;
+                }
+                if row.handle == SESSIONS_HANDLE {
+                    tx.exec_drop(
+                        "DELETE FROM sts_sessions WHERE realm = ? AND `key` = ?",
+                        (row.realm.as_str(), row.key.as_str()),
+                    )
+                    .await
+                    .map_err(err)?;
+                }
+                if row.indexed {
+                    MariadbDriver::refile(
+                        tx,
+                        (&row.handle, &row.realm, &row.key),
+                        &[],
+                    )
+                    .await?;
+                }
+                changes.add(kind, &row.realm, &change_key);
+                continue;
+            }
+            let guarded = row.tombstone || row.merge.is_some();
+            let mut stored: Option<String> = None;
+            if guarded {
+                stored = tx
+                    .exec_first(
+                        "SELECT body FROM sts_minted WHERE handle = ? AND realm = ? AND `key` = ? FOR UPDATE",
+                        (row.handle.as_str(), row.realm.as_str(), row.key.as_str()),
+                    )
+                    .await
+                    .map_err(err)?;
+            }
+            if guarded && stored.as_deref() == Some(TOMBSTONE) {
+                decided.refused.push((
+                    row.handle.clone(),
+                    row.realm.clone(),
+                    row.journal_key.clone(),
+                ));
+                continue;
+            }
+            let mut taken: Option<MergedRow> = None;
+            if let (Some(merge), Some(s)) = (
+                row.merge.as_ref(),
+                stored.as_ref().filter(|s| **s != row.body),
+            ) {
+                if let Some(merged) = merge(s).filter(|m| m.body != row.body) {
+                    decided.merged.push((
+                        row.handle.clone(),
+                        row.realm.clone(),
+                        row.journal_key.clone(),
+                        merged.body.clone(),
+                    ));
+                    taken = Some(merged);
+                }
+            }
+            // What is written: the merge's answer whole, or the row.
+            let (body, expires_at, session_index, lookups, sort_at) =
+                match taken.as_ref() {
+                    Some(m) => (
+                        &m.body,
+                        m.expires_at,
+                        m.session_index.as_ref(),
+                        m.lookups.as_ref(),
+                        m.sort_at,
+                    ),
+                    None => (
+                        &row.body,
+                        row.expires_at,
+                        row.session_index.as_ref(),
+                        row.lookups.as_ref(),
+                        row.sort_at,
+                    ),
+                };
+            let expires = expires_at.filter(|e| *e > 0);
+            if guarded && stored.is_none() {
+                // A KEY NO ROW HELD AT THE LOCK: inserted or nothing,
+                // and one another flush got to first judged by the rule
+                // under its lock (`freshRun()`).
+                tx.exec_drop(
+                    format!("INSERT IGNORE INTO sts_minted ({}) VALUES (?, ?, ?, ?, NOW(6), ?, ?)", MINTED_WRITE),
+                    vec![
+                        Value::from(row.handle.as_str()),
+                        Value::from(row.realm.as_str()),
+                        Value::from(row.key.as_str()),
+                        Value::from(body.as_str()),
+                        Value::from(expires),
+                        Value::from(row.key_sealed.as_str()),
+                    ],
+                )
+                .await
+                .map_err(err)?;
+                if tx.affected_rows() == 0 {
+                    let now: Option<String> = tx
+                        .exec_first(
+                            "SELECT body FROM sts_minted WHERE handle = ? AND realm = ? AND `key` = ? FOR UPDATE",
+                            (row.handle.as_str(), row.realm.as_str(), row.key.as_str()),
+                        )
+                        .await
+                        .map_err(err)?;
+                    if now.as_deref() == Some(TOMBSTONE) {
+                        decided.refused.push((
+                            row.handle.clone(),
+                            row.realm.clone(),
+                            row.journal_key.clone(),
+                        ));
+                        continue;
+                    }
+                    MariadbDriver::put_minted(
+                        tx,
+                        (&row.handle, &row.realm, &row.key, &row.key_sealed),
+                        body,
+                        expires,
+                    )
+                    .await?;
+                }
+            } else {
+                MariadbDriver::put_minted(
+                    tx,
+                    (&row.handle, &row.realm, &row.key, &row.key_sealed),
+                    body,
+                    expires,
+                )
+                .await?;
+            }
+            if row.handle == SESSIONS_HANDLE {
+                if let Some(index) = session_index {
+                    MariadbDriver::index_session(
+                        tx, &row.realm, &row.key, index,
+                    )
+                    .await?;
+                }
+            }
+            if let Some(lookups) = lookups {
+                let rows =
+                    filed(&row.handle, &row.realm, &row.key, lookups, sort_at);
+                MariadbDriver::refile(
+                    tx,
+                    (&row.handle, &row.realm, &row.key),
+                    &rows,
+                )
+                .await?;
+            }
+            changes.add(kind, &row.realm, &change_key);
+        }
+        Ok(decided)
     }
 
     fn pending<'a, T: Send + 'a>(

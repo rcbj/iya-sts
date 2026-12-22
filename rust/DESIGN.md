@@ -1076,3 +1076,21 @@ them now, D12); and `develop` moving faster than the port.
 then, and is not started if it cannot be finished.** A half-ported family is
 worse than an unported one, and "ported" means a request to the running binary
 gets the answer, not that a crate can compute it.
+
+### 11.3 Deliberate differences in how XML and dates are read
+
+Accepted 2026-12-22; they go on the cutover release's list (D21). A test that
+meets one asserts Rust's answer and names this section.
+
+* **Elements nest at most 512 deep** (`sts_xml::dom::MAX_DEPTH`); a deeper
+  document is refused as not well-formed. Node has no bound: a walk that calls
+  itself once per level throws there and is caught, and in Rust a stack that
+  runs out ends the process.
+* **Nothing but comments, processing instructions and white space follows the
+  root element**, for every reader. In Node only `validation.js`'s `parseXml()`
+  refuses it.
+* **U+0085 and U+2028 stay as they are.** XML 1.0 does not make them line ends.
+* **A date is read by the formats its specification names**, not by whatever
+  V8's `Date.parse()` accepts.
+* **The wording of a parser's own error** differs. The refusal, its status and
+  its code do not.

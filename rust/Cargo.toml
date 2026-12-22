@@ -56,6 +56,8 @@ members = [
   "crates/sts-logout",
   "crates/sts-saml",
   "crates/sts-scim",
+  "crates/sts-ws-trust",
+  "crates/sts-ws-federation",
   "crates/sts-enroll",
   "crates/sts-model-pep",
   "bins/xacml-pep",
@@ -98,6 +100,8 @@ sts-authn-api = { path = "crates/sts-authn-api" }
 sts-logout = { path = "crates/sts-logout" }
 sts-saml = { path = "crates/sts-saml" }
 sts-scim = { path = "crates/sts-scim" }
+sts-ws-trust = { path = "crates/sts-ws-trust" }
+sts-ws-federation = { path = "crates/sts-ws-federation" }
 sts-enroll = { path = "crates/sts-enroll" }
 sts-model-pep = { path = "crates/sts-model-pep" }
 axum = "0.8"
@@ -145,6 +149,8 @@ sha3 = "0.10"
 md4 = "0.11"
 md-5 = "0.11"
 rc4 = "0.2"
+# Every order of a model's threads (sts-store's tests only, D17's units).
+loom = "0.7"
 thiserror = "2.0"
 # NFKC, for the password policy's context-word check (#1505), as node's
 # String.prototype.normalize does it.

@@ -90,7 +90,7 @@ impl StoreRows {
                     .write_pki(
                         &scope,
                         mine,
-                        Box::new(move |base, mine, theirs| {
+                        Arc::new(move |base, mine, theirs| {
                             merge::merge(
                                 base.as_ref(),
                                 &mine,
