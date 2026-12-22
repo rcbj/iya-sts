@@ -46,6 +46,7 @@ use sts_core::realm_store::{
 };
 
 use super::ceremony::{verify_registration, RegistrationInput};
+use super::policy::{lane_or_primary, PRIMARY_LANE};
 use super::trust::{
     aaguid_string, recorded_algorithms, Attestation, AttestationPorts,
 };
@@ -334,6 +335,9 @@ pub trait PasskeyProfile: Send + Sync {
     fn credential_label_for(&self, provider: &str, kind: &str) -> String;
     /// `clientRuleFor(client)`.
     fn client_rule_for(&self, client: &str) -> String;
+    /// `credProtectRule(profileFor(name)).enforce` (#1955 P7), of the
+    /// selected profile.
+    fn enforces_cred_protect(&self) -> bool;
     /// `refusalFor(at, facts)`: `{ code, why, reason }`, or none.
     fn refusal_for(&self, at: &str, facts: &Json) -> Option<Json>;
 }
@@ -584,12 +588,12 @@ impl KeyDoors {
         lane: &str,
     ) -> String {
         let name = js::trim(username).to_string();
-        let lane = if lane == "pqc" { "pqc" } else { "classical" };
+        let lane = if lane == "pqc" { "pqc" } else { PRIMARY_LANE };
         if !self.d.ports.reads_user_handles() {
             return String::new();
         }
         if lane == "pqc"
-            && self.user_handle_of(&name, mint, "classical").is_empty()
+            && self.user_handle_of(&name, mint, PRIMARY_LANE).is_empty()
         {
             return String::new();
         }
@@ -847,7 +851,7 @@ impl KeyDoors {
             } else {
                 format!(" ({kind})")
             },
-            if lane != "classical" {
+            if lane != PRIMARY_LANE {
                 format!(" in the {lane} lane")
             } else {
                 String::new()
@@ -918,8 +922,9 @@ impl KeyDoors {
         let lane = held
             .as_ref()
             .and_then(|h| h.get("lane"))
-            .filter(|l| js::truthy(l))
-            .map_or("classical".to_string(), js::string);
+            .map(js::string)
+            .unwrap_or_default();
+        let lane = lane_or_primary(&lane).to_string();
         let offered = match held.as_ref().and_then(|h| h["offered"].as_array())
         {
             Some(l) if !l.is_empty() => Json::Array(l.clone()),
@@ -1140,15 +1145,9 @@ impl KeyDoors {
         key.insert("transports".into(), transports_of(credential));
         key.insert("discoverable".into(), discoverable_of(credential));
         key.insert("minPinLength".into(), reported_min_pin_length(verdict));
+        key.insert("credProtect".into(), reported_cred_protect(verdict));
         key.insert("userHandle".into(), held["userHandle"].clone());
-        key.insert(
-            "lane".into(),
-            json!(if lane.is_empty() {
-                "classical".to_string()
-            } else {
-                lane
-            }),
-        );
+        key.insert("lane".into(), json!(lane_or_primary(&lane)));
         if js::truthy_opt(held.get("enrolledBy")) {
             key.insert("enrolledBy".into(), held["enrolledBy"].clone());
         }
@@ -1302,10 +1301,8 @@ impl KeyDoors {
                 &why_of(&allowed),
             );
         }
-        let lane = match credential.get("lane") {
-            Some(l) if js::truthy(l) => js::string(l),
-            _ => "classical".to_string(),
-        };
+        let lane = js::string_or_empty(credential.get("lane"));
+        let lane = lane_or_primary(&lane).to_string();
         let lane_allowed = self.d.rules.lane_refusal(&lane);
         if !lane_allowed.ok() {
             return reasoned(
@@ -1362,6 +1359,21 @@ impl KeyDoors {
         if let Some(b @ Json::Bool(_)) = credential.get("backupEligible") {
             facts.insert("backupEligible".into(), b.clone());
         }
+        // THE CREDPROTECT LEVEL THE KEY REPORTED (#1955 P7), asked only of
+        // a ceremony that ran: absent is "not asked", null "asked, reported
+        // nothing". WHILE THE LEVEL IS ENFORCED IT MUST BE PROVEN: it is in
+        // the authenticator data, which only a trusted attestation vouches
+        // for, so an unattested report counts as none.
+        if let Some(level) = credential.get("credProtect") {
+            facts.insert("credProtect".into(), level.clone());
+            let att = &credential["attestation"];
+            let vouched =
+                att["verified"] == json!(true) && att["trusted"] == json!(true);
+            if !vouched && self.d.profile.enforces_cred_protect() {
+                facts.insert("credProtect".into(), Json::Null);
+                facts.insert("credProtectUnattested".into(), json!(true));
+            }
+        }
         if let Some(by) = &enrolled_by {
             facts.insert("enrolledBy".into(), by.clone());
         }
@@ -1376,7 +1388,8 @@ impl KeyDoors {
                 | "backup-eligible"
                 | "post-quantum"
                 | "attestation-algorithm"
-                | "profile-algorithm" => given.clone(),
+                | "profile-algorithm"
+                | "cred-protect" => given.clone(),
                 r if r.starts_with("serial-") => "device-serial".to_string(),
                 _ => "passkey-policy".to_string(),
             };
@@ -1488,7 +1501,7 @@ impl KeyDoors {
             && self.user_handle_of(&name, false, &lane).is_empty()
             && self.d.ports.writes_user_handles()
             && (lane != "pqc"
-                || !self.user_handle_of(&name, true, "classical").is_empty())
+                || !self.user_handle_of(&name, true, PRIMARY_LANE).is_empty())
         {
             if let Err(e) =
                 self.d.ports.write_user_handle(&name, &handle, &lane)
@@ -1616,6 +1629,11 @@ impl KeyDoors {
                 _ => Json::Null,
             },
         );
+        // Absent where it reported none, so a row is written as it was.
+        let level = cred_protect_level(c.get("credProtect"));
+        if !level.is_null() {
+            r.insert("credProtect".into(), level);
+        }
         if let Some(h) = c.get("userHandle").filter(|h| is_user_handle(h)) {
             r.insert("userHandle".into(), h.clone());
         }
@@ -1928,6 +1946,23 @@ pub fn reported_min_pin_length(verdict: &Json) -> Json {
         {
             Json::Number(n.clone())
         }
+        _ => Json::Null,
+    }
+}
+
+/// `Credentials.reportedCredProtect(verdict)` (#1955 P7): the level the
+/// authenticator data's `credProtect` output names, or null.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn reported_cred_protect(verdict: &Json) -> Json {
+    cred_protect_level(verdict["extensions"].get("credProtect"))
+}
+
+/// `PasskeyPolicy.reportedCredProtect()` of one value: CTAP 2.1 section
+/// 12.1's 1, 2 or 3, and null for anything else.
+#[tracing::instrument(level = "trace", skip_all)]
+pub fn cred_protect_level(value: Option<&Json>) -> Json {
+    match value.and_then(Json::as_f64) {
+        Some(n) if n.fract() == 0.0 && (1.0..=3.0).contains(&n) => js::num(n),
         _ => Json::Null,
     }
 }

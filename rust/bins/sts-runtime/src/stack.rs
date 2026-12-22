@@ -945,6 +945,7 @@ impl Stack {
         // before the store opens.
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
+                claims: enroll_claims.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
                 registry: registry.clone(),

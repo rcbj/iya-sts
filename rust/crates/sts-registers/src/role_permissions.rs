@@ -26,7 +26,8 @@ use sts_xacml::model::{category, types as datatype};
 use crate::js;
 use crate::port::*;
 use crate::roles::{
-    self, console_roles, owner_roles, Roles, Who, NATIVE_ROLES,
+    self, authorizing_built_ins, console_roles, owner_roles, Roles, Who,
+    BUILT_IN, NATIVE_ROLES,
 };
 
 /// The issuance attribute of a gated scope (`ISSUANCE_ATTRIBUTE` in
@@ -94,9 +95,22 @@ pub struct RolePermissionsDeps {
     pub mode: Arc<dyn Mode>,
 }
 
+/// `READ_PERMISSIONS` (#2168): a permission that reads for another, and
+/// what authorizes it, so no role entry names it.
+const READ_PERMISSIONS: [(&str, [&str; 2]); 1] =
+    [("report:read", ["report:use", "report:admin"])];
+
 /// Role permissions.
 pub struct RolePermissions {
     deps: RolePermissionsDeps,
+}
+
+fn add_missing(all: &mut Vec<String>, more: &[String]) {
+    for one in more {
+        if !all.contains(one) {
+            all.push(one.clone());
+        }
+    }
 }
 
 fn fact(id: &str, value: bool) -> Value {
@@ -125,7 +139,8 @@ impl RolePermissions {
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn is_gated(&self, value: &str) -> bool {
         let native = NATIVE_ROLES.iter().any(|r| r.permission == value)
-            || owner_roles().iter().any(|(_, p)| *p == value);
+            || authorizing_built_ins().iter().any(|(_, p)| *p == value)
+            || READ_PERMISSIONS.iter().any(|(reader, _)| *reader == value);
         if native {
             return true;
         }
@@ -240,8 +255,17 @@ impl RolePermissions {
                 }
             }
         }
+        // Held by what the subject is, and authorizing a permission
+        // (#1827): REMOTE_PEPS, which `roles_of()` has just read.
+        for (role, _) in authorizing_built_ins() {
+            if built_in.iter().any(|b| b == role)
+                && !configured.iter().any(|c| c == role)
+            {
+                configured.push(role.to_string());
+            }
+        }
         let mut all = built_in;
-        all.extend(configured.iter().cloned());
+        add_missing(&mut all, &configured);
         Held {
             all,
             configured,
@@ -274,7 +298,8 @@ impl RolePermissions {
     }
 
     /// `permissionsByRole()`: role → what it authorizes, in Node's key
-    /// order (the stored roles, the native ones fixed, the owner roles).
+    /// order (the stored roles, the native ones fixed, a read permission
+    /// where one it reads for is, the built-in roles that authorize one).
     fn permissions_by_role(&self) -> Map<String, Value> {
         let mut out = Map::new();
         for row in self.deps.roles.all() {
@@ -283,8 +308,17 @@ impl RolePermissions {
         for row in NATIVE_ROLES {
             out.insert(row.name.to_string(), json!([row.permission]));
         }
-        for (role, permission) in owner_roles() {
-            out.insert(role.to_string(), json!([permission]));
+        for held in out.values_mut().filter_map(Value::as_array_mut) {
+            for (reader, covering) in READ_PERMISSIONS {
+                if covering.iter().any(|one| held.contains(&json!(one)))
+                    && !held.contains(&json!(reader))
+                {
+                    held.push(json!(reader));
+                }
+            }
+        }
+        for one in BUILT_IN.iter().filter(|one| !one.permissions.is_empty()) {
+            out.insert(one.name.to_string(), json!(one.permissions));
         }
         out
     }
@@ -611,6 +645,12 @@ impl RolePermissions {
             })
             .into_iter()
             .filter(|one| roles::is_built_in(one))
+            // One that authorizes a permission stands through `effective`
+            // below, held AND carried (#1827): taken from here it would
+            // stand whatever the token carried.
+            .filter(|one| {
+                !authorizing_built_ins().iter().any(|(role, _)| role == one)
+            })
             .collect();
         let authorizes = self.permissions_by_role();
         let perms_of = |role: &str| -> Vec<String> {
@@ -655,7 +695,7 @@ impl RolePermissions {
             )
         };
         let mut roles_now = built_in;
-        roles_now.extend(effective);
+        add_missing(&mut roles_now, &effective);
         json!({
             "roles": roles_now, "withdrawn": withdrawn, "why": why,
             "subject": {"kind": if subject.application { "application" }

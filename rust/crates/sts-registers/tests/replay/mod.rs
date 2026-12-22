@@ -19,6 +19,7 @@ use std::sync::Mutex;
 use serde_json::{json, Value};
 use sts_core::errors::ErrorCode;
 use sts_registers::port::*;
+use sts_registers::security_roster::{NotClaimed, RosterClaims};
 
 include!(concat!(env!("OUT_DIR"), "/code_named.rs"));
 
@@ -228,6 +229,7 @@ impl RosterDirectory for Replay {
         dn: &str,
         attributes: &Value,
         origin: &str,
+        _claimed: &str,
     ) -> Value {
         self.answer(
             "rbac.directory",
@@ -392,9 +394,9 @@ fn strings_of(v: &Value) -> Vec<String> {
 
 impl Credentials for Replay {
     fn account_disabled_state(&self, name: &str) -> AccountLock {
-        let v =
+        let state =
             self.answer("credentials", "accountDisabledState", json!([name]));
-        AccountLock::named(v.as_str().unwrap_or(""))
+        AccountLock::named(state.as_str().unwrap_or(""))
     }
     fn set_account_disabled(
         &self,
@@ -594,6 +596,27 @@ impl ServiceAccounts for Replay {
     fn set_owner_protected(&self, name: &str, flag: bool) -> Marked {
         self.marked("serviceAccounts", "setOwnerProtected", json!([name, flag]))
     }
+    fn is_service_account_name(&self, name: &str) -> bool {
+        self.answer("serviceAccounts", "isServiceAccountName", json!([name]))
+            == json!(true)
+    }
+}
+
+impl RolePolicies for Replay {
+    fn set_policy(&self, role: &str, source: &Value, actor: &str) -> Marked {
+        self.marked(
+            "rolePolicies",
+            "setPolicy",
+            json!([role, source, {"actor": actor}]),
+        )
+    }
+    fn remove_policy(&self, role: &str, policy: &str, actor: &str) -> bool {
+        self.answer(
+            "rolePolicies",
+            "removePolicy",
+            json!([role, policy, {"actor": actor}]),
+        ) == json!(true)
+    }
 }
 
 impl AccountSignals for Replay {
@@ -694,4 +717,14 @@ impl Subjects for Replay {
             .unwrap_or("")
             .to_string()
     }
+}
+
+// Node's builder runs on one node: the claim is always had, and the second
+// write is what the vectors show. `security_roster`'s own tests cover a
+// claim that is not.
+impl RosterClaims for Replay {
+    fn claim(&self, key: &str) -> Result<String, NotClaimed> {
+        Ok(key.to_string())
+    }
+    fn release(&self, _handle: &str) {}
 }

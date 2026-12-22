@@ -224,6 +224,7 @@ impl Shared {
             persistence: deps.persistence.clone(),
             live: deps.live.clone(),
             audit: deps.audit.clone(),
+            claims: deps.claims.clone(),
         });
         let door =
             Arc::new(Door::new(registers.dir.clone(), deps.serial.clone()));

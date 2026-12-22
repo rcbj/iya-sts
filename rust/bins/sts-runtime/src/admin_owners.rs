@@ -29,9 +29,11 @@ use std::sync::Arc;
 use serde_json::{json, Value as Json};
 use sts_core::realm;
 use sts_core::settings::Settings;
+use sts_mgmt_api::gate::BuiltInAccess;
+use sts_pdp::answer::Answer;
+use sts_pdp::vocabulary::issuance as names;
 use sts_registers::ownership::Ownership;
 use sts_registers::port as rp;
-use sts_xacml::access::{Answer, Question};
 use sts_xacml::model::category;
 use sts_xacml::policy::Designator;
 
@@ -190,7 +192,7 @@ impl rp::OwnsAnything for Owns {
 /// The owner PIP for one question (`ownerFact()`).
 struct OwnerPip<'a> {
     ownership: &'a Ownership,
-    question: &'a Question,
+    asked: &'a Json,
 }
 
 impl OwnerPip<'_> {
@@ -212,18 +214,21 @@ impl OwnerPip<'_> {
 impl sts_xacml::pdp::AttributeResolver for OwnerPip<'_> {
     fn resolve(&self, designator: &Designator) -> Vec<sts_xacml::value::Value> {
         let id = designator.attribute_id.as_str();
-        let Some(object) = &self.question.owned_object else {
+        let object = &self.asked["ownedObject"];
+        let said = |of: &Json| of.as_str().unwrap_or("").to_string();
+        if !object.is_object() {
             return Vec::new();
-        };
+        }
         if designator.category == category::RESOURCE
-            && (id == sts_xacml::access::OBJECT_OWNER
-                || id == sts_xacml::access::OBJECT_PROTECTED)
+            && (id == names::OBJECT_OWNER || id == names::OBJECT_PROTECTED)
         {
-            let facts = self.ownership.object_of(&object.kind, &object.id);
+            let facts = self
+                .ownership
+                .object_of(&said(&object["kind"]), &said(&object["id"]));
             if facts["found"] != json!(true) {
                 return Vec::new();
             }
-            if id == sts_xacml::access::OBJECT_OWNER {
+            if id == names::OBJECT_OWNER {
                 let owners: Vec<String> = facts["owners"]
                     .as_array()
                     .map(|a| {
@@ -251,13 +256,12 @@ impl sts_xacml::pdp::AttributeResolver for OwnerPip<'_> {
             );
         }
         if designator.category == category::ACCESS_SUBJECT
-            && id == sts_xacml::access::OWNER_IDENTITY
+            && id == names::OWNER_IDENTITY
         {
-            let person = if object.person.is_empty() {
-                self.question.subject.clone()
-            } else {
-                object.person.clone()
-            };
+            let mut person = said(&object["person"]);
+            if person.is_empty() {
+                person = said(&self.asked["subject"]["name"]);
+            }
             if person.is_empty() {
                 return Vec::new();
             }
@@ -277,17 +281,15 @@ impl sts_xacml::pdp::AttributeResolver for OwnerPip<'_> {
 
 /// The built-in `access-control` document, decided with the owner PIP.
 pub struct OwnerAccess {
-    policy: Option<sts_xacml::policy::PolicyNode>,
+    built_in: BuiltInAccess,
     ownership: Arc<Ownership>,
 }
 
 impl OwnerAccess {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(ownership: Arc<Ownership>) -> OwnerAccess {
-        let params =
-            sts_xacml::access::Parameters::from_answers(&Default::default());
         OwnerAccess {
-            policy: sts_xacml::access::built_in("access-control", &params).ok(),
+            built_in: BuiltInAccess::new(),
             ownership,
         }
     }
@@ -296,39 +298,18 @@ impl OwnerAccess {
 impl sts_mgmt_api::gate::AccessPolicy for OwnerAccess {
     fn check(
         &self,
-        question: &Question,
+        asked: &Json,
         held: &[String],
         required: &[String],
     ) -> Answer {
-        // `BuiltInAccess::check()`'s roles: the built-ins of an
-        // authenticated user, then the caller's.
-        let mut all: Vec<String> = vec!["EVERYBODY".into()];
-        if question.authenticated {
-            all.push("ALL_AUTHENTICATED_USERS".into());
-        }
-        for one in held {
-            if !all.contains(one) {
-                all.push(one.clone());
-            }
-        }
-        let Some(policy) = &self.policy else {
-            return Answer {
-                allowed: false,
-                decision: sts_xacml::model::Decision::Indeterminate,
-                refused: Some(sts_xacml::access::Refused::Indeterminate),
-                why: "the access policy could not be loaded.".into(),
-            };
-        };
         let pip = OwnerPip {
             ownership: &self.ownership,
-            question,
+            asked,
         };
         let options = sts_xacml::pdp::EvaluationOptions {
             resolver: Some(&pip),
             ..Default::default()
         };
-        sts_xacml::access::decide_with(
-            policy, question, &all, required, &options,
-        )
+        self.built_in.decide(asked, held, required, &options)
     }
 }

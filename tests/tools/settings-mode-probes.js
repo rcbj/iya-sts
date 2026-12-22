@@ -298,7 +298,7 @@ function fileCases() {
     const answer = path.join(OUT, 'file-answer.json');
     try {
       fs.unlinkSync(answer);
-    } catch (e) {
+    } catch {
       // Nothing to remove: the first case, or a case that wrote nothing.
     }
     const env = Object.assign({ PATH: process.env.PATH,

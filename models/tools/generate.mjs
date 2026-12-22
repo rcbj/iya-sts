@@ -322,9 +322,9 @@ async function generate() {
   writeRust('sts-directory/src/generated/directory.json',
     renderRustDirectory({ names: names, facts: factsOf(objects),
                           links: linksIn(objects), concepts: concepts,
+                          protected: readProtected(program),
                           schemas: directorySchemas,
-                          fields: directoryFields,
-                          protectedFields: readProtected(program) }));
+                          fields: directoryFields }));
   log.debug("Leaving generate().");
   return authored.length;
 }

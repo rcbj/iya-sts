@@ -2621,6 +2621,7 @@ impl SignIn {
                     &name,
                     &password,
                     &json!({ "via": "the forced password change",
+                             "initiatingEntity": "user",
                              "application": application }),
                 )
             })

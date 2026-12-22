@@ -96,7 +96,8 @@ function call(base, o) {
         let json = null;
         try {
           json = JSON.parse(text);
-        } catch (e) {
+        } catch {
+          // Not JSON: the caller reads the text.
           json = null;
         }
         resolve({ status: res.statusCode, headers: res.headers, text: text,
@@ -335,7 +336,8 @@ async function openChrome() {
             }).on('error', rej);
         });
         target = list.find(function (t) { return t.type === 'page'; });
-      } catch (e) {
+      } catch {
+        // The browser is not listening yet.
         target = null;
       }
     }
@@ -592,7 +594,8 @@ async function signout(base, cookie) {
             }).on('error', rej);
         });
         target = list.find(function (t) { return t.type === 'page'; });
-      } catch (e) {
+      } catch {
+        // The browser is not listening yet.
         target = null;
       }
     }

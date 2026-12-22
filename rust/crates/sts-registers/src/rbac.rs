@@ -28,6 +28,7 @@ use crate::js;
 use crate::outcome::Outcome;
 use crate::port::{Audit, BootstrapName, Mode, RosterDirectory, Settings};
 use crate::roles::{RosterRole, ROSTER_ROLES};
+use crate::security_roster::{write_with_claim, RosterClaims, NEEDS_CLAIM};
 
 /// `NO_DIRECTORY`.
 const NO_DIRECTORY: &str = "No LDAP directory is loaded in this process, so \
@@ -47,6 +48,7 @@ pub struct Rbac {
     audit: Arc<dyn Audit>,
     mode: Arc<dyn Mode>,
     bootstrap: Arc<dyn BootstrapName>,
+    claims: Arc<dyn RosterClaims>,
 }
 
 fn refused(code: ErrorCode, answer: Value) -> Outcome {
@@ -66,6 +68,7 @@ impl Rbac {
         audit: Arc<dyn Audit>,
         mode: Arc<dyn Mode>,
         bootstrap: Arc<dyn BootstrapName>,
+        claims: Arc<dyn RosterClaims>,
     ) -> Rbac {
         Rbac {
             directory,
@@ -73,6 +76,7 @@ impl Rbac {
             audit,
             mode,
             bootstrap,
+            claims,
         }
     }
 
@@ -156,38 +160,47 @@ impl Rbac {
         hits
     }
 
-    /// `rosterEmpty()`: no role group lists anybody.
+    /// `rosterEmpty()`: no role group lists anybody, asked as Node asks
+    /// it: any one, then the total.
     fn roster_empty(&self, d: &dyn RosterDirectory) -> bool {
-        !ROSTER_ROLES.iter().any(|role| {
+        let listed = ROSTER_ROLES.iter().any(|role| {
             let entry = d.read_group_entry(&self.dn_for(d, role));
             js::truthy(&entry) && !Rbac::members(&entry).is_empty()
-        })
+        });
+        if listed {
+            return false;
+        }
+        let total: usize = ROSTER_ROLES
+            .iter()
+            .map(|role| {
+                let dn = self.dn_for(d, role);
+                let entry = d.read_group_entry(&dn);
+                if !js::truthy(&entry) {
+                    return 0;
+                }
+                Rbac::members(&entry).len()
+            })
+            .sum();
+        total == 0
     }
 
-    /// `holdersAfter(existing, removing)`: the DNs of the people a role's
-    /// group would still list with those values taken off, each once; a
-    /// value naming nobody stored holds nothing.
-    fn holders_after(existing: &Value, removing: &[usize]) -> Vec<String> {
-        let members = Rbac::members(existing);
+    /// `holdersAfter()`: whether anybody present still holds the role once
+    /// the member values at `hits` are gone. One person listed twice is one
+    /// person.
+    fn held_without(members: &[Value], hits: &[usize]) -> bool {
         let dn_of = |m: &Value| js::lower(&js::or_empty(m.get("dn")));
-        let gone: Vec<String> = removing
+        let gone: Vec<String> = hits
             .iter()
             .filter_map(|&i| members.get(i))
             .map(dn_of)
             .collect();
-        let mut out: Vec<String> = members
-            .iter()
-            .enumerate()
-            .filter(|(i, m)| {
-                m.get("present").is_some_and(js::truthy)
-                    && !removing.contains(i)
-            })
-            .map(|(_, m)| dn_of(m))
-            .filter(|dn| !dn.is_empty() && !gone.contains(dn))
-            .collect();
-        out.sort();
-        out.dedup();
-        out
+        members.iter().enumerate().any(|(i, member)| {
+            let dn = dn_of(member);
+            member.get("present").is_some_and(js::truthy)
+                && !dn.is_empty()
+                && !hits.contains(&i)
+                && !gone.contains(&dn)
+        })
     }
 
     fn writable(entry: &Value) -> Map<String, Value> {
@@ -313,7 +326,7 @@ impl Rbac {
                 "member": [target.dn],
             })
         };
-        let written = d.write_group_entry(&dn, &attributes, "console");
+        let written = d.write_group_entry(&dn, &attributes, "console", "");
         if !written.get("ok").is_some_and(js::truthy) {
             return refused(
                 codes::STS_ADMIN_0585,
@@ -386,7 +399,9 @@ impl Rbac {
         seeded && claimed
     }
 
-    /// `revoke(username, roleId, context)`.
+    /// `revokeOnce(username, roleId, context)`: of two removals of the last
+    /// two Security Administrators from one roster exactly one is made
+    /// ([`crate::security_roster`]).
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn revoke(
         &self,
@@ -394,6 +409,21 @@ impl Rbac {
         role_id: &str,
         via: &str,
         actor: &str,
+    ) -> Outcome {
+        write_with_claim(self.claims.as_ref(), |claimed| {
+            self.revoke_holding(username, role_id, via, actor, claimed)
+        })
+    }
+
+    /// `revoke(username, roleId, context)`, inside the claim on the roster's
+    /// state `claimed`, `""` for none.
+    fn revoke_holding(
+        &self,
+        username: &str,
+        role_id: &str,
+        via: &str,
+        actor: &str,
+        claimed: &str,
     ) -> Outcome {
         let name = js::trim(username).to_string();
         let Some(d) = self.directory.as_deref() else {
@@ -431,23 +461,16 @@ impl Rbac {
                     changed.", role.label),
             }));
         }
-        // THE LAST SECURITY ADMINISTRATOR IS NEVER REMOVED (#2970): nobody
-        // else could grant the role again. Between two nodes, or two
-        // requests, the roster's claim decides (STS-ADMIN-1136), which is
-        // `writeWithClaim()`'s and not here.
-        if role.id == "security"
-            && Rbac::holders_after(&existing, &hits).is_empty()
-        {
+        let members = Rbac::members(&existing);
+        if role.id == "security" && !Rbac::held_without(&members, &hits) {
             return refused(
                 codes::STS_ADMIN_1135,
                 json!({"ok": false, "errors": [format!(
-                    "{name} is the last person holding {} here, and the \
-                     last one is never removed: nobody else could grant the \
-                     role again. Grant it to somebody else first.",
-                    role.label)]}),
+                    "{name} is the last person holding {} here, and the last \
+                     one is never removed: nobody else could grant the role \
+                     again. Grant it to somebody else first.", role.label)]}),
             );
         }
-        let members = Rbac::members(&existing);
         let removed: Vec<Value> =
             hits.iter().map(|&i| members[i].clone()).collect();
         let mut attributes = Rbac::writable(&existing);
@@ -475,8 +498,32 @@ impl Rbac {
                 attributes.insert(key, Value::Array(kept));
             }
         }
-        let written =
-            d.write_group_entry(&dn, &Value::Object(attributes), "console");
+        let written = d.write_group_entry(
+            &dn,
+            &Value::Object(attributes),
+            "console",
+            claimed,
+        );
+        let reason = js::or_empty(written.get("reason"));
+        let claimed_elsewhere = reason == NEEDS_CLAIM;
+        if claimed_elsewhere || reason == "last-security-administrator" {
+            let mut answer = json!({"ok": false,
+                "errors": written.get("errors").cloned()
+                    .unwrap_or(Value::Null)});
+            if let Some(key) = written.get("claimKey").filter(|k| js::truthy(k))
+            {
+                answer["reason"] = json!(reason);
+                answer["claimKey"] = key.clone();
+            }
+            return refused(
+                if claimed_elsewhere {
+                    codes::STS_ADMIN_1136
+                } else {
+                    codes::STS_ADMIN_1135
+                },
+                answer,
+            );
+        }
         if !written.get("ok").is_some_and(js::truthy) {
             return refused(
                 codes::STS_ADMIN_0585,
@@ -559,8 +606,8 @@ impl Rbac {
     }
 
     /// `rolesOf(username)`: every role a person holds, Admin Write and the
-    /// Security Administrator expanded to Admin Read, membership the groups
-    /// that LIST the person (`groupsOfUser()`, #1622), and the open-console
+    /// Security Administrator expanded to Admin Read, membership asked of
+    /// the directory both ways (`groupsOfUser()`), and the open-console
     /// rule applied HERE so the banner, the API's answer and the refusal
     /// cannot disagree about whether the door is open: while the bootstrap
     /// administrator has not claimed the console (or, with none seeded,
@@ -740,8 +787,8 @@ impl Rbac {
     }
 
     /// `rosterFor(roleId)`: one role's group, every member value with
-    /// what it resolved to. An entry's own `memberOf` holds no role (#1622).
-    /// Every member of the shape is present on every branch.
+    /// what it resolved to. A person's own `memberOf` puts nobody here
+    /// (#1622). Every member of the shape is present on every branch.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn roster_for(&self, id: &str) -> Value {
         let Some(role) = Rbac::role_for(id) else {

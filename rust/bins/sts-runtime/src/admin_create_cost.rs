@@ -109,6 +109,7 @@ fn roster() -> (Arc<LiveDir>, RosterRoles) {
     dir.copy.live.replace_realm("default", rows);
     dir.reload();
     let roles = RosterRoles {
+        claims: Arc::new(crate::solo::LocalClaims::default()),
         dir: dir.clone(),
         settings: settings.clone(),
         mode: Arc::new(RegMode {
