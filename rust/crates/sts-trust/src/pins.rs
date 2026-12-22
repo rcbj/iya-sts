@@ -46,7 +46,6 @@ pub struct PinnedSource {
     pub purpose: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub pem: String,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub chain: Vec<String>,
     /// All that is held of it, where the certificate is not.
     #[serde(skip_serializing_if = "String::is_empty")]
