@@ -5420,6 +5420,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-ws-trust"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sts-core",
+ "sts-xml",
+ "tracing",
+]
+
+[[package]]
 name = "sts-xacml"
 version = "0.1.0"
 dependencies = [
