@@ -1641,8 +1641,8 @@ directory and everything it had minted. Now:
   SQL — `(stored - cleared) || set` — so a setting another node made on the
   same realm stays), the settings set and cleared. The driver interface grew a
   second argument, `saveRealms(rows, delta)` and `saveOverrides(map, delta)`;
-  the `ldif` driver ignores it and writes its whole file, which is right for a
-  store one process owns.
+  the `ldif` driver writes its whole file, which is right for a store one
+  process owns, and reads only `delta.kept` (#3127).
 * a realm is DELETED only when `realms.remove()` was called in this process
   (`removedHere`, filled by the `onChange()` watcher unless restoring), and the
   directory's `removedRealms` is the same list.
