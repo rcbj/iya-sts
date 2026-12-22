@@ -5602,8 +5602,13 @@ dependencies = [
 name = "sts-ws-trust"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "openssl",
+ "regex",
  "serde_json",
  "sts-core",
+ "sts-crypto",
  "sts-saml",
  "sts-xml",
  "tracing",
