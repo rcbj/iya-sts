@@ -57,7 +57,7 @@ function instantsOf(xml) {
   };
 }
 
-function build(ROOT) {
+async function build(ROOT) {
   const helpers = require(path.join(ROOT, 'common', 'helpers.js'));
   const stsCrypto = require(path.join(ROOT, 'common', 'crypto.js'));
   const app = require(path.join(ROOT, 'common', 'app'));
@@ -210,9 +210,11 @@ function build(ROOT) {
                 status: 'urn:oasis:names:tc:SAML:2.0:status:Requester',
                 message: 'no <such>', payload: '',
                 soap: direct.soapEnvelope(ar2) });
-  [['', ''], ['urn:oasis:names:tc:SAML:2.0:status:PartialLogout',
-              'some & not all']].forEach(function (row) {
-    const lr = direct.buildLogoutResponse('https://idp.vectors.example', ACS,
+  // Awaited: buildLogoutResponse() has answered a promise since #1955 P8.
+  for (const row of [
+    ['', ''],
+    ['urn:oasis:names:tc:SAML:2.0:status:PartialLogout', 'some & not all']]) {
+    const lr = await direct.buildLogoutResponse('https://idp.vectors.example', ACS,
       '_lq1', 'urn:oasis:names:tc:SAML:2.0:status:Success', row[1], SP,
       row[0]);
     const unsigned = lr.replace(/<ds:Signature[\s\S]*<\/ds:Signature>/, '');
@@ -220,7 +222,7 @@ function build(ROOT) {
                   issueInstant: instantOf(unsigned), destination: ACS,
                   inResponseTo: '_lq1', sub: row[0], message: row[1],
                   signed: lr !== unsigned });
-  });
+  }
   [['alice', 'urn:x:fmt', '_s1'], ['b&b', '', '']].forEach(function (row) {
     const lq = direct.buildLogoutRequest('https://idp.vectors.example', ACS,
                                          row[0], row[1], row[2], SP);
@@ -230,6 +232,44 @@ function build(ROOT) {
                   nameId: row[0], format: row[1], sessionIndex: row[2],
                   signed: lq !== unsigned });
   });
+
+  // A SIGNATURE THAT CANNOT BE MADE (#1865): what each signer answers when
+  // the realm's key is unusable — the code it threw, or the document it sent
+  // all the same, which is what must never happen.
+  const refusals = [];
+  const goodKey = STS.xmlSigner.privateKeyPem;
+  STS.xmlSigner.privateKeyPem = '-----BEGIN PRIVATE KEY-----\nAAAA\n' +
+                                '-----END PRIVATE KEY-----\n';
+  for (const row of [
+    ['assertion', function () {
+      return saml2.buildSamlAssertion('alice', SP, 5, {});
+    }],
+    ['assertion11', function () {
+      return saml11Lib.buildSaml11Assertion({ subject: 'alice',
+                                              audience: SP });
+    }],
+    ['response', function () {
+      return direct.buildResponse({ destination: ACS, issuer: 'https://i',
+        status: 'urn:oasis:names:tc:SAML:2.0:status:Success', sp: SP }).xml;
+    }],
+    ['logoutResponse', function () {
+      return direct.buildLogoutResponse('https://i', ACS, '_q',
+        'urn:oasis:names:tc:SAML:2.0:status:Success', '', SP, '');
+    }],
+    ['logoutRequest', function () {
+      return direct.buildLogoutRequest('https://i', ACS, 'alice', '', '', SP);
+    }],
+    ['metadata', function () {
+      return direct.metadataFor('https://i', '');
+    }]]) {
+    try {
+      refusals.push({ kind: row[0], sent: String(await row[1]()) });
+    } catch (e) {
+      refusals.push({ kind: row[0], code: e.errorCode || '',
+                      what: e.what || String(e.message) });
+    }
+  }
+  STS.xmlSigner.privateKeyPem = goodKey;
 
   // THE BINDINGS.
   const bindings = { decoded: [], stripped: [], redirects: [],
@@ -270,7 +310,7 @@ function build(ROOT) {
                               relayState: row[1], xml: signedResponse,
                               url: url });
   });
-  const ss = direct.simpleSignFields('SAMLResponse', signedResponse, 'rs',
+  const ss = await direct.simpleSignFields('SAMLResponse', signedResponse, 'rs',
                                      SP);
   bindings.simpleSign.push({ xml: signedResponse, relayState: 'rs',
                              message: ss.message, extra: ss.extra });
@@ -356,7 +396,7 @@ function build(ROOT) {
                   res.location = b || a;
                   return res;
                 } };
-  direct.deliver(res, {
+  await direct.deliver(res, {
     binding: 'urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Artifact',
     destination: ACS, field: 'SAMLResponse', xml: signedResponse,
     relayState: '', issuer: direct.idpEntityId(), spEntityId: SP,
@@ -409,7 +449,7 @@ function build(ROOT) {
   const signatures = signatureVectors(ROOT, request);
 
   return { signer: signer, signatures: signatures, metadata: metadata,
-           logout: logout, saml11: v11,
+           logout: logout, refusals: refusals, saml11: v11,
            assertions: assertions, responses: responses,
            bindings: bindings, requests: requests, artifacts: artifacts,
            idpEntityId: direct.idpEntityId() };

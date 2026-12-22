@@ -384,13 +384,12 @@ pub fn post_binding_page(
     out.push_str(&format!(
         "<div class=\"row\"><button type=\"submit\">{}</button></div></form>\
          <div class=\"meta\"><div>{}</div><div>{}</div><div>{}</div><div>{}\
-         </div></div><script src=\"{}\"></script>",
+         </div></div>",
         note.continue_label,
         note.posting_to,
         note.field_line,
         note.relay_line,
-        note.autopost_line,
-        AUTOPOST_PATH
+        note.autopost_line
     ));
     out
 }

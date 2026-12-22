@@ -5,13 +5,15 @@
 //! `buildResponse()`): one builder for the success and the failure alike,
 //! because the two differ by one child and a status code, every attribute
 //! and child in the model's order (#1579), signed after its `<Issuer>`
-//! where `saml2.signResponse` holds for the service provider. A signing
-//! failure answers the Response unsigned (STS-SAML-0013), as Node does.
+//! where `saml2.signResponse` holds for the service provider. One that
+//! cannot be signed is not sent (#1865, STS-SAML-0013).
 
+use sts_core::errors::codes;
 use sts_crypto::xmldsig::Placement;
 
 use crate::assertion::XmlSigner;
 use crate::model::{self, escape};
+use crate::signing_failure::SigningFailure;
 
 /// `statusElement(code, subCode, message)`.
 #[tracing::instrument(level = "debug")]
@@ -112,42 +114,29 @@ pub fn response_xml(o: &ResponseOptions) -> String {
 }
 
 /// `buildResponse(opts)`: signed with `signer` (after the `<Issuer>`) when
-/// one is given — the caller's `settingFor(sp, 'saml2.signResponse')`.
+/// one is given — the caller's `settingFor(sp, 'saml2.signResponse')`. One
+/// that cannot be signed is not returned (#1865, STS-SAML-0013).
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn build_response(
     o: &ResponseOptions,
     signer: Option<&XmlSigner>,
-) -> BuiltResponse {
+) -> Result<BuiltResponse, SigningFailure> {
     let xml = response_xml(o);
     let Some(signer) = signer else {
-        return BuiltResponse {
+        return Ok(BuiltResponse {
             xml,
             id: o.id.clone(),
             signed: false,
-        };
+        });
     };
-    match signer.sign(&xml, Placement::AfterIssuer) {
-        Ok(signed) => BuiltResponse {
-            xml: signed,
-            id: o.id.clone(),
-            signed: true,
-        },
-        Err(e) => {
-            tracing::error!(
-                "{}the SAML 2.0 Response could not be signed, sending it \
-                 unsigned: {}",
-                sts_core::log::tag(
-                    sts_core::errors::codes::STS_SAML_0013.as_str()
-                ),
-                e
-            );
-            BuiltResponse {
-                xml,
-                id: o.id.clone(),
-                signed: false,
-            }
-        }
-    }
+    let signed = signer.sign(&xml, Placement::AfterIssuer).map_err(|e| {
+        SigningFailure::refuse(codes::STS_SAML_0013, "SAML 2.0 Response", &e)
+    })?;
+    Ok(BuiltResponse {
+        xml: signed,
+        id: o.id.clone(),
+        signed: true,
+    })
 }
 
 /// `soapEnvelope(inner)`: the SOAP 1.1 envelope the back channel answers.
@@ -205,33 +194,21 @@ pub fn artifact_response(
     )
 }
 
-fn signed_or_not(
+/// A logout message, signed where a signer is given: Single Logout has its
+/// messages authenticated, so one that cannot be signed is not returned
+/// (#1865, STS-SAML-0013).
+fn signed_as_asked(
     xml: String,
     id: &str,
     signer: Option<&XmlSigner>,
     what: &str,
-) -> String {
+) -> Result<String, SigningFailure> {
     let Some(signer) = signer else {
-        return xml;
+        return Ok(xml);
     };
-    match signer.sign_referenced(
-        &xml,
-        Placement::AfterIssuer,
-        &format!("#{}", id),
-    ) {
-        Ok(signed) => signed,
-        Err(e) => {
-            tracing::error!(
-                "{}the {} could not be signed, sending it unsigned: {}",
-                sts_core::log::tag(
-                    sts_core::errors::codes::STS_SAML_0013.as_str()
-                ),
-                what,
-                e
-            );
-            xml
-        }
-    }
+    signer
+        .sign_referenced(&xml, Placement::AfterIssuer, &format!("#{}", id))
+        .map_err(|e| SigningFailure::refuse(codes::STS_SAML_0013, what, &e))
 }
 
 /// `buildLogoutResponse(idp, destination, inResponseTo, status, message,
@@ -249,7 +226,7 @@ pub fn logout_response(
     message: &str,
     sub_status: &str,
     signer: Option<&XmlSigner>,
-) -> String {
+) -> Result<String, SigningFailure> {
     let xml = format!(
         "<samlp:LogoutResponse xmlns:samlp=\"{}\" xmlns:saml=\"{}\"{}>{}\
          </samlp:LogoutResponse>",
@@ -278,7 +255,7 @@ pub fn logout_response(
             ]
         )
     );
-    signed_or_not(xml, id, signer, "LogoutResponse")
+    signed_as_asked(xml, id, signer, "SAML 2.0 LogoutResponse")
 }
 
 /// `subjectFor(sp, nameId, format)` in the clear: the `<saml:NameID>` of a
@@ -309,7 +286,7 @@ pub fn logout_request(
     subject: &str,
     session_index: &str,
     signer: Option<&XmlSigner>,
-) -> String {
+) -> Result<String, SigningFailure> {
     let index = if session_index.is_empty() {
         String::new()
     } else {
@@ -346,5 +323,5 @@ pub fn logout_request(
             ]
         )
     );
-    signed_or_not(xml, id, signer, "LogoutRequest")
+    signed_as_asked(xml, id, signer, "SAML 2.0 LogoutRequest")
 }

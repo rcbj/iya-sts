@@ -24,9 +24,11 @@
 //! (`stats.recordAssertion()`), which is the runtime's.
 
 use chrono::{DateTime, SecondsFormat, Utc};
+use sts_core::errors::codes;
 use sts_crypto::xmldsig::{self, EnvelopedOptions, Placement, XmlPolicy};
 
 use crate::model::{self, escape};
+use crate::signing_failure::SigningFailure;
 
 /// `iso(offsetMin)` at a clock reading: `new Date(now + offsetMin * 60000)
 /// .toISOString()`, the milliseconds truncated as `new Date()` truncates.
@@ -490,8 +492,7 @@ pub fn build_unsigned(
     )
 }
 
-/// What [`build`] made: the XML, and whether it is signed (a signing
-/// failure answers the assertion unsigned, STS-SAML-0023, as Node does).
+/// What [`build`] made: the XML, and whether it is signed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Built {
     pub xml: String,
@@ -500,7 +501,8 @@ pub struct Built {
 }
 
 /// `buildSamlAssertion()`, signed after its `<Issuer>` unless `signer` is
-/// `None` (`sign: false`).
+/// `None` (`sign: false`). One that cannot be signed is not returned
+/// (#1865, STS-SAML-0023).
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn build(
     subject: &str,
@@ -508,36 +510,23 @@ pub fn build(
     at: &Instants,
     o: &AssertionOptions,
     signer: Option<&XmlSigner>,
-) -> Built {
+) -> Result<Built, SigningFailure> {
     let xml = build_unsigned(subject, audience, at, o);
     let Some(signer) = signer else {
-        return Built {
+        return Ok(Built {
             xml,
             signed: false,
             id: at.id.clone(),
-        };
+        });
     };
-    match signer.sign(&xml, Placement::AfterIssuer) {
-        Ok(signed) => Built {
-            xml: signed,
-            signed: true,
-            id: at.id.clone(),
-        },
-        Err(e) => {
-            tracing::error!(
-                "{}sign failed, returning unsigned: {}",
-                sts_core::log::tag(
-                    sts_core::errors::codes::STS_SAML_0023.as_str()
-                ),
-                e
-            );
-            Built {
-                xml,
-                signed: false,
-                id: at.id.clone(),
-            }
-        }
-    }
+    let signed = signer.sign(&xml, Placement::AfterIssuer).map_err(|e| {
+        SigningFailure::refuse(codes::STS_SAML_0023, "SAML 2.0 assertion", &e)
+    })?;
+    Ok(Built {
+        xml: signed,
+        signed: true,
+        id: at.id.clone(),
+    })
 }
 
 impl crate::binding::QuerySigner for XmlSigner {

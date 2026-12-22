@@ -7,17 +7,19 @@
 //! Conditions (widened by `saml.clockSkewS`, as [`crate::assertion`]
 //! widens them), the AuthenticationStatement and the AttributeStatement
 //! each carrying its own Subject, every element in the model's order, and
-//! the enveloped signature LAST. A signing failure answers it unsigned
-//! (STS-SAML-0024), as Node does.
+//! the enveloped signature LAST. One that cannot be signed is not
+//! returned (#1865, STS-SAML-0024).
 //!
 //! The instants and the custom attributes are the caller's, as for SAML
 //! 2.0; a single cell's AssertionID carries no cell's tag (cells are phase
 //! 9).
 
+use sts_core::errors::codes;
 use sts_crypto::xmldsig::Placement;
 
 use crate::assertion::{Instants, XmlSigner};
 use crate::model::{self, escape};
+use crate::signing_failure::SigningFailure;
 
 /// One `<saml:Attribute>`: a name in a namespace, multi-valued.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -230,29 +232,20 @@ pub fn build_unsigned(at: &Instants, o: &Options11) -> String {
 }
 
 /// `buildSaml11Assertion(opts)`: signed LAST unless `signer` is `None`
-/// (`sign: false`); `(xml, signed)`.
+/// (`sign: false`); `(xml, signed)`. One that cannot be signed is not
+/// returned (#1865, STS-SAML-0024).
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn build(
     at: &Instants,
     o: &Options11,
     signer: Option<&XmlSigner>,
-) -> (String, bool) {
+) -> Result<(String, bool), SigningFailure> {
     let xml = build_unsigned(at, o);
     let Some(signer) = signer else {
-        return (xml, false);
+        return Ok((xml, false));
     };
-    match signer.sign(&xml, Placement::Last) {
-        Ok(signed) => (signed, true),
-        Err(e) => {
-            tracing::error!(
-                "{}SAML 1.1 signing failed, returning the assertion \
-                 unsigned: {}",
-                sts_core::log::tag(
-                    sts_core::errors::codes::STS_SAML_0024.as_str()
-                ),
-                e
-            );
-            (xml, false)
-        }
-    }
+    let signed = signer.sign(&xml, Placement::Last).map_err(|e| {
+        SigningFailure::refuse(codes::STS_SAML_0024, "SAML 1.1 assertion", &e)
+    })?;
+    Ok((signed, true))
 }

@@ -1109,7 +1109,13 @@ pub fn xml_algorithm_support(policy: &XmlPolicy) -> (Vec<String>, Vec<String>) {
     let signing: Vec<String> = Registry::get()
         .on(Surface::Xml)
         .into_iter()
-        .filter(|row| !row.weak && row.family != "hmac")
+        // A composite is an XML surface's own choice (#2696, STS-KEYS-0296)
+        // and this engine makes none, so none is ever enabled here.
+        .filter(|row| {
+            !row.weak
+                && row.family != "hmac"
+                && row.pqc.as_deref() != Some("composite")
+        })
         .filter_map(|row| row.spelled(Surface::Xml))
         .filter(|uri| policy.accept_cause(uri).is_none())
         .collect();
