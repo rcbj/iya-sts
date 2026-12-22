@@ -207,6 +207,41 @@ impl Door {
     }
 }
 
+/// THE NAMES BEING MADE IN THIS PROCESS (`directory_create_arbiter.ts`): one
+/// request makes a name at a time, and another that wants it waits until it
+/// is given back. What keeps two nodes apart is the store's claim, which a
+/// request asks for only once the name is its own here.
+#[derive(Default)]
+pub struct Names {
+    held: Mutex<std::collections::HashSet<String>>,
+    given_back: std::sync::Condvar,
+}
+
+impl Names {
+    /// Takes a name, waiting at most `patience` for whoever has it: false
+    /// where it was still somebody else's then. It blocks, so it is for a
+    /// thread of the blocking pool.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn take(&self, name: &str, patience: std::time::Duration) -> bool {
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let (mut held, _) = self
+            .given_back
+            .wait_timeout_while(held, patience, |h| h.contains(name))
+            .unwrap_or_else(PoisonError::into_inner);
+        held.insert(name.to_string())
+    }
+
+    /// Gives a name back.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn give_back(&self, name: &str) {
+        self.held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(name);
+        self.given_back.notify_all();
+    }
+}
+
 /// What the families share: their registers over their own copy of the
 /// directory, and the access policy.
 pub struct Shared {
@@ -214,6 +249,7 @@ pub struct Shared {
     pub door: Arc<Door>,
     pub(crate) registers: Registers,
     pub access: crate::family_gate::Access,
+    pub names: Names,
 }
 
 impl Shared {
@@ -236,6 +272,7 @@ impl Shared {
             door,
             registers,
             access,
+            names: Names::default(),
         })
     }
 }
@@ -248,7 +285,7 @@ impl Shared {
 pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
     let shared = Shared::new(deps);
     Ok(Families(vec![
-        crate::family_scim::Scim::new(shared.clone()),
+        crate::family_scim::Scim::family(shared.clone()),
         crate::family_kerberos::KerberosFamily::declare(shared)?,
     ]))
 }
@@ -292,5 +329,26 @@ impl Families {
             .iter()
             .find(|f| f.name() == asked.family)
             .and_then(|f| f.admin(asked))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn a_name_is_one_requests_until_it_is_given_back() {
+        let names = Arc::new(Names::default());
+        assert!(names.take("ann", Duration::ZERO));
+        assert!(names.take("bob", Duration::ZERO));
+        assert!(!names.take("ann", Duration::from_millis(5)));
+        let other = names.clone();
+        let waits = std::thread::spawn(move || {
+            other.take("ann", Duration::from_secs(20))
+        });
+        names.give_back("ann");
+        assert!(waits.join().unwrap());
+        assert!(!names.take("ann", Duration::ZERO));
     }
 }
