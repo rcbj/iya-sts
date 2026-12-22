@@ -3,7 +3,7 @@ title: "A resumed TLS session is verified only when its ticket came from a full 
 kind: security
 issue: 3105
 pr: 3106
-backport: "1.1.x"
+backport: "1.2.x, 1.1.x"
 ---
 
 On the main port and the custom listeners, every client certificate chain
