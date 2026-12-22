@@ -63,9 +63,6 @@ macro_rules! not_yet_ported {
         | Operation::RunSchedulerJob
         | Operation::StepDownScheduler
         | Operation::GetCaches
-        | Operation::GetWorkerPools
-        | Operation::GetNodeHealth
-        | Operation::CollectGarbage
         | Operation::GetDatabase
         | Operation::GetSecrets
         | Operation::GetDebugger

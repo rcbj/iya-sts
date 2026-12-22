@@ -318,15 +318,13 @@ pub struct WithGroupAuthzenGroupTotal2 {
     pub failed: Option<crate::WithGroupAuthzenGroupTotal>,
 }
 
-pub type WithGroupSettingsDescription = Vec<crate::WithKeyGroupLabel2>;
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WithGroupSettingsDescription2 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub settings: Option<crate::WithGroupSettingsDescription>,
+    pub settings: Option<sts_model_management_components_3::WithGroupSettingsDescription>,
 }
 
 pub type WithHasKeyPairKeysDeclaredIssuers = Vec<crate::WithIdLabelKid2>;
@@ -1782,82 +1780,6 @@ pub struct WithIssuerMatchedAuthorizationServer {
     pub matched: Option<bool>,
     #[serde(rename = "authorizationServer", default, skip_serializing_if = "Option::is_none")]
     pub authorization_server: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(untagged)]
-pub enum WithKeyGroupLabel2Value {
-    V1(Vec<String>),
-    Bool(bool),
-    Number(f64),
-    String(String),
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(untagged)]
-pub enum WithKeyGroupLabel2Default {
-    V1(Vec<String>),
-    Bool(bool),
-    Number(f64),
-    String(String),
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct WithKeyGroupLabel2 {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub key: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub group: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
-    pub type_: Option<String>,
-    #[serde(rename = "enumValues", default, skip_serializing_if = "Option::is_none")]
-    pub enum_values: Option<Vec<String>>,
-    #[serde(rename = "csvValues", default, skip_serializing_if = "Option::is_none")]
-    pub csv_values: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ordered: Option<bool>,
-    /// The sentence beside each of a list's values.
-    #[serde(rename = "csvValueNotes", default, skip_serializing_if = "Option::is_none")]
-    pub csv_value_notes: Option<serde_json::Map<String, serde_json::Value>>,
-    #[serde(rename = "selectAll", default, skip_serializing_if = "Option::is_none")]
-    pub select_all: Option<sts_model_management_components_3::WithOnlyWhileOnAloneWhileOnKey>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub min: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub step: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-    pub value: Option<Option<WithKeyGroupLabel2Value>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub editable: Option<bool>,
-    #[serde(rename = "restartReason", default, skip_serializing_if = "Option::is_none")]
-    pub restart_reason: Option<String>,
-    #[serde(rename = "editRefusal", default, skip_serializing_if = "Option::is_none")]
-    pub edit_refusal: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-    pub env: Option<Option<String>>,
-    #[serde(rename = "legacyEnv", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-    pub legacy_env: Option<Option<String>>,
-    #[serde(rename = "appconfigPath", default, skip_serializing_if = "Option::is_none")]
-    pub appconfig_path: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
-    pub default: Option<Option<WithKeyGroupLabel2Default>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub masked: Option<bool>,
-    #[serde(rename = "realmSettable", default, skip_serializing_if = "Option::is_none")]
-    pub realm_settable: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub overridden: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -6729,7 +6651,7 @@ pub struct WithOkMessageErrors70 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub settings: Option<crate::WithGroupSettingsDescription>,
+    pub settings: Option<sts_model_management_components_3::WithGroupSettingsDescription>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -6743,7 +6665,7 @@ pub struct WithOkMessageErrors71 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleared: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub settings: Option<crate::WithGroupSettingsDescription>,
+    pub settings: Option<sts_model_management_components_3::WithGroupSettingsDescription>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -7754,6 +7676,10 @@ pub struct WithPidThreadIdKind {
     pub source: Option<String>,
     #[serde(rename = "rssBytes", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub rss_bytes: Option<Option<f64>>,
+    /// On the Rust runtime: resident memory that is no file's, which the
+    /// allocator and the thread stacks hold.
+    #[serde(rename = "allocatedBytes", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub allocated_bytes: Option<Option<f64>>,
     #[serde(rename = "heapUsedBytes", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
     pub heap_used_bytes: Option<Option<f64>>,
     #[serde(rename = "heapTotalBytes", default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
@@ -8972,6 +8898,102 @@ pub struct WithTextAttributesOid {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attributes: Option<Vec<WithTextAttributesOidAttributesItem>>,
 }
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithThreadCounts {
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub total: Option<Option<i64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crypto: Option<i64>,
+    #[serde(rename = "blockingLimit", default, skip_serializing_if = "Option::is_none")]
+    pub blocking_limit: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithThreadPool {
+    /// request, crypto, blocking or database.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setting: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threads: Option<i64>,
+    #[serde(rename = "inFlight", default, skip_serializing_if = "Option::is_none")]
+    pub in_flight: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub busy: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<i64>,
+    #[serde(rename = "queueLimit", default, skip_serializing_if = "Option::is_none")]
+    pub queue_limit: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancelled: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<i64>,
+    #[serde(rename = "waitedMs", default, skip_serializing_if = "Option::is_none")]
+    pub waited_ms: Option<f64>,
+    #[serde(rename = "longestWaitMs", default, skip_serializing_if = "Option::is_none")]
+    pub longest_wait_ms: Option<f64>,
+    #[serde(rename = "oldestWaitingMs", default, skip_serializing_if = "Option::is_none")]
+    pub oldest_waiting_ms: Option<f64>,
+    #[serde(rename = "ranMs", default, skip_serializing_if = "Option::is_none")]
+    pub ran_ms: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub lateness: Option<Option<crate::WithThreadPoolLateness>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch: Option<crate::WithThreadPoolBatch>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithThreadPoolBatch {
+    #[serde(rename = "inFlight", default, skip_serializing_if = "Option::is_none")]
+    pub in_flight: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "sts_model_base::double_option")]
+    pub limit: Option<Option<i64>>,
+    #[serde(rename = "queueLimit", default, skip_serializing_if = "Option::is_none")]
+    pub queue_limit: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queued: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<i64>,
+    #[serde(rename = "timedOut", default, skip_serializing_if = "Option::is_none")]
+    pub timed_out: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithThreadPoolLateness {
+    #[serde(rename = "windowSeconds", default, skip_serializing_if = "Option::is_none")]
+    pub window_seconds: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub samples: Option<i64>,
+    #[serde(rename = "averageMs", default, skip_serializing_if = "Option::is_none")]
+    pub average_ms: Option<f64>,
+    #[serde(rename = "p99Ms", default, skip_serializing_if = "Option::is_none")]
+    pub p99_ms: Option<f64>,
+    #[serde(rename = "maxMs", default, skip_serializing_if = "Option::is_none")]
+    pub max_ms: Option<f64>,
+    /// The latest a thread has been since the process started.
+    #[serde(rename = "worstMs", default, skip_serializing_if = "Option::is_none")]
+    pub worst_ms: Option<f64>,
+}
+
+pub type WithThreadPools = Vec<crate::WithThreadPool>;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]

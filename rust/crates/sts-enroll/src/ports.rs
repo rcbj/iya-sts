@@ -20,7 +20,9 @@
 //!   `ssf/account_signals.ts` and `common/enrollment_monitor.ts`.
 
 use serde_json::Value as Json;
+use sts_cluster::schedule::BoxFuture;
 use sts_core::errors::ErrorCode;
+use sts_threads::crypto::PoolError;
 
 /// An entry as the slot's `read()` answers it: its DN and its attributes
 /// by LOWER-CASED name (the store's spelling).
@@ -116,15 +118,15 @@ pub struct PasswordVerdict {
 }
 
 /// `credentials.verifyAsync(name, password, { via, door })`, in the
-/// ambient realm.
+/// ambient realm. `Err` where nothing was checked: no thread to hash on.
 pub trait Passwords: Send + Sync {
-    fn verify(
-        &self,
-        name: &str,
-        password: &str,
-        via: &str,
-        door: &str,
-    ) -> PasswordVerdict;
+    fn verify<'a>(
+        &'a self,
+        name: &'a str,
+        password: &'a str,
+        via: &'a str,
+        door: &'a str,
+    ) -> BoxFuture<'a, Result<PasswordVerdict, PoolError>>;
 }
 
 /// `admin_rbac.rolesOf(name, realm)`'s three answers the core reads.

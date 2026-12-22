@@ -474,7 +474,9 @@ async fn token_endpoint() {
                 ),
                 signer: Arc::new(sts_oauth::token_endpoint::KeySetSigner {
                     set: set.clone(),
+                    threads: Arc::new(sts_crypto::signer::InPlace),
                 }),
+                crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
                 clock,
                 id_tokens: None,
                 scopes: Arc::new(sts_oauth::scopes::ScopePolicy {
@@ -577,8 +579,8 @@ async fn token_endpoint() {
 /// Node's sealed refresh tokens open here; with `STS_WRITE_VECTORS=1`,
 /// `oauth-rust.json` carries a refresh token sealed here and an access
 /// token signed here, for `tests/rust_crypto_vectors.js` to read in Node.
-#[test]
-fn refresh_tokens_both_ways() {
+#[tokio::test]
+async fn refresh_tokens_both_ways() {
     let Some(v) = vectors() else { return };
     let mut written = Vec::new();
     for row in v["token"].as_array().unwrap() {
@@ -605,8 +607,10 @@ fn refresh_tokens_both_ways() {
             realm: s(&row["realm"]),
             blob: row["blob"].clone(),
         };
-        let signer =
-            sts_oauth::token_endpoint::KeySetSigner { set: Arc::new(set) };
+        let signer = sts_oauth::token_endpoint::KeySetSigner {
+            set: Arc::new(set),
+            threads: Arc::new(sts_crypto::signer::InPlace),
+        };
         use sts_oauth::token_endpoint::Signer;
         let claims = json!({ "iss": "https://as.vectors.example",
                              "sub": "rust", "typ": "Bearer",
@@ -614,6 +618,7 @@ fn refresh_tokens_both_ways() {
                              "iat": 1, "exp": 4_102_444_800i64 });
         let token = signer
             .sign(claims.as_object().unwrap(), "at+jwt", "RS256")
+            .await
             .unwrap();
         written.push(json!({ "realm": row["realm"], "blob": row["blob"],
                              "jws": jws, "sealed": sealed,

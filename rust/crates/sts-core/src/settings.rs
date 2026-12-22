@@ -90,7 +90,9 @@ pub enum DefaultValue {
 }
 
 impl DefaultValue {
-    fn raw(self) -> Json {
+    /// The default as a configuration file would write it.
+    #[tracing::instrument(level = "debug")]
+    pub(crate) fn raw(self) -> Json {
         match self {
             DefaultValue::Text(text) => Json::from(text),
             DefaultValue::Int(n) => Json::from(n),
@@ -191,11 +193,22 @@ pub struct Replaced {
     pub why: Option<&'static str>,
 }
 
+/// A setting of the Node service this runtime ACCEPTS AND IGNORES
+/// (rust/DESIGN.md 4.6.1, D22): an installation that sets one must still
+/// start (D11), where a [`Replaced`] one is refused.
+#[derive(Debug)]
+pub struct Retired {
+    pub key: &'static str,
+    /// The settings to look at instead; empty where nothing takes its place.
+    pub now: &'static [&'static str],
+    pub why: &'static str,
+}
+
 /// The constants, one per key, and the rows.
 #[allow(dead_code)]
 mod generated {
     use super::{
-        ByMode, DefaultValue, Key, Replaced, SelectAll, SettingRow,
+        ByMode, DefaultValue, Key, Replaced, Retired, SelectAll, SettingRow,
         SettingType, ValuesUnless,
     };
     include!(concat!(env!("OUT_DIR"), "/settings.rs"));
@@ -206,6 +219,25 @@ pub use generated::keys;
 /// Every row, in the table's order.
 pub fn rows() -> &'static [SettingRow] {
     generated::ROWS
+}
+
+/// The rows of `common/config.js`, without the ones only this runtime reads:
+/// what a comparison with the Node service is over.
+#[tracing::instrument(level = "debug")]
+pub fn node_rows() -> &'static [SettingRow] {
+    &generated::ROWS[..generated::NODE_ROWS]
+}
+
+/// The settings accepted and ignored.
+#[tracing::instrument(level = "debug")]
+pub fn retired() -> &'static [Retired] {
+    generated::RETIRED
+}
+
+/// Why `key` is ignored, where it is.
+// A hot path (a settings page asks it per row): no span.
+pub fn retired_row(key: &str) -> Option<&'static Retired> {
+    generated::RETIRED.iter().find(|one| one.key == key)
 }
 
 /// The keys refused because they were replaced.

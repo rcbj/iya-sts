@@ -599,6 +599,31 @@ every language and the docs before phase 5's browser jobs run against Rust. The
 settings are rows only Rust reads, so they are kept in a Rust-side table until
 the cutover rather than shown by a Node service that would ignore them.
 
+**What was built** (crate `sts-threads`, and `sts-runtime`'s `threads.rs` and
+`admin_node.rs`):
+
+* **A crypto job is a closure over owned values**, awaited by its request. The
+  queue is first in, first out; a request that goes away takes its waiting job
+  with it; a panic fails that job alone. Work is moved whole (`verify`, an
+  issuance), so what it writes is written from the crypto thread. The ambient
+  realm goes with it, and so does whatever a CARRIER is registered for
+  (`CryptoPool::carry`): the request's call log and the audit address today.
+  A new task-local that such work reads needs a carrier.
+* **A refusal is answered in one place** (`answer_the_refused`): a handler that
+  fails because the pool refused its work answers 503 with `Retry-After`,
+  whatever its protocol would have called the failure. A refused sign-in is
+  not a wrong password and is not counted as one.
+* **The batch lane is a cap on requests in flight**, `workers.batchWorkerShare`
+  of the request threads times `workers.batchConcurrency`, taken before a
+  request counts as in flight.
+* **`workers.readBarrierTimeoutMs` is not retired**: the barrier exists here.
+* **A stop** ends the scheduler, waits up to 5 s for requests in flight, lets
+  the crypto threads finish what they took, and only then closes the store.
+* **Not yet:** the store makes key sets on tokio's blocking threads
+  (`key_sets.rs`), it does not count its busy connections, and another node's
+  figures are not kept (`cluster/node_snapshots.ts`), so both answers are this
+  node's alone.
+
 ### 4.7 Phase 3 end-to-end: Rust opens a store Node wrote (2026-11-14)
 
 `tests/tools/rust-store-e2e.sh <postgres|mariadb> <node image> <rust image>

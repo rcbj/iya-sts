@@ -20,9 +20,9 @@ use sts_pki::authority::hierarchy::EnrolledSpec;
 
 use super::csr::Requested;
 use super::{
-    family_label, is_ip, iso, ms_of, normal_host_name, normal_serial, now_ms,
-    parse_json_values, str_of, stringify, Core, Entry, Outcome, Principal,
-    Refusal, Resolved, DEVICE_PROFILE, FAMILIES,
+    family_label, is_ip, iso, ms_of, normal_host_name, normal_serial,
+    not_checked, now_ms, parse_json_values, str_of, stringify, Core, Entry,
+    Outcome, Principal, Refusal, Resolved, DEVICE_PROFILE, FAMILIES,
 };
 
 /// What `issue()` is asked.
@@ -709,14 +709,11 @@ impl Core {
         };
         let authority = self.d.authority.clone();
         let scope = realm::current_id();
-        let current = realm::current();
         let use_case = family_static(family);
-        let issued = tokio::task::spawn_blocking(move || {
-            realm::run_sync(current, || {
-                authority.issue_enrolled(&scope, use_case, &spec)
-            })
-        })
-        .await;
+        let issued = self
+            .crypto()
+            .run(move || authority.issue_enrolled(&scope, use_case, &spec))
+            .await;
         let issued = match issued {
             Ok(Ok(i)) => i,
             Ok(Err(r)) => {
@@ -736,6 +733,9 @@ impl Core {
                         ),
                     ),
                 ))
+            }
+            Err(e) if e.is_refusal() => {
+                return Err(self.audit_refusal(family, asked, not_checked(e)))
             }
             Err(e) => {
                 return Err(self.audit_refusal(
@@ -962,9 +962,12 @@ impl Core {
                 ),
             ));
         };
-        let generated =
-            tokio::task::spawn_blocking(move || alg.generate()).await;
-        let Ok(Ok((private_pem, public_pem))) = generated else {
+        let generated = self
+            .crypto()
+            .run(move || alg.generate())
+            .await
+            .map_err(not_checked)?;
+        let Ok((private_pem, public_pem)) = generated else {
             return Err(Refusal::new(
                 codes::STS_ENROLL_0035,
                 400,

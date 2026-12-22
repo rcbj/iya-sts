@@ -28,12 +28,18 @@
 //! the caller, which hands its `jkt` in ([`TokenAsk::dpop_jkt`]); the ID
 //! Token of an `openid` grant is the OIDC slice's ([`IdTokens`]).
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
 use sts_core::mode::Mode;
 use sts_core::settings::Settings;
+use sts_crypto::signer::{
+    CryptoThreads, SignatureScheme, SigningKey, SoftwareKey,
+};
+use sts_threads::crypto::{CryptoPool, PoolError};
 
 use crate::answer::Answer;
 use crate::bcp::{self, BcpMode, Question};
@@ -109,13 +115,16 @@ impl StatusList for LocalStatusList {
 
 /// The realm's signer: a payload signed under the realm's key set with a
 /// header Node's order (`alg`, `typ`, `kid`).
+/// Work done on another thread and awaited.
+pub type Awaited<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
 pub trait Signer: Send + Sync {
-    fn sign(
-        &self,
-        payload: &Map<String, Json>,
-        typ: &str,
-        alg: &str,
-    ) -> Result<String, String>;
+    fn sign<'a>(
+        &'a self,
+        payload: &'a Map<String, Json>,
+        typ: &'a str,
+        alg: &'a str,
+    ) -> Awaited<'a, Result<String, String>>;
     /// The realm's refresh-token encryption keys
     /// (`refreshTokenEncKeys` of the key set).
     fn refresh_keys(&self) -> Json {
@@ -141,7 +150,11 @@ pub trait Signer: Send + Sync {
 
 /// The OIDC slice's ID Token (`idToken()`), not minted here.
 pub trait IdTokens: Send + Sync {
-    fn id_token(&self, base: &str, issuing: &Json) -> Option<String>;
+    fn id_token<'a>(
+        &'a self,
+        base: &'a str,
+        issuing: &'a Json,
+    ) -> Awaited<'a, Option<String>>;
 }
 
 /// `accessTokenPlan(base, scope, clientId, explicit, details, req)`: the
@@ -224,6 +237,8 @@ pub struct TokenEndpoint {
     pub register: Arc<TokenRegister>,
     pub status: Arc<dyn StatusList>,
     pub signer: Arc<dyn Signer>,
+    /// The threads a CIBA user code is hashed on.
+    pub crypto: Arc<CryptoPool>,
     pub clock: Arc<dyn Clock>,
     pub id_tokens: Option<Arc<dyn IdTokens>>,
     /// The scope policy (rule 3au), which also holds `credentialScopes()`.
@@ -279,12 +294,14 @@ pub struct TokenEndpoint {
 pub trait PasswordChecks: Send + Sync {
     /// `{ ok, reason, detail }`: `Ok(reason)` where the password is
     /// accepted (`verified`, or development's `unchecked`), `Err((reason,
-    /// detail))` otherwise.
-    fn verify(
-        &self,
-        username: &str,
-        password: &str,
-    ) -> Result<String, (String, String)>;
+    /// detail))` otherwise. The outer `Err` is a password that was not
+    /// checked: no thread to hash it on.
+    #[allow(clippy::type_complexity)]
+    fn verify<'a>(
+        &'a self,
+        username: &'a str,
+        password: &'a str,
+    ) -> Awaited<'a, Result<Result<String, (String, String)>, PoolError>>;
     /// `mechanismsFor(username).secondFactor` where `mfaRequired`, else
     /// ''.
     fn second_factor(&self, username: &str) -> String;
@@ -968,7 +985,7 @@ impl TokenEndpoint {
         };
         match grant.as_str() {
             "client_credentials" => {
-                self.client_credentials(&issuing, &scope, &resources)
+                self.client_credentials(&issuing, &scope, &resources).await
             }
             "authorization_code" => {
                 self.authorization_code(&issuing, spent).await
@@ -1095,7 +1112,7 @@ impl TokenEndpoint {
     /// `at_hash` and `s_hash`, and the section 5.4 claims where it is the
     /// only thing issued (`response_type=id_token`).
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn front_channel(
+    pub async fn front_channel(
         &self,
         base: &str,
         f: &FrontChannel,
@@ -1143,13 +1160,9 @@ impl TokenEndpoint {
                 grant_id: set_id.clone(),
                 ..IssuedUnder::default()
             };
-            let (access, payload) = self.access_token(
-                base,
-                &opts,
-                &plan.scope,
-                &plan.audiences,
-                &under,
-            )?;
+            let (access, payload) = self
+                .access_token(base, &opts, &plan.scope, &plan.audiences, &under)
+                .await?;
             let expires = js::to_number(&payload["exp"]) as i64
                 - js::to_number(&payload["iat"]) as i64;
             out.access_token = access;
@@ -1173,7 +1186,7 @@ impl TokenEndpoint {
                     facts["scope_claims"] =
                         Json::Object(scope_claims_of(&f.user, &f.scope));
                 }
-                match ids.id_token(base, &facts) {
+                match ids.id_token(base, &facts).await {
                     Some(id) => out.id_token = id,
                     None => {
                         return Err(self.refusal(
@@ -1191,7 +1204,7 @@ impl TokenEndpoint {
         Ok(out)
     }
 
-    fn client_credentials(
+    async fn client_credentials(
         &self,
         issuing: &Issuing<'_>,
         scope: &str,
@@ -1236,7 +1249,7 @@ impl TokenEndpoint {
             with_refresh: false,
             ..Mint::default()
         };
-        self.respond(self.issue(issuing, opts))
+        self.respond(self.issue(issuing, opts).await)
     }
 
     // -------------------------------------------------------------------
@@ -1300,7 +1313,11 @@ impl TokenEndpoint {
                 }
             }
         }
-        let verified = match checks.verify(&username, &password) {
+        let checked = match checks.verify(&username, &password).await {
+            Ok(checked) => checked,
+            Err(e) => return self.not_done(e),
+        };
+        let verified = match checked {
             Ok(reason) => reason,
             Err((reason, detail)) => {
                 tracing::info!(
@@ -1376,7 +1393,19 @@ impl TokenEndpoint {
             with_refresh: true,
             ..Mint::default()
         };
-        self.respond(self.issue(issuing, opts))
+        self.respond(self.issue(issuing, opts).await)
+    }
+
+    /// The crypto threads did not do the work: RFC 6749 section 4.1.2.1's
+    /// `temporarily_unavailable`, or `server_error` where it failed.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn not_done(&self, why: PoolError) -> Answer {
+        let (status, error) = if why.is_refusal() {
+            (503, "temporarily_unavailable")
+        } else {
+            (500, "server_error")
+        };
+        self.refusal(why.code(), status, error, &why.to_string())
     }
 
     fn respond(&self, built: Result<Json, Answer>) -> Answer {
@@ -1837,7 +1866,7 @@ impl TokenEndpoint {
                 .unwrap_or(Json::Null),
             ..Mint::default()
         };
-        let issued = self.issue(issuing, opts);
+        let issued = self.issue(issuing, opts).await;
         self.grants.codes.delete(&key);
         let answer = self.respond(issued.clone());
         if let Ok(payload) = &issued {
@@ -2302,7 +2331,7 @@ impl TokenEndpoint {
                 .unwrap_or(Json::Null),
             ..Mint::default()
         };
-        let refreshed = self.issue(issuing, opts);
+        let refreshed = self.issue(issuing, opts).await;
         if refreshed.is_ok() && rotation {
             self.grants.note_refresh_rotated(
                 rotation,
@@ -2348,7 +2377,7 @@ impl TokenEndpoint {
     /// `issue(opts)`: a refresh token only where the client declared the
     /// grant, the admin console's tokens only DPoP-bound, then
     /// `tokenSet()`.
-    fn issue(
+    async fn issue(
         &self,
         issuing: &Issuing<'_>,
         mut opts: Mint,
@@ -2397,11 +2426,11 @@ impl TokenEndpoint {
                 if issuing.grant.is_empty() { "token" } else { &issuing.grant })));
         }
         opts.client_authenticated = issuing.observed_authenticated;
-        self.token_set(&issuing.ask.base, &opts, issuing)
+        self.token_set(&issuing.ask.base, &opts, issuing).await
     }
 
     /// `tokenSet()`: the access token, the refresh token, the ID Token.
-    fn token_set(
+    async fn token_set(
         &self,
         base: &str,
         opts: &Mint,
@@ -2483,13 +2512,9 @@ impl TokenEndpoint {
             grant_refresh: !family.is_empty(),
             ..IssuedUnder::default()
         };
-        let (access, payload) = self.access_token(
-            base,
-            opts,
-            &plan.scope,
-            &plan.audiences,
-            &under,
-        )?;
+        let (access, payload) = self
+            .access_token(base, opts, &plan.scope, &plan.audiences, &under)
+            .await?;
         let expires = js::to_number(&payload["exp"]) as i64
             - js::to_number(&payload["iat"]) as i64;
         let mut body = Map::new();
@@ -2507,15 +2532,17 @@ impl TokenEndpoint {
             body.insert("scope".into(), json!(plan.scope));
         }
         if opts.with_refresh {
-            let refresh = self.refresh_token(
-                base,
-                opts,
-                &refresh_jti,
-                &family,
-                &payload,
-                &under,
-                issuing,
-            )?;
+            let refresh = self
+                .refresh_token(
+                    base,
+                    opts,
+                    &refresh_jti,
+                    &family,
+                    &payload,
+                    &under,
+                    issuing,
+                )
+                .await?;
             body.insert("refresh_token".into(), json!(refresh));
         }
         let exchange_without_openid = opts.id_token_follows_issued
@@ -2542,7 +2569,7 @@ impl TokenEndpoint {
                     "sub": own_sub,
                     "requested_claims": self.id_token_requested(opts),
                 });
-                if let Some(id) = ids.id_token(base, &issuing_facts) {
+                if let Some(id) = ids.id_token(base, &issuing_facts).await {
                     body.insert("id_token".into(), json!(id));
                 }
             }
@@ -2567,7 +2594,7 @@ impl TokenEndpoint {
     /// `refreshTokenPlan()` + `refreshTokenNoted()`: the signed refresh
     /// token, sealed to the realm (`refresh_token_crypto.seal()`).
     #[allow(clippy::too_many_arguments)]
-    fn refresh_token(
+    async fn refresh_token(
         &self,
         base: &str,
         opts: &Mint,
@@ -2663,6 +2690,7 @@ impl TokenEndpoint {
         let signed = self
             .signer
             .sign(&p, "JWT", &self.access_token_alg())
+            .await
             .map_err(|e| {
                 tracing::error!(
                     "{}the refresh token could not be signed: {}",
@@ -2747,7 +2775,7 @@ impl TokenEndpoint {
     }
 
     /// `accessTokenUnsigned()` and the signature.
-    fn access_token(
+    async fn access_token(
         &self,
         base: &str,
         opts: &Mint,
@@ -2850,6 +2878,7 @@ impl TokenEndpoint {
                 crate::jwt_access_token::TYP,
                 &self.access_token_alg(),
             )
+            .await
             .map_err(|e| {
                 tracing::error!(
                     "{}the access token could not be signed: {}",
@@ -3055,28 +3084,35 @@ struct Mint {
 /// `kid`.
 pub struct KeySetSigner {
     pub set: Arc<sts_store::key_sets::KeySet>,
+    /// The threads it signs on.
+    pub threads: Arc<dyn CryptoThreads>,
 }
 
 impl Signer for KeySetSigner {
-    fn sign(
-        &self,
-        payload: &Map<String, Json>,
-        typ: &str,
-        alg: &str,
-    ) -> Result<String, String> {
-        let (key, kid) = self.set.signer_for(alg, "")?;
-        let header = json!({ "alg": alg, "typ": typ, "kid": kid });
-        let input = format!(
-            "{}.{}",
-            sts_crypto::b64::encode(header.to_string().as_bytes()),
-            sts_crypto::b64::encode(
-                Json::Object(payload.clone()).to_string().as_bytes()
-            )
-        );
-        let signature =
-            sts_crypto::jws::sign_input(alg, &key, input.as_bytes())
+    fn sign<'a>(
+        &'a self,
+        payload: &'a Map<String, Json>,
+        typ: &'a str,
+        alg: &'a str,
+    ) -> Awaited<'a, Result<String, String>> {
+        Box::pin(async move {
+            let (key, kid) = self.set.signer_for(alg, "")?;
+            let header = json!({ "alg": alg, "typ": typ, "kid": kid });
+            let input = format!(
+                "{}.{}",
+                sts_crypto::b64::encode(header.to_string().as_bytes()),
+                sts_crypto::b64::encode(
+                    Json::Object(payload.clone()).to_string().as_bytes()
+                )
+            );
+            let scheme =
+                SignatureScheme::jose(alg).map_err(|e| e.to_string())?;
+            let signature = SoftwareKey::new(key, self.threads.clone())
+                .sign(scheme, input.as_bytes())
+                .await
                 .map_err(|e| e.to_string())?;
-        Ok(format!("{}.{}", input, sts_crypto::b64::encode(&signature)))
+            Ok(format!("{}.{}", input, sts_crypto::b64::encode(&signature)))
+        })
     }
 
     fn refresh_keys(&self) -> Json {
