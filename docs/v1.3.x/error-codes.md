@@ -3725,6 +3725,8 @@ Raised from: kerberos/.
 | `STS-KRB-0276` | An AS-REQ named an NT-ENTERPRISE client whose suffix a Kerberos trust routes, and was answered with a client referral to that partner realm (#2705). | RFC 6806 section 4: KDC_ERR_WRONG_REALM (68), crealm the referred realm |
 | `STS-KRB-0277` | An S4U2Proxy request was refused: its evidence ticket has expired, is not yet valid or is flagged INVALID. | KRB_AP_ERR_TKT_EXPIRED (32) or KRB_AP_ERR_TKT_NYV (33) |
 | `STS-KRB-0278` | A PKINIT client certificate was refused because whose it is could not be looked up. | KDC_ERR_CLIENT_NAME_MISMATCH (75) |
+| `STS-KRB-0279` | A Kerberos ticket was presented before its start time, or carries the INVALID flag. | RFC 4120 section 3.2.3: KRB_AP_ERR_TKT_NYV (33) |
+| `STS-KRB-0280` | A Kerberos service ticket was refused because its client signed out after it was authenticated. | RFC 4120 section 7.5.9: KDC_ERR_TGT_REVOKED (20) |
 
 ## STS-LDAP
 

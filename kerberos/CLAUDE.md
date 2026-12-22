@@ -700,6 +700,20 @@ wrong:**
   accepts one decrypts it with its own key and never contacts the KDC. That is a
   fact about Kerberos rather than a gap here, and `/logout` says so on the row
   rather than implying a completeness it has not got.
+* **EXCEPT AT THIS SERVICE'S OWN ACCEPTOR** (`krb5_service.js`,
+  STS-KRB-0280), which is one service with the KDC and reads the same stamp by
+  the same rule. Until this, a service ticket fetched before a sign-out signed
+  its person straight back in at `/authn/spnego`. The WS-Trust and RFC 8693
+  Kerberos tokens go through the same `accept()`. It is asked before the replay
+  cache, and what a refused person needs is a new AS exchange.
+  `tests/kerberos_ticket_presented.js` holds it.
+
+**A ticket that has not started is refused wherever one is presented** (RFC
+4120 section 3.2.3, KRB_AP_ERR_TKT_NYV): `krb5_messages.js`'s
+`ticketNotYetValid()` reads `starttime`, or `authtime` where there is none, and
+the INVALID flag, for the acceptor, the TGS, the FAST armor, user-to-user and
+the S4U2Proxy evidence. This KDC issues no postdated ticket; a partner realm's
+may, and its referral ticket is a TGT here.
 
 `logout.kerberosSignOut` turns the whole thing off, and then this KDC behaves
 exactly as it did before the feature existed — the same switchability most
