@@ -26,7 +26,7 @@ use std::collections::HashMap;
 use std::ops::Deref;
 use std::sync::Arc;
 
-use indexmap::IndexMap;
+use sts_core::ordered::Ordered;
 use sts_ldap::service_dn::normalize_dn;
 
 use crate::directory::Directory;
@@ -280,20 +280,20 @@ fn postings(entry: &Entry) -> Vec<Posting> {
 /// The entries of a realm by normalised DN, in insertion order.
 #[derive(Debug, Clone, Default)]
 pub struct Entries {
-    map: IndexMap<String, Entry>,
+    map: Ordered<Entry>,
     index: Index,
 }
 
 impl Deref for Entries {
-    type Target = IndexMap<String, Entry>;
-    fn deref(&self) -> &IndexMap<String, Entry> {
+    type Target = Ordered<Entry>;
+    fn deref(&self) -> &Ordered<Entry> {
         &self.map
     }
 }
 
 impl<'a> IntoIterator for &'a Entries {
-    type Item = (&'a String, &'a Entry);
-    type IntoIter = indexmap::map::Iter<'a, String, Entry>;
+    type Item = (&'a str, &'a Entry);
+    type IntoIter = sts_core::ordered::Iter<'a, Entry>;
     fn into_iter(self) -> Self::IntoIter {
         self.map.iter()
     }
@@ -307,12 +307,12 @@ impl Entries {
     /// hot path: no span.
     pub fn insert(&mut self, key: String, entry: Entry) -> Option<Entry> {
         self.index.set(&key, Some(&entry));
-        self.map.insert(key, entry)
+        self.map.insert(&key, entry)
     }
 
     /// Takes an entry out, the others' order kept. A hot path: no span.
-    pub fn shift_remove(&mut self, key: &str) -> Option<Entry> {
-        let gone = self.map.shift_remove(key)?;
+    pub fn remove(&mut self, key: &str) -> Option<Entry> {
+        let gone = self.map.remove(key)?;
         self.index.set(key, None);
         Some(gone)
     }
@@ -338,14 +338,11 @@ impl Entries {
     /// The entries filed under a value, in the store's order. A hot path:
     /// no span.
     pub fn holding(&self, field: Field, value: &str) -> Vec<(&str, &Entry)> {
-        let mut found: Vec<(usize, &str, &Entry)> = self
+        let mut found: Vec<(u64, &str, &Entry)> = self
             .index
             .keys(field, value)
             .iter()
-            .filter_map(|k| {
-                let (at, key, entry) = self.map.get_full(&**k)?;
-                Some((at, key.as_str(), entry))
-            })
+            .filter_map(|k| self.map.get_full(k))
             .collect();
         found.sort_unstable_by_key(|f| f.0);
         found.into_iter().map(|(_, k, e)| (k, e)).collect()

@@ -40,6 +40,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 mod bootstrap;
 
 pub use bootstrap::ConsoleClaim;
+#[path = "admin_first_start.rs"]
+mod first_start;
 #[path = "admin_groups.rs"]
 mod groups;
 #[path = "admin_identity.rs"]
@@ -638,13 +640,17 @@ impl rp::Mode for RegMode {
 }
 
 /// The bootstrap administrator's name (`common/bootstrap_name.ts`).
-struct Bootstrap(Arc<Settings>, Arc<Mode>);
+struct Bootstrap(
+    Arc<Settings>,
+    Arc<Mode>,
+    Arc<sts_store::cluster_secrets::ClusterSecrets>,
+);
 
 impl rp::BootstrapName for Bootstrap {
     /// `BootstrapName.current()`, in the ambient realm's mode: the roster
     /// counts the account the seeding makes (`admin-<hmac>` in product).
     fn current(&self) -> String {
-        bootstrap::bootstrap_name(&self.0, &self.1)
+        bootstrap::bootstrap_name(&self.0, &self.1, &self.2)
     }
 }
 
@@ -844,7 +850,11 @@ impl RosterRoles {
             Arc::new(RegSettings(self.settings.clone())),
             Arc::new(LogAudit(self.audit.clone())),
             self.mode.clone(),
-            Arc::new(Bootstrap(self.settings.clone(), self.mode.mode.clone())),
+            Arc::new(Bootstrap(
+                self.settings.clone(),
+                self.mode.mode.clone(),
+                self.dir.persistence.cluster_secrets(),
+            )),
             Arc::new(ClusterRosterClaims {
                 claims: self.claims.clone(),
                 realm: realm_id.to_string(),
@@ -2362,6 +2372,10 @@ pub struct AdminStack {
     account: Arc<sts_mgmt_api::account::AccountApi>,
     /// The families' acts, answered once the router hands them over.
     pub families: Arc<crate::admin_families::AdminFamilies>,
+    /// What a start finds missing.
+    first: first_start::FirstStart,
+    /// The roles and applications that name who is deleted or renamed.
+    registers: sts_registers::cascade::Registers,
 }
 
 impl AdminStack {
@@ -2505,7 +2519,20 @@ impl AdminStack {
             registry: parts.registry.clone(),
             roster: roster.clone(),
             credentials: parts.credentials.clone(),
+            secrets: parts.persistence.cluster_secrets(),
+            audit: parts.audit.clone(),
         });
+        let registers = sts_registers::cascade::Registers {
+            roles: roles.clone(),
+            applications: apps.clone(),
+            audit: Arc::new(LogAudit(parts.audit.clone())),
+        };
+        let first = first_start::FirstStart {
+            builder: builder.clone(),
+            seeder: seeder.clone(),
+            claims: parts.claims.clone(),
+            persistence: parts.persistence.clone(),
+        };
         // The claim the console's sign-in makes, over the registers'
         // directory (refilled where it has not been yet: no request here
         // has run since the start).
@@ -2673,8 +2700,33 @@ impl AdminStack {
             dir,
             account,
             families,
+            first,
+            registers,
             serial: Arc::new(tokio::sync::Mutex::new(())),
         })
+    }
+
+    /// THE DOOR A DELETE OR A RENAME OF AN ENTRY GOES THROUGH, SCIM's and
+    /// LDAP's: the work on the directory, then what the registers owe it,
+    /// then both into the live directory together. In a unit of work they
+    /// are stored together or not at all.
+    #[allow(dead_code)] // until those doors are served
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn act<R>(&self, work: impl FnOnce(&mut Directory) -> R) -> R {
+        let realms = &self.dir.copy.registry;
+        let out = self.registers.act(&self.dir.tree, realms, work);
+        self.dir.write_back();
+        out
+    }
+
+    /// Seeds what a start finds missing (`admin_first_start.rs`), once the
+    /// store is open and before anything is served.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn first_start(
+        &self,
+        units: &Arc<sts_core::unit::Units>,
+    ) -> Result<(), String> {
+        self.first.run(units).await
     }
 
     /// The router, every path under `/admin-api`: the registers' directory

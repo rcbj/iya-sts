@@ -353,7 +353,7 @@ impl Directory {
                 !self.group_rule(r, &e.dn, &e.attributes).is_empty()
             })
             .collect();
-        found.sort_by_key(|(key, _)| entries.get_index_of(*key));
+        found.sort_by_key(|(key, _)| entries.place(key));
         for (key, _) in found {
             add(key.to_string());
         }

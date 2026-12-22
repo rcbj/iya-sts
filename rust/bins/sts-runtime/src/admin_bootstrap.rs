@@ -20,14 +20,16 @@
 //! `stsBootstrapAdministrator` and, when made here, `pwdReset`; given both
 //! console roles through the roster (`grant()` with `via: bootstrap`); and,
 //! when somebody else already administers the realm, the console window
-//! closed at once (`stsConsoleClaimedAt`). The Security Administrator is
-//! seeded only in the default realm (`seedSecurityAdministrator()`), which
-//! no realm create reaches, so it is not here.
+//! closed at once (`stsConsoleClaimedAt`). In the default realm it is the
+//! Security Administrator as well, while that role's group does not exist
+//! (`seedSecurityAdministrator()`, #645): a group that does, members or
+//! none, is somebody's decision.
 //!
-//! NOT PORTED: the audit row (logged, as `LogAudit` logs every row here),
-//! CAEP's `credential-change` for the bootstrap password
-//! (`noteBootstrapPassword()` — no transmitter in this runtime), and
-//! `reportClosedConsole()`'s log line.
+//! A realm's create seeds its own here; a start seeds every realm's
+//! (`admin_first_start.rs`).
+//!
+//! NOT PORTED: CAEP's `credential-change` for the bootstrap password
+//! (`noteBootstrapPassword()` — no transmitter in this runtime).
 
 use std::sync::{Arc, PoisonError};
 
@@ -38,7 +40,8 @@ use sts_core::realm::{self, RealmRegistry};
 use sts_core::settings::Settings;
 use sts_directory::EntryExt;
 use sts_mgmt_api::setup::Seeded;
-use sts_registers::port::PersonWriter as _;
+use sts_registers::port::{Audit as _, PersonWriter as _};
+use sts_store::cluster_secrets::{ClusterSecrets, BOOTSTRAP_NAME};
 use sts_store::persistence::LiveDirectory as _;
 
 use super::groups::Groups;
@@ -50,16 +53,17 @@ const DEFAULT_NAMES: [&str; 4] = ["admin", "root", "sa", "administrator"];
 /// `DOMAIN`, the HMAC's message.
 const DOMAIN: &str = "iya-sts bootstrap administrator name";
 
-/// The `csrf` cluster secret (`cluster/cluster_secrets.ts`), as the sign-in
-/// surface reads it: `STS_CSRF_SECRET`.
-fn csrf_secret() -> String {
-    std::env::var("STS_CSRF_SECRET").unwrap_or_default()
-}
-
 /// `BootstrapName.current()`, in the AMBIENT realm's mode: the configured
-/// name, or the generated one where product does not allow a default.
+/// name, or the generated one where product does not allow a default. Its
+/// key is the `bootstrap-name` secret every node of the store agrees on, so
+/// it is the same name on each of them and at every start, and nobody
+/// else's guess.
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn bootstrap_name(settings: &Settings, mode: &Mode) -> String {
+pub fn bootstrap_name(
+    settings: &Settings,
+    mode: &Mode,
+    secrets: &ClusterSecrets,
+) -> String {
     let named = settings
         .value_of("admin.bootstrapUsername")
         .as_str()
@@ -72,11 +76,10 @@ pub fn bootstrap_name(settings: &Settings, mode: &Mode) -> String {
     {
         return named;
     }
-    let digest = sts_crypto::raw_sig::hmac_sha256(
-        csrf_secret().as_bytes(),
-        DOMAIN.as_bytes(),
-    )
-    .unwrap_or_default();
+    let key = secrets.text(BOOTSTRAP_NAME).unwrap_or_default();
+    let digest =
+        sts_crypto::raw_sig::hmac_sha256(key.as_bytes(), DOMAIN.as_bytes())
+            .unwrap_or_default();
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
     format!("admin-{}", &hex[..16.min(hex.len())])
 }
@@ -89,11 +92,19 @@ pub struct Seeder {
     pub registry: Arc<RealmRegistry>,
     pub roster: Arc<super::RosterRoles>,
     pub credentials: Arc<sts_credentials::credentials::Credentials>,
+    pub secrets: Arc<ClusterSecrets>,
+    pub audit: Arc<sts_audit::AuditLog>,
 }
 
 impl Seeder {
     /// `writePersonFlag(key, name, value)`: TRUE, a text, or removed.
-    fn write_flag(&self, realm_id: &str, name: &str, flag: &str, value: &str) {
+    pub(super) fn write_flag(
+        &self,
+        realm_id: &str,
+        name: &str,
+        flag: &str,
+        value: &str,
+    ) {
         {
             let mut tree =
                 self.dir.tree.lock().unwrap_or_else(PoisonError::into_inner);
@@ -140,7 +151,8 @@ impl Seeder {
 
     /// `readPersonFlags(name)`: `(dn, bootstrapAdministrator,
     /// consoleClaimedAt)`, or None for nobody.
-    fn flags(
+    // Its callers carry the spans.
+    pub(super) fn flags(
         &self,
         realm_id: &str,
         name: &str,
@@ -159,8 +171,13 @@ impl Seeder {
 
     /// The people the realm's roster already names, the bootstrap
     /// administrator left out (`roster()`'s members and claimed).
-    fn administered_by(&self, realm_id: &str, name: &str) -> Vec<String> {
-        let groups = [
+    // Its callers carry the spans.
+    pub(super) fn administered_by(
+        &self,
+        realm_id: &str,
+        name: &str,
+    ) -> Vec<String> {
+        let mut groups = vec![
             self.settings
                 .value_of("admin.readGroup")
                 .as_str()
@@ -170,6 +187,11 @@ impl Seeder {
                 .as_str()
                 .to_string(),
         ];
+        // A service role: no other realm has the group.
+        if realm_id == realm::DEFAULT_ID {
+            groups.push(self.security_group());
+        }
+        groups.retain(|cn| !cn.trim().is_empty());
         self.dir.with(|t| {
             let Some(r) = LiveDir::realm_index(t, realm_id) else {
                 return Vec::new();
@@ -220,7 +242,8 @@ impl Seeder {
         }
         // `mode.isProduct()` in the realm the create was asked in.
         let product_here = self.mode.current() == "product";
-        let seeded = realm::run_sync(one.clone(), || self.seed_in(realm_id));
+        let seeded =
+            realm::run_sync(one.clone(), || self.seed_account(realm_id));
         if !(seeded.ran && seeded.created && product_here) {
             return seeded;
         }
@@ -258,14 +281,59 @@ impl Seeder {
         Seeded { password, ..seeded }
     }
 
-    fn seed_in(&self, realm_id: &str) -> Seeded {
-        let name = bootstrap_name(&self.settings, &self.mode);
+    fn security_group(&self) -> String {
+        let named = self.settings.value_of("admin.securityGroup");
+        named.as_str().trim().to_string()
+    }
+
+    /// `seedSecurityAdministrator()`.
+    fn seed_security_administrator(&self, realm_id: &str, name: &str) {
+        let cn = self.security_group();
+        if realm_id != realm::DEFAULT_ID || cn.is_empty() {
+            return;
+        }
+        let there = self.dir.with(|t| {
+            let reads = Groups { tree: t, r: 0 };
+            t.get(0, &reads.group_dn_for(&cn)).is_some()
+        });
+        if there {
+            return;
+        }
+        let rbac = self.roster.rbac(realm_id);
+        let granted = rbac.grant(name, "security", "bootstrap", "bootstrap");
+        if granted.refused() {
+            tracing::error!(
+                "{}admin_rbac: the bootstrap administrator \"{}\" could not \
+                 be made the Security Administrator: {}",
+                sts_core::log::tag(codes::STS_ADMIN_0706),
+                name,
+                granted.answer["errors"]
+            );
+            return;
+        }
+        tracing::info!(
+            "admin_rbac: \"{}\" is the Security Administrator: the group {} \
+             did not exist, so it was created with the bootstrap \
+             administrator in it. Only its members may change a policy or \
+             grant the role.",
+            name,
+            cn
+        );
+    }
+
+    /// `seedBootstrapAdministrator()` in the AMBIENT realm, which
+    /// `realm_id` names: the account, and no password.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(super) fn seed_account(&self, realm_id: &str) -> Seeded {
+        let name = bootstrap_name(&self.settings, &self.mode, &self.secrets);
         if name.is_empty() {
             return Seeded::default();
         }
         let mut flags = self.flags(realm_id, &name);
         if let Some((_, true, claimed)) = &flags {
             if !claimed.is_empty() {
+                // A deployment administered before the role existed.
+                self.seed_security_administrator(realm_id, &name);
                 return Seeded {
                     ran: false,
                     username: name,
@@ -331,11 +399,50 @@ impl Seeder {
                 failed.join(" ")
             );
         }
+        self.seed_security_administrator(realm_id, &name);
         let closed_at_once = !administered.is_empty();
         if closed_at_once {
             let now = chrono::Utc::now().format("%Y%m%d%H%M%SZ").to_string();
             self.write_flag(realm_id, &name, "stsConsoleClaimedAt", &now);
         }
+        // WHAT HAPPENED, NOT WHAT WAS MEANT (ASVS 5.0.0 2.3.3).
+        let dn = self.flags(realm_id, &name).map(|f| f.0);
+        super::LogAudit(self.audit.clone()).audit(&json!({
+            "action": "admin.console.bootstrap",
+            "outcome": if failed.is_empty() { "success" } else { "error" },
+            "errorCode": if failed.is_empty() {
+                ""
+            } else {
+                codes::STS_ADMIN_0706.as_str()
+            },
+            "summarised": true,
+            "actor": "bootstrap",
+            "target": dn,
+            "channel": "internal",
+            "summary": format!(
+                "The bootstrap administrator \"{name}\" was {}{}{}",
+                if created { "created and " } else { "" },
+                if failed.is_empty() {
+                    "given both console roles".to_string()
+                } else {
+                    format!("given {} of the 2 console roles",
+                            2 - failed.len())
+                },
+                if closed_at_once {
+                    "; the console was already administered, so it is not \
+                     opened to everybody"
+                } else {
+                    ""
+                }
+            ),
+            "detail": {
+                "event": "seeded", "username": name, "created": created,
+                "realm": realm_id, "passwordResetRequired": created,
+                "administeredBy":
+                    administered.iter().take(20).collect::<Vec<_>>(),
+                "windowClosed": closed_at_once,
+            },
+        }));
         tracing::info!(
             "admin_rbac: \"{}\" in the \"{}\" realm holds Admin Read and \
              Admin Write{}. {}",
@@ -476,7 +583,7 @@ impl Seeder {
         amr: &[String],
         authority: &str,
     ) -> bool {
-        let wanted = bootstrap_name(&self.settings, &self.mode);
+        let wanted = bootstrap_name(&self.settings, &self.mode, &self.secrets);
         if wanted.is_empty() || username.to_lowercase() != wanted.to_lowercase()
         {
             return false;

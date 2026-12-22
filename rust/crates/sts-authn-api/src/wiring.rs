@@ -1287,6 +1287,7 @@ impl SignInStack {
         let api = Arc::new(AuthnApi {
             signin: signin.clone(),
             csrf_secret: csrf_secret(),
+            shared_csrf: std::sync::OnceLock::new(),
             version: parts.version,
             https: parts.settings.value_of("global.https").as_bool(),
             sign_out: std::sync::OnceLock::new(),

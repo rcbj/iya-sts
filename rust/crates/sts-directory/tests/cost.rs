@@ -189,7 +189,10 @@ fn costs(people: usize) -> Vec<(&'static str, u128)> {
     out.push((
         "a delete",
         median(|n| {
-            let name = person(&new(n));
+            // Near the front of the directory's order, with nine tenths of
+            // it behind, and past the people in a group: how many those
+            // are differs between the two sizes.
+            let name = person(&format!("p{}", people / 10 + n));
             assert!(!d.has_children(0, &name));
             let done = d.perform(&Request {
                 dn: name,

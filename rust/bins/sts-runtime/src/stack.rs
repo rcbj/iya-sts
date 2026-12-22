@@ -1144,6 +1144,13 @@ impl Stack {
         }
         .check()
         .map_err(|r| format!("{}{}", tag(r.code), r.why))?;
+        // A store with nothing in it is given this service's own entries,
+        // and every realm its administrator, before anything is served.
+        self.signin
+            .api
+            .share_csrf(&self.persistence.cluster_secrets().text("csrf")?);
+        self.admin.first_start(&self.units).await?;
+        self.oauth.reload_directory();
         // The node joined at the store's cluster gate, before the restore.
         // The run rows the store gave back went through the run store's
         // reconcile as they were restored: each shown to the scheduler's

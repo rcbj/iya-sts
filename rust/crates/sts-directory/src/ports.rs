@@ -17,7 +17,7 @@
 //! | [`DirectoryJournal`] | `touchDirectory()`, `persistence.dnKeyRefusal()` | `sts-store`'s directory flush |
 //! | [`DirectoryAuthority`] | `admin_rbac.rolesOf()`, `SecurityOperations` | the console roster (phase 4's registers) |
 //! | [`PersonRules`] | password, service-account, attribute and locale policy | each policy's crate |
-//! | [`RegisterCascade`] | `roles.forgetMember()` and the owner doors | the role and application registers |
+//! | [`Told`], [`Owed`] | `roles.forgetMember()` and the owner doors | the role and application registers |
 //! | [`DirectoryObserver`] | `audit.*`, `noteAccountChange()` and the rest | audit, SSF, the registers' notices |
 
 use serde_json::Value as Json;
@@ -554,33 +554,49 @@ fn holds(attributes: &Attributes, name: &str) -> bool {
     })
 }
 
-/// The registers that name people and groups by name or DN outside the
-/// directory's own entries: the role register (`roles.forgetMember()`,
+/// What the registers that name people and groups outside the directory's
+/// own entries must hear: the role register (`roles.forgetMember()`,
 /// `roles.renameMember()`, `roles.forgetOwner()`, `roles.renameOwner()`)
 /// and the application registry's owners. Each rewrites its OWN entries, in
-/// the realm named. **Asked while the directory is being written**, so an
-/// implementation that reads it back keeps what it is told and acts once
-/// the directory's lock is let go.
-pub trait RegisterCascade: Send + Sync {
+/// the realm named.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Told {
     /// A person (`users`) or group (`groups`) gone.
-    fn forget_member(&self, realm: &str, kind: &str, name: &str) {
-        let _ = (realm, kind, name);
-    }
+    Gone {
+        realm: String,
+        kind: &'static str,
+        name: String,
+    },
     /// A person or group renamed.
-    fn rename_member(&self, realm: &str, kind: &str, old: &str, new: &str) {
-        let _ = (realm, kind, old, new);
-    }
+    Renamed {
+        realm: String,
+        kind: &'static str,
+        old: String,
+        new: String,
+    },
     /// An owner's DN gone (`to` empty) or moved.
-    fn rewrite_owner(&self, realm: &str, old: &str, to: &str, origin: &str) {
-        let _ = (realm, old, to, origin);
-    }
+    Owner {
+        realm: String,
+        old: String,
+        to: String,
+        origin: String,
+    },
 }
 
-/// No register is installed.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct NoRegisters;
+/// What a write of a shared directory owes the registers. Only
+/// `Directory::act` makes one, and it has let the directory go by then, so
+/// it cannot be settled under the lock the registers take.
+#[must_use = "the roles and applications still name who is gone"]
+#[derive(Debug, PartialEq, Eq)]
+pub struct Owed(pub(crate) Vec<Told>);
 
-impl RegisterCascade for NoRegisters {}
+impl IntoIterator for Owed {
+    type Item = Told;
+    type IntoIter = std::vec::IntoIter<Told>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
+    }
+}
 
 /// What the directory reports as it works: the audit rows and the
 /// account notices Node writes from the handlers.
