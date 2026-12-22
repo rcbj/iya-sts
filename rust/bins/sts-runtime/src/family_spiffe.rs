@@ -7,16 +7,14 @@
 //! | What | Where |
 //! |---|---|
 //! | the bundle endpoint and a federated bundle | [`Spiffe::router`], on the main port |
-//! | the Workload API and the SPIRE Server API | gRPC on the realm's own sockets and ports, [`listeners`] |
 //!
 //! **A TRUST DOMAIN PER REALM, TOLD APART BY ADDRESS.** gRPC has no path to
 //! put a realm in, so the realm of a call is the realm whose listener took
 //! it, and every call runs inside it.
 //!
-//! **THE STORES ARE DECLARED BEFORE THE STORE OPENS** ([`Spiffe::declare`])
+//! **THE STORES ARE DECLARED BEFORE THE STORE OPENS** ([`Spiffe::new`])
 //! and the authority is made once the certificate authority has started
-//! ([`Spiffe::open`]). Nothing binds until [`Spiffe::listen`], which the
-//! shell calls after the main port.
+//! ([`Family::opened`]).
 //!
 //! **WHERE THE CPU WORK RUNS.** Generating a key, signing an SVID and
 //! verifying one are done on the crypto threads ([`Spiffe::on_crypto`]).
@@ -34,7 +32,6 @@ mod tests;
 use std::future::Future;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::threads::Threads;
 use axum::extract::Path;
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -42,43 +39,30 @@ use axum::routing::get;
 use serde_json::{json, Value as Json};
 use sts_audit::AuditLog;
 use sts_authn::ports::Records;
+use sts_cluster::schedule::{JobSpec, Schedule, Scope};
 use sts_core::errors::codes;
 use sts_core::mode::Mode;
 use sts_core::realm::{self, Realm};
 use sts_core::realm_lifecycle::RealmLifecycle;
-use sts_core::realm_store::StoreHandles;
 use sts_core::settings::Settings;
 use sts_directory::LiveIndex;
-use sts_pki::authority::Authority;
 use sts_spiffe::attest::join_token::JoinTokens;
 use sts_spiffe::authority::SpiffeAuthority;
 use sts_spiffe::id::trust_domain_id;
 use sts_spiffe::registry::Registry;
-use sts_store::persistence::{MemoryDirectory, Persistence};
+
+use crate::family::{Family, Opened, Opened as Services, Shared};
+use crate::threads::Threads;
 
 use self::directory::SpiffeDirectory;
 use self::ports::{
-    ambient, ClaimPorts, NotHere, Observer, RealmPorts, Service,
+    ambient, realm_named, ClaimPorts, NotHere, Observer, RealmPorts, Service,
 };
 use self::stores::{Hierarchy, Stores};
 
-/// What SPIFFE is built over.
-pub struct SpiffeParts {
-    pub settings: Arc<Settings>,
-    pub mode: Arc<Mode>,
-    pub lifecycle: Arc<RealmLifecycle>,
-    pub handles: Arc<StoreHandles>,
-    pub persistence: Arc<Persistence>,
-    pub live: Arc<MemoryDirectory>,
-    pub index: Arc<LiveIndex>,
-    pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
-    pub audit: Arc<AuditLog>,
-    pub records: Arc<dyn Records>,
-    pub threads: Threads,
-}
-
 /// SPIFFE, built.
 pub struct Spiffe {
+    pub(crate) shared: Arc<Shared>,
     pub(crate) settings: Arc<Settings>,
     pub(crate) mode: Arc<Mode>,
     pub(crate) lifecycle: Arc<RealmLifecycle>,
@@ -90,6 +74,7 @@ pub struct Spiffe {
     pub(crate) stores: Stores,
     pub(crate) directory: Arc<SpiffeDirectory>,
     pub(crate) claims: Arc<ClaimPorts>,
+    pub(crate) services: OnceLock<Services>,
     process_trust_domain: String,
     authority: OnceLock<Arc<SpiffeAuthority>>,
     /// One maker of authorities at a time.
@@ -113,29 +98,29 @@ fn pretty(document: &Json) -> String {
 impl Spiffe {
     /// The stores, under Node's handles, before the store opens.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn declare(parts: SpiffeParts) -> Arc<Spiffe> {
+    pub fn new(shared: Arc<Shared>) -> Arc<Spiffe> {
+        let parts = &shared.deps;
         let stores = Stores::declare(
             &parts.lifecycle,
             &parts.handles,
             parts.persistence.clone(),
         );
         let directory = Arc::new(SpiffeDirectory {
-            live: parts.live,
-            index: parts.index,
-            persistence: parts.persistence,
-            registry: parts.lifecycle.registry().clone(),
+            live: parts.live.clone(),
+            index: LiveIndex::new(parts.live.clone()),
+            persistence: parts.persistence.clone(),
+            registry: parts.registry.clone(),
             settings: parts.settings.clone(),
             audit: parts.audit.clone(),
             changing: Mutex::default(),
         });
+        let configured = parts.settings.value_of("spiffe.trustDomain");
         Arc::new(Spiffe {
             // `PROCESS_TRUST_DOMAIN`, read as the process starts.
-            process_trust_domain: Some(
-                parts.settings.value_of("spiffe.trustDomain"),
-            )
-            .map(|name| name.as_str().to_string())
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| "example.org".into()),
+            process_trust_domain: match configured.as_str() {
+                "" => "example.org".into(),
+                name => name.to_string(),
+            },
             service: Arc::new(Service {
                 settings: parts.settings.clone(),
                 mode: parts.mode.clone(),
@@ -143,24 +128,27 @@ impl Spiffe {
             observer: Arc::new(Observer {
                 audit: parts.audit.clone(),
             }),
-            claims: Arc::new(ClaimPorts(parts.claims)),
-            settings: parts.settings,
-            mode: parts.mode,
-            lifecycle: parts.lifecycle,
-            audit: parts.audit,
-            records: parts.records,
-            threads: parts.threads,
+            claims: Arc::new(ClaimPorts(parts.claims.clone())),
+            settings: parts.settings.clone(),
+            mode: parts.mode.clone(),
+            lifecycle: parts.lifecycle.clone(),
+            audit: parts.audit.clone(),
+            records: parts.records.clone(),
+            threads: parts.threads.clone(),
             stores,
             directory,
+            services: OnceLock::new(),
             authority: OnceLock::new(),
             making: tokio::sync::Mutex::default(),
+            shared,
         })
     }
 
     /// The issuing authority, over the certificate authority once that has
     /// started.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn open(&self, pki: &Arc<Authority>) {
+    fn open(&self, services: &Opened) {
+        let pki = &services.pki;
         let stores = Arc::new(self.stores.clone());
         let made = SpiffeAuthority {
             process_trust_domain: self.process_trust_domain.clone(),
@@ -179,7 +167,15 @@ impl Spiffe {
             random: self.service.clone(),
             shadows_told: Mutex::default(),
         };
-        if self.authority.set(Arc::new(made)).is_err() {
+        let kept = Services {
+            pki: pki.clone(),
+            barrier: services.barrier.clone(),
+            gate: services.gate.clone(),
+            load: services.load.clone(),
+        };
+        if self.services.set(kept).is_err()
+            || self.authority.set(Arc::new(made)).is_err()
+        {
             tracing::debug!("spiffe: the authority was already made.");
         }
     }
@@ -296,7 +292,7 @@ impl Spiffe {
     /// The routes on the main port. `/spiffe`, the description page, is not
     /// one of them yet.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn router(self: &Arc<Self>) -> axum::Router {
+    fn router(self: &Arc<Self>) -> axum::Router {
         // `BUNDLE_PATH`, read as the process starts.
         let path = match self.settings.value_of("spiffe.bundlePath").as_str() {
             "" => "/spiffe/bundle".to_string(),
@@ -403,5 +399,55 @@ impl Spiffe {
                 )
             }
         }
+    }
+}
+
+impl Family for Spiffe {
+    fn name(&self) -> &'static str {
+        "spiffe"
+    }
+
+    fn routes(self: Arc<Self>) -> axum::Router {
+        self.router()
+    }
+
+    /// `spiffe_ca.ts`'s job: a realm's authorities, rotated once half
+    /// their lifetime is gone.
+    fn jobs(self: Arc<Self>) -> Vec<JobSpec> {
+        let mut job = JobSpec::new(
+            "spiffe.authority-rotation",
+            "SPIFFE authority rotation",
+            "Rotates the realm's SPIFFE X.509 authority once it is past half \
+             its lifetime and its JWT authority once it is older than half \
+             spiffe.caTtl; the old ones stay published \
+             (spiffe.retainedAuthorities).",
+            "spiffe/spiffe_ca.ts",
+            Schedule::Every(Arc::new(|| 3_600_000.0)),
+        );
+        job.scope = Scope::Realm;
+        let me = self.clone();
+        job.off = Some(Arc::new(move |id: &str| {
+            // The scheduler names the realm and does not enter it.
+            let on = realm::run_sync(realm_named(&me.lifecycle, id), || {
+                me.settings.value_of("spiffe.enabled").as_bool()
+            });
+            Ok(if on { "" } else { "spiffe.enabled is off" }.to_string())
+        }));
+        job.run = Some(Arc::new(move |_ctx| {
+            let me = self.clone();
+            Box::pin(async move {
+                let done = me
+                    .on_crypto(|authority, realm| async move {
+                        authority.rotate_due(&realm).await
+                    })
+                    .await?;
+                Ok(json!({ "x509": done.x509, "jwt": done.jwt }))
+            })
+        }));
+        vec![job]
+    }
+
+    fn opened(&self, services: &Opened) {
+        self.open(services);
     }
 }

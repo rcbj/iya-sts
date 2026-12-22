@@ -35,6 +35,17 @@ impl Touched {
     }
 }
 
+impl Touched {
+    // A hot path, so it carries no span.
+    /// Whether the copy holds no write of its own.
+    pub fn is_empty(&self) -> bool {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
+    }
+}
+
 impl DirectoryJournal for Touched {
     fn touched(&self, realm: &str, key: &str) {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -77,6 +88,16 @@ impl LiveCopy {
             touched: Arc::new(Touched::default()),
             made_at: Mutex::new(None),
         }
+    }
+
+    // A hot path (every access decision), so it carries no span.
+    /// The live directory's change count this copy is current to.
+    pub fn seen(&self) -> u64 {
+        self.made_at
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map_or(0, |at| at.0)
     }
 
     fn realms(&self) -> Vec<(String, String)> {
