@@ -32,7 +32,8 @@
 //   proofs    requests proved by every method and algorithm, then altered,
 //             and the two halves of a key rotation;
 //   bindings  a certificate and the application it is held to;
-//   pushes    addresses a push finish names, under each setting.
+//   pushes    addresses a push finish names, under each setting;
+//   tokens    the five access token formats (gnap-token-vectors.js).
 //
 // The keys are made for each run and only their public halves are written.
 //
@@ -1575,7 +1576,7 @@ function pushVectors(at) {
   return out;
 }
 
-function build(ROOT) {
+async function build(ROOT) {
   const at = function (name) {
     return require(path.join(ROOT, name));
   };
@@ -1591,7 +1592,9 @@ function build(ROOT) {
              now: NOW, base: BASE, secret: OCTET.toString('base64'),
              fields: fieldVectors(at), digests: digestVectors(at),
              keys: keyVectors(at, made), proofs: proved.proofs,
-             bindings: proved.bindings, pushes: pushVectors(at) };
+             bindings: proved.bindings, pushes: pushVectors(at),
+             tokens: await require('./gnap-token-vectors.js').build(at,
+               { token: TOKEN, variants: variants }) };
   } finally {
     config.clearOverride('keys.postQuantumSigning');
   }

@@ -557,13 +557,37 @@ pub fn check_audience(
     if lists.iter().all(holds) {
         return Ok(());
     }
-    Err(Refusal::new(
+    Err(elsewhere(audience))
+}
+
+fn elsewhere(audience: &str) -> Refusal {
+    Refusal::new(
         codes::STS_GNAP_0306,
         format!(
             "the access token is not intended for \"{audience}\" (RFC 9767 \
              section 2.1.3)."
         ),
-    ))
+    )
+}
+
+/// A model's own audience. One that is there and cannot be read names
+/// nobody, which is not the same as naming anybody.
+fn check_own_audience(
+    aud: &Json,
+    audience: Option<&str>,
+) -> Result<(), Refusal> {
+    let named: Vec<String> = aud
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Json::as_str)
+        .map(str::to_string)
+        .collect();
+    let anybody = aud.is_null() || aud.as_array().is_some_and(Vec::is_empty);
+    match audience {
+        Some(asked) if named.is_empty() && !anybody => Err(elsewhere(asked)),
+        _ => check_audience(&[named], audience),
+    }
 }
 
 /// `checkBinding(cnf, presentedKey)`: a bound token is presented with its
@@ -650,11 +674,7 @@ pub fn check_presentation(
     check_time(exp, narrowed.nbf.or_else(|| own("nbf")), with.now)?;
     match &narrowed.audience {
         Some(lists) => check_audience(lists, with.audience.as_deref())?,
-        None => {
-            let aud = js::string_list(&model["aud"]).unwrap_or_default();
-            let aud = aud.into_iter().map(str::to_string).collect();
-            check_audience(&[aud], with.audience.as_deref())?;
-        }
+        None => check_own_audience(&model["aud"], with.audience.as_deref())?,
     }
     let cnf = match &model["cnf"] {
         Json::Null => None,

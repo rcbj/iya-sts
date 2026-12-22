@@ -18,6 +18,10 @@
 //! | [`keys`] | `gnap/gnap_keys.ts` |
 //! | [`proof`] | `gnap/gnap_proof.ts` |
 //! | [`push`] | `gnap/gnap_http.ts` |
+//! | [`tokens`] | `gnap/gnap_tokens.ts` |
+//! | [`token_macaroon`] | `gnap/token_macaroon.ts` and its codec |
+//! | [`token_biscuit`] | `gnap/token_biscuit.ts`, its engine a trait |
+//! | [`token_zcap`] | `gnap/token_zcap.ts`, its proofs a trait |
 //!
 //! A library: no route, no socket, no store of its own and no setting read.
 //! What a module needs of the service arrives as an argument or through a
@@ -39,3 +43,7 @@ pub mod request;
 pub mod rights;
 pub mod schemas;
 pub mod sf;
+pub mod token_biscuit;
+pub mod token_macaroon;
+pub mod token_zcap;
+pub mod tokens;
