@@ -2,6 +2,7 @@
 title: "A held Root replacement answer survives a cut connection, and a second replacement does not hold it"
 kind: fixed
 issue: 3102
+pr: 3139
 backport: "1.2.x, 1.1.x"
 ---
 In 1.2.0, the answer to `POST /admin-api/pki/build-root` (and to
