@@ -1687,14 +1687,22 @@ impl Door {
         let purpose = Door::purpose(id)?;
         let mut verdict = TrustVerdict::blank(id, true);
         let mut reasons = Reasons::default();
-        self.pin_checks(
-            purpose,
-            &mut verdict,
-            &mut reasons,
-            cert,
-            ask,
-            &realm,
-        )?;
+        // In the realm meant: its revocation policy is what the verdict is
+        // made of, and what it is kept under.
+        let asked = self.rules.within(Some(&realm), || {
+            self.pin_checks(
+                purpose,
+                &mut verdict,
+                &mut reasons,
+                cert,
+                ask,
+                &realm,
+            )
+        });
+        match asked {
+            Ok(done) => done?,
+            Err(_) => return Ok(Held::of(self.no_realm(purpose))),
+        }
         for check in purposes::check_order() {
             if verdict.check(check) == Outcome::NotAsked
                 && check != "revocation"
@@ -1815,6 +1823,8 @@ impl Door {
             verdict.revocation = Some(Box::new(local));
             return;
         }
+        // A verdict is a realm's: its policy and its settings made it.
+        let key = &format!("{}|{}", self.rules.realm_id(None), key);
         let now = self.clock.now_ms();
         if let Some(held) = self.pins.live(key, |v| v.until_ms <= now) {
             match held.verdict {

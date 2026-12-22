@@ -13,7 +13,9 @@ use sts_core::errors::codes;
 use sts_pki::status::points::ca_issuers;
 use sts_pki::status::{oid, Held};
 
-use super::question::{signer_of, Missing, Options, Presented, Question};
+use super::question::{
+    signer_of, unreadable, Missing, Options, Presented, Question,
+};
 use super::verdict::{Link, Status, Verdict};
 use super::{Revocation, MAX_DEPTH};
 use crate::material::{blocks_of, Cert};
@@ -202,7 +204,15 @@ impl Revocation {
         };
         let unchecked =
             || Verdict::unasked(Status::Unchecked, false).decide(&policy);
-        let Some(leaf) = material.certificate.as_ref().and_then(held_of) else {
+        let named = material.certificate.as_ref();
+        let Some(leaf) = named.and_then(held_of) else {
+            // A certificate that cannot be read is not the absence of one.
+            if policy.refuses_unreadable
+                && policy.effective != "off"
+                && named.is_some_and(|one| !one.is_empty())
+            {
+                return Ok(as_registered(unreadable(&policy), source));
+            }
             let mut bare = as_registered(unchecked(), source);
             bare.bare = Some(true);
             bare.why = format!(

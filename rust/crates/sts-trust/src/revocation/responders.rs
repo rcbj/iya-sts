@@ -79,6 +79,9 @@ pub(super) struct AnswerEntry {
     url: String,
     fetched_at: String,
     pub expires_ms: i64,
+    /// The realm whose policy the delegated responder's own status was
+    /// asked under.
+    realm: String,
 }
 
 #[derive(Clone)]
@@ -300,6 +303,7 @@ impl Question<'_> {
                             url: url.to_string(),
                             fetched_at: String::new(),
                             expires_ms: 0,
+                            realm: e.rules.realm_id(None),
                         }),
                         from_cache: false,
                     }))
@@ -314,27 +318,43 @@ impl Question<'_> {
             "{}|{}|{}",
             url, target.issuer.fingerprint256, target.serial
         );
+        // An answer whose signer's own status is unknown is one realm's: what
+        // could be asked, and what that is worth, is that realm's policy.
+        let here = e.rules.realm_id(None);
+        let ours = format!("{}|{}", key, here);
         let now = e.now();
-        let cached = |entry| GotAnswer {
-            entry,
-            from_cache: true,
+        let held = || {
+            let live = |a: &Arc<AnswerEntry>| a.expires_ms <= now;
+            e.answers
+                .peek_live(&key, live)
+                .or_else(|| e.answers.peek_live(&ours, live))
+                .map(|entry| GotAnswer {
+                    entry,
+                    from_cache: true,
+                })
         };
-        if let Some(hit) = e.answers.live(&key, |a| a.expires_ms <= now) {
-            return Ok(Ok(cached(hit)));
+        let hit = held();
+        e.answers.note(hit.is_some());
+        if let Some(hit) = hit {
+            return Ok(Ok(hit));
         }
         if let Some(why) = e.failed_recently(&key, true) {
             return Ok(Err(why));
         }
-        e.answer_flights
-            .once(&key, || async {
-                if let Some(hit) =
-                    e.answers.peek_live(&key, |a| a.expires_ms <= now)
-                {
-                    return Ok(Ok(cached(hit)));
-                }
-                self.ask(url, &key, target, &subject).await
-            })
-            .await
+        let fly = || async {
+            match held() {
+                Some(hit) => Ok(Ok(hit)),
+                None => self.ask(url, &key, target, &subject).await,
+            }
+        };
+        let got = e.answer_flights.once(&key, fly).await?;
+        match got {
+            // Shared with a realm it does not speak for.
+            Ok(got) if got.entry.doubted() && got.entry.realm != here => {
+                e.answer_flights.once(&ours, fly).await
+            }
+            got => Ok(got),
+        }
     }
 
     async fn ask(
@@ -423,8 +443,14 @@ impl Question<'_> {
             url: url.to_string(),
             fetched_at: iso_ms(now),
             expires_ms: until.min(now.saturating_add(max_age)),
+            realm: e.rules.realm_id(None),
         });
-        e.answers.put(key, entry.clone(), e.cache_limit());
+        let kept = if entry.doubted() {
+            format!("{}|{}", key, entry.realm)
+        } else {
+            key.to_string()
+        };
+        e.answers.put(&kept, entry.clone(), e.cache_limit());
         Ok(Ok(GotAnswer {
             entry,
             from_cache: false,
@@ -611,6 +637,15 @@ pub struct AnswerRow {
 }
 
 impl AnswerEntry {
+    /// Whether the delegated responder's own status is unknown.
+    // Hot path: a comparison.
+    fn doubted(&self) -> bool {
+        self.answer
+            .by
+            .status()
+            .is_some_and(|s| s.status == Status::Unknown)
+    }
+
     // Hot path: asked of every certificate, and no span.
     pub(super) fn row(&self) -> AnswerRow {
         AnswerRow {

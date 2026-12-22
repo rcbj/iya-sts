@@ -27,6 +27,10 @@ pub struct Policy {
     pub require_distribution_point: bool,
     pub require_distribution_point_configured: String,
     pub decided_by: String,
+    /// Whether a certificate that cannot be read is refused, whatever
+    /// `pki.revocationCheck` says of a status nobody could establish.
+    #[serde(skip)]
+    pub refuses_unreadable: bool,
 }
 
 impl Policy {
@@ -95,6 +99,7 @@ pub fn policy(rules: &Rules) -> Policy {
                 && !rules.in_force(None).in_force),
         require_distribution_point_configured: require,
         decided_by,
+        refuses_unreadable: rules.mode.refuses_unknown_revocation_status(),
     }
 }
 

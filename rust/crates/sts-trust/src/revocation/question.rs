@@ -18,6 +18,7 @@ use sts_pki::status::{serial_key, Held};
 use url::Url;
 
 use super::fetch::is_ip;
+use super::policy::Policy;
 use super::verdict::{
     combined_unknown, AuthorityName, Evidence, Found, Link, Status,
     UnknownLink, Verdict,
@@ -521,8 +522,11 @@ impl<'a> Question<'a> {
     }
 }
 
-/// An answer about a certificate that cannot be read at all.
-fn unreadable() -> Verdict {
+/// An answer about a certificate that cannot be read at all: never `good`,
+/// since nothing was looked up, and refused in product, where a check that
+/// cannot be made has failed.
+// Hot path: a constructor.
+pub(super) fn unreadable(policy: &Policy) -> Verdict {
     let mut out = Verdict::unasked(Status::Unknown, true);
     out.unknown.push(UnknownLink {
         depth: 0,
@@ -532,10 +536,10 @@ fn unreadable() -> Verdict {
         why: "the certificate could not be read, so there is nothing to look \
               up"
         .to_string(),
-        invalid: None,
+        invalid: policy.refuses_unreadable.then_some(true),
         not_dialled: None,
     });
-    out
+    out.decide(policy)
 }
 
 impl Revocation {
@@ -559,7 +563,7 @@ impl Revocation {
         });
         let question = Question::new(self, admitted);
         let Some((mut walked, offered)) = question.walk(input) else {
-            return Ok(unreadable().decide(&policy));
+            return Ok(unreadable(&policy));
         };
         let revoked = walked.iter().any(|w| w.link.status == Status::Revoked);
         for one in &mut walked {
@@ -599,10 +603,11 @@ impl Revocation {
             return Verdict::unasked(Status::Unchecked, false).decide(&policy);
         }
         let question = Question::new(self, None);
-        let mut links: Vec<Link> = question
-            .walk(input)
-            .map(|(w, _)| w.into_iter().map(|one| one.link).collect())
-            .unwrap_or_default();
+        let Some((walked, _)) = question.walk(input) else {
+            return unreadable(&policy);
+        };
+        let mut links: Vec<Link> =
+            walked.into_iter().map(|one| one.link).collect();
         for one in links.iter_mut().filter(|l| l.source == "crl") {
             one.unsettled(
                 "not-consulted",

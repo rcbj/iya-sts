@@ -15,16 +15,22 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value as Json};
-use sts_core::realm::DEFAULT_ID;
+use sts_core::realm::{self, DEFAULT_ID};
 use sts_pki::authority::crl::{sign_crl, CrlInputs};
-use sts_pki::x509::algorithms::sig_alg;
+use sts_pki::der;
+use sts_pki::status::ocsp::{build_request, Subject};
+use sts_pki::status::Held;
+use sts_pki::x509::algorithms::{certificate_signature_identifier, sig_alg};
+use sts_pki::x509::issue::sign_bytes;
+use sts_pki::x509::keys::SigningKey;
 use sts_pki::x509::{issue_certificate, Certificate};
+use sts_trust::checks::Ask;
 use sts_trust::door::Material;
 use sts_trust::material::Cert;
 use sts_trust::pins::{PinSource, PinnedSource, Pins};
 use sts_trust::ports::{BoxFuture, HttpOutcome, PinMail};
 use sts_trust::revocation::presented::{Handshake, Pending};
-use sts_trust::revocation::{Options, Presented, Status};
+use sts_trust::revocation::{registered, Options, Presented, Status};
 use sts_trust::Fault;
 use support::{pem_der, World};
 
@@ -72,6 +78,24 @@ impl Authority {
 
     /// A leaf naming `list`: its PEM and its serial number.
     fn leaf(&self, name: &str, list: &str) -> (String, String) {
+        self.issue(
+            name,
+            json!({ "cRLDistributionPoints": { "present": true,
+                                               "urls": [list] } }),
+        )
+    }
+
+    /// A leaf with these extensions beside the usual two.
+    fn issue(&self, name: &str, more: Json) -> (String, String) {
+        let mut extensions = json!({
+            "basicConstraints": { "present": true, "critical": true,
+                                  "ca": false },
+            "keyUsage": { "present": true, "critical": true,
+                          "usages": ["digitalSignature"] }
+        });
+        for (name, one) in more.as_object().unwrap() {
+            extensions[name] = one.clone();
+        }
         let issued = issue_certificate(&json!({
             "subject": format!("CN={name}"),
             "subjectPublicKey": self.public,
@@ -80,14 +104,7 @@ impl Authority {
                         "privateKeyPem": self.key, "keyAlg": "rsa-2048" },
             "notBefore": moment(NOW - HOUR),
             "notAfter": moment(NOW + 24 * 365 * HOUR),
-            "extensions": {
-                "basicConstraints": { "present": true, "critical": true,
-                                      "ca": false },
-                "keyUsage": { "present": true, "critical": true,
-                              "usages": ["digitalSignature"] },
-                "cRLDistributionPoints": { "present": true,
-                                           "urls": [list] }
-            }
+            "extensions": extensions
         }))
         .unwrap();
         (issued.pem, issued.serial_hex)
@@ -115,6 +132,59 @@ impl Authority {
     }
 }
 
+/// The delegated responder's answer that `leaf` is good, with no nonce.
+fn ocsp_good(ca: &Authority, leaf: &str, responder: &str) -> Vec<u8> {
+    let held = |pem: &str| Held::from_der(&pem_der(pem)).unwrap();
+    let subject = Subject::of(&held(leaf), &held(&ca.pem)).unwrap();
+    let request = build_request(&subject, &[7; 32]).unwrap();
+    // OCSPRequest, TBSRequest, requestList, Request, CertID.
+    let mut cert_id = request;
+    for _ in 0..4 {
+        let inner = der::children(der::read(&cert_id).unwrap().content);
+        let first = inner.unwrap()[0].raw.to_vec();
+        cert_id = first;
+    }
+    let at = |ms: i64| {
+        let text = chrono::DateTime::from_timestamp_millis(ms)
+            .unwrap()
+            .format("%Y%m%d%H%M%SZ")
+            .to_string();
+        der::tlv(der::GENERALIZED_TIME, text.as_bytes())
+    };
+    let signer = Certificate::from_pem(responder).unwrap();
+    let data = der::sequence(&[
+        der::context(1, true, &signer.subject_der),
+        at(NOW),
+        der::sequence(&[der::sequence(&[
+            cert_id,
+            vec![0x80, 0x00],
+            at(NOW - HOUR),
+            der::context(0, true, &at(NOW + 24 * HOUR)),
+        ])]),
+    ]);
+    let sig = sig_alg("sha256-rsa").unwrap();
+    // Every certificate here is over the one key.
+    let key = SigningKey::from_pem(&ca.key).unwrap();
+    let signature = sign_bytes(&sig, &key, &data).unwrap();
+    let basic = der::sequence(&[
+        data,
+        certificate_signature_identifier(&sig).unwrap(),
+        der::bit_string(&signature),
+        der::context(0, true, &der::sequence(&[pem_der(responder)])),
+    ]);
+    der::sequence(&[
+        der::tlv(0x0a, &[0]),
+        der::context(
+            0,
+            true,
+            &der::sequence(&[
+                der::oid("1.3.6.1.5.5.7.48.1.1").unwrap(),
+                der::octet_string(&basic),
+            ]),
+        ),
+    ])
+}
+
 fn answer(body: Vec<u8>) -> HttpOutcome {
     HttpOutcome::Answered {
         status: 200,
@@ -124,7 +194,8 @@ fn answer(body: Vec<u8>) -> HttpOutcome {
 }
 
 fn world() -> World {
-    let world = World::new(&Json::Null);
+    let world = World::new(&json!({ "realms": [
+        { "id": "acme", "domain": "acme.example.net" }] }));
     world.clock.0.store(NOW, Ordering::SeqCst);
     world
 }
@@ -432,5 +503,133 @@ async fn a_directory_that_does_not_answer_is_never_an_acceptance() {
                 );
             }
         }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_certificate_that_cannot_be_read_is_never_good() {
+    let world = world();
+    let engine = &world.revocation;
+    let asked = Presented {
+        leaf: b"nonsense".to_vec(),
+        chain: Vec::new(),
+        verified: true,
+    };
+    let registered = |text: &str| registered::Material {
+        certificate: Some(Cert::Text(text.to_string())),
+        chain: Vec::new(),
+        source: "a partner's key".to_string(),
+    };
+    for (mode, check, refused) in [
+        ("development", "auto", false),
+        ("development", "hard-fail", false),
+        ("product", "auto", true),
+        ("product", "soft-fail", true),
+    ] {
+        world.set(&[("global.mode", mode), ("pki.revocationCheck", check)]);
+        let what = format!("{mode}, {check}");
+        let local = engine.local_verdict_for(&asked);
+        let whole = engine.verdict_for(&asked, &Options::default()).await;
+        for got in [local, whole.unwrap()] {
+            assert_eq!(got.status, Status::Unknown, "{what}");
+            assert_eq!(got.refused, refused, "{what}");
+            assert_eq!(got.code.is_some(), refused, "{what}");
+        }
+        let given = registered("nonsense");
+        let unread = engine.registered_verdict_for(&given).await.unwrap();
+        assert_eq!(unread.refused, refused, "{what}");
+        assert_ne!(unread.status, Status::Good, "{what}");
+        // A key with no certificate at all is still a bare key.
+        let given = registered("");
+        let bare = engine.registered_verdict_for(&given).await.unwrap();
+        assert_eq!((bare.bare, bare.refused), (Some(true), false), "{what}");
+    }
+    // An administrator who turned the check off has no check to fail.
+    world.set(&[("global.mode", "product"), ("pki.revocationCheck", "off")]);
+    assert_eq!(engine.local_verdict_for(&asked).status, Status::Unchecked);
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_realms_pinned_verdict_is_not_anothers() {
+    let world = world();
+    let ca = Authority::new();
+    let (leaf, _) = ca.leaf("a partner", LIST);
+    for one in [DEFAULT_ID, "acme"] {
+        world
+            .signers
+            .add(Some(one), &ca.pem, &Default::default())
+            .unwrap();
+    }
+    // Nothing answers at the list's address, so the policy decides.
+    let policy = |check| {
+        world.set(&[("pki.paranoid", "on"), ("pki.revocationCheck", check)]);
+    };
+    let ask = |one: &str| {
+        let ask = Ask {
+            realm: Some(one.to_string()),
+            ..Ask::default()
+        };
+        let pin = Cert::Text(leaf.clone());
+        let held = world.door.pinned("saml-signer", &pin, &ask).unwrap();
+        (held.ok, held.why)
+    };
+    let settled = || async {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+    };
+    policy("hard-fail");
+    ask(DEFAULT_ID);
+    settled().await;
+    let (ok, why) = ask(DEFAULT_ID);
+    assert!(!ok, "{why}");
+    policy("soft-fail");
+    ask("acme");
+    settled().await;
+    let (ok, why) = ask("acme");
+    assert!(ok, "{why}");
+    assert!(!ask(DEFAULT_ID).0, "each keeps its own until it ends");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_responder_one_realm_doubts_is_asked_again_by_another() {
+    const RESPONDER: &str = "http://lists.example/ocsp";
+    let ca = Authority::new();
+    let (leaf, _) = ca.issue(
+        "good",
+        json!({ "authorityInfoAccess": { "present": true, "entries": [
+            { "method": "ocsp", "url": RESPONDER }] } }),
+    );
+    // Delegated, and naming nowhere its own status could be asked.
+    let (responder, _) = ca.issue(
+        "responder",
+        json!({ "extKeyUsage": { "present": true,
+                                 "usages": ["ocspSigning"] } }),
+    );
+    let asked = presented(&ca, &leaf);
+    let body = ocsp_good(&ca, &leaf, &responder);
+    for (first, second) in [("on", "off"), ("off", "on")] {
+        let world = world();
+        let point = |wanted| {
+            world.set(&[
+                ("pki.revocationCheck", "hard-fail"),
+                ("pki.revocationRequireDistributionPoint", wanted),
+            ]);
+        };
+        *world.web.given.lock().unwrap() =
+            vec![(RESPONDER.to_string(), answer(body.clone())); 2];
+        let want = |setting| match setting {
+            "on" => Status::Unknown,
+            _ => Status::Good,
+        };
+        point(first);
+        assert_eq!(status(&world, &asked).await, want(first));
+        point(second);
+        let acme = world.realms.get("acme").unwrap();
+        let theirs = realm::run(acme, status(&world, &asked)).await;
+        assert_eq!(theirs, want(second));
+        assert_eq!(world.web.asked.lock().unwrap().len(), 2);
+        // Its own realm has it to hand still.
+        point(first);
+        assert_eq!(status(&world, &asked).await, want(first));
+        assert_eq!(world.web.asked.lock().unwrap().len(), 2);
     }
 }

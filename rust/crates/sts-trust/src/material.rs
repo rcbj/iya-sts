@@ -39,6 +39,15 @@ impl From<&str> for Cert {
 }
 
 impl Cert {
+    /// Whether anything at all was given.
+    // Hot path: a comparison.
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Cert::Der(der) => der.is_empty(),
+            Cert::Text(text) => text.trim().is_empty(),
+        }
+    }
+
     /// `derOf()`: re-encoded as OpenSSL holds it, `None` where it is no
     /// certificate.
     // Hot path: every certificate the door is handed.

@@ -664,6 +664,16 @@ async fn every_answer_and_every_fetch_is_nodes() {
             (None, Err(f)) => {
                 found.push(format!("  Node {}\n    Rust threw {f}", s["want"]));
             }
+            // Nothing was looked up, and this service does not call that
+            // `good` (`engine.rs` holds what it answers).
+            (None, Ok(rust))
+                if s["what"].as_str().unwrap().ends_with("local, nonsense")
+                    && s["want"]["checked"] == true =>
+            {
+                assert_eq!(rust["status"], "unknown");
+                let product = s["settings"]["global.mode"] == "product";
+                assert_eq!(rust["refused"], product, "{}", s["what"]);
+            }
             (None, Ok(rust)) => differ("", &s["want"], &rust, &mut found),
         }
         found.extend(world.finish());
