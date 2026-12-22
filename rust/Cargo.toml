@@ -55,6 +55,8 @@ members = [
   "crates/sts-authn-api",
   "crates/sts-logout",
   "crates/sts-saml",
+  "crates/sts-ws-trust",
+  "crates/sts-ws-federation",
   "crates/sts-enroll",
   "crates/sts-model-pep",
   "bins/xacml-pep",
@@ -96,6 +98,8 @@ sts-authn = { path = "crates/sts-authn" }
 sts-authn-api = { path = "crates/sts-authn-api" }
 sts-logout = { path = "crates/sts-logout" }
 sts-saml = { path = "crates/sts-saml" }
+sts-ws-trust = { path = "crates/sts-ws-trust" }
+sts-ws-federation = { path = "crates/sts-ws-federation" }
 sts-enroll = { path = "crates/sts-enroll" }
 sts-model-pep = { path = "crates/sts-model-pep" }
 axum = "0.8"

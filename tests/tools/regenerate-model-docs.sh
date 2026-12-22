@@ -118,6 +118,15 @@ docker run --rm --label com.docker.compose.project=none \
   "${TAG}" bash -c \
   "cp models/generated/saml.json /out/saml/saml.json && \
    chown $(id -u):$(id -g) /out/saml/saml.json"
+# sts-ws-trust's copy of the SOAP, WS-Trust and WS-Federation model (#444,
+# phase 7), and of SAML's beside it: the two files ws-trust/ws_model.ts reads
+# as one, because an RSTR carries an assertion held to SAML's own model.
+mkdir -p rust/crates/sts-ws-trust/src/generated
+docker run --rm --label com.docker.compose.project=none \
+  -v "${PWD}/rust/crates/sts-ws-trust/src/generated:/out/ws" \
+  "${TAG}" bash -c \
+  "cp models/generated/ws.json models/generated/saml.json /out/ws/ && \
+   chown $(id -u):$(id -g) /out/ws/ws.json /out/ws/saml.json"
 # sts-authn-api's copy (#444, phase 5): the document /authn-api serves and
 # holds every answer to, as the image's model build wrote it.
 mkdir -p rust/crates/sts-authn-api/src/generated
