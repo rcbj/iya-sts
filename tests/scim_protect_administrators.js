@@ -263,6 +263,12 @@ function childMain() {
                'H3. off, the Security Administrator\'s group is still ' +
                'refused to a caller without SECURITY_ADMIN (#645)',
                r.status + ' ' + r.text);
+          r = await scim('PATCH', '/Groups/' + ordinaryId, {
+            schemas: [PATCH], Operations: [{ op: 'replace',
+              path: 'displayName', value: securityGroup }] });
+          note(r.status === HttpStatus.FORBIDDEN,
+               'H4. off, an ordinary group is not renamed onto it either',
+               r.status + ' ' + r.text);
         }
       } finally {
         config.setOverride('scim.protectAdministrators', 'true');

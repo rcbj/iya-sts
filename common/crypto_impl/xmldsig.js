@@ -2801,6 +2801,7 @@ function rsaKeyFromKeyValue(sig) {
 // into the one carrying the Signature.
 //
 // opts: { certPem, publicKeyPem, referencedXml, allowedTransforms,
+//         firstReferenceIsRoot,
 //         verifier(octets, signatureBytes, spec, sigAlgUri) -> bool }
 //
 // `allowedTransforms`, a list of Transform Algorithm URIs, refuses a
@@ -2809,6 +2810,11 @@ function rsaKeyFromKeyValue(sig) {
 // passes one: an XPath or XSLT transform the SENDER chose is work the
 // verifier does on the sender's terms, and the SAML and WS-Federation profiles
 // name only enveloped-signature and canonicalization.
+//
+// `firstReferenceIsRoot` says the first Reference is to the ROOT of
+// `referencedXml`, which the caller has checked by its id, so that element
+// is digested and no other: an id is looked up in the signature as well, and
+// an element there may carry the same one.
 function verifyXml(xml, opts) {
   log.debug("Entering verifyXml().");
   var o = opts || {};
@@ -2921,7 +2927,7 @@ function verifyXml(xml, opts) {
       var dvEl = firstByLocal(ref, 'DigestValue');
       var declared = dvEl ? (dvEl.textContent || '').replace(/\s+/g, '') : '';
       var bare = uri.replace(/^#/, '');
-      var target = uri === ''
+      var target = uri === '' || (o.firstReferenceIsRoot && i === 0)
         ? refDoc.documentElement
         : (findById(doc, bare) || findById(refDoc, bare));
       if (!target) {

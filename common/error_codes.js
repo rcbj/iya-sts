@@ -3857,6 +3857,10 @@ const CODES = [
       'it accepts. Nothing was verified: the list may never come from the ' +
       'token itself (RFC 8725 section 3.1). A defect in the caller.',
     spec: 'the verification fails as an invalid token would' },
+  { code: 'STS-KEYS-0267',
+    summary: 'An XML signature was not checked: its ds:Signature carries ' +
+      'an element that is no part of a signature or a key.',
+    spec: 'refusal by the calling protocol' },
   { code: 'STS-KEYS-0275',
     summary: 'A signature in a weak algorithm other than SHA-1 (an XML ' +
       'SignatureMethod or DigestMethod in RIPEMD-160, SHA-224 or SHA3-224) ' +
@@ -16919,8 +16923,9 @@ const CODES = [
     summary: 'An LDAP connection was closed before its next message was ' +
       'read: the length the message\'s BER header declared was over ' +
       'ldap.maxMessageBytes (or, before a bind, ' +
-      'ldap.maxMessageBytesBeforeBind), or it used the indefinite length ' +
-      'LDAP does not allow. None of the message was buffered (#2220). ' +
+      'ldap.maxMessageBytesBeforeBind), it used the indefinite length ' +
+      'LDAP does not allow, or it was not an LDAP message. None of the ' +
+      'message was buffered (#2220). ' +
       'Logged at most once a minute, with a count of the rest.',
     spec: 'RFC 4511 section 5.1 — the connection is closed with no result' },
   { code: 'STS-LDAP-0306',
