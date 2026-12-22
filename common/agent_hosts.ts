@@ -824,7 +824,7 @@ class AgentHosts {
       return refused;
     }
     const owners = this.parseDnList(body.owners, 'owner');
-    if (!owners.ok) {
+    if (owners.ok === false) {
       log.debug("Leaving AgentHosts.create(). Owners refused.");
       return owners.result;
     }
@@ -836,7 +836,7 @@ class AgentHosts {
     let operators: string[] = [];
     if (this.has(body, 'operators')) {
       const parsed = this.parseDnList(body.operators, 'operator');
-      if (!parsed.ok) {
+      if (parsed.ok === false) {
         log.debug("Leaving AgentHosts.create(). Operators refused.");
         return parsed.result;
       }
@@ -846,7 +846,7 @@ class AgentHosts {
     if (this.has(body, 'roles')) {
       const parsed = this.parseTextList(body.roles, NAME_ROLES,
         TOO_MANY_ROLES);
-      if (!parsed.ok) {
+      if (parsed.ok === false) {
         log.debug("Leaving AgentHosts.create(). Roles refused.");
         return parsed.result;
       }
@@ -856,7 +856,7 @@ class AgentHosts {
     if (this.has(body, 'spiffeIds')) {
       const parsed = this.parseTextList(body.spiffeIds, NAME_SPIFFE,
         TOO_MANY_SPIFFE);
-      if (!parsed.ok) {
+      if (parsed.ok === false) {
         log.debug("Leaving AgentHosts.create(). SPIFFE refused.");
         return parsed.result;
       }
@@ -1016,7 +1016,7 @@ class AgentHosts {
         return refused;
       }
       const parsed = this.parseDnList(body.owners, 'owner');
-      if (!parsed.ok) {
+      if (parsed.ok === false) {
         log.debug("Leaving AgentHosts.update(). Owners refused.");
         return parsed.result;
       }
@@ -1035,7 +1035,7 @@ class AgentHosts {
     let operators = row.operators;
     if (touchesOperators) {
       const parsed = this.parseDnList(body.operators, 'operator');
-      if (!parsed.ok) {
+      if (parsed.ok === false) {
         log.debug("Leaving AgentHosts.update(). Operators refused.");
         return parsed.result;
       }
@@ -1045,7 +1045,7 @@ class AgentHosts {
     if (this.has(body, 'roles')) {
       const parsed = this.parseTextList(body.roles, NAME_ROLES,
         TOO_MANY_ROLES);
-      if (!parsed.ok) {
+      if (parsed.ok === false) {
         log.debug("Leaving AgentHosts.update(). Roles refused.");
         return parsed.result;
       }
@@ -1055,7 +1055,7 @@ class AgentHosts {
     if (this.has(body, 'spiffeIds')) {
       const parsed = this.parseTextList(body.spiffeIds, NAME_SPIFFE,
         TOO_MANY_SPIFFE);
-      if (!parsed.ok) {
+      if (parsed.ok === false) {
         log.debug("Leaving AgentHosts.update(). SPIFFE refused.");
         return parsed.result;
       }

@@ -863,7 +863,7 @@ class AgentProjection {
     log.debug("Entering AgentProjection.accept().");
     const body = this.record(input) || {};
     const lived = this.live(body.relationship);
-    if (!lived.ok) {
+    if (lived.ok === false) {
       const refused = this.refuse('STS-AGENT-0105', lived.sentence);
       log.debug("Leaving AgentProjection.accept(). Relationship.");
       return refused;
@@ -981,7 +981,7 @@ class AgentProjection {
     log.debug("Entering AgentProjection.onBehalfOf().");
     const body = this.record(input) || {};
     const lived = this.live(body.relationship);
-    if (!lived.ok) {
+    if (lived.ok === false) {
       const refused = this.refuse('STS-AGENT-0105', lived.sentence);
       log.debug("Leaving AgentProjection.onBehalfOf(). Relationship.");
       return refused;
@@ -1012,7 +1012,7 @@ class AgentProjection {
     log.debug("Entering AgentProjection.workloadGrant().");
     const body = this.record(input) || {};
     const lived = this.live(body.relationship);
-    if (!lived.ok) {
+    if (lived.ok === false) {
       const refused = this.refuse('STS-AGENT-0105', lived.sentence);
       log.debug("Leaving AgentProjection.workloadGrant(). " +
         "Relationship.");

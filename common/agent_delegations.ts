@@ -571,11 +571,13 @@ class AgentDelegations {
   private seq = 0;
 
   /**
-   * @param given - a store, or `{ log, errorCodes, store }`. Omitted,
-   *   a call uses the directory hooks when they exist, and the capped
-   *   Map otherwise.
+   * @param given - a store, `{ log, errorCodes, store }`, or the
+   *   logger and the error codes, no store. Omitted, a call uses
+   *   the directory hooks when they exist, and the capped Map
+   *   otherwise.
    */
-  constructor(given?: Deps | Store | null) {
+  constructor(given?: Deps | Store |
+      { log: Log, errorCodes: Deps['errorCodes'] } | null) {
     helpers.log.debug("Entering AgentDelegations.constructor().");
     const base = AgentDelegations.defaultDeps();
     if (!given) {

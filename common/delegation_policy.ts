@@ -1648,6 +1648,9 @@ export = {
   mayActNames: DelegationPolicy.mayActNames,
   decide: slot.forward('decide'),
   agentParty: slot.forward('agentParty'),
+  // The names the token exchange already asks. Client id is not resolved here.
+  agentsParent: slot.forward('agentsParent'),
+  canonicalParty: slot.forward('canonicalParty'),
   rowText: slot.forward('rowText'),
   mayActClaimFor: slot.forward('mayActClaimFor'),
   list: slot.forward('list'),
