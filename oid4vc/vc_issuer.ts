@@ -249,6 +249,16 @@ interface VcIssuerDeps {
                         (...args: any[]) => Promise<any> };
 }
 
+// The configuration has no declared field list at these readers.
+interface UntypedConfiguration {
+  type?: unknown;
+  vct?: unknown;
+  types?: unknown;
+  agentDn?: unknown;
+  agentId?: unknown;
+  agent?: unknown;
+}
+
 // c_nonce values this issuer has handed out and not yet seen used. A nonce is
 // single-use (RFC-conformant behaviour, and it makes replay visible in a test).
 // PER TRUST REALM. `realms.map()` is a Map that holds a separate one for each
@@ -2485,11 +2495,15 @@ class VcIssuer {
   private agentCredentialType(configId, subjectClaims, configuration): string {
     const { log, VCI_CONFIGS } = this.deps;
     log.debug("Entering VcIssuer.agentCredentialType().");
-    const claims = subjectClaims && typeof subjectClaims === 'object' ?
-      subjectClaims : {};
-    const asked = configuration && typeof configuration === 'object' ?
-      configuration : {};
-    const stored = VCI_CONFIGS[String(configId || '')] || {};
+    // The object was only proved to be an object.
+    const claims: UntypedConfiguration =
+      subjectClaims && typeof subjectClaims === 'object' ?
+        subjectClaims as UntypedConfiguration : {};
+    const asked: UntypedConfiguration =
+      configuration && typeof configuration === 'object' ?
+        configuration as UntypedConfiguration : {};
+    const stored: UntypedConfiguration =
+      (VCI_CONFIGS[String(configId || '')] || {}) as UntypedConfiguration;
     const candidates = [configId, asked.type, asked.vct, claims.type,
       claims.types, claims.vct, stored.type, stored.vct];
     let found = '';
@@ -2516,9 +2530,12 @@ class VcIssuer {
   private configuredAgentText(configId, configuration): string {
     const { log, VCI_CONFIGS } = this.deps;
     log.debug("Entering VcIssuer.configuredAgentText().");
-    const asked = configuration && typeof configuration === 'object' ?
-      configuration : {};
-    const stored = VCI_CONFIGS[String(configId || '')] || {};
+    // The object was only proved to be an object.
+    const asked: UntypedConfiguration =
+      configuration && typeof configuration === 'object' ?
+        configuration as UntypedConfiguration : {};
+    const stored: UntypedConfiguration =
+      (VCI_CONFIGS[String(configId || '')] || {}) as UntypedConfiguration;
     const fields = [asked.agentDn, asked.agentId, asked.agent,
       stored.agentDn, stored.agentId, stored.agent];
     let text = '';
