@@ -4774,8 +4774,9 @@ const CODES = [
     spec: 'refusal by the calling protocol' },
   { code: 'STS-KEYS-0267',
     summary: 'An XML signature was not checked: its ds:Signature carries ' +
-      'more than one SignedInfo or SignatureValue, or one of them outside ' +
-      'the XML Signature namespace.',
+      'more than one SignedInfo or SignatureValue, one of them outside ' +
+      'the XML Signature namespace, or an element that is no part of a ' +
+      'signature or a key.',
     spec: 'refusal by the calling protocol' },
   { code: 'STS-KEYS-0269',
     summary: 'A request object was encrypted with a PBES2 algorithm by a ' +
@@ -18982,8 +18983,9 @@ const CODES = [
     summary: 'An LDAP connection was closed before its next message was ' +
       'read: the length the message\'s BER header declared was over ' +
       'ldap.maxMessageBytes (or, before a bind, ' +
-      'ldap.maxMessageBytesBeforeBind), or it used the indefinite length ' +
-      'LDAP does not allow. None of the message was buffered (#2220). ' +
+      'ldap.maxMessageBytesBeforeBind), it used the indefinite length ' +
+      'LDAP does not allow, or it was not an LDAP message. None of the ' +
+      'message was buffered (#2220). ' +
       'Logged at most once a minute, with a count of the rest.',
     spec: 'RFC 4511 section 5.1 — the connection is closed with no result' },
   { code: 'STS-LDAP-0228',
