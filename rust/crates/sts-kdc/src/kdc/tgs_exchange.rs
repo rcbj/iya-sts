@@ -22,8 +22,8 @@ use super::events::{DelegationRecord, KdcEvent, Party, Token};
 use super::ports::{FastState, RoleQuestion, RoleSubject, TgsArmor};
 use super::s4u::{Impersonated, Kind, S4u};
 use super::ticket::{
-    claims_carried_by, flag, ms_of, option, pac_for_target, renew_till,
-    with_flag, PacAsk, RenewAsk, Shape, TicketClaims, TicketShape,
+    claims_carried_by, flag, ms_of, not_yet_valid, option, pac_for_target,
+    renew_till, with_flag, PacAsk, RenewAsk, Shape, TicketClaims, TicketShape,
 };
 use super::{
     components, is_tgt, joined, named, names_of, pa, tgs_reply_key, Arrival,
@@ -299,15 +299,12 @@ impl Kdc<'_> {
                 format!("the ticket expired at {}", ticket.endtime.iso()),
             ));
         }
-        if ticket
-            .starttime
-            .is_some_and(|start| ms_of(start) > at + self.skew_ms())
-        {
+        if let Some(why) = not_yet_valid(&ticket, at, self.skew_ms()) {
             return Err(plain(
                 33,
                 codes::STS_KRB_0033,
                 sname.as_ref(),
-                "the ticket is not yet valid".to_string(),
+                format!("the ticket {why}"),
             ));
         }
         if let Some(text) = self.revoked_by_sign_out(&ticket) {
@@ -939,6 +936,9 @@ impl Kdc<'_> {
                 );
             }
         };
+        if let Some(why) = not_yet_valid(&part, self.now(), self.skew_ms()) {
+            return refuse(33, format!("the additional ticket {why}"));
+        }
         if ms_of(part.endtime) + self.skew_ms() <= self.now() {
             return refuse(
                 32,

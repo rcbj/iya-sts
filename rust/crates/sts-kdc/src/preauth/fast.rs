@@ -38,7 +38,7 @@ use crate::kdc::ports::{
     CarriedIndicators, ChallengeProof, FastState, FinishReply, KdcFuture,
     Opened, OtpProof, Preauth, Refusal, TgsArmor,
 };
-use crate::kdc::ticket::{krb_time, ms_of, TicketShape};
+use crate::kdc::ticket::{krb_time, ms_of, not_yet_valid, TicketShape};
 use crate::principals::{retained_key, Principal};
 
 /// The scope an encrypted challenge is claimed in.
@@ -251,11 +251,11 @@ impl Fast<'_> {
                 format!("the armor ticket expired at {}", part.endtime.iso()),
             );
         }
-        if part.starttime.is_some_and(|t| ms_of(t) > now + skew) {
+        if let Some(why) = not_yet_valid(part, now, skew) {
             return refuse(
                 33,
                 codes::STS_KRB_0137,
-                "the armor ticket is not yet valid",
+                format!("the armor ticket {why}"),
             );
         }
         let proof =

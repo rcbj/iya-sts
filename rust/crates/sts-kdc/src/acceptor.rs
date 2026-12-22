@@ -32,6 +32,7 @@ use sts_kerberos::time::KrbTime;
 use sts_kerberos::Krb5Result;
 
 use crate::kdc::ports::{Database, KdcRandom};
+use crate::kdc::ticket::not_yet_valid;
 use crate::ports::{KdcClock, KdcMode, KdcSettings};
 use crate::preauth::fast::carried_indicators;
 use crate::principals::{retained_key, Principal};
@@ -812,6 +813,17 @@ impl Acceptor<'_> {
         }
         checks.add(within, true, format!("{shown}s"));
         let window = "ticket is inside its validity window";
+        // RFC 4120 section 3.2.3: KRB_AP_ERR_TKT_NYV.
+        let skew = (tolerance * 1000.0) as i64;
+        if let Some(why) = not_yet_valid(ticket, now, skew) {
+            let start = ticket.starttime.unwrap_or(ticket.authtime).iso();
+            checks.add(window, false, format!("it {why}; it starts {start}"));
+            return Err(self.refuse(
+                codes::STS_KRB_0279,
+                33,
+                format!("the ticket {why}"),
+            ));
+        }
         let end = ticket.endtime.iso();
         if ms_of(ticket.endtime) <= now {
             checks.add(window, false, format!("it expired at {end}"));

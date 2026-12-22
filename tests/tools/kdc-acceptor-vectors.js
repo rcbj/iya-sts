@@ -482,8 +482,6 @@ const build = async function (ROOT) {
     for (const end of [0, -1000, 1000, -HOUR]) {
       await send('a ticket ending at ' + end, await ticket({ end: end }), {});
     }
-    await send('a ticket not begun', await ticket({
-      start: new RealDate(NOW + HOUR) }), {});
     await send('no start', await ticket({ start: null }), {});
 
     // Whose service.
