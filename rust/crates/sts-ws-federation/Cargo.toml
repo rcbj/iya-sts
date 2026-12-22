@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+
+[package]
+name = "sts-ws-federation"
+version = "0.1.0"
+description = "WS-Federation 1.2's passive requestor profile (ws-federation/): the request, the sign-in response, the sign-out pages, the metadata role and a relying party's own metadata. A library; nothing here is a route yet."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sts-core.workspace = true
+sts-credentials.workspace = true
+sts-crypto.workspace = true
+sts-http.workspace = true
+sts-saml.workspace = true
+sts-ws-trust.workspace = true
+sts-xml.workspace = true
+chrono.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true
