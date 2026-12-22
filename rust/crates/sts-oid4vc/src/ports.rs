@@ -241,3 +241,24 @@ pub trait RealmDids: Send + Sync {
         asked: &VersionAsked,
     ) -> Option<HostedDid>;
 }
+
+/// What recording a value that is used once answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Claimed {
+    /// Nobody had recorded it, and it is recorded now.
+    First,
+    Used,
+    /// Nobody could be asked, in words for the log. It is never a yes.
+    Unavailable(String),
+}
+
+/// Values that are used once (`cluster_claims.js`).
+///
+/// ONE CALL IS THE CHECK AND THE RECORD, atomic over every node of the
+/// cluster, and it takes effect at once: it is no part of the caller's unit
+/// of work, so an operation that fails afterwards has still used the value.
+/// The implementation keeps a digest of the value, for the ambient realm.
+#[async_trait]
+pub trait OneTimeValues: Send + Sync {
+    async fn claim(&self, scope: &str, value: &str, ttl_ms: i64) -> Claimed;
+}

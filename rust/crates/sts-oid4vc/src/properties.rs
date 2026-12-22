@@ -28,3 +28,8 @@ pub const VP_TTL_MS: i64 = 10 * 60 * 1000;
 pub const SKEW_S: i64 = 60;
 /// How many claims a presentation request may ask for.
 pub const MAX_REQUESTED: usize = 40;
+/// How much longer than what it guards a used value is remembered.
+pub const CLAIM_SKEW_MS: i64 = 60 * 1000;
+pub const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+/// How much longer than its credential a status is kept.
+pub const STATUS_SIGNING_SKEW_MS: i64 = 60 * 1000;

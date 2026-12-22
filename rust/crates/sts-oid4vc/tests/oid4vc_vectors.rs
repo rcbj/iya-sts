@@ -40,6 +40,7 @@ use sts_oid4vc::status_codec as codec;
 use sts_oid4vc::{VcError, VcResult};
 
 mod formats;
+mod issuing;
 
 static VECTORS: OnceLock<Option<Json>> = OnceLock::new();
 

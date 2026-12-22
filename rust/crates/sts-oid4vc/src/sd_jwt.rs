@@ -30,6 +30,8 @@ use crate::status_codec::Reference;
 use crate::{VcError, VcResult};
 
 pub const MEDIA_TYPE: &str = "dc+sd-jwt";
+/// `VCI_VCT`: the type this issuer issues.
+pub const VCT: &str = "urn:iya:sts:sd-jwt-vc:identity";
 
 /// The key a credential is bound to, which a proof of possession showed.
 #[derive(Debug, Clone, Copy)]
@@ -637,15 +639,7 @@ fn check_binding(
         },
     );
     let iat = kb.get("iat").filter(|iat| truthy(Some(iat)));
-    let age = iat.map(|iat| {
-        let at = match iat {
-            Json::String(text) => {
-                text.trim_matches(js::is_space).parse().unwrap_or(f64::NAN)
-            }
-            other => other.as_f64().unwrap_or(f64::NAN),
-        };
-        asked.now_s as f64 - at
-    });
+    let age = iat.map(|iat| asked.now_s as f64 - js::to_number(Some(iat)));
     let max = asked.binding_max_age_s;
     checks.add(
         "KB-JWT freshness",

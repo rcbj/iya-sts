@@ -23,6 +23,11 @@
 //! | [`mdoc`] | `vc_mdoc.ts` |
 //! | [`mdoc_issue`] | `vc_mdoc_issue.ts` |
 //! | [`sd_jwt`] | SD-JWT VC, from `vc_issuer.ts` and `vc_verifier.ts` |
+//! | [`offers`] | `vc_offers.ts` |
+//! | [`issuer_metadata`] | the Credential Issuer Metadata of `vc_issuer.ts` |
+//! | [`proofs`] | the proofs of possession and `c_nonce`s of `vc_issuer.ts` |
+//! | [`credential_request`] | the Credential Request's rules, `vc_issuer.ts` |
+//! | [`jwt_vc`] | `jwt_vc_json`, from `vc_issuer.ts` |
 //! | [`checks`] | what each check of a presentation answered |
 //! | [`properties`] | `properties.ts` |
 //! | [`js`] | the JavaScript the sentences and values depend on |
@@ -43,18 +48,23 @@ pub mod cbor;
 pub mod checks;
 pub mod configs;
 pub mod cose_sign1;
+pub mod credential_request;
 pub mod data_integrity;
 pub mod data_model;
 pub mod did;
 pub mod did_resolver;
 pub mod error;
+pub mod issuer_metadata;
 pub mod jose_cose;
 pub mod js;
 pub mod jws;
+pub mod jwt_vc;
 pub mod mdoc;
 pub mod mdoc_issue;
 pub mod multikey;
+pub mod offers;
 pub mod ports;
+pub mod proofs;
 pub mod properties;
 pub mod sd_jwt;
 pub mod status_codec;

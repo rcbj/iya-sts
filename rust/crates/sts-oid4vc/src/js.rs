@@ -167,6 +167,22 @@ pub fn safe_index(value: Option<&Json>) -> Option<u64> {
         .map(|f| f as u64)
 }
 
+/// `Number(value)` of a JSON value a caller sent; NaN for what is none, and
+/// for the names of infinities.
+pub fn to_number(value: Option<&Json>) -> f64 {
+    match value {
+        Some(Json::Null) => 0.0,
+        Some(Json::Bool(b)) => f64::from(u8::from(*b)),
+        Some(Json::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
+        Some(Json::String(text)) => match text.trim_matches(is_space) {
+            "" => 0.0,
+            named if named.contains(['n', 'N']) => f64::NAN,
+            digits => digits.parse().unwrap_or(f64::NAN),
+        },
+        _ => f64::NAN,
+    }
+}
+
 /// `[].concat(value)`, with an absent value an empty list: what a caller
 /// means by "one or more". `null` is a value.
 pub fn many(value: Option<&Json>) -> Vec<&Json> {
