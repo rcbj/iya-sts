@@ -446,3 +446,25 @@ pub fn note_of(event: &str, protocol: &str) -> String {
         )
     }
 }
+
+/// `identityKeyOf(name)` for a plain name (no subject to resolve): trimmed,
+/// and a Kerberos-style `name@REALM` cut at its LAST `@` unless the value
+/// is a DN or a DID.
+#[tracing::instrument(level = "debug")]
+pub fn plain_identity_key(name: &str) -> String {
+    let rest = name.trim();
+    let dn = rest.split_once('=').is_some_and(|(a, _)| {
+        a.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+            && a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    });
+    let did = rest
+        .get(..4)
+        .is_some_and(|p| rest.len() > 4 && p.eq_ignore_ascii_case("did:"));
+    if dn || did {
+        return rest.to_string();
+    }
+    match rest.rfind('@') {
+        Some(at) if at > 0 => rest[..at].to_string(),
+        _ => rest.to_string(),
+    }
+}

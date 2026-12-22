@@ -323,7 +323,8 @@ async function generate() {
     renderRustDirectory({ names: names, facts: factsOf(objects),
                           links: linksIn(objects), concepts: concepts,
                           schemas: directorySchemas,
-                          fields: directoryFields }));
+                          fields: directoryFields,
+                          protectedFields: readProtected(program) }));
   log.debug("Leaving generate().");
   return authored.length;
 }

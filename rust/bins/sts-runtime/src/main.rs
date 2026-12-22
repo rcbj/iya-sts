@@ -60,6 +60,7 @@ mod identity_funnel;
 mod ldap_listener;
 mod listener;
 mod listeners;
+mod live_copy;
 mod oauth;
 mod pki;
 mod saml;
@@ -114,7 +115,7 @@ impl SocketOwners {
     #[tracing::instrument(level = "debug", skip_all)]
     async fn listen(
         &mut self,
-        settings: &Settings,
+        settings: &Arc<Settings>,
         listeners: &Arc<Listeners>,
         host: &str,
     ) {
@@ -133,6 +134,7 @@ impl SocketOwners {
                 host,
                 port("ldap.port"),
                 handlers.clone(),
+                ldap_listener::limits_of(settings),
             )
             .await
             {
@@ -170,6 +172,7 @@ impl SocketOwners {
                     port("ldap.tlsPort"),
                     applied.context,
                     handlers,
+                    ldap_listener::limits_of(settings),
                 )
                 .await
                 {

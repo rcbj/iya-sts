@@ -1932,13 +1932,16 @@ impl MemoryDirectory {
     /// Puts an entry under its DN, lower-cased as its key.
     pub fn put(&self, realm: &str, entry: StoredEntry) {
         let key = entry.dn.to_lowercase();
-        self.changed(realm, &key);
-        self.realms
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        // A WRITE IS LOGGED ONCE IT IS THERE, under the entries' lock: a
+        // reader following the log that saw the change first would read the
+        // old entry and never look again.
+        let mut realms =
+            self.realms.lock().unwrap_or_else(PoisonError::into_inner);
+        realms
             .entry(realm.to_string())
             .or_default()
-            .insert(key, entry);
+            .insert(key.clone(), entry);
+        self.changed(realm, &key);
     }
 }
 
@@ -1963,18 +1966,16 @@ impl LiveDirectory for MemoryDirectory {
             .unwrap_or_default()
     }
     fn replace_realm(&self, realm: &str, entries: Vec<StoredEntry>) {
-        self.changed(realm, "");
         let rows = entries
             .into_iter()
             .map(|e| (e.dn.to_lowercase(), e))
             .collect();
-        self.realms
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(realm.to_string(), rows);
+        let mut realms =
+            self.realms.lock().unwrap_or_else(PoisonError::into_inner);
+        realms.insert(realm.to_string(), rows);
+        self.changed(realm, "");
     }
     fn apply_entry(&self, realm: &str, key: &str, entry: Option<StoredEntry>) {
-        self.changed(realm, key);
         let mut realms =
             self.realms.lock().unwrap_or_else(PoisonError::into_inner);
         let rows = realms.entry(realm.to_string()).or_default();
@@ -1986,6 +1987,7 @@ impl LiveDirectory for MemoryDirectory {
                 rows.shift_remove(key);
             }
         }
+        self.changed(realm, key);
     }
 }
 

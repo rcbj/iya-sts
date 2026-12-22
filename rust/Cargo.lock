@@ -4695,6 +4695,7 @@ dependencies = [
  "sts-cluster",
  "sts-core",
  "sts-crypto",
+ "sts-directory",
  "sts-model",
  "sts-store",
  "tokio",
@@ -4718,6 +4719,7 @@ dependencies = [
  "sts-core",
  "sts-credentials",
  "sts-crypto",
+ "sts-directory",
  "sts-http",
  "sts-mgmt-api",
  "sts-model",
@@ -4726,6 +4728,7 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "unicode-normalization",
  "url",
 ]
 
@@ -4801,7 +4804,9 @@ dependencies = [
  "sts-authn",
  "sts-core",
  "sts-crypto",
+ "sts-directory",
  "sts-pki",
+ "tokio",
  "tracing",
 ]
 
@@ -4920,6 +4925,7 @@ dependencies = [
  "ldap3_proto",
  "serde",
  "serde_json",
+ "sts-core",
  "tokio-util",
  "tracing",
 ]

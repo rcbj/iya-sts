@@ -55,7 +55,7 @@ use sts_oauth::token_endpoint::{Signer, TokenAsk, TokenEndpoint};
 use sts_registers::applications::AppEnv;
 use sts_registers::applications::ApplicationRegistry;
 use sts_store::key_sets::KeySets;
-use sts_store::persistence::{LiveDirectory, MemoryDirectory, Persistence};
+use sts_store::persistence::{MemoryDirectory, Persistence};
 
 /// `AUTOPOST_SCRIPT`: submits the `form_post` page's form.
 const AUTOPOST_SCRIPT: &str = "(function () {\n  var f = document.getElementById(\"oauth2-form\");\n  if (f) { f.submit(); }\n})();\n";
@@ -96,8 +96,7 @@ pub struct OAuthStack {
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
     pub persistence: Arc<Persistence>,
-    pub live: Arc<MemoryDirectory>,
-    pub directory: Arc<Mutex<Directory>>,
+    copy: crate::live_copy::LiveCopy,
     pub catalogs: Arc<sts_http::i18n::Catalogs>,
     pub authorize: Arc<AuthorizationEndpoint>,
     pub tokens: Arc<TokenEndpoint>,
@@ -346,41 +345,14 @@ fn tree_realm(tree: &Directory) -> Option<usize> {
     tree.realms().iter().position(|t| t.id == id)
 }
 
-/// The cn and DN of every group a person is in, by `member`,
-/// `uniqueMember` or the person's own `memberOf` (`groupsOfUser()`).
-fn groups_of(tree: &Directory, r: usize, dn: &str) -> Vec<(String, String)> {
-    use sts_directory::EntryExt as _;
-    let person = sts_ldap::service_dn::normalize_dn(Some(dn));
-    let claimed: Vec<String> = tree
-        .get(r, dn)
-        .map(|e| {
-            e.values("memberof")
-                .iter()
-                .map(|v| sts_ldap::service_dn::normalize_dn(Some(v)))
-                .collect()
-        })
-        .unwrap_or_default();
-    let Some(t) = tree.realms().get(r) else {
-        return Vec::new();
-    };
-    let mut out: Vec<(String, String)> = t
-        .entries
-        .iter()
-        .filter(|(key, group)| {
-            !tree.group_rule(r, &group.dn, &group.attributes).is_empty()
-                && (["member", "uniquemember"].iter().any(|a| {
-                    group.values(a).iter().any(|v| {
-                        sts_ldap::service_dn::normalize_dn(Some(v)) == person
-                    })
-                }) || claimed.contains(key))
-        })
-        .map(|(_, g)| (g.dn.clone(), g.first("cn").unwrap_or("").to_string()))
-        .collect();
-    out.sort_by(|a, b| {
-        sts_ldap::service_dn::normalize_dn(Some(&a.0))
-            .cmp(&sts_ldap::service_dn::normalize_dn(Some(&b.0)))
-    });
-    out
+/// The DN and cn of every group a person is in, by their name, subject or
+/// DN: the groups that list them (`groupsOfUser()`, #1622).
+fn groups_of(tree: &Directory, r: usize, who: &str) -> Vec<(String, String)> {
+    tree.groups_of_person(r, who)
+        .groups
+        .into_iter()
+        .map(|g| (g.dn, g.cn))
+        .collect()
 }
 
 impl sts_oauth::delegation_policy::DelegationDirectory for DelegationEntries {
@@ -531,11 +503,7 @@ impl sts_registers::port::RoleDirectory for RoleEntries {
         let Some(r) = tree_realm(&tree) else {
             return Vec::new();
         };
-        let dn = tree
-            .locate(r, name)
-            .map(|e| e.dn.clone())
-            .unwrap_or_else(|| format!("uid={},{}", name, tree.users_dn(r)));
-        groups_of(&tree, r, &dn)
+        groups_of(&tree, r, name)
             .into_iter()
             .map(|(_, cn)| cn)
             .collect()
@@ -1209,6 +1177,12 @@ impl OAuthStack {
             channels: Arc::new(sts_oauth::logout_endpoint::NoChannels),
         });
         Arc::new(OAuthStack {
+            copy: crate::live_copy::LiveCopy::new(
+                settings.clone(),
+                parts.registry.clone(),
+                parts.live.clone(),
+                directory.clone(),
+            ),
             console_claim,
             logout,
             used,
@@ -1216,8 +1190,6 @@ impl OAuthStack {
             mode,
             registry: parts.registry,
             persistence: parts.persistence,
-            live: parts.live,
-            directory,
             catalogs: parts.catalogs,
             authorize,
             tokens,
@@ -1229,26 +1201,11 @@ impl OAuthStack {
     }
 
     /// The application register's directory, refilled from the live one:
-    /// every realm's tree, as the store restored it. Called once the store
+    /// what was written since the last request. Called once the store
     /// has opened, and before each request reads a client.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn reload_directory(&self) {
-        let domain = self.settings.value_of("global.domain");
-        let mut fresh = Directory::new(&sts_core::realm::base_dn_of_domain(
-            domain.as_str(),
-        ));
-        for realm in self.registry.list() {
-            if realm.id != sts_core::realm::DEFAULT_ID {
-                fresh.add_realm(&realm.id, &self.registry.base_dn_of(&realm));
-            }
-            let entries: Vec<_> =
-                self.live.realm_entries(&realm.id).into_values().collect();
-            fresh.restore(&realm.id, entries);
-        }
-        *self
-            .directory
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = fresh;
+        self.copy.reload();
     }
 
     /// The ambient realm's key set, made where it has none yet, before an

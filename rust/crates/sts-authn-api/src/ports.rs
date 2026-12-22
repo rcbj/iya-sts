@@ -72,6 +72,11 @@ pub trait SignInFacts: Send + Sync {
     /// `breached_passwords.screen(password).breached`, where
     /// `risk.breachCheckAtSignIn` asks it.
     fn breached(&self, password: &str) -> bool;
+    /// `keystore.keyedDigest(label, text)`: base64url, or none where no
+    /// digest key is held.
+    fn keyed_digest(&self, _label: &str, _text: &str) -> Option<String> {
+        None
+    }
     /// `credentials.setPasswordResetRequired(username, false)`: `pwdReset`
     /// cleared on the entry; false where it could not be written.
     fn clear_password_reset(&self, username: &str) -> bool;

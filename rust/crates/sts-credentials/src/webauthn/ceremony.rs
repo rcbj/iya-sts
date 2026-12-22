@@ -69,6 +69,12 @@ fn b64u(bytes: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
+/// `bytes.toString('base64url')`.
+#[tracing::instrument(level = "trace", skip_all)]
+pub fn to_base64url(bytes: &[u8]) -> String {
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
 /// `Buffer.from(text, 'base64url')`: lenient, as node is — characters
 /// outside the alphabet are skipped, padding and both alphabets accepted.
 #[tracing::instrument(level = "debug", skip_all)]
