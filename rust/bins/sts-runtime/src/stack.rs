@@ -994,6 +994,7 @@ impl Stack {
             limits: signin.signin.limits.clone(),
             records: records.clone(),
             logout: logout.logout.clone(),
+            announcements: admin_stack.announcements.clone(),
             serial: admin_stack.serial.clone(),
         });
         for job in families.jobs() {

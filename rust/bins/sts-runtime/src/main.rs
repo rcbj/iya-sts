@@ -62,6 +62,7 @@ mod family;
 mod family_gate;
 mod family_policy;
 mod family_scim;
+mod family_ssf;
 mod identity_funnel;
 mod ldap_listener;
 mod listener;

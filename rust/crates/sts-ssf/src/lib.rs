@@ -55,6 +55,7 @@ pub mod set;
 pub mod stream_rows;
 pub mod streams;
 pub mod subjects;
+pub mod surface;
 mod text;
 pub mod transmit;
 pub mod transmitters;

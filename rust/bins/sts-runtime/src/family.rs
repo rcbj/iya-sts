@@ -71,8 +71,7 @@ pub struct FamilyDeps {
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
     pub lifecycle: Arc<RealmLifecycle>,
-    /// What a family declares its own stores on. SCIM has none.
-    #[allow(dead_code)]
+    /// What a family declares its own stores on.
     pub handles: Arc<StoreHandles>,
     pub persistence: Arc<Persistence>,
     pub live: Arc<MemoryDirectory>,
@@ -91,6 +90,8 @@ pub struct FamilyDeps {
     /// The identity register an authentication is recorded in.
     pub records: Arc<dyn sts_authn::ports::Records>,
     pub logout: Arc<sts_logout::Logout>,
+    /// `ssf_receivers.announcements`, which the management API declares.
+    pub announcements: sts_core::realm_store::RealmMap<serde_json::Value>,
     /// The management API's one-at-a-time lock ([`Door::act`]).
     pub serial: Arc<tokio::sync::Mutex<()>>,
 }
@@ -222,7 +223,10 @@ impl Shared {
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn declare(deps: FamilyDeps) -> Families {
     let shared = Shared::new(deps);
-    Families(vec![crate::family_scim::Scim::new(shared)])
+    Families(vec![
+        crate::family_scim::Scim::new(shared.clone()),
+        crate::family_ssf::Ssf::family(shared),
+    ])
 }
 
 /// The families the runtime has.

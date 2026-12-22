@@ -2483,7 +2483,8 @@ impl Scim {
 
 // `DescriptionPages.wantsJson()`: JSON is asked for, and HTML is not asked
 // for as much.
-fn prefers_json(accept: &str) -> bool {
+// A hot path, so it carries no span.
+pub(crate) fn prefers_json(accept: &str) -> bool {
     let weight = |wanted: &str| {
         let family = wanted.split('/').next().unwrap_or("");
         accept
