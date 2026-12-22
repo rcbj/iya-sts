@@ -193,7 +193,8 @@ fn ec_width<T: openssl::pkey::HasPublic>(key: &PKeyRef<T>) -> usize {
         .unwrap_or(0)
 }
 
-fn p1363_to_der(sig: &[u8], width: usize) -> Option<Vec<u8>> {
+// No span: a hot path, one per ECDSA signature checked.
+pub(crate) fn p1363_to_der(sig: &[u8], width: usize) -> Option<Vec<u8>> {
     if width == 0 || sig.len() != 2 * width {
         return None;
     }

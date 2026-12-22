@@ -236,6 +236,15 @@ function runKerberos(t) {
         t.check(ok, what, detail);
       });
   }
+  // signWsSecurityMessage()'s twin (#444 phase 2c, `xmlenc`): the messages
+  // Rust signed in every method, verified by Node.
+  if (fs.existsSync(path.join(VECTORS, 'wss-messages-rust.json'))) {
+    require('./tools/wssec-vectors.js').checkRust(
+      path.join(__dirname, '..'), read('wss-messages-rust.json'),
+      function (ok, what, detail) {
+        t.check(ok, what, detail);
+      });
+  }
   // SAML 2.0 (#444 phase 7, `saml`): the assertions and Responses Rust
   // signed verified by Node, the artifacts Rust minted and keyed read.
   if (fs.existsSync(path.join(VECTORS, 'saml-rust.json'))) {
@@ -757,14 +766,25 @@ function xmlEncryption(t, vectors, node) {
     });
   });
   vectors.cases.forEach(function (row) {
-    const settings = row.settings || [];
+    const settings = (row.settings || []).slice();
     let opened;
     try {
       settings.forEach(function (one) {
         config.setOverride(one[0], one[1]);
       });
-      opened = crypto.decryptElement(row.xml,
-        node.recipients[row.recipient].privateKeyPem, {});
+      // A composite ML-KEM (#2696) only on the surface that listed it.
+      const open = function () {
+        opened = crypto.decryptElement(row.xml,
+          node.recipients[row.recipient].privateKeyPem, {});
+      };
+      if (row.xmlComposites) {
+        settings.push(['wstrust.xmlComposites', row.xmlComposites]);
+        config.setOverride('wstrust.xmlComposites', row.xmlComposites);
+        require('../common/signature_policy')
+          .xmlSurfaceMiddleware('wstrust')({}, {}, open);
+      } else {
+        open();
+      }
     } finally {
       settings.slice().reverse().forEach(function (one) {
         config.clearOverride(one[0]);
@@ -881,9 +901,6 @@ async function krb5CodecFromRust(t, v) {
   };
   const same = function (/** @type {any} */ a, /** @type {any} */ b) {
     return JSON.stringify(canon(a)) === JSON.stringify(canon(b));
-  };
-  const tlvOf = function (/** @type {Uint8Array} */ b) {
-    return asn1.readTlv(b, 0);
   };
   /** @type {Object<string, Array<Function>>} */
   const KINDS = {

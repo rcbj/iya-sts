@@ -75,9 +75,11 @@ Node needs its barrier between workers; Rust needs one only between nodes.
 * `Persistence::flush()` stores everything journalled by anybody, and
   `CommitGate` holds the answer until it has. A failed commit is a 503, but the
   write stays in memory and is retried. **Nothing is ever rolled back.**
-* One flush is up to four transactions, in the order directory, realms,
-  settings, minted rows. Node's is one, with the realms first. A crash in
-  between can leave a directory row whose realm does not exist.
+* One flush is ONE transaction since 2026-12-22, in Node's order: realms,
+  settings, key rows, directory, minted rows. It was up to four, directory
+  first. The committer's store half is there: `Committer::commit(batch,
+  poison)` in `sts-store` takes one batch of the five parts and answers what
+  became of it (stored, stored in part, refused, not stored, in doubt).
 * A conflict with another NODE is already settled: a three-way merge for a
   directory entry (`merge.rs`), the store's own `merge_row` for a minted row,
   a tombstone that wins over a later write, an epoch for key sets.
@@ -335,14 +337,15 @@ files that hold these stores compile unchanged. What does change:
 | `sts-guards` | the checks of 5.3; no bare `tokio::spawn`; an outbound write asks `inside_unit()` |
 
 **Order of work**: (1) one transaction per flush, realms first, which is right
-under every design; (2) the unit and the stores, with units off by default
+under every design (done, 2026-12-22); (2) the unit and the stores, with units off by default
 (`persistence.atomicUnits`); (3) the committer; (4) the doors, one protocol at
 a time; (5) partner calls and jobs. Each step leaves the runtime working.
 
 **Tests under real concurrency:**
 
 * **A model checked in every order.** The write set, the check and the
-  publication are small and use only locks, so `loom` can run two and three
+  publication are small and use only locks, so `loom` (a dev-dependency of
+  `sts-store`; `tests/publish_model.rs` is the first model) runs two and three
   units through every interleaving. The properties: a reader sees all of a unit
   or none; a checked key is spent once; a rolled-back unit leaves no trace.
 * **Random histories.** Many threads move amounts between keys on a

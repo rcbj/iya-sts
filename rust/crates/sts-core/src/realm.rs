@@ -227,6 +227,26 @@ impl RealmRegistry {
         held
     }
 
+    /// Changes a defined realm in place, under the lock every reader and
+    /// writer of the registry takes; `None` for one not defined. A copy read
+    /// before and inserted after would lose what another thread changed in
+    /// between, and define a realm again that was removed meanwhile. `f`
+    /// runs under the lock, so it reads nothing of the registry. No span:
+    /// its callers have one, and `f` is a few assignments (hot path).
+    pub fn update(
+        &self,
+        id: &str,
+        f: impl FnOnce(&mut Realm),
+    ) -> Option<Arc<Realm>> {
+        let mut defined =
+            self.defined.write().unwrap_or_else(PoisonError::into_inner);
+        let held = defined.get_mut(id)?;
+        let mut next = (**held).clone();
+        f(&mut next);
+        *held = Arc::new(next);
+        Some(held.clone())
+    }
+
     /// Forgets a defined realm; the default realm cannot be.
     pub fn forget(&self, id: &str) -> bool {
         self.defined
