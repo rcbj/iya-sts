@@ -177,7 +177,7 @@ class World {
     const stage = this.stage;
     stage.set({ service: { acceptEncryptedElements: true,
       encryptionAlgorithm: 'aes256-gcm', keyTransportAlgorithm: 'rsa-oaep' },
-    realm: c.realm }, this.keys, []);
+    apps: c.protected, realm: c.realm }, this.keys, []);
     const helpers = this.helpers;
     const verifies = function () {
       return !c.development;
@@ -751,4 +751,5 @@ async function build(at) {
 }
 
 module.exports = { build: build, World: World, worldOf: worldOf,
-                   ticketText: ticketText };
+                   ticketText: ticketText, ISSUER: ISSUER, BASE: BASE,
+                   NOW_S: NOW_S };

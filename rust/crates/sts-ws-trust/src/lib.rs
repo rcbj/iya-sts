@@ -14,6 +14,9 @@
 //! | [`request`] | `ws-trust/wstrust.ts`: what a RequestSecurityToken asks |
 //! | [`credential`] | `ws-trust/wstrust.ts`: where a credential is read |
 //! | [`verification`] | `ws-trust/wstrust.ts`: whether it is good, and whose |
+//! | [`token`] | `ws-trust/wstrust.ts`: an assertion or a JWT issued |
+//! | [`ticket`] | `ws-trust/wstrust.ts`: a Kerberos token issued |
+//! | [`operation`] | `ws-trust/wstrust.ts`: one request, answered |
 //! | [`protection`] | the switches and maps the next three read |
 //! | [`xpath`] | `ws-trust/ws_encryption.ts`: the expressions of a map |
 //! | [`encryption`] | `ws-trust/ws_encryption.ts` |
@@ -38,9 +41,12 @@ pub mod integrity;
 pub mod metadata;
 pub mod mex;
 pub mod model;
+pub mod operation;
 pub mod protection;
 pub mod request;
 pub mod soap;
+pub mod ticket;
+pub mod token;
 pub mod verification;
 pub mod xml_format;
 pub mod xpath;

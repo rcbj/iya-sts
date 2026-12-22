@@ -298,7 +298,8 @@ pub trait Directory: Send + Sync {
     /// its client_id. The name is trimmed and never empty.
     fn application(&self, name: &str) -> Option<Application>;
     /// `appliesToApplication()`: the identifier of the application an
-    /// address belongs to. The address is trimmed and never empty.
+    /// address belongs to, or else of the one it names outright. The
+    /// address is trimmed and never empty.
     fn application_at(&self, address: &str) -> Option<String>;
     fn account_disabled(&self, name: &str) -> bool;
 }

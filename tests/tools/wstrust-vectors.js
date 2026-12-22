@@ -1191,7 +1191,9 @@ async function build(ROOT) {
            protection: await require('./wstrust-protection-vectors.js')
              .build(at),
            credentials: await require('./wstrust-credential-vectors.js')
+             .build(at),
+           operations: await require('./wstrust-operation-vectors.js')
              .build(at) };
 }
 
-module.exports = { build: build };
+module.exports = { build: build, names: names, pieces: pieces };
