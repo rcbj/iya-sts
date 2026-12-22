@@ -53,6 +53,10 @@ fn err(message: impl Into<String>) -> XmlError {
     XmlError(message.into())
 }
 
+fn outside_root() -> XmlError {
+    err("the document has text outside its root element")
+}
+
 pub type XmlResult<T> = Result<T, XmlError>;
 
 /// JavaScript's `\s`: the whitespace `common/xml_parser.js`'s pattern skips
@@ -266,7 +270,8 @@ impl Document {
     /// Parses a whole document, refusing anything not well-formed.
     pub fn parse(xml: &str) -> XmlResult<Document> {
         let mut doc = Document::new();
-        let children = doc.parse_into(xml, &[])?;
+        let children = doc.parse_into(xml, &[], true)?;
+        let children = doc.document_children(children)?;
         for child in children {
             doc.append(Document::ROOT, child);
         }
@@ -453,6 +458,64 @@ impl Document {
         }
     }
 
+    /// What may stand beside the root: comments, processing instructions and
+    /// white space (XML 1.0 productions 1, 22 and 27). A second root, text
+    /// and a second declaration are refused, as `validation.js`'s
+    /// `parseXml()` refuses them: xmldom reports text there as an `error`,
+    /// which that function makes a refusal. **CDATA after the root is refused
+    /// too, where xmldom keeps it**: production 27 has no character data in
+    /// it.
+    ///
+    /// White space at the very end is dropped, as xmldom drops it, and kept
+    /// anywhere else.
+    fn document_children(&self, top: Vec<NodeId>) -> XmlResult<Vec<NodeId>> {
+        let mut root = None;
+        let mut out = Vec::with_capacity(top.len());
+        let last = top.len().saturating_sub(1);
+        for (at, id) in top.into_iter().enumerate() {
+            match self.kind(id) {
+                NodeKind::Element(e) => {
+                    if root.is_some() {
+                        return Err(err(format!(
+                            "a document has one root element, and a second, \
+                             <{}>, follows it",
+                            e.name()
+                        )));
+                    }
+                    root = Some(id);
+                }
+                NodeKind::Text(t) => {
+                    // xmldom's `\s` at the end, and XML's `S` elsewhere. It
+                    // has made NEL a line feed by then.
+                    let ends = at == last && root.is_some();
+                    let blank = |c: char| {
+                        matches!(c, ' ' | '\t' | '\n' | '\r')
+                            || (ends && (js_space(c) || c == '\u{85}'))
+                    };
+                    if !t.chars().all(blank) {
+                        return Err(outside_root());
+                    }
+                    if ends {
+                        continue;
+                    }
+                }
+                NodeKind::CData(_) => return Err(outside_root()),
+                NodeKind::Pi { target, .. }
+                    if target.eq_ignore_ascii_case("xml")
+                        && (at > 0 || target != "xml") =>
+                {
+                    return Err(err(
+                        "an XML declaration stands only at the start of a \
+                         document",
+                    ));
+                }
+                _ => {}
+            }
+            out.push(id);
+        }
+        Ok(out)
+    }
+
     /// The namespace bindings in scope at an element, from its `xmlns`
     /// attributes and its ancestors' (xmldom's view: declarations are
     /// attributes).
@@ -511,13 +574,14 @@ impl Document {
         xml: &str,
         context: &[(String, String)],
     ) -> XmlResult<Vec<NodeId>> {
-        self.parse_into(xml, context)
+        self.parse_into(xml, context, false)
     }
 
     fn parse_into(
         &mut self,
         xml: &str,
         context: &[(String, String)],
+        whole: bool,
     ) -> XmlResult<Vec<NodeId>> {
         // `xml_parser.js`'s DOMParser refuses ahead of any parse
         // (STS-CORE-0174 there, which its callers then report under their
@@ -576,6 +640,10 @@ impl Document {
                     pending_text.push_str(&text.xml10_content());
                 }
                 Event::GeneralRef(reference) => {
+                    // `&#32;` is a reference and not white space.
+                    if whole && stack.is_empty() {
+                        return Err(outside_root());
+                    }
                     let resolved =
                         match reference.resolve_char_ref().map_err(|e| {
                             err(format!("a bad character reference: {}", e))
@@ -650,14 +718,9 @@ impl Document {
             return;
         }
         let content = std::mem::take(text);
-        // Text outside the root is whitespace in a well-formed document, and
-        // it is kept as the document's own child — xmldom keeps it, and the
-        // serialized document is compared with xmldom's byte for byte. No
-        // canonical form sees it: C14N here always starts at an element.
-        // AFTER the root it is dropped, as xmldom drops it.
-        if stack.is_empty() && top.iter().any(|&n| self.element(n).is_some()) {
-            return;
-        }
+        // Beside a document's root it is white space, kept as the document's
+        // own child as xmldom keeps it (`document_children()`), because the
+        // serialized document is compared with xmldom's byte for byte.
         let id = self.alloc(NodeKind::Text(content));
         self.place(id, stack, top);
     }
@@ -790,11 +853,8 @@ impl Document {
                 out.push_str(&format!("<!--{}-->", t));
             }
             NodeKind::Pi { target, data } => {
-                if data.is_empty() {
-                    out.push_str(&format!("<?{}?>", target));
-                } else {
-                    out.push_str(&format!("<?{} {}?>", target, data));
-                }
+                // The space even with no data, as XMLSerializer writes it.
+                out.push_str(&format!("<?{} {}?>", target, data));
             }
         }
     }
@@ -854,6 +914,16 @@ mod tests {
         assert!(Document::parse("<a>&nope;</a>").is_err());
         assert!(Document::parse("<a x='1' x='2'/>").is_err());
         assert!(Document::parse("").is_err());
+    }
+
+    /// A fragment keeps everything beside its elements.
+    #[test]
+    fn a_fragment_has_as_many_roots_as_it_likes() {
+        let mut doc = Document::new();
+        let nodes = doc.parse_fragment("x<a/>y<b/>&amp;z", &[]).unwrap();
+        let text: Vec<String> =
+            nodes.iter().map(|&n| doc.serialize_node(n)).collect();
+        assert_eq!(text, ["x", "<a/>", "y", "<b/>", "&amp;z"]);
     }
 
     #[test]
