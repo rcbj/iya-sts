@@ -15707,6 +15707,23 @@ async function csrProofOfPossession(csr, spkiPem, desc) {
   return !!ok;
 }
 
+// THE ACT THAT REPLACED THE ROOT AND REBUILT THE PROCESS BRANCH UNDER IT
+// (#3102), said to the request answering it: `admin-ui/pki_admin.ts`'s
+// `rebuildEveryScope()` calls this once the process branch is rebuilt, and
+// `keystore.listenerRootReplaced()` marks the answer, which the front
+// process holds until its listener chains to the new Root. Nothing else
+// calls it: an act that moves the Root and leaves the branches (import-ca,
+// `ensureRoot()`) has no new listener chain coming.
+/**
+ * Says, in the answering request's context, that its act replaced the
+ * service Root and rebuilt the process branch under it.
+ */
+function listenerRootReplaced() {
+  log.debug('Entering listenerRootReplaced().');
+  keystore.listenerRootReplaced();
+  log.debug('Leaving listenerRootReplaced().');
+}
+
 module.exports = {
   verifyChain: verifyChain,
   issueOutsideHierarchy: issueOutsideHierarchy,
@@ -15790,6 +15807,7 @@ module.exports = {
   buildsSettled: buildsSettled,
   buildScope: buildScope,
   repairBranch: repairBranch,
+  listenerRootReplaced: listenerRootReplaced,
   ensureScope: ensureScope,
   describeScope: describeScope,
   describeTree: describeTree,

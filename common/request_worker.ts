@@ -326,6 +326,15 @@ const PROTOCOL_WORKER_HEADER = 'x-sts-pool-protocol-worker';
 // `common/revoking_writes.ts` names it and `request_pool.js` spells it too;
 // `tests/revoking_writes.js` compares the three.
 const REVOKING_HEADER = 'x-sts-pool-revoking';
+// The header a worker marks an answer with when this worker saved the
+// service Root's or the process branch's hierarchy row while answering it,
+// carrying the SHA-256 fingerprint of the Root it holds then, so the front
+// process forwards it only once its own listener presents a chain under that
+// Root (#3102; `request_pool.js`, `holdForListener()`). `request_pool.js`
+// spells it too, and `tests/front_listener_hold.js` compares the two.
+const LISTENER_ROOT_HEADER = 'x-sts-pool-listener-root';
+// The property an answer carries when its request saved a new service Root.
+const LISTENER_ROOT_FLAG = Symbol('stsListenerRoot');
 // How many revocations came after their answer's headers had gone.
 let lateRevocations = 0;
 
@@ -592,6 +601,118 @@ class RequestWorker {
     res.setHeader(REVOKING_HEADER, '1');
     log.debug('Leaving RequestWorker.markRevokingAnswer(). Marked.');
     return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // A NEW SERVICE ROOT, SAID ON THE ANSWER OF THE REQUEST THAT MADE IT
+  // (#3102, 2026-12-20). The act that replaces the Root and rebuilds the
+  // process branch under it (`pki_admin.ts`, `rebuildEveryScope()`) tells
+  // `installListenerRootMarker()`'s observer, inside that request's own
+  // context; the observer flags THAT answer (`currentResponse`, the revoking
+  // marker's arrangement), and its `writeHead()` carries
+  // LISTENER_ROOT_HEADER with the fingerprint of the Root this worker holds
+  // then. The front process owns the socket and re-issues its certificate
+  // when the branch reaches it, which on MariaDB took nine seconds after
+  // `build-root` had answered (run 50660909304); it holds the answer until
+  // its listener chains to that Root. A request in flight beside it carries
+  // no flag, a rollback of the service row clears it, and an error answer
+  // is never marked (the two reviews of #3103).
+  // A HOT PATH (every dispatched request): no Entering/Leaving pair in
+  // markListenerAnswer() or its writeHead() wrapper, which would drown the
+  // log.
+  // ---------------------------------------------------------------------------
+  /**
+   * Wraps one answer's `writeHead()` so that it carries LISTENER_ROOT_HEADER
+   * when the request it answers saved a new service Root
+   * (`flagListenerRoot()`).
+   *
+   * @param res - the answer
+   * @param rootFingerprint - answers the fingerprint of the service Root this
+   *   process holds, or '' when it holds none
+   */
+  static markListenerAnswer(res: http.ServerResponse,
+                            rootFingerprint: () => string): void {
+    const writeHead = res.writeHead;
+    (res as any).writeHead = function (this: any, ...args: any[]): any {
+      // A FAILED ACT IS ANSWERED AT ONCE (the second review of #3103): an
+      // error answer replaced nothing a client needs to verify.
+      // 400: the first status that is not a success or a redirect.
+      const status = Number(args[0]) || res.statusCode;
+      if ((res as any)[LISTENER_ROOT_FLAG] && !res.headersSent &&
+          status < 400) {
+        const fingerprint = rootFingerprint();
+        if (fingerprint) {
+          res.setHeader(LISTENER_ROOT_HEADER, fingerprint);
+        }
+      }
+      return (writeHead as any).apply(res, args);
+    };
+  }
+
+  /**
+   * Flags the answer in flight in this context, if there is one, as the
+   * answer of a request whose act replaced the service Root and rebuilt the
+   * process branch, or clears that flag after a rollback. Outside a request
+   * (a job's body) there is no answer, and nothing is flagged.
+   *
+   * @param res - the answer in flight; `currentResponse`'s when omitted
+   * @param replaced - false to clear the flag (a rollback); true otherwise
+   * @returns whether an answer was flagged
+   */
+  static flagListenerRoot(res?: http.ServerResponse,
+                          replaced?: boolean): boolean {
+    log.debug('Entering RequestWorker.flagListenerRoot().');
+    const answer = res || currentResponse.getStore();
+    if (!answer || answer.headersSent) {
+      log.debug('Leaving RequestWorker.flagListenerRoot(). No answer to ' +
+                'flag.');
+      return false;
+    }
+    // `replaced === false` is a rollback of the service row: the mark goes.
+    (answer as any)[LISTENER_ROOT_FLAG] = replaced !== false;
+    log.debug('Leaving RequestWorker.flagListenerRoot(). ' +
+              (replaced !== false ? 'Flagged.' : 'Cleared.'));
+    return true;
+  }
+
+  /**
+   * Installs the keystore's observer of a new service Root in this worker.
+   * Called once, after the protocol stack is loaded.
+   */
+  installListenerRootMarker(): void {
+    const { log } = this.deps;
+    log.debug('Entering RequestWorker.installListenerRootMarker().');
+    require('./keystore').onListenerRootSaved(function (
+      replaced: boolean): void {
+      RequestWorker.flagListenerRoot(undefined, replaced);
+    });
+    log.debug('Leaving RequestWorker.installListenerRootMarker().');
+  }
+
+  /**
+   * The SHA-256 fingerprint of the service Root this process holds, or ''.
+   *
+   * @returns the fingerprint, colon-separated hex as node spells it
+   */
+  static heldRootFingerprint(): string {
+    log.debug('Entering RequestWorker.heldRootFingerprint().');
+    let fingerprint = '';
+    try {
+      const root = require('./pki').serviceRoot();
+      if (root && root.certificatePem) {
+        // Through the one crypto door (#2647), as every certificate read is.
+        fingerprint = String(require('./crypto')
+          .parseCertificate(root.certificatePem).fingerprint256 || '');
+      }
+    } catch (e) {
+      // No Root, or one that will not parse: the answer goes unmarked and is
+      // forwarded at once, as every answer was before #3102.
+      log.debug('Caught in RequestWorker.heldRootFingerprint(): ' +
+                ((e && (e as Error).message) || e));
+      fingerprint = '';
+    }
+    log.debug('Leaving RequestWorker.heldRootFingerprint().');
+    return fingerprint;
   }
 
   /**
@@ -928,6 +1049,8 @@ class RequestWorker {
       // IN THE RESPONSE'S OWN CONTEXT. Everything the handler does — including
       // a sign-out reaching `ldap_server.js` several modules down — can find
       // the answer it is going to ride out on. See currentResponse.
+      RequestWorker.markListenerAnswer(res,
+                                       RequestWorker.heldRootFingerprint);
       currentResponse.run(res, function () {
         app(req, res);
       });
@@ -1887,6 +2010,7 @@ class RequestWorker {
       // And the marker a revocation is said with (the review of #879), for
       // the same reason: the funnels that call it are loaded now.
       this.installRevokingMarker();
+      this.installListenerRootMarker();
       // And the SPIFFE listeners as they were at fork (#337); every later
       // reconcile arrives on the listener above.
       if (message.spiffeBindings) {
@@ -1931,6 +2055,18 @@ export = {
   PROTOCOL_WORKER_HEADER: PROTOCOL_WORKER_HEADER,
   // And the revoking answer's (the review of #879).
   REVOKING_HEADER: REVOKING_HEADER,
+  LISTENER_ROOT_HEADER: LISTENER_ROOT_HEADER,
+  markListenerAnswer: RequestWorker.markListenerAnswer,
+  flagListenerRoot: RequestWorker.flagListenerRoot,
+  // Runs `fn` as the request answered by `res` would run (#3102's test).
+  runInResponse: function (res: http.ServerResponse, fn: () => any): any {
+    log.debug('Entering runInResponse().');
+    log.debug('Leaving runInResponse().');
+    return currentResponse.run(res, fn);
+  },
+  installListenerRootMarker:
+    worker.installListenerRootMarker.bind(worker) as
+      RequestWorker['installListenerRootMarker'],
   // The marker's one decision, for a test with a response of its own.
   markRevokingAnswer: RequestWorker.markRevokingAnswer,
   // Installing the directory mirror, exported so that a test can put this

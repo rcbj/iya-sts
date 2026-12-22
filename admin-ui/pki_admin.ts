@@ -748,6 +748,13 @@ class PkiAdmin {
       if (built.ok) {
         done += 1;
         await self.recertifyScope(scopes[i]);
+        // THE PROCESS BRANCH IS UNDER THE NEW ROOT NOW (#3102): this act's
+        // answer is held by the front process until its listener presents
+        // a chain under it. Only here, where the branch was rebuilt in the
+        // same act — a Root moved without its branch has no chain coming.
+        if (scopes[i] === pki.PROCESS_SCOPE) {
+          pki.listenerRootReplaced();
+        }
       } else {
         log.error(errorCodes.tag('STS-PKI-0104') + 'pki_admin: the "' +
                   scopes[i] + '" ' +

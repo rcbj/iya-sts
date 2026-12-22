@@ -993,6 +993,110 @@ responder knows every node's listener. What a node presents again after a
 restart is therefore read from its OWN row of `tls.listenerKeys`, never off
 the slot (*THE LISTENER KEY IS KEPT PER NODE*, below).
 
+## AND `build-root` ANSWERS ONLY ONCE THE FRONT PROCESS'S LISTENER CHAINS TO IT (#3102, 2026-12-20)
+
+**Everything above re-issues the listener EVENTUALLY, and the answer did not
+wait for it.** Full Tests run 50660909304, `mode (mariadb)`:
+`sts_console_after_root`'s second `build-root` answered 200 at 18:31:18.4 on
+worker 4, the front process logged *the process branch under it has not
+arrived yet* several hundred times, and re-issued the listener at
+18:31:27.5. For those nine seconds `/pki/ca/service/root.cer` on the
+revocation listener published the new Root and the main port presented a
+chain under the old one, and the job, which fetched the anchor the moment
+the answer came, failed `UNABLE_TO_GET_ISSUER_CERT_LOCALLY`.
+
+**Why it was late**: where the store merges a certificate authority's row,
+the worker's broadcast is only a nudge to read the row
+(`keystore.adoptPki()`), and the worker sends it when it HOLDS the row,
+before the row commits. The front's read found the old branch, and the new
+one waited for the front's change-log pull, which under that run's load took
+nine seconds. The docs promise more than that: *Every branch is re-issued
+under the new Root in the same act* (`docs/v1.1.0/pki.md`), so this was a
+defect and not a contract the job had to wait out.
+
+**The fix is develop's settings catch-up's shape (#2019, not on 1.1.x) for
+a different row, and the revoking mark's (`x-sts-pool-revoking`) for the
+header.** The act that replaces the Root
+AND rebuilds the process branch under it in the same act —
+`admin-ui/pki_admin.ts`'s `rebuildEveryScope()`, which both build-root and
+the HSM re-key of the Root run — calls `pki.listenerRootReplaced()` once
+the process branch is rebuilt. That tells the keystore's observer
+(`keystore.onListenerRootSaved()`), which `request_worker.ts`'s
+`installListenerRootMarker()` installs: it flags the answer of THAT request,
+found through its own async context (`currentResponse`, the revoking
+marker's arrangement), and that answer's `writeHead()` carries
+`x-sts-pool-listener-root`, the SHA-256 fingerprint of the Root the worker
+holds then. The front holds it (`holdForListener()`): it reads both rows
+from the store, runs one listener pass, and asks
+`listenerChainsTo(fingerprint)` — the Root held here IS that one, and
+`strandedListenerCertificates()` is empty — looking again every
+`LISTENER_HOLD_RETRY_MS` until `LISTENER_HOLD_MS` (20 s, under the 30 s
+branch fallback) runs out, when it forwards the answer anyway under
+`STS-WORKER-0060`. It never builds a branch: the pass is the
+`buildBranch: false` one. `tests/front_listener_hold.js` holds both halves.
+The header is one of `common/request_headers.ts`'s internal names.
+
+**Three things the first version got wrong (the review of #3103).**
+* **It held answers that had nothing to do with it.** The mark was a
+  process-wide count of saves of the service and process rows, so a token
+  or a SCIM write merely in flight beside a build-root, or an answer during
+  which `adoptPki()` re-asserted a stale copy, waited with it. Now only the
+  saving request is marked, and only when the Root `/pki/ca/service/root.cer`
+  would serve has changed: a branch, a re-assert or a CRL number marks
+  nothing, and a job's save has no answer to mark.
+* **Every held answer ran its own loop.** Answers held for one Root now
+  share ONE wait (`sharedListenerWait()`); one that joins late shares its
+  deadline.
+* **The budget was read only between looks.** A store read that stalled
+  (`applyStoredChange()`'s own-write rounds, an untimed `loadKey()`) held a
+  look, and the answer, without limit, and `STS-WORKER-0060` was never
+  logged. Each step of a look is now bounded by the time left
+  (`withinMs()`, a timeout cleared when the step settles).
+
+**And two more the second review found.**
+* **A Root moved without its branch was marked.** The mark fired on any
+  save that changed the Root, so `import-ca` with a Root (which leaves every
+  branch under the old one and asks for a Rebuild) and `ensureRoot()`
+  building a missing Root inside a sign-in each waited the whole budget for
+  a chain nobody was building, and logged a false `STS-WORKER-0060`. Now
+  only the act that rebuilt the branch says so: `rebuildEveryScope()`, which
+  only `build-root` and the HSM Root re-key call, through
+  `pki.listenerRootReplaced()`.
+* **A rollback stamped the failed act's answer.** On develop
+  `restorePki()` of the service row CLEARS the mark (`observer(false)`).
+  1.1.x rolls no hierarchy save back (#1590 P3 is not on this line), so
+  nothing here clears it; an error answer is never marked, so a failed
+  build-root is answered at once.
+
+**And the third review took one of those fixes back and found one more.**
+* **THERE IS NO EARLY EXIT FOR "THE ROOT IS HERE AND ITS BRANCH IS NOT".**
+  The second round added one (three seconds of this process holding the
+  new Root while the stored process branch did not hang from it). That is
+  exactly the state `listenerAwaitsBranch()` describes as a Root published
+  ahead of its branch, the window this hold exists to wait out: a
+  `*process` read that lagged, answered pending or threw sent the answer
+  after three seconds, at debug, with the port still on the old chain,
+  which is #3102 again. Now that only an act that rebuilt the branch is
+  marked, a branch is always coming, so the guard had no case left. A wait
+  that does not converge runs the whole `LISTENER_HOLD_MS` and logs
+  `STS-WORKER-0060`, which is the truth.
+* **An answer held for a Root replaced AGAIN waited the whole budget** (two
+  build-roots, or a build-root and an HSM re-key, answered by two workers),
+  and logged a false `STS-WORKER-0060`. The wait now ends as SUPERSEDED, at
+  debug, when the Root this process holds after a look is neither the one
+  asked for nor the one held when the wait began (recorded per wait, since
+  the wait is shared by fingerprint) AND the listener chains to it
+  (`tls.heldRootFingerprint()`, `tls.listenerChainsTo()`). So a superseded
+  answer never goes out while the port is on a stale chain. One limit: if
+  this process already held the later Root when the wait began, it cannot
+  tell it from the old one, and the wait runs out as before.
+
+**What it does not cover is another NODE.** Each node re-issues its own
+listener when the two rows reach it through the change log, and no answer of
+this node passes through another node's front, so a client behind a balancer
+can still meet a node that has not caught up. Closing that would need every
+node to acknowledge a hierarchy before the answer, which nothing here does.
+
 ## THE SOCKETS THIS MODULE DOES NOT HOLD ARE TOLD TOO (2026-09-21)
 
 **`build-root` re-keyed the main port and the debugger and left two sockets
