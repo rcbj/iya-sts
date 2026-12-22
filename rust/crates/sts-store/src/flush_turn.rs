@@ -26,7 +26,7 @@ pub(crate) struct FlushTurn {
 }
 
 impl FlushTurn {
-    // Not a hot path, but it only builds the lock [`Self::run`] takes: no span.
+    #[tracing::instrument(level = "debug")]
     pub(crate) fn new() -> FlushTurn {
         FlushTurn {
             started: AtomicU64::new(0),
