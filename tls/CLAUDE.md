@@ -1723,8 +1723,8 @@ things in this module's policy, all fixed here.
   cannot be withheld without closing it (they are built in the flight the
   verdict is reached in). So the TICKETS are what is recorded:
   - **a full handshake notes each kind's verdict on its socket**
-    (`recordVerdict()`: `guards` by `holdChainGuardVerdict()`,
-    `demoteWeakHashChain()` and the curve guard's handler, `paths` by
+    (`recordVerdict()`: `guards` by `holdChainGuardVerdict()` and the
+    curve guard's handler, `hash` by `demoteWeakHashChain()`, `paths` by
     `pathVerdictOfResumption()`, under paranoid PKI mode too), and its
     tickets are recorded in `tls.verifiedTickets`
     (`common/revocation_status.js`, which argues the store and its
@@ -1758,9 +1758,17 @@ things in this module's policy, all fixed here.
     demoted (`STS-TLS-0058`) when the row lacks one or there is none. LDAPS
     and the debugger ask the path rules only under paranoid PKI mode, so a
     session made there before the mode was on is demoted once it is on,
-    and one made under it verifies once it is off. Paranoid mode's `held`
-    and the leaf's own fields are asked beside the row, never in its
-    place;
+    and one made under it verifies once it is off. **The hash guard is
+    `hash`, a kind of its own (the review of #3137)**: it refuses a 224-bit
+    link only in product with `tls.acceptSha224ClientCertificates` off
+    (`hashGuardAskedNow()`), so every verified chain is read for one in
+    every mode, none notes `hash: true`, and a link development or the
+    setting admits notes nothing. Sharing `guards` with the curve guard,
+    a session made in development (or under the setting) from a SHA-224
+    Intermediate's chain resumed verified after a switch to product (or
+    after the setting went off), where a full handshake is refused.
+    Paranoid mode's `held` and the leaf's own fields are asked beside the
+    row, never in its place;
   - **a row on its way is a barrier away, not a timeout**: on a listener
     sealing tickets under the key the nodes share
     (`resumptionMayComeFromAnotherNode()`, `session_tickets.sharesKey()` of

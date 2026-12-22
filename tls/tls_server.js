@@ -3375,6 +3375,19 @@ function nonNistCurvePeerCertificate(socket) {
 // `holdChainGuardVerdict()` below is what a resumption of one meets, on
 // this node or another (#3082).
 //
+// **ITS OWN KIND, `hash`, AND ONLY WHEN THE CHAIN NEEDS NOTHING ADMITTED
+// (the review of #3137).** This guard is asked only in product and admits a
+// link while `tls.acceptSha224ClientCertificates` is on, where #212's curve
+// guard is asked always; sharing `guards` with it recorded a chain with a
+// SHA-224 Intermediate, made in development or under the setting, as having
+// passed, so a resumption after a switch to product, or after the setting
+// went off, verified where a full handshake is refused. So every verified
+// full handshake's chain is read for a 224-bit link in every mode: none
+// notes `hash: true`; a refusal notes `hash: false`; a link admitted (by
+// development or by the setting) notes NOTHING, so the ticket's row lacks
+// `hash` and a resumption is demoted once the guard is asked again
+// (`hashGuardAskedNow()`, `holdChainGuardVerdict()`).
+//
 // Shared state: none of its own. The record of verified tickets is
 // `revocation_status`'s store, argued there.
 // ---------------------------------------------------------------------------
@@ -3389,34 +3402,47 @@ function nonNistCurvePeerCertificate(socket) {
  */
 function demoteWeakHashChain(socket, read, label) {
   log.debug("Entering demoteWeakHashChain().");
-  if (serviceMode.usesBrokenAlgorithms() || !read || !read.chain.length ||
-      socket.authorized !== true) {
+  const enforced = !serviceMode.usesBrokenAlgorithms();
+  const resumed = sessionResumed(socket);
+  if (!read || !read.chain.length || socket.authorized !== true ||
+      (!enforced && resumed)) {
     log.debug("Leaving demoteWeakHashChain(). Not asked.");
     return '';
   }
-  const resumed = sessionResumed(socket);
   const relied = read.selfIssuedTop ? read.chain.slice(0, -1) : read.chain;
   let problem = '';
+  let admitted = false;
   relied.some(function (cert, depth) {
     const hash = stsCrypto.certificate224BitSignature(cert);
-    // `tls.acceptSha224ClientCertificates` (#3081) admits it, with a warning.
-    const refused = !!hash &&
+    if (!hash) {
+      return false;
+    }
+    // Development admits it; in product `tls.acceptSha224ClientCertificates`
+    // (#3081) admits it, with a warning.
+    const refused = enforced &&
       !stsCrypto.admit224BitClientSignature(cert, hash, label);
     if (refused) {
       problem = (depth ? 'the certificate at depth ' + depth : 'the leaf') +
         ' (' + String(cert.subject).replace(/\n/g, ', ') + ') is signed ' +
         'over ' + hash;
+    } else {
+      admitted = true;
     }
     return refused;
   });
   if (!problem) {
+    // A chain with no 224-bit link passed the guard whatever is asked
+    // later; one with a link admitted notes nothing (above).
+    if (!resumed && !admitted) {
+      recordVerdict(socket, label, 'hash', true);
+    }
     log.debug("Leaving demoteWeakHashChain(). Held.");
     return '';
   }
   socket.authorized = false;
   socket.authorizationError = 'ERR_STS_WEAK_SIGNATURE: ' + problem;
   if (!resumed) {
-    recordVerdict(socket, label, 'guards', false);
+    recordVerdict(socket, label, 'hash', false);
   }
   log.warn(errorCodes.tag('STS-TLS-0104') + 'tls: a client certificate ' +
            'chain on ' + label + ' from ' + (socket.remoteAddress ||
@@ -3431,6 +3457,15 @@ function demoteWeakHashChain(socket, read, label) {
   });
   log.debug("Leaving demoteWeakHashChain(). Demoted.");
   return problem;
+}
+
+// Whether the hash guard is asked of a chain NOW, refusing a 224-bit link:
+// in product, while `tls.acceptSha224ClientCertificates` is off (the review
+// of #3137). A resumption is held to the `hash` kind exactly then. A hot
+// path (every resumed connection), so no Entering/Leaving pair.
+function hashGuardAskedNow() {
+  return !serviceMode.usesBrokenAlgorithms() &&
+         config.value('tls.acceptSha224ClientCertificates') !== true;
 }
 
 // Whether a socket resumed a session. A hot path (every connection on every
@@ -3511,12 +3546,18 @@ function holdChainGuardVerdict(socket, read, label) {
     return false;
   }
   if (!sessionResumed(socket)) {
-    // Both guards held.
+    // The curve guard held (the hash guard noted its own kind).
     recordVerdict(socket, label, 'guards', true);
     log.debug("Leaving holdChainGuardVerdict(). Full handshake noted.");
     return false;
   }
-  const why = judgeResumedTicket(socket, label, 'guards');
+  // The curve guard always; the hash guard when it is asked now, so a
+  // session made in development or under the setting from a chain with a
+  // 224-bit link is demoted once it refuses one (the review of #3137).
+  let why = judgeResumedTicket(socket, label, 'guards');
+  if (!why && hashGuardAskedNow()) {
+    why = judgeResumedTicket(socket, label, 'hash');
+  }
   if (why) {
     socket.authorized = false;
     socket.authorizationError = 'ERR_STS_PATH_RULES: ' + why;
@@ -3543,7 +3584,7 @@ function holdChainGuardVerdict(socket, read, label) {
  *
  * @param socket - the resumed TLS socket
  * @param label - the listener's name
- * @param kind - `guards` or `paths`
+ * @param kind - `guards`, `hash` or `paths`
  * @returns why it is to be demoted, or '' when its ticket's row holds the
  *   kind or that row is still to be settled (the socket is then marked)
  */
