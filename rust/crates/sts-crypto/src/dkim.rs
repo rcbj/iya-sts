@@ -43,6 +43,23 @@ const SIGNED_HEADERS: [&str; 12] = [
     "references",
 ];
 
+/// `DKIM_OVERSIGNED_HEADERS` (section 8.15): listed in h= ONE TIME MORE than
+/// the message carries it, absent ones once, so the signature covers the
+/// absence of another. Without it a relay could prepend a From that a mail
+/// client shows while DKIM still passes on the one it signed. The MIME
+/// headers are signed once: a list server rewriting them is not that attack.
+const OVERSIGNED_HEADERS: [&str; 9] = [
+    "from",
+    "subject",
+    "reply-to",
+    "to",
+    "cc",
+    "date",
+    "message-id",
+    "in-reply-to",
+    "references",
+];
+
 /// JavaScript's `trim()` over a `binary` string.
 fn js_space(b: u8) -> bool {
     matches!(b, b'\t' | b'\n' | 0x0b | 0x0c | b'\r' | b' ' | 0xa0)
@@ -212,11 +229,14 @@ fn split_message(raw: &[u8]) -> (Vec<Field>, Vec<u8>) {
     (fields, body)
 }
 
-fn last_of<'a>(fields: &'a [Field], name: &str) -> Option<&'a Field> {
+/// The instances of a header, from the bottom of the message up: the order
+/// section 5.4.2 signs and verifies them in.
+fn instances_of<'a>(fields: &'a [Field], name: &[u8]) -> Vec<&'a Field> {
     fields
         .iter()
         .rev()
-        .find(|f| js_trim(&f.name).eq_ignore_ascii_case(name.as_bytes()))
+        .filter(|f| js_trim(&f.name).eq_ignore_ascii_case(js_trim(name)))
+        .collect()
 }
 
 fn dns_labels(domain: &str) -> bool {
@@ -306,16 +326,29 @@ pub fn dkim_sign(
     let (fields, body) = split_message(raw);
     let body_hash =
         STANDARD.encode(hash(MessageDigest::sha256(), &relaxed_body(&body))?);
-    if last_of(&fields, "from").is_none() {
+    if instances_of(&fields, b"from").is_empty() {
         return Err(CryptoError::new(
             "a DKIM signature must cover From (RFC 6376 section 5.4), and the message has none",
         ));
     }
-    let signed: Vec<&str> = SIGNED_HEADERS
-        .iter()
-        .copied()
-        .filter(|n| last_of(&fields, n).is_some())
-        .collect();
+    // h= and the header data in step: each listing of a name takes the next
+    // instance from the bottom (section 5.4.2), and an oversigned name's
+    // extra listing takes none and adds nothing to the data.
+    let mut signed: Vec<&str> = Vec::new();
+    let mut data = Vec::new();
+    for name in SIGNED_HEADERS {
+        let oversigned = OVERSIGNED_HEADERS.contains(&name);
+        let present = instances_of(&fields, name.as_bytes());
+        let take = if oversigned { present.len() } else { 1 };
+        for field in present.iter().take(take) {
+            signed.push(name);
+            data.extend(relaxed_header(name.as_bytes(), &field.value));
+            data.extend_from_slice(b"\r\n");
+        }
+        if oversigned {
+            signed.push(name);
+        }
+    }
     let timestamp = o.timestamp.unwrap_or_else(|| {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -331,13 +364,6 @@ pub fn dkim_sign(
         signed.join(":"),
         body_hash
     );
-    let mut data = Vec::new();
-    for name in &signed {
-        if let Some(f) = last_of(&fields, name) {
-            data.extend(relaxed_header(name.as_bytes(), &f.value));
-            data.extend_from_slice(b"\r\n");
-        }
-    }
     data.extend(relaxed_header(b"DKIM-Signature", tags.as_bytes()));
     let signature = sign_data(algorithm, key, &data)?;
     Ok(format!(
@@ -421,16 +447,19 @@ pub fn dkim_verify(
     let without_b = strip_b(&field.value);
     let mut data = Vec::new();
     let h = tag("h");
+    // Each listing of a name takes the next instance from the bottom, and one
+    // with none left contributes nothing (section 5.4.2). Reading every
+    // listing as the last instance would let a second From added above an
+    // oversigned one verify.
+    let mut taken: Vec<Vec<u8>> = Vec::new();
     for name in h.split(|&b| b == b':') {
-        let lowered =
-            String::from_utf8_lossy(js_trim(name)).to_ascii_lowercase();
-        if let Some(f) = fields.iter().rev().find(|f| {
-            String::from_utf8_lossy(js_trim(&f.name)).to_ascii_lowercase()
-                == lowered
-        }) {
+        let lowered = js_trim(name).to_ascii_lowercase();
+        let used = taken.iter().filter(|t| **t == lowered).count();
+        if let Some(f) = instances_of(&fields, &lowered).get(used) {
             data.extend(relaxed_header(name, &f.value));
             data.extend_from_slice(b"\r\n");
         }
+        taken.push(lowered);
     }
     data.extend(relaxed_header(b"DKIM-Signature", &without_b));
     let signature = STANDARD.decode(tag("b")).unwrap_or_default();
@@ -506,6 +535,21 @@ mod tests {
             let pem =
                 String::from_utf8(key.public_key_to_pem().unwrap()).unwrap();
             assert_eq!(dkim_verify(&signed, &pem), Ok(()), "{}", alg);
+            // A From, a Subject or a header it had not, added in transit,
+            // above the signed ones or below them.
+            for added in
+                ["From: x@evil.example", "Subject: Pay", "Reply-To: x@e.x"]
+            {
+                let above = [added.as_bytes(), b"\r\n", &signed].concat();
+                assert!(dkim_verify(&above, &pem).is_err(), "{}", added);
+                let text = String::from_utf8(signed.clone()).unwrap();
+                let below = text.replacen(
+                    "\r\n\r\n",
+                    &format!("\r\n{}\r\n\r\n", added),
+                    1,
+                );
+                assert!(dkim_verify(below.as_bytes(), &pem).is_err());
+            }
             let tampered =
                 String::from_utf8(signed).unwrap().replace("Body", "Bxdy");
             assert!(dkim_verify(tampered.as_bytes(), &pem).is_err());

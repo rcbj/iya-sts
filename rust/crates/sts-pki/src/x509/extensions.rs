@@ -112,6 +112,7 @@ pub const EKU_OIDS: &[(&str, &str)] = &[
     ("ipsecIKE", "1.3.6.1.5.5.7.3.17"),
     ("anyExtendedKeyUsage", "2.5.29.37.0"),
     ("msSmartcardLogon", "1.3.6.1.4.1.311.20.2.2"),
+    ("pivCardAuth", "2.16.840.1.101.3.6.8"),
     ("msDocumentSigning", "1.3.6.1.4.1.311.10.3.12"),
     ("msEncryptingFileSystem", "1.3.6.1.4.1.311.10.3.4"),
     ("kdcAuthentication", "1.3.6.1.5.2.3.5"),
@@ -597,7 +598,7 @@ const fn ca(
     }
 }
 
-/// The fourteen profiles, in `PROFILE_ORDER`.
+/// The eighteen profiles, in `PROFILE_ORDER`.
 pub const PROFILES: &[Profile] = &[
     ca("root-ca", "Root CA (self-signed)", "RootCA", 20, None, true),
     ca(
@@ -694,6 +695,41 @@ pub const PROFILES: &[Profile] = &[
         2,
         TLS_USAGE,
         &["clientAuth", "msSmartcardLogon"],
+    ),
+    // The four PIV slots' profiles (#1955 P2), after SP 800-73-4 and FIPS
+    // 201-3. A 9d key is RSA (key transport) or EC (key agreement), and the
+    // profile does not know which until the key arrives.
+    leaf(
+        "piv-auth",
+        "PIV Authentication (slot 9a)",
+        "PivAuthentication",
+        2,
+        &["digitalSignature"],
+        &["clientAuth", "pkinitClientAuth", "msSmartcardLogon"],
+    ),
+    leaf(
+        "piv-sign",
+        "PIV Digital Signature (slot 9c)",
+        "PivSignature",
+        3,
+        &["digitalSignature", "nonRepudiation"],
+        &["emailProtection"],
+    ),
+    leaf(
+        "piv-key-management",
+        "PIV Key Management (slot 9d)",
+        "PivKeyManagement",
+        3,
+        &["keyEncipherment", "keyAgreement"],
+        &["emailProtection"],
+    ),
+    leaf(
+        "piv-card-auth",
+        "PIV Card Authentication (slot 9e)",
+        "PivCardAuthentication",
+        2,
+        &["digitalSignature"],
+        &["pivCardAuth"],
     ),
     leaf(
         "kdc",

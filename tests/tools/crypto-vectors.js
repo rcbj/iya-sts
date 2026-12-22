@@ -2235,6 +2235,10 @@ async function sigstore() {
       sigs: all.map(function (k) { return { keyid: k, sig: sig[k] }; }) },
     { name: 'one keyid twice', role: { keyids: all, threshold: 2 },
       sigs: [{ keyid: 'ed', sig: sig.ed }, { keyid: 'ed', sig: sig.ed }] },
+    // One key under two keyids, spelled two ways, counts once.
+    { name: 'one key under two keyids',
+      role: { keyids: ['ec', 'bare'], threshold: 2 },
+      sigs: [{ keyid: 'ec', sig: sig.ec }, { keyid: 'bare', sig: sig.ec }] },
     { name: 'a keyid the role does not name',
       role: { keyids: ['ed'], threshold: 2 },
       sigs: [{ keyid: 'ed', sig: sig.ed }, { keyid: 'ec', sig: sig.ec }] },
@@ -2521,6 +2525,25 @@ async function x509Vectors() {
     { kind: 'ip', value: '10.1.2.3' }] });
   await issue('wildcard names', selfSigned('sha256-rsa', {
     profile: 'tls-server', extensions: wild }));
+  // f58d3eef9: an extension repeated, and bytes after an extension's value.
+  const oddExtensions = [
+    ['a second basicConstraints', [{ oid: '2.5.29.19', value: 'MAMBAf8=' },
+                                   { oid: '2.5.29.19', value: 'MAA=' }]],
+    ['a custom extension twice', [{ oid: '1.2.3.77', value: 'BQA=' },
+                                  { oid: '1.2.3.77', value: 'BQA=' }]],
+    ['bytes after basicConstraints', [{ oid: '2.5.29.19',
+                                        value: 'MAMBAf8FAA==' }]],
+    ['bytes after extendedKeyUsage', [{ oid: '2.5.29.37',
+      value: 'MAoGCCsGAQUFBwMBAA==' }]],
+    ['a basicConstraints that is not DER', [{ oid: '2.5.29.19',
+                                              value: 'MH8=' }]]
+  ];
+  for (const odd of oddExtensions) {
+    await issue(odd[0], selfSigned('sha256-rsa', {
+      extensions: { custom: odd[1] } }));
+  }
+  await issue('a 3072-bit key', selfSigned('sha256-rsa', {
+    subjectPublicKey: keys.rsa2.pub, issuerPrivateKey: keys.rsa2.priv }));
   await issue('a serial with its top bit set', selfSigned('sha256-rsa', {
     serial: '80:00:01' }));
 
@@ -2644,6 +2667,7 @@ async function x509Vectors() {
                                          certs, window);
   return { keys: keys, certificates: certs, requests: csrs, ecdsa: ecdsa,
            fields: sections.fields, paths: sections.paths,
+           floors: sections.floors,
            anchors: sections.anchors, registry: sections.registry,
            defaults: x509.profileIds().map(function (id) {
              return { id: id, extensions: x509.defaultExtensions(id),
@@ -2796,7 +2820,87 @@ async function x509Section18(x509, keys, keyFor, roots, certs, window) {
     { keyUsage: ['keyCertSign'], eku: null, mayBeCa: true },
     { keyUsage: ['cRLSign'], eku: null }
   ];
+  // Name constraints (#2744, #2800): a base malformed for its form refuses
+  // the path, permitted or excluded; an empty one is every name of the form.
+  const constrained = [];
+  const bases = [['dns', ''], ['dns', '.example.com'], ['dns', '*.x.example'],
+                 ['dns', 'example'], ['email', ''], ['email', 'a@b@c.example'],
+                 ['email', '@c.example'], ['email', '.example'],
+                 ['email', 'host.example'], ['email', 'a b'],
+                 ['uri', ''], ['uri', '.example'], ['uri', 'host_x.example'],
+                 ['uri', 'host.example'], ['ip', '192.0.2.0/24'],
+                 ['ip', '0.0.0.0/0']];
+  const sans = x509.defaultExtensions('tls-server');
+  Object.assign(sans.subjectAltName, { present: true, names: [
+    { kind: 'dns', value: 'host.example' },
+    { kind: 'email', value: 'a@host.example' },
+    { kind: 'uri', value: 'https://host.example/x' },
+    { kind: 'ip', value: '192.0.2.7' }] });
+  const masks = [['a broken iPAddress mask',
+                  'MA6gDDAKhwjAAAIA/wD/AA=='],
+                 ['an iPAddress of six bytes', 'MAygCjAIhwbAAAIA/wA=']];
+  const roots2 = [];
+  for (const base of bases) {
+    for (const side of ['permitted', 'excluded']) {
+      const extensions = x509.defaultExtensions('root-ca');
+      extensions.nameConstraints = { present: true, critical: true };
+      extensions.nameConstraints[side] = [{ kind: base[0], value: base[1] }];
+      roots2.push([side + ' ' + base[0] + ' "' + base[1] + '"', extensions]);
+    }
+  }
+  masks.forEach(function (m) {
+    const extensions = x509.defaultExtensions('root-ca');
+    extensions.custom = [{ oid: '2.5.29.30', critical: true, value: m[1] }];
+    roots2.push([m[0], extensions]);
+  });
+  for (const r of roots2) {
+    const ca = await issued({ subject: 'CN=constrained root',
+      subjectPublicKey: keys.p256.pub, issuerPrivateKey: keys.p256.priv,
+      signatureAlg: 'sha256-ecdsa', serial: '10', extensions: r[1] });
+    // The path rules read a CA in the path, so the constrained CA is under
+    // the RSA root as well as an anchor itself.
+    const mid = await issued({ subject: 'CN=constrained CA',
+      subjectPublicKey: keys.p256.pub,
+      issuer: { certificatePem: rsaRoot.pem, privateKeyPem: keys.rsa.priv },
+      signatureAlg: 'sha256-rsa', serial: '11', extensions: r[1] });
+    for (const issuer of [ca, mid]) {
+      const leaf = await issued({ subject: 'CN=host.example',
+        subjectPublicKey: keys.p256.pub,
+        issuer: { certificatePem: issuer.pem, privateKeyPem: keys.p256.priv },
+        signatureAlg: 'sha256-ecdsa', serial: '12', extensions: sans });
+      constrained.push({ name: (issuer === ca ? 'anchor ' : 'CA ') + r[0],
+                         leaf: leaf.der,
+                         intermediates: issuer === ca ? [] : [mid.der],
+                         anchors: [issuer === ca ? Buffer.from(ca.der)
+                                                 : rsaRootDer] });
+    }
+  }
   const paths = [];
+  const walk = async function (c, accept, r, allowSha1) {
+    const options = { now: now, allowCritical: [] };
+    if (leafRules[r]) {
+      options.leaf = leafRules[r];
+    }
+    if (allowSha1) {
+      options.allowSha1 = true;
+    }
+    const v = await pki.verifyPathToAnchors(Buffer.from(c.leaf),
+      c.intermediates.map(function (d) {
+        return Buffer.from(d);
+      }), c.anchors.map(function (d) {
+        return pki.certificateFromDer(Buffer.from(d));
+      }).filter(Boolean), options);
+    paths.push({ name: c.name, accept: accept, leafRule: r,
+                 allowSha1: allowSha1, now: now,
+                 leaf: b64(c.leaf), intermediates: c.intermediates
+                   .map(b64), anchors: c.anchors.map(b64),
+                 verdict: { ok: v.ok, check: v.check || '',
+                            reason: v.reason || '',
+                            chain: (v.chain || []).length } });
+  };
+  for (const c of constrained) {
+    await walk(c, '', 0, false);
+  }
   for (const accept of accepts) {
     const set = config.setOverride('pki.acceptedSignatureAlgorithms', accept);
     if (accept && !(set && set.ok !== false)) {
@@ -2806,26 +2910,7 @@ async function x509Section18(x509, keys, keyFor, roots, certs, window) {
     for (const c of chains) {
       for (let r = 0; r < leafRules.length; r++) {
         for (const allowSha1 of r === 0 ? [false, true] : [false]) {
-          const options = { now: now, allowCritical: [] };
-          if (leafRules[r]) {
-            options.leaf = leafRules[r];
-          }
-          if (allowSha1) {
-            options.allowSha1 = true;
-          }
-          const v = await pki.verifyPathToAnchors(Buffer.from(c.leaf),
-            c.intermediates.map(function (d) {
-              return Buffer.from(d);
-            }), c.anchors.map(function (d) {
-              return pki.certificateFromDer(Buffer.from(d));
-            }).filter(Boolean), options);
-          paths.push({ name: c.name, accept: accept, leafRule: r,
-                       allowSha1: allowSha1, now: now,
-                       leaf: b64(c.leaf), intermediates: c.intermediates
-                         .map(b64), anchors: c.anchors.map(b64),
-                       verdict: { ok: v.ok, check: v.check || '',
-                                  reason: v.reason || '',
-                                  chain: (v.chain || []).length } });
+          await walk(c, accept, r, allowSha1);
         }
       }
     }
@@ -2854,7 +2939,28 @@ async function x509Section18(x509, keys, keyFor, roots, certs, window) {
       }
     }
   }
+  // The RSA floor a certificate's key is held to (#2461, #2479).
+  const floors = [];
+  [[], [['global.mode', 'product']], [['keys.peerRsaMinBits', 3072]],
+   [['global.mode', 'product'], ['keys.peerRsaMinBits', 2048]]].forEach(
+    function (settings) {
+      underSettings(settings, function () {
+        certs.filter(function (row) {
+          return row.der && /-bit|self-signed (sha256-rsa|ed25519)$/
+            .test(row.name);
+        }).forEach(function (row) {
+          [false, true].forEach(function (rfc) {
+            const options = { now: now, mayBeCa: true, rfcRsaFloor: rfc };
+            floors.push({ name: row.name, settings: settings,
+                          options: options,
+                          problems: crypto.certificateFieldProblems(
+                            Buffer.from(row.der, 'base64'), options) });
+          });
+        });
+      });
+    });
   return {
+    floors: floors,
     fields: { now: now, options: fieldOptions, names: nameSets,
               certificates: fields },
     paths: paths,

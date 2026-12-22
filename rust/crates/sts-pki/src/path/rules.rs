@@ -130,6 +130,78 @@ fn uri_host_of(uri: &str) -> String {
     }
 }
 
+/// `ipConstraintValid()`: an address and a mask of the same family whose
+/// bits are ones and then zeros (section 4.2.1.10).
+fn ip_constraint_valid(bytes: &[u8]) -> bool {
+    if bytes.len() != 8 && bytes.len() != 32 {
+        return false;
+    }
+    let mask = &bytes[bytes.len() / 2..];
+    // Contiguous exactly where the leading run holds every set bit.
+    let set: u32 = mask.iter().map(|b| b.count_ones()).sum();
+    let mut lead = 0;
+    for b in mask {
+        lead += b.leading_ones();
+        if *b != 0xff {
+            break;
+        }
+    }
+    lead == set
+}
+
+/// `constraintBaseProblem()` (#2744, #2800): whether a constraint's own base
+/// is malformed for its form, which refuses the path — what it was meant to
+/// limit cannot be known, and an excluded subtree with a broken base would
+/// exclude nothing. An empty dNSName, rfc822Name or URI base is every name
+/// of its form.
+fn constraint_base_problem(subtree: &Subtree) -> String {
+    let v = text(&subtree.value);
+    let quoted = shown(&subtree.value);
+    let domain = |v: &str| {
+        v.is_empty() || host_name_valid(v.strip_prefix('.').unwrap_or(v), false)
+    };
+    match subtree.form {
+        Form::Dns
+            if !v
+                .is_some_and(|v| v.is_empty() || host_name_valid(v, false)) =>
+        {
+            format!("the dNSName constraint \"{}\" is not a host name", quoted)
+        }
+        Form::Email => match v {
+            None => "an rfc822Name constraint is not ASCII".to_string(),
+            Some(v) => match v.find('@') {
+                Some(at)
+                    if at == 0
+                        || v[at + 1..].contains('@')
+                        || !host_name_valid(&v[at + 1..], false) =>
+                {
+                    format!(
+                        "the rfc822Name constraint \"{}\" is not a mailbox",
+                        v
+                    )
+                }
+                None if !domain(v) => format!(
+                    "the rfc822Name constraint \"{}\" is not a host or domain",
+                    v
+                ),
+                _ => String::new(),
+            },
+        },
+        Form::Uri if !v.is_some_and(domain) => {
+            format!("the URI constraint \"{}\" is not a host or domain", quoted)
+        }
+        Form::Ip
+            if !matches!(&subtree.value,
+                NameValue::Bytes(b) if ip_constraint_valid(b)) =>
+        {
+            "an iPAddress constraint is not an address and a contiguous mask \
+             of one family"
+                .to_string()
+        }
+        _ => String::new(),
+    }
+}
+
 fn name_within_subtree(name: &GeneralName, subtree: &Subtree) -> bool {
     match (name.form, &name.value, &subtree.value) {
         (Form::Dns, n, c) => {
@@ -141,7 +213,9 @@ fn name_within_subtree(name: &GeneralName, subtree: &Subtree) -> bool {
         (Form::Email, NameValue::Text(Some(n)), NameValue::Text(Some(c))) => {
             let at = n.rfind('@').unwrap_or(0);
             let host = n.get(at + 1..).unwrap_or_default().to_lowercase();
-            if let Some(cat) = c.rfind('@') {
+            if c.is_empty() {
+                true
+            } else if let Some(cat) = c.rfind('@') {
                 n.get(..at) == c.get(..cat)
                     && host == c[cat + 1..].to_lowercase()
             } else if c.starts_with('.') {
@@ -154,7 +228,7 @@ fn name_within_subtree(name: &GeneralName, subtree: &Subtree) -> bool {
             let host = uri_host_of(n);
             let base = shown(c).to_lowercase();
             !host.is_empty()
-                && if base.starts_with('.') {
+                && if base.is_empty() || base.starts_with('.') {
                     host.ends_with(&base)
                 } else {
                     host == base
@@ -787,6 +861,22 @@ pub fn path_rule_problem(
         }
         if !facts.ca && facts.name_constraints.is_some() {
             return refuse("malformed", i, "carries nameConstraints and is not a CA (RFC 5280 section 4.2.1.10)".to_string());
+        }
+        if let Some(nc) = &facts.name_constraints {
+            let bases = nc.permitted.iter().chain(&nc.excluded).flatten();
+            for base in bases {
+                let problem = constraint_base_problem(base);
+                if !problem.is_empty() {
+                    return refuse(
+                        "malformed",
+                        i,
+                        format!(
+                            "{} (nameConstraints, RFC 5280 section 4.2.1.10)",
+                            problem
+                        ),
+                    );
+                }
+            }
         }
         if i == 0 {
             continue;
