@@ -158,6 +158,11 @@ const STUBS = {
     // VERSION at every commit; GH_FAIL_RUNS fails the listing.
     '  *build-container.yml/runs*)',
     '    if [ -n "${GH_FAIL_RUNS:-}" ]; then exit 1; fi',
+    // RUNS_BY_BRANCH (#3119) maps a branch to its runs page instead.
+    '    if [ -n "${RUNS_BY_BRANCH:-}" ]; then',
+    '      all="$*"; b="${all##*branch=}"; b="${b%%&*}"',
+    '      jq -c --arg b "${b}" \'.[$b] // {"workflow_runs":[]}\' ' +
+      '<<<"${RUNS_BY_BRANCH}"; exit 0; fi',
     '    printf \'%s\\n\' "${RUNS_JSON:-}" ;;',
     '  *actions/runs/*/jobs*)',
     // The key is the run id, or `ID/attempts/N` for one attempt's jobs.
@@ -636,6 +641,49 @@ function candidateSections(t, held, mine) {
             .test(attemptsFail.stderr),
   'check-held, an earlier attempt\'s jobs cannot be read: refused',
   attemptsFail.stderr.slice(-300));
+  // ANOTHER BRANCH'S RELEASE OF THE SAME M.N.O (#3119, the reviews of
+  // #3122 and #3123): a run on 1.1.x that pushed :1.1.1 makes it a
+  // release's for this run on main too, and the runs are asked of main,
+  // 1.1.x and this run's branch only, never of develop or another line.
+  const otherBranch = stubbed(['check-held'], state, Object.assign({
+    RELEASES_JSON: '[]', VERSION_AT: '1.1.1',
+    RUNS_BY_BRANCH: JSON.stringify({ '1.1.x': JSON.parse(runs([41])) }),
+    JOBS_JSON: JSON.stringify({ 41: jobs('success') }) }, held));
+  t.check(otherBranch.status !== 0 && /made once/.test(otherBranch.stderr) &&
+          /41/.test(otherBranch.stderr) &&
+          !/^::notice::/m.test(otherBranch.stdout),
+  'check-held on main, a run on 1.1.x pushed :1.1.1: refused as a ' +
+  'release\'s, not replaced as a candidate\'s',
+  'status ' + otherBranch.status + '; ' + otherBranch.stderr.slice(-400));
+  const listedOn = (otherBranch.calls.match(/runs\?branch=[^&\s]*/g) || [])
+    .map(function (q) {
+      return q.slice('runs?branch='.length);
+    }).sort().join(' ');
+  t.check(listedOn === '1.1.x main',
+  'the release runs are listed on main and 1.1.x (this run is on main), ' +
+  'once each and on no other branch', listedOn);
+  const onBranch = stubbed(['check-held'], state, Object.assign({
+    RELEASES_JSON: '[]', VERSION_AT: '1.1.1', GITHUB_REF_NAME: '1.1.x',
+    RUNS_BY_BRANCH: JSON.stringify({ main: JSON.parse(runs([41])),
+      '1.1.x': JSON.parse(runs([41])) }),
+    JOBS_JSON: JSON.stringify({ 41: jobs('success') }) }, held));
+  t.check(onBranch.status !== 0 && /made once/.test(onBranch.stderr) &&
+          (onBranch.calls.match(/actions\/runs\/41\/jobs/g) || [])
+            .length === 1,
+  'check-held on 1.1.x, a run on main pushed :1.1.1: refused, and a run ' +
+  'listed on two branches is read once', 'status ' + onBranch.status +
+  '; ' + onBranch.stderr.slice(-300) + onBranch.calls);
+  const otherLine = stubbed(['check-held'], state, Object.assign({
+    RELEASES_JSON: '[]', VERSION_AT: '1.1.1',
+    RUNS_BY_BRANCH: JSON.stringify({ develop: JSON.parse(runs([41])),
+      '1.2.x': JSON.parse(runs([42])) }),
+    JOBS_JSON: JSON.stringify({ 41: jobs('success'), 42: jobs('success') })
+  }, held));
+  t.check(otherLine.status === 0 && otherLine.output === 'pushed=false\n' &&
+          !/branch=(develop|1\.2\.x)/.test(otherLine.calls),
+  'check-held on main, runs only on develop and 1.2.x: never asked, so ' +
+  ':1.1.1 is still a candidate\'s', 'status ' + otherLine.status + '; ' +
+  otherLine.stderr.slice(-300));
   const runsFail = stubbed(['check-held'], state,
     Object.assign({ RELEASES_JSON: '[]', GH_FAIL_RUNS: '1' }, held));
   t.check(runsFail.status !== 0 && /could not be/.test(runsFail.stderr) &&

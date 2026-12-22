@@ -6429,7 +6429,9 @@ a different image under the same release. **Except a candidate's
 `check-held` lets the push replace it when there is no git tag `vM.N.O`,
 no GitHub release `vM.N.O` (published or draft), no release body naming
 the digest it holds, and no other `build-container.yml` run whose *Publish
-the images* ran for `M.N.O` (`candidate_of`, `release_push_runs`: an
+the images* ran for `M.N.O` (`candidate_of`, `release_push_runs`, which
+lists the runs on `main`, `M.N.x` and its own branch since #3119, so the
+other branch's push of the same release is never a candidate's: an
 earlier release attempt pushes before it tags, and must still refuse,
 except this run's own earlier attempt whose log names this build's
 `STS_ID`, which a "Re-run failed jobs" after a half push must finish),

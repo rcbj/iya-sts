@@ -273,8 +273,10 @@ repair: the tag is a candidate's until the release is published. The
 release job counts the image under `M.N.O` as a candidate when there is no
 git tag `vM.N.O`, no GitHub release `vM.N.O` (published or draft), no
 GitHub release whose notes name that image's digest, and no other run of
-the workflow that reached its *Publish the images* step for `M.N.O` (an
-earlier attempt at the same release, which is refused, unless it is an
+the workflow, on `main` or on the line's branch `M.N.x`, that reached its
+*Publish the images* step for `M.N.O` (an earlier attempt at the same
+release, or the same release under way from the other branch, which is
+refused, unless it is an
 earlier attempt of this same run with this same build, which
 **Re-run failed jobs** finishes). It then pushes the
 release over it, in both registries and for both images, and the run shows
