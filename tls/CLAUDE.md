@@ -1974,10 +1974,19 @@ things in this module's policy, all fixed here.
     `pathVerdictOfResumption()`, under paranoid PKI mode too), and its
     tickets are recorded in `tls.verifiedTickets`
     (`common/revocation_status.js`, which argues the store and its
-    concurrency) with the kinds asked, only when every one held. A refusal
+    concurrency) with the kinds asked, only when every one held **and the
+    socket is still `authorized` when the row is written** (the re-review
+    of #3106: a handshake the path-rule hold demoted for a status check
+    that threw under paranoid PKI mode had noted `paths: true` for what the
+    rules alone said, and its tickets verified once the mode was off; every
+    demotion in that hold now notes `paths: false` too). A refusal
     writes NOTHING, so it cannot be lost, overwritten, out-voted or
     evicted, and a later good handshake of the same leaf has tickets of its
-    own and revives nothing;
+    own and revives nothing. The demotions made after a full handshake's
+    tickets are out — paranoid PKI mode's revocation verdict on LDAPS and
+    the debugger's listener (`holdConnectionsOn()`) — are not a kind: a
+    resumption meets that check again while the mode is on, and no
+    connection is asked it once it is off;
   - **what a ticket is** (the investigation on #3105, node 24.22.1 /
     OpenSSL 3.5.9; proofs in its comment): in TLS 1.3, the session id
     OpenSSL generates for each NewSessionTicket, which node's `newSession`

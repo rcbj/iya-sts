@@ -51,6 +51,9 @@ that did not:
 * A record that is lost can only make a good session resume unverified
   until the client's next full handshake. It can never make a refused one
   verified.
+* A full handshake that was demoted for any reason, including a status
+  check that could not be made under paranoid PKI mode, records none of
+  its tickets.
 * The record holds 262,144 tickets per process, about 360
   client-certificate full handshakes a second across a cluster at the
   default session lifetime. When it is full, the ticket that expires
