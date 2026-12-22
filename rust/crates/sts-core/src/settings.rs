@@ -34,7 +34,9 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 use serde_json::Value as Json;
 
+use crate::cells::{Cells, Kind, LaterStands, Opening, Place, Reason};
 use crate::errors::{codes, ErrorCode};
+use crate::unit;
 
 /// A setting's name. Made only by the generated constants in [`keys`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -859,7 +861,7 @@ pub struct Settings {
     operator: Json,
     env: HashMap<String, String>,
     /// In the order they were set, as config.js's object keeps them.
-    overrides: RwLock<indexmap::IndexMap<String, Json>>,
+    overrides: Arc<Cells<Json>>,
     realm: OnceLock<Arc<dyn RealmLayer>>,
     rules: RwLock<Vec<Arc<dyn WriteRule>>>,
     mtls_door: OnceLock<Box<dyn Fn() -> bool + Send + Sync>>,
@@ -884,7 +886,7 @@ impl Settings {
         Settings {
             operator,
             env,
-            overrides: RwLock::new(indexmap::IndexMap::new()),
+            overrides: Arc::default(),
             realm: OnceLock::new(),
             rules: RwLock::new(Vec::new()),
             mtls_door: OnceLock::new(),
@@ -1047,10 +1049,7 @@ impl Settings {
         if row.realm_only {
             return self.defaults_layer(row);
         }
-        let overridden = match self.overrides.read() {
-            Ok(map) => map.get(key).cloned(),
-            Err(poisoned) => poisoned.into_inner().get(key).cloned(),
-        };
+        let overridden = self.process_override(key);
         let set_aside = WITHOUT_OVERRIDE
             .with(|without| without.borrow().as_deref() == Some(key));
         if let Some(raw) = overridden.filter(|_| !set_aside) {
@@ -1417,7 +1416,7 @@ impl Settings {
             self.write_process(key, Some(raw));
             None
         };
-        self.apply_log_level();
+        self.log_level_written();
         tracing::info!(
             "config: {} is now {} {}",
             key,
@@ -1488,7 +1487,7 @@ impl Settings {
             self.write_process(key, None);
             None
         };
-        self.apply_log_level();
+        self.log_level_written();
         tracing::info!(
             "config: {} is back to its {} value{}",
             key,
@@ -1526,22 +1525,63 @@ impl Settings {
     }
 
     fn write_process(&self, key: &str, raw: Option<Json>) -> bool {
-        let mut map = match self.overrides.write() {
-            Ok(map) => map,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        match raw {
-            Some(raw) => map.insert(key.to_string(), raw).is_some(),
-            None => map.shift_remove(key).is_some(),
+        let raw = raw.map(Arc::new);
+        let staged = unit::staged(self.overrides_at(), || Opening {
+            place: Place {
+                kind: Kind::Setting,
+                store: "settings".to_string(),
+                realm: String::new(),
+            },
+            cells: self.overrides.clone(),
+            settle: Arc::new(LaterStands(Reason::new(
+                "a write is one administrator's complete value for one key, \
+                 computed from nothing that was read",
+            ))),
+            published: Arc::new(|_| {}),
+            // The committer marks the settings: this module does not know
+            // the store.
+            journal: Arc::new(|_| {}),
+            there: Arc::new(|| true),
+        });
+        match staged {
+            Some(mine) => mine.put(key, raw).is_some(),
+            None => self.overrides.put(key, raw, || {}).is_some(),
         }
+    }
+
+    fn overrides_at(&self) -> usize {
+        Arc::as_ptr(&self.overrides) as usize
+    }
+
+    /// The process-wide override in force for the caller: the one its unit
+    /// of work wrote, before anybody else sees it.
+    fn process_override(&self, key: &str) -> Option<Json> {
+        let row = match unit::written_over::<Json>(self.overrides_at()) {
+            Some(mine) => mine.peek(key),
+            None => self.overrides.get(key),
+        };
+        row.map(|v| Json::clone(&v))
+    }
+
+    /// The log's level follows the setting: at once, or when the unit that
+    /// wrote it is committed.
+    fn log_level_written(&self) {
+        if !unit::inside() {
+            self.apply_log_level();
+            return;
+        }
+        let level = self.log_level();
+        unit::after_commit(move || crate::log::set_level(level));
+    }
+
+    fn log_level(&self) -> u8 {
+        crate::log::parse_level(self.value(keys::GLOBAL_LOG_LEVEL).as_str())
     }
 
     /// `applyLogLevel()`: `global.logLevel` in force for the log.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn apply_log_level(&self) -> u8 {
-        let level = crate::log::parse_level(
-            self.value(keys::GLOBAL_LOG_LEVEL).as_str(),
-        );
+        let level = self.log_level();
         crate::log::set_level(level);
         level
     }
@@ -1571,7 +1611,7 @@ impl Settings {
     /// force here is left alone, and the caller leaves the stored row alone
     /// too.
     ///
-    /// UNDER ONE LOCK, the one every write of an override takes: a key whose
+    /// EACH KEY UNDER THE LOCK every write of an override takes: a key whose
     /// value here is still `base`'s takes the stored value, or is cleared
     /// where the store no longer holds it, and a key set or reset here since
     /// keeps what was written here, which is owed to the store. Comparing
@@ -1602,20 +1642,27 @@ impl Settings {
         }
         let mut gone: Vec<&str> = Vec::new();
         {
-            let mut map = match self.overrides.write() {
-                Ok(map) => map,
-                Err(poisoned) => poisoned.into_inner(),
-            };
+            let quiet = || {};
             for (key, raw) in saved {
-                if !refused.contains(key) && map.get(key) == base.get(key) {
-                    map.insert(key.clone(), raw.clone());
+                if refused.contains(key) {
+                    continue;
                 }
+                let take = |held: Option<&Json>| {
+                    (held == base.get(key)).then(|| Some(Arc::new(raw.clone())))
+                };
+                self.overrides.decide(key, take, quiet);
             }
             for (key, was) in base {
-                if !saved.contains_key(key) && map.get(key) == Some(was) {
-                    map.shift_remove(key);
-                    gone.push(key);
+                if saved.contains_key(key) {
+                    continue;
                 }
+                let clear = |held: Option<&Json>| {
+                    (held == Some(was)).then(|| {
+                        gone.push(key);
+                        None
+                    })
+                };
+                self.overrides.decide(key, clear, quiet);
             }
         }
         if !gone.is_empty() {
@@ -1640,11 +1687,13 @@ impl Settings {
     /// The process-wide runtime overrides, in the order they were set
     /// (`persistableOverrides()`): what persistence writes down.
     pub fn runtime_overrides(&self) -> serde_json::Map<String, Json> {
-        let map = match self.overrides.read() {
-            Ok(map) => map,
-            Err(poisoned) => poisoned.into_inner(),
+        let rows = match unit::written_over::<Json>(self.overrides_at()) {
+            Some(mine) => mine.entries(),
+            None => self.overrides.entries(),
         };
-        map.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+        rows.into_iter()
+            .map(|(k, v)| (k, Json::clone(&v)))
+            .collect()
     }
 }
 

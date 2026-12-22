@@ -166,7 +166,7 @@ impl Entries for DirectoryEntries {
         name: &str,
         values: &[String],
     ) -> bool {
-        let Some((realm, mut entry)) = self.located(kind, id) else {
+        let Some((realm, found)) = self.located(kind, id) else {
             tracing::warn!(
                 "{}ldap: the {} \"{}\" has no entry in this realm, so no enrollment attribute was written.",
                 sts_core::log::tag(sts_core::errors::codes::STS_LDAP_0040.as_str()),
@@ -176,19 +176,28 @@ impl Entries for DirectoryEntries {
             return false;
         };
         let attribute = name.to_ascii_lowercase();
-        if values.is_empty() {
-            entry.attributes.shift_remove(&attribute);
-        } else {
-            entry.attributes.insert(attribute, values.to_vec());
-        }
         let stamp = chrono::Utc::now().format("%Y%m%d%H%M%SZ").to_string();
-        entry
-            .attributes
-            .insert("modifytimestamp".into(), vec![stamp]);
-        let key = entry.dn.to_lowercase();
-        self.directory.put(&realm, entry);
-        self.persistence.directory_changed(Some(&key));
-        true
+        let key = found.dn.to_lowercase();
+        // Into the entry as it is held now, not as it was found: another
+        // attribute written in between is kept.
+        let mut written = false;
+        self.directory.update_entry(&realm, &key, &mut |held| {
+            let mut entry = held?.clone();
+            if values.is_empty() {
+                entry.attributes.shift_remove(&attribute);
+            } else {
+                entry.attributes.insert(attribute.clone(), values.to_vec());
+            }
+            entry
+                .attributes
+                .insert("modifytimestamp".into(), vec![stamp.clone()]);
+            written = true;
+            Some(Some(entry))
+        });
+        if written {
+            self.persistence.directory_changed(Some(&key));
+        }
+        written
     }
 
     fn holders_with_values(

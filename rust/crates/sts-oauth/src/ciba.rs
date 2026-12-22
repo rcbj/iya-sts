@@ -23,6 +23,7 @@
 use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
+use sts_cluster::scheduler::release_unless_committed;
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, Retain, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
@@ -307,9 +308,10 @@ impl CibaRequests {
                 ttl,
             )
             .await;
-        if claimed.is_err() {
+        let Ok(claim) = claimed else {
             return false;
-        }
+        };
+        release_unless_committed(&self.claims, &claim);
         let mut record = record.clone();
         record["state"] = json!("redeemed");
         record["redeemedAt"] = crate::js::number((self.now_ms)());

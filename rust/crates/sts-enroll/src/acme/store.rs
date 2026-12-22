@@ -15,7 +15,7 @@ use std::sync::Arc;
 use serde_json::{json, Value as Json};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{
-    expiry_field, RealmMap, Retain, StoreHandles, StoreSpec,
+    expiry_field, RealmMap, Reason, Retain, StoreHandles, StoreSpec,
 };
 
 use super::jws::b64u;
@@ -63,6 +63,9 @@ impl AcmeStore {
         authorizations.expires_at = Some(unless_valid());
         let mut nonces = StoreSpec::persisted("acme.usedNonces");
         nonces.retain = Retain::Age;
+        nonces.independent = Some(Reason::new(
+            "a Replay-Nonce is spent by the request that carried it",
+        ));
         nonces.expires_at = Some(expiry_field(None, 1000.0));
         AcmeStore {
             accounts: map(StoreSpec::persisted("acme.accounts")),
@@ -225,10 +228,10 @@ impl AcmeStore {
                     .unwrap_or_default()
                 {
                     if let Some(a) = authz.as_str() {
-                        self.authorizations.delete(a);
+                        self.authorizations.evict(a);
                     }
                 }
-                self.orders.delete(&id);
+                self.orders.evict(&id);
             }
         }
     }

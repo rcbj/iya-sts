@@ -2020,13 +2020,11 @@ impl Credentials {
         let realm = self.d.env.realm_id();
         let view = map.in_realm(&realm);
         let now = self.now();
-        for (key, value) in view.entries() {
-            if !js::truthy(&value)
-                || js::number_or_fallback(value.get("expires"), 0.0) < now
-            {
-                view.delete(&key);
-            }
-        }
+        view.retain(|_, value| {
+            let past = !js::truthy(value)
+                || js::number_or_fallback(value.get("expires"), 0.0) < now;
+            !past
+        });
     }
 
     /// `totpOf(username)`: the enrolment with its secret opened, `{
@@ -2735,11 +2733,10 @@ impl Credentials {
         let realm = self.d.env.realm_id();
         let view = self.d.pending.backup_codes.in_realm(&realm);
         let now = self.now();
-        for (key, record) in view.entries() {
-            if js::number_opt(record.get("expires")) < now {
-                view.delete(&key);
-            }
-        }
+        view.retain(|_, record| {
+            let past = js::number_opt(record.get("expires")) < now;
+            !past
+        });
         for (key, record) in view.entries() {
             if js::string_or_empty(record.get("username")) == name {
                 view.delete(&key);
@@ -2766,11 +2763,10 @@ impl Credentials {
         let realm = self.d.env.realm_id();
         let view = self.d.pending.backup_codes.in_realm(&realm);
         let now = self.now();
-        for (key, record) in view.entries() {
-            if js::number_opt(record.get("expires")) < now {
-                view.delete(&key);
-            }
-        }
+        view.retain(|_, record| {
+            let past = js::number_opt(record.get("expires")) < now;
+            !past
+        });
         view.get(&Credentials::pending_codes_key(handle))
             .filter(|r| {
                 js::string_or_empty(r.get("username")) == trimmed(username)

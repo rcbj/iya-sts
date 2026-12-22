@@ -39,11 +39,13 @@ use sts_core::realm::{RealmRegistry, SettingsEnvironment};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, SharedMap, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
+use sts_core::unit::{Ended, Refusal, Units};
 use sts_crypto::random::random_uuid;
 use sts_store::ldif_driver::LdifDriver;
 use sts_store::persistence::{
     MemoryDirectory, Persistence, StoreHooks, StoreMode,
 };
+use sts_store::unit_commit::{Commits, UnitCommits};
 use sts_store::Driver;
 
 use crate::solo::{LocalClaims, LocalClock, LogAudit, RunStore, SoloCluster};
@@ -77,6 +79,9 @@ pub struct Stack {
     pub barrier: Arc<ReadBarrier>,
     /// Rule 2: a request that wrote is answered once its writes commit.
     pub gate: Arc<CommitGate>,
+    /// Every request is one unit of work (D17), where
+    /// `persistence.atomicUnits` is set on.
+    pub units: Arc<Units>,
     /// Every cache describing itself (`common/cache_registry.js`).
     pub caches: Arc<sts_cache::CacheRegistry>,
     /// This process's origin in the change log; `None` without a database.
@@ -295,6 +300,23 @@ pub(crate) fn unavailable(
     )
 }
 
+/// The answer to a request whose unit was not committed: 503 where the
+/// client may send it again, 500 where the store can never take it.
+fn undone(refusal: &Refusal) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if !refusal.permanent {
+        return unavailable(refusal.code);
+    }
+    sts_http::mark(
+        (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "Internal Server Error",
+        )
+            .into_response(),
+        refusal.code,
+    )
+}
+
 /// What stands in front of every request.
 #[derive(Clone)]
 struct Guard {
@@ -304,6 +326,7 @@ struct Guard {
     load: Arc<RuntimeLoad>,
     barrier: Arc<ReadBarrier>,
     gate: Arc<CommitGate>,
+    units: Arc<Units>,
 }
 
 // A hot path (every request): no span of its own.
@@ -334,7 +357,21 @@ async fn guarded(
         return unavailable(codes::STS_WORKER_0053);
     }
     let before = guard.gate.mark();
-    let response = next.run(request).await;
+    // The request is one unit of work: kept for every answer but a 5xx, so
+    // a refusal keeps what it recorded (a failed attempt counted, a code
+    // spent), and a failure keeps nothing.
+    let name = format!("{} {}", request.method(), request.uri().path());
+    let ended = guard
+        .units
+        .run(&name, next.run(request), |r| !r.status().is_server_error())
+        .await;
+    let response = match ended {
+        Ended::Committed(response) | Ended::RolledBack(response) => response,
+        // Never the success of an operation that was undone.
+        Ended::Refused(_, refusal) => return undone(&refusal),
+    };
+    // What is nobody's unit (an independent store's) is waited for as
+    // before.
     // The gate's one refusal: never the success of an uncommitted write.
     match guard.gate.hold(before).await {
         Ok(()) => response,
@@ -399,6 +436,8 @@ impl Stack {
         // Every declared store's writes are minted state, journalled for
         // the store once it opens (where minted state is persisted).
         persistence.attach_minted(handles.clone());
+        let units = Units::new(settings.clone());
+        units.commit_through(Arc::new(Commits(UnitCommits::new(&persistence))));
         // The audit log (`common/audit.js`): the ring per realm every row
         // of this process lands in, the call log's included, mirrored into
         // `audit.events` and `audit.nums` (persisted where minted state
@@ -1048,6 +1087,7 @@ impl Stack {
             threads,
             barrier,
             gate,
+            units,
             caches,
             origin,
             cluster_mode: resolved,
@@ -1213,6 +1253,12 @@ impl Stack {
             );
             routes = routes.merge(families.router());
         }
+        self.guard(routes)
+    }
+
+    /// The routes behind what every request passes first.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn guard(&self, routes: axum::Router) -> axum::Router {
         // OUTSIDE everything else, as Node's request pool and cluster
         // barrier sit in front of the app: the request counts as in flight
         // (#408), waits for what was committed before it (rule 1), and its
@@ -1225,6 +1271,7 @@ impl Stack {
             load: self.load.clone(),
             barrier: self.barrier.clone(),
             gate: self.gate.clone(),
+            units: self.units.clone(),
         };
         let routes = routes.layer(axum::middleware::from_fn(
             crate::threads::answer_the_refused,
