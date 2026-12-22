@@ -21,6 +21,7 @@
 //! | [`endpoint`] | its `handle()` and its routes: the one door |
 //! | [`service`] | `scim/scim.ts`'s handlers |
 //! | [`bulk`] | the SCIM library's `BulkRequest` |
+//! | [`client`] | `scim/scim_client.ts`: this realm's entries at a service provider |
 //! | [`error`] | the Error body, and `scim.ts`'s `sendScimError()` |
 //! | [`js`] | what JavaScript does to a value an answer shows |
 //!
@@ -34,6 +35,7 @@ pub mod auth;
 pub mod bounds;
 pub mod bulk;
 pub mod challenges;
+pub mod client;
 pub mod discovery;
 pub mod endpoint;
 pub mod error;

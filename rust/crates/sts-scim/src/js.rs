@@ -110,6 +110,12 @@ pub fn number(f: f64) -> Value {
     if f.fract() == 0.0 && f.abs() <= 9_007_199_254_740_992.0 {
         return Value::from(f as i64);
     }
+    // Written out in full, as JavaScript writes one below 1e21; past what
+    // an integer holds here it is written with an exponent, and is the same
+    // number.
+    if f.fract() == 0.0 && (0.0..1.8e19).contains(&f) {
+        return Value::from(f as u64);
+    }
     Number::from_f64(f).map_or(Value::Null, Value::Number)
 }
 

@@ -20,7 +20,8 @@
 //               does it, and as `attributes` and `excludedAttributes`;
 //   patch       PATCH bodies over resources, and what each came to;
 //   service     requests to every route, and what each answered and left;
-//   auth        credentials of every scheme, and HOBA registrations.
+//   auth        credentials of every scheme, and HOBA registrations;
+//   client      deliveries to a service provider, and what it answered.
 //
 // Every case carries its input, so the Rust side makes none of its own. A
 // builder is a tool, not service code, and logs nothing.
@@ -358,7 +359,8 @@ const FILTERS = [
   'id eq "U1"', 'active eq true', 'active eq false', 'active eq "true"',
   'active gt true', 'active ne true', 'name.givenName eq "alice"',
   'name.familyName co "xamp"', 'name[givenName eq "Alice"]',
-  'emails.value eq "alice@x.example"', 'phoneNumbers.type eq "MOBILE"', 'phoneNumbers[type eq "work"]',
+  'emails.value eq "alice@x.example"', 'phoneNumbers.type eq "MOBILE"',
+  'phoneNumbers[type eq "work"]',
   'emails[type eq "work"]', 'emails[type eq "work" and primary eq true]',
   'emails[type eq "work" and value co "home"]', 'emails co "x"',
   'emails.primary eq true', 'phoneNumbers.value eq "+1"',
@@ -1695,6 +1697,525 @@ async function auth(ROOT) {
   return { origin: ORIGIN, hashes: hashes, held: held, cases: out };
 }
 
+function seeded(seed) {
+  let x = seed >>> 0;
+  return function (n) {
+    x = (Math.imul(x, 1103515245) + 12345) >>> 0;
+    return (x >>> 8) % n;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The outbound client: what is asked of a service provider, one request
+// after another, and what is remembered. The service provider is a script
+// that answers by the seed; its answers are kept in the order they were
+// given, which is all the replay needs.
+// ---------------------------------------------------------------------------
+
+function uuidOf(n) {
+  return '00000000-0000-4000-8000-0000000000' + (n < 10 ? '0' : '') + n;
+}
+
+function clientSeed(pick) {
+  const out = {};
+  ['ann', 'ben', 'cat', 'boss', 'root', 'doubt'].forEach(function (name, n) {
+    const held = { entryuuid: [uuidOf(n + 1)], uid: [name], cn: [name],
+                   sn: ['Sn'] };
+    if (pick(2)) {
+      held.mail = [name + '@x', 'b@x'].slice(0, 1 + pick(2));
+    }
+    if (pick(3) === 0) {
+      held.manager = ['uid=' + ['ann', 'ben', 'none'][pick(3)] + ',' +
+                      PEOPLE];
+      held.departmentnumber = ['D'];
+    }
+    if (pick(3) === 0) {
+      held.badge = ['B"1', ' '];
+      held.shoesize = [['42', 'many', '-7'][pick(3)]];
+      held.remote = ['TRUE', 'false'];
+      held.hired = ['20260102'];
+    }
+    if (pick(8) === 0) {
+      held.stsaccountdisabled = ['TRUE'];
+      held.pwdaccountlockedtime = ['000001010000Z'];
+    }
+    out['uid=' + name + ',' + PEOPLE] = held;
+  });
+  const people = Object.keys(out);
+  ['staff', 'admins', 'odd', 'empty'].forEach(function (name, n) {
+    const held = { entryuuid: [uuidOf(n + 11)], cn: [name] };
+    const members = name === 'empty' ? [] : people.filter(function () {
+      return pick(2);
+    });
+    if (name === 'staff' && pick(2)) {
+      members.push('cn=odd,' + GROUPS, 'uid=gone,' + PEOPLE);
+    }
+    if (members.length) {
+      held.member = members;
+    }
+    out['cn=' + name + ',' + GROUPS] = held;
+  });
+  return out;
+}
+
+function clientOf(pick) {
+  const one = function (list) { return list[pick(list.length)]; };
+  const id = one(['app', 'app', 'App Two']);
+  return { id: id, identifier: id, dn: '', enabled: pick(30) !== 0,
+    baseUrl: one(['https://sp.example/scim/v2', 'https://sp.example/scim//',
+                  'http://sp.example:8080']),
+    authMethod: one(['basic', 'basic', 'oauth2', 'none']), username: 'us:er',
+    passwordSet: true, tokenEndpoint: one(['https://as.example/token',
+      'https://as.example/token', 'http://as.example/token']),
+    oauthClientId: 'cl ient', oauthClientSecretSet: true,
+    oauthClientAuth: one(['client_secret_basic', 'client_secret_post']),
+    oauthScope: one(['', 'a b']), oauthResource: one(['', 'https://sp/']),
+    tlsSource: one(['none', 'none', 'uploaded']), tlsCertificate: 'PEM',
+    tlsPrivateKeySet: true, caCertificates: '',
+    scopeMode: one(['all', 'all', 'groups', 'filter']),
+    scopeGroups: one([['staff'], ['STAFF', 'x'], [' cn=Staff,' + GROUPS]]),
+    scopeFilter: one(['(mail=*)', '(uid=ANN)', '(|(cn=ann)(cn=boss))',
+                      '(userPassword=*)', '(entryDN=uid=ben,' + PEOPLE + ')',
+                      '(cn~=ann)']),
+    groupMode: one(['none', 'all', 'all', 'selected', 'member-groups']),
+    groups: one([['staff', 'admins'], ['cn=odd,' + GROUPS], ['none']]),
+    deprovision: one(['deactivate', 'delete']),
+    reconcileMinutes: one(['0', '5', '60']),
+    maxRequestsPerSecond: '', jurisdiction: '', cells: [] };
+}
+
+function providerOf(pick, state) {
+  const one = function (list) { return list[pick(list.length)]; };
+  const odd = function (n) { return pick(n) === 0; };
+  const json = function (status, body, headers) {
+    return { status: status, headers: headers || {},
+             text: typeof body === 'string' ? body : JSON.stringify(body) };
+  };
+  const wrong = function (status, type) {
+    return json(status, { status: one([String(status), status, '418', 'x']),
+      scimType: type || one([undefined, 'invalidValue', 'no good', '9x']) },
+    odd(3) ? { 'retry-after': one(['7', '-5', 'Fri, 09 Oct 2026 08:54:20 GMT',
+                                   'soon', '99999999']) } : {});
+  };
+  const features = { patch: pick(3) > 0, filter: pick(4) > 0,
+                     etag: pick(2) > 0, custom: pick(2) > 0 };
+  const failing = odd(6) ? 3 : 14;
+  const etag = function () {
+    return one([{}, { etag: 'W/"' + pick(9) + '"' }]);
+  };
+  const resource = function (id) {
+    return { schemas: [USER], id: id, displayName: one(['staff', 'x']),
+             userName: 'ann', active: true, groups: [{ value: 'g' }],
+             meta: one([{ version: 'W/"m' + pick(9) + '"' }, {}]),
+             members: ['r1', 'r2', 'r3', 'x"9', ''].filter(function () {
+               return pick(2);
+             }).map(function (value) { return { value: value }; }) };
+  };
+  return function (options) {
+    const at = options.path;
+    if (/token$/.test(at)) {
+      return odd(9) ? one([wrong(401), json(200, {}), json(200, 'no json'),
+                           { kind: 'timeout', why: 'no answer in 5ms' }])
+        : json(200, { access_token: 'T' + state.replies.length,
+                      expires_in: one([undefined, 30, '600', 3600, 'x']) });
+    }
+    if (odd(failing)) {
+      return one([{ kind: 'network', why: 'reset' },
+                  { kind: 'timeout', why: 'no answer in 5ms' },
+                  wrong(500), wrong(503), wrong(429), wrong(401), wrong(403),
+                  wrong(404), wrong(400), wrong(302)]);
+    }
+    if (/ServiceProviderConfig$/.test(at)) {
+      return odd(20) ? json(200, one(['', '[]', '"x"', 'null', '{}']))
+        : json(200, { patch: { supported: features.patch },
+            filter: { supported: features.filter,
+                      maxResults: one([0, 2, '3', 200, null]) },
+            etag: { supported: features.etag } });
+    }
+    if (/ResourceTypes$/.test(at)) {
+      const user = { name: 'User', endpoint: one(['/Users', 'People']),
+        schemaExtensions: [].concat(
+          features.custom ? [{ schema: CUSTOM, required: odd(3) }] : [],
+          odd(4) ? [{ schema: ENTERPRISE, required: true }] : [],
+          odd(12) ? [{ schema: 'urn:x', required: true }] : []) };
+      const group = { id: 'Group', endpoint: '/Groups' };
+      return json(200, one([{ Resources: [user, group] }, [user, group],
+                            { Resources: [user, { name: 'Other' }] }]));
+    }
+    if (/Schemas/.test(at)) {
+      const doc = { id: CUSTOM, attributes: [
+        { name: 'Badge', type: 'string' },
+        { name: 'shoeSize', type: one(['integer', 'decimal', 'string']) },
+        { name: 'remote', type: one(['boolean', 'string']),
+          multiValued: pick(3) > 0 },
+        { name: 'hired', type: one(['dateTime', undefined, 'boolean']) },
+        { name: 'fixed', type: 'string', mutability: 'readOnly' },
+        { name: 'deep', type: 'complex' }].slice(pick(3)) };
+      return /Schemas\//.test(at)
+        ? (odd(3) ? wrong(404) : json(200, odd(9) ? { id: 'x' } : doc))
+        : json(200, one([{ Resources: [doc] }, [doc], { Resources: [] }]));
+    }
+    if (options.method === 'GET' && /startIndex=\d+&count=\d+/.test(at) &&
+        !/filter=(externalId|userName|displayName)%20eq/.test(at)) {
+      if (odd(9)) {
+        return wrong(400, 'tooMany');
+      }
+      const list = [1, 2, 3, 4, 5, 6, 11, 12, 13, 14, 40].filter(
+        function () { return pick(3) === 0; }).map(function (n) {
+        return { id: one(['r' + n, 'r' + n, '']),
+                 externalId: odd(6) ? 'x' : uuidOf(n) };
+      });
+      return json(200, one([{ Resources: list, totalResults: list.length },
+                            { Resources: list },
+                            { Resources: [], totalResults: 0 }]));
+    }
+    if (options.method === 'GET' && /filter=/.test(at)) {
+      return odd(12) ? wrong(400, 'tooMany')
+        : json(200, { Resources: ['r1', 'r2'].slice(0, one([0, 0, 1, 1, 1,
+                                                            1, 2]))
+          .map(function (id) {
+            return Object.assign(resource(id), odd(3)
+              ? { externalId: uuidOf(1 + pick(3)) } : {});
+          }) });
+    }
+    if (options.method === 'GET') {
+      return json(200, resource('r1'), etag());
+    }
+    if (options.method === 'POST') {
+      return one([json(201, resource('n' + state.replies.length), etag()),
+                  json(201, resource('n' + state.replies.length), etag()),
+                  wrong(409, 'uniqueness'), wrong(409, 'uniqueness'),
+                  odd(4) ? json(201, {}) : json(201, resource('z')),
+                  wrong(409, odd(3) ? 'mutability' : 'uniqueness')]);
+    }
+    return one([json(200, resource('r1'), etag()), json(204, ''),
+                json(200, resource('r1'), etag()),
+                odd(2) ? wrong(412) : wrong(400, 'invalidVers'),
+                odd(3) ? wrong(404) : json(200, resource('r1'), etag())]);
+  };
+}
+
+function ruleCases(clients, Rules, ScimClients) {
+  const base = clientOf(function () { return 0; });
+  const odd = { baseUrl: ['', ' ', 'x', 'https://u:p@h/', 'https://u@h/',
+    'https://h/?q', 'https://h/?', 'https://h/#f', 'https://h/#', 'ftp://h/',
+    'http://h/', ' https://h ', '//h', 'https://'],
+  authMethod: ['none', 'bearer', 'oauth2', ''], username: [''],
+  passwordSet: [false], scopeMode: ['groups', 'filter', 'x'],
+  scopeFilter: ['', '(', 'x', '(a=b)', '(&(a=b)(c=*))'], groupMode: ['x',
+    'selected'], deprovision: ['', 'x'], tlsSource: ['issued', 'uploaded',
+    'x'], reconcileMinutes: ['', '-1', '1.5', '525600', '525601', 'x', ' 1'],
+  maxRequestsPerSecond: ['0', '1', '100000', '100001', 'x', '-1'] };
+  const variants = [base];
+  Object.keys(odd).forEach(function (name) {
+    odd[name].forEach(function (value) {
+      variants.push(Object.assign({}, base, { [name]: value }));
+      variants.push(Object.assign({}, base, { authMethod: 'oauth2',
+        scopeMode: 'filter', tokenEndpoint: String(odd.baseUrl[
+          variants.length % odd.baseUrl.length]), oauthClientId: '',
+        oauthClientSecretSet: false, oauthClientAuth: 'x',
+        tlsSource: 'issued', tlsCertificate: '', scopeGroups: [],
+        groups: [] }, { [name]: value }));
+    });
+  });
+  const states = [];
+  const pick = seeded(99);
+  for (let i = 0; i < 60; i++) {
+    const make = function () {
+      return { failures: pick(3), pausedUntil: pick(3), probe: ['', 'a',
+        'b'][pick(3)], probeAt: pick(3), run: pick(2),
+      lastReconcileAt: pick(2), lastReconcile: [null, { ok: true },
+        { ok: false }][pick(3)] };
+    };
+    const mine = make();
+    const theirs = make();
+    states.push({ mine: mine, theirs: theirs,
+                  merged: ScimClients.mergePause(mine, theirs) });
+  }
+  const bodies = [null, 5, 'x', [], {}, { status: '409' }, { status: 409 },
+    { status: ' 409 ', scimType: 'uniqueness' }, { status: '99' },
+    { status: 600 }, { status: 404.5 }, { status: null }, { status: true },
+    { status: [409] }, { scimType: 'a b' }, { scimType: '1a' },
+    { scimType: 'a'.repeat(40) }, { scimType: 'a'.repeat(41) },
+    { scimType: 5 }, { scimType: '' }];
+  const values = [null, true, false, 0, 5, 1.5, -3, 1e16, '', ' ', '5',
+    '-5', '+5', ' 5 ', '1.5', '1e3', 'Infinity', '0x10', 'TRUE', 'yes',
+    '2026-01-02', '2026-01-02T03:04:05Z', '2026-01-02 03', '20260102',
+    ' x '];
+  const kinds = ['integer', 'decimal', 'boolean', 'dateTime', 'string',
+                 'reference', 'other'];
+  return {
+    problems: variants.map(function (c) {
+      return { client: c, answers: [true, false].map(function (http) {
+        clients.httpAllowed = function () { return http; };
+        return clients.problemsOf(c);
+      }) };
+    }),
+    errors: bodies.map(function (body) {
+      return { body: body, answer: Rules.errorOf(body) };
+    }),
+    merges: states,
+    values: [].concat.apply([], kinds.map(function (kind) {
+      return values.map(function (value) {
+        const out = ScimClients.customValue(kind, value);
+        return { kind: kind, value: value,
+                 answer: out === undefined ? null : out };
+      });
+    })),
+    filters: ['', 'a"b', 'a\\b', '\n\u0001é\u2028', 'x'].map(function (v) {
+      return { value: v, answer: Rules.eqFilter('userName', v) };
+    })
+  };
+}
+
+async function client(ROOT) {
+  const load = function (name) {
+    return require(path.join(ROOT, name));
+  };
+  const { ScimClients } = load('scim/scim_client');
+  const Rules = load('scim/scim_client_rules');
+  const RealmSchema = load('scim/scim_realm_schema');
+  const fedHttp = load('federation/federation_http');
+  const quiet = { debug: function () { }, warn: function () { },
+                  info: function () { }, error: function () { } };
+  const NOW = 1791535000000;
+  const definitions = definitionSets().slice(-1)[0];
+  const vetHost = fedHttp.vetHost;
+  const state = {};
+  const directory = fakeDirectory(state);
+  const lower = function (dn) { return String(dn).toLowerCase(); };
+  Object.assign(directory, {
+    entryByUuid: function (uuid) {
+      return directory.readPerson(uuid) || directory.readGroupEntry(uuid);
+    },
+    isPersonEntry: function (entry) {
+      return lower(entry.dn).endsWith(',' + PEOPLE);
+    },
+    normalizeDn: lower,
+    usernameOfEntry: function (entry) { return entry.attributes.uid[0]; },
+    groupsOfUser: function (dn) {
+      return { groups: directory.allGroupEntries().filter(function (group) {
+        return (group.attributes.member || []).indexOf(dn) >= 0;
+      }).map(function (group) {
+        return { dn: group.dn, cn: group.attributes.cn[0] };
+      }) };
+    }
+  });
+  const custom = new RealmSchema({ SCIMMY: null, log: quiet,
+    realms: { currentId: function () { return 'vectors'; } },
+    attributePolicy: { definitions: function () { return definitions; },
+      required: function () { return []; },
+      enforced: function () { return false; } },
+    personEditor: { checkCreateValues: check },
+    scimMap: load('scim/scim_map') });
+  const realms = { currentId: function () { return 'default'; },
+    get: function () { return { id: 'default' }; },
+    list: function () { return [{ id: 'default' }]; },
+    run: function (_realm, work) { return work(); } };
+  const out = [];
+  const make = function (one, pick) {
+    const map = function (held) {
+      const all = new Map(Object.entries(held || {}));
+      return { all: all, realmMap: function () { return all; } };
+    };
+    const stores = { deliveries: map(), links: map(one.links),
+      states: map(one.pause ? { [one.client.identifier]: one.pause } : {}),
+      pauses: map(), keptOut: map(one.kept) };
+    const seen = { requests: [], queued: [], audits: [] };
+    const answers = pick ? providerOf(pick, state) : null;
+    const clients = new ScimClients(Object.assign(
+      ScimClients.defaultDeps(), {
+        log: quiet, stores: stores, realms: realms,
+        now: function () { return NOW; },
+        random: function () { return 0.5; },
+        config: { value: function (key) {
+          return one.settings[key.replace('scimClient.', '')];
+        } },
+        audit: { audit: function (row) {
+          seen.audits.push({ action: row.action, outcome: row.outcome,
+            code: row.errorCode || null, target: row.target,
+            summary: row.summary });
+        } },
+        applications: function () {
+          return { scimClientCredentialOf: function (_id, name) {
+            return name === 'scimClientPassword' ? 'pä:ss' : 's&cret +%';
+          } };
+        },
+        directory: function () { return directory; },
+        consoleRoster: function () {
+          return { administers: function (name) {
+            if (name === 'doubt' && one.doubt.person) {
+              throw new Error('away');
+            }
+            return { boss: ['SECURITY_ADMIN', 'ADMIN_READ'],
+                     root: ['bootstrap', 'ADMIN_WRITE'] }[name] || [];
+          } };
+        },
+        roleRegister: function () {
+          return { roleGroupOf: function (name) {
+            if (/odd/.test(name) && one.doubt.group) {
+              throw new Error('away');
+            }
+            return /^(cn=)?admins(,|$)/.test(name) ? 'ADMIN_WRITE' : '';
+          } };
+        },
+        cells: function () {
+          return { isMulti: function () { return false; } };
+        },
+        customAttributes: function () {
+          return { definitions: function () { return definitions; },
+                   toScim: function (held) { return custom.toScim(held); } };
+        },
+        transport: function (options, body) {
+          const headers = {};
+          Object.keys(options.headers).forEach(function (name) {
+            if (name !== 'Content-Length') {
+              headers[name] = options.headers[name];
+            }
+          });
+          const usual = options.protocol === 'https:' ? 443 : 80;
+          seen.requests.push({ method: options.method,
+            url: options.protocol + '//' + options.hostname +
+              (Number(options.port) === usual ? '' : ':' + options.port) +
+              options.path, headers: headers, body: body });
+          const reply = answers(options);
+          state.replies.push(reply);
+          return Promise.resolve(Object.assign({}, reply));
+        }
+      }));
+    clients.httpAllowed = function () { return one.http; };
+    clients.tlsOptions = function () {
+      if (one.tls) {
+        throw new Error(one.tls);
+      }
+      return {};
+    };
+    clients.list = function () {
+      const row = Object.assign({}, one.client);
+      row.problems = clients.problemsOf(row);
+      row.usable = !row.problems.length;
+      return [row];
+    };
+    clients.enqueue = function (c, type, uuid, name) {
+      seen.queued.push([c.identifier, type, uuid, name || '']);
+    };
+    clients.deliverSoon = function () { };
+    clients.delivery.liveRow = function (_realm, id) {
+      return one.pending.indexOf(id) >= 0 ? { state: 'pending' } : null;
+    };
+    return { clients: clients, stores: stores, seen: seen };
+  };
+  const plain = { client: clientOf(function () { return 0; }), doubt: {},
+                  settings: {}, pending: [] };
+  try {
+    fedHttp.vetHost = function (host) {
+      return { ok: !state.refused, why: state.refused, host: host };
+    };
+    const rules = ruleCases(make(plain).clients, Rules, ScimClients);
+    for (let n = 0; n < 2500; n++) {
+      const pick = seeded(n * 7919 + 13);
+      const c = clientOf(pick);
+      const one = { client: c, http: pick(4) > 0,
+        settings: { backoffMs: [500, 2000, 30000][pick(3)],
+                    maxBackoffMs: [60000, 1000][pick(2)],
+                    etagRetries: pick(3), pageSize: [1, 2, 100][pick(3)],
+                    timeoutMs: 5 },
+        doubt: { person: pick(8) === 0, group: pick(8) === 0 },
+        tls: pick(60) === 0 ? 'no key' : '',
+        refused: pick(60) === 0 ? 'a private address' : '',
+        pending: [], links: {}, kept: {}, pause: null };
+      const id = function (type, m) {
+        return c.identifier + '|' + type + '|' + uuidOf(m);
+      };
+      Object.assign(state, { entries: clientSeed(pick), made: 0,
+                             replies: [], refused: one.refused });
+      [1, 2, 3, 4, 5, 6, 40].forEach(function (m) {
+        if (pick(2)) {
+          one.links[id('User', m)] = Object.assign({
+            remoteId: pick(9) ? 'r' + m : '', etag: ['', 'W/"1"'][pick(2)],
+            inactive: pick(4) === 0, dn: 'uid=old,' + PEOPLE,
+            name: 'old' + m }, pick(2) ? { owned: { title: 'one',
+              emails: 'many', [ENTERPRISE + ':department']: 'one',
+              [CUSTOM + ':badge']: 'one', [CUSTOM + ':gone']: 'many' } }
+            : {});
+        }
+      });
+      [11, 12, 13, 14, 41].forEach(function (m) {
+        if (pick(2)) {
+          const name = ['staff', 'admins', 'odd', 'empty'][m - 11] || 'left';
+          one.links[id('Group', m)] = Object.assign({ remoteId: 'q' + m,
+            etag: '', dn: 'cn=' + name + ',' + GROUPS, name: name },
+          pick(2) ? { members: ['r3', 'x"9'] } : {});
+        }
+      });
+      if (pick(3) === 0) {
+        one.kept[id('User', 4)] = { type: 'User', uuid: uuidOf(4),
+          name: 'boss', reason: 'console-role',
+          roles: pick(2) ? ['ADMIN_READ', 'SECURITY_ADMIN'] : ['OLD'] };
+        one.kept[id('User', 1)] = { type: 'User', uuid: uuidOf(1),
+          name: 'ann', reason: 'not-known', roles: [] };
+        one.kept[id('Group', 12)] = { type: 'Group', uuid: uuidOf(12),
+          name: 'admins', reason: 'role-group', roles: ['ADMIN_WRITE'] };
+      }
+      const row = function () {
+        const group = pick(3) === 0;
+        const m = group ? [11, 11, 12, 13, 14, 41][pick(6)]
+          : [1, 1, 2, 3, 4, 5, 6, 40][pick(8)];
+        const type = group ? 'Group' : 'User';
+        return { id: id(type, m), realm: 'default', clientId: c.identifier,
+                 type: type, uuid: uuidOf(m), name: ['', 'n' + m][pick(2)] };
+      };
+      if (pick(3) === 0) {
+        one.pending = [id('User', 1)];
+        one.pause = { failures: pick(4),
+          pausedUntil: NOW + [-5, 0, 5][pick(3)],
+          probe: [id('User', 1), id('User', 2), ''][pick(3)],
+          probeAt: NOW - 9, run: pick(3) };
+      }
+      // Before it is changed by what is done.
+      const kept = copy(one);
+      kept.entries = copy(state.entries);
+      const { clients, stores, seen } = make(one, pick);
+      kept.acts = [];
+      const what = n % 10;
+      if (what === 0) {
+        const result = await clients.reconcile(clients.list()[0], 'x');
+        kept.acts.push({ act: 'reconcile', answer: result });
+      } else if (what === 1) {
+        const dn = Object.keys(state.entries)[pick(10)];
+        const event = { realm: 'default', dn: dn, username: 'u',
+          kind: ['changed', 'deleted', 'membership'][pick(3)],
+          after: pick(2) ? copy(state.entries[dn]) : null,
+          group: pick(2) ? 'cn=left,' + GROUPS : undefined };
+        clients.observe(event);
+        kept.acts.push({ act: 'observe', event: event,
+          uuid: event.after ? event.after.entryuuid[0] : '' });
+      } else {
+        for (let i = 0; i < 1 + pick(4); i++) {
+          const at = row();
+          const hold = clients.holdUntil(at, NOW);
+          const answer = await clients.sendRow(at);
+          const j = answer.judgement;
+          const tries = 1 + pick(4);
+          kept.acts.push({ act: 'deliver', row: at, hold: hold,
+            status: answer.status, judgement: j, tries: tries,
+            delay: j.ok ? 0 : clients.retryDelay(tries,
+              { retryAfterMs: j.patch && j.patch.retryAfterMs }) });
+        }
+      }
+      kept.replies = state.replies;
+      kept.after = { links: Object.fromEntries(stores.links.all),
+        kept: Object.fromEntries(stores.keptOut.all),
+        pause: stores.states.all.get(c.identifier) || null };
+      Object.assign(kept, seen);
+      out.push(copy(kept));
+    }
+    return { now: NOW, definitions: definitions, rules: rules, cases: out };
+  } finally {
+    fedHttp.vetHost = vetHost;
+  }
+}
+
 async function build(ROOT) {
   require(path.join(ROOT, 'common/protocol_stack'));
   // The copy the service itself loaded, with its resources declared.
@@ -1711,6 +2232,7 @@ async function build(ROOT) {
     realm: await realm(ROOT, SCIMMY),
     filter: filters(SCIMMY, scim),
     patch: await patches(SCIMMY, scim),
+    client: await client(ROOT),
     // The last two take the service's own modules apart.
     service: await service(ROOT),
     auth: await auth(ROOT)

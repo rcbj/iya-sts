@@ -5390,6 +5390,7 @@ name = "sts-scim"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "chrono",
  "indexmap 2.14.2",
  "regex",
  "serde",
@@ -5397,6 +5398,7 @@ dependencies = [
  "sts-core",
  "sts-crypto",
  "sts-directory",
+ "sts-ldap",
  "thiserror",
  "tracing",
  "unicode-normalization",
