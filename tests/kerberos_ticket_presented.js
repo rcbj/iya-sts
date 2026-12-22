@@ -15,6 +15,14 @@
 //   B. A TICKET THAT HAS NOT STARTED is KRB_AP_ERR_TKT_NYV (33) at the
 //      acceptor: a start ahead by more than the skew, no start and an
 //      authtime ahead, the INVALID flag. One ahead by less is accepted.
+//      What counts is when the ticket was ISSUED: one a service got in the
+//      person's name carries the service's own authtime, and is accepted when
+//      it was issued after the sign-out.
+//   D. A SERVICE CANNOT GO ON ACTING FOR SOMEBODY WHO SIGNED OUT: an S4U2Proxy
+//      whose evidence ticket was issued before the sign-out is refused 20,
+//      whether the person obtained that ticket or the service did (S4U2Self).
+//      Evidence issued after it is accepted, though the service's own sign-in
+//      is older than the sign-out.
 //   C. THE KDC HOLDS A TGT, AND USER-TO-USER'S ADDITIONAL TICKET, TO THE SAME.
 //
 // IN PROCESS because this KDC issues no postdated or INVALID ticket, so each
@@ -26,6 +34,8 @@ delete process.env.CONFIG_FILE;
 
 const config = require('../common/config');
 require('../common/app');
+// The directory, whose entries say who may delegate to whom.
+require('../ldap/ldap_server');
 const realms = require('../common/realms');
 const principals = require('../kerberos/krb5_principals.js');
 const kdc = require('../kerberos/krb5_kdc.js');
@@ -39,6 +49,7 @@ const log = require('bunyan').createLogger({
 const msgs = wire.msgs;
 const REALM = principals.REALM;
 const HOUR = 3600000;
+const FRONT_PASSWORD = 'frontend-service-password';
 const T = {
   label: 'in-process',
   send: function (bytes) {
@@ -47,6 +58,14 @@ const T = {
     return kdc.handleMessage(bytes);
   }
 };
+
+function pause(ms) {
+  log.debug("Entering pause().");
+  log.debug("Leaving pause().");
+  return new Promise(function (resolve) {
+    setTimeout(resolve, ms);
+  });
+}
 
 async function tgtFor(name) {
   log.debug("Entering tgtFor(). " + name);
@@ -114,9 +133,7 @@ async function signedOut(t, name, other) {
           'A0. precondition: the ticket is accepted before the sign-out');
   // An authtime in the sign-out's own second is older than it by the rule;
   // the pause keeps the undo case below apart from that one.
-  await new Promise(function (resolve) {
-    setTimeout(resolve, 1100);
-  });
+  await pause(1100);
   principals.signOut([name], REALM);
   const before = krb5Service.replayCache.size;
   const refused = [await presented(old), await presented(old)];
@@ -139,6 +156,15 @@ async function signedOut(t, name, other) {
   t.check(both.join() === 'ok,20 STS-KRB-0280',
           'A5. after a new sign-in the new ticket is accepted and the old ' +
           'one still refused', both.join());
+  const held = await altered(old, function (part) {
+    log.debug("Entering issuedSince().");
+    part.starttime = principals.signOutBoundary(
+      principals.signedOutAt([name], REALM));
+    log.debug("Leaving issuedSince().");
+  });
+  t.check(await presented(held) === 'ok',
+          'A5b. a ticket issued since the sign-out is accepted, whatever its ' +
+          'authtime: a service that acts for somebody signed in earlier');
   principals.clearSignOut([name], REALM);
   t.check(await presented(old) === 'ok',
           'A6. the development-only undo puts it back into service');
@@ -206,6 +232,73 @@ async function notStarted(t, name) {
   log.debug("Leaving notStarted().");
 }
 
+async function delegated(t, name) {
+  log.debug("Entering delegated().");
+  const spn = function (host) {
+    log.debug("Entering spn().");
+    log.debug("Leaving spn().");
+    return { type: msgs.NAME_TYPE.SRV_HST,
+             name: ['HTTP', host + '.' + REALM.toLowerCase()] };
+  };
+  const front = (await wire.asExchange(T, REALM,
+    spn('frontend').name.join('/'),
+    { password: FRONT_PASSWORD })).tgt;
+  if (!t.check(!!front, 'D0. precondition: a TGT for the front end')) {
+    log.debug("Leaving delegated(). No TGT.");
+    return;
+  }
+  const own = async function () {
+    log.debug("Entering own().");
+    const got = await wire.tgsExchange(T, await tgtFor(name),
+                                       spn('frontend'), REALM);
+    log.debug("Leaving own().");
+    return got.ticket;
+  };
+  const inTheirName = async function () {
+    log.debug("Entering inTheirName().");
+    const got = await wire.tgsExchange(T, front, front.client, REALM, {
+      padata: async function () {
+        return [await wire.paForUser(front, name, REALM)];
+      } });
+    log.debug("Leaving inTheirName().");
+    return got.ticket;
+  };
+  const proxied = async function (evidence) {
+    log.debug("Entering proxied().");
+    const got = await wire.tgsExchange(T, front, spn('backend'), REALM, {
+      kdcOptions: [msgs.KDC_OPTION.CNAME_IN_ADDL_TKT],
+      additionalTickets: [evidence] });
+    log.debug("Leaving proxied().");
+    return kdcAnswer(got);
+  };
+  const before = [await own(), await inTheirName()];
+  let said = [await proxied(before[0]), await proxied(before[1])];
+  t.check(said.join() === 'ok,ok',
+          'D1. precondition: both kinds of evidence are accepted', said.join());
+  await pause(1100);
+  principals.signOut([name], REALM);
+  said = [await proxied(before[0]), await proxied(before[1])];
+  t.check(said.join() === '20,20',
+          'D2. EVIDENCE FROM BEFORE THE SIGN-OUT IS REFUSED, the person\'s ' +
+          'own ticket and the service\'s S4U2Self one', said.join());
+  config.setOverride('logout.kerberosSignOut', false);
+  try {
+    said = [await proxied(before[0]), await proxied(before[1])];
+    t.check(said.join() === 'ok,ok',
+            'D3. with logout.kerberosSignOut off both are accepted',
+            said.join());
+  } finally {
+    config.clearOverride('logout.kerberosSignOut');
+  }
+  await pause(1100);
+  said = [await proxied(await own()), await proxied(await inTheirName()),
+          await proxied(before[0])];
+  t.check(said.join() === 'ok,ok,20',
+          'D4. evidence issued since is accepted on the front end\'s old ' +
+          'TGT, and the old evidence is still refused', said.join());
+  log.debug("Leaving delegated().");
+}
+
 module.exports = {
   name: 'kerberos_ticket_presented',
   describe: 'a Kerberos ticket from before a sign-out is refused by this ' +
@@ -214,12 +307,13 @@ module.exports = {
   run: async function (t) {
     log.debug("Entering run().");
     const tag = 'presented-' + process.pid + '-';
-    const names = ['a', 'b', 'c'].map(function (one) {
+    const names = ['a', 'b', 'c', 'd'].map(function (one) {
       return tag + one;
     });
     try {
       await signedOut(t, names[0], names[1]);
       await notStarted(t, names[2]);
+      await delegated(t, names[3]);
     } finally {
       names.forEach(function (name) {
         realms.handleFor('krb5.principals').remove('', name + '@' + REALM);

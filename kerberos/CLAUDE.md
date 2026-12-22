@@ -701,12 +701,21 @@ wrong:**
   fact about Kerberos rather than a gap here, and `/logout` says so on the row
   rather than implying a completeness it has not got.
 * **EXCEPT AT THIS SERVICE'S OWN ACCEPTOR** (`krb5_service.js`,
-  STS-KRB-0280), which is one service with the KDC and reads the same stamp by
-  the same rule. Until this, a service ticket fetched before a sign-out signed
+  STS-KRB-0280), which is one service with the KDC and reads the same stamp.
+  Until this, a service ticket fetched before a sign-out signed
   its person straight back in at `/authn/spnego`. The WS-Trust and RFC 8693
   Kerberos tokens go through the same `accept()`. It is asked before the replay
   cache, and what a refused person needs is a new AS exchange.
   `tests/kerberos_ticket_presented.js` holds it.
+* **AND AT S4U2PROXY**, of the user its evidence ticket names (STS-KRB-0281):
+  the TGS held only the REQUESTER to a sign-out, so a front end went on acting
+  for somebody who had signed out.
+* **These two hold a service ticket to when it was ISSUED**
+  (`signedOutSinceIssue()`, `starttime`), where the TGS holds a TGT to
+  `authtime`. A ticket a service got in somebody's name carries the service's
+  own authtime, so that rule would refuse every one of them until the service
+  signed in again. Nothing older gets through: the KDC issues and renews
+  nothing from a sign-in a sign-out ended.
 
 **A ticket that has not started is refused wherever one is presented** (RFC
 4120 section 3.2.3, KRB_AP_ERR_TKT_NYV): `krb5_messages.js`'s

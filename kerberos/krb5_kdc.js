@@ -2310,6 +2310,25 @@ async function resolveS4u(ctx) {
     });
   }
 
+  // NOR DOES IT OUTLIVE A SIGN-OUT. The requester's own TGT is held to the
+  // requester's sign-outs and never to the user's, so a front end went on
+  // acting for somebody who had signed out until the evidence expired. After
+  // the evidence verified, so nobody learns of a sign-out by forging a name.
+  const evidenceSignedOut = principals.signedOutSinceIssue(evidencePart);
+  if (evidenceSignedOut) {
+    log.info('krb5: REFUSING S4U2Proxy — ' + intent.initial.presented +
+             ' signed out at ' + evidenceSignedOut.toISOString() +
+             ', after the evidence ticket was issued');
+    log.debug("Leaving resolveS4u(). The user signed out since.");
+    return refuseS4u(intent, 20, {
+      errorCode: 'STS-KRB-0281',
+      crealm: ticketPart.crealm, cname: ticketPart.cname,
+      realm: ctx.answeringRealm, sname: body.sname,
+      eText: 'the user signed out after the evidence ticket was issued; a ' +
+             'new evidence ticket is needed'
+    });
+  }
+
   const targetName = (body.sname.name || []).join('/');
   const resourceBased = (ctx.request.padata || []).some(function (pa) {
     if (pa.type !== msgs.PA_TYPE.PAC_OPTIONS) return false;
