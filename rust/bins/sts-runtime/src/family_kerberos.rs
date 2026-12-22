@@ -1091,7 +1091,7 @@ impl KdcRecords for Asked {
                 &json!({
                     "presented": presented, "protocol": "Kerberos v5",
                     "method": method, "application": application,
-                    "note": note,
+                    "note": note, "address": AuditLog::current_address(),
                 }),
                 None,
             ),

@@ -23,6 +23,8 @@ use sts_kerberos::messages::{
     PaEncTsEnc, PrincipalName, Ticket,
 };
 use sts_kerberos::time::KrbTime;
+use sts_store::model::StoredEntry;
+use sts_store::persistence::LiveDirectory as _;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
 use tower::ServiceExt;
@@ -285,6 +287,38 @@ async fn a_person_gets_a_service_ticket_over_both_transports() {
         let nowhere = ["HTTP", "elsewhere.invalid"];
         let reply = send(at, over, &tgs_req(&held, realm, &nowhere)).await;
         assert_eq!(refused(&reply), 7);
+    }
+    stack.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn who_may_not_be_delegated_gets_no_forwardable_ticket() {
+    let (stack, at) = start(json!({})).await;
+    let dn = "uid=guarded,ou=users,dc=example,dc=com";
+    let attributes = [
+        ("objectclass", "inetOrgPerson"),
+        ("uid", "guarded"),
+        ("cn", "Guarded"),
+        ("sn", "Guarded"),
+        ("stsnotdelegated", "TRUE"),
+    ];
+    let entry = StoredEntry {
+        dn: dn.to_string(),
+        attributes: attributes
+            .map(|(name, value)| (name.to_string(), vec![value.to_string()]))
+            .into_iter()
+            .collect(),
+        ..StoredEntry::default()
+    };
+    stack.directory.apply_entry("default", dn, Some(entry));
+    for (who, forwardable) in [("alice", true), ("guarded", false)] {
+        let request = as_req("EXAMPLE.COM", who, Some(PEOPLE_PASSWORD));
+        let reply = send(at, Over::Tcp, &request).await;
+        let sealed = KdcRep::read(&reply).unwrap().enc_part;
+        let key = password_key("EXAMPLE.COM", who, PEOPLE_PASSWORD);
+        let part = open(&key, key_usage::AS_REP_ENCPART, &sealed);
+        let flags = EncKdcRepPart::read(&part).unwrap().flags;
+        assert_eq!(flags.contains(&1), forwardable, "{who}: {flags:?}");
     }
     stack.stop().await;
 }
