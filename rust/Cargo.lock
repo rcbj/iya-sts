@@ -5438,6 +5438,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-ws-federation"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde_json",
+ "sts-core",
+ "sts-credentials",
+ "sts-crypto",
+ "sts-http",
+ "sts-saml",
+ "sts-ws-trust",
+ "sts-xml",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "sts-ws-trust"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sts-core",
+ "sts-saml",
+ "sts-xml",
+ "tracing",
+]
+
+[[package]]
 name = "sts-xacml"
 version = "0.1.0"
 dependencies = [
