@@ -21176,7 +21176,10 @@ const CODES = [
   { code: 'STS-TLS-0108',
     summary: 'A session ticket issued by a full TLS handshake whose client ' +
       'certificate chain passed the chain guards and the path rules could ' +
-      'not be recorded in tls.verifiedTickets (#3105). The connection is ' +
+      'not be recorded in tls.verifiedTickets (#3105): the write failed, ' +
+      'or the store was full with every row it could forget still waiting ' +
+      'to be written to the persistence store (said once until there is ' +
+      'room again). The connection is ' +
       'answered as judged; a session resumed from that ticket is treated ' +
       'as unverified (STS-TLS-0058) until the client makes a full ' +
       'handshake again.',

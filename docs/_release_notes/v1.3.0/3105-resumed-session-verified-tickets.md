@@ -51,6 +51,13 @@ that did not:
 * A record that is lost can only make a good session resume unverified
   until the client's next full handshake. It can never make a refused one
   verified.
+* The record holds 262,144 tickets per process, about 360
+  client-certificate full handshakes a second across a cluster at the
+  default session lifetime. When it is full, the ticket that expires
+  soonest is forgotten first, whichever node recorded it. While the
+  persistence store is down it stops growing at that bound, and new
+  tickets go unrecorded (`STS-TLS-0108`, logged once) until there is room
+  again.
 * `tls.resumedChainWaitMs` no longer applies to these checks. It still
   bounds the wait for a resumed session's certificate chain (#406) and
   paranoid PKI mode's own verdict (#1360).

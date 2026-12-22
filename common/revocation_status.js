@@ -770,10 +770,14 @@ function rememberedHold(raw) {
 //   * PER REALM AT ITS DECLARATION (`tests/realm_isolation.js`), in the
 //     partition of the realm whose rules decided: every listener asks
 //     `tls-client` trust of the default realm today.
-//   * BOUNDED: at `VERIFIED_TICKET_ENTRIES` the oldest row this process
-//     holds is forgotten from its memory, which only demotes; an expired
-//     row leaves through the cache registry's ejection (a scheduler job),
-//     from memory by `dropHeld()`, from the database by its `expires_at`.
+//   * BOUNDED, BY EXPIRY (the review of #3106): at `VERIFIED_TICKET_ENTRIES`
+//     the row this process holds that dies SOONEST is forgotten from its
+//     memory, which only demotes (rcbj's decision (d)); an expired row
+//     leaves through the cache registry's ejection (a scheduler job), from
+//     memory by `dropHeld()`, from the database by its `expires_at`. The
+//     bound holds for a row another node wrote as well: the change log's
+//     rows arrive through `reconcile.restore`, which makes room the same
+//     way and refuses a row already dead. See *Sizing*, below.
 //   * CELL-TIER (`persistence/tiers.js`), beside `tls.sessionTicketKey`: a
 //     ticket resumes only inside the cell whose key sealed it.
 //
@@ -793,16 +797,84 @@ function rememberedHold(raw) {
 // own since the review of #3137: it is asked in product only, and admits a
 // link under `tls.acceptSha224ClientCertificates`), `paths` #201's rules.
 const VERDICT_KINDS = ['guards', 'hash', 'paths'];
+// ---------------------------------------------------------------------------
+// SIZING, AND WHAT A FULL MAP DOES (the review of #3106, 2026-12-22).
+//
+// **THE BOUND IS RATE TIMES LIFE.** Every process holds every node's rows of
+// its cell (they replicate), and a TLS 1.3 full handshake issues two tickets
+// — a client may present either, and node gives no way to issue one
+// (`SSL_CTX_set_num_tickets` is not bound), so both are recorded. At the
+// default session lifetime a row lives 360 s, so the bound covers
+// VERIFIED_TICKET_ENTRIES / (2 × 360) ≈ 364 client-certificate full
+// handshakes a second across the cell; 65536 rows covered about 90, and past
+// that good sessions were forgotten and resumed unverified (STS-TLS-0058).
+// A listener whose sessions live longer covers proportionally fewer. A row
+// is held at about 170 bytes (its kinds and listener interned, below), so
+// the bound is about 45 MB of a process's heap.
+//
+// **EVICTION IS BY EXPIRY.** Rows live as long as their listener's
+// sessions, so the order they were written in is not the order they die
+// in: a custom listener's day-long row written first was the first to go
+// under insertion order, while the main port's rows written after it died
+// within minutes. Each listener keeps its keys in the order they were
+// written (`ticketOrder`), which for one lifetime IS their order of expiry,
+// and room is made from the head of whichever listener's queue dies first.
+//
+// **AND IT IS BOUNDED WORK.** A row the journal still holds (written and not
+// yet committed) cannot be forgotten — the flush would take its absence for
+// a delete (`dropHeld()`) — and while the store is down every new row is
+// such a row. Room is therefore looked for at most
+// VERIFIED_TICKET_EVICT_TRIES times per insert, a journalled head being
+// moved to the back of its queue, never walked past for each insert.
+//
+// **A FULL MAP WITH NOTHING TO FORGET REFUSES THE NEW ROW.** The cap holds
+// during an outage rather than growing with every handshake, and the new
+// ticket is sent unrecorded: a session resumed from it is unverified, the
+// direction a lost row already fails in (decision (d)), and the only one
+// that cannot trust a refused chain. Forgetting a journalled row instead
+// would trade a row the store could still be given for one it cannot, and
+// journal a delete. Said once per run of refusals (STS-TLS-0108), not per
+// handshake.
+// ---------------------------------------------------------------------------
 const VERIFIED_TICKET_ENTRIES = CommonProperties.VERIFIED_TICKET_ENTRIES;
+const VERIFIED_TICKET_EVICT_TRIES =
+  CommonProperties.VERIFIED_TICKET_EVICT_TRIES;
 const TICKET_BARRIER_PAUSE_MS =
   CommonProperties.VERIFIED_TICKET_BARRIER_PAUSE_MS;
 
 const verifiedTickets = realms.map({
   persist: 'tls.verifiedTickets',
   retain: 'age',
-  expiresAt: realms.expiryField('until', 1)
+  expiresAt: realms.expiryField('until', 1),
+  // Another node's row (the change log) or the store's (a start): held under
+  // the same bound as this process's own, never past it.
+  reconcile: {
+    restore: function (key, incoming, held, realmId, target) {
+      log.debug("Entering restore() (verified tickets).");
+      const admitted = admitTicketRow(realmId, target, key, incoming, held);
+      log.debug("Leaving restore() (verified tickets).");
+      return admitted;
+    },
+    remove: function (key, held, realmId) {
+      log.debug("Entering remove() (verified tickets).");
+      forgetTicketOrder(realmId, key, held);
+      log.debug("Leaving remove() (verified tickets).");
+      return true;
+    }
+  }
 });
 let verifiedTicketCount = NO_COUNT;
+// Per partition, per listener, the keys this process holds in the order
+// they arrived (a Set keeps insertion order): see *Sizing* above.
+const ticketOrder = new Map();
+// Whether the map is refusing rows now, so that a run of refusals is said
+// once.
+let ticketRoomRefused = false;
+// The kinds and listener of a row, one shared copy of each: a row is held
+// by every process of the cell, so a fresh array per row was a third of it.
+const INTERNED_LIMIT = 256;
+const internedKinds = new Map();
+const internedListeners = new Map();
 
 // The partition every listener's tickets are in: the default realm's,
 // whose `tls-client` trust each of them asks. A HOT PATH, no pair.
@@ -832,24 +904,159 @@ function ticketLifetimeMs(listenerMs) {
   return own || presentedChainLifetimeMs();
 }
 
-// Room for one more row: the oldest this process holds is forgotten here,
-// never journalled as a delete, so another node keeps its copy. Forgetting
-// a row only makes a session resume unverified.
-function makeRoomForTicket(store) {
+// One shared copy of a row's kinds and listener (see INTERNED_LIMIT). A HOT
+// PATH (every row written or arriving), no pair.
+function internedRow(row) {
+  const kinds = Array.isArray(row.kinds) ? row.kinds.map(String).sort() : [];
+  const kindsKey = kinds.join(',');
+  let sharedKinds = internedKinds.get(kindsKey);
+  if (!sharedKinds && internedKinds.size < INTERNED_LIMIT) {
+    sharedKinds = Object.freeze(kinds);
+    internedKinds.set(kindsKey, sharedKinds);
+  }
+  const listener = String(row.listener || '');
+  let sharedListener = internedListeners.get(listener);
+  if (sharedListener === undefined && internedListeners.size < INTERNED_LIMIT) {
+    sharedListener = listener;
+    internedListeners.set(listener, listener);
+  }
+  return { listener: sharedListener === undefined ? listener : sharedListener,
+           kinds: sharedKinds || kinds, until: Number(row.until) || 0 };
+}
+
+// A listener's queue of keys in a partition. A HOT PATH, no pair.
+function ticketQueue(realmId, listener) {
+  const id = String(realmId || realms.DEFAULT_ID);
+  let byListener = ticketOrder.get(id);
+  if (!byListener) {
+    byListener = new Map();
+    ticketOrder.set(id, byListener);
+  }
+  let keys = byListener.get(listener);
+  if (!keys) {
+    keys = new Set();
+    byListener.set(listener, keys);
+  }
+  return keys;
+}
+
+// Files a key at the back of its listener's queue. A HOT PATH, no pair.
+function noteTicketOrder(realmId, key, row) {
+  const keys = ticketQueue(realmId, String((row && row.listener) || ''));
+  keys.delete(key);
+  keys.add(key);
+}
+
+// Takes a key off its listener's queue; for a row not known, off every
+// queue of the partition (there is one per listener, a handful). A HOT
+// PATH, no pair.
+function forgetTicketOrder(realmId, key, row) {
+  const byListener = ticketOrder.get(String(realmId || realms.DEFAULT_ID));
+  if (!byListener) {
+    return;
+  }
+  if (row && row.listener !== undefined) {
+    const keys = byListener.get(String(row.listener));
+    if (keys) {
+      keys.delete(key);
+    }
+    return;
+  }
+  byListener.forEach(function (keys) {
+    keys.delete(key);
+  });
+}
+
+// Room for one more row in a partition's map (`target`, the bare Map or the
+// journalling view; both answer `size` and `get`): the row that dies soonest
+// is forgotten here, never journalled as a delete, so another node keeps its
+// copy. At most VERIFIED_TICKET_EVICT_TRIES looks (see *Sizing*). Returns
+// whether there is room.
+function makeRoomForTicket(realmId, target) {
   log.debug("Entering makeRoomForTicket().");
+  const byListener = ticketOrder.get(String(realmId || realms.DEFAULT_ID));
   let dropped = 0;
-  for (const key of store.keys()) {
-    if (store.size < VERIFIED_TICKET_ENTRIES) {
+  let tries = 0;
+  while (target.size >= VERIFIED_TICKET_ENTRIES &&
+         tries < VERIFIED_TICKET_EVICT_TRIES && byListener) {
+    tries++;
+    let soonestKey = null;
+    let soonestQueue = null;
+    let soonestUntil = Infinity;
+    for (const keys of byListener.values()) {
+      const head = keys.values().next();
+      if (head.done) {
+        continue;
+      }
+      const row = target.get(head.value);
+      const until = row ? Number(row.until) || 0 : -Infinity;
+      if (until < soonestUntil) {
+        soonestUntil = until;
+        soonestKey = head.value;
+        soonestQueue = keys;
+      }
+    }
+    if (soonestKey === null) {
       break;
     }
-    if (verifiedTickets.dropHeld(realms.DEFAULT_ID, key) === true) {
+    soonestQueue.delete(soonestKey);
+    if (soonestUntil === -Infinity) {
+      // A key no longer held (ejected or replaced): only its queue entry.
+      continue;
+    }
+    if (verifiedTickets.dropHeld(realmId, soonestKey) === true) {
       dropped++;
+    } else {
+      // Journalled: not ours to forget yet. To the back of its queue, so
+      // the next look starts past it.
+      soonestQueue.add(soonestKey);
     }
   }
   if (dropped && typeof verifiedTicketCount.evicted === 'function') {
     verifiedTicketCount.evicted(dropped);
   }
-  log.debug("Leaving makeRoomForTicket(). " + dropped);
+  const room = target.size < VERIFIED_TICKET_ENTRIES;
+  noteTicketRoom(room);
+  log.debug("Leaving makeRoomForTicket(). " + dropped + ', ' + room);
+  return room;
+}
+
+// Says the start of a run of refusals once, and its end (see *Sizing*).
+function noteTicketRoom(room) {
+  log.debug("Entering noteTicketRoom().");
+  if (!room && typeof verifiedTicketCount.refused === 'function') {
+    verifiedTicketCount.refused();
+  }
+  if (!room && !ticketRoomRefused) {
+    ticketRoomRefused = true;
+    log.warn(errorCodes.tag('STS-TLS-0108') + 'revocation: ' +
+             'tls.verifiedTickets is full (' + VERIFIED_TICKET_ENTRIES +
+             ' rows) and every row it could forget is still waiting to be ' +
+             'written to the store, so new verified tickets are sent ' +
+             'unrecorded and their sessions resume unverified until there ' +
+             'is room. Look at the persistence store\'s health. Said once ' +
+             'until there is room again.');
+  } else if (room && ticketRoomRefused) {
+    ticketRoomRefused = false;
+    log.info('revocation: tls.verifiedTickets has room again; verified ' +
+             'tickets are recorded.');
+  }
+  log.debug("Leaving noteTicketRoom().");
+}
+
+// The row to hold for one arriving from the store or another node, under
+// the bound: undefined (hold nothing new) for a row already dead, or one
+// there is no room for. A HOT PATH (every replicated row), so no pair.
+function admitTicketRow(realmId, target, key, incoming, held) {
+  if (!incoming || !(Number(incoming.until) > Date.now())) {
+    return undefined;
+  }
+  const row = internedRow(incoming);
+  if (!held && !makeRoomForTicket(realmId, target)) {
+    return undefined;
+  }
+  noteTicketOrder(realmId, key, row);
+  return row;
 }
 
 /**
@@ -874,11 +1081,14 @@ function recordVerifiedTicket(listener, ticket, kinds, listenerMs) {
   }
   const store = ticketsHere();
   const key = ticketRowKey(listener, ticket);
-  if (!store.has(key)) {
-    makeRoomForTicket(store);
+  if (!store.has(key) && !makeRoomForTicket(realms.DEFAULT_ID, store)) {
+    log.debug("Leaving recordVerifiedTicket(). No room (see Sizing).");
+    return false;
   }
-  store.set(key, { listener: String(listener), kinds: passed.slice().sort(),
-                   until: Date.now() + ticketLifetimeMs(listenerMs) });
+  const row = internedRow({ listener: listener, kinds: passed,
+                            until: Date.now() + ticketLifetimeMs(listenerMs) });
+  store.set(key, row);
+  noteTicketOrder(realms.DEFAULT_ID, key, row);
   log.debug("Leaving recordVerifiedTicket(). " + passed.join(','));
   return true;
 }
@@ -6616,9 +6826,11 @@ function registerCaches() {
     maxEntries: function () {
       return VERIFIED_TICKET_ENTRIES;
     },
-    bound: 'Enforced: ' + VERIFIED_TICKET_ENTRIES + ' rows per realm; ' +
-      'the oldest row this process holds is forgotten here to make room, ' +
-      'which only makes a resumption of it unverified.',
+    bound: 'Enforced: ' + VERIFIED_TICKET_ENTRIES + ' rows per realm, ' +
+      'rows from other nodes included; the row this process holds that ' +
+      'expires soonest is forgotten here to make room, which only makes a ' +
+      'resumption of it unverified. With nothing it can forget (every row ' +
+      'still waiting for the store) a new ticket is sent unrecorded.',
     lifetime: function () {
       return 'Written once and replicated: the listener\'s session ' +
         'lifetime and a minute from the full handshake, which is as long ' +
@@ -6637,6 +6849,7 @@ function registerCaches() {
         }
       });
       const n = gone.filter(function (key) {
+        forgetTicketOrder(realms.DEFAULT_ID, key, ticketsHere().get(key));
         return verifiedTickets.dropHeld(realms.DEFAULT_ID, key) === true;
       }).length;
       log.debug("Leaving eject() (verified tickets). " + n);
@@ -6706,6 +6919,8 @@ function resetCache() {
   parsed.clear();
   presentedChains.clear();
   ticketsHere().clear();
+  ticketOrder.clear();
+  ticketRoomRefused = false;
   certCache.clear();
   pemFiles.clear();
   log.debug("Leaving resetCache().");
