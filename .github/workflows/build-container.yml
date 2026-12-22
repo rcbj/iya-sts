@@ -998,12 +998,20 @@ jobs:
     # keeps one PENDING job per group: a third run for the same M.N.O, from
     # either branch, cancels the waiting second, which has pushed nothing.
     # Different releases never share a group. `needs` is available to a
-    # job's concurrency (GitHub's context availability table); a run that
-    # is no release has no release output and skips this job, and takes
-    # its own run id as the group so it never queues behind another.
+    # job's concurrency (GitHub's context availability table). The group is
+    # KEYED ON THE KIND, not on the release output alone (the fourth review
+    # of #3119): *Decide what to publish* writes `release` on EVERY run, a
+    # develop push and a candidate too, so `release || run_id` put their
+    # skipped release job into `publish-<M.N.O>`, where it could queue
+    # behind a release waiting for approval, or cancel its pending slot. A
+    # run whose kind is neither main nor maintenance skips this job and
+    # takes its own run id as the group, so it never touches another's.
     # tests/release_gate.js pins this (GATED_CONCURRENCY).
     concurrency:
-      group: publish-${{ needs.build.outputs.release || github.run_id }}
+      group: >-
+        publish-${{ (needs.build.outputs.kind == 'main' ||
+        needs.build.outputs.kind == 'maintenance') &&
+        needs.build.outputs.release || github.run_id }}
       cancel-in-progress: false
     permissions:
       # The git tags and the GitHub release.
