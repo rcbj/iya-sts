@@ -113,6 +113,8 @@ pub struct Stack {
     pub audit: Arc<sts_audit::AuditLog>,
     /// Its two stores, read back into it once the store is open.
     pub audit_ring: Arc<sts_audit::store::StoreRing>,
+    /// Certificate trust and the one way out (`trust.rs`, `outbound/`).
+    pub trust: Arc<crate::trust::Trust>,
 }
 
 /// The change-log pull the read barrier waits on: `syncNow()`, a pull that
@@ -767,6 +769,23 @@ impl Stack {
         let root = sts_http::files::WebRoot::from_env();
         let version_info = sts_core::version::load(&root.0);
         let version = version_info.version.clone();
+        let trust =
+            Arc::new(crate::trust::Trust::declare(&crate::trust::TrustParts {
+                settings: &settings,
+                mode: &mode,
+                registry: &registry,
+                lifecycle: &lifecycle,
+                handles: &handles,
+                live: &directory,
+                index: &index,
+                persistence: &persistence,
+                audit: &audit,
+                caches: &caches,
+                version: &version,
+            }));
+        for job in trust.jobs() {
+            scheduler.register(job)?;
+        }
         let surfaces = sts_http::surfaces::SurfaceHost::build(
             settings.clone(),
             mode.clone(),
@@ -1029,6 +1048,7 @@ impl Stack {
             saml,
             audit,
             audit_ring,
+            trust,
         })
     }
 
@@ -1090,6 +1110,7 @@ impl Stack {
             .run(move || starting.start(&realm_ids))
             .await
             .map_err(|e| e.to_string())?;
+        self.trust.certificates_of(authority.clone());
         if self.pki.set(authority).is_err() {
             tracing::debug!("pki: the authority was already made.");
         }
@@ -1161,6 +1182,7 @@ impl Stack {
                     claims: self.claims.clone(),
                     http: self.http.clone(),
                     crypto: self.threads.crypto.clone(),
+                    fields: self.trust.clone(),
                 },
                 authority.clone(),
             );

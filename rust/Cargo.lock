@@ -5536,6 +5536,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "chrono",
+ "futures-util",
  "hyper 1.11.1",
  "hyper-util",
  "indexmap 2.14.2",
@@ -5564,11 +5565,13 @@ dependencies = [
  "sts-store",
  "sts-threads",
  "sts-tls",
+ "sts-trust",
  "sts-xacml",
  "tokio",
  "tokio-openssl",
  "tower",
  "tracing",
+ "url",
 ]
 
 [[package]]

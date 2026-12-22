@@ -466,6 +466,39 @@ families. They are not global. `tests/no_periodic_timers.js`'s rule becomes a
 Clippy `disallowed_methods` entry on `tokio::time::interval` and on spawning a
 sleep loop outside `sts-cluster`.
 
+### 4.4a Certificate trust, and the one way out
+
+Certificate trust is a service of the same kind, not a family. `sts-trust` is
+the library (truststores, purposes, revocation of foreign certificates, the
+door every certificate is judged at), and `sts-runtime/src/trust.rs` fills its
+ports with the runtime's directory, stores, audit log and authority.
+
+**There is ONE outbound door**, `sts-runtime/src/outbound/`, and a protocol
+family opens no socket of its own to a server somebody configured. Node's rules
+were hooks on a process-wide TLS module; here they are what a connection cannot
+be made without. Two dialers are older: `sts-core::secrets`, which reads the
+secret store before anything is built and stays, and
+`sts-audit::export::transport`, which no part of the runtime uses yet and which
+is to take this door when the export is wired. The rules are `sts-trust::outbound` and dial nothing:
+
+| Module | What it decides |
+|---|---|
+| `metadata`, `hosts` | whether a host may be dialled, and at which address. The address judged is the address dialled |
+| `policy` | a family's settings: whether it sends, over `http`, unverified, and against which anchors |
+| `profiles` | the TLS profile of the target |
+| `identity` | whether a certificate names the host asked for |
+
+The dialler does the rest: a place among the sockets, the deadline, the
+handshake, the server's certificate path at the trust door, one HTTP/1.1
+exchange with a bounded answer. **It follows no redirect.** A family takes it at
+one of three heights: `send()` for a request, `connect()` for a protocol of its
+own over a socket (LDAP, SMTP, syslog), and `secure()` for STARTTLS on one it
+has.
+
+**A port nothing fills yet refuses.** Trust in a SPIFFE domain with no bundle,
+an exception for this service's own key where no key is known, and a chain to
+an authority that is not made yet all answer no.
+
 ### 4.5 Code style in Rust
 
 * **The parent project's logging rule.** Every named function is entered and
