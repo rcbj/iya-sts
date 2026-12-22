@@ -27,6 +27,8 @@ confers no authority. Registering an agent does not issue a token.
 A relationship is an entry under `ou=delegations`. Where a token is issued
 about an agent, its `act` claim is that stored chain: the non-Kerberos
 token exchange, a JWT bearer grant this service has accepted as an agent
-grant, and a WS-Trust JWT. A token about a person keeps the act the
-request already produced. A GNAP derived token's `act` is still the
+grant, a WS-Trust JWT, and a WS-Trust SAML assertion. A SAML assertion
+about an agent names that chain. A token about a person keeps the act the
+request already produced, and a SAML assertion about a person still names
+the RST delegates. A GNAP derived token's `act` is still the
 resource server that derived it. The chain does not grant anything.

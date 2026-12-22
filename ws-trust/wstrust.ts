@@ -721,9 +721,9 @@ class WsTrust {
     // register says this token's subject is an agent. A person's urn,
     // a client id and a username keep this delegates act, the same
     // object. A null walk leaves it in place. The presented act is
-    // not copied onto an agent token. A SAML assertion still names
-    // the RST's delegates. This is the JWT act, the claim the
-    // exchange writes. The require stays at the call.
+    // not copied onto an agent token. SAML asks issuedAct from its
+    // own branches and is not this call. This is the JWT act, the
+    // claim the exchange writes. The require stays at the call.
     let tokenAct = act;
     const issuedSub = String(claims.sub || '');
     if (issuedSub) {
@@ -1230,15 +1230,19 @@ class WsTrust {
       return this.jwtTokenFrom(built);
     }
     if (tokenType === SAML11_TOKEN_TYPE) {
+      const parties = this.samlDelegates(subject, delegates, requester,
+        jwtIssuer);
       const built11 = this.buildSaml11Token(subject, audience, lifetimeMin,
                                             authnContextClassRef, application,
-                                            delegates, jwtIssuer);
+                                            parties, jwtIssuer);
       log.debug("Leaving WsTrust.buildToken(). Issued a SAML 1.1 assertion.");
       return built11;
     }
     // The options, and why, are saml2TokenOptions()'s.
+    const parties = this.samlDelegates(subject, delegates, requester,
+      jwtIssuer);
     const assertion = buildSamlAssertion(subject, audience, lifetimeMin,
-      this.saml2TokenOptions(audience, authnContextClassRef, delegates,
+      this.saml2TokenOptions(audience, authnContextClassRef, parties,
                              application, jwtIssuer));
     log.debug("Leaving WsTrust.buildToken(). Issued a SAML 2.0 assertion.");
     return this.saml2TokenFrom(assertion);
@@ -1279,21 +1283,126 @@ class WsTrust {
       return this.jwtTokenFrom(built);
     }
     if (tokenType === SAML11_TOKEN_TYPE) {
+      const parties = this.samlDelegates(subject, delegates, requester,
+        jwtIssuer);
       const assertion11 = await this.deps.buildSaml11AssertionAsync(
         this.saml11TokenOptions(subject, audience, lifetimeMin,
-                                authnContextClassRef, application, delegates,
+                                authnContextClassRef, application, parties,
                                 jwtIssuer));
       log.debug("Leaving WsTrust.buildTokenAsync(). Issued a SAML 1.1 " +
                 "assertion.");
       return this.saml11TokenFrom(assertion11);
     }
+    const parties = this.samlDelegates(subject, delegates, requester,
+      jwtIssuer);
     const assertion = await buildSamlAssertionAsync(subject, audience,
       lifetimeMin, this.saml2TokenOptions(audience, authnContextClassRef,
-                                          delegates, application,
-                                          jwtIssuer));
+                                          parties, application, jwtIssuer));
     log.debug("Leaving WsTrust.buildTokenAsync(). Issued a SAML 2.0 " +
               "assertion.");
     return this.saml2TokenFrom(assertion);
+  }
+
+  // The delegates a SAML assertion names (#3028). SAML lists parties
+  // least to most recent, the reverse of the JWT `act` nest. The
+  // RST's delegates are nested the way `jwtDraft()` nests them and
+  // handed to `issuedAct` as the existing act. The walk runs only
+  // inside `issuedAct`, and only when that subject is an agent. The
+  // same object back is this array, the same reference: a person, a
+  // client id, a `urn:sts:client:`, a username, an empty subject,
+  // and a null walk. A different object is the stored chain,
+  // flattened innermost first into `{ nameId: sub }` entries, with
+  // no `iss`. The builders keep their own naming; nothing here is
+  // rewritten to `urn:sts:client:`. An empty flatten, and a throw,
+  // keep this array. The chain is not authority, so a missing chain
+  // does not refuse the token. The require stays at this call.
+  // `jwtDraft()` is not asked again.
+  private samlDelegates(subject, delegates, requester, jwtIssuer) {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.samlDelegates().");
+    const issuedSub = String(subject || '');
+    let chosen = delegates;
+    if (issuedSub) {
+      const issuer = String(jwtIssuer || this.oauthIssuer(''));
+      const clientId = this.clientIdOf(requester);
+      const act = this.rstAct(delegates, issuer);
+      try {
+        const agentActChain = require('../oauth-oidc/agent_act_chain');
+        const tokenAct = agentActChain.issuedAct(act, issuedSub, issuer,
+          String(clientId || ''));
+        if (tokenAct !== act) {
+          const flat = this.flattenIssuedAct(tokenAct);
+          if (flat.length) {
+            chosen = flat;
+          }
+        }
+      } catch (e) {
+        // The chain could not be asked. The RST delegates stay,
+        // which is what a token about a person already carries.
+        // Issuance is not refused: the chain is not authority.
+        const err = e as { message?: string };
+        log.debug("Caught in WsTrust.samlDelegates(): " +
+          ((err && err.message) || e));
+        chosen = delegates;
+      }
+    }
+    log.debug("Leaving WsTrust.samlDelegates().");
+    return chosen;
+  }
+
+  // The RST delegates nested as `jwtDraft()` nests them: each entry
+  // `{ sub, iss }`, the most recent outside. `sub` is
+  // `actorSubjectOf`, the name a JWT `act` would carry. SAML does
+  // not write this object. It is the existing act `issuedAct` keeps
+  // or replaces. An empty list is null, which is what no delegates
+  // are there too.
+  private rstAct(delegates, issuer) {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering WsTrust.rstAct().");
+    const namespaced = this.clientSubjectsNamespaced();
+    let act = null;
+    (delegates || []).forEach(function (one) {
+      const next: any = { sub: self.actorSubjectOf(String(one.nameId),
+                                                   namespaced) };
+      if (issuer) {
+        next.iss = String(issuer);
+      }
+      if (act) {
+        next.act = act;
+      }
+      act = next;
+    });
+    log.debug("Leaving WsTrust.rstAct().");
+    return act;
+  }
+
+  // The stored `act`, innermost first, as SAML names parties: least
+  // to most recent. The outside entry was recorded first, so the
+  // walk collects it first and the result is reversed. Each entry is
+  // `{ nameId: sub }`. `iss` is not copied, and the subject of the
+  // token is not an entry. A cycle stops the walk. Anything that is
+  // not that chain contributes no name.
+  private flattenIssuedAct(node) {
+    const { log } = this.deps;
+    log.debug("Entering WsTrust.flattenIssuedAct().");
+    const chain = [];
+    const seen = new Set();
+    let cursor = node;
+    while (cursor && typeof cursor === 'object' && !seen.has(cursor)) {
+      seen.add(cursor);
+      chain.push(cursor);
+      cursor = cursor.act;
+    }
+    const out = [];
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const sub = chain[i].sub;
+      if (typeof sub === 'string' && sub) {
+        out.push({ nameId: sub });
+      }
+    }
+    log.debug("Leaving WsTrust.flattenIssuedAct(). " + out.length);
+    return out;
   }
 
   // A JWT's token element, around the signed JWT.

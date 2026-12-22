@@ -483,7 +483,9 @@ exactly `ou=agents`, or a `urn:uuid:` the register holds. A person's
 name, a client id and a username keep the delegates object, the same
 object. A null walk leaves that object in place. The presented act
 is not copied onto an agent token. A SAML 2.0 Delegation Restriction
-and a SAML 1.1 `delegates` attribute still name the RST's delegates.
+and a SAML 1.1 `delegates` attribute name that stored chain for an
+agent subject, least to most recent, and keep the RST's delegates
+for a person (`tests/agent_wstrust_saml.js`).
 `tests/agent_wstrust_act.js` holds the JWT.
 `tests/wstrust_jwt_claims.js` still holds a person's token.
 
