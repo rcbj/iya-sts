@@ -369,8 +369,18 @@ struct Scanned {
     answered_codes: BTreeSet<String>,
 }
 
+/// The source with each code's CONSTANT (`codes::STS_XPEP_0072.as_str()`,
+/// or the bare constant) written as the literal it stands for, which is
+/// what the scan below reads. Codes are constants since #444.
+fn as_literals(text: &str) -> String {
+    Regex::new(r"\bcodes::STS_XPEP_(\d{4})\b(\s*\.as_str\(\))?")
+        .unwrap()
+        .replace_all(text, "\"STS-XPEP-$1\"")
+        .into_owned()
+}
+
 fn scan(file: &str, text: &str, into: &mut Scanned) {
-    let text = production(text);
+    let text = &as_literals(production(text));
     let call = Regex::new(
         r"(Refusal::new|Refusal::token|Refusal::failure|\brefuse|\brefused)\(",
     )
@@ -429,7 +439,7 @@ fn every_error_source_has_a_row() {
     scan("proxy.rs", include_str!("proxy.rs"), &mut scanned);
     scan("proxy_auth.rs", include_str!("proxy_auth.rs"), &mut scanned);
     // `confirmation_problem()`'s codes are `Refusal::token()`'s.
-    let jwt = include_str!("jwt.rs");
+    let jwt = &as_literals(include_str!("jwt.rs"));
     let start = jwt.find("pub fn confirmation_problem(").unwrap();
     let end = start + jwt[start..].find("\n}\n").unwrap();
     let literal = Regex::new(r#""(STS-XPEP-\d{4})""#).unwrap();

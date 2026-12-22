@@ -145,6 +145,16 @@ function writeAppconfig() {
       return;
     }
     const parts = (row.path || row.key).split('.');
+    // A key under another row's key (`portalPages.overview.updateCore`) is a
+    // property of the group named by the rest of the key, because the
+    // shorter one is a value: config.js's dig().
+    if (parts.length > 2 && config.SETTINGS.some(function (other) {
+      const shorter = other.path || other.key;
+      return shorter.indexOf('.') >= 0 &&
+        parts.join('.').indexOf(shorter + '.') === 0;
+    })) {
+      parts.splice(1, parts.length - 1, parts.slice(1).join('.'));
+    }
     let node = file;
     parts.slice(0, -1).forEach(function (part) {
       node[part] = node[part] || {};

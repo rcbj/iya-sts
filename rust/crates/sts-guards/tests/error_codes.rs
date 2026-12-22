@@ -57,6 +57,32 @@ const LITERALS: &[(&str, &str)] = &[
         "crates/sts-xacml/src/access.rs|STS-XACML-0046",
         "engine has no sts-core",
     ),
+    // The remote PEP naming a code inside a sentence for its own log or
+    // overview (`proxy_tests.rs` is a test file under `src/`).
+    (
+        "bins/xacml-pep/src/audit.rs|STS-XPEP-0123",
+        "prose for the PEP's operator",
+    ),
+    (
+        "bins/xacml-pep/src/credential.rs|STS-XPEP-0130",
+        "prose for the PEP's operator",
+    ),
+    (
+        "bins/xacml-pep/src/options.rs|STS-XPEP-0113",
+        "prose for the PEP's operator",
+    ),
+    (
+        "bins/xacml-pep/src/proxy_tests.rs|STS-XPEP-0116",
+        "prose for the PEP's operator",
+    ),
+    (
+        "bins/xacml-pep/src/proxy_tests.rs|STS-XPEP-0117",
+        "prose for the PEP's operator",
+    ),
+    (
+        "bins/xacml-pep/src/sync.rs|STS-XPEP-0118",
+        "prose for the PEP's operator",
+    ),
 ];
 
 /// Refusal types without an `ErrorCode`, `file|Type`.
@@ -73,6 +99,24 @@ const REFUSAL_TYPES: &[(&str, &str)] = &[
     (
         "crates/sts-xacml/src/access.rs|Refused",
         "engine has no sts-core",
+    ),
+    // The remote PEP's: the field is text, and every value given to it is
+    // a constant of the table. `AddRefused` is read by its one caller.
+    (
+        "bins/xacml-pep/src/authzen_map.rs|Refusal",
+        "values are constants",
+    ),
+    (
+        "bins/xacml-pep/src/nudge_auth.rs|Refused",
+        "values are constants",
+    ),
+    (
+        "bins/xacml-pep/src/proxy_auth.rs|Refusal",
+        "values are constants",
+    ),
+    (
+        "bins/xacml-pep/src/rp_session.rs|AddRefused",
+        "an internal outcome",
     ),
 ];
 

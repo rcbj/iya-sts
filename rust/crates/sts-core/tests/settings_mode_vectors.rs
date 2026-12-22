@@ -144,8 +144,10 @@ impl Probe {
             self.saturated += 1;
             return;
         }
-        *self.by_kind.entry(kind.to_string()).or_default() += 1;
-        if self.failures.len() < 60 {
+        let of_kind = self.by_kind.entry(kind.to_string()).or_default();
+        *of_kind += 1;
+        // The first few of EVERY kind, or one kind hides the rest.
+        if *of_kind <= 8 {
             self.failures.push(format!(
                 "{} {}:\n    rust {}\n    node {}",
                 kind, what, rust, node
@@ -574,7 +576,7 @@ fn settings_and_mode_as_node_answers() {
     );
     assert!(
         p.by_kind.is_empty(),
-        "differences by kind: {:#?}\nfirst ones:\n{}",
+        "differences by kind: {:#?}\nthe first of each:\n{}",
         p.by_kind,
         p.failures.join("\n")
     );
