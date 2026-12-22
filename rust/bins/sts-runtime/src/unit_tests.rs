@@ -41,7 +41,12 @@ impl Committer for Failing {
                 Err(Refusal::not_stored("the test took the store away"))
             });
         }
-        self.inner.commit(work)
+        let stored = self.inner.commit(work);
+        Box::pin(async move {
+            // A store takes a moment, in which the next request may begin.
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+            stored.await
+        })
     }
 }
 

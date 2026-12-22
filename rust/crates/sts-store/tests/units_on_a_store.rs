@@ -324,7 +324,7 @@ async fn transfer(p: &Process, of: &str, id: u64, seed: u64) {
     p.directory
         .put(REALM, entry(&name, &[("description", &receipt)]));
     p.persistence.directory_changed(Some(&name));
-    if seed.is_multiple_of(4) {
+    if seed % 4 == 0 {
         tokio::time::sleep(Duration::from_micros(seed % 700)).await;
     }
     rows.set(&format!("{of}{to}"), json!({ "n": b + amount }));
@@ -408,7 +408,7 @@ async fn moved_by_many(engine: Engine) {
                         .run("transfer", transfer(&p, "m", id, one), |_| true);
                 // A client that went away, anywhere from the first write
                 // to the answer.
-                let patience = if one.is_multiple_of(3) {
+                let patience = if one % 3 == 0 {
                     Duration::from_micros(one % 9000)
                 } else {
                     Duration::from_secs(60)
@@ -478,7 +478,7 @@ async fn a_process_that_only_transfers() {
         let (p, of) = (p.clone(), of.clone());
         tokio::spawn(async move {
             let mut seed = 0xABCD + t;
-            for i in 0.. {
+            for i in 0..u64::MAX {
                 let one = next(&mut seed);
                 let work = transfer(&p, &of, t * 1_000_000 + i, one);
                 p.units.run("transfer", work, |_| true).await;

@@ -1966,19 +1966,14 @@ impl TokenEndpoint {
         let woken = self.grants.redeemed_recorded.notified();
         tokio::pin!(woken);
         woken.as_mut().enable();
-        if !recorded(self) {
-            if tokio::time::timeout(
-                std::time::Duration::from_millis(5000),
-                woken,
-            )
-            .await
-            .is_err()
-            {
-                tracing::debug!(
-                    "oauth2: no redemption was recorded here within the \
-                     wait; the record is read once more."
-                );
-            }
+        let patience = std::time::Duration::from_millis(5000);
+        if !recorded(self)
+            && tokio::time::timeout(patience, woken).await.is_err()
+        {
+            tracing::debug!(
+                "oauth2: no redemption was recorded here within the \
+                 wait; the record is read once more."
+            );
         }
         if !recorded(self) {
             return self.refusal(codes::STS_OAUTH_0512, 400, "invalid_grant", "This authorization code is being redeemed by another Token Request at the same moment, and that redemption had not completed within 5 second(s). An authorization code is single use (RFC 6749 section 4.1.2).");

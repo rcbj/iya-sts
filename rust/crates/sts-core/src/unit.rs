@@ -185,7 +185,9 @@ enum Phase {
 }
 
 struct Member {
-    stop: AbortHandle,
+    /// What ends it early; `None` for work on a thread of its own, which
+    /// runs to its end.
+    stop: Option<AbortHandle>,
     done: oneshot::Receiver<()>,
 }
 
@@ -282,7 +284,9 @@ impl Unit {
     /// Undoes what no write set holds, the last thing done first.
     async fn compensate(&self) {
         for m in take(&self.members) {
-            m.stop.abort();
+            if let Some(stop) = m.stop {
+                stop.abort();
+            }
             if m.done.await.is_err() {
                 tracing::debug!("units: a part of the operation was stopped.");
             }
@@ -662,7 +666,10 @@ pub async fn savepoint<T, E>(
         // A part of it panicked: the whole operation is refused at its end.
         let (_gone, failed) = oneshot::channel::<()>();
         let stop = tokio::spawn(async {}).abort_handle();
-        lock(&below.members).push(Member { stop, done: failed });
+        lock(&below.members).push(Member {
+            stop: Some(stop),
+            done: failed,
+        });
     }
     out
 }
@@ -781,10 +788,44 @@ pub fn within<T: Send + 'static>(
         }),
     ));
     lock(&unit.members).push(Member {
-        stop: task.abort_handle(),
+        stop: Some(task.abort_handle()),
         done,
     });
     task
+}
+
+/// Runs something with the operation around it, once.
+pub type Around = Box<dyn FnOnce(&mut dyn FnMut()) + Send>;
+
+/// Says that a piece of work has ended, however it did: run, panicked, or
+/// taken back before a thread had it.
+struct Told(Option<oneshot::Sender<()>>);
+
+impl Drop for Told {
+    fn drop(&mut self) {
+        if self.0.take().is_some_and(|tx| tx.send(()).is_err()) {
+            tracing::debug!("units: work outlived its operation.");
+        }
+    }
+}
+
+/// THE OPERATION, TO BE PUT AROUND WORK ON ANOTHER THREAD: what is written
+/// there goes into the unit of the caller, and the unit waits for the work
+/// before it is committed or its compensations run, so a write made after
+/// the request had gone is not published. `None` outside every unit.
+///
+/// A panic is not this unit's to judge, unlike that of [`within`]: whoever
+/// handed the work over is told of it.
+// Hot path (every signature and every password): no span.
+pub fn carried() -> Option<Around> {
+    let scope = scope()?;
+    let (tx, done) = oneshot::channel();
+    let told = Told(Some(tx));
+    lock(&scope.unit().members).push(Member { stop: None, done });
+    Some(Box::new(move |work| {
+        let _told = told;
+        SCOPE.sync_scope(Some(scope), work);
+    }))
 }
 
 /// Starts a task that is nobody's part: it writes for itself, whatever

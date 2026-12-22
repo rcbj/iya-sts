@@ -25,6 +25,8 @@
 //! Nor is a module of tests in a file of its own (`*_tests.rs`), which is
 //! built only for them.
 
+#![allow(clippy::unwrap_used)] // tests
+
 use regex::Regex;
 use sts_guards::{is_service_code, listed, ratchet, SourceFile, Workspace};
 

@@ -111,7 +111,7 @@ impl Flaky {
 impl Committer for Flaky {
     fn commit(&self, work: Work) -> Later<Result<(), Refusal>> {
         let n = self.turn.fetch_add(1, Ordering::Relaxed) + 1;
-        if n.is_multiple_of(self.one_in) {
+        if n % self.one_in == 0 {
             return Box::pin(async {
                 tokio::task::yield_now().await;
                 Err(Refusal::not_stored("the test took the store away"))
@@ -1079,4 +1079,63 @@ async fn a_guard_is_held_until_the_operation_has_ended() {
         };
         assert_eq!(*said.lock().unwrap(), want, "{how}");
     }
+}
+
+/// Work handed to a thread of its own, begun and never waited for by the
+/// operation, which ends as `kept` says: what is held then, and in which
+/// order the work and the compensation came.
+async fn written_on_a_thread(
+    carried: bool,
+    kept: bool,
+) -> (bool, Vec<&'static str>) {
+    let w = world(true);
+    let store = w.store("s");
+    let order: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let (view, seen) = (store.clone(), order.clone());
+    let work = async move {
+        let around = if carried { unit::carried() } else { None };
+        let undone = seen.clone();
+        unit::compensate(move || async move {
+            undone.lock().unwrap().push("undone");
+            Ok(())
+        });
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            let mut write = || {
+                view.in_realm("default").set("k", json!(1));
+                seen.lock().unwrap().push("written");
+            };
+            match around {
+                Some(around) => around(&mut write),
+                None => write(),
+            }
+        });
+    };
+    w.units.run("op", work, move |_| kept).await;
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    let order = order.lock().unwrap().clone();
+    (store.in_realm("default").get("k").is_some(), order)
+}
+
+/// A unit waits for what it has on another thread, and what is written
+/// there is its own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn work_on_another_thread_is_the_operations() {
+    assert_eq!(
+        written_on_a_thread(true, true).await,
+        (true, vec!["written"])
+    );
+    assert_eq!(
+        written_on_a_thread(true, false).await,
+        (false, vec!["written", "undone"])
+    );
+    // Not carried, it writes as nobody's: kept though the operation failed.
+    assert_eq!(
+        written_on_a_thread(false, false).await,
+        (true, vec!["undone", "written"])
+    );
+    // Taken back before a thread had it, it holds nothing up.
+    let w = world(true);
+    let work = async { drop(unit::carried()) };
+    assert!(committed(&w.units.run("op", work, always).await));
 }
