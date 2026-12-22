@@ -962,6 +962,18 @@ impl TokenEndpoint {
                     client.client_id, json!(list), grant));
             }
         }
+        if let Some(r) = crate::mtls::declared_refusal(
+            &registered,
+            &observed,
+            ask.peer.is_some(),
+        ) {
+            let status = if r.error == "invalid_client" {
+                401
+            } else {
+                400
+            };
+            return self.refusal(r.code, status, r.error, &r.description);
+        }
         if self.mode.requires_confidential_client_authentication()
             && !bcp::declared_public(&registered)
             && !observed.authenticated
@@ -1088,6 +1100,17 @@ impl TokenEndpoint {
         }
         let observed =
             bcp::observe_client_authentication(&self.auth, &q, &memo);
+        // Nothing is issued here, so the bound tokens wait for the token
+        // endpoint.
+        if let Some(r) = crate::mtls::declared_refusal(
+            &registered,
+            &observed,
+            peer.is_some(),
+        )
+        .filter(|r| r.error == "invalid_client")
+        {
+            return Err(self.refusal(r.code, 401, r.error, &r.description));
+        }
         if self.mode.requires_confidential_client_authentication()
             && !bcp::declared_public(&registered)
             && !observed.authenticated
