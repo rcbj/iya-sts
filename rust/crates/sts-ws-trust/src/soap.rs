@@ -164,6 +164,21 @@ impl Refusal {
         soap_fault(version, &self.reason, Some(self.fault), trust_ns)
     }
 
+    /// A fault of a request that was read: a 500, whatever refused it.
+    #[tracing::instrument(level = "debug", skip(reason))]
+    pub(crate) fn refused(
+        code: ErrorCode,
+        fault: TrustFault,
+        reason: impl Into<String>,
+    ) -> Refusal {
+        Refusal {
+            status: 500,
+            code,
+            fault,
+            reason: reason.into(),
+        }
+    }
+
     /// A request that is not a document: `why` is the parser's sentence.
     /// There is no document to read a namespace off, so its version is the
     /// content type's and its namespace 1.3's.

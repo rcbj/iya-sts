@@ -17,6 +17,7 @@ members = [
   "crates/sts-core",
   "crates/sts-xacml",
   "crates/sts-oauth",
+  "crates/sts-oid4vc",
   "crates/sts-mgmt-api",
   "crates/sts-model",
   # The API types sts-model gathers (models/lib/rust_lib.mjs, `SPLIT`).
@@ -45,6 +46,7 @@ members = [
   "crates/sts-tls",
   "crates/sts-threads",
   "crates/sts-kerberos",
+  "crates/sts-kdc",
   "crates/sts-ldap",
   "crates/sts-policy",
   "crates/sts-pdp",
@@ -57,8 +59,12 @@ members = [
   "crates/sts-authn-api",
   "crates/sts-logout",
   "crates/sts-saml",
+  "crates/sts-spiffe",
+  "crates/sts-scim",
   "crates/sts-ws-trust",
   "crates/sts-ws-federation",
+  "crates/sts-gnap",
+  "crates/sts-ssf",
   "crates/sts-enroll",
   "crates/sts-model-pep",
   "bins/xacml-pep",
@@ -85,11 +91,13 @@ sts-cluster = { path = "crates/sts-cluster" }
 sts-http = { path = "crates/sts-http" }
 sts-xacml = { path = "crates/sts-xacml" }
 sts-oauth = { path = "crates/sts-oauth" }
+sts-oid4vc = { path = "crates/sts-oid4vc" }
 sts-mgmt-api = { path = "crates/sts-mgmt-api" }
 sts-model = { path = "crates/sts-model" }
 sts-xml = { path = "crates/sts-xml" }
 sts-tls = { path = "crates/sts-tls" }
 sts-kerberos = { path = "crates/sts-kerberos" }
+sts-kdc = { path = "crates/sts-kdc" }
 sts-ldap = { path = "crates/sts-ldap" }
 sts-policy = { path = "crates/sts-policy" }
 sts-pdp = { path = "crates/sts-pdp" }
@@ -102,8 +110,12 @@ sts-authn = { path = "crates/sts-authn" }
 sts-authn-api = { path = "crates/sts-authn-api" }
 sts-logout = { path = "crates/sts-logout" }
 sts-saml = { path = "crates/sts-saml" }
+sts-spiffe = { path = "crates/sts-spiffe" }
+sts-scim = { path = "crates/sts-scim" }
 sts-ws-trust = { path = "crates/sts-ws-trust" }
 sts-ws-federation = { path = "crates/sts-ws-federation" }
+sts-gnap = { path = "crates/sts-gnap" }
+sts-ssf = { path = "crates/sts-ssf" }
 sts-enroll = { path = "crates/sts-enroll" }
 sts-model-pep = { path = "crates/sts-model-pep" }
 axum = "0.8"

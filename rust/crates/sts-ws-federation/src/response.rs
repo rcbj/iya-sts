@@ -6,21 +6,23 @@
 //!
 //! THREE STEPS, each a call the endpoint makes:
 //!
-//! 1. [`prepare`] asks the sealer whether this relying party's token can go
-//!    out at all, and works out the assertion and its instants. No key is
-//!    touched.
+//! 1. [`prepare`] works out who the token is encrypted to, which is where a
+//!    relying party whose certificate cannot be used is refused, and then
+//!    the assertion and its instants. No key of this service's is touched.
 //! 2. [`Prepared::sign`] signs. CPU WORK, for the crypto threads, and the
 //!    one step a hardware module would be waited for in.
-//! 3. [`finish`] seals the token and writes the `wresult`.
+//! 3. [`finish`] encrypts the signed token (`crate::encryption`) and writes
+//!    the `wresult`. CPU WORK too.
 //!
 //! A token that cannot be signed is a refusal (#1865): there is no value
-//! here that holds an unsigned assertion a caller could post.
+//! here that holds an unsigned assertion a caller could post. Nor can one
+//! read a signed assertion that was to be encrypted: [`Signed`] shows
+//! nothing until [`finish`] has sealed it.
 //!
 //! What the endpoint does around them: `applications.seen()` before the
 //! signature, and after it `session.wsfedRealms[realm] = wreply`, which is
 //! what a sign-out reads.
 
-use sts_core::errors::{codes, ErrorCode};
 use sts_credentials::js;
 use sts_saml::assertion::{
     self, iso_at, AssertionOptions, AttributeRow, Instants,
@@ -30,6 +32,7 @@ use sts_saml::saml11::{self, Attribute11, Options11};
 use sts_saml::signing_failure::SigningFailure;
 use sts_ws_trust::model::{self, escape};
 
+use crate::encryption::{Encryption, TokenRecipient};
 use crate::refusal::Refusal;
 use crate::request::saml2_token_type;
 use crate::signin::{Issue, Session};
@@ -85,56 +88,6 @@ pub fn claims_for(
     .collect()
 }
 
-/// Token encryption (#2981), which is the runtime's to fill: the entry's
-/// certificate, its trust check and `sts-crypto`'s cipher.
-///
-/// The rule an implementation keeps is Node's product rule: a relying party
-/// that registered a certificate is never sent a token in clear.
-pub trait TokenSealer {
-    /// `tokenRecipientFor()`, asked before anything is built: `Err` is why
-    /// this relying party's token cannot go out (STS-WSFED-0033 for a
-    /// certificate the checks refuse, 0034 for one that cannot be used).
-    fn ready(&self, realm: &str) -> Result<(), ErrorCode>;
-    /// `encryptToken()`: the token as it is posted, the assertion itself
-    /// where no certificate is registered.
-    fn seal(
-        &self,
-        realm: &str,
-        token_type: &str,
-        assertion: String,
-    ) -> Result<String, ErrorCode>;
-}
-
-/// The sealer until #2981 is ported: it encrypts nothing, so it REFUSES a
-/// relying party that registered a certificate, in every mode, and lets
-/// through the ones that registered none. The closure answers whether one is
-/// registered.
-pub struct RefusesRegistered<F: Fn(&str) -> bool>(pub F);
-
-impl<F: Fn(&str) -> bool> TokenSealer for RefusesRegistered<F> {
-    fn ready(&self, realm: &str) -> Result<(), ErrorCode> {
-        if (self.0)(realm) {
-            tracing::error!(
-                "{}wsfed: \"{realm}\" registered an encryption certificate \
-                 and this build encrypts no WS-Federation token; the sign-in \
-                 is refused.",
-                sts_core::log::tag(codes::STS_WSFED_0034)
-            );
-            return Err(codes::STS_WSFED_0034);
-        }
-        Ok(())
-    }
-
-    fn seal(
-        &self,
-        realm: &str,
-        _token_type: &str,
-        assertion: String,
-    ) -> Result<String, ErrorCode> {
-        self.ready(realm).map(|()| assertion)
-    }
-}
-
 /// The configured custom attributes (`stats.samlAttributes()`), for the
 /// profile the token is of.
 #[derive(Clone, Debug, Default)]
@@ -185,16 +138,19 @@ enum Token {
 pub struct Prepared {
     token: Token,
     at: Instants,
+    recipient: TokenRecipient,
     subject: String,
     audience: String,
     lifetime_min: f64,
     now_ms: i64,
 }
 
-/// A signed assertion, and what the RSTR says about it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A signed assertion, who it is encrypted to and what the RSTR says about
+/// it. No `Debug`: it is a bearer credential, and nothing logs one.
 pub struct Signed {
-    pub assertion: String,
+    assertion: String,
+    saml2: bool,
+    recipient: TokenRecipient,
     created: String,
     expires: String,
 }
@@ -206,11 +162,10 @@ pub fn prepare(
     issue: &Issue,
     session: &Session,
     facts: &Facts<'_>,
-    sealer: &dyn TokenSealer,
+    encryption: &Encryption<'_>,
 ) -> Result<Prepared, Refusal> {
     let realm = issue.realm.as_str();
-    sealer
-        .ready(realm)
+    let recipient = TokenRecipient::resolve(realm, encryption)
         .map_err(|code| Refusal::unencrypted(code, realm))?;
     let saml2 = issue.token_type == saml2_token_type();
     let read = session.reading();
@@ -276,6 +231,7 @@ pub fn prepare(
             facts.skew_s,
             facts.assertion_id.clone(),
         ),
+        recipient,
         subject,
         audience: realm.to_string(),
         lifetime_min,
@@ -304,6 +260,8 @@ impl Prepared {
         };
         Ok(Signed {
             assertion,
+            saml2: matches!(self.token, Token::Saml2(_)),
+            recipient: self.recipient,
             created: iso_at(self.now_ms, 0.0),
             expires: iso_at(self.now_ms, self.lifetime_min),
         })
@@ -311,15 +269,12 @@ impl Prepared {
 }
 
 /// The third step: the `wresult`, its token sealed where the relying party
-/// registered a certificate.
+/// registered a certificate. CPU WORK: run it on the crypto threads.
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn finish(
-    issue: &Issue,
-    signed: Signed,
-    sealer: &dyn TokenSealer,
-) -> Result<String, Refusal> {
-    let token = sealer
-        .seal(&issue.realm, &issue.token_type, signed.assertion)
+pub fn finish(issue: &Issue, signed: Signed) -> Result<String, Refusal> {
+    let token = signed
+        .recipient
+        .seal(signed.saml2, signed.assertion)
         .map_err(|code| Refusal::unencrypted(code, &issue.realm))?;
     Ok(rstr(
         &issue.token_type,

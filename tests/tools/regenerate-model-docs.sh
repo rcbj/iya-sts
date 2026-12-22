@@ -118,6 +118,22 @@ docker run --rm --label com.docker.compose.project=none \
   "${TAG}" bash -c \
   "cp models/generated/saml.json /out/saml/saml.json && \
    chown $(id -u):$(id -g) /out/saml/saml.json"
+# sts-scim's copy (#444, phase 7): the SCIM schemas and the mapping to the
+# directory, as scim/scim_map.ts reads them.
+mkdir -p rust/crates/sts-scim/src/generated
+docker run --rm --label com.docker.compose.project=none \
+  -v "${PWD}/rust/crates/sts-scim/src/generated:/out/scim" \
+  "${TAG}" bash -c \
+  "cp models/generated/scim.json /out/scim/scim.json && \
+   chown $(id -u):$(id -g) /out/scim/scim.json"
+# sts-spiffe's copy of the SPIFFE model (#444, phase 9): the very file
+# spiffe/spiffe_model.ts reads, which the crate reads whole.
+mkdir -p rust/crates/sts-spiffe/src/generated
+docker run --rm --label com.docker.compose.project=none \
+  -v "${PWD}/rust/crates/sts-spiffe/src/generated:/out/spiffe" \
+  "${TAG}" bash -c \
+  "cp models/generated/spiffe.json /out/spiffe/spiffe.json && \
+   chown $(id -u):$(id -g) /out/spiffe/spiffe.json"
 # sts-ws-trust's copy of the SOAP, WS-Trust and WS-Federation model (#444,
 # phase 7), and of SAML's beside it: the two files ws-trust/ws_model.ts reads
 # as one, because an RSTR carries an assertion held to SAML's own model.
@@ -127,6 +143,14 @@ docker run --rm --label com.docker.compose.project=none \
   "${TAG}" bash -c \
   "cp models/generated/ws.json models/generated/saml.json /out/ws/ && \
    chown $(id -u):$(id -g) /out/ws/ws.json /out/ws/saml.json"
+# sts-ssf's copy of the Shared Signals model (#444, phase 9): the very file
+# ssf/ssf_model.ts reads, which the crate reads whole.
+mkdir -p rust/crates/sts-ssf/src/generated
+docker run --rm --label com.docker.compose.project=none \
+  -v "${PWD}/rust/crates/sts-ssf/src/generated:/out/ssf" \
+  "${TAG}" bash -c \
+  "cp models/generated/ssf.json /out/ssf/ssf.json && \
+   chown $(id -u):$(id -g) /out/ssf/ssf.json"
 # sts-authn-api's copy (#444, phase 5): the document /authn-api serves and
 # holds every answer to, as the image's model build wrote it.
 mkdir -p rust/crates/sts-authn-api/src/generated
@@ -135,3 +159,11 @@ docker run --rm --label com.docker.compose.project=none \
   "${TAG}" bash -c \
   "cp models/generated/openapi.authn.json /out/authn/ && \
    chown $(id -u):$(id -g) /out/authn/openapi.authn.json"
+# sts-gnap's copy of the GNAP model (#444, phase 8): the very file
+# gnap/gnap_model.ts reads, which the crate reads whole.
+mkdir -p rust/crates/sts-gnap/src/generated
+docker run --rm --label com.docker.compose.project=none \
+  -v "${PWD}/rust/crates/sts-gnap/src/generated:/out/gnap" \
+  "${TAG}" bash -c \
+  "cp models/generated/gnap.json /out/gnap/ && \
+   chown $(id -u):$(id -g) /out/gnap/gnap.json"
