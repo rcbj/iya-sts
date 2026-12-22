@@ -108,6 +108,8 @@ impl Dir {
 struct Flaky {
     inner: LdifDriver,
     failing: AtomicBool,
+    /// A write that takes a moment, for a caller that goes away meanwhile.
+    slow: AtomicBool,
 }
 
 impl Driver for Flaky {
@@ -136,6 +138,12 @@ impl Driver for Flaky {
         if self.failing.load(Ordering::SeqCst) {
             return Box::pin(async {
                 Err(StoreError::new("the disk is full".to_string()))
+            });
+        }
+        if self.slow.load(Ordering::SeqCst) {
+            return Box::pin(async {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                self.inner.save_directory(change).await
             });
         }
         self.inner.save_directory(change)
@@ -173,6 +181,7 @@ fn world(path: &Path) -> World {
     let driver = Arc::new(Flaky {
         inner: LdifDriver::new(path.to_path_buf()),
         failing: AtomicBool::new(false),
+        slow: AtomicBool::new(false),
     });
     let persistence = Persistence::new(
         StoreMode::Ldif,
@@ -311,4 +320,33 @@ async fn what_is_written_is_read_back() {
     assert!(third.dir.realm_entries("ghost").is_empty());
     assert_eq!(third.persistence.status()["mode"], "ldif");
     std::fs::remove_dir_all(&path).unwrap();
+}
+
+/// A request whose client goes away is dropped where it waits, and its
+/// writes are committed all the same: the flush is not the request's.
+#[tokio::test(start_paused = true)]
+async fn a_flush_outlives_the_caller_that_went_away() {
+    let path = std::env::temp_dir()
+        .join(format!("sts-dropped-{}", std::process::id()));
+    let w = world(&path);
+    w.persistence.start().await.unwrap();
+    w.persistence.flush().await.unwrap();
+    w.driver.slow.store(true, Ordering::SeqCst);
+    w.dir.put("default", "uid=kept,dc=example,dc=com", "kept");
+    w.persistence
+        .directory_changed(Some("uid=kept,dc=example,dc=com"));
+    let gone = tokio::time::timeout(
+        std::time::Duration::from_millis(10),
+        w.persistence.settle_writes(),
+    )
+    .await;
+    assert!(gone.is_err(), "the caller went away while it was written");
+    w.persistence.flush().await.unwrap();
+    assert_eq!(w.persistence.status()["pending"], false);
+    let written: String = std::fs::read_dir(&path)
+        .unwrap()
+        .filter_map(|f| std::fs::read_to_string(f.unwrap().path()).ok())
+        .collect();
+    assert!(written.contains("uid=kept"), "{written}");
+    let _removed = std::fs::remove_dir_all(&path).is_ok();
 }

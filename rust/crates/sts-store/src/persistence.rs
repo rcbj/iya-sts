@@ -31,6 +31,7 @@
 //! Postgres, the minted stores, the merge outcomes another node's write
 //! decided, and cells are later pieces; this is the memory and ldif half.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
@@ -130,6 +131,53 @@ pub struct StoreHooks {
     pub before_close: Option<StoreStep>,
 }
 
+thread_local! {
+    // `restoring` for one synchronous step: what the applier puts into the
+    // realms, the settings and the directory is what the store already
+    // holds, and is not marked to be written again. ON THIS THREAD ONLY.
+    // Node's is a flag of the process, which is the same thing on one
+    // thread; here a flag of the process would leave unmarked, and so never
+    // written, a change another request made while a row was applied.
+    static QUIET: Cell<bool> = const { Cell::new(false) };
+}
+
+/// What became of another process's change to a realm held here.
+enum Replicated {
+    /// With the overrides the realm took, a value left out not among them.
+    Applied(Map<String, Json>),
+    /// The registry refused it: this process keeps the realm as it was.
+    Refused,
+}
+
+/// `realmInstance()`: which realm of an id a stored row is, against the one
+/// held here. `createdAt` names the instance: a realm removed and defined
+/// again under the same id has another one. It is the creating node's
+/// clock, so the two are compared for equality and never for order.
+#[derive(Debug, PartialEq, Eq)]
+enum Instance {
+    Same,
+    /// Removed and defined again by another node, before this process saw
+    /// the id missing.
+    Recreated,
+    /// This process has none: the stored one is taken.
+    Adopt,
+}
+
+impl Instance {
+    fn of(stored: &Json, live: Option<&Json>) -> Instance {
+        let at = |row: Option<&Json>| {
+            row.and_then(|r| r.get("createdAt"))
+                .and_then(Json::as_i64)
+                .filter(|n| *n > 0)
+        };
+        match (at(Some(stored)), at(live)) {
+            (Some(s), Some(l)) if s != l => Instance::Recreated,
+            (Some(_), None) => Instance::Adopt,
+            _ => Instance::Same,
+        }
+    }
+}
+
 /// What a start read back.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Restored {
@@ -185,7 +233,7 @@ pub struct Persistence {
     directory: Arc<dyn LiveDirectory>,
     state: Mutex<State>,
     shadow: Mutex<Shadow>,
-    flush_lock: tokio::sync::Mutex<()>,
+    flush_lock: crate::flush_turn::FlushTurn,
     replication: Mutex<Option<Arc<crate::replication::Replication>>>,
     /// The keystore's data keys, started when the store opens and before
     /// anything sealed is restored; none until then.
@@ -227,7 +275,7 @@ impl Persistence {
             directory,
             state: Mutex::new(State::default()),
             shadow: Mutex::new(Shadow::new()),
-            flush_lock: tokio::sync::Mutex::new(()),
+            flush_lock: crate::flush_turn::FlushTurn::new(),
             replication: Mutex::new(None),
             data_keys: Mutex::new(crate::keystore::DataKeys::none()),
             key_sets: Mutex::new(Some(crate::key_sets::KeySets::ephemeral())),
@@ -246,7 +294,8 @@ impl Persistence {
             };
             {
                 let mut st = me.state();
-                if event.what == "remove" && st.enabled && !st.restoring {
+                let quiet = st.restoring || QUIET.get();
+                if event.what == "remove" && st.enabled && !quiet {
                     st.removed_here.insert(event.id.clone());
                 } else if event.what == "create" {
                     st.removed_here.remove(&event.id);
@@ -297,7 +346,7 @@ impl Persistence {
     pub fn directory_changed(&self, key: Option<&str>) {
         {
             let mut st = self.state();
-            if !st.enabled || st.stopped || st.restoring {
+            if !st.enabled || st.stopped || st.restoring || QUIET.get() {
                 return;
             }
             st.directory_dirty = true;
@@ -320,7 +369,7 @@ impl Persistence {
         }
         {
             let mut st = self.state();
-            if !st.enabled || st.stopped || st.restoring {
+            if !st.enabled || st.stopped || st.restoring || QUIET.get() {
                 return;
             }
             st.realms_dirty = true;
@@ -341,7 +390,7 @@ impl Persistence {
         }
         {
             let mut st = self.state();
-            if !st.enabled || st.stopped || st.restoring {
+            if !st.enabled || st.stopped || st.restoring || QUIET.get() {
                 return;
             }
             st.config_dirty = true;
@@ -496,8 +545,24 @@ impl Persistence {
     }
 
     /// Writes what is dirty. Serialised: a flush asked for while one runs
-    /// runs after it, and finds only what is still dirty.
+    /// runs after it, once for every caller waiting (`flush_turn.rs`).
+    ///
+    /// IN A TASK OF ITS OWN, because the caller may be a request, and a
+    /// request whose client went away is DROPPED where it stands. A flush
+    /// takes the journal before it writes and puts it back only when the
+    /// write answers, so one dropped in between lost those marks: the
+    /// session or the entry stayed in memory and was never written. Node
+    /// has no such case; nothing there ends a promise from outside.
     pub async fn flush(&self) -> Result<bool, String> {
+        let Some(me) = self.me.upgrade() else {
+            return self.flush_now().await;
+        };
+        tokio::spawn(async move { me.flush_now().await })
+            .await
+            .map_err(|e| e.to_string())?
+    }
+
+    async fn flush_now(&self) -> Result<bool, String> {
         let stored = self.flush_store().await;
         // MINTED STATE IS A SEPARATE TRANSACTION from the directory's: a
         // request that ended a session and started another lands whole, and
@@ -542,7 +607,10 @@ impl Persistence {
     }
 
     async fn flush_store(&self) -> Result<bool, String> {
-        let _guard = self.flush_lock.lock().await;
+        self.flush_lock.run(|| self.flush_store_now()).await
+    }
+
+    async fn flush_store_now(&self) -> Result<bool, String> {
         let Some(driver) = self.driver.clone() else {
             return Ok(false);
         };
@@ -1137,12 +1205,9 @@ impl Persistence {
             }
             let id = row.get("id").and_then(Json::as_str).unwrap_or("");
             if self.lifecycle.registry().get(id).is_some() {
-                self.shadow().set_realm(
-                    id,
-                    json!({ "name": row.get("name"), "description": row.get("description"),
-                            "overrides": row.get("overrides").cloned().unwrap_or_else(|| json!({})),
-                            "retiringSince": row.get("retiringSince").filter(|v| v.as_f64().is_some_and(|n| n > 0.0)) }),
-                );
+                let taken = self.lifecycle.overrides(id).unwrap_or_default();
+                let held = Persistence::held_shadow_row(&row, &taken, &[]);
+                self.shadow().set_realm(id, held);
             }
         }
         let mut loaded: Vec<String> = Vec::new();
@@ -1282,10 +1347,14 @@ impl Persistence {
     }
 
     fn quietly<R>(&self, f: impl FnOnce() -> R) -> R {
-        let was = std::mem::replace(&mut self.state().restoring, true);
-        let out = f();
-        self.state().restoring = was;
-        out
+        struct Restore(bool);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                QUIET.set(self.0);
+            }
+        }
+        let _restore = Restore(QUIET.replace(true));
+        f()
     }
 
     /// Another process's change to one entry: the stored entry, unless this
@@ -1300,7 +1369,7 @@ impl Persistence {
         let Some(log) = driver.change_log() else {
             return Ok(());
         };
-        let _flush = self.flush_lock.lock().await;
+        let _flush = self.flush_lock.hold().await;
         let theirs = log.read_entry(realm, key).await?;
         let base = self.shadow().entry(realm, key).map(str::to_string);
         let live = self.directory.entry_at(realm, key);
@@ -1366,9 +1435,84 @@ impl Persistence {
         Ok(())
     }
 
+    /// `heldShadowRowOf()` (4d8af71d5): THE SHADOW OF A ROW THIS PROCESS HAS
+    /// JUST TAKEN, LESS WHAT IT LEFT OUT. The shadow is what a flush diffs
+    /// the live realm against, so a stored override the live realm does not
+    /// hold reads as one CLEARED HERE, and the next flush deletes it from the
+    /// store for every process. So a stored override is kept in the shadow
+    /// only where the realm holds it, or where this process cleared it and
+    /// has not written that yet (`cleared`). `taken` is what the realm TOOK
+    /// from the row, never the realm read again: a setting another thread
+    /// cleared since would then be missing from both sides, and its clear
+    /// never written.
+    fn held_shadow_row(
+        row: &Json,
+        taken: &Map<String, Json>,
+        cleared: &[String],
+    ) -> Json {
+        let overrides: Map<String, Json> = row
+            .get("overrides")
+            .and_then(Json::as_object)
+            .map(|stored| {
+                stored
+                    .iter()
+                    .filter(|(k, _)| {
+                        taken.contains_key(*k) || cleared.contains(k)
+                    })
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let retiring = row
+            .get("retiringSince")
+            .filter(|v| v.as_f64().is_some_and(|n| n > 0.0));
+        json!({
+            "name": row.get("name"),
+            "description": row.get("description"),
+            "overrides": overrides,
+            "retiringSince": retiring,
+        })
+    }
+
+    /// A stored realm row with this process's unwritten change on top.
+    fn with_mine(row: &Json, mine: &crate::shadow::RealmChange) -> Json {
+        let mut merged = row.clone();
+        let mut overrides = row
+            .get("overrides")
+            .and_then(Json::as_object)
+            .cloned()
+            .unwrap_or_default();
+        for k in &mine.cleared {
+            overrides.shift_remove(k);
+        }
+        for (k, v) in &mine.set {
+            overrides.insert(k.clone(), v.clone());
+        }
+        merged["overrides"] = Json::Object(overrides);
+        if mine.name {
+            merged["name"] = mine.row["name"].clone();
+        }
+        if mine.description {
+            merged["description"] = mine.row["description"].clone();
+        }
+        let marked = row
+            .get("retiringSince")
+            .and_then(Json::as_f64)
+            .is_some_and(|n| n > 0.0);
+        if mine.retiring && !marked {
+            merged["retiringSince"] = mine.row["retiringSince"].clone();
+        }
+        merged
+    }
+
     /// Another process changed the realm registry: the stored rows, with
     /// this process's unwritten changes on top; a realm another node
     /// removed is removed here.
+    ///
+    /// The flush lock is held throughout, so no flush of this process can
+    /// commit a realm row or move the shadow while the list is being read:
+    /// Node, which has no such lock, counts the shadow's moves and reads the
+    /// list again (`STS-STORE-0182`).
     async fn apply_realms_change(
         &self,
         driver: &dyn Driver,
@@ -1376,114 +1520,225 @@ impl Persistence {
         if !self.persists_realms() {
             return Ok(());
         }
-        let _flush = self.flush_lock.lock().await;
+        let _flush = self.flush_lock.hold().await;
         let stored = driver.load_realms().await?.unwrap_or_default();
+        let id_of = |row: &Json| {
+            row.get("id")
+                .and_then(Json::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
+        // A REALM REMOVED AND DEFINED AGAIN ELSEWHERE takes its directory
+        // from the store whole: its entries may have been applied already,
+        // into the predecessor's tree, and what that tree holds is not the
+        // new realm's. Read before the realm is replaced, so nobody is
+        // served a realm with nobody in it; a second read of a rare event.
+        let recreated: HashSet<String> = stored
+            .iter()
+            .filter(|row| {
+                let live = self.lifecycle.row(&id_of(row));
+                Instance::of(row, live.as_ref()) == Instance::Recreated
+            })
+            .map(id_of)
+            .collect();
+        let mut trees = if recreated.is_empty() {
+            crate::driver::Directory::new()
+        } else {
+            driver.load_directory().await?.unwrap_or_default()
+        };
         let removed: Vec<String> =
             self.state().removed_here.iter().cloned().collect();
-        let pending =
-            self.shadow().realms_delta(&self.lifecycle.rows(), &removed);
         let known = self.shadow().realm_ids();
-        let stored_ids: Vec<String> = stored
-            .iter()
-            .filter_map(|r| {
-                r.get("id").and_then(Json::as_str).map(str::to_string)
-            })
-            .collect();
+        let stored_ids: HashSet<String> = stored.iter().map(id_of).collect();
         let gone: Vec<String> = known
             .iter()
             .filter(|id| {
-                !stored_ids.contains(id)
+                !stored_ids.contains(*id)
                     && self.lifecycle.registry().get(id).is_some()
             })
             .cloned()
             .collect();
+        let mut pending = false;
         self.quietly(|| {
             for row in &stored {
-                let id = row.get("id").and_then(Json::as_str).unwrap_or("");
-                if removed.iter().any(|r| r == id) {
+                let id = id_of(row);
+                if removed.contains(&id) {
+                    let held =
+                        Persistence::held_shadow_row(row, &Map::new(), &[]);
+                    self.shadow().set_realm(&id, held);
                     continue;
                 }
-                let mine = pending
-                    .upserts
-                    .iter()
-                    .find(|c| c.row.get("id").and_then(Json::as_str) == Some(id))
-                    .filter(|_| known.iter().any(|k| k == id));
-                let mut merged = row.clone();
-                if let Some(mine) = mine {
-                    let mut overrides = row.get("overrides").and_then(Json::as_object).cloned().unwrap_or_default();
-                    for k in &mine.cleared {
-                        overrides.shift_remove(k);
-                    }
-                    for (k, v) in &mine.set {
-                        overrides.insert(k.clone(), v.clone());
-                    }
-                    merged["overrides"] = Json::Object(overrides);
-                    if mine.name {
-                        merged["name"] = mine.row["name"].clone();
-                    }
-                    if mine.description {
-                        merged["description"] = mine.row["description"].clone();
-                    }
+                if recreated.contains(&id) {
+                    let tree = trees.remove(&id).unwrap_or_default();
+                    self.replace_recreated(&id, row, tree);
+                    continue;
                 }
-                self.restore_realm_replicated(&merged);
+                pending |= self.apply_realm_row(&id, row);
             }
             for id in &gone {
                 tracing::info!("persistence: the \"{}\" realm was removed by another node; removing it here.", id);
                 if let Err(e) = self.lifecycle.remove(id) {
                     tracing::warn!("persistence: \"{}\" could not be removed here: {:?}", id, e.sentences);
                 }
+                self.shadow().forget_realm(id);
             }
         });
-        {
-            let mut shadow = self.shadow();
-            for row in &stored {
-                let id = row.get("id").and_then(Json::as_str).unwrap_or("");
-                shadow.set_realm(
-                    id,
-                    json!({ "name": row.get("name"), "description": row.get("description"),
-                            "overrides": row.get("overrides").cloned().unwrap_or_else(|| json!({})),
-                            "retiringSince": row.get("retiringSince").filter(|v| v.as_f64().is_some_and(|n| n > 0.0)) }),
-                );
-            }
-            for id in &gone {
-                shadow.forget_realm(id);
-            }
-        }
-        if !pending.upserts.is_empty() {
+        // A realm defined here and not stored yet is owed too.
+        pending |= !self
+            .shadow()
+            .realms_delta(&self.lifecycle.rows(), &removed)
+            .upserts
+            .is_empty();
+        if pending {
             drop(_flush);
             self.realms_changed();
         }
         Ok(())
     }
 
-    fn restore_realm_replicated(&self, row: &Json) {
+    /// One stored realm row put into the registry, and the shadow set to
+    /// what this process then holds of it. Whether this process still owes
+    /// the store a change of its own to the realm.
+    fn apply_realm_row(&self, id: &str, row: &Json) -> bool {
+        let live = self.lifecycle.row(id);
+        let was = self.shadow().realm(id).cloned();
+        // What this process changed here and has not written rides on
+        // top of the stored row: only of a realm the store was known
+        // to hold.
+        let mine = match (&live, &was) {
+            (Some(l), Some(w)) => crate::shadow::realm_change_of(l, Some(w)),
+            _ => None,
+        };
+        let merged = match &mine {
+            Some(mine) => Persistence::with_mine(row, mine),
+            None => row.clone(),
+        };
+        let outcome = match &live {
+            None => {
+                self.restore_realm(row);
+                Replicated::Applied(
+                    self.lifecycle.overrides(id).unwrap_or_default(),
+                )
+            }
+            Some(live) => self.restore_realm_replicated(id, &merged, live),
+        };
+        match outcome {
+            // A REFUSED REALM KEEPS ITS SHADOW: its live copy is the old
+            // one, and a shadow advanced to the stored row made the
+            // next flush write that old copy back over the store.
+            Replicated::Refused => {}
+            Replicated::Applied(taken) => {
+                let cleared = mine
+                    .as_ref()
+                    .map(|m| m.cleared.clone())
+                    .unwrap_or_default();
+                let held = Persistence::held_shadow_row(row, &taken, &cleared);
+                self.shadow().set_realm(id, held);
+            }
+        }
+        mine.is_some()
+    }
+
+    /// A realm another node removed and defined again: the one held here is
+    /// removed with everything it held, and the new one made from the
+    /// stored row and the stored directory. An update would have kept the
+    /// predecessor's sessions, tokens and people as the new realm's.
+    fn replace_recreated(&self, id: &str, row: &Json, tree: Vec<StoredEntry>) {
+        tracing::info!(
+            "persistence: the \"{}\" realm was removed and defined again by \
+             another node; the realm held here is replaced.",
+            id
+        );
+        if let Err(e) = self.lifecycle.remove(id) {
+            tracing::warn!(
+                "persistence: \"{}\" could not be removed here: {:?}",
+                id,
+                e.sentences
+            );
+        }
+        self.shadow().forget_realm(id);
+        self.directory.replace_realm(id, Vec::new());
+        if !self.restore_realm(row) {
+            return;
+        }
+        self.directory.replace_realm(id, tree);
+        let taken = self.lifecycle.overrides(id).unwrap_or_default();
+        let held = Persistence::held_shadow_row(row, &taken, &[]);
+        let mut shadow = self.shadow();
+        shadow.set_realm(id, held);
+        for (key, entry) in self.directory.realm_entries(id) {
+            shadow.set_entry(
+                id,
+                &key,
+                crate::merge::entry_json(&entry).to_string(),
+            );
+        }
+    }
+
+    /// Another process's row for a realm held here, `live` being the row it
+    /// was merged against.
+    fn restore_realm_replicated(
+        &self,
+        id: &str,
+        row: &Json,
+        live: &Json,
+    ) -> Replicated {
+        let instance = Instance::of(row, Some(live));
         let text = |k: &str| {
             row.get(k).and_then(Json::as_str).unwrap_or("").to_string()
         };
-        let id = text("id");
-        if self.lifecycle.registry().get(&id).is_none() {
-            self.restore_realm(row);
-            return;
+        let map = |r: &Json| {
+            r.get("overrides")
+                .and_then(Json::as_object)
+                .cloned()
+                .unwrap_or_default()
+        };
+        // AN UNCHANGED ROW IS NOT AN UPDATE (Node, 2026-11-18): every stored
+        // realm arrives here whenever ANY realm row changes, and a round of
+        // the registry's watchers for each made one change cost the square
+        // of the realm count.
+        if instance == Instance::Same
+            && crate::shadow::realm_change_of(row, Some(live)).is_none()
+        {
+            return Replicated::Applied(map(live));
         }
-        let overrides = row
-            .get("overrides")
-            .and_then(Json::as_object)
-            .cloned()
-            .unwrap_or_default();
         let retiring = row
             .get("retiringSince")
             .and_then(Json::as_f64)
             .filter(|n| *n > 0.0);
-        if let Err(e) = self.lifecycle.update(
-            &id,
-            Some(&text("name")),
-            Some(&text("description")),
-            Some(&overrides),
-            None,
-            true,
+        match self.lifecycle.update_replicated(
+            id,
+            &text("name"),
+            &text("description"),
+            &map(row),
             retiring,
+            &map(live),
         ) {
-            tracing::warn!("persistence: another node's change to \"{}\" was not applied: {:?}", id, e.sentences);
+            Ok(taken) => {
+                if instance == Instance::Adopt {
+                    if let Some(at) =
+                        row.get("createdAt").and_then(Json::as_i64)
+                    {
+                        self.lifecycle.set_created_at(id, at);
+                    }
+                }
+                Replicated::Applied(taken)
+            }
+            // Removed here by another thread meanwhile: nothing to keep.
+            Err(_) if self.lifecycle.row(id).is_none() => {
+                Replicated::Applied(Map::new())
+            }
+            Err(e) => {
+                tracing::error!(
+                    "{}persistence: the \"{}\" realm another process changed \
+                     could not be applied here: {} This process keeps the \
+                     realm as it was and does not write it back.",
+                    tag(codes::STS_STORE_0174),
+                    id,
+                    e.sentences.join(" ")
+                );
+                Replicated::Refused
+            }
         }
     }
 
@@ -1496,7 +1751,7 @@ impl Persistence {
         if !self.persists_appconfig() {
             return Ok(());
         }
-        let _flush = self.flush_lock.lock().await;
+        let _flush = self.flush_lock.hold().await;
         let saved = driver.load_overrides().await?.unwrap_or_default();
         let pending = self
             .shadow()

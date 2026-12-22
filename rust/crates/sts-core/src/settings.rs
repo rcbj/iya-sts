@@ -1195,6 +1195,35 @@ impl Settings {
         raw: &Json,
         for_realm: Option<bool>,
     ) -> Option<Refusal> {
+        self.override_problem(key, raw, for_realm, true)
+    }
+
+    /// `checkStoredOverride()` (4d8af71d5): a value the store ALREADY holds,
+    /// checked for what it IS — its type, its bounds, the runtime and realm
+    /// rules — and not for what is beside it. The rules between settings
+    /// were asked by the door that took the write, with its companions in
+    /// hand; asked again here they read whatever this process happens to
+    /// hold at the pull, and a pair that door took one setting at a time
+    /// was refused by every other process.
+    #[tracing::instrument(level = "debug", skip(self, raw))]
+    pub fn check_stored_override(
+        &self,
+        key: &str,
+        raw: &Json,
+        for_realm: Option<bool>,
+    ) -> Option<Refusal> {
+        self.override_problem(key, raw, for_realm, false)
+    }
+
+    /// `overrideProblem()`: both checks' body. A hot path (a settings page
+    /// asks it per row), with no span.
+    fn override_problem(
+        &self,
+        key: &str,
+        raw: &Json,
+        for_realm: Option<bool>,
+        with_rules: bool,
+    ) -> Option<Refusal> {
         let in_realm =
             for_realm.unwrap_or_else(|| self.realm_overrides(key).is_some());
         let Some(row) = row(key) else {
@@ -1243,6 +1272,9 @@ impl Settings {
                 problem: format!("\"{}\" {}.", key, problem),
                 code: codes::STS_CORE_0006,
             });
+        }
+        if !with_rules {
+            return None;
         }
         self.write_rule_problem(key, &row.parse(Some(raw)), in_realm)
     }
@@ -1456,15 +1488,17 @@ impl Settings {
     }
 
     /// One stored override put back, process-wide, checked as
-    /// `applyPersistedOverrides()` checks each — `checkOverride()` alone, no
-    /// mode rule, wherever it is asked from.
+    /// `applyPersistedOverrides()` checks each — `checkStoredOverride()`: no
+    /// mode rule and no rule between settings, wherever it is asked from.
     #[tracing::instrument(level = "debug", skip(self, raw))]
     pub fn restore_override(
         &self,
         key: &str,
         raw: Json,
     ) -> Result<(), Refusal> {
-        if let Some(refusal) = self.check_override(key, &raw, Some(false)) {
+        if let Some(refusal) =
+            self.check_stored_override(key, &raw, Some(false))
+        {
             return Err(refusal);
         }
         self.write_process(key, Some(raw));
@@ -1482,7 +1516,7 @@ impl Settings {
     ) -> Vec<String> {
         let mut applied = Vec::new();
         for (key, raw) in saved {
-            if let Some(refusal) = self.check_override(key, raw, None) {
+            if let Some(refusal) = self.check_stored_override(key, raw, None) {
                 tracing::warn!(
                     "{}config: the saved override for \"{}\" was not applied: \
                      {} It is left in the store; nothing is deleted on the \

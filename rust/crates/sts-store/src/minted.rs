@@ -93,7 +93,7 @@ pub struct Minted {
     coordinated: bool,
     origin: String,
     state: Mutex<State>,
-    flushing: tokio::sync::Mutex<()>,
+    flushing: crate::flush_turn::FlushTurn,
     fan_in: Arc<FanIn>,
     prefetched: Mutex<Option<Page>>,
     scheduler: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
@@ -156,7 +156,7 @@ impl Minted {
             coordinated,
             origin,
             state: Mutex::new(State::default()),
-            flushing: tokio::sync::Mutex::new(()),
+            flushing: crate::flush_turn::FlushTurn::new(),
             fan_in: Arc::new(FanIn::default()),
             prefetched: Mutex::new(None),
             scheduler: Mutex::new(None),
@@ -330,7 +330,10 @@ impl Minted {
     /// time; on failure the keys go back into the journal. Answers whether
     /// anything was written.
     pub async fn flush(&self, keys: &Arc<DataKeys>) -> Result<bool, String> {
-        let _one = self.flushing.lock().await;
+        self.flushing.run(|| self.flush_now(keys)).await
+    }
+
+    async fn flush_now(&self, keys: &Arc<DataKeys>) -> Result<bool, String> {
         if !self.enabled(keys) {
             let mut st = self.state();
             st.journal.clear();
