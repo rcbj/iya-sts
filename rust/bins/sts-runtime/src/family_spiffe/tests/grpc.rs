@@ -193,9 +193,20 @@ fn from_broker<T>(message: T) -> Request<T> {
     request
 }
 
+/// A port nothing holds, given once in this process and from under the
+/// kernel's own range: one the kernel chose could be another test's by the
+/// time it is bound.
 fn free_port() -> u16 {
-    let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    held.local_addr().unwrap().port()
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let first = std::process::id() % 200 * 50;
+    loop {
+        let at = first + NEXT.fetch_add(1, Ordering::Relaxed);
+        let port = u16::try_from(20_000 + at % 12_000).unwrap();
+        if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
 /// A directory of the test's own, gone with it.
