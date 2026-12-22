@@ -11,14 +11,16 @@
 // introspect is the real method. The resource server's key proof is
 // stubbed, the way a grant engine stubs identifyCaller, and the token
 // is the one putToken stored. An active answer copies situation,
-// subject, actor and relationshipId when each is a non-empty string
-// on that record. sub is not replaced. '', null, an object, a number
-// and a missing field are omitted, and '' is not written. A
-// whitespace-only string is kept, untrimmed. An inactive token stays
-// { active: false }. A record with none of them gains no members. A
-// value planted only on the request body is not the answer. Nothing
-// is read from the proof or invented. Reversing a control fails the
-// check that names it. STS-AGENT-0215 is not a pass.
+// subject, actor, relationshipId and sessionId when each is a
+// non-empty string on that record. sub is not replaced. sessionId is
+// not sid. '', null, an object, a number and a missing field are
+// omitted, and '' is not written. A whitespace-only string is kept,
+// untrimmed. An inactive token stays { active: false }. A record with
+// none of the four gains no situation members; a sessionId it still
+// holds is copied. A value planted only on the request body is not
+// the answer. sts_agent is not copied. Nothing is read from the proof
+// or invented. Reversing a control fails the check that names it.
+// STS-AGENT-0215 is not a pass.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -53,6 +55,10 @@ const PLANTED_SITUATION = 'planted-situation';
 const PLANTED_SUBJECT = 'planted-subject';
 const PLANTED_ACTOR = 'planted-actor';
 const PLANTED_REL = 'planted-relationship';
+const PLANTED_SESSION = 'planted-session';
+const SPACE_SESSION = ' \t\t';
+const SESSION_MARK = 'session-object';
+const SESSION_NUM = 9;
 const HOLD = 'STS-AGENT-0215';
 const NAMES = ['situation', 'subject', 'actor', 'relationshipId'];
 const VALUE_FOUR = 'agi.four';
@@ -61,6 +67,11 @@ const VALUE_MISS = 'agi.miss';
 const VALUE_SPACE = 'agi.space';
 const VALUE_NONE = 'agi.none';
 const VALUE_DEAD = 'agi.dead';
+const VALUE_SID_EMPTY = 'agi.sidempty';
+const VALUE_SID_NULL = 'agi.sidnull';
+const VALUE_SID_OBJ = 'agi.sidobj';
+const VALUE_SID_NUM = 'agi.sidnum';
+const VALUE_SID_MISS = 'agi.sidmiss';
 
 function has(obj, name) {
   log.debug('Entering has().');
@@ -108,12 +119,46 @@ function shape(body) {
     body.grant_id === GRANT && body.act && body.act.sub === ACT &&
     Array.isArray(body.access) && body.access.length === 1 &&
     body.access[0] === 'read' && body.flags &&
-    body.flags[0] === 'bearer' && !has(body, 'sessionId') &&
-    !has(body, 'sts_agent') && text.indexOf(SESSION) < 0 &&
-    text.indexOf(AGENT_MARK) < 0 && text.indexOf(PLANTED_SITUATION) < 0 &&
+    body.flags[0] === 'bearer' && !has(body, 'sid') &&
+    !has(body, 'sts_agent') && text.indexOf(AGENT_MARK) < 0 &&
+    text.indexOf(PLANTED_SITUATION) < 0 &&
     text.indexOf(PLANTED_SUBJECT) < 0 &&
-    text.indexOf(PLANTED_ACTOR) < 0 && text.indexOf(PLANTED_REL) < 0);
+    text.indexOf(PLANTED_ACTOR) < 0 && text.indexOf(PLANTED_REL) < 0 &&
+    text.indexOf(PLANTED_SESSION) < 0);
   log.debug('Leaving shape().');
+  return ok;
+}
+
+function fourOf(body) {
+  log.debug('Entering fourOf().');
+  const act = body && body.act && body.act.sub;
+  const ok = !!(body && body.situation === SITUATION &&
+    body.subject === SUBJECT && body.actor === ACTOR &&
+    body.relationshipId === REL && body.sub === PERSON &&
+    body.subject !== body.sub && body.actor !== act);
+  log.debug('Leaving fourOf().');
+  return ok;
+}
+
+function kept(body, value) {
+  log.debug('Entering kept().');
+  const ok = !!(body && typeof body.sessionId === 'string' &&
+    body.sessionId === value &&
+    body.sessionId.length === value.length &&
+    body.sub === PERSON && !has(body, 'sid'));
+  log.debug('Leaving kept().');
+  return ok;
+}
+
+function omittedSession(body) {
+  log.debug('Entering omittedSession().');
+  const text = JSON.stringify(body || null);
+  const ok = !!(body && !has(body, 'sessionId') && !has(body, 'sid') &&
+    body.sub === PERSON && text.indexOf(SESSION) < 0 &&
+    text.indexOf(SESSION_MARK) < 0 &&
+    text.indexOf('"sessionId"') < 0 &&
+    text.indexOf(PLANTED_SESSION) < 0);
+  log.debug('Leaving omittedSession().');
   return ok;
 }
 
@@ -123,11 +168,14 @@ function requestFor(value, planted) {
     access_token: value,
     resource_server: RS
   };
+  // Planted members are a different source. The answer must not
+  // take them, including a sessionId the record does not hold.
   if (planted) {
     json.situation = PLANTED_SITUATION;
     json.subject = PLANTED_SUBJECT;
     json.actor = PLANTED_ACTOR;
     json.relationshipId = PLANTED_REL;
+    json.sessionId = PLANTED_SESSION;
   }
   const req = {
     headers: { 'content-type': 'application/json' },
@@ -158,9 +206,22 @@ function put(value, extra) {
     sessionId: SESSION,
     sts_agent: { id: AGENT_MARK }
   };
-  const names = Object.keys(extra || {});
+  // extra overwrites a base field, including sessionId. `drop`
+  // names base fields this case must not store: a missing
+  // sessionId is the key removed, not a value the answer could
+  // copy. `drop` itself is not a token field.
+  const given = extra || {};
+  const names = Object.keys(given);
   for (let i = 0; i < names.length; i++) {
-    row[names[i]] = extra[names[i]];
+    if (names[i] !== 'drop') {
+      row[names[i]] = given[names[i]];
+    }
+  }
+  const drop = given.drop;
+  if (Array.isArray(drop)) {
+    for (let j = 0; j < drop.length; j++) {
+      delete row[drop[j]];
+    }
   }
   store.putToken(row, value);
   log.debug('Leaving put().');
@@ -189,7 +250,8 @@ function storeAll() {
     situation: SPACE,
     subject: SPACE_SUBJECT,
     actor: SPACE_ACTOR,
-    relationshipId: SPACE_REL
+    relationshipId: SPACE_REL,
+    sessionId: SPACE_SESSION
   });
   put(VALUE_NONE, {});
   put(VALUE_DEAD, {
@@ -198,6 +260,41 @@ function storeAll() {
     subject: SUBJECT,
     actor: ACTOR,
     relationshipId: REL
+  });
+  put(VALUE_SID_EMPTY, {
+    situation: SITUATION,
+    subject: SUBJECT,
+    actor: ACTOR,
+    relationshipId: REL,
+    sessionId: ''
+  });
+  put(VALUE_SID_NULL, {
+    situation: SITUATION,
+    subject: SUBJECT,
+    actor: ACTOR,
+    relationshipId: REL,
+    sessionId: null
+  });
+  put(VALUE_SID_OBJ, {
+    situation: SITUATION,
+    subject: SUBJECT,
+    actor: ACTOR,
+    relationshipId: REL,
+    sessionId: { id: SESSION_MARK }
+  });
+  put(VALUE_SID_NUM, {
+    situation: SITUATION,
+    subject: SUBJECT,
+    actor: ACTOR,
+    relationshipId: REL,
+    sessionId: SESSION_NUM
+  });
+  put(VALUE_SID_MISS, {
+    situation: SITUATION,
+    subject: SUBJECT,
+    actor: ACTOR,
+    relationshipId: REL,
+    drop: ['sessionId']
   });
   log.debug('Leaving storeAll().');
 }
@@ -243,50 +340,110 @@ async function four(t) {
   const call = await ask(VALUE_FOUR, true);
   const body = call.result && call.result.body;
   t.check(!call.failed && active(call.result) && shape(body) &&
+    fourOf(body) && kept(body, SESSION) &&
     stored && stored.situation === SITUATION &&
     stored.subject === SUBJECT && stored.actor === ACTOR &&
-    stored.relationshipId === REL && body.situation === SITUATION &&
-    body.subject === SUBJECT && body.actor === ACTOR &&
-    body.relationshipId === REL && body.sub === PERSON &&
-    body.subject !== body.sub && body.actor !== body.act.sub,
-    '1. four non-empty strings are on the active answer and sub ' +
-      'is unchanged',
+    stored.relationshipId === REL && stored.sessionId === SESSION &&
+    body.sessionId === stored.sessionId &&
+    body.sessionId !== PLANTED_SESSION &&
+    stored.sts_agent && stored.sts_agent.id === AGENT_MARK &&
+    !has(body, 'sts_agent') && !has(body, 'sid') &&
+    body.sub === PERSON,
+    '1. the four strings and sessionId are on the active answer, ' +
+      'sub is unchanged, and a planted sessionId is not',
     call.failed || JSON.stringify({
       situation: body && body.situation,
       subject: body && body.subject,
       sub: body && body.sub,
       actor: body && body.actor,
       act: body && body.act,
-      relationshipId: body && body.relationshipId
+      relationshipId: body && body.relationshipId,
+      sessionId: body && body.sessionId,
+      sid: body && body.sid
     }));
   log.debug('Leaving four().');
 }
 
 async function omitted(t) {
   log.debug('Entering omitted().');
+  const badStored = store.tokenByValue(VALUE_BAD);
+  const missStored = store.tokenByValue(VALUE_MISS);
   const bad = await ask(VALUE_BAD, false);
   const missing = await ask(VALUE_MISS, false);
   const badBody = bad.result && bad.result.body;
   const missBody = missing.result && missing.result.body;
   const badText = JSON.stringify(badBody || null);
   t.check(!bad.failed && active(bad.result) && shape(badBody) &&
-    absent(badBody) && badBody.sub === PERSON &&
+    absent(badBody) && kept(badBody, SESSION) &&
+    badStored && badStored.sessionId === SESSION &&
+    badBody.sub === PERSON &&
     badText.indexOf(OBJECT_MARK) < 0 && badText.indexOf('""') < 0 &&
     !missing.failed && active(missing.result) && shape(missBody) &&
     missBody.situation === SITUATION && missBody.subject === SUBJECT &&
     missBody.actor === ACTOR && !has(missBody, 'relationshipId') &&
-    missBody.sub === PERSON,
+    kept(missBody, SESSION) && missStored &&
+    missStored.sessionId === SESSION &&
+    !has(missStored, 'relationshipId') && missBody.sub === PERSON,
     '2. a blank, null, an object, a number and a missing field ' +
-      'are omitted',
+      'are omitted, and a stored sessionId is still copied',
     bad.failed || missing.failed || JSON.stringify({
-      bad: badBody,
-      missing: missBody
+      bad: badBody && badBody.sessionId,
+      missing: missBody && missBody.sessionId
     }));
   log.debug('Leaving omitted().');
 }
 
+async function sessionOmitted(t) {
+  log.debug('Entering sessionOmitted().');
+  const emptyStored = store.tokenByValue(VALUE_SID_EMPTY);
+  const nullStored = store.tokenByValue(VALUE_SID_NULL);
+  const objStored = store.tokenByValue(VALUE_SID_OBJ);
+  const numStored = store.tokenByValue(VALUE_SID_NUM);
+  const missStored = store.tokenByValue(VALUE_SID_MISS);
+  const empty = await ask(VALUE_SID_EMPTY, true);
+  const nulled = await ask(VALUE_SID_NULL, true);
+  const objectRow = await ask(VALUE_SID_OBJ, true);
+  const numbered = await ask(VALUE_SID_NUM, true);
+  const missing = await ask(VALUE_SID_MISS, true);
+  const emptyBody = empty.result && empty.result.body;
+  const nullBody = nulled.result && nulled.result.body;
+  const objBody = objectRow.result && objectRow.result.body;
+  const numBody = numbered.result && numbered.result.body;
+  const missBody = missing.result && missing.result.body;
+  t.check(!empty.failed && active(empty.result) && shape(emptyBody) &&
+    fourOf(emptyBody) && omittedSession(emptyBody) &&
+    emptyStored && emptyStored.sessionId === '' &&
+    !nulled.failed && active(nulled.result) && shape(nullBody) &&
+    fourOf(nullBody) && omittedSession(nullBody) &&
+    nullStored && nullStored.sessionId === null &&
+    !objectRow.failed && active(objectRow.result) &&
+    shape(objBody) && fourOf(objBody) && omittedSession(objBody) &&
+    objStored && objStored.sessionId &&
+    objStored.sessionId.id === SESSION_MARK &&
+    !numbered.failed && active(numbered.result) && shape(numBody) &&
+    fourOf(numBody) && omittedSession(numBody) &&
+    numStored && numStored.sessionId === SESSION_NUM &&
+    !missing.failed && active(missing.result) && shape(missBody) &&
+    fourOf(missBody) && omittedSession(missBody) &&
+    missStored && !has(missStored, 'sessionId') &&
+    !has(missStored, 'drop') && !has(missBody, 'drop') &&
+    !has(emptyBody, 'sts_agent') && !has(missBody, 'sts_agent'),
+    '3. an empty, null, object, number and missing sessionId are ' +
+      'omitted, and the four strings stay',
+    empty.failed || nulled.failed || objectRow.failed ||
+      numbered.failed || missing.failed || JSON.stringify({
+      empty: emptyBody && emptyBody.sessionId,
+      nullSession: nullBody && nullBody.sessionId,
+      object: objBody && objBody.sessionId,
+      number: numBody && numBody.sessionId,
+      missing: missBody && missBody.sessionId
+    }));
+  log.debug('Leaving sessionOmitted().');
+}
+
 async function whitespace(t) {
   log.debug('Entering whitespace().');
+  const stored = store.tokenByValue(VALUE_SPACE);
   const call = await ask(VALUE_SPACE, false);
   const body = call.result && call.result.body;
   t.check(!call.failed && active(call.result) && shape(body) &&
@@ -297,13 +454,17 @@ async function whitespace(t) {
     body.actor === SPACE_ACTOR && body.actor !== SPACE_ACTOR.trim() &&
     body.relationshipId === SPACE_REL &&
     body.relationshipId !== SPACE_REL.trim() &&
+    kept(body, SPACE_SESSION) &&
+    body.sessionId !== SPACE_SESSION.trim() &&
+    stored && stored.sessionId === SPACE_SESSION &&
     body.sub === PERSON && body.subject !== body.sub,
-    '3. a whitespace string is kept untrimmed',
+    '4. a whitespace string, including sessionId, is kept untrimmed',
     call.failed || JSON.stringify({
       situation: body && body.situation,
       subject: body && body.subject,
       actor: body && body.actor,
-      relationshipId: body && body.relationshipId
+      relationshipId: body && body.relationshipId,
+      sessionId: body && body.sessionId
     }));
   log.debug('Leaving whitespace().');
 }
@@ -321,9 +482,16 @@ async function inactive(t) {
     codeOf(call.result) !== HOLD && stored &&
     stored.revoked === true && stored.situation === SITUATION &&
     stored.subject === SUBJECT && stored.actor === ACTOR &&
-    stored.relationshipId === REL && text.indexOf(SITUATION) < 0 &&
-    text.indexOf(PLANTED_SITUATION) < 0,
-    '4. an inactive token does not gain the four',
+    stored.relationshipId === REL && stored.sessionId === SESSION &&
+    stored.sts_agent && stored.sts_agent.id === AGENT_MARK &&
+    text.indexOf(SITUATION) < 0 && text.indexOf(SESSION) < 0 &&
+    text.indexOf(AGENT_MARK) < 0 &&
+    text.indexOf(PLANTED_SITUATION) < 0 &&
+    text.indexOf(PLANTED_SESSION) < 0 &&
+    !has(body, 'sessionId') && !has(body, 'sid') &&
+    !has(body, 'sts_agent'),
+    '5. an inactive token that still holds sessionId and the four ' +
+      'stays exactly inactive',
     call.failed || text);
   log.debug('Leaving inactive().');
 }
@@ -334,11 +502,15 @@ async function none(t) {
   const call = await ask(VALUE_NONE, false);
   const body = call.result && call.result.body;
   t.check(!call.failed && active(call.result) && shape(body) &&
-    absent(body) && stored && !has(stored, 'situation') &&
-    !has(stored, 'subject') && !has(stored, 'actor') &&
-    !has(stored, 'relationshipId') && body.sub === PERSON &&
-    JSON.stringify(body).indexOf(SITUATION) < 0,
-    '5. a record with none of them does not gain the members',
+    absent(body) && kept(body, SESSION) && stored &&
+    !has(stored, 'situation') && !has(stored, 'subject') &&
+    !has(stored, 'actor') && !has(stored, 'relationshipId') &&
+    stored.sessionId === SESSION && body.sessionId === stored.sessionId &&
+    body.sub === PERSON &&
+    JSON.stringify(body).indexOf(SITUATION) < 0 &&
+    !has(body, 'sts_agent'),
+    '6. a record with none of the four does not gain them, and ' +
+      'its sessionId is still copied',
     call.failed || JSON.stringify(body));
   log.debug('Leaving none().');
 }
@@ -350,13 +522,18 @@ async function planted(t) {
   const body = call.result && call.result.body;
   const text = JSON.stringify(body || null);
   t.check(!call.failed && active(call.result) && shape(body) &&
-    absent(body) && stored && !has(stored, 'situation') &&
+    absent(body) && kept(body, SESSION) && stored &&
+    !has(stored, 'situation') && stored.sessionId === SESSION &&
+    body.sessionId === stored.sessionId &&
+    body.sessionId !== PLANTED_SESSION &&
     body.sub === PERSON && body.subject !== PLANTED_SUBJECT &&
     text.indexOf(PLANTED_SITUATION) < 0 &&
     text.indexOf(PLANTED_SUBJECT) < 0 &&
     text.indexOf(PLANTED_ACTOR) < 0 &&
-    text.indexOf(PLANTED_REL) < 0,
-    '6. a value planted only on the request body is not the answer',
+    text.indexOf(PLANTED_REL) < 0 &&
+    text.indexOf(PLANTED_SESSION) < 0 &&
+    !has(body, 'sts_agent') && !has(body, 'sid'),
+    '7. a value planted only on the request body is not the answer',
     call.failed || text);
   log.debug('Leaving planted().');
 }
@@ -372,6 +549,7 @@ async function run(t) {
     storeAll();
     await four(t);
     await omitted(t);
+    await sessionOmitted(t);
     await whitespace(t);
     await inactive(t);
     await none(t);
@@ -387,8 +565,8 @@ async function run(t) {
 
 module.exports = {
   name: 'agent_gnap_introspect',
-  describe: 'GNAP introspection copies situation, subject, actor and ' +
-    'relationshipId from the stored token only, as non-empty strings ' +
-    '(#3028)',
+  describe: 'GNAP introspection copies situation, subject, actor, ' +
+    'relationshipId and sessionId from the stored token only, as ' +
+    'non-empty strings (#3028)',
   run: run
 };

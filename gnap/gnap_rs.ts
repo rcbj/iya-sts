@@ -260,6 +260,8 @@ class GnapRs {
     if (inactiveWhy) {
       // RFC 9767 section 3.3: "the value is set to false and other fields are
       // omitted". The reason is logged for the operator and never sent.
+      // The stored situation and sessionId stay on the record. They are
+      // not copied here: this answer is exactly { active: false }.
       log.info('gnap: introspection by ' + rs.identifier +
                ' answered inactive: ' + inactiveWhy);
       log.debug("Leaving GnapRs.introspect(). Inactive.");
@@ -303,10 +305,14 @@ class GnapRs {
     if (record.grant || record.grantId) {
       answer.grant_id = record.grant || record.grantId;
     }
-    // The stored situation (#3028), from the token record only.
-    // A non-empty string is copied, including whitespace. An
-    // object, '', null, a number and a missing field are omitted.
-    // subject does not replace sub, and nothing is invented.
+    // The stored situation and session id (#3028), from the token
+    // record only. A non-empty string is copied, including
+    // whitespace, and it is not trimmed. An object, '', null, a
+    // number and a missing field are omitted, and '' is not written.
+    // subject does not replace sub. sessionId is not sid. sts_agent
+    // is not a member of this answer. Those values are not read from
+    // the request, the proof or a session store, and nothing is
+    // invented.
     this.copyAgentClaims(record, answer);
     // RFC 9767 section 2.2: "The AS can return the token's format in an
     // introspection response". The registry names no member for it; `format`
@@ -322,13 +328,16 @@ class GnapRs {
   }
 
   /**
-   * Copies `situation`, `subject`, `actor` and `relationshipId`
-   * from a stored token record onto an active introspection answer.
+   * Copies `situation`, `subject`, `actor`, `relationshipId` and
+   * `sessionId` from a stored token record onto an active
+   * introspection answer.
    *
    * Only a non-empty string is copied. A whitespace-only string
    * counts and is not trimmed. An object, '', null, a number and a
    * missing field are left off, and '' is not written. The record
-   * is the only source. `subject` is not `sub`.
+   * is the only source. `subject` is not `sub`. `sessionId` is not
+   * `sid`, and `sts_agent` is not copied. Nothing is read from the
+   * request, the proof or a session store, and nothing is invented.
    *
    * @param record - the stored token record
    * @param answer - the active introspection answer
@@ -338,7 +347,7 @@ class GnapRs {
     log.debug("Entering GnapRs.copyAgentClaims().");
     if (record && typeof record === 'object' && answer) {
       const names = ['situation', 'subject', 'actor',
-        'relationshipId'];
+        'relationshipId', 'sessionId'];
       for (let i = 0; i < names.length; i++) {
         const name = names[i];
         const value = record[name];
