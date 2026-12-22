@@ -51,6 +51,7 @@
 pub mod algorithms;
 pub mod cbor;
 pub mod checks;
+pub mod claims;
 pub mod configs;
 pub mod cose_sign1;
 pub mod credential_request;
@@ -74,6 +75,7 @@ pub mod proofs;
 pub mod properties;
 pub mod sd_jwt;
 pub mod siop;
+pub mod status;
 pub mod status_codec;
 pub mod vp_answer;
 pub mod vp_jwt;

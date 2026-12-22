@@ -1,0 +1,463 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! `vc_claims.ts` and `country_codes.js`: which attributes of a person an
+//! issued credential asserts, as which claims, and where each value comes
+//! from. The person's invented values (`personaFor()`) and the reading of
+//! the directory are the caller's.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
+
+use serde_json::{json, Map, Value as Json};
+
+use crate::configs::Format;
+use crate::js;
+
+/// How a directory value is written in a claim (`toClaim`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum As {
+    Text,
+    /// `YYYYMMDD` as `YYYY-MM-DD`.
+    Date,
+    /// ICAO Doc 9303's nationality.
+    Icao,
+    /// ISO 3166-1 alpha-3.
+    Alpha3,
+    /// RFC 4517 section 3.3.28's `$` as a new line.
+    Lines,
+    /// An E.164 number with no `+`.
+    Digits,
+    /// ISO/IEC 5218 as OpenID Connect Core 5.1 words it.
+    Gender,
+}
+
+/// A row of the catalogue (`CatalogueRow`).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Row {
+    pub ldap: &'static str,
+    pub claim: &'static [&'static str],
+    pub label: &'static str,
+    /// The member of the persona that stands in for it, or empty.
+    pub from: &'static str,
+    /// Its term in the ldp_vc context, or empty.
+    pub ldp_term: &'static str,
+    pub reads: As,
+    pub by_default: bool,
+}
+
+const fn row(
+    ldap: &'static str,
+    claim: &'static [&'static str],
+    label: &'static str,
+    from: &'static str,
+    ldp_term: &'static str,
+    reads: As,
+    by_default: bool,
+) -> Row {
+    Row {
+        ldap,
+        claim,
+        label,
+        from,
+        ldp_term,
+        reads,
+        by_default,
+    }
+}
+
+/// `VC_ATTRIBUTES`, in Node's order.
+#[rustfmt::skip]
+pub static CATALOGUE: [Row; 40] = [
+    row("givenName", &["given_name"], "Given name", "given", "given_name", As::Text, true),
+    row("sn", &["family_name"], "Family name", "family", "family_name", As::Text, true),
+    row("mail", &["email"], "Email address", "email", "email", As::Text, true),
+    row("schacDateOfBirth", &["birthdate"], "Date of birth", "birth", "birthDate", As::Date, true),
+    row("schacCountryOfCitizenship", &["nationalities"], "Nationalities", "country", "nationality", As::Icao, true),
+    row("street", &["address", "street_address"], "Street address", "street", "streetAddress", As::Text, true),
+    row("l", &["address", "locality"], "Locality", "locality", "locality", As::Text, true),
+    row("st", &["address", "region"], "Region", "region", "region", As::Text, true),
+    row("postalCode", &["address", "postal_code"], "Postal code", "postalCode", "", As::Text, true),
+    row("c", &["address", "country"], "Country", "country", "country", As::Text, true),
+    row("postalAddress", &["address", "formatted"], "Formatted address", "formatted", "", As::Lines, false),
+    row("cn", &["name"], "Full name", "display", "", As::Text, false),
+    row("displayName", &["nickname"], "Display name", "given", "", As::Text, false),
+    row("uid", &["preferred_username"], "User id", "username", "", As::Text, false),
+    row("telephoneNumber", &["phone_number"], "Telephone number", "phone", "", As::Text, false),
+    row("mobile", &["msisdn"], "Mobile number (MSISDN)", "mobile", "", As::Digits, false),
+    row("title", &["job_title"], "Job title", "title", "", As::Text, false),
+    row("schacPersonalTitle", &["title"], "Title (honorific)", "honorific", "", As::Text, false),
+    row("salutation", &["salutation"], "Salutation", "salutation", "", As::Text, false),
+    row("birthFamilyName", &["birth_family_name"], "Family name at birth", "family", "", As::Text, false),
+    row("birthGivenName", &["birth_given_name"], "Given name at birth", "given", "", As::Text, false),
+    row("birthMiddleName", &["birth_middle_name"], "Middle name at birth", "", "", As::Text, false),
+    row("alsoKnownAs", &["also_known_as"], "Also known as", "", "", As::Text, false),
+    row("placeOfBirthCountry", &["place_of_birth", "country"], "Country of birth", "country", "", As::Alpha3, false),
+    row("placeOfBirthRegion", &["place_of_birth", "region"], "Region of birth", "region", "", As::Text, false),
+    row("placeOfBirthLocality", &["place_of_birth", "locality"], "Locality of birth", "locality", "", As::Text, false),
+    row("o", &["organization"], "Organization", "organization", "", As::Text, false),
+    row("ou", &["organizational_unit"], "Organizational unit", "unit", "", As::Text, false),
+    row("departmentNumber", &["department"], "Department", "department", "", As::Text, false),
+    row("employeeNumber", &["employee_number"], "Employee number", "employeeNumber", "", As::Text, false),
+    row("employeeType", &["employee_type"], "Employee type", "employeeType", "", As::Text, false),
+    row("preferredLanguage", &["locale"], "Locale", "locale", "", As::Text, false),
+    row("labeledURI", &["website"], "Web page", "website", "", As::Text, false),
+    row("middleName", &["middle_name"], "Middle name", "middle", "", As::Text, false),
+    row("schacGender", &["gender"], "Gender", "gender", "", As::Gender, false),
+    row("timeZone", &["zoneinfo"], "Time zone", "zoneinfo", "", As::Text, false),
+    row("pictureUrl", &["picture"], "Picture URL", "picture", "", As::Text, false),
+    row("profileUrl", &["profile"], "Profile page URL", "profile", "", As::Text, false),
+    row("description", &["description"], "Description", "", "", As::Text, false),
+    row("employeeStatus", &["employee_status"], "Employee status", "employeeStatus", "", As::Text, false),
+];
+
+const COUNTRIES: &str = "\
+    AD:AND AE:ARE AF:AFG AG:ATG AI:AIA AL:ALB AM:ARM AO:AGO AQ:ATA AR:ARG \
+    AS:ASM AT:AUT AU:AUS AW:ABW AX:ALA AZ:AZE BA:BIH BB:BRB BD:BGD BE:BEL \
+    BF:BFA BG:BGR BH:BHR BI:BDI BJ:BEN BL:BLM BM:BMU BN:BRN BO:BOL BQ:BES \
+    BR:BRA BS:BHS BT:BTN BV:BVT BW:BWA BY:BLR BZ:BLZ CA:CAN CC:CCK CD:COD \
+    CF:CAF CG:COG CH:CHE CI:CIV CK:COK CL:CHL CM:CMR CN:CHN CO:COL CR:CRI \
+    CU:CUB CV:CPV CW:CUW CX:CXR CY:CYP CZ:CZE DE:DEU DJ:DJI DK:DNK DM:DMA \
+    DO:DOM DZ:DZA EC:ECU EE:EST EG:EGY EH:ESH ER:ERI ES:ESP ET:ETH FI:FIN \
+    FJ:FJI FK:FLK FM:FSM FO:FRO FR:FRA GA:GAB GB:GBR GD:GRD GE:GEO GF:GUF \
+    GG:GGY GH:GHA GI:GIB GL:GRL GM:GMB GN:GIN GP:GLP GQ:GNQ GR:GRC GS:SGS \
+    GT:GTM GU:GUM GW:GNB GY:GUY HK:HKG HM:HMD HN:HND HR:HRV HT:HTI HU:HUN \
+    ID:IDN IE:IRL IL:ISR IM:IMN IN:IND IO:IOT IQ:IRQ IR:IRN IS:ISL IT:ITA \
+    JE:JEY JM:JAM JO:JOR JP:JPN KE:KEN KG:KGZ KH:KHM KI:KIR KM:COM KN:KNA \
+    KP:PRK KR:KOR KW:KWT KY:CYM KZ:KAZ LA:LAO LB:LBN LC:LCA LI:LIE LK:LKA \
+    LR:LBR LS:LSO LT:LTU LU:LUX LV:LVA LY:LBY MA:MAR MC:MCO MD:MDA ME:MNE \
+    MF:MAF MG:MDG MH:MHL MK:MKD ML:MLI MM:MMR MN:MNG MO:MAC MP:MNP MQ:MTQ \
+    MR:MRT MS:MSR MT:MLT MU:MUS MV:MDV MW:MWI MX:MEX MY:MYS MZ:MOZ NA:NAM \
+    NC:NCL NE:NER NF:NFK NG:NGA NI:NIC NL:NLD NO:NOR NP:NPL NR:NRU NU:NIU \
+    NZ:NZL OM:OMN PA:PAN PE:PER PF:PYF PG:PNG PH:PHL PK:PAK PL:POL PM:SPM \
+    PN:PCN PR:PRI PS:PSE PT:PRT PW:PLW PY:PRY QA:QAT RE:REU RO:ROU RS:SRB \
+    RU:RUS RW:RWA SA:SAU SB:SLB SC:SYC SD:SDN SE:SWE SG:SGP SH:SHN SI:SVN \
+    SJ:SJM SK:SVK SL:SLE SM:SMR SN:SEN SO:SOM SR:SUR SS:SSD ST:STP SV:SLV \
+    SX:SXM SY:SYR SZ:SWZ TC:TCA TD:TCD TF:ATF TG:TGO TH:THA TJ:TJK TK:TKL \
+    TL:TLS TM:TKM TN:TUN TO:TON TR:TUR TT:TTO TV:TUV TW:TWN TZ:TZA UA:UKR \
+    UG:UGA UM:UMI US:USA UY:URY UZ:UZB VA:VAT VC:VCT VE:VEN VG:VGB VI:VIR \
+    VN:VNM VU:VUT WF:WLF WS:WSM YE:YEM YT:MYT ZA:ZAF ZM:ZMB ZW:ZWE";
+
+static ALPHA3: LazyLock<HashMap<&'static str, &'static str>> =
+    LazyLock::new(|| {
+        COUNTRIES
+            .split_whitespace()
+            .filter_map(|pair| pair.split_once(':'))
+            .collect()
+    });
+
+/// `alpha3()`: an unknown country is answered as it is held.
+#[tracing::instrument(level = "trace")]
+pub fn alpha3(value: &str) -> String {
+    let text = value.trim_matches(js::is_space);
+    let found = ALPHA3.get(text.to_uppercase().as_str());
+    found.map_or(text, |code| *code).to_string()
+}
+
+/// `icaoNationality()`: alpha-3, but for Germany.
+#[tracing::instrument(level = "trace")]
+pub fn icao_nationality(value: &str) -> String {
+    if value.trim_matches(js::is_space).eq_ignore_ascii_case("DE") {
+        return "D".to_string();
+    }
+    alpha3(value)
+}
+
+fn digits(value: &str) -> String {
+    value.chars().filter(char::is_ascii_digit).collect()
+}
+
+impl As {
+    fn write(self, value: &str) -> String {
+        match self {
+            As::Text => value.to_string(),
+            As::Icao => icao_nationality(value),
+            As::Alpha3 => alpha3(value),
+            As::Lines => value.replace('$', "\n"),
+            As::Digits => digits(value),
+            As::Date => match digits(value) {
+                all if all.len() >= 8 => {
+                    format!("{}-{}-{}", &all[..4], &all[4..6], &all[6..8])
+                }
+                _ => value.to_string(),
+            },
+            As::Gender => match value.trim_matches(js::is_space) {
+                "0" => "not known",
+                "1" => "male",
+                "2" => "female",
+                "9" => "not applicable",
+                _ => value,
+            }
+            .to_string(),
+        }
+    }
+}
+
+/// `DEFAULT_SELECTION`, as the realm's selection holds it: lower case.
+#[tracing::instrument(level = "debug")]
+pub fn default_selection() -> Vec<String> {
+    CATALOGUE
+        .iter()
+        .filter(|row| row.by_default)
+        .map(|row| row.ldap.to_lowercase())
+        .collect()
+}
+
+/// `selectedRows()`: the rows a selection names, in the catalogue's order.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn selected(names: &[String]) -> Vec<&'static Row> {
+    let held: HashSet<String> =
+        names.iter().map(|name| name.to_lowercase()).collect();
+    CATALOGUE
+        .iter()
+        .filter(|row| held.contains(&row.ldap.to_lowercase()))
+        .collect()
+}
+
+/// `applicationRows()`: an application's own selection, out of its
+/// `vcCredentialClaimAttributes`. `Err` is a value that is not a JSON array
+/// of names in the catalogue, which the caller says and ignores.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn application_rows(raw: &str) -> Result<Option<Vec<&'static Row>>, ()> {
+    if raw.trim_matches(js::is_space).is_empty() {
+        return Ok(None);
+    }
+    let Ok(Json::Array(named)) = serde_json::from_str(raw) else {
+        return Err(());
+    };
+    let mut wanted = Vec::new();
+    for one in &named {
+        let name = match one {
+            Json::Null => continue,
+            other => js::text(Some(other)),
+        };
+        let name = name.trim_matches(js::is_space).to_lowercase();
+        if name.is_empty() {
+            continue;
+        }
+        if !CATALOGUE.iter().any(|row| row.ldap.to_lowercase() == name) {
+            return Err(());
+        }
+        wanted.push(name);
+    }
+    Ok(Some(selected(&wanted)))
+}
+
+fn shown(path: Vec<&str>, row: &Row) -> Json {
+    json!({
+        "path": path,
+        "display": [{ "locale": "en-US", "name": row.label }],
+    })
+}
+
+/// `pathOfRow()` for a format whose claims are this catalogue's: an mdoc's
+/// are its elements (`mdoc_issue.rs`).
+fn path_of(row: &Row, format: Format) -> Option<Vec<&'static str>> {
+    match format {
+        Format::LdpVc if row.ldp_term.is_empty() => None,
+        Format::LdpVc => Some(vec!["credentialSubject", row.ldp_term]),
+        Format::JwtVcJson => {
+            let mut path = vec!["credentialSubject"];
+            path.extend(row.claim);
+            Some(path)
+        }
+        Format::SdJwtVc | Format::MsoMdoc => Some(row.claim.to_vec()),
+    }
+}
+
+/// `advertisedClaims()`: the `claims` of the Credential Issuer Metadata.
+#[tracing::instrument(level = "debug", skip(rows))]
+pub fn advertised(rows: &[&'static Row], format: Format) -> Json {
+    rows.iter()
+        .filter_map(|row| Some(shown(path_of(row, format)?, row)))
+        .collect()
+}
+
+/// `rowsForPaths()`: the rows an authorization's `claims` paths name.
+/// `element` is the path an mdoc carries a claim at, if it does.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn rows_for_paths(
+    rows: &[&'static Row],
+    paths: &[Json],
+    format: Format,
+    element: &dyn Fn(&str) -> Option<Json>,
+) -> Vec<&'static Row> {
+    let named = |row: &Row| {
+        let path = match format {
+            Format::MsoMdoc => match row.claim {
+                [claim] => element(claim),
+                _ => None,
+            },
+            _ => path_of(row, format).map(|path| json!(path)),
+        };
+        path.is_some_and(|path| paths.contains(&path))
+    };
+    rows.iter().copied().filter(|row| named(row)).collect()
+}
+
+/// What is known of the person a credential is about.
+pub struct Known<'a> {
+    /// The claims of the access token.
+    pub token: &'a Json,
+    /// Their directory entry, by attribute name in lower case.
+    pub entry: Option<&'a HashMap<String, Vec<String>>>,
+    /// `personaFor()`, in a realm that invents values.
+    pub persona: Option<&'a Json>,
+}
+
+fn put(target: &mut Map<String, Json>, path: &[&str], value: Json) {
+    match path {
+        [] => {}
+        [name] => {
+            target.insert((*name).to_string(), value);
+        }
+        [name, rest @ ..] => {
+            let node = target
+                .entry(*name)
+                .or_insert_with(|| Json::Object(Map::new()));
+            if !node.is_object() {
+                *node = Json::Object(Map::new());
+            }
+            if let Json::Object(node) = node {
+                put(node, rest, value);
+            }
+        }
+    }
+}
+
+/// `valueFor()`: the claim's value, and the raw one it was made from. The
+/// access token first, then the directory, then the persona.
+fn value_for(row: &Row, known: &Known) -> Option<(Json, String)> {
+    if let [claim] = row.claim {
+        let said = known.token.get(*claim).and_then(Json::as_str);
+        if let Some(said) = said.filter(|said| !said.is_empty()) {
+            return Some((json!(said), said.to_string()));
+        }
+    }
+    let multi = row.ldap == "schacCountryOfCitizenship";
+    let stored = known
+        .entry
+        .and_then(|entry| entry.get(&row.ldap.to_lowercase()));
+    if let Some(stored) = stored {
+        if multi {
+            let values: Vec<&String> =
+                stored.iter().filter(|one| !one.is_empty()).collect();
+            if let Some(first) = values.first() {
+                let all: Vec<String> =
+                    values.iter().map(|one| row.reads.write(one)).collect();
+                return Some((json!(all), (*first).clone()));
+            }
+        }
+        if let Some(raw) = stored.first().filter(|raw| !raw.is_empty()) {
+            return Some((json!(row.reads.write(raw)), raw.clone()));
+        }
+    }
+    if row.from.is_empty() {
+        return None;
+    }
+    let raw = js::or_empty(known.persona?.get(row.from));
+    if raw.is_empty() {
+        return None;
+    }
+    let value = row.reads.write(&raw);
+    let value = if multi { json!([value]) } else { json!(value) };
+    Some((value, raw))
+}
+
+/// `subjectClaimsFor()`: the claims about a person, without `sub`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn subject_claims(
+    rows: &[&'static Row],
+    known: &Known,
+) -> Map<String, Json> {
+    let mut out = Map::new();
+    for row in rows {
+        let Some((value, raw)) = value_for(row, known) else {
+            continue;
+        };
+        put(&mut out, row.claim, value);
+        // The Claims Registration's `address.country_code`: the country
+        // once more, as alpha-3.
+        if row.ldap == "c" {
+            put(&mut out, &["address", "country_code"], json!(alpha3(&raw)));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)] // tests
+mod tests {
+    use super::*;
+
+    fn entry(pairs: &[(&str, &[&str])]) -> HashMap<String, Vec<String>> {
+        pairs
+            .iter()
+            .map(|(name, values)| {
+                let values = values.iter().map(|v| v.to_string()).collect();
+                (name.to_string(), values)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_token_is_believed_before_the_directory_and_it_before_the_persona() {
+        let held = entry(&[
+            ("sn", &["Osei"]),
+            ("givenname", &["Kwame"]),
+            ("c", &["GH"]),
+            ("schaccountryofcitizenship", &["GH", "", "de"]),
+            ("schacdateofbirth", &["19700102"]),
+        ]);
+        let persona = json!({ "street": "1 High St", "family": "No" });
+        let token = json!({ "given_name": "K.", "address": "elsewhere" });
+        let known = |persona| Known {
+            token: &token,
+            entry: Some(&held),
+            persona,
+        };
+        let rows = selected(&default_selection());
+        let claims = subject_claims(&rows, &known(Some(&persona)));
+        assert_eq!(
+            Json::Object(claims),
+            json!({
+                "given_name": "K.", "family_name": "Osei",
+                "birthdate": "1970-01-02", "nationalities": ["GHA", "D"],
+                "address": { "street_address": "1 High St",
+                             "country": "GH", "country_code": "GHA" },
+            })
+        );
+        let bare = subject_claims(&rows, &known(None));
+        assert!(bare["address"].get("street_address").is_none());
+    }
+
+    #[test]
+    fn an_applications_selection_is_names_of_the_catalogue_or_nothing() {
+        assert_eq!(application_rows("  "), Ok(None));
+        let rows = application_rows(r#"["MAIL", null, "sn"]"#).unwrap();
+        let names: Vec<_> = rows.unwrap().iter().map(|r| r.ldap).collect();
+        assert_eq!(names, ["sn", "mail"]);
+        for bad in ["mail", "{}", r#"["shoeSize"]"#] {
+            assert_eq!(application_rows(bad), Err(()), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_path_is_matched_in_the_shape_its_format_advertises() {
+        let rows = selected(&default_selection());
+        let asked = [json!(["credentialSubject", "address", "locality"])];
+        let none = |_: &str| None;
+        let of = |format| rows_for_paths(&rows, &asked, format, &none);
+        assert_eq!(of(Format::JwtVcJson)[0].ldap, "l");
+        assert!(of(Format::SdJwtVc).is_empty());
+        let ldp = advertised(&rows, Format::LdpVc);
+        assert_eq!(ldp.as_array().unwrap().len(), 9);
+    }
+
+    #[test]
+    fn every_country_is_read_once() {
+        assert_eq!(ALPHA3.len(), 249);
+        assert_eq!(alpha3(" gb "), "GBR");
+        assert_eq!(alpha3("Wales"), "Wales");
+    }
+}
