@@ -178,8 +178,15 @@ pub fn credential_context(
         c.insert("coseAlg".into(), n.clone());
     }
     if let Some(Value::String(lane)) = g.get("lane") {
-        if lane == "classical" || lane == "pqc" {
-            c.insert("lane".into(), json!(lane));
+        // `classical` is the primary lane's name until #2444.
+        match lane.as_str() {
+            "primary" | "classical" => {
+                c.insert("lane".into(), json!("primary"));
+            }
+            "pqc" => {
+                c.insert("lane".into(), json!(lane));
+            }
+            _ => {}
         }
     }
     if let Some(Value::String(s)) = g.get("ceremony") {

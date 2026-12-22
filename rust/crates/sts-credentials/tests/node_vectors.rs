@@ -1645,6 +1645,8 @@ mod webauthn {
             previous_sign_count: i["previousSignCount"].as_f64(),
             public_key_jwk: i["publicKeyJwk"].clone(),
             allow_insecure: i["allowInsecure"] == json!(true),
+            expected_app_id: text(&i["expectedAppId"]),
+            appid_used: i["appidUsed"] == json!(true),
         }
     }
 

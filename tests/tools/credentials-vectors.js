@@ -167,7 +167,11 @@ async function build(ROOT) {
     useAllowed: function (use) {
       const off = policy().keyUsesOff || [];
       return { ok: rec(['policy.keyUse', use], off.indexOf(use) < 0) };
-    }
+    },
+    // How a stored lane is read (#2444), and the AppID of an imported key:
+    // the policy's own, which ask nothing.
+    laneOf: req('authn/webauthn_policy').laneOf,
+    keyAppId: req('authn/webauthn_policy').keyAppId
   };
   const realPasswordPolicy = req('common/password_policy');
   const fakePasswordPolicy = {
@@ -179,6 +183,12 @@ async function build(ROOT) {
     problemsWith: function (password, profile) {
       return rec(['policy.problems', String(password), clone(profile)],
                  realPasswordPolicy.problemsWith(password, profile));
+    },
+    // The same rules as one sentence (#2006), recorded as the problems the
+    // crate builds its own sentence of.
+    refusalFor: function (password, profile) {
+      this.problemsWith(password, profile);
+      return realPasswordPolicy.refusalFor(password, profile);
     },
     historyValue: function (hash) {
       return rec(['policy.historyValue', String(hash)],
@@ -450,7 +460,7 @@ async function build(ROOT) {
     return rec(['svc.rotates', String(name)], !!(svc()[name] || {}).rotates);
   };
   const realNow = Date.now;
-  const recorded = function (spec, fn) {
+  const opened = function (spec) {
     CASE = spec;
     TAPE = {};
     MUTATIONS = [];
@@ -462,12 +472,8 @@ async function build(ROOT) {
     Date.now = function () {
       return spec.now || 1767225600000;
     };
-    let out;
-    try {
-      out = realms.run(spec.realm || 'default', fn);
-    } finally {
-      Date.now = realNow;
-    }
+  };
+  const closed = function () {
     const taped = { tape: TAPE, mutations: MUTATIONS, random: RANDOM,
                     hashes: HASHES, observed: OBSERVED };
     CASE = null;
@@ -476,7 +482,29 @@ async function build(ROOT) {
     RANDOM = null;
     HASHES = null;
     OBSERVED = null;
-    return { out: out, taped: taped };
+    return taped;
+  };
+  const recorded = function (spec, fn) {
+    opened(spec);
+    let out;
+    try {
+      out = realms.run(spec.realm || 'default', fn);
+    } finally {
+      Date.now = realNow;
+    }
+    return { out: out, taped: closed() };
+  };
+  // The same of a run that waits: what a step leaves for the store to
+  // decide (a rehash's notice, #2503) is told before the next one.
+  const recordedSettling = async function (spec, fn) {
+    opened(spec);
+    let out;
+    try {
+      out = await realms.run(spec.realm || 'default', fn);
+    } finally {
+      Date.now = realNow;
+    }
+    return { out: out, taped: closed() };
   };
   const verdict = function (fn) {
     let value;
@@ -719,10 +747,12 @@ async function build(ROOT) {
   // THE DOORS: scenarios of one or more steps over one world.
   // -------------------------------------------------------------------------
   const scenarios = [];
-  const scenario = function (name, spec, steps) {
+  const scenario = async function (name, spec, steps) {
     const world = clone(spec);
-    const run = recorded(Object.assign({ now: NOW }, world), function () {
-      return steps.map(function (step) {
+    const run = await recordedSettling(Object.assign({ now: NOW }, world),
+                                       async function () {
+      const out = [];
+      for (const step of steps) {
         const args = typeof step.args === 'function' ? step.args(world)
           : step.args;
         const answer = verdict(function () {
@@ -745,8 +775,12 @@ async function build(ROOT) {
             !PRINTED.alice) {
           PRINTED.alice = v.password;
         }
-        return { method: step.method, args: clone(args), answer: answer };
-      });
+        await new Promise(function (done) {
+          setImmediate(done);
+        });
+        out.push({ method: step.method, args: clone(args), answer: answer });
+      }
+      return out;
     });
     scenarios.push(Object.assign({ name: name, spec: clone(spec),
                                    steps: run.out }, run.taped));
@@ -761,46 +795,46 @@ async function build(ROOT) {
   const verifyStep = function (name, password, opts) {
     return { method: 'verify', args: [name, password, opts || {}] };
   };
-  scenario('the reserved refusal, in development', { mode:
+  await scenario('the reserved refusal, in development', { mode:
     { verifiesCredentials: false }, entries: { alice: {} } },
   [verifyStep('alice', 'invalid', { via: 'ldap bind' })]);
-  scenario('development mode', { mode: { verifiesCredentials: false },
+  await scenario('development mode', { mode: { verifiesCredentials: false },
                                  entries: { alice: {} } },
   [verifyStep('alice', 'anything', { via: 'sign-in screen' }),
    verifyStep('', 'anything')]);
-  scenario('disabled, in development', { mode: { verifiesCredentials: false },
+  await scenario('disabled, in development', { mode: { verifiesCredentials: false },
     entries: { alice: { disabled: true } } },
   [verifyStep(' alice ', 'x', { via: 'the token endpoint' }),
    verifyStep('alice', 'x')]);
-  scenario('the right password', { entries: { alice: { password: stored } } },
+  await scenario('the right password', { entries: { alice: { password: stored } } },
   [verifyStep('alice', PASSWORD, { via: 'sign-in screen' })]);
-  scenario('the wrong password', { entries: { alice: { password: stored } } },
+  await scenario('the wrong password', { entries: { alice: { password: stored } } },
   [verifyStep('alice', 'wrong', { via: 'ldap bind', door: 'ldap' })]);
-  scenario('no username', { entries: {} }, [verifyStep('  ', 'x')]);
-  scenario('no credential', { entries: { alice: {} } },
+  await scenario('no username', { entries: {} }, [verifyStep('  ', 'x')]);
+  await scenario('no credential', { entries: { alice: {} } },
   [verifyStep('alice', 'x')]);
-  scenario('an unreadable credential', { entries: { alice: {
+  await scenario('an unreadable credential', { entries: { alice: {
     password: '{SSHA}abc' } } }, [verifyStep('alice', 'x')]);
-  scenario('a store error', { entries: { alice: {
+  await scenario('a store error', { entries: { alice: {
     throws: ['readPassword'] } } }, [verifyStep('alice', 'x')]);
-  scenario('pwdReset', { entries: { alice: { password: stored,
+  await scenario('pwdReset', { entries: { alice: { password: stored,
                                              pwdReset: true } } },
   [verifyStep('alice', PASSWORD, { via: 'scim' }),
    verifyStep('alice', PASSWORD, { allowPasswordReset: true })]);
-  scenario('a weaker hash, upgraded', { entries: { alice: {
+  await scenario('a weaker hash, upgraded', { entries: { alice: {
     password: weak } } }, [verifyStep('alice', PASSWORD),
                            verifyStep('alice', PASSWORD)]);
-  scenario('a weaker hash, the write refused', { entries: { alice: {
+  await scenario('a weaker hash, the write refused', { entries: { alice: {
     password: weak, refuses: ['writePassword'] } } },
   [verifyStep('alice', PASSWORD)]);
-  scenario('a service account at a door its policy shuts', {
+  await scenario('a service account at a door its policy shuts', {
     serviceAccounts: { 'svc-build': { doors: ['ldap'] } },
     entries: { 'svc-build': { password: stored } } },
   [verifyStep('svc-build', PASSWORD, { via: 'scim', door: 'scim' }),
    verifyStep('svc-build', PASSWORD, { via: 'ldap', door: 'ldap' }),
    verifyStep('svc-build', PASSWORD, { via: 'sign-in screen',
                                        secondFactor: 'asked-next' })]);
-  scenario('a service account inside its rotation overlap', {
+  await scenario('a service account inside its rotation overlap', {
     serviceAccounts: { 'svc-sync': { doors: ['ldap'], previous: stored } },
     entries: { 'svc-sync': { password: hashOf('the new one 12345') } } },
   [verifyStep('svc-sync', PASSWORD, { via: 'ldap', door: 'ldap' }),
@@ -809,28 +843,28 @@ async function build(ROOT) {
   const totpEnrolled = JSON.stringify({ secret: SECRET, sealed: false,
     algorithm: 'SHA1', digits: 6, period: 30, enrolledAt: NOW - 86400000,
     lastCounter: 1, label: 'authenticator app' });
-  scenario('a second-factor person at a password-only door', {
+  await scenario('a second-factor person at a password-only door', {
     entries: { alice: { password: stored, totp: totpEnrolled } } },
   [verifyStep('alice', PASSWORD, { via: 'ldap bind', door: 'ldap' }),
    verifyStep('alice', PASSWORD, { via: 'sign-in screen',
                                    secondFactor: 'asked-next' })]);
-  scenario('a second factor required on the entry', {
+  await scenario('a second factor required on the entry', {
     entries: { alice: { password: stored, mfaRequired: true } } },
   [verifyStep('alice', PASSWORD, { via: 'scim', door: 'scim' })]);
-  scenario('a second factor required by the realm', {
+  await scenario('a second factor required by the realm', {
     policy: { requireSecondFactor: 'always' },
     entries: { alice: { password: stored } } },
   [verifyStep('alice', PASSWORD, { via: 'est', door: 'est' })]);
-  scenario('a password-alone door', {
+  await scenario('a password-alone door', {
     settings: { 'authn.passwordAloneDoors': 'ldap' },
     entries: { alice: { password: stored, mfaRequired: true } } },
   [verifyStep('alice', PASSWORD, { via: 'ldap', door: 'ldap' })]);
-  scenario('the mode accepts a password alone', {
+  await scenario('the mode accepts a password alone', {
     mode: { acceptsPasswordAloneFromSecondFactorAccounts: true },
     entries: { alice: { password: stored, mfaRequired: true } } },
   [verifyStep('alice', PASSWORD, { via: 'ldap', door: 'ldap' }),
    { method: 'passwordOnlyDoors', args: ['alice'] }]);
-  scenario('an administrator, by the policy for administrators', {
+  await scenario('an administrator, by the policy for administrators', {
     policy: { forAdministrators: 'always' }, roles: { ops: [true, false],
                                                       admin: [true, true] },
     entries: { ops: { password: stored }, admin: { password: stored } } },
@@ -838,7 +872,7 @@ async function build(ROOT) {
    verifyStep('admin', PASSWORD, { via: 'ldap', door: 'ldap' }),
    { method: 'mfaRequirementFor', args: ['ops'] },
    { method: 'mfaRequirementFor', args: ['admin'] }]);
-  scenario('an exempt service account', {
+  await scenario('an exempt service account', {
     serviceAccounts: { 'svc-x': { doors: ['ldap', 'scim'], exempt: true } },
     policy: { requireSecondFactor: 'always',
               configuredSecondFactor: 'always' },
@@ -846,7 +880,7 @@ async function build(ROOT) {
   [verifyStep('svc-x', PASSWORD, { via: 'ldap', door: 'ldap' }),
    { method: 'mfaRequirementFor', args: ['svc-x'] },
    { method: 'secondFactorDemand', args: ['svc-x'] }]);
-  scenario('not a person', { entries: { app1: { password: stored,
+  await scenario('not a person', { entries: { app1: { password: stored,
                                                 person: false,
                                                 mfaRequired: true } } },
   [verifyStep('app1', PASSWORD, { door: 'ldap' }),
@@ -855,7 +889,7 @@ async function build(ROOT) {
   const keyValue = JSON.stringify({ credentialId: 'AAAA',
                                     publicKeyJwk: { kty: 'OKP' },
                                     role: 'mfa' });
-  scenario('a key holder, and the uses the policy allows', {
+  await scenario('a key holder, and the uses the policy allows', {
     policy: { keyUsesOff: ['primary'] },
     entries: { alice: { password: stored,
                         webauthn: [keyValue, 'not json',
@@ -867,7 +901,7 @@ async function build(ROOT) {
   // Setting a password: the policy, the breach screen, the history.
   const history = [realPasswordPolicy.historyValue(hashOf('an old one 12'),
                                                    NOW_DATE)];
-  scenario('a password set, and each refusal', {
+  await scenario('a password set, and each refusal', {
     passwordProfile: undefined,
     breach: { 'p4ssw0rd-breached': true, 'Fine and new 77!': false },
     serviceAccounts: { 'svc-rot': { rotates: true } },
@@ -893,7 +927,7 @@ async function build(ROOT) {
    { method: 'setPassword', args: ['boom', 'Rotating one 1234'] },
    { method: 'passwordProblem', args: ['short', 'alice'] },
    { method: 'passwordProblem', args: ['long enough, this', 'alice'] }]);
-  scenario('a password set in development', {
+  await scenario('a password set in development', {
     mode: { verifiesCredentials: false },
     policy: { passwordProfile: { name: 'default', minLength: 12,
                                  history: 3 } },
@@ -911,7 +945,7 @@ async function build(ROOT) {
                  policyRefused: { pqc: { code: 'C', why: 'old', at: 1 } } };
   const refusal = { code: 'STS-AUTHN-0399', why: 'a post-quantum passkey ' +
                     'is required', reason: 'pqc' };
-  scenario('the passkey questions at a session', {
+  await scenario('the passkey questions at a session', {
     passkey: { refuse: refusal, pqc: true },
     entries: { pia: { webauthn: [JSON.stringify(key1),
                                  JSON.stringify(key2)] } } },
@@ -936,7 +970,7 @@ async function build(ROOT) {
      { code: 'C2', why: 'new', reason: 'pqc' }] },
    { method: 'authn.notePasskeyStanding', args: ['pia', { id: 'none' },
                                                  refusal] }]);
-  scenario('the recovery questions at a session', {
+  await scenario('the recovery questions at a session', {
     passkey: { recoveryRefuse: { code: 'STS-AUTHN-0381', why: 'not weaker',
                                  reason: 'not-weaker' } },
     entries: { quo: { webauthn: [JSON.stringify(key1)],
@@ -965,7 +999,7 @@ async function build(ROOT) {
    { method: 'authn.recoveryCompleted', args: ['quo', null] }]);
 
   // App passwords.
-  scenario('app passwords: made, used, refused, revoked', {
+  await scenario('app passwords: made, used, refused, revoked', {
     entries: { alice: { password: stored, totp: totpEnrolled },
                bob: { person: false } } },
   [{ method: 'createAppPassword', args: ['alice', { name: ' mail ',
@@ -1002,7 +1036,7 @@ async function build(ROOT) {
      return ['alice', PRINTED.alice.slice(0, 4).toLowerCase()];
    } },
    { method: 'appPasswordsOf', args: ['alice'] }]);
-  scenario('app passwords: off, full, unreadable', {
+  await scenario('app passwords: off, full, unreadable', {
     settings: { 'appPasswords.maxPerPerson': 1 },
     entries: { alice: { apps: JSON.stringify({ version: 1, passwords: [
       { id: 'ABCD', name: 'one', doors: ['ldap'], hash: 'x', createdAt: 5 }
@@ -1013,7 +1047,7 @@ async function build(ROOT) {
                                                   doors: ['ldap'] }] },
    { method: 'appPasswordsOf', args: ['bob'] },
    { method: 'revokeAppPassword', args: ['bob', 'ABCD'] }]);
-  scenario('app passwords: turned off', {
+  await scenario('app passwords: turned off', {
     settings: { 'appPasswords.enabled': false },
     entries: { alice: {} } },
   [{ method: 'createAppPassword', args: ['alice', { name: 'two',
@@ -1022,7 +1056,7 @@ async function build(ROOT) {
   const enrolCode = function (world) {
     return [world.name, codeAt(PENDING.secret, NOW)];
   };
-  scenario('an authenticator app enrolled', {
+  await scenario('an authenticator app enrolled', {
     persists: true, entries: { dora: {} } },
   [{ method: 'beginTotpEnrolment', args: ['dora',
                                           { base: 'https://sts.example' }] },
@@ -1039,21 +1073,21 @@ async function build(ROOT) {
              { at: NOW + 30000 }];
    } },
    { method: 'totpOf', args: ['dora'] }]);
-  scenario('authenticator enrolment refusals', {
+  await scenario('authenticator enrolment refusals', {
     policy: { off: ['totp/second-factor'] }, entries: {} },
   [{ method: 'beginTotpEnrolment', args: ['erin'] }]);
-  scenario('authenticator enrolment refusals, on', { entries: {} },
+  await scenario('authenticator enrolment refusals, on', { entries: {} },
   [{ method: 'beginTotpEnrolment', args: [''] },
    { method: 'beginTotpEnrolment', args: ['a\u0001b'] },
    { method: 'beginTotpEnrolment', args: ['nobody'] }]);
-  scenario('authenticator enrolment in development', {
+  await scenario('authenticator enrolment in development', {
     mode: { autoCreates: true }, settings: { 'totp.issuer': 'Acme' },
     entries: { fay: { refuses: ['writeTotp'] } } },
   [{ method: 'beginTotpEnrolment', args: ['Fay'] },
    { method: 'confirmTotpEnrolment', args: function () {
      return ['fay', codeAt(PENDING.secret, NOW)];
    } }]);
-  scenario('authenticator: the seal fails', {
+  await scenario('authenticator: the seal fails', {
     persists: true, sealFails: true, entries: { gil: {} } },
   [{ method: 'beginTotpEnrolment', args: ['gil'] },
    { method: 'confirmTotpEnrolment', args: function () {
@@ -1062,7 +1096,7 @@ async function build(ROOT) {
   const sealedTotp = JSON.stringify({ secret: 'sealed:totp-secret:' +
     Buffer.from(SECRET).toString('base64'), sealed: true, algorithm: 'SHA1',
     digits: 6, period: 30, enrolledAt: 1, lastCounter: 0 });
-  scenario('authenticator: verify refusals', {
+  await scenario('authenticator: verify refusals', {
     entries: { hal: {}, ivy: { totp: '{not json' },
                joe: { totp: sealedTotp }, kim: { totp: totpEnrolled },
                lee: { totp: totpEnrolled, refuses: ['writeTotp'] },
@@ -1079,18 +1113,18 @@ async function build(ROOT) {
    } },
    { method: 'verifyTotp', args: ['max', '123456'] },
    { method: 'totpOf', args: ['ivy'] }]);
-  scenario('authenticator: a sealed secret that will not open', {
+  await scenario('authenticator: a sealed secret that will not open', {
     openFails: true, entries: { joe: { totp: sealedTotp } } },
   [{ method: 'verifyTotp', args: ['joe', '123456'] },
    { method: 'totpOf', args: ['joe'] }]);
-  scenario('authenticator: replay', {
+  await scenario('authenticator: replay', {
     entries: { kim: { totp: JSON.stringify({ secret: SECRET,
       lastCounter: Math.floor(NOW / 30000) }) } } },
   [{ method: 'verifyTotp', args: function () {
     return ['kim', codeAt(SECRET, NOW)];
   } }]);
   // Recovery codes.
-  scenario('recovery codes issued, confirmed and spent', {
+  await scenario('recovery codes issued, confirmed and spent', {
     settings: { 'backupCodes.count': 3, 'backupCodes.length': 8 },
     entries: { nia: { totp: totpEnrolled } } },
   [{ method: 'backupCodeStatus', args: ['nia'] },
@@ -1112,7 +1146,7 @@ async function build(ROOT) {
    { method: 'confirmBackupCodes', args: function () {
      return ['nia', PENDING.handle];
    } }]);
-  scenario('recovery codes refused', {
+  await scenario('recovery codes refused', {
     policy: { off: ['recoveryCode/second-factor'] }, entries: {} },
   [{ method: 'beginBackupCodes', args: ['ola'] }]);
   const legacy = JSON.stringify({ version: 1, total: 2, remaining: 2,
@@ -1122,7 +1156,7 @@ async function build(ROOT) {
     sealed: true, vault: 'sealed:recovery-codes:' +
       Buffer.from(JSON.stringify([{ hash: codeHash, usedAt: 0 }]))
         .toString('base64') });
-  scenario('recovery codes: legacy, sealed, unreadable', {
+  await scenario('recovery codes: legacy, sealed, unreadable', {
     persists: true,
     entries: { pam: { backup: legacy }, quin: { backup: sealedSet },
                rex: { backup: 'nope' }, sam: {},
@@ -1137,7 +1171,7 @@ async function build(ROOT) {
    { method: 'verifyBackupCode', args: ['sam', 'ABCDE'] },
    { method: 'backupCodeStatus', args: ['tia'] },
    { method: 'verifyBackupCode', args: ['uma', 'LEGACYCODE'] }]);
-  scenario('recovery codes: a sealed set that will not open', {
+  await scenario('recovery codes: a sealed set that will not open', {
     openFails: true, entries: { quin: { backup: sealedSet } } },
   [{ method: 'backupCodeStatus', args: ['quin'] },
    { method: 'verifyBackupCode', args: ['quin', 'ABCDEFGHIJ'] }]);
@@ -1216,7 +1250,14 @@ async function build(ROOT) {
   const entryOf = mailFactor.entryOf;
   mailFactor.entryOf = function (name) {
     const out = entryOf.call(mailFactor, name);
-    return rec(['mail.person', GEN, String(name)], out);
+    // A step's FIRST read is what its answer rests on; the shared window's
+    // key (#2903) reads the entry again after the step has written it.
+    const key = ['mail.person', GEN, String(name)];
+    if (TAPE && Object.prototype.hasOwnProperty.call(TAPE,
+                                                     JSON.stringify(key))) {
+      return out;
+    }
+    return rec(key, out);
   };
   const mailCases = [];
   const mailScenario = function (name, spec, steps) {
@@ -1297,7 +1338,9 @@ async function build(ROOT) {
         }
         const answer = verdict(function () {
           const v = sec[step[0]].apply(sec, args);
-          return v === undefined ? null : v;
+          // A promise of nothing (#2903): what this process counts is in
+          // the table before it is answered.
+          return v === undefined || v instanceof Promise ? null : v;
         });
         const rows = {};
         table.forEach(function (row, key) {
@@ -1424,14 +1467,15 @@ async function build(ROOT) {
     },
     enrolmentLane: function (asked) {
       return rec(['webauthn.enrolmentLane', String(asked)],
-                 keyCase().lane || String(asked || '') || 'classical');
+                 keyCase().lane ||
+                 this.laneOf(String(asked || '')) || 'primary');
     },
     classicalRetryRefusal: function (at) {
       return marked(['webauthn.classicalRetryRefusal', String(at || '')],
                     keyCase().retry);
     },
     classicalRetryLane: function (lane) {
-      return rec(['webauthn.classicalRetryLane', String(lane)], 'classical');
+      return rec(['webauthn.classicalRetryLane', String(lane)], 'primary');
     },
     laneRefusal: function (lane) {
       return marked(['webauthn.laneRefusal', String(lane)],

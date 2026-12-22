@@ -46,6 +46,7 @@ use sts_core::realm_store::{
 };
 
 use super::ceremony::{verify_registration, RegistrationInput};
+use super::policy::{lane_or_primary, PRIMARY_LANE};
 use super::trust::{
     aaguid_string, recorded_algorithms, Attestation, AttestationPorts,
 };
@@ -584,12 +585,12 @@ impl KeyDoors {
         lane: &str,
     ) -> String {
         let name = js::trim(username).to_string();
-        let lane = if lane == "pqc" { "pqc" } else { "classical" };
+        let lane = if lane == "pqc" { "pqc" } else { PRIMARY_LANE };
         if !self.d.ports.reads_user_handles() {
             return String::new();
         }
         if lane == "pqc"
-            && self.user_handle_of(&name, mint, "classical").is_empty()
+            && self.user_handle_of(&name, mint, PRIMARY_LANE).is_empty()
         {
             return String::new();
         }
@@ -847,7 +848,7 @@ impl KeyDoors {
             } else {
                 format!(" ({kind})")
             },
-            if lane != "classical" {
+            if lane != PRIMARY_LANE {
                 format!(" in the {lane} lane")
             } else {
                 String::new()
@@ -918,8 +919,9 @@ impl KeyDoors {
         let lane = held
             .as_ref()
             .and_then(|h| h.get("lane"))
-            .filter(|l| js::truthy(l))
-            .map_or("classical".to_string(), js::string);
+            .map(js::string)
+            .unwrap_or_default();
+        let lane = lane_or_primary(&lane).to_string();
         let offered = match held.as_ref().and_then(|h| h["offered"].as_array())
         {
             Some(l) if !l.is_empty() => Json::Array(l.clone()),
@@ -1141,14 +1143,7 @@ impl KeyDoors {
         key.insert("discoverable".into(), discoverable_of(credential));
         key.insert("minPinLength".into(), reported_min_pin_length(verdict));
         key.insert("userHandle".into(), held["userHandle"].clone());
-        key.insert(
-            "lane".into(),
-            json!(if lane.is_empty() {
-                "classical".to_string()
-            } else {
-                lane
-            }),
-        );
+        key.insert("lane".into(), json!(lane_or_primary(&lane)));
         if js::truthy_opt(held.get("enrolledBy")) {
             key.insert("enrolledBy".into(), held["enrolledBy"].clone());
         }
@@ -1302,10 +1297,8 @@ impl KeyDoors {
                 &why_of(&allowed),
             );
         }
-        let lane = match credential.get("lane") {
-            Some(l) if js::truthy(l) => js::string(l),
-            _ => "classical".to_string(),
-        };
+        let lane = js::string_or_empty(credential.get("lane"));
+        let lane = lane_or_primary(&lane).to_string();
         let lane_allowed = self.d.rules.lane_refusal(&lane);
         if !lane_allowed.ok() {
             return reasoned(
@@ -1488,7 +1481,7 @@ impl KeyDoors {
             && self.user_handle_of(&name, false, &lane).is_empty()
             && self.d.ports.writes_user_handles()
             && (lane != "pqc"
-                || !self.user_handle_of(&name, true, "classical").is_empty())
+                || !self.user_handle_of(&name, true, PRIMARY_LANE).is_empty())
         {
             if let Err(e) =
                 self.d.ports.write_user_handle(&name, &handle, &lane)

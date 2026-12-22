@@ -45,8 +45,31 @@ pub const DEFAULT_PROFILE: &str = "default";
 const FALLBACK_ALGS: [&str; 2] = ["ES256", "RS256"];
 /// `PQC_ALGS`: `passkeyPolicy.POST_QUANTUM_ALGORITHMS`.
 pub const PQC_ALGS: [&str; 3] = ["ML-DSA-87", "ML-DSA-65", "ML-DSA-44"];
+/// `PRIMARY_LANE` (#2444): the lane under the person's own handle, ML-DSA
+/// or not.
+pub const PRIMARY_LANE: &str = "primary";
+/// Its name until #2444, still read wherever a lane was written or sent.
+const LEGACY_PRIMARY_LANE: &str = "classical";
 /// `LANES`.
-const LANES: [&str; 2] = ["classical", "pqc"];
+const LANES: [&str; 2] = [PRIMARY_LANE, "pqc"];
+
+/// `laneOf(given)`: a lane by its current name, `""` where none is given.
+/// A hot path (every key of a person), so no span.
+pub fn lane_of(given: &str) -> &str {
+    if given == LEGACY_PRIMARY_LANE {
+        PRIMARY_LANE
+    } else {
+        given
+    }
+}
+
+/// `laneOf(given) || 'primary'`. A hot path, as [`lane_of`].
+pub fn lane_or_primary(given: &str) -> &str {
+    match lane_of(given) {
+        "" => PRIMARY_LANE,
+        lane => lane,
+    }
+}
 const RESIDENT_KEY_VALUES: [&str; 3] = ["discouraged", "preferred", "required"];
 const MIN_PIN_LENGTH: f64 = 4.0;
 const MAX_PIN_LENGTH: f64 = 63.0;
@@ -868,7 +891,7 @@ impl WebauthnPolicy {
                 json!(if given.get("lane") == Some(&json!("pqc")) {
                     "pqc"
                 } else {
-                    "classical"
+                    PRIMARY_LANE
                 }),
             );
         }
@@ -1794,15 +1817,14 @@ impl WebauthnPolicy {
     /// `enrolmentLane(asked)` (#718).
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn enrolment_lane(&self, asked: &str) -> String {
-        if (asked.is_empty() || asked == "classical")
+        let wanted = lane_or_primary(asked);
+        if wanted == PRIMARY_LANE
             && self.alongside_classical()
             && self.registers_post_quantum_only()
         {
             "pqc".into()
-        } else if asked.is_empty() {
-            "classical".into()
         } else {
-            asked.into()
+            wanted.into()
         }
     }
 
@@ -1858,10 +1880,10 @@ impl WebauthnPolicy {
     /// `classicalRetryLane(lane)`.
     #[tracing::instrument(level = "trace", skip(self))]
     pub fn classical_retry_lane(&self, lane: &str) -> String {
-        if self.alongside_classical() || lane.is_empty() {
-            "classical".into()
+        if self.alongside_classical() {
+            PRIMARY_LANE.into()
         } else {
-            lane.into()
+            lane_or_primary(lane).into()
         }
     }
 
@@ -1928,7 +1950,7 @@ impl WebauthnPolicy {
                     }
                 }
             };
-            for lane in ["", "classical", "pqc"] {
+            for lane in ["", PRIMARY_LANE, "pqc"] {
                 add(self.algorithms_offered(lane, false));
             }
             if self.classical_retry_refusal("").ok() {
@@ -1958,7 +1980,7 @@ impl WebauthnPolicy {
     #[tracing::instrument(level = "trace", skip(self))]
     pub fn lanes(&self) -> Vec<String> {
         if !self.alongside_classical() {
-            strings(&["classical"])
+            strings(&[PRIMARY_LANE])
         } else if self.registers_post_quantum_only() {
             strings(&["pqc"])
         } else {
@@ -1969,6 +1991,7 @@ impl WebauthnPolicy {
     /// `laneRefusal(lane)` (#643).
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn lane_refusal(&self, lane: &str) -> Verdict {
+        let lane = lane_of(lane);
         let refuse = |code: ErrorCode, why: String| {
             Verdict::coded(code, json!({ "ok": false, "why": why }))
         };
