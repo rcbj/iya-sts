@@ -47,7 +47,9 @@ that did not:
   TLS 1.3 ticket of a verified handshake is sent only once its record is
   committed. A node it is presented to that has not seen the record yet
   makes one read of the store before the first request is answered or
-  relayed, not a wait on a clock; a TLS 1.2 session gets a few such reads.
+  relayed; a TLS 1.2 session gets a few such reads. They are bounded
+  together by `tls.resumedChainWaitMs`, so a slow store holds a
+  connection no longer than that.
 * A record that is lost can only make a good session resume unverified
   until the client's next full handshake. It can never make a refused one
   verified.
@@ -61,9 +63,11 @@ that did not:
   persistence store is down it stops growing at that bound, and new
   tickets go unrecorded (`STS-TLS-0108`, logged once) until there is room
   again.
-* `tls.resumedChainWaitMs` no longer applies to these checks. It still
-  bounds the wait for a resumed session's certificate chain (#406) and
-  paranoid PKI mode's own verdict (#1360).
+* `tls.resumedChainWaitMs` bounds the reads made for a ticket's record,
+  as it bounds the wait for a resumed session's certificate chain (#406)
+  and paranoid PKI mode's own verdict (#1360). At `0` no read is made, and
+  a session resumed on another node before its record arrived is
+  unverified.
 * A resumed session whose verdict is still being settled is not relayed to
   another cell as verified, not recorded as an authentication, and not
   trusted as a TLS-terminating proxy forwarding a client certificate.

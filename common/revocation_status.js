@@ -1385,6 +1385,22 @@ async function readBarrier(persistence) {
   log.debug("Leaving readBarrier().");
 }
 
+// A step of the row wait, or nothing once `ms` have passed, whichever is
+// first; the step left running is not waited for (a pull that lands late
+// is applied as any pull is).
+function withinRowBudget(step, ms) {
+  log.debug("Entering withinRowBudget().");
+  let timer = null;
+  const late = new Promise(function (resolve) {
+    timer = setTimeout(resolve, Math.max(0, ms));
+  });
+  log.debug("Leaving withinRowBudget().");
+  return Promise.race([Promise.resolve(step), late]).then(function () {
+    clearTimeout(timer);
+    return null;
+  });
+}
+
 async function waitForResumedRow(socket, options) {
   log.debug("Entering waitForResumedRow().");
   // What the socket is marked as waiting for: paranoid PKI mode's hold
@@ -1441,22 +1457,42 @@ async function waitForResumedRow(socket, options) {
     log.debug("Caught in waitForResumedRow(): " + ((e && e.message) || e));
   }
   if (wanted) {
-    // THE TICKET'S ROW IS A READ BARRIER AWAY, NOT A TIMEOUT (#3105): a TLS
-    // 1.3 ticket left the node that issued it only once its row was
-    // flushed, so everything committed before this moment, pulled, holds
-    // it if it was ever written; a TLS 1.2 ticket's row is flushed as it
-    // is recorded, a moment after its ticket, so a miss there is given a
-    // few. What is still missing then was never written — a refused
-    // handshake — or is lost, and the settlement demotes it.
-    for (let i = 0; i < wanted.barriers &&
+    // THE TICKET'S ROW IS A READ BARRIER AWAY (#3105): a TLS 1.3 ticket
+    // left the node that issued it only once its row was flushed, so
+    // everything committed before this moment, pulled, holds it if it was
+    // ever written; a TLS 1.2 ticket's row is flushed as it is recorded, a
+    // moment after its ticket, so a miss there is given a few. What is
+    // still missing then was never written — a refused handshake — or is
+    // lost, and the settlement demotes it.
+    //
+    // **AND THE BARRIERS ARE BOUNDED, ALL OF THEM, BY
+    // `tls.resumedChainWaitMs` (the re-review of #3106).** Each one was
+    // awaited to its end: with a slow or failing store a pull can take
+    // SYNC_DEADLINE_MS, so four of them and the pauses held one resumed
+    // request about 19 s, LDAPS paused all that time, past the request
+    // pool's own barrier timeout. Each barrier and pause is now raced
+    // against the time left, and what has not arrived when it runs out is
+    // a missing row, which demotes (rcbj's decision (d)). `0` makes no
+    // barrier at all: only a row already here verifies.
+    const rowBudget = Number(config.value('tls.resumedChainWaitMs'));
+    const rowDeadline = Date.now() +
+      (Number.isFinite(rowBudget) && rowBudget > 0 ? rowBudget : 0);
+    const rowLeft = function () {
+      return rowDeadline - Date.now();
+    };
+    for (let i = 0; i < wanted.barriers && rowLeft() > 0 &&
          verifiedTicket(wanted.listener, wanted.ticket,
                         wanted.kinds) === null; i++) {
       if (i > 0) {
         await new Promise(function (resolve) {
-          setTimeout(resolve, TICKET_BARRIER_PAUSE_MS);
+          setTimeout(resolve, Math.min(TICKET_BARRIER_PAUSE_MS,
+                                       Math.max(rowLeft(), 0)));
         });
+        if (rowLeft() <= 0) {
+          break;
+        }
       }
-      await readBarrier(persistence);
+      await withinRowBudget(readBarrier(persistence), rowLeft());
     }
     if (verifiedTicket(wanted.listener, wanted.ticket,
                        wanted.kinds) !== true || here()) {
