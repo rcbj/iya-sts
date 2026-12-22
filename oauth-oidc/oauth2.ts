@@ -19786,12 +19786,28 @@ class OAuth2Server {
       // copied off an assertion would be a token lifetime chosen by whoever
       // signed it.
       const carried = assertionGrant.extraClaimsFrom(checked.claims);
+      // THE STORED AGENT CHAIN (#3028). Only a grant the projection
+      // accepted asks. A person grant does not, so an act the
+      // assertion carried stays where this grant already put it. A
+      // null walk leaves that act in place. The presented act is
+      // not the grant. The require stays at the call.
+      let tokenAct = carried && carried.act;
+      if (agentGrant.applies === true) {
+        const issuedSub = String(subject.sub || '');
+        if (issuedSub) {
+          const agentActChain = require('./agent_act_chain');
+          tokenAct = agentActChain.issuedAct(tokenAct, issuedSub,
+            self.issuerOf(base), String(client.client_id || ''));
+        }
+      }
       const issued = await issue({
         jkt: dpopJkt,
         user: subject,
         sub: subjectIsAgent ? stsAgent : undefined,
         sts_agent: stsAgent || undefined,
         client_id: client.client_id,
+        act: agentGrant.applies === true && tokenAct &&
+          typeof tokenAct === 'object' ? tokenAct : undefined,
         scope: grantedScope,
         // RFC 8707, read above for every grant. Nothing preceded this request —
         // there was no authorization endpoint — so what is asked for is
@@ -21503,13 +21519,16 @@ class OAuth2Server {
           agentResources = agentGrant.audiences;
           agentSts = String(agentGrant.stsAgent || '');
         }
-        // THE STORED AGENT CHAIN (#3028). This issue() alone. issuedAct
-        // walks only when the register says the subject is an agent,
-        // and a null walk leaves the exchange act in place. The
-        // Kerberos branch above already received that act. A person's
-        // urn, a client id, and a client urn keep it. This does not
-        // read sts_agent. The delegation row below describes the act
-        // this token carries.
+        // THE STORED AGENT CHAIN (#3028). This issue(), and the JWT
+        // bearer branch above once the projection has accepted an
+        // agent. issuedAct walks only when the register says the
+        // subject is an agent, and a null walk leaves the exchange
+        // act in place. The Kerberos branch above already received
+        // that act. A person's urn, a client id, and a client urn
+        // keep it. This does not read sts_agent. The delegation row
+        // below describes the act this token carries. The WS-Trust
+        // JWT draft calls the same function. GNAP's act is the
+        // deriving resource server's chain and is not this claim.
         let tokenAct = act;
         const issuedSub = String(subject.sub || '');
         if (issuedSub) {

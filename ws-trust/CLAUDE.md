@@ -475,6 +475,18 @@ SAML assertion are WS-Trust's and SAML's, as before.
   * #443's original client needs no rule. In WS-Trust the first application
     of a chain is in `act` because it made the first ActAs itself.
 
+**When the issued subject is an agent, `act` is the stored chain
+(#3028).** `jwtDraft()` nests the RST's delegates, then asks
+`oauth-oidc/agent_act_chain.ts`'s `issuedAct`. The walk runs only
+when that subject is an agent: a DN whose immediate parent RDN is
+exactly `ou=agents`, or a `urn:uuid:` the register holds. A person's
+name, a client id and a username keep the delegates object, the same
+object. A null walk leaves that object in place. The presented act
+is not copied onto an agent token. A SAML 2.0 Delegation Restriction
+and a SAML 1.1 `delegates` attribute still name the RST's delegates.
+`tests/agent_wstrust_act.js` holds the JWT.
+`tests/wstrust_jwt_claims.js` still holds a person's token.
+
 **The exceptions, each with its reason:**
 
 * **No `client_id` for a person's own token.** A person who asks with their

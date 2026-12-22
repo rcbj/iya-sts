@@ -24,6 +24,9 @@ attempt is audited. An attestation is stored as a digest, and the same
 digest is refused again. A capability is a description. The reference
 confers no authority. Registering an agent does not issue a token.
 
-A delegation, a session, a token exchange, a workload grant, an identity
-assertion, an AuthZEN agent subject, a SCIM Agent, a verifiable credential
-and a gateway are not in this change.
+A relationship is an entry under `ou=delegations`. Where a token is issued
+about an agent, its `act` claim is that stored chain: the non-Kerberos
+token exchange, a JWT bearer grant this service has accepted as an agent
+grant, and a WS-Trust JWT. A token about a person keeps the act the
+request already produced. A GNAP derived token's `act` is still the
+resource server that derived it. The chain does not grant anything.

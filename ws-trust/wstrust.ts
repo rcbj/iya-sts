@@ -717,8 +717,31 @@ class WsTrust {
       }
       act = next;
     });
-    if (act) {
-      claims.act = act;
+    // THE STORED AGENT CHAIN (#3028). issuedAct walks only when the
+    // register says this token's subject is an agent. A person's urn,
+    // a client id and a username keep this delegates act, the same
+    // object. A null walk leaves it in place. The presented act is
+    // not copied onto an agent token. A SAML assertion still names
+    // the RST's delegates. This is the JWT act, the claim the
+    // exchange writes. The require stays at the call.
+    let tokenAct = act;
+    const issuedSub = String(claims.sub || '');
+    if (issuedSub) {
+      try {
+        const agentActChain = require('../oauth-oidc/agent_act_chain');
+        tokenAct = agentActChain.issuedAct(act, issuedSub, issuer,
+          String(clientId || ''));
+      } catch (e) {
+        // The chain could not be asked. The delegates act stays,
+        // which is what a token about a person already carries.
+        const err = e as { message?: string };
+        log.debug("Caught in WsTrust.jwtDraft(): " +
+          ((err && err.message) || e));
+        tokenAct = act;
+      }
+    }
+    if (tokenAct && typeof tokenAct === 'object') {
+      claims.act = tokenAct;
     }
     // And RFC 8693 section 4.4's `may_act`, from the person's own choice
     // (`stsMayAct`) — the same claim an access token about them carries.

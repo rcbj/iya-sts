@@ -64,17 +64,20 @@
 // registered.
 //
 // Token issuance calls `issuedAct` from the non-Kerberos RFC 8693
-// `issue()`. The require is at that call, not at the top of
-// oauth2.ts. The walk runs only when `delegationPolicy.agentParty`
-// says the subject is an agent. A client id, `urn:sts:client:`, a
-// bare username, a person's `urn:uuid:`, and a DN of any other kind
-// are not agents: the exchange's act is returned and `build` is not
-// called. A DN under `ou=agents` is an agent without a register
-// lookup. An agent calls `build` with `presentedAct` set to that
-// act. `build` does not read it. A null `act`, or a throw, leaves
-// the exchange's own act in place. A stored chain is that object
-// alone. `ok` and `authority` are not copied onto it. Kerberos is
-// not this call.
+// `issue()`, from the JWT bearer grant after the projection has
+// accepted an agent, and from the WS-Trust JWT draft. The require
+// is at the call, not at the top of the caller. The walk runs only
+// when `delegationPolicy.agentParty` says the subject is an agent.
+// A client id, `urn:sts:client:`, a bare username, a person's
+// `urn:uuid:`, and a DN of any other kind are not agents: the
+// exchange's act is returned and `build` is not called. A DN under
+// `ou=agents` is an agent without a register lookup. An agent calls
+// `build` with `presentedAct` set to that act. `build` does not
+// read it. A null `act`, or a throw, leaves the exchange's own act
+// in place. A stored chain is that object alone. `ok` and
+// `authority` are not copied onto it. Kerberos is not this call.
+// GNAP's `act` names the deriving resource server and is not this
+// claim. A SAML assertion keeps the delegates the RST named.
 //
 //   const agentActChain = require('./agent_act_chain');
 //   tokenAct = agentActChain.issuedAct(act, issuedSub,
