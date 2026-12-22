@@ -55,12 +55,32 @@ async fn refuses_another_mode(store: Arc<dyn ClusterStore>, tag: &str) {
     }
 }
 
+/// Membership is one table, so a node any earlier run left live in it would
+/// answer here: this test starts from none.
+async fn no_nodes(url: &str) {
+    use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode};
+    let mut tls = SslConnector::builder(SslMethod::tls()).unwrap();
+    tls.set_verify(SslVerifyMode::NONE);
+    let (client, connection) = tokio_postgres::connect(
+        url,
+        postgres_openssl::MakeTlsConnector::new(tls.build()),
+    )
+    .await
+    .unwrap();
+    tokio::spawn(connection);
+    client
+        .execute("DELETE FROM sts_cluster_nodes", &[])
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn postgres_refuses_a_node_in_another_mode() {
     let Ok(url) = std::env::var("STS_TEST_DATABASE_URL") else {
         eprintln!("STS_TEST_DATABASE_URL is not set: the join is not checked");
         return;
     };
+    no_nodes(&url).await;
     let d = Arc::new(PostgresDriver::new(&url, false, 2).unwrap());
     d.open().await.unwrap();
     refuses_another_mode(d, "pg").await;

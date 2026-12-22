@@ -53,6 +53,9 @@ fn proc(url: &str, kek: &str) -> Proc {
     let settings = Arc::new(Settings::new(
         json!({ "mode": "product",
                 "keys": { "kekFile": kek },
+                // The key-encryption key is this test's own file, which
+                // product refuses unless it is accepted by name.
+                "secrets": { "allowLocalSecrets": true },
                 "persistence": { "writeDelay": 0 } }),
         HashMap::new(),
     ));
