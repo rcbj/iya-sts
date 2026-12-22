@@ -151,6 +151,276 @@ Scope: `admin:read`.
 | `status` | integer |  |  |
 | `why` | string |  |  |
 
+## GET /admin-api/agent-delegations
+
+`getAgentDelegation`
+
+**One delegation relationship (#3028)**
+
+The relationship named by `relationship`, whatever its status. Empty is refused. There is no list of every relationship. `authority` is false: the row is a constraint, not a grant of authority.
+
+**Mirrors** `GET /admin/agent-delegations` on the admin console.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `relationship` | query | string | yes | The relationship id this service assigned. Empty is refused. There is no list of every relationship. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: The relationship.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `authority` | boolean | yes |  |
+| `ok` | boolean | yes |  |
+| `relationship` | object | yes |  |
+| `relationship.approval` | string | yes |  |
+| `relationship.audiences` | list | yes |  |
+| `relationship.audiences[]` | string |  |  |
+| `relationship.delegate` | string | yes |  |
+| `relationship.delegates` | list | yes |  |
+| `relationship.delegates[]` | string |  |  |
+| `relationship.delegator` | string | yes |  |
+| `relationship.depth` | integer | yes |  |
+| `relationship.dn` | string | yes |  |
+| `relationship.expiresAt` | string | yes |  |
+| `relationship.history` | list | yes |  |
+| `relationship.history[].act` | string | yes |  |
+| `relationship.history[].at` | string | yes |  |
+| `relationship.history[].from` | string | yes |  |
+| `relationship.history[].to` | string | yes |  |
+| `relationship.id` | string | yes |  |
+| `relationship.notBefore` | string, or null | yes |  |
+| `relationship.operations` | list | yes |  |
+| `relationship.operations[]` | string |  |  |
+| `relationship.parent` | string, or null | yes |  |
+| `relationship.resources` | list | yes |  |
+| `relationship.resources[]` | string |  |  |
+| `relationship.scopes` | list | yes |  |
+| `relationship.scopes[]` | string |  |  |
+| `relationship.sponsor` | string | yes |  |
+| `relationship.status` | string | yes |  |
+
+**400**: No relationship id, or the read was refused.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such relationship.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The relationship could not be read.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## GET /admin-api/agent-sessions
+
+`getAgentSessions`
+
+**Execution sessions this realm retains (#3028)**
+
+The realm's retained sessions, ended ones included. `session` is one session, by the id this service assigned. Empty is the list. A repeated `session` is refused, not the list.
+
+**Mirrors** `GET /admin/agent-sessions` on the admin console.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `session` | query | string |  | One session, by the id this service assigned. Empty is the list. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: The list, or one session.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `ok` | boolean | yes |  |
+| `session` | object |  |  |
+| `session.agentId` | string | yes |  |
+| `session.audience` | string | yes |  |
+| `session.delegationId` | string | yes |  |
+| `session.id` | string | yes |  |
+| `session.live` | boolean | yes |  |
+| `sessions` | list |  |  |
+| `sessions[].agentId` | string | yes |  |
+| `sessions[].audience` | string | yes |  |
+| `sessions[].delegationId` | string | yes |  |
+| `sessions[].id` | string | yes |  |
+| `sessions[].live` | boolean | yes |  |
+
+**400**: The query was refused.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such session.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-sessions/open
+
+`openAgentSession`
+
+**Open an execution session (#3028)**
+
+Opens one live session for `agentId`, `delegationId` and `audience`. It does not end another session, and it does not change the delegation. `live` is not a member of the body.
+
+**Mirrors** `POST /admin/agent-sessions` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agentId` | string |  | The agent this session is for. The id this service assigned, not a client id. |
+| `audience` | string |  | The audience this session is opened for. |
+| `delegationId` | string |  | The delegation relationship this session names. |
+
+**200**: The session is live.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `ok` | boolean | yes |  |
+| `session` | object |  |  |
+| `session.agentId` | string | yes |  |
+| `session.audience` | string | yes |  |
+| `session.delegationId` | string | yes |  |
+| `session.id` | string | yes |  |
+| `session.live` | boolean | yes |  |
+| `sessions` | list |  |  |
+| `sessions[].agentId` | string | yes |  |
+| `sessions[].audience` | string | yes |  |
+| `sessions[].delegationId` | string | yes |  |
+| `sessions[].id` | string | yes |  |
+| `sessions[].live` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing was opened.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+## POST /admin-api/agent-sessions/terminate
+
+`terminateAgentSession`
+
+**Terminate an execution session (#3028)**
+
+Ends the session named by `id`, and no other. The delegation stays. The ended row stays in the list. A session that is not live is refused. `live` is not applied from the body.
+
+**Mirrors** `POST /admin/agent-sessions` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string |  | The session id. `session` is not read as this id. |
+
+**200**: The session is ended.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `ok` | boolean | yes |  |
+| `session` | object |  |  |
+| `session.agentId` | string | yes |  |
+| `session.audience` | string | yes |  |
+| `session.delegationId` | string | yes |  |
+| `session.id` | string | yes |  |
+| `session.live` | boolean | yes |  |
+| `sessions` | list |  |  |
+| `sessions[].agentId` | string | yes |  |
+| `sessions[].audience` | string | yes |  |
+| `sessions[].delegationId` | string | yes |  |
+| `sessions[].id` | string | yes |  |
+| `sessions[].live` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**404**: No such session.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
 ## GET /admin-api/agents
 
 `getAgents`
@@ -181,6 +451,7 @@ Scope: `admin:read`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `agent` | object, or null |  |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agent.attestations` | list | yes |  |
 | `agent.attestations[].credentialId` | string | yes |  |
 | `agent.attestations[].digest` | string | yes |  |
@@ -219,10 +490,13 @@ Scope: `admin:read`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
 | `agent.purpose` | string, or null | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
 | `agents` | list |  |  |
+| `agents[].approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agents[].attestations` | list | yes |  |
 | `agents[].attestations[].credentialId` | string | yes |  |
 | `agents[].attestations[].digest` | string | yes |  |
@@ -261,6 +535,8 @@ Scope: `admin:read`.
 | `agents[].lifecycleChange.from` | string | yes |  |
 | `agents[].lifecycleChange.reason` | string, or null | yes |  |
 | `agents[].lifecycleChange.to` | string | yes |  |
+| `agents[].operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agents[].operators[]` | string |  |  |
 | `agents[].owner` | string, or null | yes |  |
 | `agents[].purpose` | string, or null | yes |  |
 | `agents[].sponsor` | string, or null | yes |  |
@@ -289,6 +565,7 @@ Scope: `admin:read`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `agent` | object, or null | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agent.attestations` | list | yes |  |
 | `agent.attestations[].credentialId` | string | yes |  |
 | `agent.attestations[].digest` | string | yes |  |
@@ -327,6 +604,8 @@ Scope: `admin:read`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
 | `agent.purpose` | string, or null | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
@@ -365,6 +644,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -374,6 +654,8 @@ Scope: `admin:write`.
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
@@ -385,6 +667,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agent.attestations` | list | yes |  |
 | `agent.attestations[].credentialId` | string | yes |  |
 | `agent.attestations[].digest` | string | yes |  |
@@ -423,6 +706,8 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
 | `agent.purpose` | string, or null | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
@@ -476,6 +761,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -485,6 +771,8 @@ Scope: `admin:write`.
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
@@ -496,6 +784,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agent.attestations` | list | yes |  |
 | `agent.attestations[].credentialId` | string | yes |  |
 | `agent.attestations[].digest` | string | yes |  |
@@ -534,6 +823,8 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
 | `agent.purpose` | string, or null | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
@@ -587,6 +878,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -596,6 +888,8 @@ Scope: `admin:write`.
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
@@ -607,6 +901,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agent.attestations` | list | yes |  |
 | `agent.attestations[].credentialId` | string | yes |  |
 | `agent.attestations[].digest` | string | yes |  |
@@ -645,6 +940,8 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
 | `agent.purpose` | string, or null | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
@@ -698,6 +995,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -707,6 +1005,8 @@ Scope: `admin:write`.
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
@@ -718,6 +1018,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agent.attestations` | list | yes |  |
 | `agent.attestations[].credentialId` | string | yes |  |
 | `agent.attestations[].digest` | string | yes |  |
@@ -756,6 +1057,8 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
 | `agent.purpose` | string, or null | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
@@ -809,6 +1112,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -818,6 +1122,8 @@ Scope: `admin:write`.
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
@@ -829,6 +1135,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agent.attestations` | list | yes |  |
 | `agent.attestations[].credentialId` | string | yes |  |
 | `agent.attestations[].digest` | string | yes |  |
@@ -867,6 +1174,8 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
 | `agent.purpose` | string, or null | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
@@ -920,6 +1229,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -929,6 +1239,8 @@ Scope: `admin:write`.
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
@@ -940,6 +1252,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agent.attestations` | list | yes |  |
 | `agent.attestations[].credentialId` | string | yes |  |
 | `agent.attestations[].digest` | string | yes |  |
@@ -978,6 +1291,8 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
 | `agent.purpose` | string, or null | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
@@ -1031,6 +1346,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -1040,6 +1356,8 @@ Scope: `admin:write`.
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
@@ -1051,6 +1369,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agent.attestations` | list | yes |  |
 | `agent.attestations[].credentialId` | string | yes |  |
 | `agent.attestations[].digest` | string | yes |  |
@@ -1089,6 +1408,8 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
 | `agent.purpose` | string, or null | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
@@ -1142,6 +1463,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -1151,6 +1473,8 @@ Scope: `admin:write`.
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
@@ -1162,6 +1486,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agent.attestations` | list | yes |  |
 | `agent.attestations[].credentialId` | string | yes |  |
 | `agent.attestations[].digest` | string | yes |  |
@@ -1200,6 +1525,8 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
 | `agent.purpose` | string, or null | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
@@ -1253,6 +1580,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -1262,6 +1590,8 @@ Scope: `admin:write`.
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
@@ -1273,6 +1603,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agent.attestations` | list | yes |  |
 | `agent.attestations[].credentialId` | string | yes |  |
 | `agent.attestations[].digest` | string | yes |  |
@@ -1311,6 +1642,8 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
 | `agent.purpose` | string, or null | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
@@ -1364,6 +1697,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -1373,6 +1707,8 @@ Scope: `admin:write`.
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
@@ -1384,6 +1720,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agent.attestations` | list | yes |  |
 | `agent.attestations[].credentialId` | string | yes |  |
 | `agent.attestations[].digest` | string | yes |  |
@@ -1422,6 +1759,8 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
 | `agent.purpose` | string, or null | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
@@ -1475,6 +1814,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -1484,6 +1824,8 @@ Scope: `admin:write`.
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
@@ -1495,6 +1837,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agent.attestations` | list | yes |  |
 | `agent.attestations[].credentialId` | string | yes |  |
 | `agent.attestations[].digest` | string | yes |  |
@@ -1533,6 +1876,8 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
 | `agent.purpose` | string, or null | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
@@ -1586,6 +1931,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -1595,6 +1941,8 @@ Scope: `admin:write`.
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
@@ -1606,6 +1954,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agent.attestations` | list | yes |  |
 | `agent.attestations[].credentialId` | string | yes |  |
 | `agent.attestations[].digest` | string | yes |  |
@@ -1644,6 +1993,8 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
 | `agent.purpose` | string, or null | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
@@ -1697,6 +2048,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -1706,6 +2058,8 @@ Scope: `admin:write`.
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
@@ -1717,6 +2071,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agent.attestations` | list | yes |  |
 | `agent.attestations[].credentialId` | string | yes |  |
 | `agent.attestations[].digest` | string | yes |  |
@@ -1755,6 +2110,8 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
 | `agent.purpose` | string, or null | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
@@ -1808,6 +2165,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -1817,6 +2175,8 @@ Scope: `admin:write`.
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
@@ -1828,6 +2188,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agent.attestations` | list | yes |  |
 | `agent.attestations[].credentialId` | string | yes |  |
 | `agent.attestations[].digest` | string | yes |  |
@@ -1866,6 +2227,8 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
 | `agent.purpose` | string, or null | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
@@ -1919,6 +2282,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -1928,6 +2292,8 @@ Scope: `admin:write`.
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
@@ -1939,6 +2305,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agent.attestations` | list | yes |  |
 | `agent.attestations[].credentialId` | string | yes |  |
 | `agent.attestations[].digest` | string | yes |  |
@@ -1977,6 +2344,8 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
 | `agent.purpose` | string, or null | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
@@ -2030,6 +2399,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -2039,6 +2409,8 @@ Scope: `admin:write`.
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
@@ -2050,6 +2422,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agent.attestations` | list | yes |  |
 | `agent.attestations[].credentialId` | string | yes |  |
 | `agent.attestations[].digest` | string | yes |  |
@@ -2088,6 +2461,8 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
 | `agent.purpose` | string, or null | yes |  |
 | `agent.sponsor` | string, or null | yes |  |

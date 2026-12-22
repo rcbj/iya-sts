@@ -79,8 +79,6 @@ Scope: `admin:read`.
 | `endpoints.authorization_encryption_enc_values_supported` | list |  |  |
 | `endpoints.authorization_encryption_enc_values_supported[]` | string |  |  |
 | `endpoints.authorization_endpoint` | string |  |  |
-| `endpoints.authorization_grant_profiles_supported` | list |  |  |
-| `endpoints.authorization_grant_profiles_supported[]` | string |  |  |
 | `endpoints.authorization_response_iss_parameter_supported` | boolean |  |  |
 | `endpoints.authorization_signing_alg_values_supported` | list |  |  |
 | `endpoints.authorization_signing_alg_values_supported[]` | string |  |  |
@@ -103,8 +101,6 @@ Scope: `admin:read`.
 | `endpoints.grant_management_endpoint` | string |  |  |
 | `endpoints.grant_types_supported` | list |  |  |
 | `endpoints.grant_types_supported[]` | string |  |  |
-| `endpoints.identity_chaining_requested_token_types_supported` | list |  |  |
-| `endpoints.identity_chaining_requested_token_types_supported[]` | string |  |  |
 | `endpoints.introspection_encryption_alg_values_supported` | list |  |  |
 | `endpoints.introspection_encryption_alg_values_supported[]` | string |  |  |
 | `endpoints.introspection_encryption_enc_values_supported` | list |  |  |
