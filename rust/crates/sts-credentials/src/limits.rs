@@ -16,7 +16,8 @@
 //! passes the address), and the CLUSTER-shared windows
 //! (`attemptShared()` and friends, which count through the cluster store's
 //! counters); a caller with several nodes asks those first and these as
-//! well, as Node does.
+//! well, as Node does. **THE FAILURE DELAY IS SHARED (#1590)**: through
+//! [`SharedWindows`], which `SignInStack` fills over the store's windows.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -24,6 +25,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_core::log::tag;
+use sts_core::windows::{
+    shared_failures, SharedWindows, Unshared, RATE_LIMIT_SCOPE,
+};
 
 use crate::js;
 use crate::ports::Environment;
@@ -139,6 +143,7 @@ impl Limit {
 pub struct RateLimiter {
     env: Arc<dyn Environment>,
     buckets: Arc<dyn BucketStore>,
+    windows: Arc<dyn SharedWindows>,
 }
 
 struct Check {
@@ -154,7 +159,17 @@ impl RateLimiter {
         env: Arc<dyn Environment>,
         buckets: Arc<dyn BucketStore>,
     ) -> RateLimiter {
-        RateLimiter { env, buckets }
+        RateLimiter {
+            env,
+            buckets,
+            windows: Arc::new(Unshared),
+        }
+    }
+
+    /// The same limiter, its failure delay counted by every node.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn shared_by(self, windows: Arc<dyn SharedWindows>) -> RateLimiter {
+        RateLimiter { windows, ..self }
     }
 
     fn window_ms(&self) -> f64 {
@@ -362,33 +377,71 @@ impl RateLimiter {
         format!("sign-in|failures|{}", identity.to_lowercase())
     }
 
+    /// `delayFor(count)`.
+    fn delay_for(count: f64) -> f64 {
+        if count < 1.0 {
+            0.0
+        } else {
+            (FAILURE_DELAY_BASE_MS * 2f64.powf(count - 1.0))
+                .min(FAILURE_DELAY_CAP_MS)
+        }
+    }
+
     /// `failureDelayMs(identity)`: how long the next answer to this
     /// identity waits — 250 ms after one failure, doubling, at most 4 s.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn failure_delay_ms(&self, identity: &str) -> f64 {
         match self.buckets.get(&RateLimiter::failure_key(identity)) {
-            Some(row) if row.until > self.env.now_ms() && row.count >= 1.0 => {
-                (FAILURE_DELAY_BASE_MS * 2f64.powf(row.count - 1.0))
-                    .min(FAILURE_DELAY_CAP_MS)
+            Some(row) if row.until > self.env.now_ms() => {
+                RateLimiter::delay_for(row.count)
             }
             _ => 0.0,
         }
     }
 
     /// `waitAfterFailures()`'s question: the delay, where the mode checks
-    /// credentials at all.
+    /// credentials at all — the longer of this process's and every node's
+    /// (#1590). **IT FAILS CLOSED**: a count every node keeps that cannot
+    /// be read is not this node's alone, so the attempt waits the longest
+    /// wait. That slows a sign-in while the store is out, and locks nobody
+    /// out.
     #[tracing::instrument(level = "debug", skip(self))]
-    pub fn wait_after_failures_ms(&self, identity: &str) -> f64 {
-        if self.env.predicate("verifiesCredentials") {
-            self.failure_delay_ms(identity)
-        } else {
-            0.0
+    pub async fn wait_after_failures_ms(&self, identity: &str) -> f64 {
+        if !self.env.predicate("verifiesCredentials") {
+            return 0.0;
+        }
+        let key = RateLimiter::failure_key(identity);
+        match shared_failures(self.windows.as_ref(), &key, false).await {
+            Some(count) => self
+                .failure_delay_ms(identity)
+                .max(RateLimiter::delay_for(count as f64)),
+            None => {
+                tracing::warn!(
+                    "{}websecurity: the shared count of refused passwords \
+                     could not be read; this attempt waits the longest \
+                     wait, {} ms.",
+                    tag(codes::STS_HTTP_0038),
+                    js::number_text(FAILURE_DELAY_CAP_MS)
+                );
+                FAILURE_DELAY_CAP_MS
+            }
         }
     }
 
-    /// `noteFailure(identity)`: one more wrong password in the run.
+    /// `noteFailure(identity)`: one more wrong password in the run, counted
+    /// here and by every node. Awaited by the sign-in, so the next attempt
+    /// anywhere reads it.
     #[tracing::instrument(level = "debug", skip(self))]
-    pub fn note_failure(&self, identity: &str) {
+    pub async fn note_failure(&self, identity: &str) {
+        self.note_failure_here(identity);
+        let key = RateLimiter::failure_key(identity);
+        // Logged where the store is asked (STS-CLUSTER-0023); this
+        // process's count stands, and the next wait asks again.
+        let _ = shared_failures(self.windows.as_ref(), &key, true).await;
+    }
+
+    /// This process's half of `noteFailure()`.
+    fn note_failure_here(&self, identity: &str) {
         let key = RateLimiter::failure_key(identity);
         let now = self.env.now_ms();
         let count = match self.buckets.get(&key) {
@@ -406,7 +459,22 @@ impl RateLimiter {
 
     /// `forgetFailures(identity)`: a success ends the run.
     #[tracing::instrument(level = "debug", skip(self))]
-    pub fn forget_failures(&self, identity: &str) {
-        self.buckets.delete(&RateLimiter::failure_key(identity));
+    pub async fn forget_failures(&self, identity: &str) {
+        let key = RateLimiter::failure_key(identity);
+        self.buckets.delete(&key);
+        if !self.windows.shares() {
+            return;
+        }
+        // A window that could not be cleared ends on its own: a success is
+        // never refused for it.
+        if let Err(why) = self.windows.clear(RATE_LIMIT_SCOPE, &key).await {
+            tracing::warn!(
+                "{}cluster counters: the store could not be asked to clear a \
+                 \"{}\" window: {}.",
+                tag(codes::STS_CLUSTER_0023),
+                RATE_LIMIT_SCOPE,
+                why
+            );
+        }
     }
 }

@@ -248,12 +248,6 @@ impl RosterDirectory for Replay {
         self.answer("rbac.directory", "nameUsableInDn", json!([name]))
             == json!(true)
     }
-    fn claimed_members_of(&self, dn: &str) -> Vec<Value> {
-        self.answer("rbac.directory", "claimedMembersOf", json!([dn]))
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-    }
     fn read_person_flags(&self, name: &str) -> Value {
         // Node reads them inside withRememberedUserNames(), which is the
         // call its recorder saw.
@@ -397,9 +391,10 @@ fn strings_of(v: &Value) -> Vec<String> {
 }
 
 impl Credentials for Replay {
-    fn account_disabled(&self, name: &str) -> bool {
-        self.answer("credentials", "accountDisabled", json!([name]))
-            == json!(true)
+    fn account_disabled_state(&self, name: &str) -> AccountLock {
+        let v =
+            self.answer("credentials", "accountDisabledState", json!([name]));
+        AccountLock::named(v.as_str().unwrap_or(""))
     }
     fn set_account_disabled(
         &self,

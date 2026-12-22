@@ -28,13 +28,15 @@
 //! other steps already do; an account recovery's enrolment (#724) is minted
 //! by doors not in this runtime, so no step carries `recovery`.
 
+use std::sync::OnceLock;
+
 use serde_json::{json, Map, Value as Json};
 use sts_authn::ports::Response;
 use sts_core::errors::{codes, ErrorCode};
 use sts_credentials::evidence::{key_lane, Evidence};
 use sts_credentials::webauthn::ceremony::{
-    from_base64url, verify_assertion, verify_registration, AssertionInput,
-    RegistrationInput,
+    from_base64url, to_base64url, verify_assertion, verify_registration,
+    AssertionInput, RegistrationInput,
 };
 use sts_credentials::webauthn::enrolment::{
     cloned_key_verdict, discoverable_of, failure_code_for, held_to_offer,
@@ -42,6 +44,7 @@ use sts_credentials::webauthn::enrolment::{
     reported_min_pin_length, transports_of,
 };
 use sts_credentials::Verdict;
+use unicode_normalization::UnicodeNormalization;
 
 use super::{
     encode_component, num, number, text, truthy, Answer, Call, Outcome, SignIn,
@@ -64,6 +67,14 @@ const SAID: &str = "That passkey could not sign you in.";
 const LEGACY_SAID: &str = "This passkey was registered before passkeys \
     could sign in without a username. Type your username to use it, or \
     register it again at /portal/keys.";
+
+/// `refusals.authn.passkeyNotAccepted`: what every failed named
+/// passwordless sign-in is told in product, whoever it was for.
+const PASSKEY_NOT_ACCEPTED: &str = "That passkey did not sign you in. Try \
+    again, or sign in with your password.";
+/// `DECOY_ID_LENGTHS`: what platform credential managers (16, 20, 32 bytes)
+/// and security keys (64) produce. Keep the length a power of two.
+const DECOY_ID_LENGTHS: [usize; 4] = [16, 20, 32, 64];
 
 fn code_of_text(t: &str) -> Option<ErrorCode> {
     sts_core::errors::known(t)
@@ -870,8 +881,21 @@ impl SignIn {
             .map(|a| text(a.get("application")))
             .unwrap_or_default();
         self.webauthn.select(&username, &application);
-        let held = self.credentials.keys_of(&username);
-        let pq_required = self.webauthn.requires_post_quantum("sign-in", None);
+        let stored = self.credentials.keys_of(&username);
+        // A DECOY STEP'S KEYS ARE `decoy_passkeys()`'s, read after the same
+        // lookup a holder's step makes. They are never post-quantum- or
+        // hardware-refused, since a decoy must not be told less than a
+        // holder is. A passwordless step in product that would otherwise be
+        // a REGISTRATION is one too: the screen enrols nothing there.
+        let decoy = truthy(step.get("decoy"))
+            || (stored.is_empty() && self.passkey_failure_is_generic(step));
+        let held = if decoy {
+            self.decoy_passkeys(&username)
+        } else {
+            stored
+        };
+        let pq_required =
+            !decoy && self.webauthn.requires_post_quantum("sign-in", None);
         let alg_of = |k: &Json| Credentials::key_algorithm(k);
         let pq_held: Vec<Json> = if pq_required {
             held.iter()
@@ -917,7 +941,8 @@ impl SignIn {
             .unwrap_or_default()
             == "phrh"
             && mode == "get"
-            && pq_refusal.is_none();
+            && pq_refusal.is_none()
+            && !decoy;
         let mut hardware_known = known.clone();
         let mut hardware_refusal: Option<(ErrorCode, String)> = None;
         if phrh {
@@ -1067,7 +1092,15 @@ impl SignIn {
         } else {
             Vec::new()
         };
-        let display = self.webauthn.display_name_for(&username, &username);
+        // A PASSWORDLESS ASSERTION NAMES NOBODY BUT THE NAME TYPED: a
+        // display name read off the entry would tell whoever typed the name
+        // that it exists, where a decoy's could not.
+        let bare = passwordless && mode == "get";
+        let display = if bare {
+            username.clone()
+        } else {
+            self.webauthn.display_name_for(&username, &username)
+        };
         let mut user = lane_user(
             &username,
             &display,
@@ -1103,13 +1136,18 @@ impl SignIn {
         } else {
             self.webauthn.request_options(&rp_id)
         };
-        let exclude: Vec<Json> = self
-            .credentials
-            .keys_of(&username)
-            .iter()
-            .filter(|k| key_lane(k) == step_lane)
-            .map(|k| json!(text(k.get("credentialId"))))
-            .collect();
+        // None on a passwordless assertion, which excludes nothing: the list
+        // would name a holder's keys beside a decoy's empty one.
+        let exclude: Vec<Json> = if bare {
+            Vec::new()
+        } else {
+            self.credentials
+                .keys_of(&username)
+                .iter()
+                .filter(|k| key_lane(k) == step_lane)
+                .map(|k| json!(text(k.get("credentialId"))))
+                .collect()
+        };
         let challenge = text(step.get("challenge"));
         let facts = json!({
             "mode": mode, "passwordless": passwordless,
@@ -1148,6 +1186,123 @@ impl SignIn {
             .as_ref()
             .and_then(|r| code_of_text(&text(r.get("code"))));
         (facts, pq_code, hardware_refusal.map(|(c, _)| c))
+    }
+
+    // -------------------------------------------------------------------
+    // A name that holds no passkey (#2136, ASVS 5.0.0 6.3.8).
+    // -------------------------------------------------------------------
+
+    /// `passkeyFailureIsGeneric(step)`: the named passwordless sign-in in
+    /// product, where a decoy step must be refused exactly as a holder's
+    /// step whose assertion did not verify. Development enrols on first use,
+    /// so it has nothing to hide and names the check.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn passkey_failure_is_generic(&self, step: &Json) -> bool {
+        truthy(step.get("passwordless"))
+            && !truthy(step.get("postLogin"))
+            && !truthy(step.get("upgradeId"))
+            && !truthy(step.get("recovery"))
+            && self.facts.predicate("hidesPasskeyHolders")
+    }
+
+    /// `genericPasskeyRefusal(res)`: the one sentence, the step kept.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn generic_passkey_refusal(code: ErrorCode) -> Answer {
+        SignIn::step_refused(PASSKEY_NOT_ACCEPTED, 400).marked(code)
+    }
+
+    /// `decoyPasskeys(username)`: the credential ids offered for a name that
+    /// holds no passkey (WebAuthn Level 3 section 14.6.2), stable for one
+    /// name — ids that changed per attempt would tell it from a holder — and
+    /// shaped like real ones: one, or two for one name in four, each a
+    /// length authenticators produce. Two only where passkeys are offered
+    /// together, since a choice is drawn by NAME and none can be invented.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn decoy_passkeys(&self, username: &str) -> Vec<Json> {
+        let name: String = username.trim().nfc().collect();
+        let base = format!(
+            "{}\n{}",
+            sts_core::realm::current_id(),
+            name.to_lowercase()
+        );
+        let seed = self.decoy_block(&base);
+        let at = |i: usize| seed.get(i).copied().unwrap_or(0);
+        let count = if self.webauthn.aggregates_devices() && at(0) % 4 == 0 {
+            2
+        } else {
+            1
+        };
+        (0..count)
+            .map(|i| {
+                // Masked, and uniform: the list's length is a power of two.
+                let length = DECOY_ID_LENGTHS
+                    [usize::from(at(1 + i)) & (DECOY_ID_LENGTHS.len() - 1)];
+                let mut bytes: Vec<u8> = Vec::new();
+                let mut j = 0;
+                while bytes.len() < length {
+                    bytes
+                        .extend(self.decoy_block(&format!("{base}\n{i}\n{j}")));
+                    j += 1;
+                }
+                bytes.truncate(length);
+                json!({ "credentialId": to_base64url(&bytes) })
+            })
+            .collect()
+    }
+
+    /// One 32-byte block of a decoy: the store's keyed digest, or, where no
+    /// digest key is held, an HMAC under a key this process drew.
+    fn decoy_block(&self, text: &str) -> Vec<u8> {
+        if let Some(bytes) = self
+            .facts
+            .keyed_digest("passkey-decoy", text)
+            .map(|keyed| from_base64url(&keyed))
+            .filter(|b| !b.is_empty())
+        {
+            return bytes;
+        }
+        static KEY: OnceLock<Vec<u8>> = OnceLock::new();
+        let key = KEY.get_or_init(|| {
+            sts_crypto::random::random_bytes(32).unwrap_or_default()
+        });
+        sts_crypto::raw_sig::hmac_sha256(key, text.as_bytes())
+            .unwrap_or_else(|_| vec![0; 32])
+    }
+
+    /// `beginDecoyPasskeyStep(res, record, username)`: the passwordless step
+    /// a holder is given, with the same members and the same answer, marked
+    /// `decoy`. THE SAME DIRECTORY READS AS A HOLDER'S PATH are made and
+    /// their answers dropped, so the two paths cost the same lookups.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn begin_decoy_passkey_step(
+        &self,
+        call: &Call,
+        record: &Json,
+        username: &str,
+    ) -> Answer {
+        let application = text(record.get("application"));
+        let _ = self.credentials.account_disabled(username);
+        let _ = self.credentials.mfa_requirement_for(username);
+        let _ = self.facts.mfa_allowed_for(&application, username);
+        self.stores.pending.delete(&text(record.get("id")));
+        let id = self.facts.random_id(24);
+        self.stores.mfa.set(
+            &id,
+            json!({ "authn": record, "username": username,
+                "challenge": self.facts.random_id(32),
+                "factor": "webauthn", "alternate": "", "email": "",
+                "backup": self.credentials.backup_codes().offered(),
+                "passwordless": true, "riskKey": false, "mfaAllowed": [],
+                "thenEnrol": false, "atSignIn": true, "decoy": true,
+                "expires": num(self.now() + self.mfa_step_ttl_ms()) }),
+        );
+        let now = self.now();
+        for (k, v) in self.stores.mfa.entries() {
+            if number(v.get("expires")) < now {
+                self.stores.mfa.delete(&k);
+            }
+        }
+        self.step_answer(call, "mfa", "webauthn", &id, WEBAUTHN_PATH, "mfa")
     }
 
     /// `mfaWebauthnOptions(req, res, mfaId, key, lane, algorithms)`.
@@ -1423,13 +1578,22 @@ impl SignIn {
             );
         }
         let username = text(step.get("username"));
+        let decoy = truthy(step.get("decoy"));
         if truthy(credential.get("error")) {
+            // A decoy step ends here as a rule — no authenticator holds its
+            // ids — answered as a holder's declined ceremony is; only the
+            // code recorded says the name holds no passkey.
+            let declined = if decoy {
+                codes::STS_AUTHN_0206
+            } else {
+                codes::STS_AUTHN_0022
+            };
             self.note_step_ceremony(
                 call,
                 &mode,
                 &credential,
                 &step,
-                codes::STS_AUTHN_0022.as_str(),
+                declined.as_str(),
                 &Json::Null,
             );
             if truthy(step.get("postLogin")) {
@@ -1463,7 +1627,7 @@ impl SignIn {
                      so this does not say which.)",
                     text(credential.get("error"))
                 ),
-                codes::STS_AUTHN_0022,
+                declined,
             );
         }
         let rp_refusal = self.rp_id_problem(&call.base);
@@ -1483,6 +1647,36 @@ impl SignIn {
             );
             return refuse(&rp_refusal, codes::STS_AUTHN_0023);
         }
+        // AN ASSERTION AGAINST A DECOY STEP: nothing it could carry signs
+        // anybody in, and it is told what a holder's failed one is.
+        if decoy {
+            tracing::info!(
+                "{}authn: an assertion answered the decoy passkey step of \
+                 \"{}\", who holds no passkey; refused.",
+                sts_core::log::tag(codes::STS_AUTHN_0206),
+                username
+            );
+            self.note_step_ceremony(
+                call,
+                &mode,
+                &credential,
+                &step,
+                codes::STS_AUTHN_0206.as_str(),
+                &Json::Null,
+            );
+            self.note_refused(
+                &step,
+                &username,
+                "webauthn",
+                codes::STS_AUTHN_0206,
+                "no-passkey-held",
+            );
+            return Outcome::Answered(SignIn::generic_passkey_refusal(
+                codes::STS_AUTHN_0206,
+            ));
+        }
+        let generic =
+            mode != "create" && self.passkey_failure_is_generic(&step);
         let expected_origin = self.expected_origin_for(&call.base, &credential);
         let expected_rp_id = self.rp_id_of(&call.base);
         let response = &credential["response"];
@@ -1495,6 +1689,25 @@ impl SignIn {
                 code.as_str(),
                 &Json::Null,
             );
+            // "not one of the 2 passkeys enrolled" says what a decoy's
+            // refusal cannot, so the reason goes to the log.
+            if generic {
+                tracing::info!(
+                    "authn: the passkey assertion for \"{}\" was refused: {}",
+                    username,
+                    why
+                );
+                self.note_refused(
+                    &step,
+                    &username,
+                    "webauthn",
+                    code,
+                    "assertion-did-not-verify",
+                );
+                return Outcome::Answered(SignIn::generic_passkey_refusal(
+                    code,
+                ));
+            }
             Outcome::Answered(
                 SignIn::step_refused(
                     &format!("The second factor could not be checked: {why}"),
@@ -1782,7 +1995,11 @@ impl SignIn {
                 ),
             );
         }
+        let mut verdict = verdict;
         if verdict["ok"] != json!(true) {
+            // One sentence for an assertion that did not verify at a named
+            // passwordless step: `finish_webauthn()` reads the flag.
+            verdict["generic"] = json!(generic);
             return self.finish_webauthn(
                 call,
                 id,
@@ -1792,7 +2009,6 @@ impl SignIn {
                 Verdict::of(verdict),
             );
         }
-        let mut verdict = verdict;
         verdict["answeredBy"] = json!({ "id": known["credentialId"],
             "aaguid": known.get("aaguid").filter(|a| truthy(Some(a))).cloned().unwrap_or(Json::Null),
             "lane": key_lane(&known),
@@ -1894,6 +2110,11 @@ impl SignIn {
                 username,
                 failed.join("; ")
             );
+            if v["generic"] == json!(true) {
+                return Outcome::Answered(SignIn::generic_passkey_refusal(
+                    code,
+                ));
+            }
             return Outcome::Answered(
                 SignIn::step_refused(
                     &format!(

@@ -409,18 +409,6 @@ impl SignOutDoor {
                 Some(codes::STS_LOGOUT_0003.as_str()),
             );
         }
-        if logout.reauthentication_owed(&subject, &body) {
-            return marked(
-                json_answer(
-                    403,
-                    &json!({ "error": "reauthentication_required",
-                        "errors": ["Sign in again at /authn/login, then come \
-                                    back to end your other sessions."] }),
-                    &reply,
-                ),
-                Some(codes::STS_LOGOUT_0015.as_str()),
-            );
-        }
         match logout.end_for(asked, &mut reply, &subject, &body) {
             Ok((result, ended_own)) => {
                 let mut out = Map::new();

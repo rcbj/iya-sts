@@ -113,11 +113,11 @@ impl StatusList for LocalStatusList {
     }
 }
 
-/// The realm's signer: a payload signed under the realm's key set with a
-/// header Node's order (`alg`, `typ`, `kid`).
 /// Work done on another thread and awaited.
 pub type Awaited<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+/// The realm's signer: a payload signed under the realm's key set with a
+/// header Node's order (`alg`, `typ`, `kid`).
 pub trait Signer: Send + Sync {
     fn sign<'a>(
         &'a self,
@@ -313,6 +313,17 @@ pub trait People: Send + Sync {
     fn user_for(&self, username: &str) -> Json;
     /// `nameForSubject(sub)`: the username a `urn:uuid:` subject names now.
     fn name_for_subject(&self, sub: &str) -> Option<String>;
+    /// `subjectIsGone(sub)`: a `urn:uuid:` subject that names nobody now
+    /// is a person who was deleted. A subject of another shape is not this
+    /// question's, nor is any while no directory answers subjects.
+    // One look-up, traced by the directory: no span of its own.
+    fn subject_is_gone(&self, sub: &str) -> bool {
+        let text = sub.trim();
+        text.get(..9)
+            .is_some_and(|p| p.eq_ignore_ascii_case("urn:uuid:"))
+            && self.has_subject_resolver()
+            && self.name_for_subject(text).is_none()
+    }
     /// `hasSubjectResolver()`: the directory answers subjects.
     fn has_subject_resolver(&self) -> bool;
 }
@@ -1773,7 +1784,12 @@ impl TokenEndpoint {
             } else {
                 verifier
             };
-            if computed != challenge {
+            // In constant time (#2247): with the `plain` method what is
+            // compared is the verifier itself.
+            if !sts_crypto::secrets::constant_time_equals(
+                computed.as_bytes(),
+                challenge.as_bytes(),
+            ) {
                 return self.refusal(
                     codes::STS_OAUTH_0203,
                     400,

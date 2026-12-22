@@ -680,6 +680,21 @@ impl UserInfo {
             );
         }
         let sub = s(claims.get("sub"));
+        // A subject that names nobody now is a person who was deleted
+        // (#2402), and the username beside it is no fallback: a new person
+        // may have been given that name since, and the token would be
+        // answered with their claims.
+        if self.tokens.people.subject_is_gone(&sub)
+            && self.tokens.mode.refuses_token_for_gone_subject()
+        {
+            return challenge(
+                codes::STS_OAUTH_1030,
+                401,
+                "invalid_token",
+                "The person this access token was issued for no longer exists.",
+                "",
+            );
+        }
         let name = self
             .tokens
             .people

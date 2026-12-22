@@ -26,6 +26,7 @@
 
 use serde_json::Value;
 use sts_core::errors::ErrorCode;
+pub use sts_directory::AccountLock;
 
 /// A value a port answered, with the code its owner marked on it.
 #[derive(Debug, Clone, PartialEq)]
@@ -107,15 +108,11 @@ pub trait RosterDirectory: Send + Sync {
     fn existing_user_entry(&self, name: &str) -> Value;
     /// Whether a name can be an RDN value without escaping.
     fn name_usable_in_dn(&self, name: &str) -> bool;
-    /// The people whose own `memberOf` names the group: `[{dn, userKey,
-    /// cn, mail}]`.
-    fn claimed_members_of(&self, dn: &str) -> Vec<Value>;
     /// A person's console flags (`bootstrapAdministrator`,
     /// `consoleClaimedAt`, `dn`), read with remembered user names.
     fn read_person_flags(&self, name: &str) -> Value;
-    /// `groupsOfUser(name)`: `{dn, entryFound, groups: [{dn, cn, via,
-    /// viaMemberOf}]}`, both group rules — the group listing the person
-    /// and the person's own `memberOf` naming the group. What the roster's
+    /// `groupsOfUser(name)`: `{dn, entryFound, groups: [{dn, cn, rule,
+    /// via}]}`, the groups that LIST the person (#1622). What the roster's
     /// READ asks ([`crate::rbac::Rbac::roles_of`]); the writes never do,
     /// so a directory that cannot answer it answers no group.
     fn groups_of_user(&self, name: &str) -> Value {
@@ -186,8 +183,8 @@ pub trait BootstrapName: Send + Sync {
 /// The password policy — what a password must be, how one is generated —
 /// is the policy slice's, behind `set_password` and `generate_password`.
 pub trait Credentials: Send + Sync {
-    /// `accountDisabled(name)`.
-    fn account_disabled(&self, name: &str) -> bool;
+    /// `accountDisabledState(name)`: "could not tell" kept apart (#2865).
+    fn account_disabled_state(&self, name: &str) -> AccountLock;
     /// `setAccountDisabled(name, disabled, {riscReason})`: `{ok, …}` or a
     /// marked refusal.
     fn set_account_disabled(

@@ -38,6 +38,7 @@ use sts_core::realm::{self, RealmRegistry};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::settings::Settings;
 use sts_core::version::VersionInfo;
+use sts_directory::ProtectedFields;
 use sts_oauth::dpop::ProofContext;
 use sts_oauth::jwt_access_token::JwtAccessTokens;
 use sts_store::key_sets::KeySet;
@@ -79,6 +80,8 @@ pub struct Services {
     pub console: Arc<dyn crate::console::ConsolePorts>,
     /// The families' own acts (`families.rs`).
     pub families: Arc<dyn crate::families::FamilyPorts>,
+    /// What a caller's write budget is counted in (`acts.rs`).
+    pub acts: Arc<dyn crate::acts::ActCounter>,
     pub facts: ProcessFacts,
     pub version: VersionInfo,
     pub eddsa_curve: String,
@@ -485,6 +488,15 @@ pub fn handle(
             return response;
         }
     };
+    // WHO IS WRITING (#2971), for every write the handler below makes. This
+    // function does not suspend, so the thread's principal is its own.
+    let read = *method == Method::GET || *method == Method::HEAD;
+    let writing = ProtectedFields::enter(gate::write_principal(
+        services.gate_ports.as_ref(),
+        &realm_id,
+        read,
+        caller.as_deref(),
+    ));
     let query = parse_query(query_text);
     let trimmed = if path.len() > 1 {
         path.trim_end_matches('/')
@@ -509,6 +521,34 @@ pub fn handle(
         ),
         (None, None) => express_404(method, &original_url_path(original_url)),
     };
+    // A PROTECTED FIELD THE DIRECTORY REFUSED (#2971): whatever answer the
+    // action built around the refusal, the caller is told it was not
+    // allowed, and why, as every other refusal of this gate is.
+    if let Some(refused) = writing
+        .refused()
+        .filter(|_| response.status().is_client_error())
+    {
+        response = send(
+            method,
+            path,
+            None,
+            Answered {
+                status: 403,
+                body: serde_json::json!({
+                    "error": "forbidden",
+                    "errors": [format!(
+                        "{} Ask with a token carrying admin:write whose \
+                         subject holds ADMIN_WRITE (grant the console role \
+                         on /admin/rbac, or make an application a member of \
+                         ADMIN_WRITE on /admin/roles).",
+                        refused.sentence
+                    )],
+                }),
+                code: Some(codes::STS_API_0152),
+            },
+        );
+    }
+    drop(writing);
     // `res.locals.apiCaller`: the call log's row names the token's subject.
     if let Some(c) = caller.as_deref() {
         sts_http::call_log::set_api_caller(&c.name, c.owner);
@@ -736,6 +776,13 @@ fn run(
             );
         }
     }
+    if *method == Method::POST {
+        if let Some(refused) = refused_before_acting(
+            services, method, row, table_row, headers, caller,
+        ) {
+            return refused;
+        }
+    }
     let realm_id = realm::current_id();
     let Some(handler) = handler_of(row.operation) else {
         tracing::info!(
@@ -960,6 +1007,86 @@ fn run(
         }
     }
     send(method, row.path, Some(row), answered)
+}
+
+/// The recent sign-in (`refuseStaleSignIn()`, RFC 9470) and then the write
+/// budget (`overWriteBudget()`), after the body is known to be well formed
+/// and before anything acts, so a refused request spends no budget.
+fn refused_before_acting(
+    services: &Services,
+    method: &Method,
+    row: &'static OperationRow,
+    table_row: Option<&tables::Row>,
+    headers: &HeaderMap,
+    caller: Option<&Caller>,
+) -> Option<Response> {
+    let now = (services.now)();
+    let program = |c: &Caller| {
+        c.kind == "application"
+            || services.gate_ports.is_service_account(&c.realm, &c.name)
+    };
+    let stale = crate::acts::needs_recent_sign_in(
+        row,
+        table_row,
+        caller.is_some_and(|c| c.security_change),
+    )
+    .then(|| {
+        crate::acts::stale_sign_in(&services.settings, caller, program, now)
+    })
+    .flatten();
+    if let Some(max_age) = stale {
+        let dpop =
+            gate::presented_token_of(header_text(headers, "authorization")).1
+                == "dpop";
+        let mut response = send(
+            method,
+            row.path,
+            Some(row),
+            Answered {
+                status: 401,
+                body: serde_json::json!({
+                    "ok": false,
+                    "error": "insufficient_user_authentication",
+                    "errors": ["Sign in again to make this change."],
+                }),
+                code: Some(codes::STS_API_0145),
+            },
+        );
+        if let Ok(v) = HeaderValue::from_str(&format!(
+            "{} error=\"insufficient_user_authentication\", max_age={}",
+            if dpop { "DPoP" } else { "Bearer" },
+            max_age
+        )) {
+            response.headers_mut().insert(header::WWW_AUTHENTICATE, v);
+        }
+        return Some(response);
+    }
+    let seconds = crate::acts::over_write_budget(
+        &services.settings,
+        services.acts.as_ref(),
+        row,
+        table_row,
+        caller,
+        program,
+        now,
+    )?;
+    let mut response = send(
+        method,
+        row.path,
+        Some(row),
+        refusal(
+            429,
+            codes::STS_API_0148,
+            vec![format!(
+                "Too many changes through the management API in a short \
+                 while. Wait {seconds} seconds and try again."
+            )],
+        ),
+    );
+    response
+        .headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+    Some(response)
 }
 
 /// `res.locals.proseRoute`: the route an operation is registered under

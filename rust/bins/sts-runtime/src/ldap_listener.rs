@@ -21,11 +21,14 @@
 
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use openssl::ssl::Ssl;
 use sts_core::errors::codes;
 use sts_core::log::tag;
+use sts_core::settings::Settings;
 use sts_ldap::front::{Connection, Event, FrontOptions};
+use sts_ldap::guard::{MessageLimits, Refusal, Refused};
 use sts_ldap::message::{Message, Operation, ResultMessage};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -125,9 +128,85 @@ impl Handlers for NotYet {
     }
 }
 
+/// The largest messages a client may send, as the settings are now
+/// (`guardMessages()`'s `limits`): asked at each read, so a change applies
+/// to the next one.
+pub type Limits = Arc<dyn Fn() -> MessageLimits + Send + Sync>;
+
+/// `ldap.maxMessageBytes` and `ldap.maxMessageBytesBeforeBind`, from the
+/// default realm: a socket has no realm until a bind names one.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn limits_of(settings: &Arc<Settings>) -> Limits {
+    let settings = settings.clone();
+    Arc::new(move || {
+        let bytes = |key: &str| {
+            u64::try_from(settings.value_of(key).as_int()).unwrap_or(0)
+        };
+        MessageLimits {
+            bound: bytes("ldap.maxMessageBytes"),
+            unbound: bytes("ldap.maxMessageBytesBeforeBind"),
+        }
+    })
+}
+
+/// When a refusal was last logged, and how many have gone unlogged since,
+/// so a flood of oversized messages is one line a minute and not one each.
+static REFUSALS: std::sync::Mutex<(Option<Instant>, u64)> =
+    std::sync::Mutex::new((None, 0));
+
+/// `guardMessages()`'s `refused`.
+fn note_refusal(peer: &str, refusal: &Refusal) {
+    let mut held = REFUSALS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if held
+        .0
+        .is_some_and(|at| at.elapsed() < Duration::from_secs(60))
+    {
+        held.1 += 1;
+        return;
+    }
+    let why = match refusal.why {
+        Refused::Indefinite => "a message used BER's indefinite length, \
+                                which LDAP does not allow"
+            .to_string(),
+        Refused::NotLdap => "what it sent is not an LDAP message".to_string(),
+        Refused::TooLong { declared } => format!(
+            "a message declared {} bytes, over the {} allowed {}",
+            declared,
+            refusal.limit,
+            if refusal.bound {
+                "(ldap.maxMessageBytes)"
+            } else {
+                "before a bind (ldap.maxMessageBytesBeforeBind)"
+            }
+        ),
+    };
+    tracing::warn!(
+        "{}ldap: closed the connection from {}: {}. None of it was read.{}",
+        tag(refusal.code),
+        peer,
+        why,
+        if held.1 > 0 {
+            format!(
+                " {} more connection(s) were closed for this in the last \
+                 minute.",
+                held.1
+            )
+        } else {
+            String::new()
+        }
+    );
+    *held = (Some(Instant::now()), 0);
+}
+
 // A hot path (every LDAP connection): no span of its own.
-async fn session<S>(mut stream: S, handlers: Arc<dyn Handlers>, label: String)
-where
+async fn session<S>(
+    mut stream: S,
+    handlers: Arc<dyn Handlers>,
+    limits: Limits,
+    label: String,
+) where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let mut parser = Connection::new(FrontOptions::default());
@@ -141,11 +220,15 @@ where
                 return;
             }
         };
-        for event in parser.feed(&buf[..n]) {
+        for event in parser.read(&buf[..n], &limits()) {
             let (writes, close) = match event {
                 Event::Write(bytes) => (vec![bytes], false),
                 Event::Dispatch(message) => handlers.handle(&message),
                 Event::Destroy => (Vec::new(), true),
+                Event::Refused(refusal) => {
+                    note_refusal(&label, &refusal);
+                    (Vec::new(), true)
+                }
                 Event::Thrown(why) => {
                     tracing::debug!(
                         "ldap: {}: the parser threw: {}",
@@ -172,11 +255,12 @@ where
 }
 
 /// Binds the plain listener; `None` (recorded) when it cannot.
-#[tracing::instrument(level = "debug", skip(handlers))]
+#[tracing::instrument(level = "debug", skip(handlers, limits))]
 pub async fn listen_plain(
     host: &str,
     port: u16,
     handlers: Arc<dyn Handlers>,
+    limits: Limits,
 ) -> Option<tokio::task::JoinHandle<()>> {
     record(|s| s.port = Some(port));
     let tcp = match TcpListener::bind((host, port)).await {
@@ -208,8 +292,8 @@ pub async fn listen_plain(
         loop {
             match tcp.accept().await {
                 Ok((stream, peer)) => {
-                    let h = handlers.clone();
-                    tokio::spawn(session(stream, h, peer.to_string()));
+                    let (h, l) = (handlers.clone(), limits.clone());
+                    tokio::spawn(session(stream, h, l, peer.to_string()));
                 }
                 Err(e) => {
                     tracing::debug!("ldap: an accept failed: {}", e);
@@ -221,12 +305,13 @@ pub async fn listen_plain(
 
 /// Binds LDAPS over the context the listeners' registry builds for the
 /// `ldaps` kind; `None` (recorded) when it cannot.
-#[tracing::instrument(level = "debug", skip(handlers, context))]
+#[tracing::instrument(level = "debug", skip(handlers, context, limits))]
 pub async fn listen_tls(
     host: &str,
     port: u16,
     context: openssl::ssl::SslContext,
     handlers: Arc<dyn Handlers>,
+    limits: Limits,
 ) -> Option<tokio::task::JoinHandle<()>> {
     record(|s| s.ldaps_port = Some(port));
     let tcp = match TcpListener::bind((host, port)).await {
@@ -259,7 +344,8 @@ pub async fn listen_tls(
                     continue;
                 }
             };
-            let (h, ctx) = (handlers.clone(), context.clone());
+            let (h, l, ctx) =
+                (handlers.clone(), limits.clone(), context.clone());
             tokio::spawn(async move {
                 let Ok(ssl) = Ssl::new(&ctx) else {
                     return;
@@ -276,7 +362,7 @@ pub async fn listen_tls(
                     );
                     return;
                 }
-                session(tls, h, peer.to_string()).await;
+                session(tls, h, l, peer.to_string()).await;
             });
         }
     }))
@@ -284,18 +370,56 @@ pub async fn listen_tls(
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)] // tests
+    #![allow(clippy::unwrap_used, clippy::expect_used)] // tests
 
     use super::*;
 
+    fn small() -> Limits {
+        Arc::new(|| MessageLimits {
+            bound: 1 << 20,
+            unbound: 4096,
+        })
+    }
+
+    /// Six bytes that declare four gigabytes, from a client that has not
+    /// bound: the connection is closed, and nothing more is taken from it.
+    #[tokio::test]
+    async fn a_message_over_the_limit_closes_the_connection() {
+        for header in [
+            &[0x30u8, 0x84, 0xff, 0xff, 0xff, 0xff][..],
+            // Any other outer tag, which the parser would keep for ever.
+            &[0x31, 0x84, 0xff, 0xff, 0xff, 0xff],
+            &[0x00],
+        ] {
+            let (mut client, server) = tokio::io::duplex(4096);
+            tokio::spawn(session(
+                server,
+                Arc::new(NotYet),
+                small(),
+                "t".into(),
+            ));
+            client.write_all(header).await.unwrap();
+            let mut answer = [0u8; 16];
+            let n = tokio::time::timeout(
+                Duration::from_secs(5),
+                client.read(&mut answer),
+            )
+            .await
+            .expect("the connection was left open")
+            .unwrap();
+            assert_eq!(n, 0);
+        }
+    }
+
     #[tokio::test]
     async fn a_bind_is_answered_unwilling_and_an_unbind_closes() {
-        let handle = listen_plain("127.0.0.1", 0, Arc::new(NotYet)).await;
+        let handle =
+            listen_plain("127.0.0.1", 0, Arc::new(NotYet), small()).await;
         assert!(handle.is_some());
         // Port 0 binds, but its number is not handed back; drive the
         // session directly over a duplex pipe instead.
         let (mut client, server) = tokio::io::duplex(4096);
-        tokio::spawn(session(server, Arc::new(NotYet), "t".into()));
+        tokio::spawn(session(server, Arc::new(NotYet), small(), "t".into()));
         // A simple anonymous bind, message id 1 (RFC 4511 section 4.2).
         let bind = [
             0x30, 0x0c, 0x02, 0x01, 0x01, 0x60, 0x07, 0x02, 0x01, 0x03, 0x04,

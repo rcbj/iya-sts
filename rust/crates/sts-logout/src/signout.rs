@@ -228,42 +228,10 @@ impl Logout {
         self.deps.oauth2.issuer_of(&asked.base)
     }
 
-    /// `reauthenticationOwed(subject, body)` (#1521, ASVS 5.0.0 7.5.2):
-    /// ending somebody's OTHER sessions needs a recent sign-in; leaving
-    /// never does.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn reauthentication_owed(
-        &self,
-        subject: &Subject,
-        body: &Object,
-    ) -> bool {
-        let limit = js::number(Some(
-            &self.deps.host.setting("account.recentAuthMinutes"),
-        )) * 60.0;
-        let own = subject
-            .session
-            .as_ref()
-            .map(|s| string_of(s.get("id")))
-            .unwrap_or_default();
-        let others: Vec<String> = js::listed(body.get("select"))
-            .iter()
-            .map(js::text)
-            .filter(|one| *one != own && *one != format!("session:{}", own))
-            .collect();
-        if limit == 0.0
-            || or_empty(body.get("scope")) == "global"
-            || others.is_empty()
-        {
-            return false;
-        }
-        let at = self.deps.authn.last_authenticated_at(
-            subject.session.as_ref().unwrap_or(&Value::Null),
-        );
-        let now = self.deps.host.now_ms() / 1000.0;
-        !(at > 0.0 && now - at <= limit)
-    }
-
     /// `endFor(req, res, subject, body)`: THE ACT, once, for both doors.
+    /// It never asks the person to sign in again (#2457), whatever is ended
+    /// and however old the sign-in: nothing may stand between a person and
+    /// leaving. The account step stays; it asks which account.
     /// The cookie is cleared only where the CALLER'S OWN session was among
     /// the things ended (or, with several accounts, where the browser's
     /// default ended).
@@ -597,9 +565,6 @@ impl Logout {
         if subject.refused || subject.key.is_empty() {
             return Ok(self.subject_refusal(&subject, true));
         }
-        if self.reauthentication_owed(&subject, body) {
-            return Ok(self.reauthentication_refusal(asked, &subject, body));
-        }
         let (result, ended_own) = self.end_for(asked, reply, &subject, body)?;
         let mut answer = json!({ "ok": true, "next": "signed-out",
             "username": subject.username, "ownSessionEnded": ended_own,
@@ -619,43 +584,6 @@ impl Logout {
             "action": format!("{}{}", self.deps.host.realm_prefix(),
                               SIGNED_OUT_PATH),
             "fields": { "result": self.seal_result(result) } })
-    }
-
-    /// `reauthenticationRefusal(req, subject, body)`: 403, the sign-in to
-    /// come back from.
-    fn reauthentication_refusal(
-        &self,
-        asked: &Asked,
-        subject: &Subject,
-        body: &Object,
-    ) -> Answered {
-        let account = or_empty(body.get("account"));
-        let return_to = if account.is_empty() {
-            LOGOUT_PATH.to_string()
-        } else {
-            format!(
-                "{}?account={}",
-                LOGOUT_PATH,
-                js::encode_uri_component(&account)
-            )
-        };
-        let sign_in = self.deps.authn.begin_authentication(
-            &json!({ "returnTo": return_to, "protocol": "Logout",
-                "accountChoice": "never", "hint": subject.username,
-                "details": [{ "label": "what happens next",
-                    "value": "you will be returned to the sign-out page",
-                    "note": "ending your other sessions needs a recent \
-                             sign-in (account.recentAuthMinutes)" }] }),
-            Some(asked),
-        );
-        Answered {
-            status: 403,
-            code: Some(codes::STS_LOGOUT_0015.as_str()),
-            json: json!({ "ok": false,
-                "errors": ["Sign in again, then come back to end your other \
-                            sessions."],
-                "view": { "state": "reauthenticate", "signIn": sign_in } }),
-        }
     }
 
     /// `fanOutOf(results)`: what a browser still has to do — the

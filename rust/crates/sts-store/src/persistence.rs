@@ -2326,6 +2326,7 @@ impl LiveDirectory for MemoryDirectory {
                 rows.shift_remove(key);
             }
         }
+        self.changed(realm, key);
     }
 }
 

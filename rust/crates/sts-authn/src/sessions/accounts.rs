@@ -1113,7 +1113,7 @@ impl Sessions {
         });
         let session = sid.and_then(|sid| {
             let held = self.account_session_read(sid)?;
-            self.honoured_session(request, sid, held, true)
+            self.honoured_session(request, sid, held, true, false)
         });
         let others = session.is_none() && !live.is_empty();
         Some(json!({"session": session, "others": others}))
@@ -1587,8 +1587,9 @@ impl Sessions {
             ));
         }
         let held = self.account_session_read(&live_sid);
-        let session = held
-            .and_then(|h| self.honoured_session(request, &live_sid, h, false));
+        let session = held.and_then(|h| {
+            self.honoured_session(request, &live_sid, h, false, false)
+        });
         let Some(session) = session else {
             self.deps
                 .records

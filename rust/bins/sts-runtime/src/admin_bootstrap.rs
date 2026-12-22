@@ -180,11 +180,7 @@ impl Seeder {
                 let info =
                     reads.groups_for(&self.settings, &reads.group_dn_for(cn));
                 let group = &info["group"];
-                let rows =
-                    group["members"].as_array().into_iter().flatten().chain(
-                        group["claimed"].as_array().into_iter().flatten(),
-                    );
-                for one in rows {
+                for one in group["members"].as_array().into_iter().flatten() {
                     let who = one["userKey"].as_str().unwrap_or("").to_string();
                     if !who.is_empty()
                         && who.to_lowercase() != name.to_lowercase()
@@ -215,6 +211,7 @@ impl Seeder {
             tree.add_realm(realm_id, &self.registry.base_dn_of(&one));
             let entries: Vec<_> = self
                 .dir
+                .copy
                 .live
                 .realm_entries(realm_id)
                 .into_values()
