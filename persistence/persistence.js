@@ -373,8 +373,9 @@ const shadow = new Map();
 // has. A reset-all still clears every stored setting in one process, because
 // there the shadow IS the table.
 //
-// The `ldif` driver ignores the delta and writes its whole files, which is
-// right for it: a file store is one process's and cannot be shared.
+// The `ldif` driver writes its whole files, which is right for it: a file
+// store is one process's and cannot be shared. Of the delta it reads only
+// `kept`, the stored overrides this process refused (#3127).
 // ---------------------------------------------------------------------------
 // realm id -> JSON of { name, description, overrides }
 const realmShadow = new Map();
@@ -2543,8 +2544,11 @@ function sameValue(a, b) {
 
 // What one realm row changed against what the store is known to hold, or null
 // for nothing. `was` is the parsed shadow, or null for a realm never stored.
-function realmChangeOf(row, was) {
+// `kept`: the stored overrides this process refused (#3127), which are
+// neither set nor cleared. A comparison of two rows passes none.
+function realmChangeOf(row, was, kept) {
   log.debug("Entering realmChangeOf().");
+  const refused = kept || [];
   const overrides = row.overrides || {};
   if (!was) {
     log.debug("Leaving realmChangeOf(). A realm the store does not hold.");
@@ -2561,7 +2565,8 @@ function realmChangeOf(row, was) {
     }
   });
   Object.keys(held).forEach(function (key) {
-    if (!Object.prototype.hasOwnProperty.call(overrides, key)) {
+    if (!Object.prototype.hasOwnProperty.call(overrides, key) &&
+        refused.indexOf(key) < 0) {
       cleared.push(key);
     }
   });
@@ -2584,11 +2589,18 @@ function realmsDelta(removals) {
   log.debug("Entering realmsDelta().");
   const upserts = [];
   const liveIds = new Set();
+  // realm id -> the stored overrides it refused, for the driver that writes
+  // the whole file (#3127).
+  const kept = {};
   realmRows().forEach(function (row) {
     liveIds.add(row.id);
     const was = realmShadow.has(row.id)
       ? JSON.parse(realmShadow.get(row.id)) : null;
-    const change = realmChangeOf(row, was);
+    const refused = config.refusedStoredKeys(row.id);
+    if (refused.length) {
+      kept[row.id] = refused;
+    }
+    const change = realmChangeOf(row, was, refused);
     if (change) {
       shadowCount.miss();
       upserts.push(change);
@@ -2601,7 +2613,7 @@ function realmsDelta(removals) {
   });
   log.debug("Leaving realmsDelta(). " + upserts.length + " changed, " +
             removed.length + " removed.");
-  return { upserts: upserts, removed: removed };
+  return { upserts: upserts, removed: removed, kept: kept };
 }
 
 function advanceRealmShadow(delta) {
@@ -3226,20 +3238,30 @@ function appconfigDelta() {
   const held = appconfigShadow || {};
   const set = {};
   const cleared = [];
+  // A STORED VALUE THIS PROCESS REFUSED IS NOT ONE IT CLEARED (#3127): it is
+  // held and not live, and was deleted with the next unrelated change. It is
+  // neither written nor deleted until somebody sets or clears it.
+  const refused = new Set(config.refusedStoredKeys(null));
   Object.keys(live).forEach(function (key) {
+    if (refused.has(key)) {
+      return;
+    }
     if (!Object.prototype.hasOwnProperty.call(held, key) ||
         !sameValue(held[key], live[key])) {
       set[key] = live[key];
     }
   });
   Object.keys(held).forEach(function (key) {
-    if (!Object.prototype.hasOwnProperty.call(live, key)) {
+    if (!Object.prototype.hasOwnProperty.call(live, key) &&
+        !refused.has(key)) {
       cleared.push(key);
     }
   });
   log.debug("Leaving appconfigDelta(). " + Object.keys(set).length +
             " set, " + cleared.length + " cleared.");
-  return { set: set, cleared: cleared, live: live };
+  // `kept` is for the driver that writes the whole file.
+  return { set: set, cleared: cleared, live: live,
+           kept: Array.from(refused) };
 }
 
 function advanceAppconfigShadow(delta) {
@@ -7282,8 +7304,10 @@ function restoreRealms(rows, replicated, refused) {
 // registry refused, the moment this process flushed anything in that realm
 // — run #300 measured `oauth2.accessTokenSigningAlg` gone from the writer
 // too, and a reset of it refused STS-CORE-0007. So the shadow keeps a stored
-// override only where the realm holds it, or where this process cleared it
-// and has not written that yet (`cleared`).
+// override only where the realm holds it, where this process cleared it and
+// has not written that yet (`cleared`), or where it was refused: realmsDelta()
+// leaves that one alone until it is cleared, and a reset can then delete it
+// (#3127).
 // ---------------------------------------------------------------------------
 function heldShadowRowOf(row, cleared) {
   log.debug("Entering heldShadowRowOf().");
@@ -7292,6 +7316,7 @@ function heldShadowRowOf(row, cleared) {
   const overrides = {};
   Object.keys(row.overrides || {}).forEach(function (key) {
     if (Object.prototype.hasOwnProperty.call(held, key) ||
+        config.isRefusedStored(row.id, key) ||
         (cleared && cleared.indexOf(key) >= 0)) {
       overrides[key] = row.overrides[key];
     }
