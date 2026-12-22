@@ -33,6 +33,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Map, Value as Json};
 use sts_authn::ports::CredentialChecks;
+use sts_core::counters::{Advance, CounterFuture, Counters};
 use sts_core::mode::Mode;
 use sts_core::realm::{RealmEnvironment, RealmRegistry};
 use sts_core::realm_lifecycle::RealmLifecycle;
@@ -262,6 +263,38 @@ impl Environment for Tape {
     }
 }
 
+/// The codes' counters, in the order they were asked. The tape holds what
+/// the cluster answered; the crate must ask the same counter for the same
+/// value.
+impl Counters for Tape {
+    fn advance<'a>(
+        &'a self,
+        scope: &'a str,
+        key: &'a str,
+        value: i64,
+        realm: &'a str,
+    ) -> CounterFuture<'a> {
+        let seq = self.next_seq();
+        let answer = self.ask(vec![
+            s("codes.advance"),
+            s(scope),
+            s(key),
+            json!(value),
+            s(realm),
+            json!(seq),
+        ]);
+        Box::pin(async move {
+            if answer["ok"] == json!(true) {
+                Advance::Ok
+            } else if answer["reason"] == json!("behind") {
+                Advance::Behind(answer["highest"].as_i64().unwrap_or(0))
+            } else {
+                Advance::Unproved(js::string_or_empty(answer.get("why")))
+            }
+        })
+    }
+}
+
 impl CredentialDirectory for Tape {
     fn read_password(&self, name: &str) -> Hook<Option<String>> {
         self.hook("readPassword", name).map(opt_text)
@@ -303,6 +336,18 @@ impl CredentialDirectory for Tape {
     }
     fn write_totp(&self, name: &str, value: Option<&str>) -> Hook<bool> {
         self.write("writeTotp", name, value.map_or(Json::Null, s))
+    }
+    fn read_hotp(&self, name: &str) -> Hook<Option<String>> {
+        self.hook("readHotp", name).map(opt_text)
+    }
+    fn write_hotp(&self, name: &str, value: Option<&str>) -> Hook<bool> {
+        self.write("writeHotp", name, value.map_or(Json::Null, s))
+    }
+    fn read_yubi(&self, name: &str) -> Hook<Option<String>> {
+        self.hook("readYubi", name).map(opt_text)
+    }
+    fn write_yubi(&self, name: &str, value: Option<&str>) -> Hook<bool> {
+        self.write("writeYubi", name, value.map_or(Json::Null, s))
     }
     fn read_backup_codes(&self, name: &str) -> Hook<Option<String>> {
         self.hook("readBackupCodes", name).map(opt_text)
@@ -669,6 +714,7 @@ fn credentials_over(tape: &Arc<Tape>) -> Credentials {
         observers: tape.clone(),
         directory: Some(tape.clone()),
         pending: pending(),
+        counters: tape.clone(),
     })
 }
 
@@ -870,6 +916,31 @@ fn step(
                 o.get("window"),
             ))
         }
+        "verifyTotpAsync" => r(settled(c.verify_one_time_code(&t(0), &a(1)))),
+        "beginHotpEnrolment" => v(c.begin_hotp_enrolment(
+            &t(0),
+            &js::string_or_empty(a(1).get("base")),
+        )),
+        "confirmHotpEnrolment" => {
+            r(settled(c.confirm_hotp_enrolment(&t(0), &a(1))))
+        }
+        "resyncHotpAsync" => r(settled(c.resync_hotp(&t(0), &a(1), &a(2)))),
+        "hotpOf" => ok(c.hotp_of(&t(0)).unwrap_or(Json::Null)),
+        "removeHotp" => v(c.remove_hotp(&t(0), a(1)["onlyToken"].as_str())),
+        "beginYubiEnrolment" => v(c.begin_yubi_enrolment(&t(0))),
+        "confirmYubiEnrolment" => {
+            v(settled(c.confirm_yubi_enrolment(&t(0), &t(1))))
+        }
+        "yubiStatusOf" => ok(c.yubi_status_of(&t(0)).unwrap_or(Json::Null)),
+        "removeYubiOtp" => {
+            v(c.remove_yubi_otp(&t(0), a(1)["onlySerial"].as_str()))
+        }
+        "yubiPasswordSplit" => ok(c.yubi_password_split(&t(0), &t(1)).map_or(
+            Json::Null,
+            |(password, otp)| json!({ "password": password, "otp": otp }),
+        )),
+        // The members of `mechanismsFor()` this crate answers.
+        "mechanismsFor" => ok(c.one_time_code_mechanisms(&t(0))),
         "totpOf" => ok(c.totp_of(&t(0)).unwrap_or(Json::Null)),
         "backupCodeStatus" => ok(c.backup_code_status(&t(0))),
         "beginBackupCodes" => v(c.begin_backup_codes(&t(0), None, None)),

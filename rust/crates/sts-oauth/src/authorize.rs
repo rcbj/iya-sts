@@ -85,6 +85,12 @@ use crate::scopes::{
 use crate::signin::{Begin, SignInHandOff};
 use sts_http::error_page::{DiagnosticRow, ErrorPageSpec};
 
+/// `AUTOPOST_SCRIPT`: submits the `form_post` page's form. What
+/// `/oauth2/autopost.js` serves and what the page's tag is hashed over.
+pub const AUTOPOST_SCRIPT: &str = "(function () {\n  \
+     var f = document.getElementById(\"oauth2-form\");\n  \
+     if (f) { f.submit(); }\n})();\n";
+
 /// What an authorization request is.
 #[derive(Debug, Clone, Default)]
 pub struct AuthorizeAsk {
@@ -719,7 +725,9 @@ impl AuthorizationEndpoint {
     }
 
     /// `formPostResponse()`: the fields as hidden inputs, a real submit
-    /// button, and `/oauth2/autopost.js`, under `script-src 'self'`.
+    /// button, and `/oauth2/autopost.js` by its hash and this response's
+    /// nonce (ASVS 5.0.0 3.4.3, #2402). The policy is built from what the
+    /// set drew, never from the page, which carries the client's `state`.
     fn form_post(
         &self,
         ask: &AuthorizeAsk,
@@ -748,6 +756,12 @@ impl AuthorizationEndpoint {
                 format!("<div>{}: <code>{}</code></div>", esc(n), esc(v))
             })
             .collect();
+        let mut scripts = sts_http::scripts::ScriptSet::new();
+        let script = scripts.tag(
+            "/oauth2/autopost.js",
+            &sts_http::scripts::integrity_of(AUTOPOST_SCRIPT.as_bytes()),
+            false,
+        );
         let html = format!(
             "<!doctype html><html{}><head><meta charset=\"utf-8\"><title>{}</title><style>\
              body{{font-family:system-ui,sans-serif;margin:2rem;max-width:52rem;color:#222}}\
@@ -757,7 +771,7 @@ impl AuthorizationEndpoint {
              button{{font:inherit;padding:.4rem .9rem}}</style></head><body>\
              <h1>{}</h1><p class=\"sub\">{}</p><form method=\"post\" action=\"{}\" id=\"oauth2-form\">{}\
              <div><button type=\"submit\">{}</button></div></form><div class=\"meta\"><div>{}</div>{}\
-             <div>{}</div></div><script src=\"/oauth2/autopost.js\"></script></body></html>",
+             <div>{}</div></div>{}</body></html>",
             html_attributes,
             esc(&text_of(&message("oauthPages.formPost.title"))),
             h("oauthPages.formPost.heading", &[]),
@@ -768,13 +782,14 @@ impl AuthorizationEndpoint {
             h("oauthPages.formPost.postingTo", &[("uri", redirect_uri)]),
             rows,
             h("oauthPages.formPost.scriptNote", &[]),
+            script,
         );
         let mut a = Answer::new(200, Body::Html(html));
         a.set(
             "Content-Security-Policy",
             &sts_http::csp::content_security_policy(&[(
                 "script-src",
-                Some("'self'"),
+                Some(&scripts.sources()),
             )]),
         );
         a.set("Content-Type", "text/html; charset=utf-8");
@@ -1233,6 +1248,40 @@ impl AuthorizationEndpoint {
                 );
                 r.1.verified_redirect = verified_redirect;
                 return Err(r);
+            }
+        }
+        // THE MODES THIS CLIENT MAY ASK FOR (#2247), ASKED LAST: a request
+        // any earlier check refuses keeps that answer. The mode judged is
+        // the one named or, where none is, the response type's default.
+        let stored = self.clients.allowed_response_modes_of(&client_id);
+        let known = client.get("known") == Some(&json!(true));
+        let allowed = stored.clone().or_else(|| {
+            (known && self.mode.derives_empty_response_modes())
+                .then(|| crate::clients::derived_response_modes(flows.as_ref()))
+        });
+        if let Some(allowed) = allowed {
+            let effective = if !response_mode.is_empty() {
+                response_mode.clone()
+            } else if types.iter().all(|t| t == "code" || t == "none") {
+                "query".to_string()
+            } else {
+                "fragment".to_string()
+            };
+            if !allowed.contains(&effective) {
+                return Err(redirectable(&q, codes::STS_OAUTH_1016, "unauthorized_client", format!(
+                    "Client \"{}\" may use response_mode {}{}, and this request {}. Ask for one of the modes listed.",
+                    client_id,
+                    json!(allowed),
+                    if stored.is_some() {
+                        " (oauthResponseMode)"
+                    } else {
+                        " (derived from its response types; oauthResponseMode lists none)"
+                    },
+                    if response_mode.is_empty() {
+                        format!("names none, so it would be answered in \"{}\", the default for response_type \"{}\"", effective, raw_type)
+                    } else {
+                        format!("asks for \"{}\"", effective)
+                    })));
             }
         }
         Ok((q, types, client))
@@ -2713,6 +2762,14 @@ impl AuthorizationEndpoint {
             Some(Ok(Some(parsed))) => parsed,
             _ => Json::Null,
         };
+        // Core 5.2 (#1328): an ill-formed tag is skipped, and a list that
+        // parses to nothing is the parameter being absent.
+        let claims_locales = match sts_http::i18n::ui_locales(
+            &values(q.get("claims_locales")).join(" "),
+        ) {
+            tags if tags.is_empty() => Json::Null,
+            tags => json!(tags),
+        };
         let now = (self.now_ms)();
         if let Some((code, description)) = self.grants.check_transaction_values(
             self.bcp_enabled(),
@@ -2760,6 +2817,7 @@ impl AuthorizationEndpoint {
                 "attested_jkt": "",
                 "authorization_details": null,
                 "claims": claims_request,
+                "claims_locales": claims_locales,
                 // `oauth21.codeRecordFields()`: a code with no challenge
                 // got past `pkceDecision()` only by the nonce exemption.
                 "pkce_exempt": if self.settings.value_of("oauth2.oauth21").as_bool()

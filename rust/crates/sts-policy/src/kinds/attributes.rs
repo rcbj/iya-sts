@@ -79,6 +79,9 @@ pub struct Definition {
     pub description: String,
     pub portal_visible: bool,
     pub portal_editable: bool,
+    /// Drawn masked, with a Show control (ASVS 5.0.0 14.2.6): presentation
+    /// only.
+    pub masked: bool,
     pub dn: String,
 }
 
@@ -94,6 +97,7 @@ impl Definition {
             ("description", Value::String(self.description.clone())),
             ("portalVisible", Value::Bool(self.portal_visible)),
             ("portalEditable", Value::Bool(self.portal_editable)),
+            ("masked", Value::Bool(self.masked)),
             ("dn", Value::String(self.dn.clone())),
         ])
     }
@@ -917,6 +921,7 @@ impl<'a> AttributePolicy<'a> {
                         == Some(true)
                         || editable,
                     portal_editable: editable,
+                    masked: concept_bool("masked", at) == Some(true),
                     dn: e.dn.clone(),
                 }
             })
@@ -1019,6 +1024,11 @@ impl<'a> AttributePolicy<'a> {
         if visible == Some(None) || editable == Some(None) {
             problems.push(Self::flags_problem());
         }
+        let masked = parse_flag(given.get("masked"));
+        if masked == Some(None) {
+            problems.push("masked is true or false.".into());
+        }
+        let masked = masked == Some(Some(true));
         let portal_editable = editable == Some(Some(true));
         let portal_visible = visible == Some(Some(true)) || portal_editable;
         if !problems.is_empty() {
@@ -1086,6 +1096,7 @@ impl<'a> AttributePolicy<'a> {
             .insert("stsAttributePortalVisible".into(), flag(portal_visible));
         attributes
             .insert("stsAttributePortalEditable".into(), flag(portal_editable));
+        attributes.insert("stsAttributeMasked".into(), flag(masked));
         if !description.is_empty() {
             attributes.insert("description".into(), Value::String(description));
         }
@@ -1199,9 +1210,15 @@ impl<'a> AttributePolicy<'a> {
         if visible == Some(None) || editable == Some(None) {
             problems.push(Self::flags_problem());
         }
+        let masked = parse_flag(given.get("masked"));
+        if masked == Some(None) {
+            problems.push("masked is true or false.".into());
+        }
         if !problems.is_empty() {
             return Answer::refused(codes::STS_LDAP_0207, problems);
         }
+        // Kept when not sent: the write replaces the whole entry.
+        let masked = masked.map_or(found.masked, |m| m.unwrap_or(false));
         let portal_editable = match editable {
             Some(e) => e.unwrap_or(false),
             None => {
@@ -1234,6 +1251,7 @@ impl<'a> AttributePolicy<'a> {
             .insert("stsAttributePortalVisible".into(), flag(portal_visible));
         attributes
             .insert("stsAttributePortalEditable".into(), flag(portal_editable));
+        attributes.insert("stsAttributeMasked".into(), flag(masked));
         if !description.is_empty() {
             attributes.insert("description".into(), Value::String(description));
         }

@@ -258,16 +258,21 @@ pub struct Process {
 }
 
 pub fn kek_file() -> String {
-    let path = std::env::temp_dir()
-        .join(format!("sts-flush-kek-{}", std::process::id()));
-    std::fs::write(&path, KEK).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
-            .unwrap();
-    }
-    path.to_str().unwrap().to_string()
+    // Written once: a second write would empty it under a test reading it.
+    static PATH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        let path = std::env::temp_dir()
+            .join(format!("sts-flush-kek-{}", std::process::id()));
+        std::fs::write(&path, KEK).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::Permissions::from_mode(0o600);
+            std::fs::set_permissions(&path, mode).unwrap();
+        }
+        path.to_str().unwrap().to_string()
+    })
+    .clone()
 }
 
 pub fn process(mode: StoreMode, driver: Arc<dyn Driver>) -> Process {

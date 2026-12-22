@@ -59,9 +59,6 @@ use sts_store::key_sets::KeySets;
 use sts_store::persistence::{MemoryDirectory, Persistence};
 use sts_threads::crypto::{CryptoPool, PoolError};
 
-/// `AUTOPOST_SCRIPT`: submits the `form_post` page's form.
-const AUTOPOST_SCRIPT: &str = "(function () {\n  var f = document.getElementById(\"oauth2-form\");\n  if (f) { f.submit(); }\n})();\n";
-
 /// What the composition root hands [`OAuthStack::declare`].
 pub struct OAuthParts {
     pub settings: Arc<Settings>,
@@ -1457,7 +1454,7 @@ impl OAuthStack {
                         ),
                         (axum::http::header::CACHE_CONTROL, "no-store"),
                     ],
-                    AUTOPOST_SCRIPT,
+                    sts_oauth::authorize::AUTOPOST_SCRIPT,
                 )
                     .into_response();
                 if let Ok(v) = axum::http::HeaderValue::from_str(

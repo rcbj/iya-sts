@@ -14,8 +14,9 @@
 //! (STS-AUTHN-0537) — the default profile is never weaker than nothing. A
 //! save is refused where its rows contradict one another (STS-AUTHN-0430,
 //! -0431, -0476), where it requires a post-quantum passkey the realm offers
-//! no ML-DSA for (STS-AUTHN-0357), or a bound session the realm does not
-//! offer (STS-AUTHN-0461). An optional row a save leaves out keeps what the
+//! no ML-DSA for (STS-AUTHN-0357), a bound session the realm does not
+//! offer (STS-AUTHN-0461), or a credProtect level enforced with none asked
+//! for (STS-AUTHN-0560). An optional row a save leaves out keeps what the
 //! realm's own entry stored (#907).
 //!
 //! NOT HERE: the ceremonies' questions (`question()`, `refusalFor()` and
@@ -1014,6 +1015,24 @@ impl<'a> PasskeyPolicy<'a> {
                 )],
             );
         }
+        // CREDENTIAL PROTECTION ENFORCED WITH NONE ASKED FOR (#1955 P7): the
+        // switch would refuse nothing and say it did. Asked of the profile
+        // as it will stand, as every contradiction above is.
+        if standing.get("enforceCredProtect") == Some(&Value::Bool(true))
+            && ["", "none"]
+                .contains(&js::or_empty(standing.get("credProtect")).as_str())
+        {
+            return Answer::refused(
+                codes::STS_AUTHN_0560,
+                vec![format!(
+                    "`enforceCredProtect` ({}) is on, and `credProtect` ({}) \
+                     is none, so there is no level to enforce. Choose a \
+                     level, or turn enforcement off.",
+                    Self::field("enforceCredProtect").label,
+                    Self::field("credProtect").label
+                )],
+            );
+        }
         let Some(entries) =
             self.ports.directory.entries(realm, Container::Passkey)
         else {
@@ -1024,35 +1043,13 @@ impl<'a> PasskeyPolicy<'a> {
             );
         };
         let own = entries.into_iter().find(|e| e.name.to_lowercase() == which);
-        let mut attributes = Object::new();
-        attributes.insert(
-            "objectClass".into(),
-            Value::Array(vec!["top".into(), "stsPasskeyPolicy".into()]),
+        let mut attributes = common::row_attributes_over(
+            &["top", "stsPasskeyPolicy"],
+            &FIELDS,
+            &values,
+            given,
+            own.as_ref(),
         );
-        let description = common::description_of(given);
-        attributes
-            .insert("description".into(), Value::String(description.clone()));
-        for f in FIELDS.iter() {
-            match values.get(&f.key) {
-                None if f.optional => {
-                    let kept = own
-                        .as_ref()
-                        .and_then(|e| js::member(&e.attributes, &f.attribute));
-                    if let Some(kept) = kept {
-                        attributes.insert(f.attribute.clone(), kept.clone());
-                    }
-                }
-                v => {
-                    attributes.insert(
-                        f.attribute.clone(),
-                        common::written(f, v.unwrap_or(&Value::Null)),
-                    );
-                }
-            }
-        }
-        if description.is_empty() {
-            attributes.remove("description");
-        }
         if let Some((p, _)) = ranked {
             attributes.insert(PRECEDENCE.into(), Value::String(p.to_string()));
         }

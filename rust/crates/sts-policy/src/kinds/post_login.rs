@@ -88,6 +88,32 @@ impl<'a> PostLoginPolicy<'a> {
                     ))
                 }
             }
+            // One or more of the row's values, comma or space separated, kept
+            // in the row's own order (#2009, the PIV slots).
+            "list" => {
+                let lower = text.to_lowercase();
+                let sent: Vec<&str> = lower
+                    .split(|c: char| c == ',' || js::is_js_space(c))
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                let known = |s: &&str| field.values.iter().any(|v| v == s);
+                if sent.is_empty() || !sent.iter().all(known) {
+                    return Err(format!(
+                        "{} is one or more of {}, comma-separated; \"{}\" \
+                         is not.",
+                        field.label,
+                        field.values.join(", "),
+                        js::slice(&text, 40)
+                    ));
+                }
+                let kept: Vec<&str> = field
+                    .values
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|v| sent.contains(v))
+                    .collect();
+                Ok(Value::String(kept.join(",")))
+            }
             _ => match js::digits(&text, 6) {
                 Some(n)
                     if field.min.is_none_or(|m| n >= m)
@@ -318,7 +344,8 @@ impl<'a> PostLoginPolicy<'a> {
         None
     }
 
-    /// `validate(given)`.
+    /// `validate(given)`: an optional row left out is not refused, and the
+    /// save keeps what the entry stored for it (#2009).
     #[tracing::instrument(level = "debug", skip(given))]
     pub fn validate(given: Option<&Object>) -> (Object, Vec<String>) {
         let empty = Object::new();
@@ -327,6 +354,7 @@ impl<'a> PostLoginPolicy<'a> {
         let mut problems = Vec::new();
         for f in FIELDS.iter() {
             match common::sent(body, f) {
+                None if f.optional => {}
                 None => problems.push(common::required_problem(f)),
                 Some(raw) => match Self::parse(f, &raw) {
                     Ok(v) => {
@@ -362,18 +390,21 @@ impl<'a> PostLoginPolicy<'a> {
         if !problems.is_empty() {
             return Answer::refused(codes::STS_AUTHN_0471, problems);
         }
-        if !self.ports.directory.installed(Container::PostLogin) {
+        let Some(entries) =
+            self.ports.directory.entries(realm, Container::PostLogin)
+        else {
             return common::no_directory(
                 codes::STS_AUTHN_0472,
                 "a post-login profile",
                 "ou=postLoginPolicies",
             );
-        }
-        let mut attributes = common::row_attributes(
+        };
+        let mut attributes = common::row_attributes_over(
             &["top", "stsPostLoginPolicy"],
             &FIELDS,
             &values,
             given,
+            common::entry_in(&entries, &which).as_ref(),
         );
         if named {
             attributes.insert(
