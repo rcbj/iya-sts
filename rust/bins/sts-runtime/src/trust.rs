@@ -813,6 +813,8 @@ pub struct Trust {
     enrolled: OnceLock<Arc<sts_enroll::core::Core>>,
     registry: Arc<RealmRegistry>,
     mode: Arc<Mode>,
+    /// Told of every row of the certificate authority that is written.
+    authorities: Arc<tokio::sync::Notify>,
 }
 
 impl Trust {
@@ -939,6 +941,7 @@ impl Trust {
             enrolled: OnceLock::new(),
             registry: from.registry.clone(),
             mode: from.mode.clone(),
+            authorities: Arc::default(),
         }
     }
 
