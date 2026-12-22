@@ -5704,8 +5704,10 @@ dependencies = [
 name = "sts-runtime"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
  "chrono",
+ "futures-util",
  "hyper 1.11.1",
  "hyper-util",
  "indexmap 2.14.2",
@@ -5731,6 +5733,7 @@ dependencies = [
  "sts-policy",
  "sts-registers",
  "sts-saml",
+ "sts-spiffe",
  "sts-store",
  "sts-threads",
  "sts-tls",

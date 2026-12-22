@@ -58,6 +58,7 @@ mod admin_api;
 mod admin_families;
 mod admin_node;
 mod certificates;
+mod family_spiffe;
 mod identity_funnel;
 mod ldap_listener;
 mod listener;

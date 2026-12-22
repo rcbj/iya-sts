@@ -109,6 +109,8 @@ pub struct Stack {
     pub node_name: String,
     /// SAML 2.0 (`10a`, #444 phase 7): its stores and the routes ported.
     pub saml: Arc<crate::saml::SamlStack>,
+    /// SPIFFE (#444 phase 9): its stores, its routes and its gRPC sockets.
+    pub spiffe: Arc<crate::family_spiffe::Spiffe>,
     /// The audit log (`common/audit.js`).
     pub audit: Arc<sts_audit::AuditLog>,
     /// Its two stores, read back into it once the store is open.
@@ -980,6 +982,23 @@ impl Stack {
             &handles,
             threads.crypto.clone(),
         );
+        // SPIFFE (#444 phase 9): its stores under Node's handles,
+        // declared before the store opens.
+        let spiffe = crate::family_spiffe::Spiffe::declare(
+            crate::family_spiffe::SpiffeParts {
+                settings: settings.clone(),
+                mode: mode.clone(),
+                lifecycle: lifecycle.clone(),
+                handles: handles.clone(),
+                persistence: persistence.clone(),
+                live: directory.clone(),
+                index: index.clone(),
+                claims: enroll_claims.clone(),
+                audit: audit.clone(),
+                records: records.clone(),
+                threads: threads.clone(),
+            },
+        );
         let enroll =
             sts_enroll::wiring::EnrollStack::declare(&lifecycle, &handles);
         let barrier_settings = settings.clone();
@@ -1027,6 +1046,7 @@ impl Stack {
             listener_keys,
             node_name,
             saml,
+            spiffe,
             audit,
             audit_ring,
         })
@@ -1090,6 +1110,7 @@ impl Stack {
             .run(move || starting.start(&realm_ids))
             .await
             .map_err(|e| e.to_string())?;
+        self.spiffe.open(&authority);
         if self.pki.set(authority).is_err() {
             tracing::debug!("pki: the authority was already made.");
         }
@@ -1138,6 +1159,7 @@ impl Stack {
             );
         // SAML 2.0 (`10a`): the routes ported so far.
         routes = routes.merge(self.saml.router(self.http.clone()));
+        routes = routes.merge(self.spiffe.router());
         // `pki/pki_service.ts` (17b): the public revocation surface.
         if let Some(authority) = self.pki.get() {
             routes = routes.merge(crate::pki::routes(
