@@ -59,11 +59,18 @@ fn same(a: &Json, b: &Json) -> bool {
 }
 
 fn dig<'a>(root: &'a Json, dotted: &str) -> Option<&'a Json> {
+    // `config.js`'s dig(): a property named by the rest of the key first.
     let mut node = root;
-    for part in dotted.split('.') {
-        node = node.as_object()?.get(part)?;
+    let mut rest = dotted;
+    while let Some((part, after)) = rest.split_once('.') {
+        let map = node.as_object()?;
+        if let Some(hit) = map.get(rest) {
+            return Some(hit);
+        }
+        node = map.get(part)?;
+        rest = after;
     }
-    Some(node)
+    node.as_object()?.get(rest)
 }
 
 struct Failures(Vec<String>, usize);
@@ -92,6 +99,22 @@ fn appconfig_files_as_node_loads_them() {
         Path::new(&dir).join("settings-files-node.json"),
     )
     .unwrap();
+    // Written in the tests image, the answers name its tree and `/out`, the
+    // directory mounted there: this tree (the shipped `env/` is the same
+    // files) and this directory.
+    let written: Json = serde_json::from_str(&text).unwrap();
+    let there = written["root"].as_str().unwrap();
+    let text = if Path::new(there).join("env").is_dir() {
+        text.clone()
+    } else {
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../..")
+            .canonicalize()
+            .unwrap();
+        let out = Path::new(&dir).canonicalize().unwrap();
+        text.replace(there, here.to_str().unwrap())
+            .replace("/out/", &format!("{}/", out.display()))
+    };
     let v: Json = serde_json::from_str(&text).unwrap();
     let root = PathBuf::from(v["root"].as_str().unwrap());
     let mut f = Failures(Vec::new(), 0);
