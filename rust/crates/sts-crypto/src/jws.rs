@@ -25,14 +25,15 @@ use openssl::pkey::{Id, KeyType, PKey, PKeyRef, Private, Public};
 use openssl::rsa::Padding;
 use openssl::sign::{RsaPssSaltlen, Signer, Verifier};
 use serde_json::{Map, Value as Json};
+use sts_core::errors::{codes, ErrorCode};
 
 use crate::algorithms::{AcceptAll, SignaturePolicy, Surface};
 use crate::b64;
 use crate::error::{CryptoError, CryptoResult};
 use crate::jws_alg::{Composite, Family, Hash, JwsAlg, Traditional};
 use crate::keys::{
-    curve_of, ec_point_of, hmac_key_problem, rsa_key_problem, JwsKey,
-    KeyPolicy, Material,
+    curve_of, ec_point_of, hmac_key_problem, peer_rsa_key_problem, JwsKey,
+    KeyPolicy, Material, Source,
 };
 use crate::pq;
 
@@ -141,6 +142,300 @@ fn curve_matches<T: openssl::pkey::HasPublic>(
         .is_some_and(|nid| nid == curve)
 }
 
+// ---------------------------------------------------------------------------
+// THE KEY MUST BE OF THE ALGORITHM'S KIND (RFC 8725 section 3.1). The
+// caller's list bounds which `alg` a token may name and the key decides what
+// can verify; these compare the two before any signature is checked, so an
+// RS256 token never meets an EC key nor an HS256 one a public key.
+// ---------------------------------------------------------------------------
+
+fn wrong_kind(what: &str) -> CryptoError {
+    CryptoError::coded(
+        format!(
+            "this JWS cannot be verified with {} (RFC 8725 section 3.1).",
+            what
+        ),
+        codes::STS_KEYS_0272,
+    )
+}
+
+/// `hmacKeyKindProblem()`: the secret, or why this is not one — an
+/// asymmetric key, a JWK of another kind, or PEM text, which is RFC 8725
+/// section 2.1's HS256 keyed by the public key.
+fn hmac_secret_of<'a>(alg: &str, key: &'a JwsKey) -> CryptoResult<&'a [u8]> {
+    if let Source::Jwk(kty) = key.source() {
+        if kty != "oct" {
+            return Err(wrong_kind(&format!(
+                "a \"{}\" JWK, where {} needs a secret",
+                kty, alg
+            )));
+        }
+    }
+    let pem = || {
+        wrong_kind(&format!(
+            "PEM key or certificate text, where {} needs a secret",
+            alg
+        ))
+    };
+    if *key.source() == Source::Pem {
+        return Err(pem());
+    }
+    match &key.material {
+        Material::Secret(secret) => {
+            let text =
+                String::from_utf8_lossy(&secret[..secret.len().min(4096)]);
+            let is_pem = *key.source() == Source::Bare
+                && text.split("-----BEGIN ").skip(1).any(|rest| {
+                    rest.split_once("-----").is_some_and(|(label, _)| {
+                        ["PUBLIC KEY", "PRIVATE KEY", "CERTIFICATE"]
+                            .iter()
+                            .any(|kind| label.ends_with(kind))
+                    })
+                });
+            if is_pem {
+                return Err(pem());
+            }
+            Ok(secret)
+        }
+        Material::Private(_) => Err(wrong_kind(&format!(
+            "an asymmetric private key, where {} needs a secret",
+            alg
+        ))),
+        _ => Err(wrong_kind(&format!(
+            "an asymmetric public key, where {} needs a secret",
+            alg
+        ))),
+    }
+}
+
+/// Node's `asymmetricKeyType`.
+fn key_type_name(key: &PKeyRef<Public>) -> &'static str {
+    match key.id() {
+        Id::RSA => "rsa",
+        Id::RSA_PSS => "rsa-pss",
+        Id::EC => "ec",
+        Id::ED25519 => "ed25519",
+        Id::ED448 => "ed448",
+        Id::X25519 => "x25519",
+        Id::X448 => "x448",
+        Id::DSA => "dsa",
+        Id::DH => "dh",
+        _ => "",
+    }
+}
+
+/// `keyKindProblem()`: what is wrong with a loaded public key for a
+/// classical asymmetric algorithm. An RSA-PSS key cannot do PKCS#1 v1.5.
+fn key_kind_problem(row: &JwsAlg, key: &PKeyRef<Public>) -> Option<String> {
+    let kind = key_type_name(key);
+    match row.family {
+        Family::Rsa(_) | Family::RsaPss(_) => {
+            let fits = kind == "rsa"
+                || (kind == "rsa-pss"
+                    && matches!(row.family, Family::RsaPss(_)));
+            (!fits).then(|| {
+                format!(
+                    "a{} key, where {} needs an RSA key",
+                    if kind.is_empty() {
+                        " non-RSA".to_string()
+                    } else {
+                        format!("n {}", kind)
+                    },
+                    row.name
+                )
+            })
+        }
+        Family::Ec { curve, crv, .. } => {
+            let held = key.ec_key().ok().and_then(|ec| ec.group().curve_name());
+            if kind == "ec" && held == Some(curve) {
+                return None;
+            }
+            let shown = match kind {
+                "ec" => format!(
+                    "n EC key on {}",
+                    held.and_then(|nid| nid.short_name().ok())
+                        .unwrap_or("an unknown curve")
+                ),
+                "" => "n unknown key".to_string(),
+                other => format!(" {} key", other),
+            };
+            Some(format!(
+                "a{}, where {} needs an EC key on {}",
+                shown, row.name, crv
+            ))
+        }
+        Family::EdDsa => (!matches!(kind, "ed25519" | "ed448")).then(|| {
+            format!(
+                "a{} key, where {} needs an Ed25519 or Ed448 key",
+                if kind.is_empty() {
+                    "n unknown".to_string()
+                } else {
+                    format!(" {}", kind)
+                },
+                row.name
+            )
+        }),
+        _ => None,
+    }
+}
+
+/// `pqKeyKindProblem()` and `pqKeyShapeProblem()` (#2685): an AKP JWK names
+/// its `alg`, the token's (RFC 9964 section 3), and its `pub` has a length a
+/// key of that algorithm has. Raw bytes carry no type and are held to the
+/// length alone.
+fn pq_key_problem(row: &JwsAlg, key: &JwsKey) -> CryptoResult<()> {
+    let alg = row.name;
+    let shape = |what: String| {
+        Err(CryptoError::coded(
+            format!("this JWS cannot be verified with {}.", what),
+            codes::STS_KEYS_0295,
+        ))
+    };
+    if let Source::Jwk(kty) = key.source() {
+        if kty != "AKP" {
+            return Err(wrong_kind(&format!(
+                "a \"{}\" JWK, where {} needs an AKP key",
+                kty, alg
+            )));
+        }
+    }
+    let Material::Akp {
+        alg: named, public, ..
+    } = &key.material
+    else {
+        if *key.source() == Source::Pem {
+            return shape(format!(
+                "a bare string, where {} needs an AKP JWK (RFC 9964 section \
+                 3) or the key's bytes",
+                alg
+            ));
+        }
+        // Not a key at all here; `akp_parts()` says so.
+        return Ok(());
+    };
+    match named.as_deref().filter(|n| !n.is_empty()) {
+        None if matches!(key.source(), Source::Jwk(_)) => {
+            return Err(wrong_kind(
+                "an AKP key with no \"alg\", which RFC 9964 section 3 \
+                 requires",
+            ));
+        }
+        Some(named) if named != alg => {
+            return Err(wrong_kind(&format!(
+                "an AKP key for \"{}\", where the token names {}",
+                named, alg
+            )));
+        }
+        _ => {}
+    }
+    let lengths = row.akp_public_lengths();
+    if !lengths.is_empty() && !lengths.contains(&public.len()) {
+        return shape(format!(
+            "an AKP \"pub\" of {} bytes, where an {} public key is {} bytes",
+            public.len(),
+            alg,
+            lengths
+                .iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(" or ")
+        ));
+    }
+    Ok(())
+}
+
+/// The peer RSA floor (#2479), refused under STS-KEYS-0274.
+fn rsa_floor(
+    public: &PKey<Public>,
+    key: &JwsKey,
+    keys: KeyPolicy,
+    policy: &dyn SignaturePolicy,
+) -> CryptoResult<()> {
+    match peer_rsa_key_problem(public, key.is_held_to_rfc_floor(), keys, policy)
+    {
+        Some(weak) => Err(CryptoError::coded(
+            format!("this JWS cannot be verified with {}.", weak),
+            codes::STS_KEYS_0274,
+        )),
+        None => Ok(()),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// THE `crit` HEADER PARAMETER (RFC 7515 section 4.1.11, RFC 7516 section
+// 4.1.13): extensions a recipient MUST understand. This service understands
+// none — `b64: false` (RFC 7797) is the usual one — so every well-formed
+// `crit` is refused as naming something not understood, and a malformed one
+// for its form.
+// ---------------------------------------------------------------------------
+
+/// `JOSE_REGISTERED_HEADER_PARAMS`: what RFC 7515, 7516 and 7518 define and
+/// `crit` may not list.
+const REGISTERED_HEADER_PARAMS: [&str; 20] = [
+    "alg", "jku", "jwk", "kid", "x5u", "x5c", "x5t", "x5t#S256", "typ", "cty",
+    "crit", "enc", "zip", "epk", "apu", "apv", "iv", "tag", "p2s", "p2c",
+];
+
+/// `joseCritProblem()`: what is wrong with a protected header's `crit`.
+fn crit_problem(header: &Map<String, Json>) -> Option<String> {
+    let crit = header.get("crit")?;
+    let Some(names) = crit.as_array().filter(|l| !l.is_empty()) else {
+        return Some(
+            "its \"crit\" header parameter is not a non-empty array of \
+             header parameter names (RFC 7515 section 4.1.11)"
+                .to_string(),
+        );
+    };
+    // The first name decides: nothing is understood, so no list is read past
+    // it, and Node's refusal of a name listed twice is never reached.
+    let Some(name) = names
+        .first()
+        .and_then(Json::as_str)
+        .filter(|n| !n.is_empty())
+    else {
+        return Some(
+            "its \"crit\" header parameter lists something that is not a \
+             header parameter name (RFC 7515 section 4.1.11)"
+                .to_string(),
+        );
+    };
+    if REGISTERED_HEADER_PARAMS.contains(&name) {
+        return Some(format!(
+            "its \"crit\" header parameter lists \"{}\", which RFC 7515, \
+             7516 or 7518 defines and \"crit\" may not list (RFC 7515 \
+             section 4.1.11)",
+            name
+        ));
+    }
+    if !header.contains_key(name) {
+        return Some(format!(
+            "its \"crit\" header parameter lists \"{}\", which the \
+             protected header does not carry (RFC 7515 section 4.1.11)",
+            name
+        ));
+    }
+    Some(format!(
+        "it marks the extension \"{}\" critical, and this service does not \
+         understand it, so it MUST be rejected (RFC 7515 section 4.1.11)",
+        name
+    ))
+}
+
+/// `refuseCriticalExtensions(header, kind)`: `kind` is `JWS` or `JWE`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn refuse_critical_extensions(
+    header: &Map<String, Json>,
+    kind: &str,
+) -> CryptoResult<()> {
+    match crit_problem(header) {
+        Some(problem) => Err(CryptoError::coded(
+            format!("this {} cannot be accepted: {}.", kind, problem),
+            codes::STS_KEYS_0271,
+        )),
+        None => Ok(()),
+    }
+}
+
 // --- the post-quantum algorithms and the composites -----------------------
 
 fn ml_dsa_key_type(name: &str) -> KeyType {
@@ -186,6 +481,53 @@ fn traditional_curve(traditional: Traditional) -> openssl::nid::Nid {
     }
 }
 
+/// The privateKey OCTET STRING of an ECPrivateKey that names no curve,
+/// which another producer may write and OpenSSL will not load.
+fn scalar_of_ec_private_key(der: &[u8]) -> Option<&[u8]> {
+    let [0x30, length, 0x02, 0x01, 0x01, 0x04, n, rest @ ..] = der else {
+        return None;
+    };
+    if usize::from(*length) != der.len() - 2 {
+        return None;
+    }
+    rest.get(..usize::from(*n))
+}
+
+/// The ECDSA half's scalar from either form (`ecPrivateKeyOf()`): the -03
+/// scalar, exactly the field's width, or a -07 ECPrivateKey, whose curve
+/// must be the algorithm's.
+fn traditional_scalar(
+    traditional: Traditional,
+    half: &[u8],
+) -> CryptoResult<BigNum> {
+    if half.len() == traditional.private_len() {
+        return Ok(BigNum::from_slice(half)?);
+    }
+    match EcKey::private_key_from_der(half) {
+        Ok(key) => {
+            if key.group().curve_name() != Some(traditional_curve(traditional))
+            {
+                return Err(CryptoError::new(
+                    "the ECDSA half of this composite private key is on \
+                     another curve than its algorithm's.",
+                ));
+            }
+            Ok(key.private_key().to_owned()?)
+        }
+        Err(e) => {
+            let scalar = scalar_of_ec_private_key(half).ok_or_else(|| {
+                CryptoError::new(format!(
+                    "the ECDSA half of this composite private key is neither \
+                     a {}-byte scalar nor an ECPrivateKey: {}",
+                    traditional.private_len(),
+                    e
+                ))
+            })?;
+            Ok(BigNum::from_slice(scalar)?)
+        }
+    }
+}
+
 fn traditional_private(
     traditional: Traditional,
     raw: &[u8],
@@ -194,7 +536,7 @@ fn traditional_private(
         Traditional::Es256 | Traditional::Es384 => {
             let group =
                 EcGroup::from_curve_name(traditional_curve(traditional))?;
-            let scalar = BigNum::from_slice(raw)?;
+            let scalar = traditional_scalar(traditional, raw)?;
             let point = ec_point_of(&group, &scalar)?;
             let key = EcKey::from_private_components(&group, &scalar, &point)?;
             Ok(PKey::from_ec_key(key)?)
@@ -216,6 +558,21 @@ fn traditional_public(
         Traditional::Es256 | Traditional::Es384 => {
             let group =
                 EcGroup::from_curve_name(traditional_curve(traditional))?;
+            // `x || y` (-03) or `0x04 || x || y` (-07); the caller held the
+            // length to the one or the other.
+            let raw =
+                match raw {
+                    [0x04, point @ ..]
+                        if raw.len() == traditional.public_len() + 1 =>
+                    {
+                        point
+                    }
+                    _ if raw.len() == traditional.public_len() => raw,
+                    _ => return Err(CryptoError::new(
+                        "the ECDSA half of this composite public key is not \
+                         a point of its curve",
+                    )),
+                };
             let half = raw.len() / 2;
             let x = BigNum::from_slice(&raw[..half])?;
             let y = BigNum::from_slice(&raw[half..])?;
@@ -246,13 +603,16 @@ fn composite_sign(
     message: &[u8],
 ) -> CryptoResult<Vec<u8>> {
     let trad_len = composite.traditional.private_len();
-    if private.len() != 32 + trad_len {
+    let ecdsa = composite.traditional.is_ecdsa();
+    if private.len() < 32 + trad_len
+        || (!ecdsa && private.len() != 32 + trad_len)
+    {
         return Err(CryptoError::new(format!(
-            "a {} private key is {} bytes — a 32-byte ML-DSA seed followed by \
-             a {}-byte traditional key; this one is {}.",
+            "a {} private key is a 32-byte ML-DSA seed followed by the \
+             traditional key ({} bytes{}); this one is {} bytes in total.",
             alg,
-            32 + trad_len,
             trad_len,
+            if ecdsa { ", or an ECPrivateKey" } else { "" },
             private.len()
         )));
     }
@@ -266,14 +626,24 @@ fn composite_sign(
         Some(composite.label.as_bytes()),
     )?;
     let trad = traditional_private(composite.traditional, &private[32..])?;
-    signature.extend(match composite.traditional {
-        Traditional::Es256 | Traditional::Es384 => ec_sign(
+    // In the key's own form (#2545): a key kept from before the draft's -07
+    // is the bare scalar and goes on signing `r || s`, because its published
+    // `pub` and `kid` were fixed when it was made; a -07 key signs DER.
+    signature.extend(if !ecdsa {
+        eddsa_sign(&trad, &m_prime)?
+    } else if private.len() == 32 + trad_len {
+        ec_sign(
             &trad,
             traditional_hash(composite.traditional),
             composite.traditional.signature_len(),
             &m_prime,
-        )?,
-        _ => eddsa_sign(&trad, &m_prime)?,
+        )?
+    } else {
+        openssl::sign::Signer::new(
+            traditional_hash(composite.traditional).message_digest(),
+            &trad,
+        )?
+        .sign_oneshot_to_vec(&m_prime)?
     });
     Ok(signature)
 }
@@ -297,9 +667,19 @@ fn composite_verify(
 ) -> CryptoResult<bool> {
     let (ml_pub, ml_sig) = ml_dsa_sizes(composite.ml_dsa);
     let trad = composite.traditional;
-    if signature.len() != ml_sig + trad.signature_len()
-        || public.len() != ml_pub + trad.public_len()
-    {
+    // The ML-DSA halves are fixed and the traditional ones follow. An ECDSA
+    // signature is `r || s` (-03) or a DER Ecdsa-Sig-Value (-07), at most two
+    // INTEGERs of the field with a sign byte each and three headers; its
+    // public key is `x || y` or one byte longer.
+    let sig_fits = if trad.is_ecdsa() {
+        (ml_sig + 8..=ml_sig + trad.signature_len() + 8)
+            .contains(&signature.len())
+    } else {
+        signature.len() == ml_sig + trad.signature_len()
+    };
+    let pub_fits = public.len() == ml_pub + trad.public_len()
+        || (trad.is_ecdsa() && public.len() == ml_pub + trad.public_len() + 1);
+    if !sig_fits || !pub_fits {
         return Ok(false);
     }
     let m_prime = composite_message(composite, message);
@@ -311,11 +691,18 @@ fn composite_verify(
         &signature[..ml_sig],
         Some(composite.label.as_bytes()),
     )?;
-    let trad_key = traditional_public(trad, &public[ml_pub..])?;
+    let Ok(trad_key) = traditional_public(trad, &public[ml_pub..]) else {
+        return Ok(false);
+    };
     let trad_sig = &signature[ml_sig..];
     let trad_ok = match trad {
         Traditional::Es256 | Traditional::Es384 => {
-            ec_verify(&trad_key, traditional_hash(trad), &m_prime, trad_sig)?
+            let hash = traditional_hash(trad);
+            Verifier::new(hash.message_digest(), &trad_key)?
+                .verify_oneshot(trad_sig, &m_prime)
+                .unwrap_or(false)
+                || (trad_sig.len() == trad.signature_len()
+                    && ec_verify(&trad_key, hash, &m_prime, trad_sig)?)
         }
         _ => eddsa_verify(&trad_key, &m_prime, trad_sig)?,
     };
@@ -406,8 +793,22 @@ pub fn verify_input(
     signature: &[u8],
     policy: KeyPolicy,
 ) -> CryptoResult<bool> {
+    verify_input_under(alg, key, input, signature, policy, &AcceptAll)
+}
+
+/// [`verify_input`] with the realm's RSA floor and what it recorded before
+/// it.
+fn verify_input_under(
+    alg: &str,
+    key: &JwsKey,
+    input: &[u8],
+    signature: &[u8],
+    policy: KeyPolicy,
+    signature_policy: &dyn SignaturePolicy,
+) -> CryptoResult<bool> {
     let row = alg_row(alg)?;
     if row.is_post_quantum() {
+        pq_key_problem(row, key)?;
         let (public, _) = akp_parts(key)?;
         return match row.family {
             Family::MlDsa { name, .. } | Family::SlhDsa { name } => {
@@ -427,9 +828,7 @@ pub fn verify_input(
         )));
     }
     if let Family::Hmac(hash) = row.family {
-        let Material::Secret(secret) = &key.material else {
-            return Err(CryptoError::new("an HMAC JWS needs a shared secret"));
-        };
+        let secret = hmac_secret_of(alg, key)?;
         if let Some(weak) = hmac_key_problem(secret, hash, policy) {
             return Err(CryptoError::new(format!(
                 "this JWS cannot be verified with {}.",
@@ -459,23 +858,16 @@ pub fn verify_input(
             e
         ))
     })?;
+    if let Some(wrong) = key_kind_problem(row, &public) {
+        return Err(wrong_kind(&wrong));
+    }
     match row.family {
         Family::Rsa(hash) | Family::RsaPss(hash) => {
-            if let Some(weak) = rsa_key_problem(&public, 2048, policy) {
-                return Err(CryptoError::new(format!(
-                    "this JWS cannot be verified with {}.",
-                    weak
-                )));
-            }
+            rsa_floor(&public, key, policy, signature_policy)?;
             let pss = matches!(row.family, Family::RsaPss(_));
             rsa_verify(&public, hash, pss, input, signature)
         }
-        Family::Ec { hash, curve, .. } => {
-            if !curve_matches(&public, curve) {
-                return Ok(false);
-            }
-            ec_verify(&public, hash, input, signature)
-        }
+        Family::Ec { hash, .. } => ec_verify(&public, hash, input, signature),
         Family::EdDsa => eddsa_verify(&public, input, signature),
         _ => Ok(false),
     }
@@ -509,9 +901,17 @@ fn traditional_pair(
                 &mut y,
                 &mut context,
             )?;
-            let mut public = x.to_vec_padded(half)?;
+            // -07's form of both (#2545).
+            let mut public = vec![0x04];
+            public.extend(x.to_vec_padded(half)?);
             public.extend(y.to_vec_padded(half)?);
-            Ok((key.private_key().to_vec_padded(half)?, public))
+            let scalar = key.private_key().to_vec_padded(half)?;
+            let curve = match traditional {
+                Traditional::Es384 => "P-384",
+                _ => "P-256",
+            };
+            let der = crate::pq_x509::ec_private_key_der(curve, &scalar)?;
+            Ok((der, public))
         }
         Traditional::Ed25519 => {
             let key = PKey::generate_ed25519()?;
@@ -692,14 +1092,20 @@ pub struct VerifyOptions<'a> {
 
 /// Verifies a compact JWS somebody else signed — a DPoP proof, a client
 /// assertion, a request object — and checks no claims: each profile checks
-/// its own. The realm's signature policy is not asked; see
-/// [`verify_compact_under`].
+/// its own. The ambient realm's signature policy is asked
+/// ([`crate::signature_policy::installed`]); [`verify_compact_under`] takes
+/// one.
 pub fn verify_compact(
     token: &str,
     key: &JwsKey,
     options: &VerifyOptions,
 ) -> CryptoResult<Verified> {
-    verify_compact_under(token, key, options, &AcceptAll)
+    verify_compact_under(
+        token,
+        key,
+        options,
+        &*crate::signature_policy::installed(),
+    )
 }
 
 /// A compact JWS read without being verified ([`decode_jws`]).
@@ -847,7 +1253,8 @@ pub fn signature_valid_under(
     policy: &dyn SignaturePolicy,
 ) -> CryptoResult<bool> {
     refuse_unacceptable_jws(policy, alg)?;
-    verify_input(alg, key, input, signature, key_policy)
+    let keys = policy.key_policy().unwrap_or(key_policy);
+    verify_input_under(alg, key, input, signature, keys, policy)
 }
 
 /// [`verify_compact`], asking the realm's signature policy after the
@@ -908,9 +1315,17 @@ pub fn verify_compact_under(
         )));
     }
     refuse_unacceptable_jws(policy, alg)?;
+    refuse_critical_extensions(&header, "JWS")?;
     alg_row(alg)?;
     let input = format!("{}.{}", parts[0], parts[1]);
-    if !verify_input(alg, key, input.as_bytes(), &signature, options.policy)? {
+    if !verify_input_under(
+        alg,
+        key,
+        input.as_bytes(),
+        &signature,
+        policy.key_policy().unwrap_or(options.policy),
+        policy,
+    )? {
         return Err(CryptoError::new(format!(
             "the {} signature does not verify.",
             alg
@@ -955,9 +1370,23 @@ pub struct ClaimChecks {
 /// rest in `jsonwebtoken`'s words, which callers distinguish.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClaimError {
-    Expired { expired_at: i64 },
+    Expired {
+        expired_at: i64,
+    },
     NotActive,
+    /// `exp` or `nbf` is present and is not a number (RFC 7519 sections
+    /// 4.1.4 and 4.1.5): never read as a token that does not expire.
+    NotANumber(&'static str),
     Invalid(String),
+}
+
+impl ClaimError {
+    /// The code Node marks, if any.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn code(&self) -> Option<ErrorCode> {
+        matches!(self, ClaimError::NotANumber(_))
+            .then_some(codes::STS_KEYS_0270)
+    }
 }
 
 impl std::fmt::Display for ClaimError {
@@ -965,6 +1394,9 @@ impl std::fmt::Display for ClaimError {
         match self {
             ClaimError::Expired { .. } => f.write_str("jwt expired"),
             ClaimError::NotActive => f.write_str("jwt not active"),
+            ClaimError::NotANumber(name) => {
+                write!(f, "invalid {} value", name)
+            }
             ClaimError::Invalid(message) => f.write_str(message),
         }
     }
@@ -977,20 +1409,24 @@ pub fn check_claims(
 ) -> Result<(), ClaimError> {
     let now = checks.now.unwrap_or_else(unix_now);
     let skew = checks.clock_tolerance;
-    if let Some(exp) = claims.get("exp") {
-        let exp = exp
+    // Both, before either is compared.
+    let time = |name: &'static str| match claims.get(name) {
+        None => Ok(None),
+        Some(value) => value
             .as_f64()
-            .ok_or_else(|| ClaimError::Invalid("invalid exp value".into()))?;
+            .filter(|n| n.is_finite())
+            .map(Some)
+            .ok_or(ClaimError::NotANumber(name)),
+    };
+    let (exp, nbf) = (time("exp")?, time("nbf")?);
+    if let Some(exp) = exp {
         if now as f64 > exp + skew as f64 {
             return Err(ClaimError::Expired {
                 expired_at: exp as i64,
             });
         }
     }
-    if let Some(nbf) = claims.get("nbf") {
-        let nbf = nbf
-            .as_f64()
-            .ok_or_else(|| ClaimError::Invalid("invalid nbf value".into()))?;
+    if let Some(nbf) = nbf {
         if ((now + skew) as f64) < nbf {
             return Err(ClaimError::NotActive);
         }
@@ -1032,6 +1468,17 @@ pub enum JwtError {
     Claims(ClaimError),
 }
 
+impl JwtError {
+    /// The code Node marked, if any.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn code(&self) -> Option<ErrorCode> {
+        match self {
+            JwtError::Signature(e) => e.code(),
+            JwtError::Claims(e) => e.code(),
+        }
+    }
+}
+
 impl std::fmt::Display for JwtError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -1042,11 +1489,11 @@ impl std::fmt::Display for JwtError {
 }
 
 /// Verifies a JWT and checks its claims — `verifyJws()`: the one entry
-/// point for "verify a JWT", for every algorithm. With no `algorithms`, the
-/// token's own alg is accepted for the algorithms `jsonwebtoken` could not
-/// do (EdDSA, ES256K and the post-quantum ones) and RS256 alone otherwise,
-/// as the Node module does. An RSA key under 2048 bits is refused here in
-/// both modes, as `jsonwebtoken` refused it.
+/// point for "verify a JWT", for every algorithm. THE CALLER NAMES THE
+/// ALGORITHMS: `None` and an empty list are refused (STS-KEYS-0258), never
+/// read off the token (RFC 8725 section 3.1). An RSA key under 2048 bits is refused here in
+/// both modes, as `jsonwebtoken` refused it. The ambient realm's signature
+/// policy is asked, as [`verify_compact`] asks it.
 pub fn verify_jws(
     token: &str,
     key: &JwsKey,
@@ -1054,7 +1501,14 @@ pub fn verify_jws(
     checks: &ClaimChecks,
     policy: KeyPolicy,
 ) -> Result<Json, JwtError> {
-    verify_jws_under(token, key, algorithms, checks, policy, &AcceptAll)
+    verify_jws_under(
+        token,
+        key,
+        algorithms,
+        checks,
+        policy,
+        &*crate::signature_policy::installed(),
+    )
 }
 
 /// [`verify_jws`] with the realm's signature policy asked.
@@ -1076,33 +1530,43 @@ pub fn verify_jws_under(
     policy: KeyPolicy,
     signature_policy: &dyn SignaturePolicy,
 ) -> Result<Json, JwtError> {
-    let peeked_alg = token
+    if algorithms.is_none_or(|l| l.is_empty() || l.contains(&"")) {
+        return Err(JwtError::Signature(CryptoError::coded(
+            "verifyJws: the caller must name the acceptable algorithms. A \
+             verifier that takes them from the token is the \
+             algorithm-confusion defect (RFC 8725 section 3.1).",
+            codes::STS_KEYS_0258,
+        )));
+    }
+    let peeked = token
         .split('.')
         .next()
         .and_then(|h| b64::decode_loose(h).ok())
-        .and_then(|bytes| serde_json::from_slice::<Json>(&bytes).ok())
-        .and_then(|h| h.get("alg").and_then(Json::as_str).map(str::to_string));
-    let own_signer = peeked_alg
-        .as_deref()
+        .and_then(|bytes| {
+            serde_json::from_slice::<Map<String, Json>>(&bytes).ok()
+        });
+    let own_signer = peeked
+        .as_ref()
+        .and_then(|h| h.get("alg").and_then(Json::as_str))
         .and_then(JwsAlg::by_name)
         .is_some_and(|row| {
             row.is_post_quantum()
                 || row.family == Family::EdDsa
                 || row.name == "ES256K"
         });
-    let fallback: Vec<&str> = match (&peeked_alg, own_signer) {
-        (Some(alg), true) => vec![alg.as_str()],
-        _ => vec!["RS256"],
-    };
-    if let (None, Some(alg)) = (algorithms, peeked_alg.as_deref()) {
-        refuse_unacceptable_jws(signature_policy, alg)
-            .map_err(JwtError::Signature)?;
+    let allowed = algorithms.unwrap_or_default();
+    let keys = signature_policy.key_policy().unwrap_or(policy);
+    if !own_signer {
+        library_checks(
+            token,
+            key,
+            allowed,
+            peeked.as_ref(),
+            keys,
+            signature_policy,
+        )
+        .map_err(JwtError::Signature)?;
     }
-    let allowed = algorithms.unwrap_or(&fallback);
-    let policy = KeyPolicy {
-        weak_rsa_allowed: policy.weak_rsa_allowed && own_signer,
-        ..policy
-    };
     let verified = verify_compact_under(
         token,
         key,
@@ -1115,8 +1579,74 @@ pub fn verify_jws_under(
     )
     .map_err(JwtError::Signature)?;
     let claims = verified.claims.unwrap_or(Json::Null);
-    check_claims(&claims, checks).map_err(JwtError::Claims)?;
+    check_claims(&claims, checks).map_err(|e| {
+        // `jsonwebtoken` refuses these in the same words and marks nothing.
+        JwtError::Claims(match e {
+            ClaimError::NotANumber(_) if !own_signer => {
+                ClaimError::Invalid(e.to_string())
+            }
+            other => other,
+        })
+    })?;
     Ok(claims)
+}
+
+/// Whether an id-RSASSA-PSS key's AlgorithmIdentifier has parameters.
+fn names_pss_parameters(key: &PKeyRef<Public>) -> bool {
+    use crate::der_lite as der;
+    let Ok(spki) = key.public_key_to_der() else {
+        return false;
+    };
+    der::read(&spki)
+        .and_then(|outer| der::children(outer.content))
+        .and_then(|parts| der::children(parts.first()?.content))
+        .is_some_and(|algorithm| algorithm.len() > 1)
+}
+
+/// What `verifyJws()` asks before it hands RS, PS, ES and HS tokens to
+/// `jsonwebtoken`, in its order: `crit` ahead of the caller's list, then the
+/// RSA floor ahead of the accept list. The rest is the shared verifier's.
+fn library_checks(
+    token: &str,
+    key: &JwsKey,
+    allowed: &[&str],
+    peeked: Option<&Map<String, Json>>,
+    keys: KeyPolicy,
+    policy: &dyn SignaturePolicy,
+) -> CryptoResult<()> {
+    let Some(header) = peeked else {
+        return Ok(());
+    };
+    let parts: Vec<&str> = token.split('.').collect();
+    if let [header, payload, signature] = parts[..] {
+        b64::decode_strict(header, "JWS protected header")?;
+        b64::decode_strict(payload, "JWS payload")?;
+        b64::decode_strict(signature, "JWS signature")?;
+    }
+    refuse_critical_extensions(header, "JWS")?;
+    let alg = header.get("alg").and_then(Json::as_str).unwrap_or("");
+    let rsa = JwsAlg::by_name(alg).is_some_and(|r| {
+        matches!(r.family, Family::Rsa(_) | Family::RsaPss(_))
+    });
+    if !rsa || !allowed.contains(&alg) {
+        return Ok(());
+    }
+    let Ok(public) = key.public_key() else {
+        return Ok(());
+    };
+    rsa_floor(&public, key, keys, policy)?;
+    // `jsonwebtoken` takes an RSASSA-PSS key only where its own parameters
+    // name the algorithm's digest; OpenSSL holds a key that names one to it.
+    if public.id() == Id::RSA_PSS && !names_pss_parameters(&public) {
+        // error-code: none — the library's refusal, which Node marks nothing
+        // on; the caller's own code is recorded.
+        return Err(CryptoError::new(format!(
+            "Invalid key for this operation, its RSA-PSS parameters do not \
+             meet the requirements of \"alg\" {}.",
+            alg
+        )));
+    }
+    Ok(())
 }
 
 /// A JWK's EC curve name, for a caller choosing an alg from a key.

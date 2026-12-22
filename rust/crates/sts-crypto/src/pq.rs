@@ -366,6 +366,19 @@ extern "C" {
     ) -> std::os::raw::c_long;
 }
 
+/// `X509_V_ERR_APPLICATION_VERIFICATION`: the verdict an application gives a
+/// chain OpenSSL verified, which OpenSSL never gives one itself. Here
+/// because naming a verdict by number is `unsafe` in rust-openssl.
+#[tracing::instrument(level = "debug")]
+pub fn application_verdict() -> openssl::x509::X509VerifyResult {
+    // SAFETY: from_raw() only stores the number.
+    unsafe {
+        openssl::x509::X509VerifyResult::from_raw(
+            openssl_sys::X509_V_ERR_APPLICATION_VERIFICATION,
+        )
+    }
+}
+
 /// Sets how long a session made by a context may be resumed, in seconds
 /// (`SSL_CTX_set_timeout`), as node's `sessionTimeout` does.
 #[tracing::instrument(level = "debug", skip(builder))]
@@ -412,6 +425,95 @@ pub fn set_connection_session_id_context(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #3082: a verdict given in the verify callback is the session's, so a
+    /// resumption, which hands over the leaf alone, still answers it.
+    #[test]
+    fn an_application_verdict_is_resumed_with_the_session() {
+        use openssl::ssl::{
+            SslConnector, SslContext, SslMethod, SslSessionCacheMode,
+            SslStream, SslVerifyMode,
+        };
+        use std::io::{Read, Write};
+        use std::sync::{Arc, Mutex};
+
+        let group = openssl::ec::EcGroup::from_curve_name(
+            openssl::nid::Nid::X9_62_PRIME256V1,
+        )
+        .unwrap();
+        let key =
+            PKey::from_ec_key(openssl::ec::EcKey::generate(&group).unwrap())
+                .unwrap();
+        let mut b = openssl::x509::X509::builder().unwrap();
+        b.set_pubkey(&key).unwrap();
+        let day = |n| openssl::asn1::Asn1Time::days_from_now(n).unwrap();
+        b.set_not_before(&day(0)).unwrap();
+        b.set_not_after(&day(1)).unwrap();
+        b.sign(&key, openssl::hash::MessageDigest::sha256())
+            .unwrap();
+        let cert = b.build();
+
+        let mut b = SslContext::builder(SslMethod::tls_server()).unwrap();
+        b.set_certificate(&cert).unwrap();
+        b.set_private_key(&key).unwrap();
+        b.set_session_id_context(b"t").unwrap();
+        b.set_verify_callback(SslVerifyMode::PEER, |_, ctx| {
+            ctx.set_error(application_verdict());
+            true
+        });
+        let server = b.build();
+        let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = socket.local_addr().unwrap();
+        let serving = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            for _ in 0..2 {
+                let ssl = openssl::ssl::Ssl::new(&server).unwrap();
+                let mut tls =
+                    SslStream::new(ssl, socket.accept().unwrap().0).unwrap();
+                tls.accept().unwrap();
+                seen.push((
+                    tls.ssl().session_reused(),
+                    tls.ssl().verify_result(),
+                ));
+                tls.write_all(b"x").unwrap();
+            }
+            seen
+        });
+
+        let mut c = SslConnector::builder(SslMethod::tls_client()).unwrap();
+        c.set_verify(SslVerifyMode::NONE);
+        c.set_certificate(&cert).unwrap();
+        c.set_private_key(&key).unwrap();
+        c.set_session_cache_mode(SslSessionCacheMode::CLIENT);
+        let kept = Arc::new(Mutex::new(None));
+        let keep = kept.clone();
+        c.set_new_session_callback(move |_, session| {
+            *keep.lock().unwrap() = Some(session);
+        });
+        let client = c.build();
+        for _ in 0..2 {
+            let mut ssl =
+                client.configure().unwrap().into_ssl("localhost").unwrap();
+            if let Some(session) = kept.lock().unwrap().take() {
+                // SAFETY: the session is this same context's.
+                unsafe { ssl.set_session(&session) }.unwrap();
+            }
+            let tcp = std::net::TcpStream::connect(at).unwrap();
+            let mut tls = SslStream::new(ssl, tcp).unwrap();
+            tls.connect().unwrap();
+            tls.read_exact(&mut [0]).unwrap();
+            // OpenSSL does not resume a session whose connection was
+            // dropped without a close_notify.
+            tls.shutdown().unwrap();
+        }
+        assert_eq!(
+            serving.join().unwrap(),
+            [
+                (false, application_verdict()),
+                (true, application_verdict())
+            ]
+        );
+    }
 
     fn public_of(key: &PKey<Private>, alg: &str) -> PKey<Public> {
         let raw = key.raw_public_key().unwrap();

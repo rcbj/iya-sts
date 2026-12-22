@@ -230,10 +230,14 @@ async function jwe() {
 // A PBES2 JWE with its header's `p2c` replaced: the ciphertext no longer
 // matters, because the count is refused before anything is derived.
 function withP2c(compact, p2c) {
+  return withHeader(compact, { p2c: p2c });
+}
+
+function withHeader(compact, members) {
   const parts = compact.split('.');
   const header = JSON.parse(Buffer.from(parts[0], 'base64url')
     .toString('utf8'));
-  header.p2c = p2c;
+  Object.assign(header, members);
   parts[0] = Buffer.from(JSON.stringify(header), 'utf8')
     .toString('base64url');
   return parts.join('.');
@@ -277,7 +281,13 @@ async function jweRefusals() {
     // npm-tests runs in development, whose floor is RFC 7518's 1000.
     await refused('async', withP2c(compact, 999), 1000);
     await refused('async', withP2c(compact, '12x'), 1000);
+    await refused('async', withP2c(compact, 600001), 1000);
     await refused('async', withP2c(compact, 1000001), 1000);
+    // RFC 7516 section 4.1.13, on both doors, before the count is looked at.
+    const critical = withHeader(compact, { crit: ['b64'], b64: false,
+                                           p2c: 1 });
+    await refused('sync', critical, null);
+    await refused('async', critical, 1000);
   }
   return out;
 }
@@ -517,7 +527,9 @@ function xmlPolicyNow() {
     joseSigningAlgorithms: settingList('keys.signingAlgorithms'),
     joseAcceptedAlgorithms: settingList('keys.acceptedSigningAlgorithms'),
     omitsUnapprovedCurves: mode.omitsUnapprovedSigningCurves(),
-    allowsLegacyHashes: mode.allowsLegacyHashes()
+    allowsLegacyHashes: mode.allowsLegacyHashes(),
+    minRsaBits: Number(config.value('saml.xmlSignatureMinRsaBits')),
+    rsaExemptKeys: settingList('saml.xmlSignatureRsaExemptKeys')
   };
 }
 
@@ -540,6 +552,7 @@ function xmldsig() {
     verify.push({ name: name, xml: xml, element: element,
                   certPem: opts.certPem || null,
                   publicKeyPem: opts.publicKeyPem || null,
+                  nested: opts.nested === true,
                   verdict: verdictOf(crypto.verifyXmlSignature(xml,
                     Object.assign({ element: element }, opts))) });
   };
@@ -661,6 +674,38 @@ function xmldsig() {
     check('a nested assertion, ' + which, outer, 'Assertion', rsaPub);
   });
   check('not XML', '<a><b></a>', 'Assertion', rsaPub);
+  // WRAPPING (216eaace7): an unsigned root of the same name around a
+  // genuinely signed one, and the signed one placed first inside another
+  // root. Only the root is a candidate, unless `nested` is asked.
+  const bare = base.replace(/^<\?xml[^>]*\?>\s*/, '');
+  const wrapped = '<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:' +
+    'assertion" ID="_evil"><saml:Subject>mallory</saml:Subject>' + bare +
+    '</saml:Assertion>';
+  check('an unsigned root around a signed one', wrapped, 'Assertion', rsaPub);
+  check('an unsigned root around a signed one, nested', wrapped, 'Assertion',
+        Object.assign({ nested: true }, rsaPub));
+  check('no such element, nested', base, 'Response',
+        Object.assign({ nested: true }, rsaPub));
+  check('an unsigned element, nested', base, 'Subject',
+        Object.assign({ nested: true }, rsaPub));
+  // ONE SignedInfo AND ONE SignatureValue, in the namespace (93a864402).
+  const signedInfo = /<ds:SignedInfo[\s\S]*<\/ds:SignedInfo>/.exec(base)[0];
+  const signatureValue =
+    /<ds:SignatureValue>[^<]*<\/ds:SignatureValue>/.exec(base)[0];
+  check('two SignedInfo', base.replace(signedInfo, signedInfo + signedInfo),
+        'Assertion', rsaPub);
+  check('two SignatureValue', base.replace(signatureValue,
+    signatureValue + signatureValue), 'Assertion', rsaPub);
+  check('a foreign SignedInfo', base.replace(signedInfo,
+    '<x:SignedInfo xmlns:x="urn:x"/>' + signedInfo), 'Assertion', rsaPub);
+  check('no SignatureValue', base.replace(signatureValue, ''), 'Assertion',
+        rsaPub);
+  // Transforms: a foreign container, a second one, a foreign child.
+  const transforms = /<ds:Transforms>[\s\S]*<\/ds:Transforms>/.exec(base)[0];
+  check('a foreign Transforms', base.replace(transforms, transforms +
+    '<x:Transforms xmlns:x="urn:x"/>'), 'Assertion', rsaPub);
+  check('a Transforms in no namespace', base.replace(transforms, transforms +
+    '<Transforms/>'), 'Assertion', rsaPub);
   // An HMAC needs a shared key (#658): a certificate cannot check one.
   check('an HMAC method', base.replace(MORE + 'rsa-sha256',
                                        MORE + 'hmac-sha256'),
@@ -682,6 +727,23 @@ function xmldsig() {
   check('a DOCTYPE', '<!DOCTYPE Assertion>' + base, 'Assertion', rsaPub);
   check('an ENTITY in a comment', base.replace('<!-- a comment -->',
     '<!-- <!ENTITY x "y"> -->'), 'Assertion', rsaPub);
+
+  // ONE ELEMENT VERIFIED AS A ROOT: verifyXmlElementSignature() over a
+  // nested element, by its place among the document's elements of the name.
+  const elements = [];
+  [['a signed assertion in a response', '<samlp:Response xmlns:samlp="urn:' +
+    'oasis:names:tc:SAML:2.0:protocol" ID="_o1">' + bare +
+    '</samlp:Response>', 0],
+   ['the unsigned outer one', wrapped, 0],
+   ['the signed inner one', wrapped, 1]].forEach(function (row) {
+    const xmldom = require(path.join(ROOT, 'common', 'xml_parser.js'));
+    const element = new xmldom.DOMParser().parseFromString(row[1], 'text/xml')
+      .getElementsByTagNameNS('*', 'Assertion')[row[2]];
+    elements.push({ name: row[0], xml: row[1], element: 'Assertion',
+                    at: row[2], publicKeyPem: rsaPub.publicKeyPem,
+                    verdict: verdictOf(crypto.verifyXmlElementSignature(
+                      element, rsaPub)) });
+  });
 
   // The general engine, in every other method crypto.js verifies.
   const general = [];
@@ -798,7 +860,14 @@ function xmldsig() {
   };
   const k1 = generalNamed('general ecdsa-sha3-256 ec');
   const p192 = generalNamed('general ecdsa-sha256 ec');
+  const rsaDigest = nodeCrypto.createHash('sha256').update(
+    nodeCrypto.createPublicKey(keys.rsa.publicKeyPem)
+      .export({ type: 'spki', format: 'der' })).digest('hex');
+  const sha224 = generalNamed('general rsa-sha224 rsa');
+  const ripemd = generalNamed('general rsa-ripemd160 rsa');
   const toVerify = {
+    'rsa-sha224': [sha224.signed, sha224.publicKeyPem],
+    'rsa-ripemd160': [ripemd.signed, ripemd.publicKeyPem],
     'rsa-sha256': [base, keys.rsa.publicKeyPem],
     'rsa-sha384': [base384, keys.rsa.publicKeyPem],
     'ecdsa-sha256': [es256, keys.p256.publicKeyPem],
@@ -827,7 +896,20 @@ function xmldsig() {
     ['product, ES256K listed', [['global.mode', 'product'],
                                 ['keys.acceptedSigningAlgorithms',
                                  'ES256K,RS256']],
-     ['ecdsa secp256k1'], [], []]
+     ['ecdsa secp256k1'], [], []],
+    // The RSA floor (ASVS 5.0.0 11.2.3) and the weak hashes (#2584, #3037).
+    ['product, the RSA key exempt', [['global.mode', 'product'],
+      ['saml.xmlSignatureRsaExemptKeys', rsaDigest]],
+     ['rsa-sha256', 'rsa-sha224', 'rsa-ripemd160'], [], ['rsa-sha256']],
+    ['product, no RSA floor', [['global.mode', 'product'],
+      ['saml.xmlSignatureMinRsaBits', 0]],
+     ['rsa-sha256', 'rsa-sha224', 'rsa-ripemd160'], [], []],
+    ['product, no RSA floor, SHA-224 listed', [['global.mode', 'product'],
+      ['saml.xmlSignatureMinRsaBits', 0],
+      ['saml.acceptedSignatureAlgorithms', 'RS256,RSA-SHA224']],
+     ['rsa-sha256', 'rsa-sha224', 'rsa-ripemd160'], [], []],
+    ['a floor in development', [['saml.xmlSignatureMinRsaBits', 3072]],
+     ['rsa-sha256', 'ecdsa-sha256'], [], ['rsa-sha256']]
   ];
   const policies = SCENARIOS.map(function (scenario) {
     return underSettings(scenario[1], function () {
@@ -884,10 +966,258 @@ function xmldsig() {
   Object.keys(keys).forEach(function (k) {
     delete keys[k].privRaw;
   });
-  return { policy: xmlPolicyNow(),
+  return { policy: xmlPolicyNow(), elements: elements,
            registry: xmlRegistry(),
            keys: keys, signed: signed, verify: verify, general: general,
            queries: queries, queryChecks: queryChecks, policies: policies };
+}
+
+// WHAT THE JOSE VERIFIERS REFUSE BEFORE A SIGNATURE IS CHECKED (#1368 and
+// after): `crit` (STS-KEYS-0271), a key of another kind (0272), an AKP key
+// of the wrong shape (0295), a time claim that is no number (0270), no
+// algorithm list (0258) and a peer RSA key under the floor (0274), through
+// verifyCompactJws() and verifyJws(), with the settings each runs under.
+function jwsRefusals() {
+  const errorCodes = require(path.join(ROOT, 'common', 'error_codes.js'));
+  const pemOf = function (key, type) {
+    return key.export({ type: type, format: 'pem' });
+  };
+  const pair = function (kind, options) {
+    const made = nodeCrypto.generateKeyPairSync(kind, options);
+    return { priv: made.privateKey, pem: pemOf(made.publicKey, 'spki'),
+             jwk: kind === 'rsa-pss' ? null
+               : made.publicKey.export({ format: 'jwk' }) };
+  };
+  const rsa = pair('rsa', { modulusLength: 2048 });
+  const rsa1024 = pair('rsa', { modulusLength: 1024 });
+  const rsa3072 = pair('rsa', { modulusLength: 3072 });
+  const pss = pair('rsa-pss', { modulusLength: 2048 });
+  const ec = pair('ec', { namedCurve: 'P-256' });
+  const ec384 = pair('ec', { namedCurve: 'P-384' });
+  const k1 = pair('ec', { namedCurve: 'secp256k1' });
+  const ed = pair('ed25519');
+  const ed448 = pair('ed448');
+  const secret = nodeCrypto.randomBytes(32);
+  const ml = pqJose.generate('ML-DSA-44');
+  const comp = pqJose.generate('ML-DSA-44-ES256');
+  const akp = function (alg, pub) {
+    return pqJose.akpPublicJwk(alg, pub);
+  };
+  const mlJwk = akp('ML-DSA-44', ml.pub);
+  const token = function (alg, key, claims, header) {
+    const enc = function (o) {
+      return Buffer.from(typeof o === 'string' ? o : JSON.stringify(o))
+        .toString('base64url');
+    };
+    const input = enc(Object.assign({ alg: alg }, header || {})) + '.' +
+      enc(claims || { sub: 'alice' });
+    const bytes = Buffer.from(input, 'ascii');
+    const signature = /^(HS|RS|PS|ES(256|384|512)$)/.test(alg)
+      ? nodeSignature(alg, key, bytes)
+      : crypto.jwsSignatureOver(alg, key, bytes);
+    return input + '.' + Buffer.from(signature).toString('base64url');
+  };
+  const rs = token('RS256', rsa.priv);
+  const hs = token('HS256', secret);
+  const eddsa = token('EdDSA', ed.priv);
+  const mlToken = token('ML-DSA-44', ml.priv);
+  const oct = { kty: 'oct', k: secret.toString('base64url') };
+  const PRODUCT = [['global.mode', 'product']];
+  const rows = [
+    ['RS256', rs, { pem: rsa.pem }, ['RS256']],
+    ['the composite', token('ML-DSA-44-ES256', comp.priv),
+     { jwk: akp('ML-DSA-44-ES256', comp.pub) }, ['ML-DSA-44-ES256']],
+    ['no list', rs, { pem: rsa.pem }, []],
+    ['HS256 with an RSA PEM', hs, { pem: rsa.pem }, ['HS256']],
+    ['HS256 with an RSA JWK', hs, { jwk: rsa.jwk }, ['HS256']],
+    ['HS256 keyed by PEM text',
+     token('HS256', Buffer.from(rsa.pem)),
+     { secret: Buffer.from(rsa.pem).toString('base64url') }, ['HS256']],
+    ['HS256 with the secret', hs, { secret: oct.k }, ['HS256']],
+    ['RS256 with an EC key', rs, { pem: ec.pem }, ['RS256']],
+    ['RS256 with an RSA-PSS key', rs, { pem: pss.pem }, ['RS256']],
+    ['PS256 with an RSA-PSS key', token('PS256', pss.priv),
+     { pem: pss.pem }, ['PS256']],
+    ['ES256 with a P-384 key', token('ES256', ec.priv), { jwk: ec384.jwk },
+     ['ES256']],
+    ['ES256K with a P-256 key', token('ES256K', k1.priv), { jwk: ec.jwk },
+     ['ES256K']],
+    ['ES256K', token('ES256K', k1.priv), { jwk: k1.jwk }, ['ES256K']],
+    ['EdDSA with an EC key', eddsa, { jwk: ec.jwk }, ['EdDSA']],
+    ['EdDSA with an RSA key', eddsa, { pem: rsa.pem }, ['EdDSA']],
+    ['EdDSA with Ed448', token('EdDSA', ed448.priv), { jwk: ed448.jwk },
+     ['EdDSA']],
+    ['ML-DSA with its key', mlToken, { jwk: mlJwk }, ['ML-DSA-44']],
+    ['ML-DSA, an AKP key with no alg', mlToken,
+     { jwk: { kty: 'AKP', pub: mlJwk.pub } }, ['ML-DSA-44']],
+    ['ML-DSA, an AKP key for another alg', mlToken,
+     { jwk: Object.assign({}, mlJwk, { alg: 'ML-DSA-65' }) },
+     ['ML-DSA-44']],
+    ['ML-DSA, an EC JWK', mlToken, { jwk: ec.jwk }, ['ML-DSA-44']],
+    ['ML-DSA, a short pub', mlToken,
+     { jwk: akp('ML-DSA-44', ml.pub.subarray(0, 100)) }, ['ML-DSA-44']],
+    ['a composite, a short pub', token('ML-DSA-44-ES256', comp.priv),
+     { jwk: akp('ML-DSA-44-ES256', comp.pub.subarray(0, 1300)) },
+     ['ML-DSA-44-ES256']],
+    ['a 1024-bit key', token('RS256', rsa1024.priv), { pem: rsa1024.pem },
+     ['RS256']],
+    ['a 1024-bit key in product', token('RS256', rsa1024.priv),
+     { pem: rsa1024.pem }, ['RS256'], {}, PRODUCT],
+    ['a 2048-bit peer key in product', rs, { pem: rsa.pem }, ['RS256'], {},
+     PRODUCT],
+    ['a 2048-bit key held to RFC 7518 in product', rs, { pem: rsa.pem },
+     ['RS256'], { rfcRsaFloor: true }, PRODUCT],
+    ['a 3072-bit key in product', token('PS256', rsa3072.priv),
+     { pem: rsa3072.pem }, ['PS256'], {}, PRODUCT],
+    ['a 2048-bit key in product, the floor lowered', rs, { pem: rsa.pem },
+     ['RS256'], {}, PRODUCT.concat([['keys.peerRsaMinBits', 2048]])],
+    ['a 3072-bit floor in development', rs, { pem: rsa.pem }, ['RS256'], {},
+     [['keys.peerRsaMinBits', 3072]]]
+  ];
+  [['b64', { crit: ['b64'], b64: false }],
+   ['exp', { crit: ['exp'], exp: 1 }],
+   ['two', { crit: ['one', 'two'], one: 1, two: 2 }],
+   ['empty', { crit: [] }],
+   ['not a list', { crit: 'b64', b64: false }],
+   ['null', { crit: null }],
+   ['a number', { crit: [1] }],
+   ['an empty name', { crit: [''] }],
+   ['registered', { crit: ['kid'], kid: 'x' }],
+   ['not carried', { crit: ['b64'] }]].forEach(function (row) {
+    rows.push(['crit: ' + row[0], token('RS256', rsa.priv, null, row[1]),
+               { pem: rsa.pem }, ['RS256']]);
+    rows.push(['crit, EdDSA: ' + row[0],
+               token('EdDSA', ed.priv, null, row[1]), { jwk: ed.jwk },
+               ['EdDSA']]);
+  });
+  // Ahead of the caller's list on the library path, after it on the other.
+  rows.push(['crit and an unlisted alg',
+             token('RS256', rsa.priv, null, { crit: ['b64'], b64: false }),
+             { pem: rsa.pem }, ['ES256']]);
+  ['"exp":"soon"', '"exp":null', '"exp":true', '"nbf":"now"',
+   '"exp":1,"nbf":"now"', '"exp":1', '"nbf":99999999999',
+   '"exp":99999999999.5', '"exp":[1]'].forEach(function (claims) {
+    rows.push([claims, token('RS256', rsa.priv, '{' + claims + '}'),
+               { pem: rsa.pem }, ['RS256']]);
+    rows.push([claims + ', EdDSA', token('EdDSA', ed.priv,
+                                         '{' + claims + '}'),
+               { jwk: ed.jwk }, ['EdDSA']]);
+  });
+  const run = function (fn) {
+    try {
+      return { ok: true, claims: fn() };
+    } catch (e) {
+      return { ok: false, code: errorCodes.codeOf(e) || '',
+               message: e.message };
+    }
+  };
+  return rows.map(function (row) {
+    const key = row[2].secret ? Buffer.from(row[2].secret, 'base64url')
+      : (row[2].jwk || row[2].pem);
+    const options = Object.assign({ algorithms: row[3] }, row[4] || {});
+    return underSettings(row[5] || [], function () {
+      return { name: row[0], token: row[1], key: row[2], algorithms: row[3],
+               rfcRsaFloor: options.rfcRsaFloor === true,
+               settings: row[5] || [],
+               compact: run(function () {
+                 return crypto.verifyCompactJws(row[1], key, options).claims;
+               }),
+               jws: run(function () {
+                 return crypto.verifyJws(row[1], key, options);
+               }) };
+    });
+  });
+}
+
+// THE REALM'S SIGNATURE POLICY (#1368): what signature_policy.ts's
+// acceptCause() and signCause() answer for every spelling of every surface
+// that has a list, under settings that change the answer. `verified` is
+// what the JOSE chokepoint then does with a token in each algorithm.
+function signaturePolicyVectors() {
+  const policy = require(path.join(ROOT, 'common', 'signature_policy.js'));
+  const registry = require(path.join(ROOT, 'common', 'crypto_impl',
+                                     'algorithm_registry.js'));
+  const SURFACES = ['jose', 'cose', 'httpsig', 'xml', 'di'];
+  const SCENARIOS = [
+    ['the defaults', []],
+    ['product', [['global.mode', 'product']]],
+    ['a JOSE accept list',
+     [['keys.acceptedSigningAlgorithms', 'RS256,ML-DSA-65']]],
+    ['a JOSE accept list, spaced',
+     [['keys.acceptedSigningAlgorithms', ' RS256 , ES256 ']]],
+    ['ES256K listed in product', [['global.mode', 'product'],
+      ['keys.acceptedSigningAlgorithms', 'RS256,ES256K']]],
+    ['ES256K signed with in product', [['global.mode', 'product'],
+      ['keys.signingAlgorithms', 'ES256K']]],
+    ['post-quantum off', [['keys.postQuantumSigning', false]]],
+    ['pqcOnly', [['keys.pqcOnly', true]]],
+    ['EdDSA on', [['keys.eddsaSigning', true]]],
+    ['a JOSE sign list', [['keys.signingAlgorithms', 'ES384']]],
+    ['a COSE accept list', [['cose.acceptedAlgorithms', 'ES256,ML-DSA-44']]],
+    ['a COSE sign list', [['cose.algorithms', 'ES256,ML-DSA-65-ES384']]],
+    ['a COSE sign list, post-quantum off',
+     [['cose.algorithms', 'ES256,ML-DSA-65-ES384'],
+      ['keys.postQuantumSigning', false]]],
+    ['an HTTP signature accept list',
+     [['oauth2.httpSignatureAcceptedAlgorithms', 'ES256,RS256']]]
+  ];
+  const secret = nodeCrypto.randomBytes(64);
+  const rsa = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const p256 = nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const k1 = nodeCrypto.generateKeyPairSync('ec',
+                                            { namedCurve: 'secp256k1' });
+  const pem = function (key, type) {
+    return key.export({ type: type, format: 'pem' });
+  };
+  const tokens = [['RS256', rsa], ['PS256', rsa], ['ES256', p256],
+                  ['ES256K', k1]].map(function (row) {
+    return { alg: row[0], publicKeyPem: pem(row[1].publicKey, 'spki'),
+             token: crypto.signJws({ sub: row[0] },
+                                   pem(row[1].privateKey, 'pkcs8'),
+                                   { algorithm: row[0], noTimestamp: true }) };
+  });
+  tokens.push({ alg: 'HS256', secret: secret.toString('base64url'),
+                token: crypto.signJws({ sub: 'HS256' }, secret,
+                  { algorithm: 'HS256', noTimestamp: true }) });
+  const errorCodes = require(path.join(ROOT, 'common', 'error_codes.js'));
+  return { tokens: tokens, scenarios: SCENARIOS.map(function (scenario) {
+    return underSettings(scenario[1], function () {
+      const causes = [];
+      SURFACES.forEach(function (surface) {
+        registry.on(surface).forEach(function (row) {
+          const name = String(row[surface]);
+          causes.push({ surface: surface, alg: name,
+                        accept: policy.acceptCause(surface, name),
+                        sign: policy.signCause(surface, name) });
+        });
+      });
+      causes.push({ surface: 'jose', alg: 'none',
+                    accept: policy.acceptCause('jose', 'none'),
+                    sign: policy.signCause('jose', 'none') });
+      return { name: scenario[0], settings: scenario[1], causes: causes,
+               verified: tokens.map(function (one) {
+                 const key = one.secret ? secret : one.publicKeyPem;
+                 const run = function (fn) {
+                   try {
+                     fn();
+                     return { ok: true };
+                   } catch (e) {
+                     return { ok: false, code: errorCodes.codeOf(e) || '',
+                              message: e.message };
+                   }
+                 };
+                 return { alg: one.alg,
+                          compact: run(function () {
+                            crypto.verifyCompactJws(one.token, key,
+                              { algorithms: [one.alg] });
+                          }),
+                          jws: run(function () {
+                            crypto.verifyJws(one.token, key,
+                              { algorithms: [one.alg] });
+                          }) };
+               }) };
+    });
+  }) };
 }
 
 // The XML rows of the one algorithm registry (#1368), as crypto.js reads
@@ -1098,7 +1428,11 @@ function xmlenc() {
 // the deterministic derivations (deriveDek(), deriveSharedCredential(),
 // kekBytes()) — which Rust must reproduce byte for byte.
 function secrets() {
-  const kekText = 'an operator\'s passphrase long enough to be a KEK';
+  // A passphrase is not a key since 815bc0756 (STS-KEYS-0262); what is left
+  // that is neither hex nor base64 is a raw key file's unprintable octets.
+  const kekText = Buffer.concat([Buffer.from([0xff, 1, 0x80, 7]),
+                                 nodeCrypto.randomBytes(40)])
+    .toString('utf8').trim() + '\u0001\ufffd';
   const kekHex = nodeCrypto.randomBytes(32).toString('hex');
   const kekB64 = nodeCrypto.randomBytes(48).toString('base64');
   const hotp = [];
@@ -1118,13 +1452,60 @@ function secrets() {
                   'x'.repeat(300)].map(function (plain) {
     return { plain: plain, stored: crypto.hashSecret(plain) };
   });
-  const envelopes = ['aes-256-gcm', 'aes-256-siv'].map(function (alg) {
-    const key = crypto.generateDek(alg);
-    const id = crypto.generateDekId();
-    return { alg: alg, key: key.toString('base64'), id: id,
-             plain: 'a value é 中',
-             sealed: crypto.encryptWithDek(id, key, 'a value é 中',
-                                           'vectors') };
+  const envelopes = [];
+  ['aes-256-gcm', 'aes-256-siv'].forEach(function (alg) {
+    [null, 'person|default|0b1c|totp-secret'].forEach(function (binding) {
+      const key = crypto.generateDek(alg);
+      const id = crypto.generateDekId();
+      const cls = binding ? 'totp-secret' : null;
+      envelopes.push({ alg: alg, key: key.toString('base64'), id: id,
+        plain: 'a value é 中', cls: cls, binding: binding,
+        sealed: crypto.encryptWithDek(id, key, 'a value é 中', 'vectors',
+          binding ? { cls: cls, digest: crypto.bindingDigest(binding) }
+                  : undefined) });
+    });
+  });
+  // What decryptWithDek() refuses: an unread version, a bound value with no
+  // class or another's, another record's digest, and a tag that was cut
+  // (which OpenSSL alone would check against fewer bits).
+  const openRefusals = [];
+  envelopes.forEach(function (e) {
+    const parts = e.sealed.split('$');
+    const at = e.binding ? 6 : 5;
+    const cut = function (n) {
+      const out = parts.slice();
+      out[at] = Buffer.from(out[at], 'base64').subarray(0, n)
+        .toString('base64');
+      return out.join('$');
+    };
+    const other = parts.slice();
+    other[4] = crypto.bindingDigest('person|default|other|totp-secret');
+    const four = parts.slice();
+    four[2] = '4';
+    const swapped = parts.slice();
+    swapped[2] = e.binding ? '2' : '3';
+    [['version 4', four.join('$'), e.cls],
+     ['the other version', swapped.join('$'), e.cls],
+     ['a tag of 12 octets', cut(12), e.cls],
+     ['a tag of 4 octets', cut(4), e.cls],
+     ['no tag', cut(0), e.cls]
+    ].concat(e.binding ? [['no class', e.sealed, null],
+                          ['a malformed class', e.sealed, 'Totp|x'],
+                          ['another class', e.sealed, 'sessions'],
+                          ['another record', other.join('$'), e.cls]] : [])
+      .concat([['not an envelope', '$dekwrap$1$a$b$c', e.cls]])
+      .forEach(function (r) {
+        try {
+          crypto.decryptWithDek(Buffer.from(e.key, 'base64'), r[1], undefined,
+                                r[2]);
+        } catch (err) {
+          openRefusals.push({ name: e.alg + ' ' + (e.binding ? 'bound ' : '') +
+                                    r[0], key: e.key, sealed: r[1],
+                              cls: r[2], error: err.message });
+          return;
+        }
+        throw new Error('Node opened "' + r[0] + '"');
+      });
   });
   const dek = crypto.generateDek('aes-256-gcm');
   const wraps = [kekText, kekHex, kekB64].map(function (kek) {
@@ -1137,14 +1518,36 @@ function secrets() {
              key: d.key.toString('base64'),
              kekBytes: crypto.kekBytes(kek).toString('base64') };
   });
-  const kekRefusals = ['', 'short', 'ab'.repeat(15)].map(function (kek) {
-    let refused = false;
+  const unwrapRefusals = [0, 4, 12, 15].map(function (n) {
+    const parts = wraps[1].wrapped.split('$');
+    parts[4] = Buffer.from(parts[4], 'base64').subarray(0, n)
+      .toString('base64');
+    let error = '';
     try {
-      crypto.kekBytes(kek);
+      crypto.unwrapDek(wraps[1].kek, parts.join('$'), wraps[1].aad);
     } catch (e) {
-      refused = true;
+      error = e.message;
     }
-    return { kek: kek, refused: refused };
+    return { name: 'a tag of ' + n + ' octets', kek: wraps[1].kek,
+             aad: wraps[1].aad, wrapped: parts.join('$'), error: error };
+  });
+  const canonical43 = nodeCrypto.randomBytes(32).toString('base64url');
+  const lettersOnly = 'QWxsTGV0dGVyc09ubHlCYXNlU2l4dHlGb3VyVGV4dElz'
+    .replace(/[0-9]/g, 'x');
+  const kekRefusals = ['', 'short', 'ab'.repeat(15), 'ab'.repeat(40) + 'c',
+    'an operator\'s passphrase long enough to be a KEK',
+    'a pässphrase long enough to be a key, not one',
+    // 43 characters whose last one sets bits no encoder writes.
+    canonical43.slice(0, 42) + 'B', 'x'.repeat(45), canonical43,
+    canonical43 + '=', canonical43 + '==', canonical43 + '===',
+    ' ' + canonical43 + '\n', lettersOnly, 'x'.repeat(40) + '\ufffd',
+    'x'.repeat(40) + '\u{1f511}', 'x'.repeat(40) + '\u0085y',
+    'line one of a phrase\nand line two of it'].map(function (kek) {
+    try {
+      return { kek: kek, bytes: crypto.kekBytes(kek).toString('base64') };
+    } catch (e) {
+      return { kek: kek, error: e.message };
+    }
   });
   const credentials = [
     ['secret', 'ssf-receiver', ['default', 'console']],
@@ -1156,7 +1559,8 @@ function secrets() {
                [row[0], row[1]].concat(row[2])) };
   });
   return Object.assign({ hotp: hotp, hashes: hashes, envelopes: envelopes,
-                         wraps: wraps, derived: derived,
+                         openRefusals: openRefusals, wraps: wraps,
+                         unwrapRefusals: unwrapRefusals, derived: derived,
                          kekRefusals: kekRefusals,
                          credentials: credentials }, passwordVectors());
 }
@@ -1211,6 +1615,16 @@ function passwordVectors() {
     '$argon2id$v=19$m=19456,t=2,p=1$AAAA$' + tag,
     '$scrypt$30000$8$1$' + salt + '$' + tag,
     '$scrypt$x$8$1$' + salt + '$' + tag,
+    // A cost no hash of this service's names, trivial or ruinous.
+    '$scrypt$2$1$1$' + salt + '$' + tag,
+    '$scrypt$4096$8$1$' + salt + '$' + tag,
+    '$scrypt$8192$8$1$' + salt + '$' + tag,
+    '$scrypt$2097152$8$1$' + salt + '$' + tag,
+    '$scrypt$16384$7$1$' + salt + '$' + tag,
+    '$scrypt$16384$8$17$' + salt + '$' + tag,
+    '$scrypt$16384x$8$1$' + salt + '$' + tag,
+    '$scrypt$16384$8$1$AAAA$' + tag,
+    '$scrypt$16384$8$1$' + salt + '$AAAAAAAAAAAA',
     'plain-text', '', '{SSHA}abc'
   ]);
   const storedRows = stored.map(function (one) {
@@ -1559,10 +1973,15 @@ function webauthn() {
   const plan = [
     [-7, 'ec256'], [-35, 'ec384'], [-36, 'ec521'], [-8, 'ed25519'],
     [-8, 'ed448'], [-257, 'rsa'], [-258, 'rsa'], [-259, 'rsa'],
+    // Under a key on a curve its algorithm does not name (#2744).
+    [-7, 'k1'], [-7, 'ec384'], [-35, 'ec256'], [-36, 'ec384'],
     [-37, 'rsa'], [-38, 'rsa'], [-39, 'rsa'], [-9, 'ec256'], [-9, 'ec384'],
     [-51, 'ec384'], [-52, 'ec521'], [-47, 'k1'], [-19, 'ed25519'],
     [-19, 'ed448'], [-53, 'ed448'], [-65535, 'rsa'], [-257, 'rsa1024'],
-    [-48, 'ML-DSA-44'], [-49, 'ML-DSA-65'], [-50, 'ML-DSA-87']
+    [-48, 'ML-DSA-44'], [-49, 'ML-DSA-65'], [-50, 'ML-DSA-87'],
+    [-57, 'ML-DSA-87-ES384'], [-56, 'ML-DSA-65-ES384'],
+    [-55, 'ML-DSA-65-ES256'], [-54, 'ML-DSA-44-ES256'],
+    [-58, 'ML-DSA-44-Ed25519']
   ];
   const cose = plan.map(function (row) {
     const spec = crypto.coseSignatureAlg(row[0]);
@@ -1765,7 +2184,10 @@ function coseSign1Vectors(keyFor) {
     [-8, 'ed448'], [-257, 'rsa'], [-258, 'rsa'], [-259, 'rsa'],
     [-37, 'rsa'], [-38, 'rsa'], [-39, 'rsa'], [-9, 'ec256'], [-51, 'ec384'],
     [-52, 'ec521'], [-47, 'k1'], [-19, 'ed25519'], [-53, 'ed448'],
-    [-48, 'ML-DSA-44'], [-49, 'ML-DSA-65'], [-50, 'ML-DSA-87']
+    [-48, 'ML-DSA-44'], [-49, 'ML-DSA-65'], [-50, 'ML-DSA-87'],
+    [-57, 'ML-DSA-87-ES384'], [-56, 'ML-DSA-65-ES384'],
+    [-55, 'ML-DSA-65-ES256'], [-54, 'ML-DSA-44-ES256'],
+    [-58, 'ML-DSA-44-Ed25519']
   ];
   const rows = plan.map(function (row) {
     const spec = crypto.coseSignatureAlg(row[0]);
@@ -1787,8 +2209,13 @@ function coseSign1Vectors(keyFor) {
               privatePem: pair.privateKey.export({ type: 'pkcs8',
                                                    format: 'pem' }) };
     }
-    const sig = crypto.coseSign1Sign(row[0], privateKey, protectedBytes,
-                                     payload, { external: external });
+    // A composite is signed with only where the realm lists it (#2635).
+    const sig = underSettings(
+      [-54, -55, -56, -57, -58].indexOf(row[0]) >= 0
+      ? [['cose.algorithms', 'ES256,' + spec.name]] : [], function () {
+      return crypto.coseSign1Sign(row[0], privateKey, protectedBytes,
+                                  payload, { external: external });
+    });
     const tampered = Buffer.from(sig);
     tampered[tampered.length - 1] ^= 1;
     const verdict = function (bytes, aad) {
@@ -1892,6 +2319,10 @@ async function sigstore() {
       sigs: all.map(function (k) { return { keyid: k, sig: sig[k] }; }) },
     { name: 'one keyid twice', role: { keyids: all, threshold: 2 },
       sigs: [{ keyid: 'ed', sig: sig.ed }, { keyid: 'ed', sig: sig.ed }] },
+    // One key under two keyids, spelled two ways, counts once.
+    { name: 'one key under two keyids',
+      role: { keyids: ['ec', 'bare'], threshold: 2 },
+      sigs: [{ keyid: 'ec', sig: sig.ec }, { keyid: 'bare', sig: sig.ec }] },
     { name: 'a keyid the role does not name',
       role: { keyids: ['ed'], threshold: 2 },
       sigs: [{ keyid: 'ed', sig: sig.ed }, { keyid: 'ec', sig: sig.ec }] },
@@ -2178,6 +2609,25 @@ async function x509Vectors() {
     { kind: 'ip', value: '10.1.2.3' }] });
   await issue('wildcard names', selfSigned('sha256-rsa', {
     profile: 'tls-server', extensions: wild }));
+  // f58d3eef9: an extension repeated, and bytes after an extension's value.
+  const oddExtensions = [
+    ['a second basicConstraints', [{ oid: '2.5.29.19', value: 'MAMBAf8=' },
+                                   { oid: '2.5.29.19', value: 'MAA=' }]],
+    ['a custom extension twice', [{ oid: '1.2.3.77', value: 'BQA=' },
+                                  { oid: '1.2.3.77', value: 'BQA=' }]],
+    ['bytes after basicConstraints', [{ oid: '2.5.29.19',
+                                        value: 'MAMBAf8FAA==' }]],
+    ['bytes after extendedKeyUsage', [{ oid: '2.5.29.37',
+      value: 'MAoGCCsGAQUFBwMBAA==' }]],
+    ['a basicConstraints that is not DER', [{ oid: '2.5.29.19',
+                                              value: 'MH8=' }]]
+  ];
+  for (const odd of oddExtensions) {
+    await issue(odd[0], selfSigned('sha256-rsa', {
+      extensions: { custom: odd[1] } }));
+  }
+  await issue('a 3072-bit key', selfSigned('sha256-rsa', {
+    subjectPublicKey: keys.rsa2.pub, issuerPrivateKey: keys.rsa2.priv }));
   await issue('a serial with its top bit set', selfSigned('sha256-rsa', {
     serial: '80:00:01' }));
 
@@ -2301,6 +2751,7 @@ async function x509Vectors() {
                                          certs, window);
   return { keys: keys, certificates: certs, requests: csrs, ecdsa: ecdsa,
            fields: sections.fields, paths: sections.paths,
+           floors: sections.floors,
            anchors: sections.anchors, registry: sections.registry,
            defaults: x509.profileIds().map(function (id) {
              return { id: id, extensions: x509.defaultExtensions(id),
@@ -2453,7 +2904,87 @@ async function x509Section18(x509, keys, keyFor, roots, certs, window) {
     { keyUsage: ['keyCertSign'], eku: null, mayBeCa: true },
     { keyUsage: ['cRLSign'], eku: null }
   ];
+  // Name constraints (#2744, #2800): a base malformed for its form refuses
+  // the path, permitted or excluded; an empty one is every name of the form.
+  const constrained = [];
+  const bases = [['dns', ''], ['dns', '.example.com'], ['dns', '*.x.example'],
+                 ['dns', 'example'], ['email', ''], ['email', 'a@b@c.example'],
+                 ['email', '@c.example'], ['email', '.example'],
+                 ['email', 'host.example'], ['email', 'a b'],
+                 ['uri', ''], ['uri', '.example'], ['uri', 'host_x.example'],
+                 ['uri', 'host.example'], ['ip', '192.0.2.0/24'],
+                 ['ip', '0.0.0.0/0']];
+  const sans = x509.defaultExtensions('tls-server');
+  Object.assign(sans.subjectAltName, { present: true, names: [
+    { kind: 'dns', value: 'host.example' },
+    { kind: 'email', value: 'a@host.example' },
+    { kind: 'uri', value: 'https://host.example/x' },
+    { kind: 'ip', value: '192.0.2.7' }] });
+  const masks = [['a broken iPAddress mask',
+                  'MA6gDDAKhwjAAAIA/wD/AA=='],
+                 ['an iPAddress of six bytes', 'MAygCjAIhwbAAAIA/wA=']];
+  const roots2 = [];
+  for (const base of bases) {
+    for (const side of ['permitted', 'excluded']) {
+      const extensions = x509.defaultExtensions('root-ca');
+      extensions.nameConstraints = { present: true, critical: true };
+      extensions.nameConstraints[side] = [{ kind: base[0], value: base[1] }];
+      roots2.push([side + ' ' + base[0] + ' "' + base[1] + '"', extensions]);
+    }
+  }
+  masks.forEach(function (m) {
+    const extensions = x509.defaultExtensions('root-ca');
+    extensions.custom = [{ oid: '2.5.29.30', critical: true, value: m[1] }];
+    roots2.push([m[0], extensions]);
+  });
+  for (const r of roots2) {
+    const ca = await issued({ subject: 'CN=constrained root',
+      subjectPublicKey: keys.p256.pub, issuerPrivateKey: keys.p256.priv,
+      signatureAlg: 'sha256-ecdsa', serial: '10', extensions: r[1] });
+    // The path rules read a CA in the path, so the constrained CA is under
+    // the RSA root as well as an anchor itself.
+    const mid = await issued({ subject: 'CN=constrained CA',
+      subjectPublicKey: keys.p256.pub,
+      issuer: { certificatePem: rsaRoot.pem, privateKeyPem: keys.rsa.priv },
+      signatureAlg: 'sha256-rsa', serial: '11', extensions: r[1] });
+    for (const issuer of [ca, mid]) {
+      const leaf = await issued({ subject: 'CN=host.example',
+        subjectPublicKey: keys.p256.pub,
+        issuer: { certificatePem: issuer.pem, privateKeyPem: keys.p256.priv },
+        signatureAlg: 'sha256-ecdsa', serial: '12', extensions: sans });
+      constrained.push({ name: (issuer === ca ? 'anchor ' : 'CA ') + r[0],
+                         leaf: leaf.der,
+                         intermediates: issuer === ca ? [] : [mid.der],
+                         anchors: [issuer === ca ? Buffer.from(ca.der)
+                                                 : rsaRootDer] });
+    }
+  }
   const paths = [];
+  const walk = async function (c, accept, r, allowSha1) {
+    const options = { now: now, allowCritical: [] };
+    if (leafRules[r]) {
+      options.leaf = leafRules[r];
+    }
+    if (allowSha1) {
+      options.allowSha1 = true;
+    }
+    const v = await pki.verifyPathToAnchors(Buffer.from(c.leaf),
+      c.intermediates.map(function (d) {
+        return Buffer.from(d);
+      }), c.anchors.map(function (d) {
+        return pki.certificateFromDer(Buffer.from(d));
+      }).filter(Boolean), options);
+    paths.push({ name: c.name, accept: accept, leafRule: r,
+                 allowSha1: allowSha1, now: now,
+                 leaf: b64(c.leaf), intermediates: c.intermediates
+                   .map(b64), anchors: c.anchors.map(b64),
+                 verdict: { ok: v.ok, check: v.check || '',
+                            reason: v.reason || '',
+                            chain: (v.chain || []).length } });
+  };
+  for (const c of constrained) {
+    await walk(c, '', 0, false);
+  }
   for (const accept of accepts) {
     const set = config.setOverride('pki.acceptedSignatureAlgorithms', accept);
     if (accept && !(set && set.ok !== false)) {
@@ -2463,26 +2994,7 @@ async function x509Section18(x509, keys, keyFor, roots, certs, window) {
     for (const c of chains) {
       for (let r = 0; r < leafRules.length; r++) {
         for (const allowSha1 of r === 0 ? [false, true] : [false]) {
-          const options = { now: now, allowCritical: [] };
-          if (leafRules[r]) {
-            options.leaf = leafRules[r];
-          }
-          if (allowSha1) {
-            options.allowSha1 = true;
-          }
-          const v = await pki.verifyPathToAnchors(Buffer.from(c.leaf),
-            c.intermediates.map(function (d) {
-              return Buffer.from(d);
-            }), c.anchors.map(function (d) {
-              return pki.certificateFromDer(Buffer.from(d));
-            }).filter(Boolean), options);
-          paths.push({ name: c.name, accept: accept, leafRule: r,
-                       allowSha1: allowSha1, now: now,
-                       leaf: b64(c.leaf), intermediates: c.intermediates
-                         .map(b64), anchors: c.anchors.map(b64),
-                       verdict: { ok: v.ok, check: v.check || '',
-                                  reason: v.reason || '',
-                                  chain: (v.chain || []).length } });
+          await walk(c, accept, r, allowSha1);
         }
       }
     }
@@ -2511,7 +3023,28 @@ async function x509Section18(x509, keys, keyFor, roots, certs, window) {
       }
     }
   }
+  // The RSA floor a certificate's key is held to (#2461, #2479).
+  const floors = [];
+  [[], [['global.mode', 'product']], [['keys.peerRsaMinBits', 3072]],
+   [['global.mode', 'product'], ['keys.peerRsaMinBits', 2048]]].forEach(
+    function (settings) {
+      underSettings(settings, function () {
+        certs.filter(function (row) {
+          return row.der && /-bit|self-signed (sha256-rsa|ed25519)$/
+            .test(row.name);
+        }).forEach(function (row) {
+          [false, true].forEach(function (rfc) {
+            const options = { now: now, mayBeCa: true, rfcRsaFloor: rfc };
+            floors.push({ name: row.name, settings: settings,
+                          options: options,
+                          problems: crypto.certificateFieldProblems(
+                            Buffer.from(row.der, 'base64'), options) });
+          });
+        });
+      });
+    });
   return {
+    floors: floors,
     fields: { now: now, options: fieldOptions, names: nameSets,
               certificates: fields },
     paths: paths,
@@ -2939,7 +3472,58 @@ async function foreign() {
   }
   const sigstoreFacts = pki.sigstoreSignerFacts(Buffer.from(withSct.der));
   sigstoreFacts.spki = sigstoreFacts.spki.toString('base64');
+
+  // #3070: a certificate's own signature over a 224-bit hash, read from the
+  // DER. Only the algorithm is asked about, so each is one certificate with
+  // its signatureAlgorithm replaced.
+  const cryptoLib = require(path.join(ROOT, 'common', 'crypto.js'));
+  const derOf = function (tag, content) {
+    const n = content.length;
+    const size = n < 0x80 ? [n] : [0x82, n >> 8, n & 0xff];
+    return Buffer.concat([Buffer.from([tag].concat(size)), content]);
+  };
+  const oidOf = function (dotted) {
+    const arcs = dotted.split('.').map(Number);
+    const out = [];
+    [arcs[0] * 40 + arcs[1]].concat(arcs.slice(2)).forEach(function (arc) {
+      const part = [arc & 0x7f];
+      for (let v = arc >>> 7; v; v >>>= 7) {
+        part.unshift((v & 0x7f) | 0x80);
+      }
+      out.push.apply(out, part);
+    });
+    return derOf(6, Buffer.from(out));
+  };
+  const withAlgorithm = function (algorithm) {
+    // The certificate's SEQUENCE and its tbsCertificate's both have a
+    // two-octet length.
+    const der = Buffer.from(withSct.der);
+    const tbs = der.subarray(4, 8 + der.readUInt16BE(6));
+    return derOf(0x30, Buffer.concat([tbs, algorithm,
+      derOf(3, Buffer.alloc(33))]));
+  };
+  const pssOver = function (hash) {
+    return derOf(0x30, Buffer.concat([oidOf('1.2.840.113549.1.1.10'),
+      derOf(0x30, hash ? derOf(0xa0, derOf(0x30, oidOf(hash)))
+        : Buffer.alloc(0))]));
+  };
+  const signedOver224 = [['as issued', Buffer.from(withSct.der)],
+    ['not a certificate', Buffer.from('nothing')], ['empty', Buffer.alloc(0)]]
+    .concat(['1.2.840.113549.1.1.14', '1.2.840.10045.4.3.1',
+             '2.16.840.1.101.3.4.3.1', '2.16.840.1.101.3.4.3.5',
+             '2.16.840.1.101.3.4.3.9', '2.16.840.1.101.3.4.3.13',
+             '1.2.840.113549.1.1.11', '1.2.840.113549.1.1.5']
+      .map(function (oid) {
+        return [oid, withAlgorithm(derOf(0x30, oidOf(oid)))];
+      }), ['2.16.840.1.101.3.4.2.4', '2.16.840.1.101.3.4.2.7',
+           '2.16.840.1.101.3.4.2.1', ''].map(function (hash) {
+      return ['RSASSA-PSS ' + hash, withAlgorithm(pssOver(hash))];
+    })).map(function (row) {
+      return { name: row[0], der: row[1].toString('base64'),
+               hash: cryptoLib.certificate224BitSignature(row[1]) };
+    });
   return {
+    signedOver224: signedOver224,
     now: now,
     bundle: { text: bundleText,
               described: pki.describeCertificateBundle(bundleText, now) },
@@ -4305,6 +4889,8 @@ async function httpVectors() {
 async function krb5Codec() {
   const K = path.join(ROOT, 'kerberos');
   const prim = require(path.join(K, 'krb5_primitives.js'));
+  // The byte helpers left the primitives for a leaf of their own (#2647).
+  const kbytes = require(path.join(K, 'krb5_bytes.js'));
   const asn1 = require(path.join(K, 'krb5_asn1.js'));
   const kc = require(path.join(K, 'krb5_crypto.js'));
   const m = require(path.join(K, 'krb5_messages.js'));
@@ -4382,16 +4968,16 @@ async function krb5Codec() {
   const primitives = inputs.map(function (s) {
     const b = utf(s);
     return { text: s, input: hex(b), md4: hex(prim.md4(b)),
-             md5: hex(prim.md5(b)), utf16le: hex(prim.utf16le(s)),
+             md5: hex(prim.md5(b)), utf16le: hex(kbytes.utf16le(s)),
              hmacShort: hex(prim.hmacMd5(utf('key'), b)),
              hmacLong: hex(prim.hmacMd5(new Uint8Array(100).fill(7), b)),
              rc4: hex(prim.rc4(utf('Secret'), b)),
-             fromUtf8: prim.fromUtf8(b) };
+             fromUtf8: kbytes.fromUtf8(b) };
   });
   [[0xc3], [0xc0, 0x80], [0xed, 0xa0, 0x80], [0xf4, 0x90, 0x80, 0x80],
    [0x80], [0xe2, 0x82]].forEach(function (bad) {
     primitives.push({ text: null, input: hex(new Uint8Array(bad)),
-                      fromUtf8: prim.fromUtf8(new Uint8Array(bad)) });
+                      fromUtf8: kbytes.fromUtf8(new Uint8Array(bad)) });
   });
   const nfold = [];
   ['012345', 'password', 'Rough Consensus, and Running Code', 'kerberos',
@@ -4740,7 +5326,7 @@ async function krb5Codec() {
     return asn1.tlv(tag, bytes);
   };
   const cat = function () {
-    return prim.concat(Array.prototype.slice.call(arguments));
+    return kbytes.concat(Array.prototype.slice.call(arguments));
   };
   const ctx = function (n, inner) { return asn1.encContext(n, inner); };
   const seq = function () {
@@ -5077,6 +5663,33 @@ async function krb5Codec() {
       tlv(3, unhex('0004'))), clientDhNonce: unhex('aa55'),
     supportedKdfs: KDFS }));
   add('pkinit.AuthPack', pc.encAuthPack({ cusec: 0, ctime: t0, nonce: 0 }));
+  // MS-PKCA's paChecksum2 (#2125), and the ways it does not decode.
+  add('pkinit.AuthPack', pc.encAuthPack({ cusec: 1, ctime: t0, nonce: 99,
+    paChecksum: new Uint8Array(20), freshnessToken: unhex('0f'),
+    paChecksum2: { checksum: new Uint8Array(32).fill(7),
+                   algorithm: '2.16.840.1.101.3.4.2.1' } }),
+      'a paChecksum2');
+  add('pkinit.AuthPack', pc.encAuthPack({ cusec: 1, ctime: t0, nonce: 99,
+    supportedKdfs: KDFS, kdfEncoding: 'algorithm-identifier' }),
+      'supportedKDFs as AlgorithmIdentifiers');
+  add('pkinit.AuthPack', seq(ctx(0, seq(ctx(0, int(0)), ctx(1, ktime(t0)),
+    ctx(2, int(1)))), ctx(4, seq(seq(int(1))))), 'a supportedKDF of neither');
+  const withField5 = function (value) {
+    return seq(ctx(0, seq(ctx(0, int(0)), ctx(1, ktime(t0)), ctx(2, int(1)),
+                          ctx(5, value))));
+  };
+  const sha256Oid = tlv(6, unhex('608648016503040201'));
+  add('pkinit.AuthPack', withField5(seq(ctx(0, oct(unhex('01'))),
+    ctx(1, seq(sha256Oid, tlv(5, unhex('')))))), 'a paChecksum2 with NULL');
+  add('pkinit.AuthPack', withField5(seq(ctx(0, oct(unhex('01'))),
+    ctx(1, seq()))), 'a paChecksum2 naming no algorithm');
+  add('pkinit.AuthPack', withField5(seq(ctx(1, seq(sha256Oid)))),
+      'a paChecksum2 with no checksum');
+  add('pkinit.AuthPack', withField5(seq(ctx(0, oct(unhex('01'))))),
+      'a paChecksum2 with no algorithm');
+  add('pkinit.AuthPack', withField5(int(1)), 'a paChecksum2 of another type');
+  add('pkinit.AuthPack', withField5(seq(ctx(0, oct(unhex('01'))),
+    ctx(1, seq(int(1))))), 'a paChecksum2 whose algorithm is no OID');
   add('pkinit.AuthPack', seq(ctx(0, seq(ctx(0, int(0)), ctx(1, ktime(t0)),
     ctx(2, int(1)))), ctx(2, seq(seq(), seq(), seq()))),
       'three supportedCMSTypes');
@@ -5404,7 +6017,7 @@ async function krb5Codec() {
     }
     let framed;
     try {
-      const outer = asn1.readTlv(prim.toBytes(body), 0);
+      const outer = asn1.readTlv(kbytes.toBytes(body), 0);
       const fields = asn1.readTaggedSequence(outer.value);
       framed = asn1.decOctetString(fields[0]);
     } catch (e) {
@@ -5531,6 +6144,9 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                  { file: 'jwe-node.json', build: jwe },
                  { file: 'c14n-node.json', build: c14n },
                  { file: 'xmldsig-node.json', build: xmldsig },
+                 { file: 'jws-refusals-node.json', build: jwsRefusals },
+                 { file: 'signature-policy-node.json',
+                   build: signaturePolicyVectors },
                  { file: 'xmlenc-node.json', build: xmlenc },
                  { file: 'secrets-node.json', build: secrets },
                  { file: 'krb5-dkim-node.json', build: kerberosAndDkim },
@@ -5796,6 +6412,41 @@ function keystoreVectors() {
     '  });',
     '  await keystore.start();',
     '  const durable = { sealed: sealAll(), digests: digests() };',
+    '  const mine = "person|default|0b1c|totp-secret";',
+    '  const bound = ["", "acme"].map(function (realm) {',
+    '    return { label: "totp-secret", realm: realm, binding: mine,',
+    '             text: "bound é", cipher: keystore.seal("bound é",',
+    '               "totp-secret", "service",',
+    '               { realm: realm, binding: mine }) };',
+    '  });',
+    '  const plain = keystore.seal("v2", "totp-secret", undefined, {});',
+    '  const other = "person|default|zzzz|totp-secret";',
+    '  durable.bound = bound;',
+    '  durable.opens = [',
+    '    ["its record", bound[0].cipher, "totp-secret", { binding: mine }],',
+    '    ["no record named", bound[0].cipher, "totp-secret", {}],',
+    '    ["one of several", bound[0].cipher, "totp-secret",',
+    '     { binding: [other, "", mine], realm: "default" }],',
+    '    ["another record", bound[0].cipher, "totp-secret",',
+    '     { binding: other }],',
+    '    ["another class", bound[0].cipher, "recovery-codes",',
+    '     { binding: mine }],',
+    '    ["any class", bound[0].cipher, "recovery-codes",',
+    '     { binding: mine, anyClass: true }],',
+    '    ["another realm", bound[1].cipher, "totp-secret",',
+    '     { binding: mine, realm: "" }],',
+    '    ["its realm", bound[1].cipher, "totp-secret",',
+    '     { binding: mine, realm: "acme" }],',
+    '    ["no label", bound[0].cipher, "", {}],',
+    '    ["version 2 as another class", plain, "recovery-codes", {}],',
+    '    ["version 2 for another realm", plain, "totp-secret",',
+    '     { realm: "acme" }],',
+    '    ["version 2 for a record", plain, "totp-secret",',
+    '     { binding: other }]',
+    '  ].map(function (r) {',
+    '    return { name: r[0], cipher: r[1], label: r[2], options: r[3],',
+    '             text: keystore.open(r[1], r[2], r[3]) };',
+    '  });',
     '  if (keystore.persists()) {',
     '    // The default realm\'s signing key set, made and stored as the',
     '    // service makes it, and what the service calls it.',

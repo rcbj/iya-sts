@@ -62,6 +62,7 @@
 // binary does not call it yet.
 #![allow(dead_code)]
 
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -78,10 +79,11 @@ use openssl::ssl::{
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_pki::listener::{
-    chain_has_refused_curve, open_anchors, ListenerCertificate,
+    chain_has_refused_curve, demote_weak_hash_chain, open_anchors,
+    weak_hash_links, ListenerCertificate,
 };
 use sts_tls::policy::{
-    ClientAuth, ListenerPolicy, ProtocolOptions, TlsVersion,
+    ClientAuth, ListenerPolicy, ProtocolOptions, TlsVersion, WeakHashChain,
 };
 use sts_tls::{authorization_error_name, ConnectionFacts, TlsFacts};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
@@ -236,7 +238,13 @@ pub fn build_context(
             mode |= SslVerifyMode::FAIL_IF_NO_PEER_CERT;
         }
         // node's VerifyCallback: accept, and read the verdict afterwards.
-        b.set_verify_callback(mode, |_preverified, _ctx| true);
+        let refuses = policy.weak_hash_chain == WeakHashChain::Refused;
+        b.set_verify_callback(mode, move |_preverified, ctx| {
+            if refuses {
+                demote_weak_hash_chain(ctx);
+            }
+            true
+        });
     } else {
         b.set_verify(SslVerifyMode::NONE);
     }
@@ -287,6 +295,46 @@ pub struct TlsListener {
     pub status: Mutex<ListenerStatus>,
 }
 
+/// The certificates already announced under STS-TLS-0105, by fingerprint
+/// (`weakHashAdmitted`): one set per process, bounded, the oldest forgotten
+/// first, so a forgotten certificate costs one more line.
+static WEAK_HASH_ADMITTED: Mutex<VecDeque<String>> =
+    Mutex::new(VecDeque::new());
+
+/// `CommonProperties.WEAK_HASH_ADMITTED_ENTRIES`.
+const WEAK_HASH_ADMITTED_ENTRIES: usize = 1024;
+
+/// Whether a certificate is announced now for the first time.
+fn first_admission(fingerprint: &str) -> bool {
+    let mut told = WEAK_HASH_ADMITTED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if told.iter().any(|f| f == fingerprint) {
+        return false;
+    }
+    if told.len() >= WEAK_HASH_ADMITTED_ENTRIES {
+        told.pop_front();
+    }
+    told.push_back(fingerprint.to_string());
+    true
+}
+
+/// `authorizationError` for a demoted chain. A resumed session has the
+/// verdict and the leaf alone, so the link may not be nameable.
+fn weak_hash_error(chain: &[Vec<u8>]) -> String {
+    let why = match weak_hash_links(chain).first() {
+        None => "the chain has a signature over a 224-bit hash".to_string(),
+        Some((0, _, hash)) => format!("the leaf is signed over {}", hash),
+        Some((depth, _, hash)) => {
+            format!(
+                "the certificate at depth {} is signed over {}",
+                depth, hash
+            )
+        }
+    };
+    format!("ERR_STS_WEAK_SIGNATURE: {}", why)
+}
+
 /// The TLS facts of a finished handshake.
 fn facts_of(ssl: &SslRef) -> TlsFacts {
     // On a SERVER, OpenSSL's peer chain leaves the leaf out; node's
@@ -323,13 +371,17 @@ fn facts_of(ssl: &SslRef) -> TlsFacts {
             .servername(openssl::ssl::NameType::HOST_NAME)
             .map(str::to_string),
         resumed: ssl.session_reused(),
-        peer_chain,
         authorized,
-        authorization_error: if presented && !authorized {
+        authorization_error: if presented
+            && verify == sts_crypto::pq::application_verdict()
+        {
+            Some(weak_hash_error(&peer_chain))
+        } else if presented && !authorized {
             Some(authorization_error_name(verify.as_raw()))
         } else {
             None
         },
+        peer_chain,
     }
 }
 
@@ -540,6 +592,7 @@ impl TlsListener {
             );
             return;
         }
+        self.report_weak_hash_chain(&applied.policy, &facts, peer);
         if applied.require_verified && !facts.authorized {
             tracing::debug!(
                 "tls: {} requires a verified client certificate and {} presented {}.",
@@ -590,6 +643,56 @@ impl TlsListener {
         };
         if let Err(e) = served {
             tracing::debug!("{}: a connection ended: {}", self.label, e);
+        }
+    }
+
+    /// The two lines #3070 and #3081 owe: a chain treated as unverified
+    /// (STS-TLS-0104), and a certificate accepted because the setting says
+    /// so, once per certificate and process (STS-TLS-0105).
+    // A hot path: every verified handshake, so no span of its own.
+    fn report_weak_hash_chain(
+        &self,
+        policy: &ListenerPolicy,
+        facts: &TlsFacts,
+        peer: SocketAddr,
+    ) {
+        if let Some(why) = facts
+            .authorization_error
+            .as_deref()
+            .and_then(|e| e.strip_prefix("ERR_STS_WEAK_SIGNATURE: "))
+        {
+            tracing::warn!(
+                "{}tls: a client certificate chain on {} from {} verified with OpenSSL and is treated as \
+                 unverified: {}. In product mode a signature over a 224-bit hash is not relied on (#3070).",
+                tag(codes::STS_TLS_0104),
+                self.label,
+                peer,
+                why
+            );
+            return;
+        }
+        if policy.weak_hash_chain != WeakHashChain::AcceptedWithWarning
+            || !facts.authorized
+        {
+            return;
+        }
+        for (_, der, hash) in weak_hash_links(&facts.peer_chain) {
+            let fingerprint: String = sts_crypto::jws_alg::Hash::Sha256
+                .digest(der)
+                .iter()
+                .map(|b| format!("{:02x}", b))
+                .collect();
+            if first_admission(&fingerprint) {
+                tracing::warn!(
+                    "{}A client certificate signed over {}, a 224-bit hash, was accepted in product mode at {} \
+                     because tls.acceptSha224ClientCertificates is on (SHA-256 fingerprint {}). Turn the setting \
+                     off once the issuing CA signs with SHA-256 or better. Said once per certificate and process.",
+                    tag(codes::STS_TLS_0105),
+                    hash,
+                    self.label,
+                    fingerprint
+                );
+            }
         }
     }
 
@@ -1055,5 +1158,164 @@ mod tests {
             listener.status.lock().unwrap().state,
             "listening".to_string()
         );
+    }
+
+    use openssl::pkey::{PKey, Private};
+    use openssl::ssl::SslConnector;
+    use openssl::x509::X509;
+
+    type Issued = (X509, PKey<Private>);
+
+    /// A certificate named `cn` over `md`: by `issuer`, or self-signed.
+    fn issue(
+        cn: &str,
+        issuer: Option<&Issued>,
+        ca: bool,
+        md: openssl::hash::MessageDigest,
+    ) -> Issued {
+        use openssl::asn1::Asn1Time;
+        use openssl::bn::BigNum;
+        use openssl::x509::extension::{BasicConstraints, ExtendedKeyUsage};
+        let group = openssl::ec::EcGroup::from_curve_name(
+            openssl::nid::Nid::X9_62_PRIME256V1,
+        )
+        .unwrap();
+        let key =
+            PKey::from_ec_key(openssl::ec::EcKey::generate(&group).unwrap())
+                .unwrap();
+        let mut name = openssl::x509::X509NameBuilder::new().unwrap();
+        name.append_entry_by_text("CN", cn).unwrap();
+        let name = name.build();
+        let mut b = X509::builder().unwrap();
+        b.set_version(2).unwrap();
+        let serial = BigNum::from_u32(7).unwrap().to_asn1_integer().unwrap();
+        b.set_serial_number(&serial).unwrap();
+        b.set_subject_name(&name).unwrap();
+        b.set_issuer_name(issuer.map_or(&*name, |i| i.0.subject_name()))
+            .unwrap();
+        b.set_pubkey(&key).unwrap();
+        b.set_not_before(&Asn1Time::days_from_now(0).unwrap())
+            .unwrap();
+        b.set_not_after(&Asn1Time::days_from_now(2).unwrap())
+            .unwrap();
+        if ca {
+            let bc = BasicConstraints::new().critical().ca().build().unwrap();
+            b.append_extension(bc).unwrap();
+        } else {
+            let eku = ExtendedKeyUsage::new().client_auth().build().unwrap();
+            b.append_extension(eku).unwrap();
+        }
+        b.sign(issuer.map_or(&key, |i| &i.1), md).unwrap();
+        (b.build(), key)
+    }
+
+    /// A handshake that presents `chain`: what the request was told.
+    async fn present(port: u16, chain: &[&Issued]) -> String {
+        let mut c = SslConnector::builder(SslMethod::tls_client()).unwrap();
+        c.set_verify(SslVerifyMode::NONE);
+        c.set_certificate(&chain[0].0).unwrap();
+        c.set_private_key(&chain[0].1).unwrap();
+        for link in &chain[1..] {
+            c.add_extra_chain_cert(link.0.clone()).unwrap();
+        }
+        let ssl = c
+            .build()
+            .configure()
+            .unwrap()
+            .into_ssl("localhost")
+            .unwrap();
+        let tcp = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let mut tls = tokio_openssl::SslStream::new(ssl, tcp).unwrap();
+        Pin::new(&mut tls).connect().await.unwrap();
+        tls.write_all(
+            b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
+        )
+        .await
+        .unwrap();
+        let mut answer = Vec::new();
+        tls.read_to_end(&mut answer).await.unwrap_or_default();
+        let text = String::from_utf8_lossy(&answer).to_string();
+        text.split("\r\n\r\n").nth(1).unwrap_or("").to_string()
+    }
+
+    /// #3070 and #3081, over real handshakes: OpenSSL verifies every chain
+    /// here, and product relies on none with a 224-bit link.
+    #[tokio::test]
+    async fn a_client_chain_over_sha224_is_unverified_in_product() {
+        use openssl::hash::MessageDigest;
+        let sha256 = MessageDigest::sha256;
+        let sha224 = MessageDigest::sha224;
+        // The anchor's own signature is relied on by nothing.
+        let root = issue("root", None, true, sha224());
+        let good = issue("good", Some(&root), false, sha256());
+        let weak = issue("weak", Some(&root), false, sha224());
+        let weak3 =
+            issue("weak3", Some(&root), false, MessageDigest::sha3_224());
+        let inter = issue("inter", Some(&root), true, sha224());
+        let below = issue("below", Some(&inter), false, sha256());
+        let ca = vec![String::from_utf8(root.0.to_pem().unwrap()).unwrap()];
+        const LEAF: &str = "false ERR_STS_WEAK_SIGNATURE: the leaf is signed \
+                            over SHA-224";
+        const LEAF3: &str = "false ERR_STS_WEAK_SIGNATURE: the leaf is \
+                             signed over SHA3-224";
+        const LINK: &str = "false ERR_STS_WEAK_SIGNATURE: the certificate at \
+                            depth 1 is signed over SHA-224";
+        for (accepts, leaf, leaf3, link) in [
+            (WeakHashChain::Refused, LEAF, LEAF3, LINK),
+            (
+                WeakHashChain::AcceptedWithWarning,
+                "true ",
+                "true ",
+                "true ",
+            ),
+            (WeakHashChain::Accepted, "true ", "true ", "true "),
+        ] {
+            let s = Settings::new(json!({}), HashMap::new());
+            let mut p = policy_for(&s, &ListenerKind::Main);
+            p.weak_hash_chain = accepts;
+            let applied =
+                build_context("t", &p, &[certificate()], &ca, Some(true))
+                    .unwrap();
+            let listener = TlsListener::new("main", "t", 0, applied, true);
+            let tcp = listener.bind("127.0.0.1:0").await.unwrap();
+            let port = tcp.local_addr().unwrap().port();
+            let router =
+                axum::Router::new().route(
+                    "/",
+                    axum::routing::get(
+                        |axum::Extension(f): axum::Extension<
+                            ConnectionFacts,
+                        >| async move {
+                            let t = f.tls.unwrap_or_default();
+                            format!(
+                                "{} {}",
+                                t.authorized,
+                                t.authorization_error.unwrap_or_default()
+                            )
+                        },
+                    ),
+                );
+            tokio::spawn(listener.clone().serve(tcp, router));
+            assert_eq!(present(port, &[&good]).await, "true ");
+            assert_eq!(present(port, &[&weak]).await, leaf, "{:?}", accepts);
+            assert_eq!(present(port, &[&weak3]).await, leaf3, "{:?}", accepts);
+            assert_eq!(
+                present(port, &[&below, &inter]).await,
+                link,
+                "{:?}",
+                accepts
+            );
+        }
+    }
+
+    /// The certificates announced are remembered once each, and boundedly.
+    #[test]
+    fn an_admitted_certificate_is_announced_once() {
+        assert!(first_admission("test-a"));
+        assert!(!first_admission("test-a"));
+        for i in 0..WEAK_HASH_ADMITTED_ENTRIES {
+            first_admission(&format!("test-{}", i));
+        }
+        assert!(first_admission("test-a"));
     }
 }

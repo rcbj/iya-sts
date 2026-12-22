@@ -34,6 +34,8 @@ use openssl::sign::Signer;
 use openssl::symm::{decrypt_aead, encrypt_aead, Cipher};
 use sha3::digest::{ExtendableOutput, Update, XofReader};
 
+use sts_core::errors::codes;
+
 use crate::error::{CryptoError, CryptoResult};
 use crate::pq;
 
@@ -454,6 +456,12 @@ pub fn kdf(id: u16) -> CryptoResult<Kdf> {
 const HPKE_V1: &[u8] = b"HPKE-v1";
 
 impl Kdf {
+    /// `unvalidated` in Node's `HPKE_KDFS`: OpenSSL has no TurboSHAKE, so
+    /// both run in a library no industry validation covers.
+    fn unvalidated(&self) -> bool {
+        matches!(self.id, 0x0012 | 0x0013)
+    }
+
     fn md(&self) -> MessageDigest {
         match self.id {
             0x0002 => MessageDigest::sha384(),
@@ -1121,11 +1129,17 @@ pub const MODE_BASE: u8 = 0x00;
 pub const MODE_PSK: u8 = 0x01;
 
 /// The options of a setup: `info`, and a PSK with its id.
+///
+/// `unvalidated` is `mode.usesUnvalidatedImplementations()`' answer (#2617,
+/// ASVS 5.0.0 11.2.1): TurboSHAKE runs on no validated implementation, so
+/// product does not use it. The default is product's, and no JWE algorithm
+/// names a TurboSHAKE suite: only the published vectors pass `true`.
 #[derive(Debug, Clone, Default)]
 pub struct SetupOptions<'a> {
     pub info: &'a [u8],
     pub psk: &'a [u8],
     pub psk_id: &'a [u8],
+    pub unvalidated: bool,
 }
 
 /// An encryption context.
@@ -1211,6 +1225,17 @@ pub fn key_schedule(
 ) -> CryptoResult<Context> {
     let kdf = kdf(suite.kdf)?;
     let aead = aead(suite.aead)?;
+    if kdf.unvalidated() && !options.unvalidated {
+        // Before any secret reaches the KDF, on both sides alike.
+        return Err(CryptoError::coded(
+            format!(
+                "HPKE KDF {} (0x{:x}) runs on no validated implementation, \
+                 and product mode does not use it",
+                kdf.name, suite.kdf
+            ),
+            codes::STS_KEYS_0281,
+        ));
+    }
     let suite_id = suite_id(suite)?;
     let (psk, psk_id) = (options.psk, options.psk_id);
     if psk.is_empty() != psk_id.is_empty() {
@@ -1326,6 +1351,38 @@ mod tests {
         }
     }
 
+    /// #2617: TurboSHAKE is refused unless the caller says it is allowed.
+    #[test]
+    fn a_turboshake_kdf_is_refused_in_product() {
+        for (kdf, refused) in [
+            (0x0001, false),
+            (0x0011, false),
+            (0x0012, true),
+            (0x0013, true),
+        ] {
+            let suite = Suite {
+                kem: 0x0020,
+                kdf,
+                aead: 0x0001,
+            };
+            for unvalidated in [false, true] {
+                let options = SetupOptions {
+                    unvalidated,
+                    ..SetupOptions::default()
+                };
+                let made = key_schedule(suite, MODE_BASE, &[1; 32], &options);
+                if refused && !unvalidated {
+                    assert_eq!(
+                        made.err().unwrap().code(),
+                        Some(codes::STS_KEYS_0281)
+                    );
+                } else {
+                    assert!(made.is_ok(), "{:x}", kdf);
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_context_seals_and_opens() {
         let suite = Suite {
@@ -1336,6 +1393,7 @@ mod tests {
         let (sk, pk) = kem(suite.kem).unwrap().generate_key_pair().unwrap();
         let options = SetupOptions {
             info: b"info",
+            unvalidated: true,
             ..SetupOptions::default()
         };
         let (enc, mut sender) = setup_sender(suite, &pk, &options).unwrap();

@@ -32,9 +32,9 @@ use openssl::rsa::Padding;
 use openssl::sign::{RsaPssSaltlen, Verifier};
 use serde_json::{json, Value as Json};
 
+use crate::algorithms::{Registry, Surface};
 use crate::der_lite as der;
-use crate::keys::{JwsKey, KeyPolicy};
-use crate::pq;
+use crate::keys::{JwsKey, KeyPolicy, Material};
 use crate::raw_sig::DescribedKey;
 
 /// How a COSE algorithm signs.
@@ -44,7 +44,8 @@ pub enum CoseFamily {
     EdDsa,
     RsaPkcs1,
     RsaPss,
-    MlDsa,
+    /// ML-DSA (RFC 9964) and its composites.
+    PostQuantum,
 }
 
 /// One COSE signature algorithm.
@@ -56,7 +57,10 @@ pub struct CoseAlg {
     pub hash: Option<&'static str>,
     pub kty: &'static str,
     pub salt: usize,
-    /// A fully specified ECDSA algorithm's curve (OpenSSL's short name).
+    /// An ECDSA algorithm's curve (OpenSSL's short name), checked against
+    /// the key: RFC 9864's fully specified ones, and ES256, ES384 and ES512
+    /// with the curve RFC 9053 section 2.1 pairs each with and WebAuthn
+    /// Level 3 section 5.8.5 requires.
     pub curve: Option<&'static str>,
     /// A fully specified EdDSA algorithm's key type.
     pub okp: Option<Id>,
@@ -84,10 +88,19 @@ const fn alg(
 }
 
 /// The COSE signature algorithms WebAuthn verifies, in Node's order.
-pub const COSE_SIGNATURE_ALGS: [CoseAlg; 20] = [
-    alg(-7, "ES256", CoseFamily::Ecdsa, Some("sha256"), "EC"),
-    alg(-35, "ES384", CoseFamily::Ecdsa, Some("sha384"), "EC"),
-    alg(-36, "ES512", CoseFamily::Ecdsa, Some("sha512"), "EC"),
+pub const COSE_SIGNATURE_ALGS: [CoseAlg; 25] = [
+    CoseAlg {
+        curve: Some("prime256v1"),
+        ..alg(-7, "ES256", CoseFamily::Ecdsa, Some("sha256"), "EC")
+    },
+    CoseAlg {
+        curve: Some("secp384r1"),
+        ..alg(-35, "ES384", CoseFamily::Ecdsa, Some("sha384"), "EC")
+    },
+    CoseAlg {
+        curve: Some("secp521r1"),
+        ..alg(-36, "ES512", CoseFamily::Ecdsa, Some("sha512"), "EC")
+    },
     alg(-8, "EdDSA", CoseFamily::EdDsa, None, "OKP"),
     alg(-257, "RS256", CoseFamily::RsaPkcs1, Some("sha256"), "RSA"),
     alg(-258, "RS384", CoseFamily::RsaPkcs1, Some("sha384"), "RSA"),
@@ -104,9 +117,9 @@ pub const COSE_SIGNATURE_ALGS: [CoseAlg; 20] = [
         salt: 64,
         ..alg(-39, "PS512", CoseFamily::RsaPss, Some("sha512"), "RSA")
     },
-    alg(-48, "ML-DSA-44", CoseFamily::MlDsa, None, "AKP"),
-    alg(-49, "ML-DSA-65", CoseFamily::MlDsa, None, "AKP"),
-    alg(-50, "ML-DSA-87", CoseFamily::MlDsa, None, "AKP"),
+    alg(-48, "ML-DSA-44", CoseFamily::PostQuantum, None, "AKP"),
+    alg(-49, "ML-DSA-65", CoseFamily::PostQuantum, None, "AKP"),
+    alg(-50, "ML-DSA-87", CoseFamily::PostQuantum, None, "AKP"),
     CoseAlg {
         curve: Some("prime256v1"),
         ..alg(-9, "ESP256", CoseFamily::Ecdsa, Some("sha256"), "EC")
@@ -135,6 +148,19 @@ pub const COSE_SIGNATURE_ALGS: [CoseAlg; 20] = [
         insecure: true,
         ..alg(-65535, "RS1", CoseFamily::RsaPkcs1, Some("sha1"), "RSA")
     },
+    // draft-ietf-jose-pq-composite-sigs-07's provisional identifiers
+    // (#2635, #2686).
+    alg(-57, "ML-DSA-87-ES384", CoseFamily::PostQuantum, None, "AKP"),
+    alg(-56, "ML-DSA-65-ES384", CoseFamily::PostQuantum, None, "AKP"),
+    alg(-55, "ML-DSA-65-ES256", CoseFamily::PostQuantum, None, "AKP"),
+    alg(-54, "ML-DSA-44-ES256", CoseFamily::PostQuantum, None, "AKP"),
+    alg(
+        -58,
+        "ML-DSA-44-Ed25519",
+        CoseFamily::PostQuantum,
+        None,
+        "AKP",
+    ),
 ];
 
 /// The COSE entry for an identifier.
@@ -179,6 +205,16 @@ impl Default for CoseOptions {
     }
 }
 
+/// `coseNameOfPqKey()`: the registry's id for a post-quantum algorithm in
+/// X.509's spelling or its own; empty for one it has not.
+fn cose_name_of_pq_key(id: &str) -> &'static str {
+    let registry = Registry::get();
+    registry
+        .by_spelling(Surface::X509, id)
+        .or_else(|| registry.by_id(id))
+        .map_or("", |row| row.id.as_str())
+}
+
 fn md_named(name: &str) -> MessageDigest {
     match name {
         "sha1" => MessageDigest::sha1(),
@@ -203,11 +239,22 @@ pub fn verify_cose_signature(
     if spec.insecure && !o.allow_insecure {
         return false;
     }
-    if spec.family == CoseFamily::MlDsa {
+    if spec.family == CoseFamily::PostQuantum {
         let public: Option<Vec<u8>> = match key {
+            // A certificate names its key in X.509's spelling (#2686).
             CoseKey::Spki(d) => crate::pq_x509::decode_spki(&d.spki)
-                .filter(|(a, _)| a.id == spec.name)
+                .filter(|(a, _)| cose_name_of_pq_key(a.id) == spec.name)
                 .map(|(_, p)| p),
+            // `coseAkpAlgMismatch()`: an AKP key is for one algorithm (RFC
+            // 9964 section 3); one naming none is a stored passkey's.
+            CoseKey::Jwk(j)
+                if j["kty"] == "AKP"
+                    && j["alg"].as_str().is_some_and(|a| {
+                        !a.is_empty() && cose_name_of_pq_key(a) != spec.name
+                    }) =>
+            {
+                None
+            }
             CoseKey::Jwk(j) => {
                 j.get("pub").and_then(Json::as_str).and_then(|p| {
                     URL_SAFE_NO_PAD.decode(p.trim_end_matches('=')).ok()
@@ -216,12 +263,15 @@ pub fn verify_cose_signature(
             CoseKey::Raw(b) => Some(b.to_vec()),
             CoseKey::Public(k) => k.raw_public_key().ok(),
         };
-        return public
-            .and_then(|p| pq::public_from_raw(spec.name, &p).ok())
-            .and_then(|k| {
-                pq::verify_message(&k, spec.name, data, signature, None).ok()
-            })
-            .unwrap_or(false);
+        return public.is_some_and(|public| {
+            let key = JwsKey::of(Material::Akp {
+                alg: None,
+                public,
+                private: None,
+            });
+            crate::jws::verify_input(spec.name, &key, data, signature, o.policy)
+                .unwrap_or(false)
+        });
     }
     let public: Option<PKey<Public>> = match key {
         CoseKey::Spki(d) => d.key.clone(),
@@ -806,7 +856,7 @@ mod tests {
     use openssl::sign::Signer;
 
     #[test]
-    fn a_fully_specified_algorithm_checks_the_curve() {
+    fn an_ecdsa_algorithm_checks_the_curve() {
         let group = EcGroup::from_curve_name(Nid::SECP384R1).unwrap();
         let key = PKey::from_ec_key(EcKey::generate(&group).unwrap()).unwrap();
         let public =
@@ -817,8 +867,16 @@ mod tests {
             .sign_oneshot_to_vec(b"d")
             .unwrap();
         let o = CoseOptions::default();
-        assert!(verify_cose_signature(
+        assert!(!verify_cose_signature(
             -7,
+            CoseKey::Public(&public),
+            b"d",
+            &sig,
+            &o
+        ));
+        // ES384's curve is P-384, and this signature's digest is not its.
+        assert!(!verify_cose_signature(
+            -35,
             CoseKey::Public(&public),
             b"d",
             &sig,

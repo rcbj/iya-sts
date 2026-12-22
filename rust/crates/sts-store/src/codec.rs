@@ -235,8 +235,10 @@ pub fn granting_group_keys_of(attrs: &Attributes) -> Vec<String> {
 }
 
 /// The data-key ids of every value sealed inside a text (`SEALED_VALUE`):
-/// `$aesgcm$2$<id>$…$…$…` or the same with `aessiv`, found as the global
-/// regular expression finds them.
+/// `$aesgcm$2$<id>$…$…$…` or the same with `aessiv`, and version 3 with its
+/// 43-character binding digest after the id, found as the global regular
+/// expression finds them. A value it missed would leave its data key counted
+/// at zero, and a key counted at zero is destroyed.
 fn sealed_value_ids(text: &str) -> Vec<String> {
     let bytes = text.as_bytes();
     let id_char =
@@ -249,10 +251,11 @@ fn sealed_value_ids(text: &str) -> Vec<String> {
         let start = at + found;
         at = start + 1;
         let mut i = start + 4;
-        if !(text[i..].starts_with("gcm$2$") || text[i..].starts_with("siv$2$"))
-        {
-            continue;
-        }
+        let bound = match text.get(i..i + 6) {
+            Some("gcm$2$" | "siv$2$") => false,
+            Some("gcm$3$" | "siv$3$") => true,
+            _ => continue,
+        };
         i += 6;
         let id_start = i;
         while i < bytes.len() && id_char(bytes[i]) {
@@ -260,6 +263,16 @@ fn sealed_value_ids(text: &str) -> Vec<String> {
         }
         let id_end = i;
         let mut ok = id_end > id_start;
+        if ok && bound {
+            let end = i + 44;
+            ok = bytes.get(i) == Some(&b'$')
+                && bytes.get(i + 1..end).is_some_and(|d| {
+                    d.iter().all(|c| {
+                        c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')
+                    })
+                });
+            i = end;
+        }
         for _ in 0..3 {
             if !ok {
                 break;
@@ -477,6 +490,12 @@ mod tests {
                     \"$aesgcm$3$no$a$b$c\",\"$aesgcm$2$$a$b$c\",\
                     \"$aesgcm$2$k3$a$b\"]";
         assert_eq!(sealed_value_ids(text), vec!["k1", "k.2"]);
+        let digest = "d".repeat(43);
+        let text = format!(
+            "\"$aesgcm$3$k1${digest}$a$b$c\" \"$aessiv$3$k2${digest}$$$\" \
+             \"$aesgcm$3$k3${digest}d$a$b$c\" \"$aesgcm$3$k4${digest}\" é$aes"
+        );
+        assert_eq!(sealed_value_ids(&text), vec!["k1", "k2"]);
     }
 
     #[test]

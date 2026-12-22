@@ -349,8 +349,18 @@ pub struct Threshold {
     pub threshold: f64,
 }
 
+/// `tufKeyIdentity()`: the SubjectPublicKeyInfo as OpenSSL writes it, so two
+/// encodings of one key are one; a key it cannot read is its own DER.
+fn tuf_key_identity(spki: &[u8]) -> Vec<u8> {
+    openssl::pkey::PKey::public_key_from_der(spki)
+        .and_then(|key| key.public_key_to_der())
+        .unwrap_or_else(|_| spki.to_vec())
+}
+
 /// `verifyThresholdSignatures()`: at least `threshold` distinct keyids of
-/// the role verified over the OLPC form of `signed`.
+/// the role, HOLDING DISTINCT KEYS, verified over the OLPC form of `signed`.
+/// A keyid is only a name the root's key table gives a key: counted by keyid
+/// alone, one key listed under two would meet a threshold of two.
 pub fn verify_threshold_signatures(
     signed: &Json,
     signatures: &Json,
@@ -394,6 +404,7 @@ pub fn verify_threshold_signatures(
         return refused;
     };
     let mut counted = BTreeSet::new();
+    let mut counted_keys = BTreeSet::new();
     for sig in signatures.as_array().into_iter().flatten() {
         let keyid = if truthy(sig.get("keyid")) {
             sig.get("keyid").map(js_string_of).unwrap_or_default()
@@ -417,6 +428,10 @@ pub fn verify_threshold_signatures(
         if hex.is_empty() || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
             continue;
         }
+        let identity = tuf_key_identity(&spki);
+        if counted_keys.contains(&identity) {
+            continue;
+        }
         if verify_with_public_key(
             &spki,
             bytes.as_bytes(),
@@ -424,6 +439,7 @@ pub fn verify_threshold_signatures(
             false,
         ) {
             counted.insert(keyid);
+            counted_keys.insert(identity);
         }
     }
     let valid = counted.len();

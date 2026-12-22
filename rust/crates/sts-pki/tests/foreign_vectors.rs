@@ -195,6 +195,17 @@ fn foreign_certificates_match_node() {
         facts == v["sigstore"]["facts"],
         format!("sigstore facts:\n{}\n{}", facts, v["sigstore"]["facts"]),
     );
+    // #3070: which certificates are signed over a 224-bit hash.
+    for row in v["signedOver224"].as_array().unwrap() {
+        let mine =
+            sts_pki::listener::certificate_224_bit_signature(&b64(&row["der"]))
+                .unwrap_or("");
+        check(
+            mine == row["hash"],
+            format!("{}: {} for {}", row["name"], mine, row["hash"]),
+        );
+    }
+
     let issuer = b64(&v["scts"]["issuer"]);
     for row in v["scts"]["cases"].as_array().unwrap() {
         let logs: Vec<CtLog> = row["logs"]

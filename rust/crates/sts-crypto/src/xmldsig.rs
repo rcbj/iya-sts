@@ -22,8 +22,10 @@
 //!   canonicalization) and both are reproduced, so an RSA signature, which
 //!   is deterministic, is the same BYTES Node makes.
 //! * [`verify_xml_signature`] — `crypto.verifyXmlSignature()`: the
-//!   signature on ONE named element and on no other, every refusal under the
-//!   code and in the words Node uses.
+//!   signature the document's ROOT carries, against the key the caller names
+//!   and never the document's own, every refusal under the code and in the
+//!   words Node uses; [`verify_xml_element_signature`] for one nested
+//!   element.
 //! * [`sign_query_string`] / [`verify_query_string`] — the SAML HTTP Redirect
 //!   binding's detached signature.
 //!
@@ -33,19 +35,11 @@
 //! from the union, as the vendored engine does once `crypto.js` has
 //! registered its rows.
 //!
-//! **ONE DELIBERATE DIFFERENCE, AND IT IS A FIX.** Node verifies from a
-//! serialized copy — the `<ds:Signature>` on its own, and the signed element
-//! with the signature removed — and xmldom's serializer declares only the
-//! prefixes an element USES. So a prefix named in an exclusive
-//! canonicalization's `InclusiveNamespaces PrefixList` and declared on an
-//! ANCESTOR is lost, and a correct signature over it fails there (SAML
-//! signers put `xs` in that list for `xsi:type="xs:string"`). This module
-//! canonicalizes IN PLACE, where every in-scope declaration is visible, which
-//! is what the signer did. Everything else is the same octets: removing the
-//! signature first is what the enveloped transform is defined to do, and
-//! `crypto.js` already refuses inclusive canonicalization on a nested
-//! element and copies the ancestors' declarations for the `SignedInfo` — the
-//! two cases where in place and detached could otherwise differ.
+//! **CANONICALIZED IN PLACE.** Node verifies from a serialized copy — the
+//! `<ds:Signature>` on its own, and the signed element with the signature
+//! removed — onto which it copies the namespaces in scope (#2020). This
+//! module canonicalizes in place, where every in-scope declaration is
+//! visible already, which is the same octets.
 //!
 //! A reference resolves within the signature first and then within the
 //! signed element, as Node's does; it can only name the element itself,
@@ -54,7 +48,8 @@
 //! The XPath transforms are refused with Node's own message: xmldom has no
 //! `document.evaluate`, so the service has never performed them.
 
-use std::sync::LazyLock;
+use std::collections::{HashSet, VecDeque};
+use std::sync::{LazyLock, Mutex};
 
 use base64::alphabet::STANDARD;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
@@ -65,7 +60,7 @@ use openssl::ecdsa::EcdsaSig;
 use openssl::hash::{hash, MessageDigest};
 use openssl::nid::Nid;
 use openssl::pkey::{Id, PKey, PKeyRef, Private, Public};
-use openssl::rsa::{Padding, Rsa};
+use openssl::rsa::Padding;
 use openssl::sign::{RsaPssSaltlen, Signer, Verifier};
 use openssl::x509::X509;
 use sts_core::errors::{codes, ErrorCode};
@@ -168,10 +163,15 @@ impl Hash {
         }
     }
 
-    /// SHA-1 is governed by a setting; RIPEMD-160, of SHA-1's length, is
-    /// recorded as weak and accepted.
+    /// SHA-1 is governed by a setting. RIPEMD-160 (#2584), SHA-224 and
+    /// SHA3-224 (#3037) give under the 256 bits of output a signature's hash
+    /// is owed: accepted in development, and in product only where an accept
+    /// list names them ([`XmlPolicy::refuses_weak`]).
     pub fn weak(self) -> bool {
-        matches!(self, Hash::Sha1 | Hash::Ripemd160)
+        matches!(
+            self,
+            Hash::Sha1 | Hash::Ripemd160 | Hash::Sha224 | Hash::Sha3_224
+        )
     }
 
     /// `hashLabel()`: `SHA3-256`; with `digest`, `SHA-256` and `RIPEMD-160`.
@@ -231,15 +231,10 @@ pub struct SignatureMethod {
     pub key_types: Vec<String>,
     /// `crypto.js`'s label.
     pub label: String,
-    /// The vendored engine's label, which its own refusals quote.
-    engine_label: String,
     /// The DigestMethod a new Reference pairs with it by default.
     pub default_digest: &'static str,
     /// The OpenSSL algorithm name of a post-quantum row.
     pub pq_alg: Option<&'static str>,
-    /// Whether the vendored engine's own RSA path (no verifier injected)
-    /// computes it: its `rsa` family, with PSS where its row says so.
-    engine_rsa: Option<bool>,
     pub weak: bool,
     pub sha1: bool,
 }
@@ -532,100 +527,42 @@ fn verified_rows() -> Vec<Row> {
     out
 }
 
-/// The vendored registry's own classical rows: `(uri, label, default
-/// digest, the engine's RSA path)` — `Some(pss)` where its built-in RSA
-/// computes the method.
-const VENDORED: [(&str, &str, &str, Option<bool>); 15] = [
-    (
-        "http://www.w3.org/2000/09/xmldsig#rsa-sha1",
-        "RSA-SHA1 (insecure)",
-        SHA1,
-        Some(false),
-    ),
-    (
-        "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
-        "RSA-SHA256",
-        SHA256,
-        Some(false),
-    ),
-    (
-        "http://www.w3.org/2001/04/xmldsig-more#rsa-sha384",
-        "RSA-SHA384",
-        SHA384,
-        Some(false),
-    ),
-    (
-        "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512",
-        "RSA-SHA512",
-        SHA512,
-        Some(false),
-    ),
+/// The DigestMethod each of the vendored registry's classical rows pairs
+/// with by default.
+const VENDORED: [(&str, &str); 15] = [
+    ("http://www.w3.org/2000/09/xmldsig#rsa-sha1", SHA1),
+    ("http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", SHA256),
+    ("http://www.w3.org/2001/04/xmldsig-more#rsa-sha384", SHA384),
+    ("http://www.w3.org/2001/04/xmldsig-more#rsa-sha512", SHA512),
     (
         "http://www.w3.org/2007/05/xmldsig-more#sha256-rsa-MGF1",
-        "RSASSA-PSS SHA-256 (RFC 9231)",
         SHA256,
-        Some(true),
     ),
     (
         "http://www.w3.org/2007/05/xmldsig-more#sha384-rsa-MGF1",
-        "RSASSA-PSS SHA-384 (RFC 9231)",
         SHA384,
-        Some(true),
     ),
     (
         "http://www.w3.org/2007/05/xmldsig-more#sha512-rsa-MGF1",
-        "RSASSA-PSS SHA-512 (RFC 9231)",
         SHA512,
-        Some(true),
     ),
-    (
-        "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha1",
-        "ECDSA-SHA1 (insecure)",
-        SHA1,
-        None,
-    ),
+    ("http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha1", SHA1),
     (
         "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256",
-        "ECDSA-SHA256",
         SHA256,
-        None,
     ),
     (
         "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384",
-        "ECDSA-SHA384",
         SHA384,
-        None,
     ),
     (
         "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512",
-        "ECDSA-SHA512",
         SHA512,
-        None,
     ),
-    (
-        "http://www.w3.org/2000/09/xmldsig#hmac-sha1",
-        "HMAC-SHA1 (insecure)",
-        SHA1,
-        None,
-    ),
-    (
-        "http://www.w3.org/2001/04/xmldsig-more#hmac-sha256",
-        "HMAC-SHA256 (a MAC, not a signature)",
-        SHA256,
-        None,
-    ),
-    (
-        "http://www.w3.org/2001/04/xmldsig-more#hmac-sha384",
-        "HMAC-SHA384 (a MAC, not a signature)",
-        SHA384,
-        None,
-    ),
-    (
-        "http://www.w3.org/2001/04/xmldsig-more#hmac-sha512",
-        "HMAC-SHA512 (a MAC, not a signature)",
-        SHA512,
-        None,
-    ),
+    ("http://www.w3.org/2000/09/xmldsig#hmac-sha1", SHA1),
+    ("http://www.w3.org/2001/04/xmldsig-more#hmac-sha256", SHA256),
+    ("http://www.w3.org/2001/04/xmldsig-more#hmac-sha384", SHA384),
+    ("http://www.w3.org/2001/04/xmldsig-more#hmac-sha512", SHA512),
 ];
 
 static METHODS: LazyLock<Vec<SignatureMethod>> = LazyLock::new(|| {
@@ -636,18 +573,12 @@ static METHODS: LazyLock<Vec<SignatureMethod>> = LazyLock::new(|| {
             let pq = PQ_SIGS
                 .iter()
                 .find(|p| format!("{}{}", XMLDSIG_MORE_2026, p.0) == r.uri);
-            let (engine_label, default_digest, engine_rsa) =
-                match (vendored, pq) {
-                    (Some(v), _) => (v.1.to_string(), v.2, v.3),
-                    (None, Some(p)) => (p.3.to_string(), p.2, None),
-                    // Registered by crypto.js: its label, SHA-256 paired, and the
-                    // engine's RSA path only for its plain `rsa` family.
-                    (None, None) => (
-                        r.label.clone(),
-                        SHA256,
-                        (r.family == Family::Rsa).then_some(false),
-                    ),
-                };
+            let default_digest = match (vendored, pq) {
+                (Some(v), _) => v.1,
+                (None, Some(p)) => p.2,
+                // Registered by crypto.js: SHA-256 paired.
+                (None, None) => SHA256,
+            };
             let weak = r.hash.is_some_and(Hash::weak);
             let sha1 = r.hash == Some(Hash::Sha1);
             SignatureMethod {
@@ -658,9 +589,7 @@ static METHODS: LazyLock<Vec<SignatureMethod>> = LazyLock::new(|| {
                 hash: r.hash,
                 key_types: r.key_types,
                 label: r.label,
-                engine_label,
                 default_digest,
-                engine_rsa,
                 weak,
                 sha1,
             }
@@ -800,6 +729,32 @@ pub struct XmlPolicy {
     pub jose_accepted_algorithms: Vec<String>,
     /// `mode.omitsUnapprovedSigningCurves()`: product mode.
     pub omits_unapproved_curves: bool,
+    /// `saml.xmlSignatureMinRsaBits`: the smallest RSA key an XML signature
+    /// is accepted from; 0 is no floor, which is development's.
+    pub min_rsa_bits: u32,
+    /// `saml.xmlSignatureRsaExemptKeys`: the SHA-256 of each
+    /// SubjectPublicKeyInfo the floor does not hold.
+    pub rsa_exempt_keys: Vec<String>,
+    /// The keys registered before the floor (#2404), where
+    /// `saml.xmlSignatureRsaHonourGrandfathered` is on and the record can be
+    /// read; `None` grandfathers nobody.
+    pub rsa_grandfathered: Option<GrandfatheredKeys>,
+}
+
+/// `xmlRsaGrandfathered`'s slot: whether a key, by the hex SHA-256 of its
+/// SubjectPublicKeyInfo and its size, was registered before the floor
+/// (`common/xml_rsa_grandfathered.js`). The record is a per-realm store this
+/// crate does not read, so the caller hands in how it is asked.
+#[derive(Clone)]
+pub struct GrandfatheredKeys(pub std::sync::Arc<GrandfatheredKey>);
+
+/// The question: a key's hash and its size.
+pub type GrandfatheredKey = dyn Fn(&str, u32) -> bool + Send + Sync;
+
+impl std::fmt::Debug for GrandfatheredKeys {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("GrandfatheredKeys")
+    }
 }
 
 /// Why the policy refuses an algorithm: `signature_policy.ts`'s `Cause`. The
@@ -910,24 +865,68 @@ impl XmlPolicy {
                 ),
             });
         }
+        if self.refuses_weak(row.weak, row.sha1, &row.id, accepted) {
+            return Some(Cause {
+                code: codes::STS_KEYS_0275,
+                message: format!(
+                    "this signature is in {}, a weak algorithm, and in \
+                     product mode a weak algorithm is accepted only where \
+                     saml.acceptedSignatureAlgorithms lists it.",
+                    row.id
+                ),
+            });
+        }
         None
+    }
+
+    /// `refusesWeak()` (#2584, #3037): a weak row is accepted in product
+    /// only where the accept list names it. A SHA-1 row is left to
+    /// `saml.allowSha1Signatures`, which product ignores, so naming one in a
+    /// list never admits it.
+    fn refuses_weak(
+        &self,
+        weak: bool,
+        sha1: bool,
+        id: &str,
+        accepted: &[String],
+    ) -> bool {
+        weak && !sha1
+            && !accepted.iter().any(|a| a == id)
+            && !self.broken_algorithms
     }
 
     /// `acceptXmlDigestCause(label)`: why this realm may not accept a
     /// DigestMethod, by its label (`SHA-256`).
     pub fn accept_digest_cause(&self, label: &str) -> Option<Cause> {
         let accepted = &self.accepted_digest_algorithms;
-        if accepted.is_empty() || accepted.iter().any(|a| a == label) {
-            return None;
+        if !accepted.is_empty() && !accepted.iter().any(|a| a == label) {
+            return Some(Cause {
+                code: codes::STS_KEYS_0183,
+                message: format!(
+                    "the DigestMethod {} is not one \
+                     saml.acceptedDigestAlgorithms lists",
+                    label
+                ),
+            });
         }
-        Some(Cause {
-            code: codes::STS_KEYS_0183,
-            message: format!(
-                "the DigestMethod {} is not one saml.acceptedDigestAlgorithms \
-                 lists",
-                label
-            ),
-        })
+        let hash = digest_methods()
+            .into_iter()
+            .map(|(_, h)| h)
+            .find(|h| h.label(true) == label);
+        if hash.is_some_and(|h| {
+            self.refuses_weak(h.weak(), h == Hash::Sha1, label, accepted)
+        }) {
+            return Some(Cause {
+                code: codes::STS_KEYS_0275,
+                message: format!(
+                    "the DigestMethod {} is weak, and in product mode a weak \
+                     digest is accepted only where \
+                     saml.acceptedDigestAlgorithms lists it",
+                    label
+                ),
+            });
+        }
+        None
     }
 
     /// Whether `acceptCause('jose', 'ES256K')` is null, which is what
@@ -1022,6 +1021,10 @@ pub fn algorithm_verdict_keyed(
     out.weak = sig.weak;
     out.sha1 = sig.sha1;
     let mut sha1_digest = false;
+    let mut weak_labels: Vec<String> = Vec::new();
+    if sig.weak && !sig.sha1 {
+        weak_labels.push(sig.label.clone());
+    }
     for uri in digests {
         let Some(hash) = digest_method(uri) else {
             out.problem = format!(
@@ -1042,6 +1045,12 @@ pub fn algorithm_verdict_keyed(
         out.weak = out.weak || hash.weak();
         out.sha1 = out.sha1 || hash == Hash::Sha1;
         sha1_digest = sha1_digest || hash == Hash::Sha1;
+        if hash.weak()
+            && hash != Hash::Sha1
+            && !weak_labels.contains(&hash.label(true))
+        {
+            weak_labels.push(hash.label(true));
+        }
     }
     if out.sha1 && !policy.sha1_allowed {
         out.problem = format!(
@@ -1055,8 +1064,39 @@ pub fn algorithm_verdict_keyed(
             }
         );
         out.code = Some(codes::STS_KEYS_0062);
+        return out;
+    }
+    // A weak method product accepted got here only because an accept list
+    // names it (#2584).
+    if !policy.broken_algorithms {
+        warn_weak_admitted(&weak_labels);
     }
     out
+}
+
+/// The weak labels this process has warned of, bounded by the registry's
+/// weak rows (`weakXmlAnnounced`).
+static WEAK_ANNOUNCED: LazyLock<Mutex<HashSet<String>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
+
+/// `warnWeakXmlAdmitted()`: once per process and label, never per signature.
+fn warn_weak_admitted(labels: &[String]) {
+    let Ok(mut said) = WEAK_ANNOUNCED.lock() else {
+        return;
+    };
+    for label in labels {
+        if said.insert(label.clone()) {
+            tracing::warn!(
+                "{}An XML signature in {}, a WEAK algorithm, was accepted in \
+                 product mode because saml.acceptedSignatureAlgorithms or \
+                 saml.acceptedDigestAlgorithms names it. Remove it from the \
+                 list once the partner signs with SHA-256 or better. Said \
+                 once per process.",
+                sts_core::log::tag(codes::STS_KEYS_0276),
+                label
+            );
+        }
+    }
 }
 
 /// `signaturePolicy.xmlAlgorithmSupport(digests)` (#1368): what the SAML
@@ -1070,7 +1110,13 @@ pub fn xml_algorithm_support(policy: &XmlPolicy) -> (Vec<String>, Vec<String>) {
     let signing: Vec<String> = Registry::get()
         .on(Surface::Xml)
         .into_iter()
-        .filter(|row| !row.weak && row.family != "hmac")
+        // A composite is an XML surface's own choice (#2696, STS-KEYS-0296)
+        // and this engine makes none, so none is ever enabled here.
+        .filter(|row| {
+            !row.weak
+                && row.family != "hmac"
+                && row.pqc.as_deref() != Some("composite")
+        })
         .filter_map(|row| row.spelled(Surface::Xml))
         .filter(|uri| policy.accept_cause(uri).is_none())
         .collect();
@@ -1233,6 +1279,19 @@ pub fn xml_signature_key_problem(
             return Some(format!("its public key is {}", weak));
         }
     }
+    // Under the realm's RSA floor: a certificate every signature of which
+    // would be refused is refused where it is registered. The grandfather
+    // record is not asked, since a NEW registration is not grandfathered.
+    if let Some(v) = rsa_floor_verdict(&found.key, policy, true, false) {
+        return Some(format!(
+            "its RSA key is {} bits, under the {} bits \
+             saml.xmlSignatureMinRsaBits requires of a key that signs XML, \
+             so every signature it made would be refused. Lower \
+             saml.xmlSignatureMinRsaBits, or list this key's SHA-256 {} in \
+             saml.xmlSignatureRsaExemptKeys, to register it",
+            v.bits, v.floor, v.thumbprint
+        ));
+    }
     let usable = METHODS.iter().any(|m| m.key_types.contains(&kind));
     if usable {
         return None;
@@ -1245,6 +1304,156 @@ pub fn xml_signature_key_problem(
         } else {
             &kind
         }
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// THE RSA FLOOR (ASVS 5.0.0 11.2.3; #2404, #2461, #2479). XMLDSig names no
+// floor; `saml.xmlSignatureMinRsaBits` does, 3072 in product and 0 in
+// development. One partner is let through by its KEY
+// (`saml.xmlSignatureRsaExemptKeys`) rather than by lowering the realm, and
+// a key registered before the floor by the grandfather record. Asked where a
+// verifier resolves its key, before any cryptography, so the refusal has its
+// own code and does not read as a signature that does not verify.
+// ---------------------------------------------------------------------------
+
+/// `PEER_RSA_RFC_BITS`: RFC 7518's own floor, which `rfcRsaFloor` holds this
+/// service's own keys to.
+const RFC_RSA_BITS: u32 = 2048;
+
+/// `XML_RSA_FLOOR_LOG_LIMIT`: how many keys a process remembers saying a
+/// refusal, or a grandfathered use, of.
+const RSA_FLOOR_LOG_LIMIT: usize = 256;
+
+/// `xmlRsaFloorVerdict()`'s facts about a refused key.
+struct RsaFloorVerdict {
+    bits: u32,
+    floor: u32,
+    thumbprint: String,
+}
+
+/// `xmlRsaThumbprint()`: the hex SHA-256 of the SubjectPublicKeyInfo.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn rsa_thumbprint(key: &PKeyRef<Public>) -> String {
+    let spki = key.public_key_to_der().unwrap_or_default();
+    hash(MessageDigest::sha256(), &spki)
+        .map(|d| d.iter().map(|b| format!("{:02x}", b)).collect())
+        .unwrap_or_default()
+}
+
+/// Whether a key is new to a bounded list of the ones already said, moving
+/// it to the end: one line per key per process, the oldest forgotten.
+fn first_said(said: &Mutex<VecDeque<String>>, thumbprint: &str) -> bool {
+    let Ok(mut said) = said.lock() else {
+        return false;
+    };
+    let new = match said.iter().position(|t| t == thumbprint) {
+        Some(at) => {
+            said.remove(at);
+            false
+        }
+        None => {
+            if said.len() >= RSA_FLOOR_LOG_LIMIT {
+                said.pop_front();
+            }
+            true
+        }
+    };
+    said.push_back(thumbprint.to_string());
+    new
+}
+
+static FLOOR_SAID: LazyLock<Mutex<VecDeque<String>>> =
+    LazyLock::new(|| Mutex::new(VecDeque::new()));
+static GRANDFATHERED_SAID: LazyLock<Mutex<VecDeque<String>>> =
+    LazyLock::new(|| Mutex::new(VecDeque::new()));
+
+/// `xmlRsaFloorVerdict()`: `None` when the key may sign. `registration` asks
+/// for a key being registered, which the grandfather record does not admit;
+/// `rfc_floor` is a verification with one of this service's OWN keys, held
+/// to 2048 bits (#2479).
+fn rsa_floor_verdict(
+    key: &PKeyRef<Public>,
+    policy: &XmlPolicy,
+    registration: bool,
+    rfc_floor: bool,
+) -> Option<RsaFloorVerdict> {
+    if !matches!(key.id(), Id::RSA | Id::RSA_PSS) {
+        return None;
+    }
+    let (bits, floor) = (key.bits(), policy.min_rsa_bits);
+    if floor == 0
+        || bits >= floor
+        || (rfc_floor && !registration && bits >= RFC_RSA_BITS)
+    {
+        return None;
+    }
+    let thumbprint = rsa_thumbprint(key);
+    if policy
+        .rsa_exempt_keys
+        .iter()
+        .any(|k| k.trim().to_lowercase().replace(':', "") == thumbprint)
+    {
+        return None;
+    }
+    if !registration
+        && policy
+            .rsa_grandfathered
+            .as_ref()
+            .is_some_and(|held| (held.0)(&thumbprint, bits))
+    {
+        if first_said(&GRANDFATHERED_SAID, &thumbprint) {
+            tracing::warn!(
+                "{}an XML signature by a {}-bit RSA key, under the {} bits \
+                 saml.xmlSignatureMinRsaBits requires, was accepted because \
+                 the key was already registered when that floor was first \
+                 recorded (grandfathered). This stops in 1.3.0: add {} to \
+                 saml.xmlSignatureRsaExemptKeys to keep it. Logged once per \
+                 key.",
+                sts_core::log::tag(codes::STS_SAML_0122),
+                bits,
+                floor,
+                thumbprint
+            );
+        }
+        return None;
+    }
+    Some(RsaFloorVerdict {
+        bits,
+        floor,
+        thumbprint,
+    })
+}
+
+/// `xmlRsaFloorProblem()`: why a key is under the realm's floor, or `None`,
+/// logging a refused key once.
+fn rsa_floor_problem(
+    found: &VerificationKey,
+    policy: &XmlPolicy,
+    rfc_floor: bool,
+) -> Option<String> {
+    let v = rsa_floor_verdict(&found.key, policy, false, rfc_floor)?;
+    if first_said(&FLOOR_SAID, &v.thumbprint) {
+        tracing::warn!(
+            "{}an XML signature by {} was refused: its RSA key is {} bits \
+             and saml.xmlSignatureMinRsaBits is {}. To accept this one \
+             partner, add its key digest {} to \
+             saml.xmlSignatureRsaExemptKeys. Logged once per key.",
+            sts_core::log::tag(codes::STS_KEYS_0255),
+            if found.subject.is_empty() {
+                "a bare key".to_string()
+            } else {
+                format!("\"{}\"", found.subject)
+            },
+            v.bits,
+            v.floor,
+            v.thumbprint
+        );
+    }
+    Some(format!(
+        "a {}-bit RSA key, under the {} bits saml.xmlSignatureMinRsaBits \
+         requires of an XML signature",
+        v.bits, v.floor
     ))
 }
 
@@ -1393,8 +1602,9 @@ pub fn verify_signature_value(
         if let Ok(public) = PKey::public_key_from_der(
             &key.public_key_to_der().unwrap_or_default(),
         ) {
-            // An exponent or a modulus that makes a forgery; no size floor,
-            // XMLDSig has none and SAML partners still sign with 1024 bits.
+            // An exponent or a modulus that makes a forgery. The SIZE floor
+            // is asked where each verifier resolves its key
+            // (`rsa_floor_problem`), under a code of its own.
             if rsa_key_problem(&public, 0, KeyPolicy::LENIENT).is_some() {
                 return false;
             }
@@ -1634,20 +1844,134 @@ pub struct Transform {
     pub has_xpath: bool,
 }
 
-fn read_transforms(doc: &Document, reference: NodeId) -> Vec<Transform> {
-    let Some(container) = first_descendant(doc, reference, None, "Transforms")
-    else {
-        return Vec::new();
+/// `readTransforms()`: a Reference's `ds:Transforms`' `ds:Transform`
+/// children and nothing else (XMLDSIG 1.1 section 4.4.3.4). One in another
+/// namespace, a second `Transforms`, or any other element inside one is
+/// neither run nor skipped: it is an error, and the Reference fails.
+fn read_transforms(
+    doc: &Document,
+    reference: NodeId,
+) -> CryptoResult<Vec<Transform>> {
+    let in_ds = |n: NodeId| {
+        doc.element(n)
+            .is_some_and(|e| e.ns.as_deref() == Some(DS_NS))
     };
-    all_descendants(doc, container, None, "Transform")
-        .into_iter()
-        .map(|el| Transform {
+    let mut container = None;
+    for c in doc.child_elements(reference) {
+        if doc.element(c).is_none_or(|e| e.local != "Transforms") {
+            continue;
+        }
+        if !in_ds(c) {
+            return Err(CryptoError::new(
+                "The Reference carries a <Transforms> outside the XML \
+                 Signature namespace.",
+            ));
+        }
+        if container.is_some() {
+            return Err(CryptoError::new(
+                "The Reference carries more than one <Transforms>.",
+            ));
+        }
+        container = Some(c);
+    }
+    let Some(container) = container else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for el in doc.child_elements(container) {
+        if !in_ds(el) || doc.element(el).is_none_or(|e| e.local != "Transform")
+        {
+            return Err(CryptoError::new(
+                "The <Transforms> holds an element that is not a \
+                 ds:Transform in the XML Signature namespace.",
+            ));
+        }
+        out.push(Transform {
             algorithm: attr(doc, el, "Algorithm").to_string(),
             prefix_list: first_descendant(doc, el, None, "InclusiveNamespaces")
                 .map(|i| attr(doc, i, "PrefixList").to_string()),
             has_xpath: first_descendant(doc, el, None, "XPath").is_some(),
+        });
+    }
+    Ok(out)
+}
+
+/// `signatureParts()`: the ONE `ds:SignedInfo` and the ONE
+/// `ds:SignatureValue` of a signature, its direct children in the XML
+/// Signature namespace. A second, or one in another namespace, is refused
+/// rather than chosen between: a reader that picked differently from the
+/// verifier would judge a SignedInfo nobody checked.
+fn signature_parts(
+    doc: &Document,
+    sig: NodeId,
+) -> Result<(NodeId, NodeId), String> {
+    let mut infos = Vec::new();
+    let mut values = Vec::new();
+    for c in doc.child_elements(sig) {
+        let Some(e) = doc.element(c) else { continue };
+        let held = match e.local.as_str() {
+            "SignedInfo" => &mut infos,
+            "SignatureValue" => &mut values,
+            _ => continue,
+        };
+        if e.ns.as_deref() != Some(DS_NS) {
+            return Err(format!(
+                "The Signature carries a <{}> outside the XML Signature \
+                 namespace.",
+                e.local
+            ));
+        }
+        held.push(c);
+    }
+    if infos.len() > 1 || values.len() > 1 {
+        return Err(format!(
+            "The Signature carries more than one {}.",
+            if infos.len() > 1 {
+                "<SignedInfo>"
+            } else {
+                "<SignatureValue>"
+            }
+        ));
+    }
+    match (infos.first(), values.first()) {
+        (Some(&si), Some(&sv)) => Ok((si, sv)),
+        _ => {
+            Err("The Signature has no SignedInfo or no SignatureValue."
+                .to_string())
+        }
+    }
+}
+
+/// `verifyXml()`'s refusal of a transform: one outside the XML Signature
+/// namespace, or a `ds:Transform` outside [`XML_ACCEPTED_TRANSFORMS`],
+/// before anything is canonicalized or digested. `None` when all are
+/// accepted.
+fn transform_refusal(doc: &Document, si: NodeId) -> Option<String> {
+    for local in ["Transforms", "Transform"] {
+        for t in all_descendants(doc, si, None, local) {
+            let ns = doc.element(t).and_then(|e| e.ns.as_deref());
+            if ns != Some(DS_NS) {
+                return Some(format!(
+                    "A Reference carries a <{}> outside the XML Signature \
+                     namespace ({}).",
+                    local,
+                    ns.filter(|n| !n.is_empty()).unwrap_or("no namespace")
+                ));
+            }
+        }
+    }
+    all_descendants(doc, si, Some(DS_NS), "Transform")
+        .into_iter()
+        .map(|t| attr(doc, t, "Algorithm"))
+        .find(|alg| !XML_ACCEPTED_TRANSFORMS.contains(alg))
+        .map(|alg| {
+            format!(
+                "The Transform \"{}\" is not one this verifier accepts \
+                 ({}).",
+                alg,
+                XML_ACCEPTED_TRANSFORMS.join(", ")
+            )
         })
-        .collect()
 }
 
 const NO_XPATH: &str = "The XPath transforms need the DOM XPath engine \
@@ -2206,6 +2530,14 @@ pub struct VerifyOptions<'a> {
     pub element: &'a str,
     pub cert_pem: Option<&'a str>,
     pub public_key_pem: Option<&'a str>,
+    /// `nested`: the first `element` anywhere carrying a signature of its
+    /// own, for a caller that reads nothing it did not verify. Off, only the
+    /// document's ROOT is a candidate, so what verified is what is read; one
+    /// nested element is verified with [`verify_xml_element_signature`].
+    pub nested: bool,
+    /// `rfcRsaFloor` (#2479): a verification with one of this service's OWN
+    /// keys, held to 2048 bits and not to the realm's floor.
+    pub rfc_rsa_floor: bool,
     pub policy: XmlPolicy,
 }
 
@@ -2245,11 +2577,31 @@ struct ReferenceOutcome {
     reason: String,
 }
 
-/// `verifyXmlSignature()`: the signature on the first `element` carrying a
-/// `ds:Signature` of its own, against the key the caller named — else the
-/// certificate the signature carries. It answers rather than panics.
+/// `verifyXmlSignature()`: the signature the document's root `element`
+/// carries as a child of its own, against the key the CALLER named. It
+/// answers rather than panics.
+///
+/// **The key is never the document's.** A certificate or an `RSAKeyValue` in
+/// `ds:KeyInfo` arrives with the signature and proves nothing about who made
+/// it, so a call naming neither a certificate nor a public key is refused
+/// before anything is read (STS-KEYS-0265). **And only the root is a
+/// candidate** unless `nested` is asked: "the first signed element of that
+/// name" let a caller verify one element and read another, an unsigned one
+/// wrapped around it or placed ahead of it.
+#[tracing::instrument(level = "debug", skip_all)]
 pub fn verify_xml_signature(xml: &str, o: &VerifyOptions) -> XmlVerdict {
     let wanted = o.element;
+    let cert_pem = o.cert_pem.filter(|c| !c.is_empty());
+    let public_key_pem = o.public_key_pem.filter(|p| !p.is_empty());
+    if cert_pem.is_none() && public_key_pem.is_none() {
+        return refused(
+            false,
+            "no certificate or public key was named to verify the signature \
+             against; a key carried in the document itself is never used"
+                .to_string(),
+            codes::STS_KEYS_0265,
+        );
+    }
     let doc = match Document::parse(xml) {
         Ok(doc) => doc,
         Err(e) => {
@@ -2260,10 +2612,13 @@ pub fn verify_xml_signature(xml: &str, o: &VerifyOptions) -> XmlVerdict {
             )
         }
     };
-    let elements = doc.descendants(Document::ROOT);
-    let named: Vec<NodeId> = elements
-        .iter()
-        .copied()
+    let candidates: Vec<NodeId> = if o.nested {
+        doc.descendants(Document::ROOT)
+    } else {
+        doc.document_element().into_iter().collect()
+    };
+    let named: Vec<NodeId> = candidates
+        .into_iter()
         .filter(|&n| doc.element(n).is_some_and(|e| e.local == wanted))
         .collect();
     let found = named.iter().find_map(|&t| {
@@ -2272,19 +2627,46 @@ pub fn verify_xml_signature(xml: &str, o: &VerifyOptions) -> XmlVerdict {
     let Some((target, sig)) = found else {
         return refused(
             false,
-            if named.is_empty() {
-                format!("the document contains no <{}> at all", wanted)
-            } else {
-                format!("the <{}> carries no ds:Signature of its own", wanted)
+            match (named.is_empty(), o.nested) {
+                (true, true) => {
+                    format!("the document contains no <{}> at all", wanted)
+                }
+                (true, false) => {
+                    format!("the document's root element is not a <{}>", wanted)
+                }
+                (false, true) => format!(
+                    "the <{}> carries no ds:Signature of its own",
+                    wanted
+                ),
+                (false, false) => format!(
+                    "the document's root <{}> carries no ds:Signature of its \
+                     own (a signature on a nested element does not vouch for \
+                     the root that is read)",
+                    wanted
+                ),
             },
             codes::STS_KEYS_0008,
         );
     };
 
+    // One SignedInfo and one SignatureValue: the SignedInfo judged below is
+    // then the one verified.
+    let (si, sv) = match signature_parts(&doc, sig) {
+        Ok(parts) => parts,
+        Err(problem) => {
+            return refused(
+                true,
+                format!(
+                    "the signature on this <{}> cannot be checked: {}",
+                    wanted, problem
+                ),
+                codes::STS_KEYS_0267,
+            )
+        }
+    };
+
     // The reference must name THIS element.
-    let signed_info = direct_child(&doc, sig, "SignedInfo", Some(DS_NS));
-    let reference_uri = signed_info
-        .and_then(|si| first_descendant(&doc, si, None, "Reference"))
+    let reference_uri = first_descendant(&doc, si, None, "Reference")
         .map(|r| attr(&doc, r, "URI").to_string())
         .unwrap_or_default();
     let target_id = id_of(&doc, target);
@@ -2312,10 +2694,7 @@ pub fn verify_xml_signature(xml: &str, o: &VerifyOptions) -> XmlVerdict {
 
     // Inclusive canonicalization on a nested element is refused, as Node
     // refuses it (its octets depend on the ancestors').
-    let c14n_alg = signed_info
-        .and_then(|si| {
-            first_descendant(&doc, si, None, "CanonicalizationMethod")
-        })
+    let c14n_alg = first_descendant(&doc, si, None, "CanonicalizationMethod")
         .map(|c| attr(&doc, c, "Algorithm").to_string())
         .unwrap_or_default();
     let nested = Some(target) != doc.document_element();
@@ -2336,14 +2715,11 @@ pub fn verify_xml_signature(xml: &str, o: &VerifyOptions) -> XmlVerdict {
     }
 
     // The algorithms, before any cryptography.
-    let method_el = signed_info
-        .and_then(|si| first_descendant(&doc, si, None, "SignatureMethod"));
+    let method_el = first_descendant(&doc, si, None, "SignatureMethod");
     let signature_method_uri = method_el
         .map(|m| attr(&doc, m, "Algorithm").to_string())
         .unwrap_or_default();
-    let reference_els = signed_info
-        .map(|si| all_descendants(&doc, si, None, "Reference"))
-        .unwrap_or_default();
+    let reference_els = all_descendants(&doc, si, None, "Reference");
     let digest_methods: Vec<String> = reference_els
         .iter()
         .map(|&r| {
@@ -2393,52 +2769,41 @@ pub fn verify_xml_signature(xml: &str, o: &VerifyOptions) -> XmlVerdict {
         ));
     };
 
-    // The key, in the order a caller meant.
+    // The key, in the order a caller meant: the certificate it named, else
+    // the public key. The document's own certificate is only reported back.
     let key_info_cert = first_descendant(&doc, sig, None, "X509Certificate")
         .map(|c| strip_ws(&doc.text(c)))
         .unwrap_or_default();
-    let cert_pem = o.cert_pem.filter(|c| !c.is_empty());
-    let public_key_pem = o.public_key_pem.filter(|p| !p.is_empty());
-    let key = if cert_pem.is_some()
-        || public_key_pem.is_some()
-        || !key_info_cert.is_empty()
-    {
-        let cert = cert_pem.or(if public_key_pem.is_some() {
-            None
-        } else {
-            Some(key_info_cert.as_str())
-        });
-        match verification_key_from(cert, public_key_pem) {
-            Ok(k) => Some(k),
-            Err(problem) => {
-                let mut v = with_algorithms(refused(
-                    true,
-                    format!("the signature cannot be checked: {}", problem),
-                    codes::STS_KEYS_0014,
-                ));
-                v.signer_cert_b64 = key_info_cert;
-                return v;
-            }
+    let key = match verification_key_from(cert_pem, public_key_pem) {
+        Ok(k) => k,
+        Err(problem) => {
+            let mut v = with_algorithms(refused(
+                true,
+                format!("the signature cannot be checked: {}", problem),
+                codes::STS_KEYS_0014,
+            ));
+            v.signer_cert_b64 = key_info_cert;
+            return v;
         }
-    } else {
-        None
     };
+    if let Some(problem) = rsa_floor_problem(&key, &o.policy, o.rfc_rsa_floor) {
+        let mut v = with_algorithms(refused(
+            true,
+            format!("the signature cannot be accepted: {}", problem),
+            codes::STS_KEYS_0255,
+        ));
+        v.signer_cert_b64 = key_info_cert;
+        return v;
+    }
 
     // The engine's own checks.
     let mut verdict = with_algorithms(XmlVerdict {
         present: true,
         reference_uri: reference_uri.clone(),
+        signer_subject: key.subject.clone(),
+        signer_cert_b64: key_info_cert,
         ..XmlVerdict::default()
     });
-    let engine_si = direct_child(&doc, sig, "SignedInfo", None);
-    let engine_sv = direct_child(&doc, sig, "SignatureValue", None);
-    let (Some(si), Some(sv)) = (engine_si, engine_sv) else {
-        verdict.signature_method = String::new();
-        verdict.why =
-            "The Signature has no SignedInfo or no SignatureValue.".to_string();
-        verdict.code = Some(codes::STS_KEYS_0014);
-        return verdict;
-    };
     let cm = first_descendant(&doc, si, None, "CanonicalizationMethod");
     let engine_c14n = match cm {
         Some(c) => attr(&doc, c, "Algorithm").to_string(),
@@ -2454,47 +2819,23 @@ pub fn verify_xml_signature(xml: &str, o: &VerifyOptions) -> XmlVerdict {
     let cm_prefixes = cm
         .and_then(|c| first_descendant(&doc, c, None, "InclusiveNamespaces"))
         .and_then(|i| prefix_set(attr(&doc, i, "PrefixList")));
-    // `verifyXml()`'s `allowedTransforms`, which `verifyXmlSignature()`
-    // always passes: every `ds:Transform` in the SignedInfo — in the
-    // xmldsig namespace only, as `getElementsByTagNameNS(DS_NS, …)` finds
-    // them — must be on the list.
-    for t in all_descendants(&doc, si, Some(DS_NS), "Transform") {
-        let alg = attr(&doc, t, "Algorithm");
-        if !XML_ACCEPTED_TRANSFORMS.contains(&alg) {
-            verdict.why = format!(
-                "The Transform \"{}\" is not one this verifier accepts \
-                 ({}).",
-                alg,
-                XML_ACCEPTED_TRANSFORMS.join(", ")
-            );
-            verdict.code = Some(codes::STS_KEYS_0014);
-            if let Some(k) = &key {
-                verdict.signer_subject = k.subject.clone();
-                verdict.signer_cert_b64 = key_info_cert;
-            }
-            return verdict;
-        }
+    if let Some(problem) = transform_refusal(&doc, si) {
+        verdict.why = format!("the signature cannot be checked: {}", problem);
+        verdict.code = Some(codes::STS_KEYS_0266);
+        return verdict;
     }
     let si_octets = canonicalize_by(&doc, si, &engine_c14n, cm_prefixes, None)
         .unwrap_or_default();
     let signature_bytes =
         decode_base64(&strip_ws(&doc.text(sv))).unwrap_or_default();
-    let (signature_valid, signature_error) = match &key {
-        Some(k) => (
-            verify_signature_value(
-                method,
-                &k.key,
-                &si_octets,
-                &signature_bytes,
-                pss,
-                &o.policy,
-            ),
-            None,
-        ),
-        None => {
-            engine_rsa_verify(&doc, sig, method, &si_octets, &signature_bytes)
-        }
-    };
+    let signature_valid = verify_signature_value(
+        method,
+        &key.key,
+        &si_octets,
+        &signature_bytes,
+        pss,
+        &o.policy,
+    );
 
     // The references.
     let mut references = Vec::new();
@@ -2506,10 +2847,6 @@ pub fn verify_xml_signature(xml: &str, o: &VerifyOptions) -> XmlVerdict {
     verdict.ok = signature_valid && references_valid;
     verdict.signature_valid = signature_valid;
     verdict.references_valid = references_valid;
-    if let Some(k) = &key {
-        verdict.signer_subject = k.subject.clone();
-        verdict.signer_cert_b64 = key_info_cert;
-    }
     if let Some(first) = references.first() {
         verdict.reference_uri = first.uri.clone();
     }
@@ -2517,13 +2854,9 @@ pub fn verify_xml_signature(xml: &str, o: &VerifyOptions) -> XmlVerdict {
         let first = references.first();
         if !signature_valid {
             verdict.code = Some(codes::STS_KEYS_0012);
-            verdict.why = format!(
-                "the signature value does not verify against the expected \
-                 certificate{}",
-                signature_error
-                    .map(|e| format!(": {}", e))
-                    .unwrap_or_default()
-            );
+            verdict.why = "the signature value does not verify against the \
+                           expected certificate"
+                .to_string();
         } else if first.is_some_and(|f| !f.ok) {
             let reason = first.map(|f| f.reason.clone()).unwrap_or_default();
             verdict.code = Some(codes::STS_KEYS_0013);
@@ -2543,6 +2876,33 @@ pub fn verify_xml_signature(xml: &str, o: &VerifyOptions) -> XmlVerdict {
         }
     }
     verdict
+}
+
+/// `verifyXmlElementSignature()`: the signature on ONE element the caller
+/// will read, serialized on its own with the namespaces in scope where it
+/// stood and verified as the root of that document — so the element whose
+/// signature verified and the one the caller reads are the same node.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn verify_xml_element_signature(
+    doc: &Document,
+    element: NodeId,
+    o: &VerifyOptions,
+) -> XmlVerdict {
+    let Some(e) = doc.element(element) else {
+        return refused(
+            false,
+            "there is no element to verify".to_string(),
+            codes::STS_KEYS_0008,
+        );
+    };
+    verify_xml_signature(
+        &wssec::serialize_in_scope(doc, element),
+        &VerifyOptions {
+            element: &e.local,
+            nested: false,
+            ..o.clone()
+        },
+    )
 }
 
 /// One Reference: resolved within the signature first and then within the
@@ -2579,14 +2939,14 @@ fn check_reference(
         // carries STS-KEYS-0013 or STS-KEYS-0014 for it.
         return fail("the referenced element was not found".to_string());
     };
-    let transforms = read_transforms(doc, reference);
-    let octets =
-        match transform_octets(doc, resolved, &transforms, sig, removed) {
-            Ok(o) => o,
-            // error-code: none — one Reference's outcome; the verdict
-            // carries STS-KEYS-0013 or STS-KEYS-0014 for it.
-            Err(e) => return fail(e.to_string()),
-        };
+    let octets = match read_transforms(doc, reference)
+        .and_then(|t| transform_octets(doc, resolved, &t, sig, removed))
+    {
+        Ok(o) => o,
+        // error-code: none — one Reference's outcome; the verdict
+        // carries STS-KEYS-0013 or STS-KEYS-0014 for it.
+        Err(e) => return fail(e.to_string()),
+    };
     let Some(hash) = digest_method(&digest_uri) else {
         // error-code: none — one Reference's outcome; the verdict
         // carries STS-KEYS-0013 or STS-KEYS-0014 for it.
@@ -2611,60 +2971,6 @@ fn check_reference(
 
 fn hash_b64(h: Hash, octets: &[u8]) -> Option<String> {
     hash(h.md(), octets).ok().map(|d| standard_b64(&d))
-}
-
-/// The vendored engine's own RSA path, taken only when no key was named and
-/// the signature carries no certificate: an `RSAKeyValue` from the document
-/// itself, for the methods its built-in RSA computes. A key with no identity
-/// in it — what the engine did, kept rather than widened.
-fn engine_rsa_verify(
-    doc: &Document,
-    sig: NodeId,
-    method: &SignatureMethod,
-    octets: &[u8],
-    signature: &[u8],
-) -> (bool, Option<String>) {
-    let Some(pss) = method.engine_rsa else {
-        return (
-            false,
-            Some(format!(
-                "A {} SignatureMethod needs a verifier — this module \
-                 implements RSA only, on purpose. Pass opts.verifier.{}",
-                method.engine_label,
-                if method.family == Family::PostQuantum {
-                    " The post-quantum engines are client/src/pqc.js (ML-DSA \
-                     and SLH-DSA) and client/src/hbs.js (HSS/LMS); this file \
-                     holds the identifiers and not the lattice."
-                } else {
-                    ""
-                }
-            )),
-        );
-    };
-    let key = first_descendant(doc, sig, None, "RSAKeyValue").and_then(|kv| {
-        let modulus = first_descendant(doc, kv, None, "Modulus")?;
-        let exponent = first_descendant(doc, kv, None, "Exponent")?;
-        let n =
-            BigNum::from_slice(&decode_base64(&strip_ws(&doc.text(modulus)))?)
-                .ok()?;
-        let e =
-            BigNum::from_slice(&decode_base64(&strip_ws(&doc.text(exponent)))?)
-                .ok()?;
-        PKey::from_rsa(Rsa::from_public_components(n, e).ok()?).ok()
-    });
-    let Some(key) = key else {
-        return (false, Some("No RSA public key to verify with.".to_string()));
-    };
-    let hash = method.hash.unwrap_or(Hash::Sha256);
-    let padding = if pss {
-        (Padding::PKCS1_PSS, Some(hash.digest_len()))
-    } else {
-        (Padding::PKCS1, None)
-    };
-    (
-        digest_verify(hash.md(), &key, octets, signature, Some(padding)),
-        None,
-    )
 }
 
 /// `crypto.verifyQueryString()`'s answer: `usable` apart from `ok` — "this
@@ -2724,6 +3030,12 @@ pub fn verify_query_string(
         Ok(f) => f,
         Err(problem) => return unusable(&problem, codes::STS_KEYS_0060),
     };
+    if let Some(problem) = rsa_floor_problem(&found, policy, false) {
+        return unusable(
+            &format!("the signature cannot be accepted: {}", problem),
+            codes::STS_KEYS_0255,
+        );
+    }
     let signature = strip_ws(signature);
     let base64_shape = signature
         .trim_end_matches('=')
@@ -2782,6 +3094,7 @@ pub fn verify_query_string(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openssl::rsa::Rsa;
 
     #[test]
     fn hash_labels_are_node_s() {
@@ -2806,7 +3119,6 @@ mod tests {
         assert_eq!((hmac.family, hmac.id.as_str()), (Family::Hmac, "HS256"));
         let verdict = algorithm_verdict(&hmac.uri, &[], &XmlPolicy::default());
         assert_eq!(verdict.code, Some(codes::STS_KEYS_0061));
-        assert_eq!(rsa.engine_label, "RSA-SHA256");
         let pq = signature_method(
             "http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65",
         )

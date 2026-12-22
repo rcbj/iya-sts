@@ -254,6 +254,44 @@ impl PaPkAsReq {
     }
 }
 
+/// MS-PKCA section 2.2.3's PAChecksum2 (#2125): the KDC-REQ-BODY's digest
+/// under an algorithm the client names, beside RFC 4556's SHA-1.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PaChecksum2 {
+    #[serde(serialize_with = "crate::hex::ser")]
+    pub checksum: Vec<u8>,
+    /// The digest's OID, dotted.
+    pub algorithm: String,
+}
+
+impl PaChecksum2 {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn encode(&self) -> Krb5Result<Vec<u8>> {
+        Ok(asn1::enc_tagged_sequence(&[
+            (0, Some(asn1::enc_octet_string(&self.checksum))),
+            (1, Some(asn1::enc_sequence(&[enc_oid(&self.algorithm)?]))),
+        ]))
+    }
+
+    /// The AlgorithmIdentifier's parameters are not kept: none of the
+    /// digests MS-PKCA names has any.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn read(t: &Tlv<'_>) -> Krb5Result<Self> {
+        let w = "PAChecksum2";
+        let f = fields_of(Some(t), w)?;
+        let algorithm_id = asn1::dec_sequence_of(required(&f, 1, w)?)?;
+        if algorithm_id.is_empty() {
+            return Err(err(
+                "krb5-pkinit: PAChecksum2 has an empty AlgorithmIdentifier",
+            ));
+        }
+        Ok(PaChecksum2 {
+            checksum: asn1::dec_octet_string(required(&f, 0, w)?)?.to_vec(),
+            algorithm: dec_oid(algorithm_id.first())?,
+        })
+    }
+}
+
 /// AuthPack, with its PKAuthenticator flattened in, as Node returns it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -265,6 +303,8 @@ pub struct AuthPack {
     pub pa_checksum: Option<Vec<u8>>,
     #[serde(serialize_with = "crate::hex::opt")]
     pub freshness_token: Option<Vec<u8>>,
+    #[serde(rename = "paChecksum2")]
+    pub pa_checksum2: Option<PaChecksum2>,
     /// SubjectPublicKeyInfo DER, as it arrived.
     #[serde(serialize_with = "crate::hex::opt")]
     pub client_public_value: Option<Vec<u8>>,
@@ -286,6 +326,13 @@ impl AuthPack {
             (
                 4,
                 self.freshness_token.as_deref().map(asn1::enc_octet_string),
+            ),
+            (
+                5,
+                self.pa_checksum2
+                    .as_ref()
+                    .map(PaChecksum2::encode)
+                    .transpose()?,
             ),
         ]);
         let kdfs = self
@@ -325,6 +372,7 @@ impl AuthPack {
             nonce: asn1::dec_integer(required(&a, 2, w)?)?,
             pa_checksum: oct(a.get(3))?,
             freshness_token: oct(a.get(4))?,
+            pa_checksum2: a.get(5).map(PaChecksum2::read).transpose()?,
             client_public_value: f.get(1).map(|t| t.raw.to_vec()),
             supported_cms_types: match f.get(2) {
                 Some(t) => asn1::dec_sequence_of(t)?.len(),
@@ -336,7 +384,7 @@ impl AuthPack {
                 .map(|t| {
                     asn1::dec_sequence_of(t)?
                         .iter()
-                        .map(read_kdf_algorithm_id)
+                        .map(read_supported_kdf)
                         .collect::<Krb5Result<Vec<_>>>()
                 })
                 .transpose()?,
@@ -355,6 +403,22 @@ pub fn enc_kdf_algorithm_id(oid: &str) -> Krb5Result<Vec<u8>> {
 pub fn read_kdf_algorithm_id(t: &Tlv<'_>) -> Krb5Result<String> {
     let f = fields_of(Some(t), "KDFAlgorithmId")?;
     dec_oid(Some(required(&f, 0, "KDFAlgorithmId")?))
+}
+
+/// `readSupportedKdf()`: a KDFAlgorithmId (RFC 8636), or the
+/// AlgorithmIdentifier the editor's copy has in its place.
+fn read_supported_kdf(t: &Tlv<'_>) -> Krb5Result<String> {
+    let kids = asn1::read_children(t.value, 0)?;
+    match kids.first() {
+        Some(first) if first.tag & 0xc0 == 0x80 => read_kdf_algorithm_id(t),
+        Some(first) if first.tag == tag::OBJECT_IDENTIFIER => {
+            dec_oid(Some(first))
+        }
+        _ => Err(err(
+            "krb5-pkinit: a supportedKDF is neither a KDFAlgorithmId nor an \
+             AlgorithmIdentifier",
+        )),
+    }
 }
 
 /// KDCDHKeyInfo.

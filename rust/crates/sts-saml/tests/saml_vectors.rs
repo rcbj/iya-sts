@@ -210,6 +210,9 @@ fn policy_of(v: &Json) -> XmlPolicy {
         jose_signing_algorithms: strings(&v["joseSigningAlgorithms"]),
         jose_accepted_algorithms: strings(&v["joseAcceptedAlgorithms"]),
         omits_unapproved_curves: b("omitsUnapprovedCurves"),
+        min_rsa_bits: v["minRsaBits"].as_u64().unwrap() as u32,
+        rsa_exempt_keys: strings(&v["rsaExemptKeys"]),
+        rsa_grandfathered: None,
     }
 }
 
@@ -436,7 +439,8 @@ fn node_saml_vectors_both_ways() {
                 s(&l["message"]),
                 s(&l["sub"]),
                 signer_opt,
-            ),
+            )
+            .unwrap(),
             _ => response::logout_request(
                 s(&l["id"]),
                 s(&l["issueInstant"]),
@@ -445,7 +449,8 @@ fn node_saml_vectors_both_ways() {
                 &response::logout_name_id(s(&l["nameId"]), s(&l["format"])),
                 s(&l["sessionIndex"]),
                 signer_opt,
-            ),
+            )
+            .unwrap(),
         };
         if ours != s(&l["xml"]) {
             fail(format!(
@@ -462,6 +467,64 @@ fn node_saml_vectors_both_ways() {
             signed_out.push(json!({ "name": l["kind"], "element": element,
                                     "xml": ours,
                                     "certPem": signer.cert_pem }));
+        }
+    }
+
+    // A signature that cannot be made (#1865): each signer answers its
+    // code and no document, where Node's throws the same.
+    let broken = XmlSigner {
+        private_key_pem: "-----BEGIN PRIVATE KEY-----\nAAAA\n\
+                          -----END PRIVATE KEY-----\n"
+            .to_string(),
+        ..signer.clone()
+    };
+    for r in v["refusals"].as_array().unwrap() {
+        checked += 1;
+        let at = Instants::default();
+        let ours = match s(&r["kind"]) {
+            "assertion" => assertion::build(
+                "alice",
+                "",
+                &at,
+                &AssertionOptions::default(),
+                Some(&broken),
+            )
+            .map(|b| b.xml),
+            "assertion11" => {
+                sts_saml::saml11::build(&at, &Default::default(), Some(&broken))
+                    .map(|b| b.0)
+            }
+            "response" => {
+                response::build_response(&Default::default(), Some(&broken))
+                    .map(|b| b.xml)
+            }
+            "logoutResponse" => response::logout_response(
+                "_a",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                Some(&broken),
+            ),
+            "logoutRequest" => response::logout_request(
+                "_a",
+                "",
+                "",
+                "",
+                "",
+                "",
+                Some(&broken),
+            ),
+            _ => metadata::metadata_for(&Default::default(), &broken),
+        };
+        match ours {
+            Err(e)
+                if e.code.as_str() == s(&r["code"])
+                    && e.what == s(&r["what"]) => {}
+            other => fail(format!("{}: {:?}, Node {}", r["kind"], other, r)),
         }
     }
 
@@ -536,7 +599,7 @@ fn node_saml_vectors_both_ways() {
             algorithm_support: s(&m["algorithmSupport"]).into(),
             organization: s(&m["organization"]).into(),
         };
-        let ours = metadata::metadata_for(&inputs, &signer);
+        let ours = metadata::metadata_for(&inputs, &signer).unwrap();
         let node = s(&m["xml"]);
         if ours != node {
             let at = node
@@ -634,7 +697,9 @@ fn node_saml_vectors_both_ways() {
             ..ResponseOptions::default()
         };
         let signed = r["signed"].as_bool().unwrap();
-        let ours = response::build_response(&o, signed.then_some(&signer)).xml;
+        let ours = response::build_response(&o, signed.then_some(&signer))
+            .unwrap()
+            .xml;
         if ours != s(&r["xml"]) {
             fail(format!("response:\n  node {}\n  rust {}", r["xml"], ours));
         }

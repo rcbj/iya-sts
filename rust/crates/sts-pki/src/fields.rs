@@ -25,6 +25,7 @@ use openssl::pkey::Id;
 use openssl::x509::X509;
 use serde::Serialize;
 use sts_core::errors::{codes, ErrorCode};
+use sts_crypto::algorithms::SignaturePolicy;
 use sts_crypto::keys::{rsa_key_problem, KeyPolicy};
 use sts_crypto::pq_x509;
 
@@ -123,6 +124,8 @@ pub struct SanFacts {
     pub email: Vec<String>,
     pub uri: Vec<String>,
     pub ip: Vec<String>,
+    /// The Microsoft UPN otherNames (#2012).
+    pub upn: Vec<String>,
 }
 
 /// `certificateFacts()`: the one reader every page, the inventory and the
@@ -152,6 +155,8 @@ pub struct CertificateFacts {
     pub key_bits: u32,
     pub curve: String,
     pub spki_oid: String,
+    /// The subjectKeyIdentifier in hex, empty when it has none.
+    pub ski: String,
     /// node's `validFrom` / `validTo` (`ASN1_TIME_print()`), for sentences.
     #[serde(skip)]
     pub valid_from: String,
@@ -192,14 +197,31 @@ pub struct FieldOptions {
     pub allow_critical: Vec<String>,
     /// Replaces `now` for the window alone: sigstore's rule.
     pub validity_at_ms: Option<i64>,
+    /// `rfcRsaFloor` (#2479): an RSA key held to 2048 bits rather than to
+    /// `keys.peerRsaMinBits` — a WebAuthn attestation chain, whose TPM keys
+    /// are RSA-2048 by the TPM's design.
+    pub rfc_rsa_floor: bool,
 }
 
-/// `certificateExtensionNode()`: the value of an extension's OCTET STRING.
+/// `certificateExtensionNode()`: the ONE value of an extension's OCTET
+/// STRING. RFC 5280 section 4.1 makes extnValue the DER of the value, and
+/// bytes behind it are bytes another reader may parse differently.
 fn extension_node<'a>(
     oid: &str,
     value: &'a [u8],
 ) -> Result<der::Element<'a>, String> {
-    der::read(value).ok_or_else(|| format!("the extension {} is not DER", oid))
+    let node = der::read(value)
+        .ok_or_else(|| format!("the extension {} is not DER", oid))?;
+    if node.raw.len() != value.len() {
+        // error-code: none — the caller reports it as the check it was
+        // reading.
+        return Err(format!(
+            "the extension {} carries {} byte(s) after its value",
+            oid,
+            value.len() - node.raw.len()
+        ));
+    }
+    Ok(node)
 }
 
 /// `certificateIpText()`: what an IP address in a subjectAltName reads as.
@@ -212,6 +234,18 @@ fn ip_text(raw: &[u8]) -> String {
         .map(|c| format!("{:x}", u16::from_be_bytes([c[0], c[1]])))
         .collect::<Vec<_>>()
         .join(":")
+}
+
+/// `certificateUpnOf()`: the Microsoft UPN in an otherName, a string inside
+/// its [0] EXPLICIT value.
+fn upn_of(name: &der::Element) -> Option<String> {
+    let parts = der::children(name.content)?;
+    if der::oid_string(parts.first()?.content)? != "1.3.6.1.4.1.311.20.2.3" {
+        return None;
+    }
+    let value = der::read(parts.get(1)?.content)?;
+    let text = crate::path::facts::string_of(&value);
+    (!text.is_empty()).then_some(text)
 }
 
 fn latin1(bytes: &[u8]) -> String {
@@ -354,9 +388,24 @@ pub fn certificate_facts(cert_der: &[u8]) -> Result<CertificateFacts, String> {
         key_bits: 0,
         curve: String::new(),
         spki_oid: spki_oid.clone(),
+        ski: String::new(),
         valid_from: x509.not_before().to_string(),
         valid_to: x509.not_after().to_string(),
     };
+    // RFC 5280 section 4.2: one instance of each extension. A second
+    // basicConstraints or keyUsage would replace the first and a second
+    // subjectAltName add to it, one reading among several.
+    for (at, ext) in cert.extensions.iter().enumerate() {
+        if cert.extensions[..at].iter().any(|e| e.oid == ext.oid) {
+            // error-code: none — the caller reports an unreadable
+            // certificate.
+            return Err(format!(
+                "the certificate carries the extension {} more than once \
+                 (RFC 5280 section 4.2)",
+                ext.oid
+            ));
+        }
+    }
     for ext in &cert.extensions {
         if ext.critical {
             facts.critical.push(ext.oid.clone());
@@ -404,6 +453,7 @@ pub fn certificate_facts(cert_der: &[u8]) -> Result<CertificateFacts, String> {
                 let node = extension_node(&ext.oid, &ext.value)?;
                 for name in der::children(node.content).unwrap_or_default() {
                     match name.number {
+                        0 => facts.san.upn.extend(upn_of(&name)),
                         1 => facts.san.email.push(latin1(name.content)),
                         2 => facts.san.dns.push(latin1(name.content)),
                         6 => facts.san.uri.push(latin1(name.content)),
@@ -411,6 +461,10 @@ pub fn certificate_facts(cert_der: &[u8]) -> Result<CertificateFacts, String> {
                         _ => {}
                     }
                 }
+            }
+            "2.5.29.14" => {
+                let node = extension_node(&ext.oid, &ext.value)?;
+                facts.ski = der::hex(node.content);
             }
             _ => {}
         }
@@ -429,8 +483,15 @@ pub fn certificate_facts(cert_der: &[u8]) -> Result<CertificateFacts, String> {
 }
 
 /// `certificateKeyStrengthProblem()`: whether the key is strong enough to
-/// rely on, in every mode — empty, or a sentence.
-fn key_strength_problem(x509: &X509, facts: &CertificateFacts) -> String {
+/// rely on — empty, or a sentence. Under 2048 bits is refused in every mode;
+/// above that a certificate is held to `keys.peerRsaMinBits` (#2461, #2479),
+/// unless the realm recorded its key before the floor.
+fn key_strength_problem(
+    x509: &X509,
+    facts: &CertificateFacts,
+    rfc_rsa_floor: bool,
+    policy: &dyn SignaturePolicy,
+) -> String {
     let alg = facts.key_alg.as_str();
     if alg.is_empty() {
         if pq_x509::alg_for_oid(&facts.spki_oid).is_none() {
@@ -442,20 +503,36 @@ fn key_strength_problem(x509: &X509, facts: &CertificateFacts) -> String {
         return String::new();
     }
     if alg == "rsa" || alg == "rsa-pss" {
-        let problem = x509
-            .public_key()
-            .ok()
-            .and_then(|k| rsa_key_problem(&k, 0, KeyPolicy::LENIENT));
+        let key = x509.public_key().ok();
+        let problem = key
+            .as_ref()
+            .and_then(|k| rsa_key_problem(k, 0, KeyPolicy::LENIENT));
         if let Some(p) = problem {
             return p;
+        }
+        let floor = if rfc_rsa_floor {
+            CERT_MINIMUM_RSA_BITS
+        } else {
+            policy.peer_rsa_floor().max(CERT_MINIMUM_RSA_BITS)
+        };
+        if facts.key_bits >= floor {
+            return String::new();
         }
         if facts.key_bits < CERT_MINIMUM_RSA_BITS {
             return format!(
                 "a {}-bit RSA key, where {} bits or more are required",
-                facts.key_bits, CERT_MINIMUM_RSA_BITS
+                facts.key_bits, floor
             );
         }
-        return String::new();
+        if key.is_some_and(|k| policy.rsa_grandfathered(&k)) {
+            return String::new();
+        }
+        return format!(
+            "a {}-bit RSA key, under the {}-bit floor keys.peerRsaMinBits \
+             holds a new certificate to (NIST SP 800-57 puts about 128 bits \
+             of security at RSA-3072)",
+            facts.key_bits, floor
+        );
     }
     if alg == "ec" {
         if !RELIED_CURVES.contains(&facts.curve.as_str()) {
@@ -488,6 +565,18 @@ fn key_strength_problem(x509: &X509, facts: &CertificateFacts) -> String {
 pub fn certificate_field_problems(
     cert_der: &[u8],
     options: &FieldOptions,
+) -> Result<Vec<FieldProblem>, String> {
+    let policy = sts_crypto::signature_policy::installed();
+    certificate_field_problems_under(cert_der, options, &*policy)
+}
+
+/// [`certificate_field_problems`] with the policy said rather than the
+/// process's: its RSA floor and the keys known before it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn certificate_field_problems_under(
+    cert_der: &[u8],
+    options: &FieldOptions,
+    policy: &dyn SignaturePolicy,
 ) -> Result<Vec<FieldProblem>, String> {
     let x509 = X509::from_der(cert_der).map_err(|e| e.to_string())?;
     let facts = certificate_facts(cert_der)?;
@@ -595,7 +684,8 @@ pub fn certificate_field_problems(
             format!("is signed with a broken hash ({})", facts.sig_alg),
         );
     }
-    let weak_key = key_strength_problem(&x509, &facts);
+    let weak_key =
+        key_strength_problem(&x509, &facts, options.rfc_rsa_floor, policy);
     if !weak_key.is_empty() {
         refuse(
             "key-strength",
@@ -811,6 +901,9 @@ pub fn certificate_name_matches(
 ) -> Result<bool, String> {
     let cert = crate::x509::Certificate::from_der(cert_der)
         .map_err(|e| e.0.clone())?;
+    // Node reads the facts first, so a certificate they refuse (an extension
+    // repeated) is refused here too rather than matched.
+    certificate_facts(cert_der)?;
     let mut any = false;
     if let Some(dns) = expected.dns.as_deref().filter(|d| !d.is_empty()) {
         any = true;

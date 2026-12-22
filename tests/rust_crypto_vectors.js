@@ -712,12 +712,15 @@ function secretsFromRust(t, vectors) {
     let opened = null;
     try {
       opened = crypto.decryptWithDek(Buffer.from(row.key, 'base64'),
-                                     row.sealed, 'vectors');
+                                     row.sealed, 'vectors',
+                                     row.cls || undefined);
     } catch (e) {
       log.debug("Caught in secretsFromRust(): " + ((e && e.message) || e));
     }
-    t.check(opened === row.plain, row.alg + ': an envelope Rust sealed ' +
-            'opens in Node');
+    t.check(opened === row.plain && crypto.envelopeBindingOf(row.sealed) ===
+            (row.binding ? crypto.bindingDigest(row.binding) : ''),
+            row.alg + ': an envelope Rust sealed' +
+            (row.binding ? ', bound to its record,' : '') + ' opens in Node');
   });
   vectors.wraps.forEach(function (row) {
     let dek = null;

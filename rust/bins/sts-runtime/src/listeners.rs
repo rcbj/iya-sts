@@ -28,10 +28,13 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use sts_core::errors::codes;
 use sts_core::log::tag;
-use sts_core::settings::Settings;
+use sts_core::mode::Mode;
+use sts_core::settings::{SettingValue, Settings};
 use sts_pki::listener::ListenerCertificate;
 use sts_tls::definitions::ListenerDefinition;
-use sts_tls::policy::{policy_for, ListenerKind};
+use sts_tls::policy::{
+    policy_for, ListenerKind, ListenerPolicy, WeakHashChain,
+};
 use sts_tls::truststore::Truststore;
 
 use crate::certificates::ListenerMaterial;
@@ -48,6 +51,8 @@ struct Entry {
 /// The process's TLS listeners.
 pub struct Listeners {
     settings: Arc<Settings>,
+    /// Only asked a predicate: the process's own Mode is the write gate.
+    mode: Mode,
     pub material: RwLock<ListenerMaterial>,
     pub truststore: Arc<Truststore>,
     entries: Mutex<Vec<Entry>>,
@@ -62,6 +67,18 @@ pub fn http2_for(settings: &Settings, kind: &ListenerKind) -> bool {
     }
 }
 
+/// `demoteWeakHashChain()`'s mode question and
+/// `admit224BitClientSignature()`'s setting.
+fn weak_hash_chain_of(mode: &Mode, settings: &Settings) -> WeakHashChain {
+    if mode.uses_broken_algorithms() {
+        return WeakHashChain::Accepted;
+    }
+    match settings.value_of("tls.acceptSha224ClientCertificates") {
+        SettingValue::Bool(true) => WeakHashChain::AcceptedWithWarning,
+        _ => WeakHashChain::Refused,
+    }
+}
+
 impl Listeners {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(
@@ -70,11 +87,20 @@ impl Listeners {
         truststore: Arc<Truststore>,
     ) -> Arc<Listeners> {
         Arc::new(Listeners {
+            mode: Mode::new(settings.clone()),
             settings,
             material: RwLock::new(material),
             truststore,
             entries: Mutex::new(Vec::new()),
         })
+    }
+
+    /// A listener's policy, with what a client chain signed over a 224-bit
+    /// hash is there (#3070, #3081).
+    fn policy_of(&self, kind: &ListenerKind) -> ListenerPolicy {
+        let mut policy = policy_for(&self.settings, kind);
+        policy.weak_hash_chain = weak_hash_chain_of(&self.mode, &self.settings);
+        policy
     }
 
     fn certificates_for(
@@ -100,7 +126,7 @@ impl Listeners {
         kind: &ListenerKind,
         own: Option<&Vec<ListenerCertificate>>,
     ) -> Result<Applied, String> {
-        let policy = policy_for(&self.settings, kind);
+        let policy = self.policy_of(kind);
         let root = self
             .material
             .read()
@@ -152,9 +178,7 @@ impl Listeners {
             self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         let mut n = 0;
         for e in entries.iter() {
-            if only_moved
-                && policy_for(&self.settings, &e.kind) == e.listener.policy()
-            {
+            if only_moved && self.policy_of(&e.kind) == e.listener.policy() {
                 continue;
             }
             match self.context_for(&e.listener.label, &e.kind, e.own.as_ref()) {
@@ -344,5 +368,42 @@ pub struct AdvertisedListeners {
 impl sts_core::settings::AdvertisedBase for AdvertisedListeners {
     fn advertised_base(&self, _surface: &str) -> String {
         String::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)] // tests
+
+    use std::collections::HashMap;
+
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_weak_hash_chain_follows_the_mode_and_the_setting() {
+        for (mode, setting, expected) in [
+            ("development", false, WeakHashChain::Accepted),
+            ("development", true, WeakHashChain::Accepted),
+            ("product", false, WeakHashChain::Refused),
+            ("product", true, WeakHashChain::AcceptedWithWarning),
+        ] {
+            let settings = Arc::new(Settings::new(json!({}), HashMap::new()));
+            settings.set_override("global.mode", json!(mode)).unwrap();
+            settings
+                .set_override(
+                    "tls.acceptSha224ClientCertificates",
+                    json!(setting),
+                )
+                .unwrap();
+            assert_eq!(
+                weak_hash_chain_of(&Mode::new(settings.clone()), &settings),
+                expected,
+                "{} {}",
+                mode,
+                setting
+            );
+        }
     }
 }

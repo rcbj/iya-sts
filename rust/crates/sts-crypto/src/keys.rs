@@ -26,6 +26,10 @@ use serde_json::Value as Json;
 use crate::b64;
 use crate::error::{CryptoError, CryptoResult};
 
+/// `PEER_RSA_RFC_BITS`: RFC 7518 section 3.3's and RFC 8230 section 5's
+/// floor, the least `keys.peerRsaMinBits` may say.
+pub const PEER_RSA_RFC_BITS: u32 = 2048;
+
 /// What the mode allows: the two size floors are refused in product and
 /// accepted in development (`mode.usesBrokenAlgorithms()`), which this leaf
 /// crate is told rather than asks.
@@ -71,6 +75,20 @@ pub struct JwsKey {
     pub material: Material,
     jwk_use: Option<String>,
     key_ops: Option<Vec<String>>,
+    source: Source,
+    rfc_rsa_floor: bool,
+}
+
+/// How a key was handed over, which decides what a verifier says is wrong
+/// with one of the wrong kind (`hmacKeyKindProblem()`,
+/// `pqKeyKindProblem()`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    /// Bytes or a loaded key, which carry no type of their own.
+    Bare,
+    /// A JWK, by its `kty`.
+    Jwk(String),
+    Pem,
 }
 
 fn member<'a>(jwk: &'a Json, name: &str) -> Option<&'a str> {
@@ -110,7 +128,31 @@ impl JwsKey {
             material,
             jwk_use: None,
             key_ops: None,
+            source: Source::Bare,
+            rfc_rsa_floor: false,
         }
+    }
+
+    /// How it was handed over.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn source(&self) -> &Source {
+        &self.source
+    }
+
+    /// `rfcRsaFloor: true` (#2479): an RSA key held to RFC 7518's 2048 bits
+    /// and not to `keys.peerRsaMinBits`, which is about a key a PARTNER
+    /// chose. For this service's own keys, whose replacement is a rotation
+    /// and not a verifier's refusal. Never from a request.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn held_to_rfc_floor(mut self) -> JwsKey {
+        self.rfc_rsa_floor = true;
+        self
+    }
+
+    /// Whether [`JwsKey::held_to_rfc_floor`] was asked.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn is_held_to_rfc_floor(&self) -> bool {
+        self.rfc_rsa_floor
     }
 
     /// A JWK of any type this service reads: RSA, EC, OKP, oct and AKP.
@@ -145,6 +187,10 @@ impl JwsKey {
                     .map(str::to_string)
                     .collect()
             }),
+            source: Source::Jwk(
+                member(jwk, "kty").unwrap_or_default().to_string(),
+            ),
+            rfc_rsa_floor: false,
         })
     }
 
@@ -215,18 +261,16 @@ impl JwsKey {
     /// meant.
     pub fn from_pem(pem: &str) -> CryptoResult<JwsKey> {
         let bytes = pem.as_bytes();
-        if pem.contains("PRIVATE KEY") {
-            return Ok(JwsKey::of(Material::Private(
-                PKey::private_key_from_pem(bytes)?,
-            )));
-        }
-        if pem.contains("CERTIFICATE") {
-            let certificate = X509::from_pem(bytes)?;
-            return Ok(JwsKey::of(Material::Public(certificate.public_key()?)));
-        }
-        Ok(JwsKey::of(Material::Public(PKey::public_key_from_pem(
-            bytes,
-        )?)))
+        let material = if pem.contains("PRIVATE KEY") {
+            Material::Private(PKey::private_key_from_pem(bytes)?)
+        } else if pem.contains("CERTIFICATE") {
+            Material::Public(X509::from_pem(bytes)?.public_key()?)
+        } else {
+            Material::Public(PKey::public_key_from_pem(bytes)?)
+        };
+        let mut key = JwsKey::of(material);
+        key.source = Source::Pem;
+        Ok(key)
     }
 
     /// Why a JWK says it is not for verifying signatures (RFC 7517 sections
@@ -388,6 +432,16 @@ pub fn rsa_key_problem(
     }
     let bits = rsa.n().num_bits().max(0) as u32;
     if bits < minimum_bits && !policy.weak_rsa_allowed {
+        // RFC 7518 is cited only for its own floor: it does not ask 3072.
+        if minimum_bits > PEER_RSA_RFC_BITS && bits >= PEER_RSA_RFC_BITS {
+            return Some(format!(
+                "a {}-bit RSA key, under the {}-bit floor \
+                 keys.peerRsaMinBits holds a new peer key to (NIST SP \
+                 800-57 puts about 128 bits of security at RSA-3072; \
+                 RSA-2048 is about 112 bits)",
+                bits, minimum_bits
+            ));
+        }
         return Some(format!(
             "a {}-bit RSA key, where {} bits or more MUST be used (RFC 7518 \
              section 3.3, RFC 8230 section 5)",
@@ -395,6 +449,28 @@ pub fn rsa_key_problem(
         ));
     }
     None
+}
+
+/// `rsaKeyProblem(key, peerRsaFloorBits())` (#2461, #2479): a peer's RSA key
+/// under the ambient realm's floor, which `policy` reads. The exponent, ROCA
+/// and RFC 7518's 2048 bits are never waived; above them a key the realm
+/// recorded before the floor existed is.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn peer_rsa_key_problem(
+    key: &PKey<Public>,
+    held_to_rfc_floor: bool,
+    keys: KeyPolicy,
+    policy: &dyn crate::algorithms::SignaturePolicy,
+) -> Option<String> {
+    let floor = if held_to_rfc_floor {
+        PEER_RSA_RFC_BITS
+    } else {
+        policy.peer_rsa_floor().max(PEER_RSA_RFC_BITS)
+    };
+    let problem = rsa_key_problem(key, floor, keys)?;
+    let waived = rsa_key_problem(key, PEER_RSA_RFC_BITS, keys).is_none()
+        && policy.rsa_grandfathered(key);
+    (!waived).then_some(problem)
 }
 
 /// Why an HMAC key may not be used with a hash, or `None`: an empty key in

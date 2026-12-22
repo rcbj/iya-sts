@@ -34,7 +34,7 @@ struct Proc {
 
 /// The same key the data-key test in `postgres.rs` uses: the two share the
 /// `sts_keys` rows, and a different key would refuse the other's.
-const KEK: &str = "a test key-encryption key, never a real one";
+const KEK: &str = "YSB0ZXN0IGtleS1lbmNyeXB0aW9uIGtleSwgMzJieXQ=";
 
 fn kek_file() -> String {
     let path = std::env::temp_dir()

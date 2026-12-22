@@ -423,7 +423,7 @@ async fn an_ephemeral_key_shares_nothing_and_active_active_refuses() {
     let store = store_of(&json!([]), &json!([]), "ephemeral").await;
     let driver: Arc<dyn Driver> = store.clone();
     let keys =
-        DataKeys::ephemeral("a run's own key-encryption key, 32 bytes or more")
+        DataKeys::ephemeral("YSBydW4ncyBvd24ga2V5LWVuY3J5cHRpb24ga2V5ISE=")
             .unwrap();
     let secrets = ClusterSecrets::with_env(Arc::new(|_: &str| None));
     let out = secrets.start(Some(&driver), &keys, false).await.unwrap();

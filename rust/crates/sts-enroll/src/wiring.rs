@@ -434,8 +434,11 @@ impl cred_ports::Keystore for DataKeysPort {
     fn persists(&self) -> bool {
         self.persistence.data_keys().sealed()
     }
-    fn seal(&self, plain: &str, label: &str, scope: &str) -> Option<String> {
-        self.persistence.data_keys().seal(plain, label, scope)
+    /// `_scope` is Node's data-key tier; the realm is the ambient one.
+    fn seal(&self, plain: &str, label: &str, _scope: &str) -> Option<String> {
+        self.persistence
+            .data_keys()
+            .seal(plain, label, &realm::current_id())
     }
     fn open(&self, sealed: &str, label: &str) -> Option<String> {
         self.persistence.data_keys().open(sealed, label)
