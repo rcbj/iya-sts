@@ -6736,6 +6736,12 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./gnap-vectors.js').build(ROOT);
                    } },
+                 // Shared Signals, CAEP and RISC (#444 phase 9, the `ssf`
+                 // slice): tests/tools/ssf-vectors.js.
+                 { file: 'ssf-node.json',
+                   build: function () {
+                     return require('./ssf-vectors.js').build(ROOT);
+                   } },
                  // The token exchange's types, the `act` chain and who
                  // may act for whom (#444 phase 5, the `oauth8` slice):
                  // tests/tools/oauth8-vectors.js.
