@@ -118,6 +118,14 @@ docker run --rm --label com.docker.compose.project=none \
   "${TAG}" bash -c \
   "cp models/generated/saml.json /out/saml/saml.json && \
    chown $(id -u):$(id -g) /out/saml/saml.json"
+# sts-scim's copy (#444, phase 7): the SCIM schemas and the mapping to the
+# directory, as scim/scim_map.ts reads them.
+mkdir -p rust/crates/sts-scim/src/generated
+docker run --rm --label com.docker.compose.project=none \
+  -v "${PWD}/rust/crates/sts-scim/src/generated:/out/scim" \
+  "${TAG}" bash -c \
+  "cp models/generated/scim.json /out/scim/scim.json && \
+   chown $(id -u):$(id -g) /out/scim/scim.json"
 # sts-ws-trust's copy of the SOAP, WS-Trust and WS-Federation model (#444,
 # phase 7), and of SAML's beside it: the two files ws-trust/ws_model.ts reads
 # as one, because an RSTR carries an assertion held to SAML's own model.

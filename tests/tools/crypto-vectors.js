@@ -6734,6 +6734,12 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./oid4vc-vectors.js').build(ROOT);
                    } },
+                 // SCIM 2.0's resources, filters and operations (#444 phase
+                 // 7, the `scim` slice): tests/tools/scim-vectors.js.
+                 { file: 'scim-node.json',
+                   build: function () {
+                     return require('./scim-vectors.js').build(ROOT);
+                   } },
                  // WS-Trust's message model and capabilities (#444 phase
                  // 7, the `ws-trust` slice): tests/tools/wstrust-vectors.js.
                  { file: 'wstrust-node.json',

@@ -59,6 +59,7 @@ members = [
   "crates/sts-authn-api",
   "crates/sts-logout",
   "crates/sts-saml",
+  "crates/sts-scim",
   "crates/sts-ws-trust",
   "crates/sts-ws-federation",
   "crates/sts-gnap",
@@ -108,6 +109,7 @@ sts-authn = { path = "crates/sts-authn" }
 sts-authn-api = { path = "crates/sts-authn-api" }
 sts-logout = { path = "crates/sts-logout" }
 sts-saml = { path = "crates/sts-saml" }
+sts-scim = { path = "crates/sts-scim" }
 sts-ws-trust = { path = "crates/sts-ws-trust" }
 sts-ws-federation = { path = "crates/sts-ws-federation" }
 sts-gnap = { path = "crates/sts-gnap" }
