@@ -2966,8 +2966,12 @@ class GnapGrants {
    * `protocol` is `gnap`. A client instance id is the client, never
    * `agentId`, and it is not looked up as an agent. A person's
    * `urn:uuid:` is an agent only when the register holds that id, so
-   * today's derivation is unchanged when no party is an agent. The
-   * caller branches on `applies` and `ok`.
+   * today's derivation is unchanged when no party is an agent. When
+   * an agent is a party, that instance id is asked of the host
+   * index. One host is `evaluate`'s second argument. None, or two,
+   * is today's call with no host. A request with no agent party
+   * does not ask. A host id on the request is not read. The caller
+   * branches on `applies` and `ok`.
    *
    * @param grant - the derived grant
    * @param app - the deriving resource server
@@ -3014,11 +3018,24 @@ class GnapGrants {
         input.subject = name;
       }
     }
-    // This derivation accepted no host id. None is passed, so an
-    // agent party is the missing-host refusal. A host is not read
-    // from the request.
+    // The host is the one already bound to the authenticated client
+    // instance, and only when this derivation named an agent. None,
+    // or two hosts for that client, is the call with no host, so an
+    // agent party stays the missing-host refusal. A host id on the
+    // request is not read, and it is not written onto the input.
     const agentExchange = require('../oauth-oidc/agent_exchange');
-    const projected = agentExchange.evaluate(input);
+    let projected: any = null;
+    if (agentId) {
+      const hosts = require('../common/agent_hosts');
+      const hostId = hosts.hostForClient(input.client.instance_id);
+      if (hostId) {
+        projected = agentExchange.evaluate(input, hostId);
+      } else {
+        projected = agentExchange.evaluate(input);
+      }
+    } else {
+      projected = agentExchange.evaluate(input);
+    }
     const applies = !!(projected && projected.applies);
     const ok = !!(projected && projected.ok);
     let code = '';

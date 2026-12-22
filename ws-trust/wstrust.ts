@@ -4478,7 +4478,11 @@ class WsTrust {
    * `protocol` is `wstrust` and `element` is the element the request
    * carried. A client id is not an agent id. A person's `urn:uuid:` is
    * handed over as a directory DN, so the exchange's form check does
-   * not treat every person as an agent. Read `ok` before `applies`: a
+   * not treat every person as an agent. When an agent is a party, the
+   * client id `clientIdOf` already computed is asked of the host
+   * index. One host is `evaluate`'s second argument. None, or two, is
+   * today's call with no host. A request with no agent party does not
+   * ask. A SOAP element is not a host. Read `ok` before `applies`: a
    * refusal has `applies` true and is not issued. `applies === false`
    * keeps today's token. The confirmation is the intersection.
    *
@@ -4566,11 +4570,24 @@ class WsTrust {
         input.sessionId = sessionId;
       }
     }
-    // This request accepted no host id. None is passed, so an agent
-    // party is the missing-host refusal. A SOAP element is not a host.
+    // The host is the one already bound to the authenticated client,
+    // and only when this request named an agent. None, or two hosts
+    // for that client, is the call with no host, so an agent party
+    // stays the missing-host refusal. A SOAP element is not a host,
+    // and the host id is not written onto the input.
     let projected: any = null;
     try {
-      projected = agentExchange.evaluate(input);
+      if (agentId) {
+        const hosts = require('../common/agent_hosts');
+        const hostId = hosts.hostForClient(clientId);
+        if (hostId) {
+          projected = agentExchange.evaluate(input, hostId);
+        } else {
+          projected = agentExchange.evaluate(input);
+        }
+      } else {
+        projected = agentExchange.evaluate(input);
+      }
     } catch (e) {
       log.debug("Caught in WsTrust.projectDelegation(): " +
         ((e && e.message) || e));

@@ -29,6 +29,12 @@
 // object while authenticated is not true is refused and not counted.
 // Authenticating the host registers no agent and issues no token.
 //
+// THE CLIENT ID IS AN INDEX. hostForClient returns the host id only
+// when exactly one host stores that exact client id. None, or two,
+// is ''. An empty client id is ''. create, update and delete keep
+// the index. The lookup does not walk the hosts, does not open a
+// session and does not resolve the client id under ou=agents.
+//
 // COUNTERS LIVE ON THE HOST RECORD. live is the sessions still open.
 // unique is every session id this host has counted, including one
 // whose session has ended. A repeat of an id does not increase
@@ -252,6 +258,9 @@ class AgentHosts {
   static readonly LIST_CAP = LIST_CAP;
 
   private readonly rows = new Map<string, HostRow>();
+
+  /** Client id to the host ids that store it. Not a walk. */
+  private readonly byClient = new Map<string, string[]>();
 
   private readonly deps: HostDeps;
 
@@ -890,6 +899,7 @@ class AgentHosts {
       uniqueIds: []
     };
     this.rows.set(row.id, row);
+    this.rememberClient(row.clientId, row.id);
     const out = { ok: true as const, host: this.view(row) };
     log.debug("Leaving AgentHosts.create().");
     return out;
@@ -924,6 +934,7 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.delete(). Missing.");
       return refused;
     }
+    this.forgetClient(row.clientId, id);
     this.rows.delete(id);
     log.debug("Leaving AgentHosts.delete().");
     return { ok: true, id: id };
@@ -953,6 +964,83 @@ class AgentHosts {
     const out = { ok: true as const, host: this.view(row) };
     log.debug("Leaving AgentHosts.get().");
     return out;
+  }
+
+  /**
+   * The one host an administrator bound to this client id.
+   *
+   * The index answers. It is not a walk of the hosts. Zero hosts,
+   * or two with that exact client id, is ''. An empty client id is
+   * ''. This grants nothing and opens no session. A client id is
+   * not an agent id and is not resolved under ou=agents.
+   *
+   * @param clientId - the client the server already authenticated
+   * @returns that host's id, or ''
+   */
+  hostForClient(clientId: unknown): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.hostForClient().");
+    const key = this.text(clientId);
+    let found = '';
+    if (key) {
+      const hits = this.byClient.get(key);
+      if (hits && hits.length === 1) {
+        const row = this.rows.get(hits[0]);
+        if (row && row.clientId === key) {
+          found = row.id;
+        }
+      }
+    }
+    log.debug("Leaving AgentHosts.hostForClient().");
+    return found;
+  }
+
+  /**
+   * Records one host under its client id. An empty client id is
+   * not a key. The same host is not recorded twice.
+   *
+   * @param clientId - the stored client id, already trimmed
+   * @param hostId - the host
+   */
+  private rememberClient(clientId: string, hostId: string): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.rememberClient().");
+    if (clientId) {
+      let ids = this.byClient.get(clientId);
+      if (!ids) {
+        ids = [];
+        this.byClient.set(clientId, ids);
+      }
+      if (ids.indexOf(hostId) < 0) {
+        ids.push(hostId);
+      }
+    }
+    log.debug("Leaving AgentHosts.rememberClient().");
+  }
+
+  /**
+   * Drops one host from its client id. The key goes when no host
+   * remains. An empty client id is not a key.
+   *
+   * @param clientId - the client id the host stored
+   * @param hostId - the host
+   */
+  private forgetClient(clientId: string, hostId: string): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.forgetClient().");
+    if (clientId) {
+      const ids = this.byClient.get(clientId);
+      if (ids) {
+        const at = ids.indexOf(hostId);
+        if (at >= 0) {
+          ids.splice(at, 1);
+        }
+        if (!ids.length) {
+          this.byClient.delete(clientId);
+        }
+      }
+    }
+    log.debug("Leaving AgentHosts.forgetClient().");
   }
 
   /**
@@ -1086,12 +1174,17 @@ class AgentHosts {
       }
       clientId = next;
     }
+    const previousClient = row.clientId;
     row.displayName = displayName;
     row.owners = owners;
     row.operators = operators;
     row.roles = roles;
     row.spiffeIds = spiffeIds;
     row.clientId = clientId;
+    if (previousClient !== clientId) {
+      this.forgetClient(previousClient, row.id);
+      this.rememberClient(clientId, row.id);
+    }
     const out = { ok: true as const, host: this.view(row) };
     log.debug("Leaving AgentHosts.update().");
     return out;
