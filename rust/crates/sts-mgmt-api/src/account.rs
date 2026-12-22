@@ -56,7 +56,6 @@ use sts_oauth::dpop::{verify_proof, ProofRequest};
 use sts_oauth::jwt_access_token::JwtAccessTokens;
 use sts_oauth::mtls::{bound_thumbprint_of, check_binding};
 use sts_oauth::sender_constraints::{access_token_refusal, Presented};
-use sts_xacml::access::Question;
 
 use crate::request::{check_declared, check_headers, parse_query, Query};
 use crate::router::Services;
@@ -775,19 +774,14 @@ impl AccountApi {
             self.ports.session(&sid)
         };
         if s.settings.value_of("xacml.enforceAccess").as_bool() {
-            let question = Question {
-                resource: "user-portal".into(),
-                action: if *method == Method::GET {
-                    "read".into()
-                } else {
-                    "manage-own".into()
-                },
-                owner: Some(person.clone()),
-                subject: person.clone(),
-                authenticated: true,
-                ..Default::default()
-            };
-            let answer = s.access.check(&question, &[], &[]);
+            let read = *method == Method::GET;
+            let asked = json!({
+                "resource": "user-portal",
+                "action": if read { "read" } else { "manage-own" },
+                "owner": person,
+                "subject": { "name": person, "authenticated": true },
+            });
+            let answer = s.access.check(&asked, &[], &[]);
             if !answer.allowed {
                 tracing::info!(
                     "account-api: the access policy refused {} {} for {}. {}",

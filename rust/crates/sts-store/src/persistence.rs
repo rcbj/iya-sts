@@ -46,8 +46,9 @@ use tokio::sync::oneshot;
 
 use crate::batch::{Atom, Dropped, FlushBatch, OverridesPart, RealmsPart};
 use crate::committer::{Committer, Fate, Poison};
-use crate::driver::{Driver, StoreResult};
+use crate::driver::{Driver, StoreError, StoreResult};
 use crate::model::{DirectoryChange, StoredEntry};
+use crate::sealed_settings::SealedSettings;
 use crate::shadow::{EntryLookup, Shadow, Snapshot, Walk};
 
 pub use crate::live_directory::{MemoryDirectory, WrittenOver};
@@ -774,7 +775,10 @@ impl Persistence {
             }
             return unsealed.map_or(Ok(false), Err);
         }
-        let fate = Committer::new(driver).commit(batch, Poison::Drop).await;
+        let fate = match self.seal_settings(&mut batch).await {
+            Ok(()) => Committer::new(driver).commit(batch, Poison::Drop).await,
+            Err(why) => Fate::NotStored(StoreError::new(why)),
+        };
         let (answer, dropped) = match fate {
             Fate::Stored(answer) => (answer, Vec::new()),
             Fate::Partly(answer, dropped) => (answer, dropped),
@@ -813,6 +817,23 @@ impl Persistence {
             return Err(crate::minted::DROPPED.to_string());
         }
         unsealed.map_or(Ok(true), Err)
+    }
+
+    /// The batch's secret settings sealed, and the data keys they were
+    /// sealed under stored. The marks keep the plaintext, which is what the
+    /// shadow compares.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn seal_settings(
+        &self,
+        batch: &mut FlushBatch,
+    ) -> Result<(), String> {
+        if batch.realms.is_none() && batch.overrides.is_none() {
+            return Ok(());
+        }
+        let keys = self.data_keys();
+        SealedSettings::new(keys.clone()).seal_batch(batch)?;
+        keys.settle().await;
+        Ok(())
     }
 
     /// The marks of the directory, the realms and the settings, taken for
@@ -1553,7 +1574,8 @@ impl Persistence {
         } else {
             None
         };
-        let saved = saved.unwrap_or_default();
+        let sealed = SealedSettings::new(self.data_keys());
+        let saved = sealed.open_overrides(saved.unwrap_or_default()).await;
         // One refused stays in the store, and out of the shadow.
         let refused =
             self.settings.apply_persisted_overrides(&saved, &Map::new());
@@ -1564,7 +1586,7 @@ impl Persistence {
         } else {
             None
         };
-        for row in rows.unwrap_or_default() {
+        for row in sealed.open_realms(rows.unwrap_or_default()).await {
             if self.restore_realm(&row) {
                 restored.realms += 1;
             }
@@ -1922,7 +1944,9 @@ impl Persistence {
             return Ok(());
         }
         let _flush = self.flush_lock.hold().await;
-        let stored = driver.load_realms().await?.unwrap_or_default();
+        let stored = SealedSettings::new(self.data_keys())
+            .open_realms(driver.load_realms().await?.unwrap_or_default())
+            .await;
         let id_of = |row: &Json| {
             row.get("id")
                 .and_then(Json::as_str)
@@ -2166,7 +2190,9 @@ impl Persistence {
             return Ok(());
         }
         let _flush = self.flush_lock.hold().await;
-        let saved = driver.load_overrides().await?.unwrap_or_default();
+        let saved = SealedSettings::new(self.data_keys())
+            .open_overrides(driver.load_overrides().await?.unwrap_or_default())
+            .await;
         let base = self.shadow().appconfig();
         let refused = self.settings.apply_persisted_overrides(&saved, &base);
         self.shadow().set_appconfig(saved, &refused);

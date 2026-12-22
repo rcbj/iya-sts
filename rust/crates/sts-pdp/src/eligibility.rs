@@ -22,13 +22,13 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
-use sts_xacml::access::slug;
-use sts_xacml::builder::AuthorizationRequest;
+use sts_xacml::builder::{vocabulary as fact, AuthorizationRequest};
 use sts_xacml::model::{Decision, StatusCode};
 use sts_xacml::policy::PolicyNode;
 use sts_xacml::request::{Request, Response};
 
 use crate::answer::status_json;
+use crate::builtin::slug;
 use crate::engine::Engine;
 use crate::js::{self, Object};
 use crate::ports::{Asked, Journal};
@@ -38,17 +38,6 @@ use crate::store::{PolicyRow, PolicyStore, WriteOptions};
 const MAX_SLUG: usize = 80;
 /// The one obligation an enforcement point here discharges.
 const LOG_OBLIGATION: &str = "urn:sts:xacml:obligation:log";
-
-/// `VOCABULARY`'s names for the facts of this question.
-mod fact {
-    pub const ACR: &str = "urn:sts:xacml:acr";
-    pub const AMR: &str = "urn:sts:xacml:amr";
-    pub const REALM: &str = "urn:sts:xacml:realm";
-    pub const STAGE: &str = "urn:sts:xacml:role-eligibility:stage";
-    pub const APPLICATION: &str = "urn:sts:xacml:role-eligibility:application";
-    pub const ROLE_APPLICATION: &str =
-        "urn:sts:xacml:role-eligibility:role-application";
-}
 
 /// When the question is asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -241,8 +230,8 @@ pub fn build_request(
     let protocol = one(&asked.protocol).unwrap_or_else(|| "authn".into());
     request.protocol(Some(&protocol));
     request.environment(fact::REALM, one(realm));
-    request.environment(fact::STAGE, [asked.stage.as_str()]);
-    request.environment(fact::APPLICATION, one(application));
+    request.environment(fact::ROLE_ELIGIBILITY_STAGE, [asked.stage.as_str()]);
+    request.environment(fact::ROLE_ELIGIBILITY_APPLICATION, one(application));
     request.environment(fact::ACR, one(&asked.acr));
     let amr = asked.amr.iter().filter(|one| !one.is_empty()).cloned();
     request.environment(fact::AMR, amr);

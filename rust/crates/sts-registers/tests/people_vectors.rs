@@ -65,6 +65,18 @@ fn the_funnel_draws_the_same_five_facts() {
     }
 }
 
+/// A date of the right number of bytes that is no text of digits is refused
+/// as any other, and never cut inside a character.
+#[test]
+fn a_date_of_other_characters_is_refused() {
+    for value in ["199\u{e9}0101", "\u{20ac}\u{20ac}01", "199\u{e9}-1-01"] {
+        let checked =
+            check_create_values("schacDateOfBirth", &[value.to_string()]);
+        let checked = checked.unwrap();
+        assert_eq!(checked["reason"]["key"], "format.date", "{value}");
+    }
+}
+
 #[test]
 fn people_match_node() {
     let Some((dir, v)) = vectors() else {

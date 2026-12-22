@@ -11,10 +11,10 @@
 //! | [`model`] | the generated tables (`ModelTables`), `learnName()`, `canonicalName()`, `SECRET_ATTRIBUTES` |
 //! | [`entry`] | one stored entry |
 //! | [`directory`] | the per-realm trees, `putEntry()`, the add, modify, delete, modify DN, compare and search handlers, and the group and owner rewrites they cause |
+//! | `directory::back_links` | `ldap/back_links.ts`: `memberOf` and `stsMemberOfRole` kept with every group and role write |
 //! | [`account_lock`] | `accountDisabledState()`: a lock, no lock, or a directory that could not say (#2865) |
 //! | [`entries`] | a realm's entries and the index they are looked up by: names, UUIDs, mail, memberships |
 //! | [`live_index`] | that index kept over the runtime's live directory, following its change log |
-//! | [`back_links`] | a member's `memberOf`, derived from the groups (#1622) |
 //! | [`matching`] | `ldap/ldap_matching.ts` over `@ldapjs/filter`'s leaves |
 //! | [`read_policy`] | `ldap/directory_read_policy.ts` |
 //! | [`uuid`] | `entryUUID`: `nameBasedUuid()`, `backfilledEntryUuid()` |
@@ -31,7 +31,6 @@
 #![forbid(unsafe_code)]
 
 pub mod account_lock;
-pub mod back_links;
 pub mod directory;
 pub mod domain_map;
 pub mod entries;

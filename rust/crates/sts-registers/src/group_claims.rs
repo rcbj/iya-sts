@@ -12,13 +12,10 @@
 //! empty list. **A NAME THIS SERVICE SETS ITSELF IS REFUSED AT ISSUANCE**
 //! (`STS-REG-0046`), not when the setting is written.
 //!
-//! The directory owns what a group IS and who is in it (`groupsOfUser()`:
-//! both group rules, and the groups that LIST the person through `member`,
-//! `uniqueMember` or `memberUid`). A person's own `memberOf` adds nothing
-//! since #1622, and `groups.claimFromMemberOf` is retired with it.
-//!
-//! NOT HERE: the overage of #2247 (`groups.claimMaxBytes`, a claim too long
-//! answered as a distributed one), which has no caller in Rust.
+//! The directory owns what a group IS (`groupsOfUser()`: both group rules,
+//! `member`, `uniqueMember` and `memberUid`); a person's own `memberOf` is
+//! never believed (#1622), so `groups.claimFromMemberOf` changes nothing and
+//! is named once in the log where it is on (`STS-REG-0381`).
 //! Each setting may be overridden per application (`settingFor()`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,7 +27,9 @@ use sts_core::log::tag;
 
 use crate::js;
 use crate::outcome::Outcome;
-use crate::port::{Applications, ClaimTables, GroupDirectory, IdentityKeys};
+use crate::port::{
+    Applications, ClaimTables, GroupDirectory, IdentityKeys, Settings,
+};
 
 /// The groups claim.
 pub struct GroupClaims {
@@ -38,6 +37,7 @@ pub struct GroupClaims {
     applications: Arc<dyn Applications>,
     keys: Arc<dyn IdentityKeys>,
     tables: Arc<dyn ClaimTables>,
+    settings: Arc<dyn Settings>,
     retired_noted: AtomicBool,
 }
 
@@ -59,12 +59,14 @@ impl GroupClaims {
         applications: Arc<dyn Applications>,
         keys: Arc<dyn IdentityKeys>,
         tables: Arc<dyn ClaimTables>,
+        settings: Arc<dyn Settings>,
     ) -> GroupClaims {
         GroupClaims {
             directory,
             applications,
             keys,
             tables,
+            settings,
             retired_noted: AtomicBool::new(false),
         }
     }
@@ -95,24 +97,18 @@ impl GroupClaims {
         }
     }
 
-    /// `maxBytes()`: a whole number of bytes, 0 for no bound.
-    fn max_bytes(&self) -> u64 {
-        let raw = match self.setting("", "groups.claimMaxBytes") {
-            Value::Number(n) => n.as_f64().unwrap_or(0.0),
-            Value::String(s) => js::trim(&s).parse().unwrap_or(0.0),
-            _ => 0.0,
-        };
-        if raw.is_finite() && raw > 0.0 {
-            raw.floor() as u64
-        } else {
-            0
-        }
+    /// `maxBytes()` (#2247): the most bytes the claim's values may take in
+    /// an access token or ID Token, as their JSON; 0 is no cap.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn max_bytes(&self) -> u64 {
+        let set = self.settings.value("groups.claimMaxBytes");
+        set.as_f64().map_or(0, |n| n.max(0.0).floor() as u64)
     }
 
-    /// `noteRetiredMemberOf(app)`: said once that
-    /// `groups.claimFromMemberOf` is on and ignored.
+    /// `noteRetiredMemberOf(app)`: said once per process.
     fn note_retired_member_of(&self, app: &str) {
-        if !js::truthy(&self.setting(app, "groups.claimFromMemberOf"))
+        if self.retired_noted.load(Ordering::Relaxed)
+            || !js::truthy(&self.setting(app, "groups.claimFromMemberOf"))
             || self.retired_noted.swap(true, Ordering::Relaxed)
         {
             return;
@@ -227,9 +223,9 @@ impl GroupClaims {
             );
             return Outcome::marked(codes::STS_REG_0045, out);
         }
-        self.note_retired_member_of(app);
         let groups = read["groups"].as_array().cloned().unwrap_or_default();
         let form = js::string(&out["valueForm"]);
+        self.note_retired_member_of(app);
         let values = GroupClaims::values_from(&groups, &form);
         set(&mut out, "dn", read["dn"].clone());
         set(
@@ -243,8 +239,8 @@ impl GroupClaims {
                 &mut out,
                 "reason",
                 json!(
-                    "This person is in no group here, so the claim is \
-                     omitted entirely rather than sent as an empty list."
+                    "This person is in no group here, so the claim is omitted \
+                     entirely rather than sent as an empty list."
                 ),
             );
         }
@@ -312,12 +308,12 @@ impl GroupClaims {
             "loaded": self.directory.is_some(),
             "claim": self.claim_name(""),
             "valueForm": self.value_form(""),
+            "maxBytes": self.max_bytes(),
             "sets": self.tables.claim_set_ids(),
             "problem": if enabled { self.name_problem("") } else {
                 String::new() },
             "grants": GRANTS,
             "precedence": PRECEDENCE,
-            "maxBytes": self.max_bytes(),
             "settings": ["groups.claim", "groups.claimName",
                          "groups.claimValue", "groups.claimMaxBytes"],
         })

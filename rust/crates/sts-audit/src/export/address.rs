@@ -8,6 +8,8 @@
 //! RFC 6598's `100.64.0.0/10` counts as private. Cloud metadata is refused
 //! in every mode, including while private destinations are allowed.
 
+use std::net::{Ipv4Addr, Ipv6Addr};
+
 /// `bareHost()`: brackets, a zone id and a trailing dot removed, lower
 /// case.
 #[tracing::instrument(level = "debug")]
@@ -150,21 +152,92 @@ fn mapped_v4(bytes: &[u8; 16]) -> String {
         .join(".")
 }
 
-/// `isMetadata()`: a cloud metadata name or `169.254.169.254`.
+/// `CloudMetadata.NAMES` (#2480), each matched exactly or as the parent of
+/// a longer name.
+const METADATA_NAMES: [&str; 5] = [
+    "metadata.google.internal",
+    "metadata.azure.com",
+    "instance-data",
+    "instance-data.ec2.internal",
+    "metadata.tencentyun.com",
+];
+
+/// `CloudMetadata.IPV4`: the addresses each provider documents;
+/// `common/cloud_metadata.ts` carries the source of every one.
+const METADATA_V4: [Ipv4Addr; 6] = [
+    Ipv4Addr::new(169, 254, 169, 254),
+    Ipv4Addr::new(169, 254, 170, 2),
+    Ipv4Addr::new(169, 254, 170, 23),
+    Ipv4Addr::new(100, 100, 100, 200),
+    Ipv4Addr::new(192, 0, 0, 192),
+    Ipv4Addr::new(168, 63, 129, 16),
+];
+
+/// `CloudMetadata.IPV6`.
+const METADATA_V6: [Ipv6Addr; 3] = [
+    Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254),
+    Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0023),
+    Ipv6Addr::new(0xfd20, 0x00ce, 0, 0, 0, 0, 0, 0x0254),
+];
+
+/// `ipv4Inside(text, true)`: the IPv4 address an IPv6 address carries in
+/// place of one: mapped, SIIT-translated, compatible (not `::` or `::1`),
+/// NAT64's well-known prefix or 6to4.
+fn ipv4_inside(address: Ipv6Addr) -> Option<Ipv4Addr> {
+    let h = address.segments();
+    let dotted = |high: u16, low: u16| {
+        let ([a, b], [c, d]) = (high.to_be_bytes(), low.to_be_bytes());
+        Some(Ipv4Addr::new(a, b, c, d))
+    };
+    match h {
+        [0, 0, 0, 0, 0, 0xffff, high, low]
+        | [0, 0, 0, 0, 0xffff, 0, high, low]
+        | [0x64, 0xff9b, 0, 0, 0, 0, high, low] => dotted(high, low),
+        [0, 0, 0, 0, 0, 0, 0, low] if low <= 1 => None,
+        [0, 0, 0, 0, 0, 0, high, low] => dotted(high, low),
+        [0x2002, high, low, ..] => dotted(high, low),
+        _ => None,
+    }
+}
+
+/// `ipv4Shorthand()`: `2852039166`, `0xa9fea9fe`, `0251.0376.0251.0376` and
+/// the like, as the WHATWG URL parser reads them.
+fn ipv4_shorthand(text: &str) -> Option<Ipv4Addr> {
+    let number = text.starts_with(|c: char| c.is_ascii_digit())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() || c == 'x' || c == '.');
+    if !number {
+        return None;
+    }
+    let url = url::Url::parse(&format!("http://{text}/")).ok()?;
+    match url.host() {
+        Some(url::Host::Ipv4(address)) => Some(address),
+        _ => None,
+    }
+}
+
+/// `CloudMetadata.isMetadata()`: a cloud metadata name or address, in any
+/// spelling of it.
 #[tracing::instrument(level = "debug")]
 pub fn is_metadata(host: &str) -> bool {
     let name = bare_host(host);
-    for one in [
-        "metadata.google.internal",
-        "metadata.azure.com",
-        "instance-data",
-        "instance-data.ec2.internal",
-    ] {
-        if name == one || name.ends_with(&format!(".{}", one)) {
-            return true;
-        }
+    let named = METADATA_NAMES.iter().any(|one| {
+        name.strip_suffix(one)
+            .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+    });
+    if named {
+        return true;
     }
-    ipv4_of(&name) == Some([169, 254, 169, 254])
+    let v4 = if let Ok(v6) = name.parse::<Ipv6Addr>() {
+        match ipv4_inside(v6) {
+            Some(inside) => Some(inside),
+            None => return METADATA_V6.contains(&v6),
+        }
+    } else {
+        name.parse().ok().or_else(|| ipv4_shorthand(&name))
+    };
+    v4.is_some_and(|address| METADATA_V4.contains(&address))
 }
 
 /// `isPrivate()`: loopback, link-local, private, carrier-grade NAT or

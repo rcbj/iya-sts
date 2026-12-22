@@ -94,7 +94,7 @@ async function build(ROOT) {
       }
     };
   };
-  const request = function (cookie, url, open) {
+  const request = function (cookie, url, _open) {
     const r = h.request(cookie);
     r.url = url || '/';
     r.originalUrl = r.url;

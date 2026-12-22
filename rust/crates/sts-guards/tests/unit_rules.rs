@@ -17,7 +17,9 @@
 //!     listeners, the scheduler, the membership and the flushes, none of
 //!     them a part of an operation, and `unit.rs` itself. `sts-pdp`'s
 //!     numbering of revisions is one task for every request that waits for
-//!     it, and `sts-threads`' probe writes nothing.
+//!     it, `sts-store`'s unwrapping of a data key fills the key it holds,
+//!     and `sts-threads`' probe writes nothing. A runtime's handle spawns
+//!     the same way and is read too.
 //!
 //!   * a scheduler's job: its body is nobody's unit, so one that changes
 //!     several rows for one thing says how they are kept together, on JOBS;
@@ -88,11 +90,13 @@ const SPAWNS: &[&str] = &[
     "crates/sts-cluster/src/scheduler.rs|spawn_leader_loop",
     "crates/sts-cluster/src/scheduler.rs|spawn_process_loop",
     "crates/sts-core/src/unit.rs|background",
+    "crates/sts-core/src/unit.rs|drop",
     "crates/sts-core/src/unit.rs|finish",
     "crates/sts-core/src/unit.rs|savepoint",
     "crates/sts-core/src/unit.rs|within",
     "crates/sts-core/src/unit.rs|within",
     "crates/sts-pdp/src/revisions.rs|start",
+    "crates/sts-store/src/keystore.rs|unwrap_later",
     "crates/sts-store/src/persistence.rs|directory_through",
     "crates/sts-store/src/persistence.rs|flush",
     "crates/sts-store/src/persistence.rs|retry_after_failure",
@@ -157,6 +161,10 @@ const JOBS: &[(&str, &str)] = &[
     (
         "crates/sts-store/src/clean_up.rs|windows_job",
         "the store's own statement",
+    ),
+    (
+        "crates/sts-trust/src/pins.rs|job",
+        "one row for a realm, replaced whole",
     ),
 ];
 
@@ -285,7 +293,9 @@ fn only_a_committer_changes_the_shared_copy_or_the_store() {
 
 #[test]
 fn a_request_starts_no_task_its_unit_does_not_know() {
-    let spawn = Regex::new(r"\btokio::spawn\s*\(").unwrap();
+    let spawn =
+        Regex::new(r"\btokio::spawn\s*\(|\b(?:runtime|rt|handle)\.spawn\s*\(")
+            .unwrap();
     let mut found = Vec::new();
     for f in sources() {
         for m in spawn.find_iter(&f.code) {

@@ -326,7 +326,47 @@ function oauthReports() {
   }
 }
 
+// THE CERTIFICATE VALIDATION DOOR'S TWO TABLES AND THE SHIPPED ANCHORS (#444,
+// phase 4, the `trust` slice), which `sts-trust` reads: the purposes a
+// certificate is validated for (`common/certificate_trust.ts`'s PURPOSES),
+// the use cases a truststore is assigned to
+// (`common/truststore_use_cases.ts`'s ROWS), and the vendors' attestation
+// roots (`common/pki_*_anchors.json`), each still pinned by its SHA-256.
+const TRUST_DATA = path.join(ROOT, 'rust', 'crates', 'sts-trust', 'tables');
+
+function trustPurposes() {
+  const door = require(path.join(ROOT, 'common', 'certificate_trust.js'));
+  return JSON.parse(JSON.stringify({ checkOrder: door.CHECK_ORDER,
+                                     purposes: door.PURPOSES }));
+}
+
+function truststoreUseCases() {
+  const useCases = require(path.join(ROOT, 'common',
+                                     'truststore_use_cases.js'));
+  return JSON.parse(JSON.stringify(useCases.ROWS));
+}
+
+function shippedAnchors() {
+  const read = function (name) {
+    return JSON.parse(fs.readFileSync(
+      path.join(ROOT, 'common', name), 'utf8'));
+  };
+  const piv = read('pki_piv_anchors.json');
+  const device = read('pki_device_anchors.json');
+  return {
+    yubicoPivAttestation: piv.yubicoPivAttestation,
+    yubicoPivIntermediate: piv.yubicoPivIntermediate,
+    androidKeyAttestation: device.androidKeyAttestation,
+    appleAppAttest: device.appleAppAttest,
+    azureRoots: read('pki_cloud_anchors.json').azureRoots
+  };
+}
+
 const EXPORTS = [
+  { file: 'trust_purposes.json', dir: TRUST_DATA, build: trustPurposes },
+  { file: 'truststore_use_cases.json', dir: TRUST_DATA,
+    build: truststoreUseCases },
+  { file: 'shipped_anchors.json', dir: TRUST_DATA, build: shippedAnchors },
   { file: 'oauth_reports.json', dir: OAUTH_DATA, build: oauthReports },
   { file: 'mail_templates.json', dir: MAIL_DATA, build: mailTemplates },
   { file: 'audit_vocabulary.json', dir: AUDIT_DATA, build: auditVocabulary },
@@ -369,7 +409,7 @@ function stale() {
     let current = null;
     try {
       current = fs.readFileSync(one.file, 'utf8');
-    } catch (error) {
+    } catch {
       // A missing export is a stale one; the caller names the file.
       current = null;
     }
@@ -392,6 +432,7 @@ if (require.main === module) {
     fs.mkdirSync(DATA, { recursive: true });
     fs.mkdirSync(CRYPTO_DATA, { recursive: true });
     fs.mkdirSync(OAUTH_DATA, { recursive: true });
+    fs.mkdirSync(TRUST_DATA, { recursive: true });
     // A file under env/ is written only where its directory exists.
     rendered().forEach(function (one) {
       fs.writeFileSync(one.file, one.text);

@@ -481,7 +481,8 @@ function signatureVectors(ROOT, request) {
     try {
       signature = stsCrypto.signQueryString(qs, (key || sp).privateKeyPem,
                                             sigAlg);
-    } catch (e) {
+    } catch {
+      // An algorithm this engine makes no signature with.
       signature = 'AAAA';
     }
     return { rawQuery: qs + '&Signature=' + encodeURIComponent(signature),

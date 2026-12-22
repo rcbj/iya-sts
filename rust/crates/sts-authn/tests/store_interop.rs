@@ -606,7 +606,7 @@ async fn rust_signs_in_for_node() {
         json!({"application": "app-one", "credential": {"kind": "webauthn",
             "id": "cred-fay", "ceremony": "assertion",
             "backupEligible": false, "attestationTrusted": true,
-            "algorithm": "ES256", "coseAlg": -7, "lane": "classical"}}),
+            "algorithm": "ES256", "coseAlg": -7, "lane": "primary"}}),
         "",
     );
     out.push(json!({"name": "a passkey sign-in", "cookie": c,

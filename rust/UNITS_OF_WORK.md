@@ -366,6 +366,10 @@ operation as it is and every store writes at once, as before.
   writes before they are committed. Requests that write it wait for each
   other's end. A reader outside `/admin-api` (the scopes a role gates) can see
   them early.
+* **A secret setting is sealed on both ways to the store**: a flush and the
+  unit committer each call `Persistence::seal_settings()` on their batch. What
+  is prepared for one of them (sealing, or a part added later) is owed to the
+  other.
 * **What several requests share is made of what is committed**: the index of
   people (`sts-directory/src/live_index.rs`) and the copies
   (`sts-runtime/src/live_copy.rs`) read `MemoryDirectory::committed_row()`.

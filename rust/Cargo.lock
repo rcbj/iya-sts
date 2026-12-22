@@ -5145,6 +5145,7 @@ dependencies = [
  "sts-http",
  "sts-model",
  "sts-oauth",
+ "sts-pdp",
  "sts-registers",
  "sts-store",
  "sts-threads",
@@ -5557,6 +5558,7 @@ dependencies = [
  "sts-mail",
  "sts-mgmt-api",
  "sts-oauth",
+ "sts-pdp",
  "sts-pki",
  "sts-policy",
  "sts-registers",
@@ -5684,6 +5686,27 @@ dependencies = [
  "sts-core",
  "sts-pki",
  "tracing",
+ "url",
+]
+
+[[package]]
+name = "sts-trust"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "indexmap 2.14.2",
+ "regex",
+ "serde",
+ "serde_json",
+ "sts-cache",
+ "sts-cluster",
+ "sts-core",
+ "sts-crypto",
+ "sts-pki",
+ "tokio",
+ "tracing",
+ "unicode-normalization",
  "url",
 ]
 

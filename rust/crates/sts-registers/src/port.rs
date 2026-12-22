@@ -96,11 +96,15 @@ pub trait RosterDirectory: Send + Sync {
     /// A group entry with its resolved members, or `null`.
     fn read_group_entry(&self, dn: &str) -> Value;
     /// Writes a group entry: `{ok, created, reason, parent, entry}`.
+    /// `claimed` is the roster state the caller holds a claim on, `""` for
+    /// none: a write that takes a Security Administrator away needs it, and
+    /// is refused `security-roster-claim` with the state as `claimKey`.
     fn write_group_entry(
         &self,
         dn: &str,
         attributes: &Value,
         origin: &str,
+        claimed: &str,
     ) -> Value;
     /// A DN in the directory's comparison form.
     fn normalize_dn(&self, dn: &str) -> String;
@@ -296,8 +300,8 @@ pub trait GroupWriter: Send + Sync {
 /// What the directory answers about groups for the groups claim and for
 /// ownership (`ldap_server.js`).
 pub trait GroupDirectory: Send + Sync {
-    /// `groupsOfUser(name)`: `{dn, entryFound, groups: [{dn, cn, via,
-    /// viaMemberOf}]}`.
+    /// `groupsOfUser(name)`: `{dn, entryFound, groups: [{dn, cn, rule,
+    /// via}]}`, the groups that list the person (#1622).
     fn groups_of_user(&self, name: &str) -> Value;
     /// `groupsOwnedBy(dns)`: the groups naming any of them as an owner.
     fn groups_owned_by(&self, dns: &[String]) -> Vec<Value>;
@@ -327,6 +331,18 @@ pub trait ServiceAccounts: Send + Sync {
     fn of(&self, name: &str) -> Value;
     /// `setOwnerProtected(name, flag)`.
     fn set_owner_protected(&self, name: &str, flag: bool) -> Marked;
+    /// `isServiceAccountName(name)`; `false` where it could not be read.
+    fn is_service_account_name(&self, name: &str) -> bool;
+}
+
+/// `xacml/role_eligibility.ts`: the eligibility policy a dynamic role owns
+/// (#1072).
+pub trait RolePolicies: Send + Sync {
+    /// `setPolicy(role, {document, alfa}, {actor})`: `{ok, policy,
+    /// created}` or a marked `{ok: false, why}`.
+    fn set_policy(&self, role: &str, source: &Value, actor: &str) -> Marked;
+    /// `removePolicy(role, policy, {actor})`: only a policy that role owns.
+    fn remove_policy(&self, role: &str, policy: &str, actor: &str) -> bool;
 }
 
 /// `ssf/account_signals.ts`: the CAEP and RISC signals of a credential

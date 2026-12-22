@@ -73,6 +73,24 @@ const REDACTED_QUERY_KEYS: &[&str] = &[
     "credential",
     "vp_token",
     "response",
+    "id_token",
+    "refresh_token",
+    "client_assertion",
+    "samlresponse",
+    "samlart",
+    "wresult",
+    // YK-VAL's one-time password and signature, OpenID4VCI's codes, RFC
+    // 8693's tokens, RFC 8628's device code, PKCE's verifier and a
+    // back-channel Logout Token (#2403).
+    "otp",
+    "h",
+    "pre-authorized_code",
+    "tx_code",
+    "subject_token",
+    "actor_token",
+    "device_code",
+    "code_verifier",
+    "logout_token",
 ];
 
 /// The actions an application's or a person's Authentication attempts tab
@@ -376,6 +394,12 @@ pub fn redacted_query(query: &Map<String, Json>) -> Map<String, Json> {
         out.insert(key, value);
     }
     out
+}
+
+/// A checksum compared in constant time (ASVS 5.0.0 11.2.4). A hot path
+/// (every row a check reads): no span.
+fn same_mac(a: &str, b: &str) -> bool {
+    sts_crypto::secrets::constant_time_equals(a.as_bytes(), b.as_bytes())
 }
 
 /// `queryText()`: the query as one short line, credentials redacted.
@@ -821,11 +845,10 @@ impl AuditLog {
             Some(c) if !c.name.is_empty() => c.name.clone(),
             _ => x.actor.clone(),
         };
-        let session = if caller.is_some() {
-            String::new()
-        } else {
-            x.session.clone()
-        };
+        // The browser's session is another fact than the caller (#1332): a
+        // console call is made by the token's subject, from the browser
+        // whose sid this is.
+        let session = x.session.clone();
         let posted = if action == "admin.change" || action == "api.change" {
             action_of(x.body.as_deref(), &x.content_type)
         } else {
@@ -1067,7 +1090,7 @@ impl AuditLog {
             }
             checked += 1;
             let again = self.row_mac(&row);
-            if !again.is_empty() && again != mac {
+            if !again.is_empty() && !same_mac(&again, &mac) {
                 altered.push(row.seq);
             }
             match by_origin.iter_mut().find(|(o, _)| *o == row.origin) {
@@ -1080,7 +1103,8 @@ impl AuditLog {
             list.sort_by_key(|r| r.seq);
             for i in 1..list.len() {
                 if let Some(prev) = &list[i].prev {
-                    if Some(prev) != list[i - 1].mac.as_ref() {
+                    let before = list[i - 1].mac.as_deref().unwrap_or("");
+                    if !same_mac(prev, before) {
                         missing.push(json!({ "origin": origin,
                             "after": list[i - 1].seq,
                             "before": list[i].seq }));
@@ -1102,11 +1126,15 @@ impl AuditLog {
                 .iter()
                 .find(|(o, _)| *o == origin)
                 .and_then(|(_, list)| list.last());
-            head = if self.head_mac(&origin, nums.head_seq, &nums.head)
-                != nums.head_mac
-            {
+            head = if !same_mac(
+                &self.head_mac(&origin, nums.head_seq, &nums.head),
+                &nums.head_mac,
+            ) {
                 "altered"
-            } else if newest.and_then(|r| r.mac.as_ref()) != Some(&nums.head) {
+            } else if !newest
+                .and_then(|r| r.mac.as_deref())
+                .is_some_and(|mac| same_mac(mac, &nums.head))
+            {
                 "truncated"
             } else {
                 "intact"

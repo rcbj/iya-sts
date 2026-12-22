@@ -35,17 +35,21 @@ use crate::outcome::Outcome;
 use crate::port::*;
 
 /// `USERS_ACTIONS`, in Node's order.
-pub const USERS_ACTIONS: [&str; 55] = [
+pub const USERS_ACTIONS: [&str; 62] = [
     "create",
     "set-password",
     "issue-activation",
     "clear-totp",
     "clear-key",
     "clear-backup-codes",
+    "clear-hotp",
+    "clear-yubi",
     "rename-key",
+    "import-u2f-key",
     "clear-email-factor",
     "set-mail",
     "set-pseudonyms",
+    "set-localized-claims",
     "set-aud-sub",
     "reset-password",
     "issue-password-reset",
@@ -55,6 +59,7 @@ pub const USERS_ACTIONS: [&str; 55] = [
     "stop-requiring-mfa",
     "disable",
     "enable",
+    "delete",
     "federation-link",
     "federation-unlink",
     "create-app-password",
@@ -89,6 +94,8 @@ pub const USERS_ACTIONS: [&str; 55] = [
     "remove-certificate",
     "issue-signing-certificate",
     "revoke-signing-certificate",
+    "issue-tls-client-certificate",
+    "revoke-tls-client-certificate",
     "export-ldif",
     "import-ldif",
 ];
@@ -254,29 +261,31 @@ impl AccountState {
         }
     }
 
-    /// `isDisabled(who)`: the question every door asks. A directory that
-    /// cannot be read answers TRUE (#2865).
-    #[tracing::instrument(level = "debug", skip(self))]
-    pub fn is_disabled(&self, who: &str) -> bool {
-        self.disabled_state(who).refuses()
-    }
-
-    /// `disabledState(who)`: the same with "could not tell" kept apart,
-    /// for a caller that acts on the answer.
+    /// `disabledState(who)`: a person is asked for by the name given and by
+    /// the key they are filed under.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn disabled_state(&self, who: &str) -> AccountLock {
         let raw = js::trim(who);
         if raw.is_empty() || raw == "anonymous" {
             return AccountLock::Enabled;
         }
-        self.credentials.account_disabled_state(raw).or_keyed(|| {
-            let key = self.key_of(raw);
-            if key == raw {
-                AccountLock::Enabled
-            } else {
-                self.credentials.account_disabled_state(&key)
-            }
-        })
+        let state = self.credentials.account_disabled_state(raw);
+        let key = self.key_of(raw);
+        if state == AccountLock::Disabled || key == raw {
+            return state;
+        }
+        match self.credentials.account_disabled_state(&key) {
+            AccountLock::Enabled => state,
+            keyed => keyed,
+        }
+    }
+
+    /// `isDisabled(who)`: a directory that could not be read answers
+    /// disabled (#2865), because every caller asks this to refuse. A caller
+    /// that acts on a disabled account asks [`AccountState::disabled_state`].
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn is_disabled(&self, who: &str) -> bool {
+        self.disabled_state(who).refuses()
     }
 
     /// `endEverything(who, opts)`: the global sign-out, for a disable.
@@ -342,9 +351,8 @@ impl AccountState {
                     .to_string()],
             );
         }
-        // "Could not tell" is not "already so" (#2865): a change while the
-        // directory cannot be read is attempted, and its write says whether
-        // it took.
+        // "Could not tell" is not "already so": the write is attempted and
+        // says whether it took.
         let was = match self.disabled_state(&name) {
             AccountLock::Unknown => !disabled,
             state => state == AccountLock::Disabled,
@@ -872,12 +880,21 @@ impl People {
                         .unwrap_or_default();
                     error = errors.join(" ");
                 } else {
+                    // The administrator knows a typed one (#2160) as well as a
+                    // generated one, so it must be changed at first use
+                    // where a password is checked; a service account
+                    // chooses nothing.
+                    let temporary = d.mode.verifies_credentials()
+                        && (generated
+                            || !d
+                                .service_accounts
+                                .is_service_account_name(&user));
                     d.audit.record(&json!({
                         "category": "authentication", "action": "password.set",
                         "actor": actor, "target": user, "outcome": "success",
                         "summary": format!("a password was set for {user} as \
                             they were created"),
-                        "detail": {"generated": generated},
+                        "detail": {"generated": generated, "mustChange": temporary},
                     }));
                     d.signals.credential_changed(&json!({
                         "username": user, "credentialType": "password",
@@ -905,6 +922,14 @@ impl People {
                             scrypt hash, and cannot be shown again by anybody \
                             including this console."
                             .to_string();
+                        if temporary {
+                            d.credentials
+                                .set_password_reset_required(&user, true);
+                            said.push_str(
+                                " It is a temporary password: they must \
+                                 choose their own at their next sign-in.",
+                            );
+                        }
                     }
                 }
             }

@@ -193,6 +193,14 @@ const RING_STEPS = [
     state: 's', x: '1', client_id: 'app-1', CODE: 'up' } },
     res: { status: 302 }, info: { route: '/oauth2/authorize',
     matched: true, durationMs: 12 }, actor: 'alice' },
+  { op: 'http', req: { method: 'GET', url: '/saml/x', query: {
+    id_token: 'a', refresh_token: 'b', client_assertion: 'c',
+    SAMLResponse: 'd', SAMLart: 'e', wresult: 'f', otp: 'g', h: 'i',
+    'pre-authorized_code': 'j', tx_code: 'k' } }, res: { status: 200 } },
+  { op: 'http', req: { method: 'GET', url: '/oauth2/y', query: {
+    subject_token: 'a', actor_token: 'b', device_code: 'c',
+    code_verifier: 'd', logout_token: 'e', kept: 'f' } },
+    res: { status: 200 } },
   { op: 'http', req: { method: 'POST', url: '/admin-api/users',
     query: {}, body: '{"action":"set-password","password":"hunter2"}',
     contentType: 'application/json' }, res: { status: 200,
@@ -633,6 +641,16 @@ const EXPORT_SETTINGS = {
   'audit.allowPlainSyslog': false
 };
 
+// The steps of every `startup-*` scenario.
+const STARTUP = [
+  { do: 'startup' },
+  { do: 'set', key: 'global.mode', value: 'product' },
+  { do: 'startup' },
+  { do: 'view' },
+  { do: 'set', key: 'auditExport.enabled', value: false },
+  { do: 'startup' }
+];
+
 // What the scripted resolver answers; a name it does not hold is 8.8.8.8.
 const DNS = {
   'siem.example.com': ['203.0.113.10'],
@@ -950,6 +968,15 @@ function scenarios(ring, work) {
             transport: 'udp' }),
       { do: 'view' }
     ] },
+    // Whether the process may start (#2510, #2572): product with nowhere to
+    // send its audit log, and each waiver. `configured` is what the process
+    // was started with: neither setting changes while it runs.
+    { name: 'startup-default', steps: STARTUP },
+    { name: 'startup-refused',
+      configured: { 'auditExport.localDatabase': false }, steps: STARTUP },
+    { name: 'startup-waived',
+      configured: { 'auditExport.localDatabase': false,
+                    'auditExport.allowNone': true }, steps: STARTUP },
     { name: 'screens', steps: screenSteps }
   ];
   log.debug("Leaving scenarios().");
@@ -1041,6 +1068,11 @@ async function exportPart(root, C, config, work, ring) {
     });
     const exporter = new AuditExport(deps);
     const answers = [];
+    const configured = scenario.configured || {};
+    const value = config.value;
+    config.value = function (key) {
+      return key in configured ? configured[key] : value(key);
+    };
     for (const step of scenario.steps) {
       let answer = null;
       if (step.do === 'act') {
@@ -1065,6 +1097,8 @@ async function exportPart(root, C, config, work, ring) {
         answer = { ran: ran, sent: sent.splice(0),
                    recorded: recorded.splice(0),
                    cursors: cursorsOf(maps) };
+      } else if (step.do === 'startup') {
+        answer = exporter.startupProblem();
       } else if (step.do === 'view') {
         answer = exporter.view();
       } else if (step.do === 'files') {
@@ -1088,7 +1122,9 @@ async function exportPart(root, C, config, work, ring) {
     if (scenario.name === 'webhook') {
       exporter.registerJobs();
     }
+    config.value = value;
     results.push({ name: scenario.name, steps: scenario.steps,
+                   configured: configured,
                    answers: answers,
                    registered: registered.map(function (spec) {
                      const copy = {};
@@ -1200,7 +1236,16 @@ function staticsOf(AuditExport, ring) {
       'fec0::1', 'fdff::1', '::1', '::2', '1::', 'x', '2001:db8::',
       '1:2:3:4:5:6:7:8', '1:2:3:4:5:6:7:8:9', '::ffff:1.2.3.4',
       '64:ff9b::10.0.0.1', '[::1]', '127.0.0.1.', '01.2.3.4',
-      '1.2.3.256'].map(function (h) {
+      '1.2.3.256', '169.254.169.254', '169.254.170.2', '169.254.170.23',
+      '100.100.100.200', '192.0.0.192', '168.63.129.16', '169.254.169.253',
+      'FD00:EC2::254%eth0', '[fd00:ec2::23]', 'fd20:ce::254',
+      'fd00:ec2::253', '::ffff:a9fe:a9fe', '::169.254.169.254',
+      '::ffff:0:a9fe:a9fe', '64:ff9b::a9fe:a9fe', '2002:a9fe:a9fe::',
+      '64:ff9b:1::a9fe:a9fe', '2852039166', '0xa9fea9fe',
+      '0251.0376.0251.0376', '169.254.43518', '99999999999',
+      'metadata.tencentyun.com.', 'a.METADATA.google.internal',
+      'xmetadata.google.internal', 'instance-data', '::',
+      ''].map(function (h) {
       return [h, AuditExport.isPrivate(h), AuditExport.isMetadata(h),
               AuditExport.isIp(AuditExport.bareHost(h)),
               AuditExport.bareHost(h)];
