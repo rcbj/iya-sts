@@ -1439,6 +1439,9 @@ mod tests {
             Stack::build(settings(json!({
                 "persistence": { "mode": "memory" },
                 "threads": { "crypto": 2, "cryptoQueueLimit": QUEUE },
+                // This counts the crypto queue, and the first run of
+                // `spiffe.authority-rotation` would have a place in it.
+                "spiffe": { "enabled": false },
             })))
             .unwrap(),
         );
@@ -1500,6 +1503,9 @@ mod tests {
             Stack::build(settings(json!({
                 "persistence": { "mode": "memory" },
                 "threads": { "crypto": 1, "cryptoQueueLimit": 64 },
+                // This counts the crypto queue, and the first run of
+                // `spiffe.authority-rotation` would have a place in it.
+                "spiffe": { "enabled": false },
             })))
             .unwrap(),
         );
