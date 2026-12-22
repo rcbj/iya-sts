@@ -25,6 +25,9 @@
 //! are normalized (3.3.3), and the five predefined entities and character
 //! references are resolved.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 use quick_xml::XmlVersion;
@@ -33,6 +36,13 @@ use quick_xml::XmlVersion;
 pub const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 /// The namespace xmldom gives an `xmlns` / `xmlns:p` attribute.
 pub const XMLNS_NS: &str = "http://www.w3.org/2000/xmlns/";
+
+/// How deep elements may nest. NODE HAS NO SUCH BOUND: xmldom reads any
+/// depth, and `xmldsig.js`'s recursive canonicalizer then throws a
+/// RangeError its callers catch. The walks here and in the crates that read
+/// this tree recurse too, and in Rust a stack that runs out ends the process
+/// instead, so the depth is refused where a document is read.
+pub const MAX_DEPTH: usize = 512;
 
 /// What went wrong reading a document.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -103,7 +113,7 @@ pub struct Attribute {
     pub prefix: Option<String>,
     pub local: String,
     /// `None` for an unprefixed attribute; [`XMLNS_NS`] for a declaration.
-    pub ns: Option<String>,
+    pub ns: Option<Arc<str>>,
     pub value: String,
 }
 
@@ -132,7 +142,7 @@ impl Attribute {
 pub struct Element {
     pub prefix: Option<String>,
     pub local: String,
-    pub ns: Option<String>,
+    pub ns: Option<Arc<str>>,
     pub attrs: Vec<Attribute>,
 }
 
@@ -180,6 +190,62 @@ pub struct Document {
 impl Default for Document {
     fn default() -> Document {
         Document::new()
+    }
+}
+
+/// The bindings in scope while a document is read: ONE map with an undo
+/// list, never a copy per level. A copy per level made memory grow with the
+/// square of the depth — 948 MB for a document of 91 KB (#444). Each URI is
+/// held once and shared with every element that uses it, for the same reason.
+struct Scope {
+    /// Each prefix's bindings, the innermost last.
+    bound: HashMap<String, Vec<Arc<str>>>,
+    /// The prefixes declared, in order, and where each open element's start.
+    declared: Vec<String>,
+    marks: Vec<usize>,
+    xmlns: Arc<str>,
+}
+
+impl Scope {
+    fn new(context: &[(String, String)]) -> Scope {
+        let mut scope = Scope {
+            bound: HashMap::new(),
+            declared: Vec::new(),
+            marks: Vec::new(),
+            xmlns: Arc::from(XMLNS_NS),
+        };
+        for (prefix, uri) in context {
+            scope.declare(prefix, uri);
+        }
+        // Bound to its own name and to nothing else, whoever redeclares it.
+        scope.declare("xml", XML_NS);
+        scope
+    }
+
+    fn enter(&mut self) {
+        self.marks.push(self.declared.len());
+    }
+
+    fn declare(&mut self, prefix: &str, uri: &str) {
+        let uri = if prefix == "xml" { XML_NS } else { uri };
+        self.bound
+            .entry(prefix.to_string())
+            .or_default()
+            .push(Arc::from(uri));
+        self.declared.push(prefix.to_string());
+    }
+
+    fn leave(&mut self) {
+        let mark = self.marks.pop().unwrap_or(0);
+        for prefix in self.declared.drain(mark..) {
+            if let Some(uris) = self.bound.get_mut(&prefix) {
+                uris.pop();
+            }
+        }
+    }
+
+    fn get(&self, prefix: &str) -> Option<&Arc<str>> {
+        self.bound.get(prefix).and_then(|uris| uris.last())
     }
 }
 
@@ -282,19 +348,14 @@ impl Document {
     /// The concatenated text of a node's subtree.
     pub fn text(&self, id: NodeId) -> String {
         let mut out = String::new();
-        self.collect_text(id, &mut out);
-        out
-    }
-
-    fn collect_text(&self, id: NodeId, out: &mut String) {
-        match self.kind(id) {
-            NodeKind::Text(t) | NodeKind::CData(t) => out.push_str(t),
-            _ => {
-                for &c in self.children(id) {
-                    self.collect_text(c, out);
-                }
+        let mut stack = vec![id];
+        while let Some(n) = stack.pop() {
+            match self.kind(n) {
+                NodeKind::Text(t) | NodeKind::CData(t) => out.push_str(t),
+                _ => stack.extend(self.children(n).iter().rev()),
             }
         }
+        out
     }
 
     /// Whether `id` is `ancestor` or below it.
@@ -418,6 +479,29 @@ impl Document {
         map
     }
 
+    /// The namespace name `prefix` (`""` for the default) is bound to at an
+    /// element, by the nearest declaration; `Some("")` where the default was
+    /// undeclared. What [`Document::in_scope`] answers for one prefix,
+    /// without building the whole map.
+    // No span: a hot path, asked per prefix per element canonicalized.
+    pub fn namespace_for(&self, id: NodeId, prefix: &str) -> Option<&str> {
+        let mut n = Some(id);
+        while let Some(current) = n {
+            if let Some(e) = self.element(current) {
+                let own = e
+                    .attrs
+                    .iter()
+                    .rev()
+                    .find(|a| a.declared_prefix() == Some(prefix));
+                if let Some(a) = own {
+                    return Some(&a.value);
+                }
+            }
+            n = self.parent(current);
+        }
+        None
+    }
+
     /// Parses `xml` as a fragment whose prefixes may also resolve through
     /// `context` (the bindings in scope where it will be placed), returning
     /// the top-level nodes, unattached. This is how a built `<ds:Signature>`
@@ -453,7 +537,7 @@ impl Document {
         config.check_end_names = true;
         config.trim_text_start = false;
         config.trim_text_end = false;
-        let mut scopes: Vec<Vec<(String, String)>> = vec![context.to_vec()];
+        let mut scope = Scope::new(context);
         let mut stack: Vec<NodeId> = Vec::new();
         let mut top: Vec<NodeId> = Vec::new();
         let mut pending_text = String::new();
@@ -470,13 +554,20 @@ impl Document {
             }
             match event {
                 Event::Start(start) => {
-                    let id = self.start_element(&start, &mut scopes)?;
+                    if stack.len() >= MAX_DEPTH {
+                        return Err(err(format!(
+                            "the document is nested more than {} elements \
+                             deep",
+                            MAX_DEPTH
+                        )));
+                    }
+                    let id = self.start_element(&start, &mut scope)?;
                     self.place(id, &stack, &mut top);
                     stack.push(id);
                 }
                 Event::End(_) => {
                     stack.pop();
-                    scopes.pop();
+                    scope.leave();
                 }
                 Event::Empty(_) => {
                     return Err(err("an empty element was not expanded"));
@@ -584,7 +675,7 @@ impl Document {
     fn start_element(
         &mut self,
         start: &BytesStart,
-        scopes: &mut Vec<Vec<(String, String)>>,
+        scope: &mut Scope,
     ) -> XmlResult<NodeId> {
         let qname = start.name().into_inner().to_string();
         let mut raw_attrs = Vec::new();
@@ -603,7 +694,7 @@ impl Document {
             }
             raw_attrs.push((name, value));
         }
-        let mut scope = scopes.last().cloned().unwrap_or_default();
+        scope.enter();
         for (name, value) in &raw_attrs {
             let declared = if name == "xmlns" {
                 Some("")
@@ -611,17 +702,13 @@ impl Document {
                 name.strip_prefix("xmlns:")
             };
             if let Some(p) = declared {
-                scope.retain(|(k, _)| k != p);
-                scope.push((p.to_string(), value.clone()));
+                scope.declare(p, value);
             }
         }
-        let resolve = |prefix: &str| -> XmlResult<Option<String>> {
-            if prefix == "xml" {
-                return Ok(Some(XML_NS.to_string()));
-            }
-            match scope.iter().rev().find(|(k, _)| k == prefix) {
-                Some((_, uri)) if uri.is_empty() => Ok(None),
-                Some((_, uri)) => Ok(Some(uri.clone())),
+        let resolve = |prefix: &str| -> XmlResult<Option<Arc<str>>> {
+            match scope.get(prefix) {
+                Some(uri) if uri.is_empty() => Ok(None),
+                Some(uri) => Ok(Some(uri.clone())),
                 None if prefix.is_empty() => Ok(None),
                 None => {
                     Err(err(format!("the prefix {} is not declared", prefix)))
@@ -634,7 +721,7 @@ impl Document {
         for (name, value) in raw_attrs {
             let (aprefix, alocal) = split(&name);
             let ans = if name == "xmlns" || aprefix == Some("xmlns") {
-                Some(XMLNS_NS.to_string())
+                Some(scope.xmlns.clone())
             } else {
                 match aprefix {
                     Some(p) => resolve(p)?,
@@ -648,7 +735,6 @@ impl Document {
                 value,
             });
         }
-        scopes.push(scope);
         Ok(self.alloc(NodeKind::Element(Element {
             prefix: prefix.map(str::to_string),
             local: local.to_string(),
@@ -768,6 +854,29 @@ mod tests {
         assert!(Document::parse("<a>&nope;</a>").is_err());
         assert!(Document::parse("<a x='1' x='2'/>").is_err());
         assert!(Document::parse("").is_err());
+    }
+
+    #[test]
+    fn a_binding_ends_with_the_element_that_made_it() {
+        assert!(Document::parse("<a><b xmlns:p='u'/><p:c/></a>").is_err());
+        let doc = Document::parse(
+            "<a xmlns='1'><b xmlns='2'><c xmlns=''/><d/></b><e/></a>",
+        )
+        .unwrap();
+        let ns: Vec<Option<&str>> = doc
+            .descendants(Document::ROOT)
+            .iter()
+            .map(|&n| doc.element(n).unwrap().ns.as_deref())
+            .collect();
+        assert_eq!(ns, [Some("1"), Some("2"), None, Some("2"), Some("1")]);
+    }
+
+    #[test]
+    fn a_document_nests_so_deep_and_no_deeper() {
+        let nested =
+            |n: usize| format!("{}{}", "<a>".repeat(n), "</a>".repeat(n));
+        assert!(Document::parse(&nested(MAX_DEPTH)).is_ok());
+        assert!(Document::parse(&nested(MAX_DEPTH + 1)).is_err());
     }
 
     #[test]
