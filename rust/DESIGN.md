@@ -532,6 +532,67 @@ on the same store: the two never run together in production (D11), but they
 must read and write the cluster tables' rows alike, and they agree on who
 leads at every token.
 
+### 4.6.1 Threads an operator can set, and what the console shows (D22)
+
+Node's process model is visible to an operator: 19 `workers.*` settings, a
+Worker pools page, per-process rows and a garbage-collection button on Node
+Health, and scheduler settings written in terms of the event loop. None of it
+describes a Rust process. **The owner's instruction, 2026-12-22: the console
+gets thread-pool settings, and the monitoring pages change.**
+
+**The pools.** A Rust process has four, each bounded, and nothing CPU-heavy
+runs on the first:
+
+| Pool | Runs | Proposed setting | Default |
+|---|---|---|---|
+| Request threads | every request, timer and socket | `threads.request` | the container's CPUs |
+| Crypto threads | signing, key generation, password hashing | `threads.crypto` | the container's CPUs |
+| Blocking threads | files, and libraries that block | `threads.blocking` | 64 |
+| Database connections | the store | `persistence.poolSize`, as today | as today |
+
+Each of the first three needs a restart. `threads.cryptoQueueLimit` bounds what
+waits for a crypto thread, and past it the answer is a 503 with `Retry-After`:
+one scrypt at the default cost holds 32 MiB, so an unbounded queue of sign-ins
+is a way to run the process out of memory. tokio's own blocking pool allows 512
+threads and is not used for hashing for that reason. "The container's CPUs"
+reads the cgroup limit, not the machine.
+
+**Batch traffic keeps its settings** (`workers.batch*`): they become limits on
+how much of the request threads SCIM and signal deliveries may use, which is
+what they mean today.
+
+**The rest of `workers.*` is retired, not refused.** An installation's file or
+environment that sets one must still start (D11). Each is accepted, ignored and
+said once in the log, and the console lists it as retired with what replaced it.
+`workers.requestCount` is NOT read as a thread count: its meaning differs enough
+that a carried-over 1 would leave a service with one thread.
+`scheduler.niceLagMs` and `persistence.blockReportMs` keep their names and
+measure the request threads' lateness.
+
+**The pages.** Both runtimes serve the same console bundle until the cutover, so
+a page draws by what the answer says it is, never by guessing:
+
+* `GET /admin-api/worker-pools` and `GET /admin-api/node-health` gain a
+  `runtime` member, `node` or `rust`. Every member published in 1.x stays in the
+  model (it is optional there already or becomes so in the major release).
+* **Worker pools becomes Thread pools** on Rust: per pool, threads, busy, waiting,
+  the longest wait, refusals, and the time requests spent waiting. The request
+  threads show their lateness, which is what the event-loop delay was for.
+* **Node Health** on Rust: one process row with memory in use and from the
+  allocator, threads by pool, and the container's figures unchanged. No V8 heap
+  and no per-worker rows.
+* **Collect garbage goes away** on Rust: there is nothing to collect. The
+  operation stays routed and refuses with a sentence and a code.
+* The cluster page and the metrics that name workers or the event loop follow
+  the same rule. Metric names that stay keep their meaning; a new measure gets
+  a new name.
+
+**Where the work lands.** Phase 3: the pools, their settings and limits, and the
+measurements. The `/admin-api` answers with it. The two pages, their texts in
+every language and the docs before phase 5's browser jobs run against Rust. The
+settings are rows only Rust reads, so they are kept in a Rust-side table until
+the cutover rather than shown by a Node service that would ignore them.
+
 ### 4.7 Phase 3 end-to-end: Rust opens a store Node wrote (2026-11-14)
 
 `tests/tools/rust-store-e2e.sh <postgres|mariadb> <node image> <rust image>
@@ -897,6 +958,7 @@ here; what the proxy needs from it and it lacks is in `xacml-pep/CLAUDE.md`.
 | **D19** | **1.2.x is supported until 2028-12-21. Does it stay Node?** | **Follows from D21, 2026-12-22: yes.** The cutover is a release of its own, so no Node line changes runtime inside its support. A security fix is written for both while both are supported |
 | **D20** | **What a compiled binary does about the optional SDKs (`sdk/`, `STS_CLOUD_SDKS`), PKCS#11, OpenPGP and the native Biscuit engine.** | **Proposed:** cloud SDKs compiled in (they already are for the key providers); PKCS#11 loaded at run time inside `sts-crypto`; Biscuit's C engine linked; OpenPGP a phase 6 choice of crate |
 | **D21** | **What release the cutover is.** | **Decided, 2026-12-22 (the owner, as the planning assumption): a future LTS release that IS the Rust cutover**, functionally equivalent, mostly, to whatever release came immediately before it. It adds no features of its own. "Mostly" is a list: every deliberate difference is written down and goes in its release notes, and anything not on the list is a defect. The catch-up of D16 ends at that preceding release |
+| **D22** | **Threads instead of an event loop, as an operator sees it.** | **Decided, 2026-12-22 (the owner): the console gets thread-pool settings, and the monitoring pages change.** Section 4.6.1 is the proposed shape: `threads.*` settings, retired `workers.*` settings accepted and ignored, Worker pools becoming Thread pools, and no garbage collection. All of it is on D21's list of deliberate differences |
 
 ## 10. How each phase is proved
 
@@ -956,7 +1018,7 @@ extended. The Rust already written is kept (D14).
 | **2a** | **Re-baseline.** Merge `develop`, regenerate every table and model crate, make the vector builders run on today's Node | The workspace compiles; every test failure is a listed drift |
 | **2b** | **Security drift in ported code**: the list below | Each has a test that failed before it |
 | **2c** | **The rest of the drift in `sts-core`, `sts-crypto`, `sts-pki`**: 21 predicates and waivers, RSA floors, composite signatures, ML-KEM XML encryption, hybrid passkeys, envelope v3, the signer interface an HSM needs | Vectors identical both ways |
-| **3** | **Spine**: the unit-of-work design (D17) and its code, schema 35 on both databases, the transaction registry, the sealed audit table, cluster and scheduler drift, the one outbound door, script integrity, TLS | Rust and Node read each other's 1.2.x store |
+| **3** | **Spine**: units of work (D17), the thread pools with their settings and measurements (D22), schema 35 on both databases, the transaction registry, the sealed audit table, cluster and scheduler drift, the one outbound door, script integrity, TLS | Rust and Node read each other's 1.2.x store |
 | **4** | **Directory, LDAP on the wire, registers, policies in force**, truststores and certificate trust, the PDP gate, conditional access, mail | The suite sets itself up against Rust |
 | **5** | **Sessions, sign-in, credentials, OAuth/OIDC, logout, `launch/`** | The unchanged console, portal and reports sign in against Rust |
 | **6** | **PKI and enrollment** | Its protocol jobs pass |
