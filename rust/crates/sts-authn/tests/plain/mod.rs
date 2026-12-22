@@ -30,6 +30,9 @@ pub const PEOPLE: &[(&str, &str)] = &[
 pub struct Plain {
     pub now: Mutex<f64>,
     pub settings: Mutex<HashMap<String, Value>>,
+    /// What the directory says of an account's lock, by the name or the
+    /// subject it is asked with; nothing here is an account with none.
+    pub locks: Mutex<HashMap<String, AccountLock>>,
 }
 
 impl Plain {
@@ -52,6 +55,7 @@ impl Plain {
         Arc::new(Plain {
             now: Mutex::new(now),
             settings: Mutex::new(settings),
+            locks: Mutex::new(HashMap::new()),
         })
     }
 }
@@ -117,8 +121,13 @@ impl People for Plain {
 }
 
 impl Accounts for Plain {
-    fn is_disabled(&self, _who: &str) -> bool {
-        false
+    fn disabled_state(&self, who: &str) -> AccountLock {
+        self.locks
+            .lock()
+            .unwrap()
+            .get(who)
+            .copied()
+            .unwrap_or(AccountLock::Enabled)
     }
     fn service_account_refuses_door(&self, _u: &str, _d: &str) -> bool {
         false

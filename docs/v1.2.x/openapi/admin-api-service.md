@@ -3846,6 +3846,7 @@ Scope: `admin:read`.
 | `nodes[].view.processes` | object |  |  |
 | `nodes[].view.processes.debuggerNote` | string, or null |  |  |
 | `nodes[].view.processes.rows` | list |  |  |
+| `nodes[].view.processes.rows[].allocatedBytes` | number, or null |  | On the Rust runtime: resident memory that is no file's, which the allocator and the thread stacks hold. |
 | `nodes[].view.processes.rows[].arrayBuffersBytes` | number, or null |  |  |
 | `nodes[].view.processes.rows[].cpuSystemSeconds` | number, or null |  |  |
 | `nodes[].view.processes.rows[].cpuUserSeconds` | number, or null |  |  |
@@ -3879,12 +3880,19 @@ Scope: `admin:read`.
 | `nodes[].view.processes.unanswered[].role` | string |  |  |
 | `nodes[].view.processes.unanswered[].threadId` | integer, or string, or null |  |  |
 | `nodes[].view.processes.unanswered[].why` | string |  |  |
+| `nodes[].view.runtime` | string |  |  |
 | `nodes[].view.scope` | string |  |  |
 | `nodes[].view.scopeText` | string |  |  |
+| `nodes[].view.threads` | object |  |  |
+| `nodes[].view.threads.blockingLimit` | integer |  |  |
+| `nodes[].view.threads.crypto` | integer |  |  |
+| `nodes[].view.threads.request` | integer |  |  |
+| `nodes[].view.threads.total` | integer, or null |  |  |
 | `pid` | integer, or null |  |  |
 | `processes` | object |  |  |
 | `processes.debuggerNote` | string, or null |  |  |
 | `processes.rows` | list |  |  |
+| `processes.rows[].allocatedBytes` | number, or null |  | On the Rust runtime: resident memory that is no file's, which the allocator and the thread stacks hold. |
 | `processes.rows[].arrayBuffersBytes` | number, or null |  |  |
 | `processes.rows[].cpuSystemSeconds` | number, or null |  |  |
 | `processes.rows[].cpuUserSeconds` | number, or null |  |  |
@@ -3918,9 +3926,15 @@ Scope: `admin:read`.
 | `processes.unanswered[].role` | string |  |  |
 | `processes.unanswered[].threadId` | integer, or string, or null |  |  |
 | `processes.unanswered[].why` | string |  |  |
+| `runtime` | string |  | `node` or `rust`: which runtime answered. Absent means `node`. |
 | `scope` | string |  |  |
 | `scopeText` | string |  |  |
 | `state` | string |  |  |
+| `threads` | object |  | The threads of a node on the Rust runtime, by pool. |
+| `threads.blockingLimit` | integer |  |  |
+| `threads.crypto` | integer |  |  |
+| `threads.request` | integer |  |  |
+| `threads.total` | integer, or null |  |  |
 | `totals` | object |  |  |
 | `totals.cpuCoresUsed` | number, or null |  |  |
 | `totals.cpuNodes` | integer |  |  |
@@ -5372,8 +5386,42 @@ Scope: `admin:read`.
 | `nodes[].view.pools[].workers[].slot` | integer, or string, or null |  |  |
 | `nodes[].view.pools[].workers[].threadId` | integer, or string |  |  |
 | `nodes[].view.pools[].workers[].upSeconds` | number, or null |  |  |
+| `nodes[].view.runtime` | string |  |  |
 | `nodes[].view.scope` | string |  |  |
 | `nodes[].view.scopeText` | string |  |  |
+| `nodes[].view.threadPools` | list |  |  |
+| `nodes[].view.threadPools[].batch` | object |  |  |
+| `nodes[].view.threadPools[].batch.inFlight` | integer |  |  |
+| `nodes[].view.threadPools[].batch.limit` | integer, or null |  |  |
+| `nodes[].view.threadPools[].batch.queueLimit` | integer |  |  |
+| `nodes[].view.threadPools[].batch.queued` | integer |  |  |
+| `nodes[].view.threadPools[].batch.refused` | integer |  |  |
+| `nodes[].view.threadPools[].batch.timedOut` | integer |  |  |
+| `nodes[].view.threadPools[].batch.waiting` | integer |  |  |
+| `nodes[].view.threadPools[].busy` | integer |  |  |
+| `nodes[].view.threadPools[].cancelled` | integer |  |  |
+| `nodes[].view.threadPools[].failed` | integer |  |  |
+| `nodes[].view.threadPools[].finished` | integer |  |  |
+| `nodes[].view.threadPools[].id` | string |  | request, crypto, blocking or database. |
+| `nodes[].view.threadPools[].inFlight` | integer |  |  |
+| `nodes[].view.threadPools[].lateness` | object, or null |  |  |
+| `nodes[].view.threadPools[].lateness.averageMs` | number |  |  |
+| `nodes[].view.threadPools[].lateness.maxMs` | number |  |  |
+| `nodes[].view.threadPools[].lateness.p99Ms` | number |  |  |
+| `nodes[].view.threadPools[].lateness.samples` | integer |  |  |
+| `nodes[].view.threadPools[].lateness.windowSeconds` | number |  |  |
+| `nodes[].view.threadPools[].lateness.worstMs` | number |  | The latest a thread has been since the process started. |
+| `nodes[].view.threadPools[].longestWaitMs` | number |  |  |
+| `nodes[].view.threadPools[].oldestWaitingMs` | number |  |  |
+| `nodes[].view.threadPools[].queueLimit` | integer |  |  |
+| `nodes[].view.threadPools[].ranMs` | number |  |  |
+| `nodes[].view.threadPools[].refused` | integer |  |  |
+| `nodes[].view.threadPools[].setting` | string |  |  |
+| `nodes[].view.threadPools[].text` | string |  |  |
+| `nodes[].view.threadPools[].threads` | integer |  |  |
+| `nodes[].view.threadPools[].title` | string |  |  |
+| `nodes[].view.threadPools[].waitedMs` | number |  |  |
+| `nodes[].view.threadPools[].waiting` | integer |  |  |
 | `pid` | integer, or null |  |  |
 | `pools` | list |  |  |
 | `pools[].busyWorkers` | number |  |  |
@@ -5412,9 +5460,43 @@ Scope: `admin:read`.
 | `pools[].workers[].slot` | integer, or string, or null |  |  |
 | `pools[].workers[].threadId` | integer, or string |  |  |
 | `pools[].workers[].upSeconds` | number, or null |  |  |
+| `runtime` | string |  | `node` or `rust`: which runtime answered. Absent means `node`. |
 | `scope` | string |  |  |
 | `scopeText` | string |  |  |
 | `state` | string |  |  |
+| `threadPools` | list |  | The thread pools of a node on the Rust runtime, whose `pools` is empty. |
+| `threadPools[].batch` | object |  |  |
+| `threadPools[].batch.inFlight` | integer |  |  |
+| `threadPools[].batch.limit` | integer, or null |  |  |
+| `threadPools[].batch.queueLimit` | integer |  |  |
+| `threadPools[].batch.queued` | integer |  |  |
+| `threadPools[].batch.refused` | integer |  |  |
+| `threadPools[].batch.timedOut` | integer |  |  |
+| `threadPools[].batch.waiting` | integer |  |  |
+| `threadPools[].busy` | integer |  |  |
+| `threadPools[].cancelled` | integer |  |  |
+| `threadPools[].failed` | integer |  |  |
+| `threadPools[].finished` | integer |  |  |
+| `threadPools[].id` | string |  | request, crypto, blocking or database. |
+| `threadPools[].inFlight` | integer |  |  |
+| `threadPools[].lateness` | object, or null |  |  |
+| `threadPools[].lateness.averageMs` | number |  |  |
+| `threadPools[].lateness.maxMs` | number |  |  |
+| `threadPools[].lateness.p99Ms` | number |  |  |
+| `threadPools[].lateness.samples` | integer |  |  |
+| `threadPools[].lateness.windowSeconds` | number |  |  |
+| `threadPools[].lateness.worstMs` | number |  | The latest a thread has been since the process started. |
+| `threadPools[].longestWaitMs` | number |  |  |
+| `threadPools[].oldestWaitingMs` | number |  |  |
+| `threadPools[].queueLimit` | integer |  |  |
+| `threadPools[].ranMs` | number |  |  |
+| `threadPools[].refused` | integer |  |  |
+| `threadPools[].setting` | string |  |  |
+| `threadPools[].text` | string |  |  |
+| `threadPools[].threads` | integer |  |  |
+| `threadPools[].title` | string |  |  |
+| `threadPools[].waitedMs` | number |  |  |
+| `threadPools[].waiting` | integer |  |  |
 | `totals` | object |  |  |
 | `totals.nodes` | integer |  |  |
 | `totals.nodesCounted` | integer |  |  |

@@ -12,10 +12,9 @@
 //! derived (the spelling table, the policies' defaults) is derived the way
 //! the Node module derives it, and says which function it ports.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
 
-use indexmap::IndexMap;
 use serde::Deserialize;
 use serde_json::Value as Json;
 
@@ -178,13 +177,13 @@ struct Bundle {
     facts: Json,
     #[serde(default)]
     links: Json,
-    protected: IndexMap<String, ProtectedObject>,
     #[serde(default)]
     schemas: HashMap<String, Schema>,
     #[serde(default)]
     fields: HashMap<String, Fields>,
     #[serde(default)]
     concepts: Vec<Concept>,
+    protected: BTreeMap<String, ProtectedObject>,
 }
 
 /// The directory's tables, and what `ldap_server.js` derives from them.
@@ -193,10 +192,12 @@ pub struct DirectoryModel {
     pub names: Names,
     pub facts: Json,
     pub links: Json,
-    pub protected: IndexMap<String, ProtectedObject>,
     pub schemas: HashMap<String, Schema>,
     pub fields: HashMap<String, Fields>,
     pub concepts: Vec<Concept>,
+    /// By object id, in the order Node reads them (the ids sorted), which
+    /// is the order a refusal names the fields in.
+    pub protected: BTreeMap<String, ProtectedObject>,
     concept_index: HashMap<String, usize>,
     canonical: HashMap<String, String>,
     secret: Vec<String>,
@@ -244,12 +245,12 @@ impl DirectoryModel {
             names: bundle.names,
             facts: bundle.facts,
             links: bundle.links,
-            protected: bundle.protected,
             schemas: bundle.schemas,
             fields: bundle.fields,
             concept_index: HashMap::new(),
             canonical: HashMap::new(),
             concepts: bundle.concepts,
+            protected: bundle.protected,
         };
         model.concept_index = model
             .concepts

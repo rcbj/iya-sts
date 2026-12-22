@@ -991,13 +991,17 @@ impl AuthnApi {
                         self.signin.password_change_start_over(call, id),
                     );
                 }
-                done(self.signin.password_change_act(
-                    call,
-                    id,
-                    step,
-                    &text(body.get("new_password")),
-                    &text(body.get("confirm_password")),
-                ))
+                done(
+                    self.signin
+                        .password_change_act(
+                            call,
+                            id,
+                            step,
+                            &text(body.get("new_password")),
+                            &text(body.get("confirm_password")),
+                        )
+                        .await,
+                )
             }
             Handler::MfaStep => self.mfa_step(op, id, query, call),
             Handler::MfaAct => {
@@ -1017,11 +1021,15 @@ impl AuthnApi {
                         id,
                         &text(body.get("code")),
                     ),
-                    "spendRecoveryCode" => self.signin.mfa_backup_code_act(
-                        call,
-                        id,
-                        &text(body.get("code")),
-                    ),
+                    "spendRecoveryCode" => {
+                        self.signin
+                            .mfa_backup_code_act(
+                                call,
+                                id,
+                                &text(body.get("code")),
+                            )
+                            .await
+                    }
                     "checkFactorPassword" => {
                         self.signin
                             .mfa_password_act(

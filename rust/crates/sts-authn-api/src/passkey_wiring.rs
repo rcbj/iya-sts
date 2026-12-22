@@ -42,7 +42,7 @@ use sts_policy::ports::{
     PolicyDirectory, PolicyEntry, PolicyEnvironment, Ports, RealmFacts,
     WriteOutcome,
 };
-use sts_store::persistence::{LiveDirectory, MemoryDirectory};
+use sts_store::persistence::MemoryDirectory;
 
 use crate::ports::PostLogin;
 use crate::wiring::{DirectoryPorts, Environment};
@@ -94,12 +94,19 @@ impl PolicyDirectory for PasskeyProfiles {
         }
         let under = format!(",ou=passkeypolicies,{}", self.base_of(realm))
             .to_lowercase();
-        let rows = self
-            .directory
-            .realm_entries(realm)
+        // Read under the directory's lock, copying the container's entries
+        // and no others: this is asked for every ceremony.
+        let held = std::cell::RefCell::new(Vec::new());
+        self.directory.find_in(realm, &|k, e| {
+            if k.ends_with(&under) {
+                held.borrow_mut().push(e.clone());
+            }
+            false
+        });
+        let rows = held
+            .into_inner()
             .into_iter()
-            .filter(|(k, _)| k.ends_with(&under))
-            .map(|(_, e)| {
+            .map(|e| {
                 let mut attributes = Object::new();
                 for (k, v) in &e.attributes {
                     attributes.insert(k.clone(), json!(v));

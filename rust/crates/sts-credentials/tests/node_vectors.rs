@@ -93,6 +93,14 @@ struct Tape {
     state: Mutex<State>,
 }
 
+/// An answer of the limiter's shared half, which no vector shares.
+fn settled<T>(asked: impl std::future::Future<Output = T>) -> T {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(asked)
+}
+
 fn key(parts: Vec<Json>) -> String {
     serde_json::to_string(&Json::Array(parts)).unwrap()
 }
@@ -1420,11 +1428,11 @@ fn credentials_answer_what_node_answers() {
                     None,
                 ),
                 "noteFailure" => {
-                    limiter.note_failure(&t(0));
+                    settled(limiter.note_failure(&t(0)));
                     (Json::Null, String::new(), None)
                 }
                 "forgetFailures" => {
-                    limiter.forget_failures(&t(0));
+                    settled(limiter.forget_failures(&t(0)));
                     (Json::Null, String::new(), None)
                 }
                 other => (Json::Null, String::new(), Some(other.to_string())),

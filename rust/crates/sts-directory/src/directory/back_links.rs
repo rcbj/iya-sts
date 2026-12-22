@@ -12,11 +12,10 @@
 //!
 //! NOT PORTED: `repair()` and its scheduler job (`ldap.back-link-repair`),
 //! which also drops the self-written `memberOf` values of a directory older
-//! than #1622; and `place()`'s look at the group index for a member that
-//! was listed before it existed, which Node asks only when that index
-//! happens to be current and which a group cannot list since #1612.
+//! than #1622. Neither decides anything: no lookup reads a link as a
+//! membership ([`Directory::groups_of_person`]).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use sts_ldap::service_dn::{
     escape_dn_value, is_under, normalize_dn, rdn_pairs, split_rdns,
@@ -24,6 +23,7 @@ use sts_ldap::service_dn::{
 };
 
 use super::{Directory, MEMBER_ATTRIBUTES};
+use crate::entries::Field;
 use crate::entry::{Attributes, Entry, EntryExt};
 
 /// The DN of every group listing an entry.
@@ -34,16 +34,6 @@ pub const ROLE_LINK: &str = "stsmemberofrole";
 pub const VERSION_ATTRIBUTE: &str = "stsbacklinkversion";
 /// What no client writes and an overwrite carries.
 pub const MAINTAINED: [&str; 3] = [GROUP_LINK, ROLE_LINK, VERSION_ATTRIBUTE];
-
-/// The names each role of a realm lists (`u:`, `a:` and `g:` keys,
-/// lower-cased) to the DNs of the roles, kept until `ou=roles` changes.
-pub(super) type RoleNames = HashMap<String, Vec<String>>;
-
-const ROLE_MEMBERS: [(&str, &str); 3] = [
-    ("rolememberuser", "u:"),
-    ("rolememberapplication", "a:"),
-    ("rolemembergroup", "g:"),
-];
 
 fn norm(dn: &str) -> String {
     normalize_dn(Some(dn))
@@ -111,21 +101,15 @@ pub(super) fn names_moved(before: &Attributes, after: &Attributes) -> bool {
 }
 
 impl Directory {
-    /// A write of `key` told to the journal, and the realm's role names
-    /// dropped when it was under `ou=roles`.
+    /// A write of `key` told to the journal.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn touched(&mut self, r: usize, key: &str) {
-        let roles = self.roles_dn(r);
-        let id = self.realms[r].id.clone();
-        if is_under(Some(key), Some(&roles)) {
-            self.role_names.remove(&id);
-        }
-        self.journal.touched(&id, key);
+        self.journal.touched(&self.realms[r].id, key);
     }
 
     /// `place()`: an entry's links as it is about to be stored. An
     /// overwrite keeps the entry's own; a create starts with the roles that
-    /// already name it.
+    /// already name it and the groups that already list it.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn place_links(
         &mut self,
@@ -157,6 +141,22 @@ impl Directory {
             stored
                 .attributes
                 .insert(ROLE_LINK.to_string(), union(held, &roles));
+        }
+        // A group that listed this DN before it existed (an older store's
+        // dangling member, #1612). Node asks only an index that happens to
+        // be current; this one always is.
+        let key = norm(&stored.dn);
+        let groups: Vec<String> = self
+            .member_rows(r, &key)
+            .into_iter()
+            .filter(|(group, _, _)| *group != key)
+            .map(|(_, group, _)| group.dn.clone())
+            .collect();
+        if !groups.is_empty() {
+            let held = stored.values(GROUP_LINK).to_vec();
+            stored
+                .attributes
+                .insert(GROUP_LINK.to_string(), union(held, &groups));
         }
     }
 
@@ -345,7 +345,7 @@ impl Directory {
             .map(str::to_lowercase)
             .collect();
         if !groups.is_empty() {
-            for (key, e) in &self.realms[r].entries {
+            for (key, e) in self.realms[r].entries.iter() {
                 if !self.group_rule(r, &e.dn, &e.attributes).is_empty()
                     && groups.contains(&Self::group_name(e))
                 {
@@ -372,7 +372,7 @@ impl Directory {
     }
 
     // `rolesNaming()`: the roles that name an entry, by its names.
-    fn roles_naming(&mut self, r: usize, stored: &Entry) -> Vec<String> {
+    fn roles_naming(&self, r: usize, stored: &Entry) -> Vec<String> {
         let mut keys: Vec<String> = Vec::new();
         if self.is_person_dn(r, &stored.dn) {
             let own = Self::username_of_dn(&stored.dn);
@@ -400,41 +400,17 @@ impl Directory {
                 keys.push(format!("g:{}", cn.trim().to_lowercase()));
             }
         }
-        if keys.is_empty() {
-            return Vec::new();
-        }
-        let names = self.role_index(r);
+        // `roleIndex()`, kept by the writes themselves, so a create asks
+        // one map rather than walking the directory.
         let mut seen = HashSet::new();
         keys.iter()
-            .filter_map(|key| names.get(key))
-            .flatten()
-            .filter(|dn| seen.insert(norm(dn)))
-            .cloned()
+            .flat_map(|key| {
+                self.realms[r].entries.holding(Field::RoleMember, key)
+            })
+            .filter(|(_, e)| self.is_role_dn(r, &e.dn))
+            .filter(|(key, _)| seen.insert(key.to_string()))
+            .map(|(_, e)| e.dn.clone())
             .collect()
-    }
-
-    // `roleIndex()`: rebuilt when `ou=roles` moved, so a create asks one
-    // map rather than walking the roles.
-    fn role_index(&mut self, r: usize) -> &RoleNames {
-        let id = self.realms[r].id.clone();
-        if !self.role_names.contains_key(&id) {
-            let mut names = RoleNames::new();
-            for e in self.realms[r].entries.values() {
-                if !self.is_role_dn(r, &e.dn) {
-                    continue;
-                }
-                for (attribute, prefix) in ROLE_MEMBERS {
-                    for name in trimmed(&e.attributes, attribute) {
-                        names
-                            .entry(format!("{prefix}{}", name.to_lowercase()))
-                            .or_default()
-                            .push(e.dn.clone());
-                    }
-                }
-            }
-            self.role_names.insert(id.clone(), names);
-        }
-        self.role_names.entry(id).or_default()
     }
 
     // `edit()`: one link attribute minus `remove`, plus `add`. A member not
@@ -494,17 +470,19 @@ impl Directory {
         attribute: &str,
         next: Vec<String>,
     ) {
-        let Some(stored) = self.realms[r].entries.get_mut(key) else {
+        let Some(stored) = self.realms[r].entries.get(key) else {
             return;
         };
         if projected(stored) || stored.values(attribute) == next {
             return;
         }
-        if next.is_empty() {
-            stored.attributes.shift_remove(attribute);
-        } else {
-            stored.attributes.insert(attribute.to_string(), next);
-        }
+        self.realms[r].entries.edit(key, |stored| {
+            if next.is_empty() {
+                stored.attributes.shift_remove(attribute);
+            } else {
+                stored.attributes.insert(attribute.to_string(), next);
+            }
+        });
         self.touched(r, key);
     }
 }

@@ -30,6 +30,7 @@ use std::sync::Arc;
 use axum::extract::Request;
 use axum::response::Response;
 use serde_json::{json, Value as Json};
+use sts_cluster::schedule::BoxFuture;
 use sts_core::mode::Mode;
 use sts_core::realm::{self, RealmRegistry};
 use sts_core::realm_lifecycle::RealmLifecycle;
@@ -42,6 +43,7 @@ use sts_pki::authority::Authority;
 use sts_store::model::StoredEntry;
 use sts_store::persistence::{LiveDirectory, MemoryDirectory, Persistence};
 use sts_store::shadow::EntryLookup;
+use sts_threads::crypto::{CryptoPool, PoolError};
 
 use crate::acme::store::AcmeStore;
 use crate::acme::Acme;
@@ -344,40 +346,47 @@ impl Applications for DirectoryApplications {
 /// `credentials.verifyAsync()`.
 pub struct CredentialPasswords {
     pub credentials: Arc<Credentials>,
+    pub crypto: Arc<CryptoPool>,
 }
 
 impl Passwords for CredentialPasswords {
-    fn verify(
-        &self,
-        name: &str,
-        password: &str,
-        via: &str,
-        door: &str,
-    ) -> PasswordVerdict {
-        let verdict = self.credentials.verify(
-            name,
-            password,
-            &VerifyOptions {
-                via: Some(via.to_string()),
-                door: Some(door.to_string()),
-                ..Default::default()
-            },
-        );
-        PasswordVerdict {
-            ok: verdict.value.get("ok") == Some(&Json::Bool(true)),
-            app_password: verdict
-                .value
-                .get("appPassword")
-                .and_then(|a| a.get("name"))
-                .and_then(Json::as_str)
-                .map(str::to_string),
-            reason: verdict
-                .value
-                .get("reason")
-                .and_then(Json::as_str)
-                .unwrap_or("")
-                .to_string(),
-        }
+    fn verify<'a>(
+        &'a self,
+        name: &'a str,
+        password: &'a str,
+        via: &'a str,
+        door: &'a str,
+    ) -> BoxFuture<'a, Result<PasswordVerdict, PoolError>> {
+        let credentials = self.credentials.clone();
+        let (name, password) = (name.to_string(), password.to_string());
+        let options = VerifyOptions {
+            via: Some(via.to_string()),
+            door: Some(door.to_string()),
+            ..Default::default()
+        };
+        // Given its thread when it is awaited, in the realm it is awaited
+        // in: `admin_for()` asks in another realm than the caller's.
+        Box::pin(async move {
+            let verdict = self
+                .crypto
+                .run(move || credentials.verify(&name, &password, &options))
+                .await?;
+            Ok(PasswordVerdict {
+                ok: verdict.value.get("ok") == Some(&Json::Bool(true)),
+                app_password: verdict
+                    .value
+                    .get("appPassword")
+                    .and_then(|a| a.get("name"))
+                    .and_then(Json::as_str)
+                    .map(str::to_string),
+                reason: verdict
+                    .value
+                    .get("reason")
+                    .and_then(Json::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+            })
+        })
     }
 }
 
@@ -470,6 +479,8 @@ pub struct RuntimeParts {
     pub credentials: Arc<Credentials>,
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     pub http: Arc<sts_http::HttpLayer>,
+    /// The threads passwords, keys and certificates are made on.
+    pub crypto: Arc<CryptoPool>,
 }
 
 /// `audit.record(row)` and `audit.failure(code, row)` into the audit log;
@@ -573,7 +584,9 @@ impl EnrollStack {
             }),
             passwords: Arc::new(CredentialPasswords {
                 credentials: parts.credentials.clone(),
+                crypto: parts.crypto.clone(),
             }),
+            crypto: parts.crypto.clone(),
             roster: Arc::new(GroupRoster {
                 directory: parts.directory.clone(),
                 registry: parts.registry.clone(),

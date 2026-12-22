@@ -1107,7 +1107,7 @@ impl TokenEndpoint {
             grant: "token exchange".into(),
             ..Mint::default()
         };
-        let mut exchanged = match self.issue(issuing, opts) {
+        let mut exchanged = match self.issue(issuing, opts).await {
             Ok(v) => v,
             Err(a) => return a,
         };

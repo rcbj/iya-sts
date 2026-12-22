@@ -981,7 +981,9 @@ impl Roles {
                 .map(js::string);
             // A role's members are a protected field (#2971): the refusal
             // keeps the directory's code and reason, and is answered 403.
-            if reason == Some("protected-field") {
+            if reason == Some("protected-field")
+                || written.code == Some(codes::STS_LDAP_0308)
+            {
                 return Outcome::marked(
                     codes::STS_LDAP_0308,
                     json!({"ok": false, "reason": "protected-field",
@@ -1314,7 +1316,12 @@ impl Roles {
         }
         self.all()
             .into_iter()
-            .filter(|row| row.conferred_by.iter().any(|c| c == client_id))
+            // A dynamic role is conferred by nobody, whatever its entry
+            // says (#1072).
+            .filter(|row| {
+                !row.is_dynamic()
+                    && row.conferred_by.iter().any(|c| c == client_id)
+            })
             .map(|row| row.name)
             .collect()
     }

@@ -1,0 +1,273 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A realm's entries, and the index of what they are looked up by (#444,
+//! phase 2b; Node's `usernameIndexes()`, `uuidIndexes()`,
+//! `groupIndexNow()`, `mailIndexes()` and `userHandleIndexes()`).
+//!
+//! **WHY ONE.** A name nobody holds — every create's clash check — a
+//! subject, and "which groups list this person" were each a walk over every
+//! entry of the realm, so a bulk load's creates slowed down as the
+//! directory grew. Each is now a map from the value to the keys of the
+//! entries holding it.
+//!
+//! **THE INDEX PROPOSES AND THE ENTRY DECIDES.** A lookup takes the keys
+//! filed under a value and asks each entry the question the walk asked, so
+//! the index may file more than the rule means (an RDN value outside
+//! `ou=users`, a `member` of an entry that is no group) and can never make
+//! an answer wrong. What it may not do is file LESS, so every write of an
+//! entry goes through here: [`Entries`] derefs to its map for reads and has
+//! no `DerefMut`.
+//!
+//! **THE ORDER IS THE STORE'S.** Where two entries answer, Node's walk
+//! answered the first in insertion order; [`Entries::holding`] sorts by it.
+
+use std::collections::HashMap;
+use std::ops::Deref;
+use std::sync::Arc;
+
+use indexmap::IndexMap;
+use sts_ldap::service_dn::normalize_dn;
+
+use crate::directory::Directory;
+use crate::entry::{Entry, EntryExt};
+
+/// What a value is looked up as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Field {
+    /// A name a person answers to: a `uid` value, a live `stsPseudonym`,
+    /// the RDN's value. Trimmed and lower-cased.
+    Name,
+    /// The `entryUUID`, lower-cased.
+    Uuid,
+    /// An alias an earlier `entryUUID` left (`stsEntryUuidAlias`).
+    UuidAlias,
+    /// A `mail` value, trimmed and lower-cased.
+    Mail,
+    /// A `member` or `uniqueMember` value, its DN normalised.
+    Member,
+    /// A `memberUid` value, as the normalised RDN `uid=<value>`: the users
+    /// container is the lookup's to add, so a realm rebased needs no
+    /// rebuild.
+    MemberUid,
+    /// `x509Subject`, `didSubject`, `spiffeSubject`: the value as written.
+    Recorded,
+    /// Either WebAuthn user handle, as written.
+    UserHandle,
+    /// A name a role lists, trimmed and lower-cased behind the prefix of
+    /// its kind ([`ROLE_MEMBERS`]).
+    RoleMember,
+}
+
+const FIELDS: usize = 9;
+
+/// The attributes [`Field::RoleMember`] files, and the prefix that keeps a
+/// person, an application and a group of one name apart.
+pub(crate) const ROLE_MEMBERS: [(&str, &str); 3] = [
+    ("rolememberuser", "u:"),
+    ("rolememberapplication", "a:"),
+    ("rolemembergroup", "g:"),
+];
+
+/// The attributes [`Field::Recorded`] files, one space for the three: a
+/// certificate subject, a DID and a SPIFFE ID are never one string.
+const RECORDED: [&str; 3] = ["x509subject", "didsubject", "spiffesubject"];
+const HANDLES: [&str; 2] =
+    ["stswebauthnuserhandle", "stswebauthnpqcuserhandle"];
+
+type Posting = (Field, Arc<str>);
+
+/// Values to entry keys. Of an [`Entries`], and — kept by a reader that
+/// follows a change log — of a live directory it does not own.
+#[derive(Debug, Clone, Default)]
+pub struct Index {
+    by: [HashMap<Arc<str>, Vec<Arc<str>>>; FIELDS],
+    /// What each entry is filed under, so a write takes its old values off
+    /// without the old entry.
+    held: HashMap<Arc<str>, Vec<Posting>>,
+}
+
+impl Index {
+    /// The entry at `key` as it is now; `None` where it is gone.
+    // A HOT PATH: once per entry of a restore, so no span.
+    pub fn set(&mut self, key: &str, entry: Option<&Entry>) {
+        let new = entry.map(postings).unwrap_or_default();
+        let (key, old) = match self.held.remove_entry(key) {
+            Some(pair) => pair,
+            None => (Arc::from(key), Vec::new()),
+        };
+        // A value kept is left where it is, so a write does not reorder the
+        // entries under it; a group of ten thousand is compared by a set.
+        let was: std::collections::HashSet<&Posting> = old.iter().collect();
+        let stays: std::collections::HashSet<&Posting> = new.iter().collect();
+        for (field, value) in &old {
+            if stays.contains(&(*field, value.clone())) {
+                continue;
+            }
+            let map = &mut self.by[*field as usize];
+            if let Some(keys) = map.get_mut(value) {
+                keys.retain(|k| *k != key);
+                if keys.is_empty() {
+                    map.remove(value);
+                }
+            }
+        }
+        for posting in &new {
+            if !was.contains(posting) {
+                self.by[posting.0 as usize]
+                    .entry(posting.1.clone())
+                    .or_default()
+                    .push(key.clone());
+            }
+        }
+        if !new.is_empty() {
+            self.held.insert(key, new);
+        }
+    }
+
+    /// How many entries are filed; every one is, under its RDN's value.
+    // A HOT PATH: a sign-in's bound on the directory, so no span.
+    pub fn len(&self) -> usize {
+        self.held.len()
+    }
+
+    /// Whether nothing is filed.
+    // A HOT PATH, as `len()`.
+    pub fn is_empty(&self) -> bool {
+        self.held.is_empty()
+    }
+
+    /// The keys of the entries filed under a value, already in the form its
+    /// [`Field`] names.
+    // A HOT PATH: every lookup of a person, so no span.
+    pub fn keys(&self, field: Field, value: &str) -> &[Arc<str>] {
+        self.by[field as usize]
+            .get(value)
+            .map_or(&[], Vec::as_slice)
+    }
+}
+
+// What an entry is filed under, each value once.
+// A HOT PATH: once per entry of a restore, so no span.
+fn postings(entry: &Entry) -> Vec<Posting> {
+    let mut out: Vec<Posting> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut put = |field: Field, value: String| {
+        if !value.is_empty() {
+            let posting = (field, Arc::<str>::from(value));
+            if seen.insert(posting.clone()) {
+                out.push(posting);
+            }
+        }
+    };
+    let folded = |v: &str| v.trim().to_lowercase();
+    for a in ["uid", "stspseudonym"] {
+        for v in entry.values(a) {
+            put(Field::Name, folded(v));
+        }
+    }
+    put(Field::Name, folded(&Directory::username_of_dn(&entry.dn)));
+    put(Field::Uuid, entry.entry_uuid().to_lowercase());
+    for v in entry.values(crate::directory::ENTRY_UUID_ALIAS) {
+        put(Field::UuidAlias, v.to_lowercase());
+    }
+    for v in entry.values("mail") {
+        put(Field::Mail, folded(v));
+    }
+    for a in ["member", "uniquemember"] {
+        for v in entry.values(a) {
+            put(Field::Member, normalize_dn(Some(v)));
+        }
+    }
+    for v in entry.values("memberuid") {
+        put(Field::MemberUid, normalize_dn(Some(&format!("uid={v}"))));
+    }
+    for a in RECORDED {
+        for v in entry.values(a) {
+            put(Field::Recorded, v.clone());
+        }
+    }
+    for a in HANDLES {
+        for v in entry.values(a) {
+            put(Field::UserHandle, v.clone());
+        }
+    }
+    for (a, prefix) in ROLE_MEMBERS {
+        for name in entry.values(a).iter().map(|v| folded(v)) {
+            if !name.is_empty() {
+                put(Field::RoleMember, format!("{prefix}{name}"));
+            }
+        }
+    }
+    out
+}
+
+/// The entries of a realm by normalised DN, in insertion order.
+#[derive(Debug, Clone, Default)]
+pub struct Entries {
+    map: IndexMap<String, Entry>,
+    index: Index,
+}
+
+impl Deref for Entries {
+    type Target = IndexMap<String, Entry>;
+    fn deref(&self) -> &IndexMap<String, Entry> {
+        &self.map
+    }
+}
+
+impl<'a> IntoIterator for &'a Entries {
+    type Item = (&'a String, &'a Entry);
+    type IntoIter = indexmap::map::Iter<'a, String, Entry>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.map.iter()
+    }
+}
+
+impl Entries {
+    // HOT PATHS, every one: a restore writes each entry of a realm and
+    // every lookup reads here, so none carries a span.
+
+    /// Files an entry under its key, in the place of the one there. A
+    /// hot path: no span.
+    pub fn insert(&mut self, key: String, entry: Entry) -> Option<Entry> {
+        self.index.set(&key, Some(&entry));
+        self.map.insert(key, entry)
+    }
+
+    /// Takes an entry out, the others' order kept. A hot path: no span.
+    pub fn shift_remove(&mut self, key: &str) -> Option<Entry> {
+        let gone = self.map.shift_remove(key)?;
+        self.index.set(key, None);
+        Some(gone)
+    }
+
+    /// Changes an entry in place; `None` where nothing is there. A
+    /// hot path: no span.
+    pub fn edit<R>(
+        &mut self,
+        key: &str,
+        change: impl FnOnce(&mut Entry) -> R,
+    ) -> Option<R> {
+        let entry = self.map.get_mut(key)?;
+        let out = change(entry);
+        self.index.set(key, Some(entry));
+        Some(out)
+    }
+
+    /// The entries filed under a value, in the store's order. A hot path:
+    /// no span.
+    pub fn holding(&self, field: Field, value: &str) -> Vec<(&str, &Entry)> {
+        let mut found: Vec<(usize, &str, &Entry)> = self
+            .index
+            .keys(field, value)
+            .iter()
+            .filter_map(|k| {
+                let (at, key, entry) = self.map.get_full(&**k)?;
+                Some((at, key.as_str(), entry))
+            })
+            .collect();
+        found.sort_unstable_by_key(|f| f.0);
+        found.into_iter().map(|(_, k, e)| (k, e)).collect()
+    }
+}

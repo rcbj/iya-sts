@@ -1505,6 +1505,31 @@
    "spec": "Log line"
   },
   {
+   "code": "STS-WORKER-0061",
+   "summary": "Work for a crypto thread (a password hash, a signature, a key) was refused because threads.cryptoQueueLimit pieces of work were already waiting for one, so the request that needed it was refused.",
+   "spec": "HTTP 503 with Retry-After"
+  },
+  {
+   "code": "STS-WORKER-0062",
+   "summary": "Work on a crypto thread panicked. The request that asked for it failed; the thread and every other request go on.",
+   "spec": "The answer that endpoint gives when the operation fails"
+  },
+  {
+   "code": "STS-WORKER-0063",
+   "summary": "Work for a crypto thread was refused because the service is stopping and its crypto threads take no more. What they had already taken is finished.",
+   "spec": "HTTP 503 with Retry-After"
+  },
+  {
+   "code": "STS-WORKER-0064",
+   "summary": "The configuration sets workers.* settings that described the worker pools of the Node.js runtime. They are accepted and ignored: this runtime's threads are set by threads.request, threads.crypto and threads.blocking.",
+   "spec": "Log line"
+  },
+  {
+   "code": "STS-WORKER-0065",
+   "summary": "A garbage collection was asked for on Node Health, and this runtime has none: its memory is freed as it stops being used.",
+   "spec": "HTTP 400"
+  },
+  {
    "code": "STS-STORE-0001",
    "summary": "A scheduled persistence flush threw past its own handler.",
    "spec": ""

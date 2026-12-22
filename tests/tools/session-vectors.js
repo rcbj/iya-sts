@@ -241,9 +241,15 @@ function harness(ROOT, more) {
   // ---- the registers and policies the doors ask --------------------------
   const disabled = {};
   const accountState = {
-    isDisabled: rec.fn('accounts', 'isDisabled', function (who) {
-      return !!disabled[nameOf(who) || String(who || '')];
+    // `true` is a disabled account, and 'unknown' one whose directory
+    // could not be read (#2865).
+    disabledState: rec.fn('accounts', 'disabledState', function (who) {
+      const held = disabled[nameOf(who) || String(who || '')];
+      return held === 'unknown' ? held : held ? 'disabled' : 'enabled';
     })
+  };
+  accountState.isDisabled = function (who) {
+    return accountState.disabledState(who) !== 'enabled';
   };
   const serviceAccounts = { svc: true };
   const credentials = Object.assign(Object.create(req('common/credentials')),
@@ -550,12 +556,13 @@ function build(ROOT) {
     });
     return out;
   };
-  const sessionOf = function (name, cookie) {
+  const sessionOf = function (name, cookie, toEnd) {
     const r = request(cookie);
     rec.opaque.push({ value: r, name: '[request]' });
-    return step(name, 'sessionOf', { cookie: cookie }, function () {
-      return { session: authn.sessionOf(r) };
-    });
+    return step(name, 'sessionOf', { cookie: cookie, toEnd: !!toEnd },
+      function () {
+        return { session: authn.sessionOf(r, false, !!toEnd) };
+      });
   };
 
   const first = start('a password sign-in', 'dora', ['pwd'], '1',
@@ -613,10 +620,11 @@ function build(ROOT) {
 
   // ---- a different person in the same browser replaces the session ------
   clock.now += 60 * 1000;
-  start('another person replaces the session', 'emil', ['pwd'], '1',
-        'WS-Federation',
-        { application: 'rp-one',
-          credential: { kind: 'password' } }, doraCookie3);
+  const emil = start('another person replaces the session', 'emil', ['pwd'],
+                     '1', 'WS-Federation',
+                     { application: 'rp-one',
+                       credential: { kind: 'password' } }, doraCookie3);
+  const emilCookie = cookieOf(emil.res);
   sessionOf('the replaced session is gone', doraCookie3);
 
   // ---- an arrival session, then the sign-in that upgrades it -------------
@@ -648,6 +656,15 @@ function build(ROOT) {
                               credential: { kind: 'password' } });
   sessionOf('a session whose account was disabled is ended', fayCookie);
   delete disabled.fay;
+  disabled.emil = 'unknown';
+  start('an account nobody can ask about is refused', 'emil', ['pwd'], '1',
+        'OAuth 2.0 / OIDC', { application: 'app-one',
+                              credential: { kind: 'password' } });
+  sessionOf('a session whose account cannot be read is not honoured',
+            emilCookie);
+  sessionOf('a sign-out is still handed it', emilCookie, true);
+  delete disabled.emil;
+  sessionOf('and it was never ended', emilCookie);
   start('a service account at a browser door', 'svc', ['pwd'], '1',
         'OAuth 2.0 / OIDC', { application: 'app-one',
                               credential: { kind: 'password' } });

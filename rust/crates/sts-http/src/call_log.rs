@@ -74,6 +74,18 @@ tokio::task_local! {
     pub(crate) static CALL: Arc<CallState>;
 }
 
+/// Runs work it is handed, once, inside something.
+pub type Around = Box<dyn FnOnce(&mut dyn FnMut()) + Send>;
+
+/// Takes this request's call-log state to work done for it on a thread of
+/// its own, which is run inside what this returns: a row written there is
+/// the request's as much as one written here. `None` outside a request.
+// A hot path (every signature): no span.
+pub fn carried() -> Option<Around> {
+    let state = CALL.try_with(Arc::clone).ok()?;
+    Some(Box::new(move |work| CALL.sync_scope(state, work)))
+}
+
 /// `audit.reserveIncident(res)`: the `seq` this request's row will carry,
 /// the incident ID an error page prints (#1326); the same number when
 /// asked again; 0 outside a request or with no audit log.

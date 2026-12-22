@@ -340,6 +340,7 @@ fn front(chunks: &[Vec<u8>]) -> Json {
                 Event::Write(b) => json!({ "write": js::hex(&b) }),
                 Event::Destroy => json!({ "destroy": true }),
                 Event::Thrown(m) => json!({ "thrown": m }),
+                Event::Refused(r) => json!({ "refused": format!("{r:?}") }),
             });
         }
         if c.is_halted() {

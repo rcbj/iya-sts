@@ -4818,6 +4818,7 @@ dependencies = [
  "sts-cluster",
  "sts-core",
  "sts-crypto",
+ "sts-directory",
  "sts-model",
  "sts-store",
  "tokio",
@@ -4841,14 +4842,17 @@ dependencies = [
  "sts-core",
  "sts-credentials",
  "sts-crypto",
+ "sts-directory",
  "sts-http",
  "sts-mgmt-api",
  "sts-model",
  "sts-policy",
  "sts-store",
+ "sts-threads",
  "tokio",
  "tower",
  "tracing",
+ "unicode-normalization",
  "url",
 ]
 
@@ -4924,7 +4928,9 @@ dependencies = [
  "sts-authn",
  "sts-core",
  "sts-crypto",
+ "sts-directory",
  "sts-pki",
+ "tokio",
  "tracing",
 ]
 
@@ -4982,6 +4988,7 @@ dependencies = [
  "sts-http",
  "sts-pki",
  "sts-store",
+ "sts-threads",
  "sts-tls",
  "tokio",
  "tower",
@@ -5043,6 +5050,7 @@ dependencies = [
  "ldap3_proto",
  "serde",
  "serde_json",
+ "sts-core",
  "tokio-util",
  "tracing",
 ]
@@ -5107,6 +5115,7 @@ dependencies = [
  "sts-pdp",
  "sts-registers",
  "sts-store",
+ "sts-threads",
  "sts-xacml",
  "tokio",
  "tower",
@@ -5401,6 +5410,7 @@ dependencies = [
  "sts-http",
  "sts-registers",
  "sts-store",
+ "sts-threads",
  "tokio",
  "tracing",
  "url",
@@ -5504,6 +5514,7 @@ dependencies = [
  "sts-registers",
  "sts-saml",
  "sts-store",
+ "sts-threads",
  "sts-tls",
  "sts-xacml",
  "tokio",
@@ -5546,6 +5557,17 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-postgres",
+ "tracing",
+]
+
+[[package]]
+name = "sts-threads"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sts-core",
+ "sts-crypto",
+ "tokio",
  "tracing",
 ]
 

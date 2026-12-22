@@ -153,7 +153,7 @@ impl AuthnPort for SessionsPort {
     }
 
     fn session_of(&self, asked: &Asked) -> Option<Value> {
-        self.sessions.session_of(request_of(asked), false)
+        self.sessions.session_to_end(request_of(asked))
     }
 
     fn signed_in_accounts(&self, asked: &Asked) -> Vec<Value> {
@@ -212,10 +212,6 @@ impl AuthnPort for SessionsPort {
         _asked: Option<&Asked>,
     ) -> String {
         (self.begin)(opts)
-    }
-
-    fn last_authenticated_at(&self, session: &Value) -> f64 {
-        sts_authn::record::last_authenticated_at(session.as_object()) as f64
     }
 
     fn session_names_factor(&self, session: &Value, factor: &Value) -> bool {

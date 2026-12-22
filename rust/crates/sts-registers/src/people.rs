@@ -285,7 +285,7 @@ impl AccountState {
     /// that acts on a disabled account asks [`AccountState::disabled_state`].
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn is_disabled(&self, who: &str) -> bool {
-        self.disabled_state(who) != AccountLock::Enabled
+        self.disabled_state(who).refuses()
     }
 
     /// `endEverything(who, opts)`: the global sign-out, for a disable.

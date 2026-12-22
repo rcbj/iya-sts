@@ -26,6 +26,7 @@
 
 use serde_json::Value;
 use sts_core::errors::ErrorCode;
+pub use sts_directory::AccountLock;
 
 /// A value a port answered, with the code its owner marked on it.
 #[derive(Debug, Clone, PartialEq)]
@@ -114,9 +115,8 @@ pub trait RosterDirectory: Send + Sync {
     /// A person's console flags (`bootstrapAdministrator`,
     /// `consoleClaimedAt`, `dn`), read with remembered user names.
     fn read_person_flags(&self, name: &str) -> Value;
-    /// `groupsOfUser(name)`: `{dn, entryFound, groups: [{dn, cn, via,
-    /// viaMemberOf}]}`, both group rules — the group listing the person
-    /// and the person's own `memberOf` naming the group. What the roster's
+    /// `groupsOfUser(name)`: `{dn, entryFound, groups: [{dn, cn, rule,
+    /// via}]}`, the groups that LIST the person (#1622). What the roster's
     /// READ asks ([`crate::rbac::Rbac::roles_of`]); the writes never do,
     /// so a directory that cannot answer it answers no group.
     fn groups_of_user(&self, name: &str) -> Value {
@@ -182,23 +182,12 @@ pub trait BootstrapName: Send + Sync {
     fn current(&self) -> String;
 }
 
-/// `accountDisabledState()` (#2865): whether an account is locked, with a
-/// directory that could not be read kept apart. A door that refuses the
-/// disabled treats [`AccountLock::Unknown`] as disabled; one that acts
-/// because an account is disabled must not.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AccountLock {
-    Disabled,
-    Enabled,
-    Unknown,
-}
-
 /// `common/credentials.ts`: a person's credentials and account lock, kept
 /// on their directory entry (`pwdAccountLockedTime`, the password hash).
 /// The password policy — what a password must be, how one is generated —
 /// is the policy slice's, behind `set_password` and `generate_password`.
 pub trait Credentials: Send + Sync {
-    /// `accountDisabledState(name)`.
+    /// `accountDisabledState(name)`: "could not tell" kept apart (#2865).
     fn account_disabled_state(&self, name: &str) -> AccountLock;
     /// `setAccountDisabled(name, disabled, {riscReason})`: `{ok, …}` or a
     /// marked refusal.
@@ -311,8 +300,8 @@ pub trait GroupWriter: Send + Sync {
 /// What the directory answers about groups for the groups claim and for
 /// ownership (`ldap_server.js`).
 pub trait GroupDirectory: Send + Sync {
-    /// `groupsOfUser(name)`: `{dn, entryFound, groups: [{dn, cn, via,
-    /// viaMemberOf}]}`.
+    /// `groupsOfUser(name)`: `{dn, entryFound, groups: [{dn, cn, rule,
+    /// via}]}`, the groups that list the person (#1622).
     fn groups_of_user(&self, name: &str) -> Value;
     /// `groupsOwnedBy(dns)`: the groups naming any of them as an owner.
     fn groups_owned_by(&self, dns: &[String]) -> Vec<Value>;

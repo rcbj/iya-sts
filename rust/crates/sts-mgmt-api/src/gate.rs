@@ -27,10 +27,14 @@
 //! The registers the decision reads (applications, roles, the token and
 //! session registers, the directory's disabled accounts) and the policy are
 //! PORTS ([`GatePorts`], [`AccessPolicy`]): other slices own them, and the
-//! runtime fills them. Not ported: opaque access tokens (#501, off by
-//! default; a handle answers STS-API-0002 here) and an owner's operations
-//! (#607: no operation this crate routes is one an owner may ask, so an
-//! owner's token is refused STS-API-0132).
+//! runtime fills them.
+//!
+//! NOT PORTED, each because what it rests on is not: opaque access tokens
+//! (#501, off by default; a handle answers STS-API-0002 here), the
+//! registration gate on a person an administrator has not yet approved
+//! (#1395), and a POST that only reads being asked for `admin:read` (#2447;
+//! no such operation is routed, so one is asked for more, never less). What
+//! a write is asked AFTER this gate is [`crate::acts`].
 
 use std::sync::Arc;
 
@@ -40,6 +44,7 @@ use sts_core::mode::Mode;
 use sts_core::settings::{keys, Settings, Source};
 use sts_crypto::jws::ClaimChecks;
 use sts_crypto::keys::KeyPolicy;
+use sts_directory::{Grant, WritePrincipal};
 use sts_oauth::dpop::{verify_proof, ProofContext, ProofRequest};
 use sts_oauth::jwt_access_token::JwtAccessTokens;
 use sts_oauth::mtls::{
@@ -148,6 +153,49 @@ pub trait GatePorts: Send + Sync {
         operation: &ConsoleOperation,
         body: Option<&Json>,
     ) -> Option<String>;
+    /// `callerIsProgram()` of a person's token: whether `name` is a service
+    /// account in the realm that issued it (#2762, #2767). One that cannot
+    /// be read is a person, the stricter reading.
+    fn is_service_account(&self, _realm: &str, _name: &str) -> bool {
+        false
+    }
+    /// `writePrincipalFor()`'s `mayChange` (#2971): the protected fields
+    /// this caller may change in `realm` without ADMIN_WRITE — a Security
+    /// Administrator's, on who holds SECURITY_ADMIN, and an owner's, on the
+    /// members of the role or group the request names. Asked once, after
+    /// the gate, for a write by a caller without ADMIN_WRITE
+    /// (`sts_directory::protected` says why once is enough).
+    fn write_grants(&self, _realm: &str, _caller: &Caller) -> Vec<Grant> {
+        Vec::new()
+    }
+}
+
+/// Who is writing, for the directory's protected-field question at every
+/// write the request makes (`writePrincipalFor()`, #2971): a token carrying
+/// `admin:write` whose subject holds ADMIN_WRITE. With the gate open —
+/// development, `adminApi.authRequired` off — nobody is asking, so nobody
+/// holds it, and a change to a protected field is refused.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn write_principal(
+    ports: &dyn GatePorts,
+    realm: &str,
+    read: bool,
+    caller: Option<&Caller>,
+) -> WritePrincipal {
+    let Some(caller) = caller else {
+        return WritePrincipal::default();
+    };
+    let admin_write = caller.scopes.iter().any(|s| s == "admin:write")
+        && caller.roles.iter().any(|r| r == "ADMIN_WRITE");
+    WritePrincipal {
+        who: caller.name.clone(),
+        admin_write,
+        grants: if admin_write || read {
+            Vec::new()
+        } else {
+            ports.write_grants(realm, caller)
+        },
+    }
 }
 
 /// The access-control policy (`accessGate.check()`), asked as Node's gate
@@ -258,7 +306,7 @@ pub struct Refused {
 }
 
 /// Who the gate let in (`res.locals.apiCaller`, #446): the audit actor.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Caller {
     /// `person` or `application`.
     pub kind: String,
@@ -272,6 +320,9 @@ pub struct Caller {
     pub roles: Vec<String>,
     pub expires_at: Option<i64>,
     pub owner: bool,
+    /// The request is a security change (`res.locals.securityChange`,
+    /// #645), which needs a recent sign-in whatever page it is on.
+    pub security_change: bool,
     /// The one object an owner's token reaches (`ownedOperationOf()`),
     /// whose answer is projected for it.
     pub owned: Option<OwnedOperation>,
@@ -631,7 +682,35 @@ const ADMIN_SCOPES: &[&str] = &[
     "device:compliance",
     "owner:read",
     "owner:write",
+    "xacml:pep-audit",
 ];
+
+/// `isPepAuditFeed(req)` (#1827): a remote PEP pushing the records of what
+/// it decided, the one operation `xacml:pep-audit` reaches.
+fn is_pep_feed(arrived: &Arrived) -> bool {
+    arrived.method == "POST"
+        && arrived.path.trim_end_matches('/') == "/pep-audit"
+}
+
+/// `challengeMissingScope(res, scheme, missing)`: RFC 6750 section 3.1's
+/// `insufficient_scope`, naming the scopes a refused request lacks, so a
+/// client that signed in with read scopes knows which one to ask a second
+/// authorization for (#2168). `None` where the token carries them all: a
+/// second authorization mends no missing role.
+fn missing_scope_challenge(
+    authorization: Option<&str>,
+    missing: &[&str],
+) -> Option<String> {
+    if missing.is_empty() {
+        return None;
+    }
+    let dpop = presented_token_of(authorization).1 == "dpop";
+    Some(format!(
+        "{} error=\"insufficient_scope\", scope=\"{}\"",
+        if dpop { "DPoP" } else { "Bearer" },
+        missing.join(" ")
+    ))
+}
 
 impl Gate<'_> {
     /// `tokenRequired()`: `adminApi.authRequired` as the mode lets it be.
@@ -696,7 +775,8 @@ impl Gate<'_> {
         let console_op = path == "/console" || path.starts_with("/console/");
         let operation = console_operation_of(arrived.path);
         let read = arrived.method == "GET" || arrived.method == "HEAD";
-        let security_change = if mdm_feed || console_op || read {
+        let pep_feed = is_pep_feed(arrived);
+        let security_change = if mdm_feed || pep_feed || console_op || read {
             None
         } else if operation.path == "/admin/config" {
             setting_change(arrived.body.unwrap_or(&Json::Null))
@@ -709,6 +789,8 @@ impl Gate<'_> {
         };
         let scope = if mdm_feed {
             "device:compliance"
+        } else if pep_feed {
+            "xacml:pep-audit"
         } else if console_op {
             "admin:console"
         } else if security_change.is_some() {
@@ -720,7 +802,11 @@ impl Gate<'_> {
         };
         let (token, scheme) = presented_token_of(arrived.authorization);
         if token.is_empty() {
-            let hint = if mdm_feed || console_op || security_change.is_some() {
+            let hint = if mdm_feed
+                || pep_feed
+                || console_op
+                || security_change.is_some()
+            {
                 scope
             } else {
                 "admin:read admin:write"
@@ -1024,7 +1110,9 @@ impl Gate<'_> {
         let effective =
             self.ports.effective_roles(&token_realm, &claims, &scopes);
         let owner_scope = if read { "owner:read" } else { "owner:write" };
+        let pep_feed = is_pep_feed(arrived);
         let owner_path = !mdm_feed
+            && !pep_feed
             && !console_op
             && security_change.is_none()
             && !carried.iter().any(|s| s == scope)
@@ -1122,7 +1210,13 @@ impl Gate<'_> {
                     who,
                     detail
                 );
-                return Err(forbidden(
+                let missing: &[&str] =
+                    if scopes.iter().any(|s| s == "admin:security") {
+                        &[]
+                    } else {
+                        &["admin:security"]
+                    };
+                let mut refused = forbidden(
                     codes::STS_API_0138,
                     format!(
                         "Only a Security Administrator may make this change: {}. It needs a token carrying \
@@ -1133,8 +1227,59 @@ impl Gate<'_> {
                         if scopes.is_empty() { "(no scope)".to_string() } else { scopes.join(", ") },
                         BASE
                     ),
-                ));
+                );
+                refused.www_authenticate =
+                    missing_scope_challenge(arrived.authorization, missing);
+                return Err(refused);
             }
+        }
+        // A REMOTE PEP'S PUSH, AND ONLY THAT (#1827), refused here as well
+        // as by the policy: with `xacml.enforceAccess` off the policy allows
+        // everything, and a PEP's token must never be an administrator's.
+        let pep_push = scopes.iter().any(|s| s == "xacml:pep-audit")
+            && effective.roles.iter().any(|r| r == "REMOTE_PEPS");
+        let pep_elsewhere = !pep_feed
+            && !owner_path
+            && carried.iter().any(|s| s == "xacml:pep-audit")
+            && !carried.iter().any(|s| s == scope);
+        if (pep_feed && !pep_push) || pep_elsewhere {
+            tracing::info!(
+                "admin-api: refusing {} {} for {}: {}.",
+                arrived.method,
+                arrived.original_url,
+                who,
+                if pep_feed {
+                    "a remote PEP's push without xacml:pep-audit and \
+                     REMOTE_PEPS"
+                } else {
+                    "a remote PEP's token at another operation"
+                }
+            );
+            return Err(forbidden(
+                codes::STS_API_0147,
+                if pep_feed {
+                    format!(
+                        "A remote PEP pushes its decision records here on a \
+                         token carrying xacml:pep-audit whose subject — the \
+                         PEP's own entry — is in the group \
+                         roles.remotePepGroup names (REMOTE_PEPS). This \
+                         token carries {}.",
+                        if carried.is_empty() {
+                            "(no scope)".to_string()
+                        } else {
+                            carried.join(", ")
+                        }
+                    )
+                } else {
+                    format!(
+                        "xacml:pep-audit reaches POST {}/pep-audit and no \
+                         other operation: it is a remote PEP's, and this \
+                         token carries nothing else this operation takes \
+                         ({}).",
+                        BASE, scope
+                    )
+                },
+            ));
         }
         if token_realm != DEFAULT_REALM {
             // `adminScope.refusalFor()`: the port's answer where it has one,
@@ -1197,6 +1342,8 @@ impl Gate<'_> {
             || path == "/console/language";
         let required: Vec<String> = if mdm_feed {
             vec!["DEVICE_COMPLIANCE".into()]
+        } else if pep_feed {
+            vec!["REMOTE_PEPS".into()]
         } else if console_op {
             vec!["ADMIN_CONSOLE".into()]
         } else if path == "/me" {
@@ -1277,6 +1424,8 @@ impl Gate<'_> {
                 );
                 let needs = if mdm_feed {
                     "The device compliance feed needs device:compliance (DEVICE_COMPLIANCE), and only that".to_string()
+                } else if pep_feed {
+                    "A remote PEP's decision records need xacml:pep-audit (REMOTE_PEPS), and only that".to_string()
                 } else if console_op {
                     format!(
                         "A console operation needs admin:console (ADMIN_CONSOLE){}",
@@ -1296,7 +1445,38 @@ impl Gate<'_> {
                 } else {
                     "A write needs admin:write (ADMIN_WRITE)".to_string()
                 };
-                return Err(forbidden(
+                // Which scope a second authorization would add: the one the
+                // operation takes; `admin:write` too for a console form
+                // helper; and an owner's `owner:write` beside it for a write
+                // on an object the caller may own.
+                let holds = |s: &str| scopes.iter().any(|one| one == s);
+                let mut lacking: Vec<&str> = Vec::new();
+                if !mdm_feed && !pep_feed && !owner_path {
+                    if !holds(scope) {
+                        lacking.push(scope);
+                    }
+                    if required_all.iter().any(|r| r == "ADMIN_WRITE")
+                        && !holds("admin:write")
+                    {
+                        lacking.push("admin:write");
+                    }
+                    if !read
+                        && !console_op
+                        && security_change.is_none()
+                        && carried.iter().any(|s| s == "owner:read")
+                        && !carried.iter().any(|s| s == "owner:write")
+                        && owned_operation_of(
+                            arrived.method,
+                            path,
+                            &crate::request::parse_query(""),
+                            arrived.body.unwrap_or(&Json::Null),
+                        )
+                        .is_some()
+                    {
+                        lacking.push("owner:write");
+                    }
+                }
+                let mut refused = forbidden(
                     codes::STS_API_0005,
                     format!(
                         "The access policy refused this request. {} This token carries the scope(s) {}, which is the \
@@ -1306,7 +1486,10 @@ impl Gate<'_> {
                         if held.is_empty() { "(none)".to_string() } else { held.join(", ") },
                         needs
                     ),
-                ));
+                );
+                refused.www_authenticate =
+                    missing_scope_challenge(arrived.authorization, &lacking);
+                return Err(refused);
             }
         }
         Ok(Caller {
@@ -1331,6 +1514,7 @@ impl Gate<'_> {
                 .and_then(Json::as_f64)
                 .map(|f| f as i64),
             owner: owned.is_some(),
+            security_change: security_change.is_some(),
             owned,
             claims,
         })

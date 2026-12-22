@@ -160,8 +160,8 @@ impl Rbac {
         hits
     }
 
-    /// `rosterEmpty()`: no role group lists anybody, counting the people
-    /// who claim one through their own `memberOf`.
+    /// `rosterEmpty()`: no role group lists anybody, asked as Node asks
+    /// it: any one, then the total.
     fn roster_empty(&self, d: &dyn RosterDirectory) -> bool {
         let listed = ROSTER_ROLES.iter().any(|role| {
             let entry = d.read_group_entry(&self.dn_for(d, role));

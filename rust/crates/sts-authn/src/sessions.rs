@@ -421,18 +421,22 @@ impl Sessions {
             && !js::truthy(s.get("credentialKey"))
     }
 
-    /// `sessionAccountDisabled(session)`.
+    /// `sessionDisabledState(session)`: whether a signed-in session's
+    /// person is disabled. `Unknown` (#2865) is a directory that could not
+    /// be read: the session is not honoured for this request and is NOT
+    /// ended, because ending it is a sign-out with CAEP and the
+    /// back-channel Logout Tokens behind it.
     #[tracing::instrument(level = "debug", skip(self, session))]
-    pub fn session_account_disabled(&self, session: &Value) -> bool {
+    pub fn session_disabled_state(&self, session: &Value) -> AccountLock {
         if !Self::signed_in_row(session) {
-            return false;
+            return AccountLock::Enabled;
         }
         let user = obj(&session["user"]);
         let who = match js::or_empty(user.get("sub")) {
             s if s.is_empty() => js::or_empty(user.get("username")),
             s => s,
         };
-        self.deps.accounts.is_disabled(&who)
+        self.deps.accounts.disabled_state(&who)
     }
 
     /// `sessionAccountGone(session)`: a `urn:uuid` subject the directory no
@@ -914,7 +918,9 @@ impl Sessions {
             detail.insert("refusedWhy".into(), json!(why));
             return None;
         }
-        if authenticated && self.deps.accounts.is_disabled(username) {
+        if authenticated
+            && self.deps.accounts.disabled_state(username).refuses()
+        {
             tracing::info!(
                 "authn: a session for \"{}\" was REFUSED at the {} door: the \
                  account is disabled.",
@@ -2251,6 +2257,24 @@ impl Sessions {
         request: &Request,
         ignore_binding: bool,
     ) -> Option<Value> {
+        self.session_named(request, ignore_binding, false)
+    }
+
+    /// `sessionOf(req, false, true)`: the session a SIGN-OUT ends. It is
+    /// handed one whose account's disabled state could not be read (#2865):
+    /// refusing to find it would leave it alive after the person asked to
+    /// end it, the opposite of failing closed.
+    #[tracing::instrument(level = "debug", skip(self, request))]
+    pub fn session_to_end(&self, request: &Request) -> Option<Value> {
+        self.session_named(request, false, true)
+    }
+
+    fn session_named(
+        &self,
+        request: &Request,
+        ignore_binding: bool,
+        to_end: bool,
+    ) -> Option<Value> {
         // SEVERAL ACCOUNTS IN ONE BROWSER (#561): the account set's choice
         // — a ticket, a hint, the only live session — or nobody; a browser
         // with no set, or none live in it, falls through to the cookie.
@@ -2266,12 +2290,13 @@ impl Sessions {
                     &resolved.sid,
                     held,
                     ignore_binding,
+                    to_end,
                 );
             }
         }
         let (id, session) =
             self.cookie_session(Some(request), SESSION_COOKIE)?;
-        self.honoured_session(request, &id, session, ignore_binding)
+        self.honoured_session(request, &id, session, ignore_binding, to_end)
     }
 
     fn honoured_session(
@@ -2280,6 +2305,7 @@ impl Sessions {
         id: &str,
         session: Value,
         ignore_binding: bool,
+        to_end: bool,
     ) -> Option<Value> {
         let ended = self.session_ended(Some(&session), 0.0);
         if !ended.is_empty() {
@@ -2294,7 +2320,11 @@ impl Sessions {
         if session.get("chosen") == Some(&Value::Bool(false)) {
             return None;
         }
-        if self.session_account_disabled(&session) {
+        let lock = self.session_disabled_state(&session);
+        if lock == AccountLock::Unknown && !to_end {
+            return None;
+        }
+        if lock == AccountLock::Disabled {
             self.drop_session(
                 id,
                 "an administrator disabling the account",

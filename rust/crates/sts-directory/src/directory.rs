@@ -33,10 +33,8 @@
 //! (SSF, RISC, the identity register, mail verification), which goes to the
 //! [`DirectoryObserver`] as a [`DirectoryNotice`] instead.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use indexmap::IndexMap;
 use sts_core::errors::{codes, ErrorCode};
 use sts_ldap::filter::Filter;
 use sts_ldap::service_dn::{
@@ -45,6 +43,7 @@ use sts_ldap::service_dn::{
 };
 
 use crate::domain_map::{DomainMap, FromOptions};
+use crate::entries::{Entries, Field};
 use crate::entry::{Attributes, Entry, EntryExt};
 use crate::error::LdapError;
 use crate::matching;
@@ -56,6 +55,7 @@ use crate::ports::{
     NoObserver, NoRegisters, PersonRules, RegisterCascade, SystemClock,
     UuidSource,
 };
+use crate::protected::ProtectedFields;
 use crate::read_policy::{
     self, AttributeRule, EntryFacts, EntryKind, Reader, ReaderKind,
 };
@@ -251,7 +251,28 @@ const ENROLLMENT_WITHHELD: &[&str] = &[
 pub struct RealmTree {
     pub id: String,
     pub base: String,
-    pub entries: IndexMap<String, Entry>,
+    pub entries: Entries,
+}
+
+/// One group a person is in ([`Directory::groups_of_person`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupRow {
+    /// The group's normalised DN.
+    pub key: String,
+    pub dn: String,
+    pub cn: String,
+    /// `groupRuleFor()`'s word.
+    pub rule: &'static str,
+    /// The attributes that make them a member, lower-cased.
+    pub via: Vec<&'static str>,
+}
+
+/// `groupsOfUser()`'s answer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PersonGroups {
+    pub dn: String,
+    pub entry_found: bool,
+    pub groups: Vec<GroupRow>,
 }
 
 /// One change of a modify: `add`, `replace` or `delete`.
@@ -332,8 +353,6 @@ pub struct Directory {
     registers: Arc<dyn RegisterCascade>,
     observer: Arc<dyn DirectoryObserver>,
     sasl_external: bool,
-    /// Each realm's `roleIndex()`, kept until its `ou=roles` changes.
-    role_names: HashMap<String, back_links::RoleNames>,
 }
 
 impl std::fmt::Debug for Directory {
@@ -506,7 +525,7 @@ impl Directory {
             realms: vec![RealmTree {
                 id: DEFAULT_REALM.to_string(),
                 base: root.to_string(),
-                entries: IndexMap::new(),
+                entries: Entries::default(),
             }],
             mode: Arc::new(FixedMode::default()),
             realm_modes: Vec::new(),
@@ -519,7 +538,6 @@ impl Directory {
             registers: Arc::new(NoRegisters),
             observer: Arc::new(NoObserver),
             sasl_external: false,
-            role_names: HashMap::new(),
         }
     }
 
@@ -640,7 +658,7 @@ impl Directory {
         self.realms.push(RealmTree {
             id: id.to_string(),
             base: base.to_string(),
-            entries: IndexMap::new(),
+            entries: Entries::default(),
         });
     }
 
@@ -649,7 +667,6 @@ impl Directory {
     pub fn remove_realm(&mut self, id: &str) {
         if id != DEFAULT_REALM {
             self.realms.retain(|r| r.id != id);
-            self.role_names.remove(id);
         }
     }
 
@@ -661,7 +678,6 @@ impl Directory {
         let Some(r) = self.realms.iter().position(|t| t.id == realm) else {
             return;
         };
-        self.role_names.remove(realm);
         for mut entry in entries {
             let key = normalize_dn(Some(&entry.dn));
             if entry.entry_uuid().is_empty() {
@@ -671,6 +687,15 @@ impl Directory {
                 );
             }
             self.realms[r].entries.insert(key, entry);
+        }
+    }
+
+    /// An entry the store no longer holds taken out of the tree, the
+    /// counterpart of [`Directory::restore`]: no journal, no notice.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn forget(&mut self, realm: &str, dn: &str) {
+        if let Some(tree) = self.realms.iter_mut().find(|t| t.id == realm) {
+            tree.entries.shift_remove(&normalize_dn(Some(dn)));
         }
     }
 
@@ -893,34 +918,15 @@ impl Directory {
         if let Some(e) = self.get(r, &format!("uid={name},{users}")) {
             return Some(e);
         }
+        // Every name an entry answers to is what the index files it under
+        // (`usernameKeysOf()`); where it is placed is asked here.
         let users_key = normalize_dn(Some(&users));
-        // The name is asked first and without allocating: this walks every
-        // entry for a name nobody holds (every create's clash check), and
-        // normalising each entry's parent DN first made a bulk load's
-        // creates slow down linearly with the directory (#444, `apis5`).
-        let named = |v: &String| {
-            v.trim().eq_ignore_ascii_case(&wanted)
-                || v.trim().to_lowercase() == wanted
-        };
-        self.realms[r].entries.values().find(|e| {
-            (e.values("uid").iter().any(named)
-                || e.values("stspseudonym").iter().any(named)
-                || Self::rdn_may_be(&e.dn, &wanted)
-                    && Self::username_of_dn(&e.dn).trim().to_lowercase()
-                        == wanted)
-                && normalize_dn(Some(&parent_dn(Some(&e.dn)))) == users_key
-        })
-    }
-
-    // A HOT PATH (once per entry of a clash scan), so no span: whether the
-    // first RDN's raw value could unescape to `wanted` — equal ignoring
-    // ASCII case, or holding an escape that only the full parse can judge.
-    fn rdn_may_be(dn: &str, wanted: &str) -> bool {
-        let first = dn.split(',').next().unwrap_or("");
-        let raw = first.split_once('=').map_or("", |(_, v)| v).trim();
-        raw.contains('\\')
-            || !raw.is_ascii()
-            || raw.eq_ignore_ascii_case(wanted)
+        self.realms[r]
+            .entries
+            .holding(Field::Name, &wanted)
+            .into_iter()
+            .map(|(_, e)| e)
+            .find(|e| normalize_dn(Some(&parent_dn(Some(&e.dn)))) == users_key)
     }
 
     // A HOT PATH: asked by every handler and every rule, so no span.
@@ -932,16 +938,9 @@ impl Directory {
             return None;
         }
         let entries = &self.realms.get(r)?.entries;
-        entries
-            .values()
-            .find(|e| e.entry_uuid() == wanted)
-            .or_else(|| {
-                entries.values().find(|e| {
-                    e.values(ENTRY_UUID_ALIAS)
-                        .iter()
-                        .any(|a| a.to_lowercase() == wanted)
-                })
-            })
+        [Field::Uuid, Field::UuidAlias]
+            .into_iter()
+            .find_map(|f| entries.holding(f, wanted).first().map(|(_, e)| *e))
     }
 
     // `firstRecording()`: the first entry whose attribute holds the value.
@@ -953,7 +952,9 @@ impl Directory {
     ) -> Option<&Entry> {
         self.realms[r]
             .entries
-            .values()
+            .holding(Field::Recorded, wanted)
+            .into_iter()
+            .map(|(_, e)| e)
             .find(|e| e.values(attribute).iter().any(|v| v == wanted))
     }
 
@@ -1155,6 +1156,18 @@ impl Directory {
             }
         }
         self.place_links(r, &mut stored, previous.as_ref());
+        // A PROTECTED FIELD OF AN EXISTING ENTRY (#2971), asked after the
+        // entry's own back links and identifiers are carried, so only what
+        // the caller changed is compared, and before anything is stored.
+        if let Some(refused) = previous.as_ref().and_then(|p| {
+            ProtectedFields::refusal(dn, &p.attributes, &stored.attributes)
+        }) {
+            return Err(LdapError::new(
+                "InsufficientAccessRightsError",
+                refused.sentence,
+                Some(refused.code),
+            ));
+        }
         self.realms[r].entries.insert(key.clone(), stored.clone());
         self.touched(r, &key);
         self.follow_write(
@@ -1179,13 +1192,14 @@ impl Directory {
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn restamp_created(&mut self, r: usize, dn: &str, created: &str) {
         let key = normalize_dn(Some(dn));
-        if let Some(stored) =
-            self.realms.get_mut(r).and_then(|t| t.entries.get_mut(&key))
-        {
-            stored.created_at = Some(created.to_string());
-            stored
-                .attributes
-                .insert("createtimestamp".to_string(), vec![created.into()]);
+        if let Some(tree) = self.realms.get_mut(r) {
+            tree.entries.edit(&key, |stored| {
+                stored.created_at = Some(created.to_string());
+                stored.attributes.insert(
+                    "createtimestamp".to_string(),
+                    vec![created.into()],
+                );
+            });
         }
     }
 
@@ -1485,19 +1499,21 @@ impl Directory {
         ))
     }
 
-    // `protectedLdapRefusal()` (#2971): a change to a protected field of an
-    // existing entry needs Admin Write, in every mode.
+    // `protectedLdapRefusal()` (#2971): asked in EVERY mode, development
+    // included. Development checks no bind's password, so there a bind as
+    // an administrator is as good as one; what it stops there too is an
+    // anonymous connection, or somebody who is not one, adding a member to
+    // a group.
     fn protected_refusal(
         &self,
         r: usize,
         request: &Request,
         operation: &str,
+        dn: &str,
         before: &Attributes,
         after: &Attributes,
     ) -> Option<LdapError> {
-        let dn = &request.dn;
-        let fields =
-            crate::protected_fields::changed(self.model, dn, before, after);
+        let fields = ProtectedFields::changed(dn, before, after);
         if fields.is_empty() {
             return None;
         }
@@ -1508,23 +1524,23 @@ impl Directory {
         {
             return None;
         }
+        let list = fields.join(", ");
         let who = if bound.is_empty() {
             "an anonymous connection"
         } else {
             &bound
         };
-        let list = fields.join(", ");
         Some(self.refuse(
             Some(codes::STS_LDAP_0309),
             format!(
-                "{who} asked for a {operation} of {dn} changing the protected \
-field(s) {list} without holding Admin Write"
+                "{who} asked for a {operation} of {dn} changing the \
+                 protected field(s) {list} without holding Admin Write"
             ),
             LdapError::new(
                 "InsufficientAccessRightsError",
                 format!(
                     "only an administrator may change {list} on {dn}: \
-protected fields, in every mode"
+                     protected fields, in every mode"
                 ),
                 None,
             ),
@@ -2670,10 +2686,13 @@ account",
                 }
             }
         }
+        // A PROTECTED FIELD (#2971), on the changes as applied: an add of a
+        // value already held changes nothing and is not refused.
         if let Some(e) = self.protected_refusal(
             r,
             request,
             "modify",
+            &stored.dn,
             &stored.attributes,
             &working,
         ) {
@@ -2775,10 +2794,12 @@ account",
         working.insert("modifytimestamp".to_string(), vec![now.clone()]);
         let key = normalize_dn(Some(&stored.dn));
         let before = stored.clone();
-        if let Some(entry) = self.realms[r].entries.get_mut(&key) {
+        let after = self.realms[r].entries.edit(&key, |entry| {
             entry.attributes = working;
             entry.modified_at = Some(now);
-            let after = entry.clone();
+            entry.clone()
+        });
+        if let Some(after) = after {
             self.touched(r, &key);
             // Node asks which kind of entry it is in this order, so a group
             // filed under `ou=users` is a person here and its members' links
@@ -2908,26 +2929,32 @@ administrator, which cannot be deleted",
         if let Some(e) = self.write_refusal(r, request, "rename", &[]) {
             return Err(e);
         }
-        // A rename changes the naming attribute, and a move to another
-        // container takes it away (#2971).
-        let naming = |name: &str| -> Attributes {
-            split_rdns(Some(name))
+        // A RENAME CHANGES THE NAMING ATTRIBUTE (#2971): where that is a
+        // protected field the rename is an update of it, and a move to
+        // another container is one too.
+        let naming = |of: &str| -> Attributes {
+            split_rdns(Some(of))
                 .first()
                 .and_then(|rdn| rdn_pairs(Some(rdn)).into_iter().next())
                 .map(|p| (p.attribute, vec![unescape_dn_value(Some(&p.value))]))
                 .into_iter()
                 .collect()
         };
-        let renamed = if normalize_dn(Some(&superior))
+        let after = if normalize_dn(Some(&superior))
             == normalize_dn(Some(&parent_dn(Some(&dn))))
         {
             naming(&target)
         } else {
             Attributes::new()
         };
-        if let Some(e) =
-            self.protected_refusal(r, request, "rename", &naming(&dn), &renamed)
-        {
+        if let Some(e) = self.protected_refusal(
+            r,
+            request,
+            "rename",
+            &dn,
+            &naming(&dn),
+            &after,
+        ) {
             return Err(e);
         }
         if let Some(e) = self.key_refusal(r, "a rename", &dn, &target) {
@@ -3311,27 +3338,125 @@ for less with a filter, or raise ldap.sizeLimit"
     // `byMember`): a `member` or `uniqueMember` naming the DN, or a
     // `memberUid` naming `uid=<value>` under `ou=users`.
     fn groups_listing(&self, r: usize, key: &str) -> Vec<String> {
+        self.member_rows(r, key)
+            .into_iter()
+            .map(|(k, _, _)| k)
+            .collect()
+    }
+
+    // Every group listing the entry at a normalised DN, in the store's
+    // order: its key, itself, and the attributes that list it in
+    // [`MEMBER_ATTRIBUTES`]' order (`groupIndexNow()`'s `byMember`).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn member_rows(
+        &self,
+        r: usize,
+        key: &str,
+    ) -> Vec<(String, &Entry, Vec<&'static str>)> {
+        let Some(tree) = self.realms.get(r) else {
+            return Vec::new();
+        };
         let users = self.users_dn(r);
-        self.realms[r]
-            .entries
-            .iter()
+        let under_users = format!(",{}", normalize_dn(Some(&users)));
+        let mut found = tree.entries.holding(Field::Member, key);
+        if let Some(rdn) = key.strip_suffix(&under_users) {
+            found.extend(tree.entries.holding(Field::MemberUid, rdn));
+            found.sort_by_key(|(k, _)| tree.entries.get_index_of(*k));
+            found.dedup_by_key(|(k, _)| *k);
+        }
+        found
+            .into_iter()
             .filter(|(_, e)| {
                 !self.group_rule(r, &e.dn, &e.attributes).is_empty()
             })
-            .filter(|(_, e)| {
-                MEMBER_ATTRIBUTES.iter().any(|(name, uid)| {
-                    e.values(name).iter().any(|v| {
-                        let means = if *uid {
-                            format!("uid={v},{users}")
-                        } else {
-                            v.clone()
-                        };
-                        normalize_dn(Some(&means)) == key
+            .map(|(k, e)| {
+                let via = MEMBER_ATTRIBUTES
+                    .iter()
+                    .filter(|(name, uid)| {
+                        e.values(name).iter().any(|v| {
+                            let means = if *uid {
+                                format!("uid={v},{users}")
+                            } else {
+                                v.clone()
+                            };
+                            normalize_dn(Some(&means)) == key
+                        })
                     })
-                })
+                    .map(|(name, _)| *name)
+                    .collect::<Vec<_>>();
+                (k.to_string(), e, via)
             })
-            .map(|(k, _)| k.clone())
+            .filter(|(_, _, via)| !via.is_empty())
             .collect()
+    }
+
+    /// `groupsOfUser(key)`: the groups that LIST a person, one row per
+    /// group, sorted by normalised DN; the DN is the one the person would
+    /// have where no entry is stored.
+    ///
+    /// **THE GROUP'S LIST IS THE MEMBERSHIP (#1622).** An entry's own
+    /// `memberOf` is the back link of these rows and adds nothing: a value
+    /// no group backs — an import's, an `ldapmodify`'s before it was
+    /// refused — grants no group, and so no role. A PROJECTION's `memberOf`
+    /// is the exception, because its home cell wrote it from the home
+    /// cell's groups and this directory's groups do not list the person.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn groups_of_person(&self, r: usize, key: &str) -> PersonGroups {
+        let wanted = key.trim();
+        if wanted.is_empty() || self.realms.get(r).is_none() {
+            return PersonGroups::default();
+        }
+        let located = self.locate(r, wanted);
+        let dn = located.map(|e| e.dn.clone()).unwrap_or_else(|| {
+            // Only a NAME says where its entry would be: a subject has no
+            // DN, and what Node's certificate, DID and SPIFFE plans would
+            // build is a digest no group lists by hand.
+            if crate::uuid::dn_shaped(wanted)
+                || crate::uuid::did_shaped(wanted)
+                || wanted.to_lowercase().starts_with("spiffe://")
+                || wanted.to_lowercase().starts_with("urn:uuid:")
+            {
+                String::new()
+            } else {
+                format!("uid={},{}", wanted, self.users_dn(r))
+            }
+        });
+        let row = |key: String, e: &Entry, via: Vec<&'static str>| GroupRow {
+            key,
+            dn: e.dn.clone(),
+            cn: e
+                .first("cn")
+                .map(str::to_string)
+                .unwrap_or_else(|| Self::username_of_dn(&e.dn)),
+            rule: self.group_rule(r, &e.dn, &e.attributes),
+            via,
+        };
+        let mut groups: Vec<GroupRow> = self
+            .member_rows(r, &normalize_dn(Some(&dn)))
+            .into_iter()
+            .map(|(k, e, via)| row(k, e, via))
+            .collect();
+        let projection = located.filter(|e| {
+            e.origin.as_deref().unwrap_or("").starts_with("projection")
+        });
+        for value in projection.map(|e| e.values("memberof")).unwrap_or(&[]) {
+            let k = normalize_dn(Some(value));
+            let Some(e) = self.get(r, value) else {
+                continue;
+            };
+            if groups.iter().any(|g| g.key == k)
+                || self.group_rule(r, &e.dn, &e.attributes).is_empty()
+            {
+                continue;
+            }
+            groups.push(row(k, e, vec!["memberof"]));
+        }
+        groups.sort_by(|a, b| a.key.cmp(&b.key));
+        PersonGroups {
+            dn,
+            entry_found: located.is_some(),
+            groups,
+        }
     }
 
     // `writeGroupEntry()` for an existing group: putEntry() with the row's
@@ -3384,7 +3509,7 @@ for less with a filter, or raise ldap.sizeLimit"
             .unwrap_or_else(|| origin.to_string());
         let key = self.put_entry(r, dn, &attributes, Some(&origin), None)?;
         let now = self.clock.generalized_time();
-        if let Some(stored) = self.realms[r].entries.get_mut(&key) {
+        self.realms[r].entries.edit(&key, |stored| {
             stored.created_at = Some(created.clone());
             stored
                 .attributes
@@ -3392,7 +3517,7 @@ for less with a filter, or raise ldap.sizeLimit"
             stored
                 .attributes
                 .insert("modifytimestamp".to_string(), vec![now]);
-        }
+        });
         Ok(())
     }
 
@@ -3403,6 +3528,8 @@ for less with a filter, or raise ldap.sizeLimit"
         dn: &str,
         origin: &str,
     ) -> usize {
+        // The directory's own consequence (#2971), not the door's change.
+        let _own = ProtectedFields::enter_directory();
         let key = normalize_dn(Some(dn));
         let users = self.users_dn(r);
         let mut changed = 0;
@@ -3465,6 +3592,8 @@ for less with a filter, or raise ldap.sizeLimit"
         old_name: &str,
         new_name: &str,
     ) -> usize {
+        // The directory's own consequence (#2971), not the door's change.
+        let _own = ProtectedFields::enter_directory();
         let key = normalize_dn(Some(old_dn));
         let mut changed = 0;
         for group_key in self.groups_listing(r, &key) {
@@ -3537,6 +3666,8 @@ for less with a filter, or raise ldap.sizeLimit"
         to: &str,
         origin: &str,
     ) -> usize {
+        // The directory's own consequence (#2971), not the door's change.
+        let _own = ProtectedFields::enter_directory();
         let key = normalize_dn(Some(old_dn));
         let to = to.trim().to_string();
         if key.is_empty() || key == normalize_dn(Some(&to)) {
@@ -3631,8 +3762,10 @@ for less with a filter, or raise ldap.sizeLimit"
                 }
                 self.keep_service_account_class(&mut working);
                 working.insert("modifytimestamp".to_string(), vec![now]);
-                if let Some(entry) = self.realms[r].entries.get_mut(&skey) {
-                    entry.attributes = working;
+                let edited = self.realms[r]
+                    .entries
+                    .edit(&skey, |entry| entry.attributes = working);
+                if edited.is_some() {
                     changed += 1;
                 }
                 self.touched(r, &skey);

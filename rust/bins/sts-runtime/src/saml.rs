@@ -39,6 +39,7 @@ use sts_saml::assertion::XmlSigner;
 use sts_saml::metadata::{self, MetadataInputs, Published};
 use sts_saml::signing_failure::SigningFailure;
 use sts_store::persistence::Persistence;
+use sts_threads::crypto::CryptoPool;
 
 /// What the back channel presents: each listener certificate (PEM) with
 /// the chain the first is stored with, and the service Root.
@@ -81,6 +82,9 @@ pub struct SamlStack {
     /// `saml2_sso.pendingRequests`.
     pub pending: RealmMap<Json>,
     back_channel: OnceLock<BackChannel>,
+    /// The threads a document is signed on: `XmlSigner` signs where it is
+    /// called, so the caller is there.
+    crypto: Arc<CryptoPool>,
 }
 
 /// `settingList()`: an array, or a comma-separated string.
@@ -176,6 +180,7 @@ impl SamlStack {
         persistence: Arc<Persistence>,
         lifecycle: &Arc<RealmLifecycle>,
         handles: &Arc<StoreHandles>,
+        crypto: Arc<CryptoPool>,
     ) -> Arc<SamlStack> {
         let spec = |handle: &str| StoreSpec {
             retain: Retain::Age,
@@ -197,6 +202,7 @@ impl SamlStack {
                 spec("saml2_sso.pendingRequests"),
             ),
             back_channel: OnceLock::new(),
+            crypto,
         })
     }
 
@@ -357,7 +363,7 @@ impl SamlStack {
                 metadata::METADATA_PATH,
                 axum::routing::get(move |r: AxumRequest| {
                     let (me, http) = (me.clone(), http.clone());
-                    async move { me.serve_metadata(&http, r) }
+                    async move { me.serve_metadata(&http, r).await }
                 }),
             )
     }
@@ -370,8 +376,8 @@ impl SamlStack {
     }
 
     /// `serveMetadata()` for the unscoped document.
-    fn serve_metadata(
-        &self,
+    async fn serve_metadata(
+        self: Arc<Self>,
         http: &sts_http::HttpLayer,
         request: AxumRequest,
     ) -> Response {
@@ -387,9 +393,15 @@ impl SamlStack {
             &prefix,
         );
         let issuer = issuer_of(&self.settings, &base);
-        let body = match self.metadata_document(&base, &issuer) {
-            Ok(body) => body,
-            Err(failure) => return metadata_signing_failed(&failure),
+        let me = self.clone();
+        let made = self
+            .crypto
+            .run(move || me.metadata_document(&base, &issuer))
+            .await;
+        let body = match made {
+            Ok(Ok(body)) => body,
+            Ok(Err(failure)) => return metadata_signing_failed(failure.code),
+            Err(e) => return metadata_signing_failed(e.code()),
         };
         let (artifacts, pending) = self.counts();
         tracing::debug!(
@@ -414,7 +426,7 @@ impl SamlStack {
 
 /// `metadataSigningFailed()` (#1865): a 500 and no document, never the
 /// unsigned one in its place.
-fn metadata_signing_failed(failure: &SigningFailure) -> Response {
+fn metadata_signing_failed(code: sts_core::errors::ErrorCode) -> Response {
     sts_http::mark(
         (
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
@@ -429,7 +441,7 @@ fn metadata_signing_failed(failure: &SigningFailure) -> Response {
              not served.\n",
         )
             .into_response(),
-        failure.code,
+        code,
     )
 }
 

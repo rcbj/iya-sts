@@ -53,9 +53,11 @@ use sts_credentials::webauthn::enrolment::{
     declare_pending_keys, KeyDoors, KeyDoorsDeps,
 };
 use sts_credentials::webauthn::policy::WebauthnPolicy;
+use sts_directory::{AccountLock, Field, LiveIndex};
 use sts_store::model::StoredEntry;
-use sts_store::persistence::{LiveDirectory, MemoryDirectory, Persistence};
+use sts_store::persistence::{MemoryDirectory, Persistence};
 use sts_store::shadow::EntryLookup;
+use sts_store::windows::StoreWindows;
 
 use crate::door::AuthnApi;
 use crate::flow::SignIn;
@@ -172,6 +174,8 @@ impl cred_ports::Environment for Environment {
 /// a person's entry.
 pub struct DirectoryPorts {
     pub directory: Arc<MemoryDirectory>,
+    /// Who a name, a subject or a passkey's handle is, one per process.
+    pub index: Arc<LiveIndex>,
     pub persistence: Arc<Persistence>,
     pub registry: Arc<RealmRegistry>,
     pub settings: Arc<Settings>,
@@ -204,10 +208,24 @@ impl DirectoryPorts {
         )
     }
 
-    /// `existingUserEntry(name)`: the person's entry, by its `uid` DN.
+    /// `locateEntry(name)` for a person: by their subject (a token's or a
+    /// session's `urn:uuid:<entryUUID>`), else `existingUserEntry(name)`,
+    /// by the `uid` DN. Until #444's phase 2b a subject was looked up as a
+    /// NAME and never found, so a disabled person's live session and their
+    /// `/admin-api` token were both honoured.
     fn person(&self, name: &str) -> Option<(String, String, StoredEntry)> {
         if name.trim().is_empty() {
             return None;
+        }
+        if name
+            .trim()
+            .get(..9)
+            .is_some_and(|p| p.eq_ignore_ascii_case("urn:uuid:"))
+        {
+            let entry = self.entry_by_uuid(name)?;
+            let (realm, _) = self.realm();
+            let key = entry.dn.to_lowercase();
+            return Some((realm, key, entry));
         }
         let (realm, key) = self.key_of(name);
         if let Some(e) = self.directory.entry_at(&realm, &key) {
@@ -217,18 +235,25 @@ impl DirectoryPorts {
         // under (`usernameKeysOf()`: a `uid` value or a live `stsPseudonym`,
         // #644), in the realm's users container (#444, the `apis5` slice).
         let wanted = name.trim().to_lowercase();
-        let (_, base) = self.realm();
+        self.person_filed(Field::Name, &wanted, &|_| true)
+    }
+
+    // The first person directly under the realm's users container filed
+    // under a value, and holding what `test` asks.
+    fn person_filed(
+        &self,
+        field: Field,
+        value: &str,
+        test: &dyn Fn(&StoredEntry) -> bool,
+    ) -> Option<(String, String, StoredEntry)> {
+        let (realm, base) = self.realm();
         let users = format!(",ou=users,{}", base).to_lowercase();
-        let named = |e: &StoredEntry, a: &str| {
-            e.attributes.get(a).is_some_and(|v| {
-                v.iter().any(|x| x.trim().to_lowercase() == wanted)
-            })
-        };
-        self.directory
-            .find_in(&realm, &|k: &str, e: &StoredEntry| {
-                k.ends_with(&users)
-                    && !k[..k.len() - users.len()].contains(',')
-                    && (named(e, "uid") || named(e, "stspseudonym"))
+        self.index
+            .holding(&realm, field, value)
+            .into_iter()
+            .find(|(k, e)| {
+                k.strip_suffix(&users).is_some_and(|n| !n.contains(','))
+                    && test(e)
             })
             .map(|(k, e)| (realm, k, e))
     }
@@ -286,45 +311,32 @@ impl DirectoryPorts {
 
     /// `webauthnUserHandleOwner(handle)` (#474): the person whose entry
     /// holds the handle, in either lane. A walk of the realm's people
-    /// where Node keeps an index (`userHandleIndexes()`).
+    /// from the index Node keeps too (`userHandleIndexes()`).
     #[tracing::instrument(level = "trace", skip_all)]
     pub(crate) fn user_handle_owner(&self, handle: &str) -> String {
         if handle.is_empty() {
             return String::new();
         }
-        let (realm, base) = self.realm();
-        let users = format!(",ou=users,{}", base).to_lowercase();
-        self.directory
-            .realm_entries(&realm)
-            .into_iter()
-            .find(|(k, e)| {
-                k.ends_with(&users)
-                    && (first(e, "stsWebauthnUserHandle").as_deref()
+        self.person_filed(Field::UserHandle, handle, &|e| {
+            first(e, "stsWebauthnUserHandle").is_some_and(|h| {
+                h == handle
+                    || first(e, "stsWebauthnPqcUserHandle").as_deref()
                         == Some(handle)
-                        || (first(e, "stsWebauthnUserHandle").is_some()
-                            && first(e, "stsWebauthnPqcUserHandle").as_deref()
-                                == Some(handle)))
             })
-            .and_then(|(_, e)| first(&e, "uid"))
-            .unwrap_or_default()
+        })
+        .and_then(|(_, _, e)| first(&e, "uid"))
+        .unwrap_or_default()
     }
 
     fn entry_by_uuid(&self, subject: &str) -> Option<StoredEntry> {
         let wanted = subject.trim().to_lowercase();
-        let wanted = wanted
-            .strip_prefix("urn:uuid:")
-            .unwrap_or(&wanted)
-            .to_string();
-        let (realm, base) = self.realm();
-        let users = format!(",ou=users,{}", base).to_lowercase();
-        // Under the directory's lock, copying only the hit.
-        self.directory
-            .find_in(&realm, &|k: &str, e: &StoredEntry| {
-                k.ends_with(&users)
-                    && first(e, "entryUUID")
-                        .is_some_and(|u| u.to_lowercase() == wanted)
-            })
-            .map(|(_, e)| e)
+        let wanted = wanted.strip_prefix("urn:uuid:").unwrap_or(&wanted);
+        // The value the entry has now, and then one it had before
+        // (`entryByUuid()`: a primary before an alias).
+        [Field::Uuid, Field::UuidAlias]
+            .into_iter()
+            .find_map(|f| self.person_filed(f, wanted, &|_| true))
+            .map(|(_, _, e)| e)
     }
 }
 
@@ -382,9 +394,31 @@ impl authn_ports::People for DirectoryPorts {
 const ADMINISTRATIVE_LOCK: &str = "000001010000Z";
 
 impl authn_ports::Accounts for DirectoryPorts {
-    fn is_disabled(&self, who: &str) -> bool {
-        self.person(who).is_some_and(|(_, _, e)| {
-            first(&e, "pwdAccountLockedTime").is_some()
+    /// `accountState.disabledState(who)`: asked of the name a door holds —
+    /// a username, a token's `sub`, a `name@REALM` — and then of the key it
+    /// is filed under. THE LIVE DIRECTORY IS THIS PROCESS'S MEMORY and its
+    /// read cannot fail today, so `Unknown` is what a directory read through
+    /// the store will answer here; the doors above treat it already.
+    fn disabled_state(&self, who: &str) -> AccountLock {
+        let raw = who.trim();
+        if raw.is_empty() || raw == "anonymous" {
+            return AccountLock::Enabled;
+        }
+        let read = |name: &str| {
+            match cred_ports::CredentialDirectory::read_account_disabled(
+                self, name,
+            ) {
+                Ok(disabled) => AccountLock::of(disabled),
+                Err(_) => AccountLock::Unknown,
+            }
+        };
+        read(raw).or_keyed(|| {
+            let key = sts_directory::funnel::plain_identity_key(raw);
+            if key == raw {
+                AccountLock::Enabled
+            } else {
+                read(&key)
+            }
         })
     }
 
@@ -440,7 +474,9 @@ impl cred_ports::CredentialDirectory for DirectoryPorts {
     }
 
     fn read_account_disabled(&self, name: &str) -> Hook<bool> {
-        Ok(authn_ports::Accounts::is_disabled(self, name))
+        Ok(self.person(name).is_some_and(|(_, _, e)| {
+            first(&e, "pwdAccountLockedTime").is_some()
+        }))
     }
 
     /// `writeAccountDisabled(key, value)`: `writePersonFlag(key,
@@ -966,6 +1002,13 @@ impl SignInFacts for Facts {
         false
     }
 
+    fn keyed_digest(&self, label: &str, text: &str) -> Option<String> {
+        self.directory
+            .persistence
+            .data_keys()
+            .keyed_digest(label, text)
+    }
+
     fn clear_password_reset(&self, username: &str) -> bool {
         self.directory
             .write(username, "pwdReset", None)
@@ -1036,6 +1079,8 @@ pub struct SignInStack {
 
 /// What the composition root hands [`SignInStack::declare`].
 pub struct RuntimeParts {
+    /// The live directory's index, shared with the runtime's own readers.
+    pub index: Arc<LiveIndex>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
@@ -1053,6 +1098,8 @@ pub struct RuntimeParts {
     /// The audit log the session core's and the ceremonies' rows land in
     /// (`common/audit.js`); `None` writes them to the log.
     pub audit: Option<Arc<sts_audit::AuditLog>>,
+    /// The threads passwords are hashed on.
+    pub crypto: Arc<sts_threads::crypto::CryptoPool>,
 }
 
 impl SignInStack {
@@ -1067,6 +1114,7 @@ impl SignInStack {
         });
         let directory = Arc::new(DirectoryPorts {
             directory: parts.directory.clone(),
+            index: parts.index.clone(),
             persistence: parts.persistence.clone(),
             registry: parts.registry.clone(),
             settings: parts.settings.clone(),
@@ -1140,7 +1188,13 @@ impl SignInStack {
             &parts.lifecycle,
             &parts.handles,
         ));
-        let limits = Arc::new(RateLimiter::new(env.clone(), buckets()));
+        // The refused passwords every node counts (#1590). Filled here and
+        // not by the caller, so no stack can be built that counts alone by
+        // an omission; without a shared store the windows say so.
+        let limits = Arc::new(
+            RateLimiter::new(env.clone(), buckets())
+                .shared_by(Arc::new(StoreWindows::new(&parts.persistence))),
+        );
         let keys = Arc::new(KeyDoors::new(KeyDoorsDeps {
             credentials: credentials.clone(),
             env: env.clone(),
@@ -1162,6 +1216,7 @@ impl SignInStack {
             stores: PendingStores::declare(&parts.lifecycle, &parts.handles),
             sessions: sessions.clone(),
             credentials,
+            crypto: parts.crypto,
             limits,
             facts: Arc::new(Facts {
                 env: env.clone(),

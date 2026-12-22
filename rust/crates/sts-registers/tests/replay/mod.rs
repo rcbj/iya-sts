@@ -396,11 +396,7 @@ impl Credentials for Replay {
     fn account_disabled_state(&self, name: &str) -> AccountLock {
         let state =
             self.answer("credentials", "accountDisabledState", json!([name]));
-        match state.as_str() {
-            Some("disabled") => AccountLock::Disabled,
-            Some("enabled") => AccountLock::Enabled,
-            _ => AccountLock::Unknown,
-        }
+        AccountLock::named(state.as_str().unwrap_or(""))
     }
     fn set_account_disabled(
         &self,

@@ -11,8 +11,10 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+sts-threads.workspace = true
 sts-core.workspace = true
 sts-crypto.workspace = true
+sts-directory.workspace = true
 sts-model.workspace = true
 sts-oauth.workspace = true
 sts-store.workspace = true
@@ -34,7 +36,6 @@ tracing.workspace = true
 openssl.workspace = true
 hyper.workspace = true
 tower = { version = "0.5", features = ["util"] }
-sts-directory.workspace = true
 
 [lints]
 workspace = true
