@@ -1467,8 +1467,11 @@ const FIXED_STEPS = {
   'build-container.yml/build': {
     // #3119: rule 6 reads develop's VERSION as well as main's, failing
     // closed when either cannot be read, and passes both to
-    // release-floats.js --line (was 6280e35766f59c46).
-    'Work out the release': '686162681174c1c4'
+    // release-floats.js --line (was 6280e35766f59c46, then
+    // 686162681174c1c4); and on main it asks release-floats.js
+    // --main-release, rule 6's main-side half (the reviews of #3122 and
+    // #3123).
+    'Work out the release': '50bcdc086a9ea634'
   },
   'build-container.yml/release': {
     'Check the release is still this run\'s': '6bc64807a0892799',
@@ -2218,6 +2221,13 @@ function mutants(texts) {
       replaceOnce(b, '                --develop-version ' +
         '"${develop_version}" </dev/null \\\n', '                ' +
         '</dev/null \\\n'),
+      /the fixed step \*Work out the release\* changed/],
+    // Rule 6's main-side half (#3119): main asks whether its line has a
+    // maintenance branch before it releases.
+    ['the main-side line check removed from *Work out the release*', B,
+      replaceOnce(b, '              node tests/tools/release-floats.js ' +
+        '--main-release \\\n', '              true || node ' +
+        'tests/tools/release-floats.js --main-release \\\n'),
       /the fixed step \*Work out the release\* changed/],
     ['`--main` dropped from *Work out the release*', B,
       replaceOnce(b, '              on_main=--main\n', '              :\n'),
