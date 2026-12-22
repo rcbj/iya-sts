@@ -1569,6 +1569,52 @@ function withoutCertificateText(signatureXml) {
 // verified since 2026-09-17** — see the SignedInfo note further down, where
 // the in-scope namespace declarations are put back before the engine reads it.
 // ---------------------------------------------------------------------------
+// WHAT A ds:Signature MAY HOLD BESIDES ITS SignedInfo (2026-12-22): the
+// parts of a signature value and of a key, and nothing else. The enveloped
+// transform takes the Signature out before the element is digested, so
+// nothing in it but the SignedInfo is vouched for, while a reader of the
+// verified element looks among all its descendants, by local name. A name
+// that is not one of these is therefore refused rather than ignored, and
+// ds:Object with it (SAML 2.0 errata E91). None of these is a name a SAML
+// or WS-Federation reader looks for outside a key.
+const SIGNATURE_PART_NAMES = Object.freeze(['SignatureValue', 'KeyInfo',
+  'KeyName', 'KeyValue', 'MgmtData', 'RetrievalMethod', 'KeyInfoReference',
+  'Transforms', 'Transform', 'RSAKeyValue', 'Modulus', 'Exponent',
+  'DSAKeyValue', 'P', 'Q', 'G', 'Y', 'J', 'X', 'Seed', 'PgenCounter',
+  'ECKeyValue', 'ECDSAKeyValue', 'DomainParameters', 'NamedCurve',
+  'PublicKey', 'DEREncodedKeyValue', 'X509Data', 'X509Certificate',
+  'X509IssuerSerial', 'X509IssuerName', 'X509SerialNumber', 'X509SKI',
+  'X509SubjectName', 'X509CRL', 'X509Digest', 'OCSPResponse', 'PGPData',
+  'PGPKeyID', 'PGPKeyPacket', 'SPKIData', 'SPKISexp',
+  'SecurityTokenReference', 'KeyIdentifier', 'Reference']);
+
+/**
+ * Names the first element in a ds:Signature, outside its SignedInfo, that is
+ * not a part of a signature or a key.
+ *
+ * @param sigEl - the ds:Signature
+ * @returns the element's local name, or ''
+ */
+function strangerInSignature(sigEl) {
+  log.debug("Entering strangerInSignature().");
+  for (let c = sigEl.firstChild; c; c = c.nextSibling) {
+    if (c.nodeType !== 1 ||
+        (c.localName === 'SignedInfo' && c.namespaceURI === DS_NS)) {
+      continue;
+    }
+    const inside = c.getElementsByTagName('*');
+    for (let i = -1; i < inside.length; i++) {
+      const el = i < 0 ? c : inside[i];
+      if (SIGNATURE_PART_NAMES.indexOf(el.localName) < 0) {
+        log.debug("Leaving strangerInSignature(). " + el.localName);
+        return String(el.localName || el.nodeName);
+      }
+    }
+  }
+  log.debug("Leaving strangerInSignature(). None.");
+  return '';
+}
+
 /**
  * Verifies the signature on one named element and on no other, against the
  * certificates the caller trusts. It answers rather than throws.
@@ -1680,6 +1726,17 @@ function verifyXmlSignature(xml, opts) {
     return errorCodes.mark({ ok: false, present: true,
              why: 'the signature on this <' + wanted + '> cannot be ' +
                   'checked: ' + parts.problem }, 'STS-KEYS-0267');
+  }
+
+  // NOTHING IN THE SIGNATURE BUT A SIGNATURE: see SIGNATURE_PART_NAMES.
+  const stranger = strangerInSignature(sigEl);
+  if (stranger) {
+    log.debug('Leaving verifyXmlSignature(). A stranger in the Signature.');
+    return errorCodes.mark({ ok: false, present: true,
+             why: 'the signature on this <' + wanted + '> cannot be ' +
+                  'checked: its ds:Signature carries a <' + stranger +
+                  '>, which is no part of a signature or a key' },
+                           'STS-KEYS-0267');
   }
 
   // The reference must name THIS element. A signature whose reference points
@@ -1834,8 +1891,11 @@ function verifyXmlSignature(xml, opts) {
   try {
     // Always with the caller's key, through `verifier`: the engine's own
     // key paths (a KeyInfo certificate, an RSAKeyValue) are never reached.
+    // The Reference was checked against this element's id above, and the
+    // element digested is this one, whatever else carries the id.
     result = xmldsig.verifyXml(signatureXml, {
       referencedXml: referencedXml,
+      firstReferenceIsRoot: true,
       allowedTransforms: XML_ACCEPTED_TRANSFORMS,
       verifier: function (octets, signatureBytes) {
         return verifyXmlSignatureValue(signatureMethod, found.key,

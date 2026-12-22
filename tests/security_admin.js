@@ -22,7 +22,9 @@
 //      only, a realm's bootstrap administrator is not seeded into the role,
 //      and the two readers the gate asks;
 //   D. issuance: held ∩ carried — a holder's token carrying admin:security is
-//      SECURITY_ADMIN, an Admin Write holder's is not.
+//      SECURITY_ADMIN, an Admin Write holder's is not;
+//   E. the directory's own door: a write that makes or changes a group of
+//      the role's name, wherever it sits, is refused to Admin Write.
 //
 // The HTTP half — the gate refusing Admin Write a policy save, with
 // xacml.enforceAccess off too — is `tests/protocol/sts_security_admin.js`.
@@ -60,6 +62,9 @@ function hooks() {
   return {
     securityGroup: function () {
       return 'security-admin';
+    },
+    isSecurityGroup: function (name) {
+      return /^cn=security-admin,/i.test(name);
     },
     holdsSecurity: function (name) {
       return name === HOLDER;
@@ -182,6 +187,22 @@ function classifier(t) {
   t.equal(kindOf('POST', '/admin/groups', 'add-member',
                  { group: 'developers', member: 'x' }), null,
           'B15. to another group, not');
+  ['add-member', 'add-owner', 'remove-owner', 'set-mail'].forEach(
+    function (action) {
+      t.equal(kindOf('POST', '/admin/groups', action,
+                     { group: 'cn=security-admin,ou=groups,dc=x',
+                       member: 'x', owner: 'x' }), 'role',
+              'B15a. ' + action + ' on the role\'s group named by its DN');
+    });
+  t.equal(kindOf('POST', '/admin/groups', 'add-member',
+                 { group: 'cn=developers,ou=groups,dc=x', member: 'x' }),
+          null, 'B15b. on another group by its DN, not');
+  t.equal(JSON.stringify([
+    SecurityOperations.rdnNames('CN = a\\2cb\\+c+ou=z,cn=d', 'cn'),
+    SecurityOperations.rdnNames('cn=Jos\\c3\\a9', 'cn'),
+    SecurityOperations.rdnNames('uid=a,cn=b', 'cn')]),
+          JSON.stringify([[' a,b+c'], ['Jos\u00e9'], []]),
+          'B15c. rdnNames() reads the first RDN\'s value, unescaped');
 
   t.equal(kindOf('POST', '/admin/groups', 'set-policy',
                  { group: GROUP, attribute: 'stsPasswordPolicy',
@@ -299,6 +320,21 @@ function roster(t, realm) {
   t.check(adminRbac.groupValues('security-admin', 'cn', realm.id)
             .join().toLowerCase() === 'security-admin',
           'C7. groupValues() reads the role\'s group', groupDn);
+  t.check(adminRbac.groupValues(groupDn, 'cn', realm.id)
+            .join().toLowerCase() === 'security-admin',
+          'C8. by its DN too, as the group writers take either');
+  const other = realms.run(realm, function () {
+    ldap.createGroup('sa-other-' + RUN, {});
+    return ldap.groupDnFor('sa-other-' + RUN);
+  });
+  const spelled = groupDn.toUpperCase().replace(/,/g, ', ');
+  const asked = ['security-admin', ' Security-Admin ', groupDn, spelled,
+                 'sa-other-' + RUN, other, 'cn=nobody,' + groupDn, ''];
+  t.equal(asked.map(function (name) {
+    return adminRbac.isSecurityGroup(name, realm.id);
+  }).join(), 'true,true,true,true,false,false,false,false',
+          'C9. isSecurityGroup() answers for the role\'s group by cn and ' +
+          'by DN, in any spelling, and for no other', JSON.stringify(asked));
   log.debug("Leaving roster().");
   return { holder: holder, writer: writer };
 }
@@ -366,11 +402,223 @@ function hardwareTokens(t) {
   log.debug("Leaving hardwareTokens().");
 }
 
+// F. AN LDIF IMPORT is read by the importer's parser: folded, base64 and
+// with an option.
+function imports(t) {
+  log.debug("Entering imports().");
+  const names = SecurityOperations.referenceAttributes('person');
+  const attribute = names[0];
+  const dn = 'dn: uid=sa-ldif,ou=users,dc=example,dc=com\n';
+  const kind = function (path, text) {
+    log.debug("Entering kind().");
+    const answer = SecurityOperations.classify({ method: 'POST', path: path,
+      action: 'import-ldif', body: { ldif: text } }, hooks());
+    log.debug("Leaving kind().");
+    return answer && answer.kind;
+  };
+  [['plain', attribute + ': weak\n'],
+   ['folded', attribute.slice(0, 3) + '\n ' + attribute.slice(3) +
+     ': weak\n'],
+   ['base64', attribute + ':: ' + Buffer.from('weak').toString('base64') +
+     '\n'],
+   ['with an option', attribute + ';x: weak\n']].forEach(function (row, i) {
+    t.equal(kind('/admin/users', dn + row[1]), 'reference',
+            'F' + (i + 1) + '. an import naming a policy, ' + row[0]);
+  });
+  t.equal(kind('/admin/users', dn + 'cn: a\n'), null,
+          'F5. one naming none is not');
+  const app = SecurityOperations.referenceAttributes('application')[0];
+  t.equal(kind('/admin/applications', 'dn: cn=a,ou=applications\n' +
+               app.slice(0, 3) + '\n ' + app.slice(3) + ': weak\n'),
+          'reference', 'F6. nor an application\'s, folded');
+  log.debug("Leaving imports().");
+}
+
+// E. THE DIRECTORY'S OWN DOOR, in product mode: every write that would make
+// or change a group of the role's name is a Security Administrator's,
+// wherever the group sits, because the roster reads a group by its cn.
+function socket(t) {
+  log.debug("Entering socket().");
+  t.log.info('=== E. the LDAP door ===');
+  const writer = 'sa-ldap-writer-' + RUN;
+  const keeper = 'sa-ldap-keeper-' + RUN;
+  const cn = String(config.value('admin.securityGroup'));
+  const plainDn = ldap.groupDnFor('sa-plain-' + RUN);
+  // The realm's own base: a group by its objectClass, outside ou=groups.
+  const base = ldap.usersDn().replace(/^[^,]+,/, '');
+  const elsewhere = 'cn=' + cn + ',' + base;
+  ldap.createUser(writer, { invent: false, attributes: {} });
+  ldap.createUser(keeper, { invent: false, attributes: {} });
+  const writerDn = ldap.objectFor(writer).entry.dn;
+  const keeperDn = ldap.objectFor(keeper).entry.dn;
+  adminRbac.grant(writer, 'write', { via: 'test' });
+  adminRbac.grant(keeper, 'write', { via: 'test' });
+  adminRbac.grant(keeper, 'security', { via: 'test' });
+  const ask = function (operation, spec, as) {
+    log.debug("Entering ask(). " + operation);
+    const out = ldap.performOperation(operation, Object.assign({
+      boundDn: as || writerDn, channel: 'ldaps' }, spec));
+    log.debug("Leaving ask().");
+    return out;
+  };
+  const group = function (name, member) {
+    log.debug("Entering group().");
+    log.debug("Leaving group().");
+    return [{ type: 'objectClass', values: ['top', 'groupOfNames'] },
+            { type: 'cn', values: [name] },
+            { type: 'member', values: [member || writerDn] }];
+  };
+  const refused = function (out) {
+    log.debug("Entering refused().");
+    log.debug("Leaving refused().");
+    return !!out && out.ok === false &&
+      out.errorName === 'InsufficientAccessRightsError' &&
+      adminRbac.holdsSecurity(writer, realms.DEFAULT_ID) === false;
+  };
+  config.setOverride('global.mode', 'product');
+  try {
+    const add = ask('add', { dn: elsewhere, attributes: group(cn) });
+    t.check(refused(add), 'E1. Admin Write may not add a group of the ' +
+            'role\'s name outside ou=groups', JSON.stringify(add));
+    const named = ask('add', { dn: 'cn=sa-cover-' + RUN + ',' + base,
+                               attributes: group(cn) });
+    t.check(refused(named), 'E2. nor one whose cn value is that name under ' +
+            'another DN', JSON.stringify(named));
+    const plain = ask('add', { dn: plainDn,
+                               attributes: group('sa-plain-' + RUN) });
+    t.check(plain.ok === true, 'E3. it may add an ordinary group (the ' +
+            'control)', JSON.stringify(plain));
+    [cn, cn.toUpperCase(), cn.replace('s', '\\73')].forEach(
+      function (name) {
+        const renamed = ask('modifyDN', { dn: plainDn,
+          newRdn: 'cn=' + name, newSuperior: base,
+          deleteOldRdn: true });
+        t.check(refused(renamed), 'E4. it may not rename that group to cn=' +
+                name, JSON.stringify(renamed));
+      });
+    const modified = ask('modify', { dn: plainDn, changes: [
+      { operation: 'replace', modification: { type: 'cn',
+        values: [cn] } }] });
+    t.check(refused(modified), 'E5. nor give it that cn by a modify',
+            JSON.stringify(modified));
+    const allowed = ask('add', { dn: elsewhere,
+                                 attributes: group(cn, keeperDn) }, keeperDn);
+    t.check(allowed.ok === true, 'E6. a Security Administrator may',
+            JSON.stringify(allowed));
+    const later = ask('modify', { dn: elsewhere, changes: [
+      { operation: 'add', modification: { type: 'member',
+        values: [writerDn] } }] });
+    t.check(refused(later), 'E7. and Admin Write may not ' +
+            'change its members', JSON.stringify(later));
+    // A GROUP KEPT UNDER THE ROLE'S GROUP IS NOT IT, whether it has no cn
+    // or an empty one, and moving one there makes nobody anything.
+    const roleDn = ldap.groupDnFor(cn);
+    const holds = function () {
+      log.debug("Entering holds().");
+      log.debug("Leaving holds().");
+      return adminRbac.holdsSecurity(writer, realms.DEFAULT_ID);
+    };
+    ask('add', { dn: 'ou=sa-a,' + roleDn, attributes: [
+      { type: 'objectClass', values: ['top', 'groupOfNames'] },
+      { type: 'member', values: [writerDn] }] });
+    t.check(!holds(), 'E8. a member of a group with no cn under the role\'s ' +
+            'group holds nothing');
+    ask('add', { dn: 'ou=sa-b,' + roleDn, attributes: [
+      { type: 'objectClass', values: ['top', 'groupOfNames'] },
+      { type: 'cn', values: [''] },
+      { type: 'member', values: [writerDn] }] });
+    t.check(!holds(), 'E9. nor of one with an empty cn');
+    ask('modifyDN', { dn: plainDn, newRdn: 'ou=sa-c', newSuperior: roleDn,
+                      deleteOldRdn: true });
+    t.check(!holds(), 'E10. nor of one moved there');
+    t.equal(adminRbac.isSecurityGroup('ou=sa-a,' + roleDn), false,
+            'E11. and the management API reads it as the directory does');
+    // THE ROLE'S ENTRY IN THE REGISTER, by each of its names.
+    const register = 'ou=roles,' + base;
+    [['add', { dn: 'cn=security_admin,' + register, attributes: [
+        { type: 'objectClass', values: ['top', 'stsRole'] },
+        { type: 'roleMemberApplication', values: ['sa-app'] }] }],
+     ['add', { dn: 'cn=sa-role,' + register, attributes: [
+        { type: 'objectClass', values: ['top', 'stsRole'] },
+        { type: 'cn', values: ['SECURITY_ADMIN'] },
+        { type: 'roleMemberApplication', values: ['sa-app'] }] }],
+     ['modify', { dn: 'cn=SECURITY_ADMIN,' + register, changes: [
+        { operation: 'add', modification: { type: 'roleMemberApplication',
+          values: ['sa-app'] } }] }],
+     ['modifyDN', { dn: plainDn, newRdn: 'cn=SECURITY_ADMIN',
+                    newSuperior: register, deleteOldRdn: true }]
+    ].forEach(function (row, i) {
+      const out = ask(row[0], row[1]);
+      t.check(refused(out), 'E' + (12 + i) + '. Admin Write may not ' +
+              row[0] + ' the register\'s SECURITY_ADMIN', JSON.stringify(out));
+    });
+    // A MOVE INTO A POLICY CONTAINER makes a policy, as an add there does.
+    // A ROLE IS AN ENTRY'S, NOT A NAME'S: nobody takes a holder's name, and
+    // an entry carrying one outside ou=users holds nothing by it.
+    const replaceUid = function (dn, uid, as) {
+      log.debug("Entering replaceUid().");
+      const out = ask('modify', { dn: dn, changes: [{ operation: 'replace',
+        modification: { type: 'uid', values: [uid] } }] }, as);
+      log.debug("Leaving replaceUid().");
+      return out;
+    };
+    const taken = function (out) {
+      log.debug("Entering taken().");
+      log.debug("Leaving taken().");
+      return !!out && out.ok === false &&
+        out.errorName === 'EntryAlreadyExistsError';
+    };
+    [keeper, keeper.toUpperCase()].forEach(function (name) {
+      const borrowed = replaceUid(writerDn, name);
+      t.check(taken(borrowed), 'E17. Admin Write may not take the uid ' + name,
+              JSON.stringify(borrowed));
+    });
+    const other = 'uid=sa-other-' + RUN + ',' + base;
+    ask('add', { dn: other, attributes: [
+      { type: 'objectClass', values: ['top', 'account'] },
+      { type: 'uid', values: [keeper] }] });
+    const byName = ask('add', { dn: 'cn=sa-by-name,ou=passwordPolicies,' +
+      base, attributes: [{ type: 'objectClass', values: ['top'] }] }, other);
+    t.check(byName.ok === false &&
+            byName.errorName === 'InsufficientAccessRightsError',
+            'E18. an entry elsewhere carrying a holder\'s uid holds nothing',
+            JSON.stringify(byName));
+    const movedIn = ask('modifyDN', { dn: other, newRdn: 'uid=sa-in-' + RUN,
+      newSuperior: ldap.usersDn(), deleteOldRdn: false });
+    t.check(taken(movedIn), 'E19. nor may it be moved among the people',
+            JSON.stringify(movedIn));
+    const own = replaceUid(writerDn, writer);
+    t.check(own.ok === true, 'E20. a person keeps their own uid (the control)',
+            JSON.stringify(own));
+    ldap.performOperation('del', { dn: other, boundDn: keeperDn,
+                                   channel: 'ldaps' });
+    const moved = ask('modifyDN', { dn: plainDn, newRdn: 'cn=sa-policy',
+      newSuperior: 'ou=passwordPolicies,' + base, deleteOldRdn: true });
+    t.check(refused(moved), 'E16. nor move an entry into a policy container',
+            JSON.stringify(moved));
+  } finally {
+    config.setOverride('global.mode', 'development');
+    const under = ',' + ldap.groupDnFor(cn);
+    ['ou=sa-a' + under, 'ou=sa-b' + under, 'ou=sa-c' + under, elsewhere,
+     plainDn].forEach(function (dn) {
+      ldap.performOperation('del', { dn: dn, boundDn: keeperDn,
+                                     channel: 'ldaps' });
+    });
+    config.clearOverride('global.mode');
+    adminRbac.revoke(writer, 'write', { via: 'test' });
+    adminRbac.revoke(keeper, 'security', { via: 'test' });
+    adminRbac.revoke(keeper, 'write', { via: 'test' });
+  }
+  log.debug("Leaving socket().");
+}
+
 async function run(t) {
   log.debug("Entering run().");
   tables(t);
   classifier(t);
   hardwareTokens(t);
+  imports(t);
+  socket(t);
   const realm = realms.create({ id: 'sa-' + RUN,
                                 name: 'security admin ' + RUN }).realm;
   try {

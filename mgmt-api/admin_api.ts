@@ -12684,6 +12684,11 @@ class AdminApi {
         return String(config.value(SecurityOperations.SECURITY_GROUP_SETTING) ||
                       '');
       },
+      isSecurityGroup: function (group) {
+        log.debug("Entering isSecurityGroup().");
+        log.debug("Leaving isSecurityGroup().");
+        return rbac.isSecurityGroup(group, realm);
+      },
       holdsSecurity: function (username) {
         log.debug("Entering holdsSecurity().");
         log.debug("Leaving holdsSecurity().");

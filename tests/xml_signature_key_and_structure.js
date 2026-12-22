@@ -27,8 +27,13 @@
 //      namespace ahead of its own, or two of either, is refused STS-KEYS-0267
 //      by `verifyXmlSignature()` and by the engine, even with a verifier that
 //      answers yes to anything — the engine never verifies a SignedInfo
-//      other than the one the policy judged.
+//      other than the one the policy judged;
+//   D. the element digested is the element the caller reads: a genuine
+//      signature over another element of the same ID is refused
+//      STS-KEYS-0013, wherever that element is put.
 // ===========================================================================
+
+const nodeCrypto = require('crypto');
 
 const stsCrypto = require('../common/crypto');
 const errorCodes = require('../common/error_codes');
@@ -221,6 +226,93 @@ function structureCases(t, key, signed) {
   log.debug("Leaving structureCases().");
 }
 
+// A signature by `key` over `body` (canonical already, ID `_d1`), whose one
+// Reference carries no enveloped-signature transform, inside `root`.
+function signedElsewhere(key, body, root, inside) {
+  log.debug("Entering signedElsewhere().");
+  const exc = 'http://www.w3.org/2001/10/xml-exc-c14n#';
+  const digest = nodeCrypto.createHash('sha256').update(body)
+    .digest('base64');
+  const info = '<ds:SignedInfo xmlns:ds="' + DS + '">' +
+    '<ds:CanonicalizationMethod Algorithm="' + exc + '">' +
+    '</ds:CanonicalizationMethod>' +
+    '<ds:SignatureMethod Algorithm="' + RSA_SHA256 + '">' +
+    '</ds:SignatureMethod><ds:Reference URI="#_d1"><ds:Transforms>' +
+    '<ds:Transform Algorithm="' + exc + '"></ds:Transform>' +
+    '</ds:Transforms><ds:DigestMethod ' +
+    'Algorithm="http://www.w3.org/2001/04/xmlenc#sha256">' +
+    '</ds:DigestMethod><ds:DigestValue>' + digest + '</ds:DigestValue>' +
+    '</ds:Reference></ds:SignedInfo>';
+  const value = nodeCrypto.sign('sha256', Buffer.from(info), key.privateKey)
+    .toString('base64');
+  const signature = '<ds:Signature xmlns:ds="' + DS + '">' + info +
+    '<ds:SignatureValue>' + value + '</ds:SignatureValue>' +
+    (inside ? '<ds:Object>' + body + '</ds:Object>' : '') +
+    '</ds:Signature>';
+  log.debug("Leaving signedElsewhere().");
+  return root.replace('</samlp:AuthnRequest>', signature +
+                      (inside ? '' : body) + '</samlp:AuthnRequest>');
+}
+
+function elementCases(t) {
+  log.debug("Entering elementCases().");
+  t.log.info('=== D. the element digested is the element read ===');
+  const pair = nodeCrypto.generateKeyPairSync('rsa', { modulusLength: 3072 });
+  const publicKeyPem = pair.publicKey.export({ type: 'spki', format: 'pem' });
+  const body = '<app:Body xmlns:app="urn:example:app" ID="_d1">b</app:Body>';
+  // In its canonical form already, so that its text is what is digested.
+  const root = '<samlp:AuthnRequest ' +
+    'xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_d1">r' +
+    '</samlp:AuthnRequest>';
+  [['in the Signature\'s ds:Object', true, 'STS-KEYS-0267'],
+   ['beside the Signature', false, 'STS-KEYS-0013']].forEach(function (row, i) {
+    const xml = signedElsewhere(pair, body, root, row[1]);
+    const v = stsCrypto.verifyXmlSignature(xml,
+      { element: 'AuthnRequest', publicKeyPem: publicKeyPem });
+    t.check(!v.ok && errorCodes.codeOf(v) === row[2],
+            'D' + (i + 1) + '. a genuine signature over another element of ' +
+            'the root\'s ID, ' + row[0] + ', is refused ' + row[2],
+            said(v));
+  });
+  // The control: the same construction over the root itself verifies, so the
+  // refusals above are about WHICH element was signed.
+  const own = signedElsewhere(pair, root, root, false)
+    .replace(root + '</samlp:AuthnRequest>', '</samlp:AuthnRequest>');
+  const control = stsCrypto.verifyXmlSignature(own,
+    { element: 'AuthnRequest', publicKeyPem: publicKeyPem });
+  t.check(control.ok, 'D3. the same construction over the root itself ' +
+          'verifies', said(control));
+  // THE SIGNATURE HOLDS A SIGNATURE. The enveloped transform takes it out
+  // of what is digested, so what is put in it later is not covered.
+  const saml = 'xmlns="urn:oasis:names:tc:SAML:2.0:assertion"';
+  const added = '<NameID ' + saml + '>mallory</NameID>';
+  [['a ds:Object', '<ds:Object>' + added + '</ds:Object>', 'Object'],
+   ['a NameID', added, 'NameID'],
+   ['a NameID in the ds namespace', '<ds:NameID>mallory</ds:NameID>',
+    'NameID'],
+   ['a NameID in its KeyInfo', '<ds:KeyInfo><ds:KeyValue>' + added +
+     '</ds:KeyValue></ds:KeyInfo>', 'NameID'],
+   ['Conditions in a foreign SignedInfo', '<SignedInfo ' + saml +
+     '><Conditions/></SignedInfo>', 'SignedInfo']
+  ].forEach(function (row, i) {
+    const v = stsCrypto.verifyXmlSignature(
+      own.replace('</ds:Signature>', row[1] + '</ds:Signature>'),
+      { element: 'AuthnRequest', publicKeyPem: publicKeyPem });
+    t.check(!v.ok && errorCodes.codeOf(v) === 'STS-KEYS-0267' &&
+            v.why.indexOf(row[2]) >= 0,
+            'D' + (i + 4) + '. a verified signature with ' + row[0] +
+            ' added to it is refused STS-KEYS-0267', said(v));
+  });
+  const named = stsCrypto.verifyXmlSignature(
+    own.replace('</ds:Signature>', '<ds:KeyInfo><ds:KeyName>k</ds:KeyName>' +
+      '<ds:X509Data><ds:X509SubjectName>CN=k</ds:X509SubjectName>' +
+      '</ds:X509Data></ds:KeyInfo></ds:Signature>'),
+    { element: 'AuthnRequest', publicKeyPem: publicKeyPem });
+  t.check(named.ok, 'D9. one with an ordinary KeyInfo verifies (the control)',
+          said(named));
+  log.debug("Leaving elementCases().");
+}
+
 function run(t) {
   log.debug("Entering run().");
   const key = kit.keyFor(['xml-key-structure', RSA_SHA256, 'rsa',
@@ -228,6 +320,7 @@ function run(t) {
   keyCases(t, key, kit.signEnveloped(stsCrypto, request('_a1'), key));
   transformCases(t, key, kit.signEnveloped(stsCrypto, request('_b1'), key));
   structureCases(t, key, kit.signEnveloped(stsCrypto, request('_c1'), key));
+  elementCases(t);
   log.debug("Leaving run().");
 }
 
@@ -237,6 +330,7 @@ module.exports = {
             'caller names (STS-KEYS-0265), refuses a Transforms or Transform ' +
             'outside the XML Signature namespace (STS-KEYS-0266) and a ' +
             'Signature with a second or foreign SignedInfo or ' +
-            'SignatureValue (STS-KEYS-0267)',
+            'SignatureValue (STS-KEYS-0267), and digests the element the ' +
+            'caller reads and no other',
   run: run
 };
