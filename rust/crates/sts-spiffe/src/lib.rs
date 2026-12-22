@@ -11,6 +11,7 @@
 //! | [`registry`] | `spiffe/spiffe_registry.ts` |
 //! | [`attest`] | `spiffe/spiffe_node_attestation.ts` and its nine attestors |
 //! | [`tpm`] | `spiffe/spiffe_tpm.ts` |
+//! | [`authority`] | `spiffe/spiffe_ca.ts` |
 //! | [`workload`] | `spiffe/spiffe_workload_attestation.ts` |
 //! | [`patterns`] | `csvPatternProblem()`, `common/pattern_safety.js` |
 //!
@@ -23,6 +24,7 @@
 
 pub mod agent_path;
 pub mod attest;
+pub mod authority;
 pub mod id;
 mod js;
 pub mod model;

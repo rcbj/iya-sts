@@ -8,6 +8,8 @@
 
 use serde_json::Value as Json;
 
+pub mod world;
+
 pub fn vectors() -> Option<Json> {
     let Some(dir) = std::env::var_os("STS_CRYPTO_VECTORS") else {
         eprintln!("STS_CRYPTO_VECTORS is not set; no SPIFFE vectors");

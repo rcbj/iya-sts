@@ -663,7 +663,8 @@ async function build(ROOT) {
       .AgentPathTemplate),
     registry: registryVectors(at),
     patterns: patternVectors(at),
-    attestation: await require('./spiffe-attest-vectors.js').build(ROOT)
+    attestation: await require('./spiffe-attest-vectors.js').build(ROOT),
+    authority: await require('./spiffe-authority-vectors.js').build(ROOT)
   };
 }
 
