@@ -3165,12 +3165,15 @@ class GnapGrants {
   /**
    * The one live relationship this agent is the delegate of.
    *
+   * The rows are this delegate's index, not the whole store.
    * The person's name wins when several rows name the agent. A
    * person who is not that row's delegator does not take it. One
    * row and no person is that row. Several, or none that match, is
    * none: guessing a relationship would issue its scopes.
+   * `authority` on the index answer grants nothing and is not
+   * copied onto the row.
    *
-   * @param agentId - the agent
+   * @param agentId - the agent, asked of the index as this text
    * @param username - the resource owner's name
    * @param personUrn - a subject urn that is not the agent
    * @returns the relationship, or null
@@ -3185,9 +3188,12 @@ class GnapGrants {
       const who = agents.person(String(username || ''));
       const personDn = who && who.kind === 'person' ?
         String(who.dn || '') : '';
-      const listed = delegations.list();
-      const rows = listed && Array.isArray(listed.relationships) ?
-        listed.relationships : [];
+      // This delegate only. Listing the store reads every
+      // relationship. The text is not stripped to a uuid, and a
+      // failure does not fall back to the store.
+      const found = delegations.delegatorsOf(agentId);
+      const rows = found && Array.isArray(found.relationships) ?
+        found.relationships : [];
       const hits = [];
       for (let i = 0; i < rows.length; i++) {
         const one = rows[i];
@@ -3212,6 +3218,8 @@ class GnapGrants {
         row = hits[0];
       }
     } catch (e) {
+      // A failed read is no relationship. It is not a refusal, and
+      // the throw must not escape onto the derivation.
       log.debug("Caught in GnapGrants.relationshipFor(): " +
         ((e && e.message) || e));
       row = null;
