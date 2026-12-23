@@ -41,6 +41,7 @@ async-trait.workspace = true
 futures-util.workspace = true
 # SPIFFE's gRPC APIs, and the process at the other end of a Unix socket.
 base64.workspace = true
+flate2.workspace = true
 tonic.workspace = true
 prost.workspace = true
 prost-types.workspace = true
@@ -56,6 +57,7 @@ sts-policy.workspace = true
 sts-scim.workspace = true
 sts-oid4vc.workspace = true
 sts-oidfed.workspace = true
+sts-federation.workspace = true
 sts-ssf.workspace = true
 sts-mail.workspace = true
 chrono.workspace = true

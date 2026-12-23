@@ -1226,6 +1226,7 @@ impl Stack {
             claims: enroll_claims.clone(),
             scheduler: scheduler.clone(),
             oauth: oauth.clone(),
+            certifier: certifier.clone(),
             sessions: signin.sessions.clone(),
             signin: signin.signin.clone(),
             credentials: signin.signin.credentials.clone(),

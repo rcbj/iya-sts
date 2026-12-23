@@ -57,7 +57,7 @@ impl FamilyPorts for NoFamilies {}
 /// Signals' do not: an act there signs on the crypto pool itself and waits
 /// for a push, and would hold the thread its own signature needs. Nor do
 /// SAML's, which wait for a service provider's metadata, and what writes as
-/// they do.
+/// they do, or federation's, which dial a partner.
 #[tracing::instrument(level = "debug")]
 pub fn acts_on_crypto(family: &str) -> bool {
     !matches!(
@@ -70,6 +70,7 @@ pub fn acts_on_crypto(family: &str) -> bool {
             | "saml2"
             | "saml11"
             | "wstrust-decryption-key"
+            | "federation"
     )
 }
 
@@ -130,6 +131,7 @@ pub fn family_of(path: &str) -> &'static str {
         "signals" => "signals",
         "spiffe" => "spiffe",
         "oidfed" => "oidfed",
+        "federation" => "federation",
         "saml2" | "saml-idp-initiated" => "saml2",
         "saml11" => "saml11",
         "roles" => "roles",

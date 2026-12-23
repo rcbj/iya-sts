@@ -1,0 +1,3082 @@
+{
+ "schema": {
+  "objectClasses": [
+   {
+    "name": "top",
+    "where": "RFC 4512",
+    "standard": true,
+    "what": "The abstract class every entry carries."
+   },
+   {
+    "name": "applicationProcess",
+    "where": "RFC 4519 section 3.3",
+    "standard": true,
+    "what": "The same registered class ou=applications uses, and for the same reason: it is the one that fits a party in a protocol at all, and it brings cn, description, seeAlso, ou and l with it."
+   },
+   {
+    "name": "stsFederation",
+    "where": "this service",
+    "standard": false,
+    "what": "INVENTED. No registered LDAP schema has a federation partner, because every product that stores one (AD FS, Shibboleth, Keycloak, Ping) keeps it in its own database. These are this service's own names in the way stsApplication's already are."
+   }
+  ],
+  "attributes": [
+   {
+    "name": "fedId",
+    "kind": "single",
+    "role": "both",
+    "from": "this register",
+    "what": "THE KEY: a short name an operator chose, unique across both roles. It is the RDN as well, unlike an application's, because this register is CONFIGURED rather than observed — nobody has to accept whatever a protocol presented, so the id can simply be required to be RDN-safe and short.",
+    "editable": false
+   },
+   {
+    "name": "cn",
+    "kind": "single",
+    "role": "both",
+    "standard": true,
+    "from": "this register",
+    "what": "The RDN value, equal to fedId. Unlike an application entry there is no digest case here: an id that would not fit is refused at creation rather than hashed.",
+    "editable": false
+   },
+   {
+    "name": "fedName",
+    "kind": "single",
+    "role": "both",
+    "from": "this register",
+    "what": "What to call the partner on a page. The id is the name when none is given, because inventing a friendly name would be inventing a fact.",
+    "editable": "set"
+   },
+   {
+    "name": "fedRole",
+    "kind": "single",
+    "role": "both",
+    "from": "this register",
+    "what": "WHICH END THIS SERVICE IS: service-provider (it consumes) or identity-provider (it asserts). One relationship is one direction — see the header.",
+    "editable": false
+   },
+   {
+    "name": "fedProtocol",
+    "kind": "single",
+    "role": "both",
+    "from": "this register",
+    "what": "One of saml2, saml11, wsfed, oidc, oauth2 — the five sign-in protocols — or ssf, a partner that only sends Shared Signals and signs nobody in.",
+    "editable": false
+   },
+   {
+    "name": "fedProvider",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "THE CONSUMER OR SOCIAL PROVIDER THIS RELATIONSHIP IS (google, discord, github, generic-oidc, generic-oauth2), or empty for an enterprise partner. Set when the relationship is created and never changed: the provider's profile wrote its endpoints onto this entry then, and supplies at every sign-in where the subject, the address and its verification come from. A relationship naming a provider is in the consumer category, which a realm turns on with federation.consumerProviders.",
+    "editable": false
+   },
+   {
+    "name": "fedPeer",
+    "kind": "single",
+    "role": "both",
+    "from": "this register",
+    "what": "THE PARTNER'S OWN IDENTIFIER, in whatever its protocol calls it: a SAML entityID, an OpenID Connect issuer, a WS-Federation wtrealm. On a service-provider-side relationship it is CHECKED — an assertion whose Issuer is not this string is refused — which is why it is not merely documentation, and since 2026-09-12 it is REQUIRED there: a relationship without it is not fully configured.",
+    "editable": "set"
+   },
+   {
+    "name": "fedLocalEntityId",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "WHAT THIS SERVICE IS CALLED TO THIS PARTNER, when that is not the name this service derives. Empty — the default — derives it from the base URL the browser reached this service at (<base>/federation/acs/<id>, which global.publicBaseUrl pins). Set it to the entityID the partner was configured with: it becomes the Issuer of the outbound AuthnRequest, the WS-Federation wtrealm, the SAML 1.1 providerId, this relationship's SP metadata entityID, and the audience an inbound assertion must name — which is a REFUSAL since 2026-09-12, so a partner that knows this service by another name needs this set. The assertion consumer URL stays derived, because it is an address a browser must be able to reach.",
+    "editable": "set"
+   },
+   {
+    "name": "fedEnabled",
+    "kind": "single",
+    "role": "both",
+    "from": "this register",
+    "what": "TRUE/FALSE. A relationship is created DISABLED and nothing about it does anything until it is turned on: a half-configured partner that silently accepted assertions would be the failure this whole register exists to prevent.",
+    "editable": "set"
+   },
+   {
+    "name": "description",
+    "kind": "multi",
+    "role": "both",
+    "standard": true,
+    "from": "this register",
+    "what": "One line per thing that has happened to this relationship.",
+    "editable": "multi"
+   },
+   {
+    "name": "fedSsoUrl",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "WHERE THE BROWSER IS SENT. The partner's SAML Single Sign-On service, its SAML 1.1 inter-site transfer service, its WS-Federation passive endpoint, or its OAuth 2.0 authorization endpoint. Required in every protocol, because a relationship with nowhere to send anybody cannot begin.",
+    "editable": "set"
+   },
+   {
+    "name": "fedTokenUrl",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "The partner's token endpoint, for the authorization code flow. THIS IS ONE OF THE TWO URLS THIS SERVICE WILL ACTUALLY DIAL — see federation_http.js, which is the only outbound request in this repository and argues why a configured URL is a different thing from a registered one.",
+    "editable": "set"
+   },
+   {
+    "name": "fedUserinfoUrl",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "The partner's UserInfo endpoint, or any endpoint that answers JSON about the bearer of an access token. OPTIONAL for OIDC, where the ID Token usually carries enough, and the ONLY source of attributes for a plain OAuth 2.0 partner whose access token is opaque. The second URL this service will dial.",
+    "editable": "set"
+   },
+   {
+    "name": "fedJwksUri",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "The partner's JWKS. FETCHED — which is the exact opposite of what oauthJwksUri on an application entry does, and the difference is the whole argument in federation_http.js: that one is a URL an unauthenticated caller REGISTERED, this one is a URL an administrator CONFIGURED. Leave it empty and paste the keys into fedJwks instead if this service is not to make the call.",
+    "editable": "set"
+   },
+   {
+    "name": "fedEmailsUrl",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "A SECOND PROFILE ENDPOINT, for a provider that publishes a person's verified address apart from the rest (GitHub's /user/emails). Dialled with the same access token and under the same policy as fedUserinfoUrl, and only for a relationship whose provider profile reads it. Its failure costs the address, never the sign-in.",
+    "editable": "set"
+   },
+   {
+    "name": "fedJwks",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "The partner's public keys as a JWKS document, verbatim. Read BEFORE fedJwksUri and never refreshed, so a relationship carrying this makes no outbound request for keys at all.",
+    "editable": "set"
+   },
+   {
+    "name": "fedAccessTokenAudience",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "PLAIN OAUTH 2.0 ONLY, AND REQUIRED WHERE fedJwks OR fedJwksUri IS SET (#2980). The identifier this relationship expects for itself in a JWT access token's aud claim: RFC 9068 section 4 makes the relying party the token's resource server, and a resource server MUST refuse a token whose aud does not contain its own identifier (STS-FED-0273), and one whose header typ is not at+jwt (STS-FED-0272). Without it a token the partner minted for any of its other APIs would sign a person in here, so a relationship that reads JWT access tokens is not ready until it is set. An absolute URI is also sent as RFC 8707's resource parameter in the authorization and token requests, the standard way to ask the partner for that audience; any other value (a partner that addresses tokens to an API's name, or to a scope) is checked and not sent, because RFC 8707 takes only an absolute URI. Opaque access tokens read through fedUserinfoUrl are not affected.",
+    "editable": "set"
+   },
+   {
+    "name": "fedTrustAnchor",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "OPENID CONNECT ONLY. The Entity Identifier of one of this realm's Trust Anchors (/admin/oidfed). Set, the OP named by fedPeer is resolved through its Trust Chain to that anchor, its endpoints and keys are the openid_provider metadata the chain vouches for, and this service registers with it AUTOMATICALLY under its own Entity Identifier, signing its requests and token-endpoint authentication with its ES256 key — so fedSsoUrl, fedTokenUrl, fedJwks, fedJwksUri, fedClientId and fedClientSecret are not read. Empty, the relationship is configured by hand as always.",
+    "editable": "set"
+   },
+   {
+    "name": "fedSigningCertificate",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "THE PARTNER'S SIGNING CERTIFICATE, base64 DER — the same spelling a ds:X509Certificate carries and the same one samlSigningCertificate uses on an application entry, so one certificate has one spelling across this service. It is what every SAML and WS-Federation assertion is verified against, and it is the single attribute standing between this service and an endpoint anybody could assert anything at.",
+    "editable": "set"
+   },
+   {
+    "name": "fedClientId",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "THIS SERVICE'S client_id AT THE PARTNER. Ours, issued by them — not to be confused with an oauthClientId on an application entry, which is a client's id here.",
+    "editable": "set"
+   },
+   {
+    "name": "fedClientSecret",
+    "kind": "single",
+    "role": "service-provider",
+    "sensitive": true,
+    "from": "this register",
+    "what": "THIS SERVICE'S SECRET AT THE PARTNER, in the clear, in a directory where every bind succeeds. It is a REAL credential at a REAL foreign service, which is a stronger statement than anything else in this directory — see the header. Never written to the audit log and never printed on a page.",
+    "editable": "set"
+   },
+   {
+    "name": "fedResponseMode",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "enum": [
+     "query",
+     "form_post",
+     "fragment"
+    ],
+    "what": "HOW THE AUTHORIZATION RESPONSE COMES BACK. Empty, the default: query for code, and form_post (OAuth 2.0 Form Post Response Mode) for an OpenID Connect response type carrying an ID Token or an access token. form_post, which Sign in with Apple requires whenever a name or an address is asked for, arrives as a cross-site POST, so a browser sends it no SameSite=Lax cookie. fragment, OpenID Connect only, is the default of those response types in the specification: the answer is in the URL fragment, and a page with one script here posts it on. It puts the ID Token in the browser's history, which form_post does not: use it only for a partner that cannot post. query cannot carry an ID Token or an access token.",
+    "editable": "set"
+   },
+   {
+    "name": "fedAllowedTenants",
+    "kind": "multi",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "MICROSOFT, ANY TENANT ONLY: the tenant ids whose people may sign in, one per value. fedPeer then holds {tenantid}, filled from each token's tid, and a token from a tenant not listed is refused. Empty refuses every tenant.",
+    "editable": "multi"
+   },
+   {
+    "name": "fedTeamId",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "APPLE ONLY: the Apple Developer team id, the iss of the client secret this service signs for every token request.",
+    "editable": "set"
+   },
+   {
+    "name": "fedKeyId",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "APPLE ONLY: the id of the Sign in with Apple key, the kid of the client secret this service signs.",
+    "editable": "set"
+   },
+   {
+    "name": "fedClientSigningKey",
+    "kind": "single",
+    "role": "service-provider",
+    "sensitive": true,
+    "from": "this register",
+    "what": "APPLE ONLY: THE PRIVATE KEY this service signs its client secret with (the .p8 file Apple issued, a P-256 key in PKCS #8 PEM). It is a credential at Apple. It is sealed under the key-encryption key wherever keys persist, never shown and never written to the audit log. A client secret signed with it lives five minutes and is minted per token request.",
+    "editable": "set"
+   },
+   {
+    "name": "fedAuthorizeParams",
+    "kind": "multi",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "EXTRA AUTHORIZATION REQUEST PARAMETERS, one per value, written `<name>=<value>`, for a provider that needs one (Twitch's `claims`, to be sent an address). OpenID Connect and OAuth 2.0 only. The parameters this service sets itself — response_type, client_id, redirect_uri, state, scope, nonce, code_challenge, code_challenge_method, response_mode, request and request_uri — are refused here, because one of them changed here would undo a check this service makes.",
+    "editable": "multi"
+   },
+   {
+    "name": "fedTokenAuth",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "enum": [
+     "client_secret_basic",
+     "client_secret_post",
+     "tls_client_auth"
+    ],
+    "what": "HOW THIS SERVICE AUTHENTICATES AT THE PARTNER'S TOKEN ENDPOINT: client_secret_basic (the default, which RFC 6749 section 2.3.1 says a server MUST support) or client_secret_post, for a partner that reads the secret only from the body. With no fedClientSecret this service is a public client and neither applies. tls_client_auth (RFC 8705 section 2.1) authenticates with the relationship's TLS client certificate (fedClientCertificate) and sends no assertion and no secret; it is for fedFapi 1-advanced alone, and a relationship naming it without that profile is not ready.",
+    "editable": "set"
+   },
+   {
+    "name": "fedScope",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "The scope asked of the partner. `openid profile email` is the default for an OIDC relationship and there is no default for an OAuth 2.0 one, because what an OAuth 2.0 authorization server will give you is entirely local to it.",
+    "editable": "set"
+   },
+   {
+    "name": "fedResponseType",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "enum": [
+     "code",
+     "id_token",
+     "id_token token",
+     "code id_token",
+     "code token",
+     "code id_token token"
+    ],
+    "what": "code (the default), id_token, or one of OpenID Connect's other four: id_token token (implicit), code id_token, code token and code id_token token (hybrid). `id_token` with form_post is the shape that needs NO back channel and therefore no token endpoint, no client secret and no outbound request — which is the only way to federate with an OIDC partner from a deployment that has no egress at all. An ID Token from the authorization endpoint must carry the nonce, and c_hash and at_hash wherever a code or an access token came with it.",
+    "editable": "set"
+   },
+   {
+    "name": "fedIdTokenSignedResponseAlg",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "enum": [
+     "RS256",
+     "RS384",
+     "RS512",
+     "PS256",
+     "PS384",
+     "PS512",
+     "ES256",
+     "ES384",
+     "ES512"
+    ],
+    "what": "OPENID CONNECT ONLY. THE ONE ALGORITHM the partner signs this relationship's ID Tokens and Logout Tokens with — what was registered at the partner as id_token_signed_response_alg (OpenID Connect Core 1.0 section 3.1.3.7 step 7, Back-Channel Logout 1.0 section 2.6). A token signed with any other is refused, even one the partner's key verifies. Empty, the default: any algorithm of the verifying key's family that federation.jwtAlgorithms allows. Set it: an empty one accepts a token signed by another of the partner's keys under another algorithm.",
+    "editable": "set"
+   },
+   {
+    "name": "fedUserinfoSignedResponseAlg",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "enum": [
+     "RS256",
+     "RS384",
+     "RS512",
+     "PS256",
+     "PS384",
+     "PS512",
+     "ES256",
+     "ES384",
+     "ES512"
+    ],
+    "what": "OPENID CONNECT ONLY. The algorithm a SIGNED UserInfo answer must be signed with — what was registered at the partner as userinfo_signed_response_alg (OpenID Connect Core 1.0 section 5.3.2). A signed answer is verified against the partner's keys whether or not this is set; set, one under another algorithm is not used. Empty, the default: a JSON answer, or a signed one under any algorithm of its key's family.",
+    "editable": "set"
+   },
+   {
+    "name": "fedUserinfo",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "OPENID CONNECT ONLY. TRUE, the default (and what an empty value means): the partner's UserInfo endpoint is asked with the access token at sign-in and at every refresh, and what it answers for the same sub is added to the ID Token's claims (OpenID Connect Core 1.0 section 5.3). FALSE: UserInfo is never asked, whatever fedUserinfoUrl or the discovery document names, and the person's claims are the ID Token's alone — for a partner whose UserInfo this relationship may not call, such as a FAPI 1.0 Advanced authorization server that serves its resource elsewhere.",
+    "editable": "set"
+   },
+   {
+    "name": "fedRefreshTokens",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "OPENID CONNECT ONLY. TRUE keeps the refresh token the partner issues at sign-in, sealed, with the session it started, and uses it to keep that session's identity current (OpenID Connect Core 1.0 section 12): every fedRefreshEverySeconds the session's tokens are refreshed, a new ID Token must name the same iss and sub, and UserInfo must still answer for that sub. A refresh the partner refuses, or an answer that fails those checks, ENDS the session. The token dies with the session. FALSE, the default: the partner's tokens are used once, at sign-in, and discarded — nothing here holds a credential at another service, and the partner's own sign-out and Shared Signals are what end the session early.",
+    "editable": "set"
+   },
+   {
+    "name": "fedRefreshEverySeconds",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "With fedRefreshTokens on: how often, in seconds, a session's tokens are refreshed. Empty: when the access token expires (its expires_in), or hourly where the partner names no expiry. The scheduler job federation.partner-refresh looks every fifteen seconds.",
+    "editable": "set"
+   },
+   {
+    "name": "fedRegister",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "OPENID CONNECT ONLY, with fedDiscovery. TRUE has this service REGISTER ITSELF at the partner (OpenID Connect Dynamic Client Registration 1.0, RFC 7591) at the registration_endpoint its discovery document names, whenever the relationship holds no fedClientId or holds one registered with another issuer — at the start of a sign-in, or by an administrator's register-partner. The client_id and secret the partner issues are written to fedClientId and fedClientSecret (sealed). What is registered is this relationship: its assertion consumer service, response type, client authentication, the algorithms set here and, for request objects, the public key that signs them. FALSE, the default: the client is registered at the partner by hand.",
+    "editable": "set"
+   },
+   {
+    "name": "fedRegisteredIssuer",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "The issuer fedClientId was registered with by fedRegister. Written by the registration; clear it, with fedClientId, to register again at the next sign-in.",
+    "editable": "set"
+   },
+   {
+    "name": "fedRequestObject",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "enum": [
+     "request",
+     "request_uri"
+    ],
+    "what": "OPENID CONNECT ONLY. Send the authorization request as a Request Object (OpenID Connect Core 1.0 section 6, RFC 9101): request (by value) or request_uri (by reference — the partner fetches it, once, from /federation/request/{id}/{handle}). Signed under fedRequestObjectSigningAlg with this realm's key. Empty, the default: a plain authorization request.",
+    "editable": "set"
+   },
+   {
+    "name": "fedRequestObjectSigningAlg",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "enum": [
+     "RS256",
+     "PS256",
+     "ES256",
+     "none"
+    ],
+    "what": "The algorithm a Request Object is signed with: RS256 (the default), PS256 or ES256 under this realm's key, or none — an UNSIGNED one, which Core 6.2 allows only by reference over https; a warning: the partner then has only the TLS of the fetch to say this service wrote it.",
+    "editable": "set"
+   },
+   {
+    "name": "fedWebFinger",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "OPENID CONNECT ONLY, with fedDiscovery. TRUE answers /federation/webfinger/{id}, where a PERSON types an identifier (acct:user@host or a URL) and this service asks that host who the person's OpenID Provider is (OpenID Connect Discovery 1.0 section 2, RFC 7033). A WARNING: the host dialled is one a caller chose — this service's one argued exception of that kind among the federation requests, under the outbound policy (a private address dialled and pinned in product when security.outboundAllowedHosts admits it, and a literal public IP or cloud metadata address refused, no redirect, the cap). The issuer found must begin with fedPeer, which bounds it to the partner an administrator configured; the person is shown the issuer and continues only by pressing a button. FALSE, the default, refuses.",
+    "editable": "set"
+   },
+   {
+    "name": "fedDiscovery",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "OPENID CONNECT ONLY. TRUE reads the partner's endpoints and its jwks_uri from its discovery document, {fedPeer}/.well-known/openid-configuration, at the start of every sign-in (OpenID Connect Discovery 1.0 section 4), whose issuer must be fedPeer exactly; fedSsoUrl, fedTokenUrl, fedUserinfoUrl and fedJwksUri are then not read. The address is derived from fedPeer, which an administrator configured, and never from a request. FALSE, the default: the endpoints are configured by hand.",
+    "editable": "set"
+   },
+   {
+    "name": "fedFapi",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "enum": [
+     "1-advanced",
+     "2-security",
+     "2-message-signing"
+    ],
+    "what": "OPENID CONNECT ONLY. The FAPI client profile used when this service signs a person in at the partner (#931). Empty, the default, is today's OpenID Connect relying party. 1-advanced (FAPI 1.0 Advanced) forces response type code id_token, PKCE S256 and a PS256 request object by value, presents the relationship's TLS client certificate (fedClientCertificate) to the token and UserInfo endpoints so the partner can bind its access tokens to it (RFC 8705), authenticates with private_key_jwt or, where fedTokenAuth is tls_client_auth, with that certificate, and does not use DPoP. 2-security (FAPI 2.0 Security Profile) forces discovery, a pushed authorization request, response type code, PKCE S256, private_key_jwt and DPoP. 2-message-signing adds a PS256 request object inside that push and a signed authorization response (JARM). A 2.x profile forces private_key_jwt whatever fedTokenAuth says. This service does not act as a CIBA client, and only 1-advanced presents a client certificate.",
+    "editable": "set"
+   },
+   {
+    "name": "fedFapiSigningAlg",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "enum": [
+     "PS256",
+     "ES256",
+     "ML-DSA-44",
+     "ML-DSA-65",
+     "ML-DSA-87",
+     "ML-DSA-44-ES256",
+     "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
+     "ML-DSA-87-ES384",
+     "ML-DSA-44-Ed25519",
+     "ML-DSA-65-Ed25519",
+     "ML-DSA-87-Ed448"
+    ],
+    "what": "OPENID CONNECT, fedFapi ONLY (#2694). The algorithm this service signs its private_key_jwt and its request object with, under this realm's key: PS256 (empty, the default) or ES256, the two FAPI 1.0 Advanced and FAPI 2.0 name; or ML-DSA-44, ML-DSA-65, ML-DSA-87 (RFC 9964) or one of the seven composite ML-DSA algorithms, which no FAPI profile names and which are for a partner that has said it takes them. The key registered at the partner (fedRegister) and token_endpoint_auth_signing_alg and request_object_signing_alg follow it. A post-quantum choice while keys.postQuantumSigning is off signs PS256, said once (STS-KEYS-0178).",
+    "editable": "set"
+   },
+   {
+    "name": "fedDpopAlg",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "enum": [
+     "ES256",
+     "ES384",
+     "EdDSA",
+     "ML-DSA-44",
+     "ML-DSA-65",
+     "ML-DSA-87",
+     "ML-DSA-44-ES256",
+     "ML-DSA-65-ES256",
+     "ML-DSA-65-ES384",
+     "ML-DSA-87-ES384",
+     "ML-DSA-44-Ed25519",
+     "ML-DSA-65-Ed25519",
+     "ML-DSA-87-Ed448"
+    ],
+    "what": "fedFapi 2-security AND 2-message-signing, AND A BLUESKY (atproto-oauth) RELATIONSHIP (#2694). The algorithm of the key made for each sign-in that its DPoP proofs (RFC 9449) are signed with: ES256 (empty, the default), ES384, EdDSA (Ed25519), ML-DSA-44, ML-DSA-65, ML-DSA-87 or one of the seven composite ML-DSA algorithms. A Bluesky server whose metadata lists dpop_signing_alg_values_supported without it refuses the sign-in by name (STS-FED-0270); the AT Protocol's servers list ES256 alone. A post-quantum choice while keys.postQuantumSigning is off makes an ES256 key, said once (STS-KEYS-0178).",
+    "editable": "set"
+   },
+   {
+    "name": "fedInitiateLogin",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "OPENID CONNECT ONLY. TRUE answers this relationship's login initiation endpoint, /federation/initiate-login/{id}, which the partner registers as initiate_login_uri (OpenID Connect Core 1.0 section 4): a sign-in the PARTNER starts, naming itself in iss, which must be fedPeer. A login_hint is passed on, and a target_link_uri is followed only to a path on this service. FALSE, the default, refuses it: a page anywhere could otherwise start a sign-in in a person's browser.",
+    "editable": "set"
+   },
+   {
+    "name": "fedBinding",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "enum": [
+     "HTTP-Redirect",
+     "HTTP-POST"
+    ],
+    "what": "Which binding the outbound SAML AuthnRequest goes on: HTTP-Redirect (the default, and what every identity provider supports) or HTTP-POST. It says nothing about the response, which arrives on whatever binding the partner sends it on and is accepted on all of them.",
+    "editable": "set"
+   },
+   {
+    "name": "fedSignRequest",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "Sign the outbound AuthnRequest with THIS service's key. OFF by default: most identity providers do not require it, and a partner that does will refuse the request in a way that names the problem. When it is on, the certificate to configure at the partner is the one on this service's own SAML metadata.",
+    "editable": "set"
+   },
+   {
+    "name": "fedUsernameSource",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "WHICH INCOMING VALUE IS LOOKED UP AT LINK-AT-FIRST-SIGN-IN, and matched under any-existing — a claim name for OIDC/OAuth 2.0, a SAML Attribute Name for the others. Empty means the subject itself: the NameID, or `sub`. It does not name an entry this sign-in CREATES: that name is the relationship and the partner's stable subject (#358).",
+    "editable": "set"
+   },
+   {
+    "name": "fedSubjectClaim",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "PLAIN OAUTH 2.0 ONLY: the member of the profile endpoint's answer that is the partner's stable identifier for the person, as a dotted path (id, data.id). Empty keeps what this service has always done — sub, then id, then user_id. It is the SUBJECT, the half of a federation link that must never change, which is not the username (fedUsernameSource). An OpenID Connect partner's subject is the ID Token's sub, which OpenID Connect Core section 5.7 makes the only stable one, and a consumer provider's is its profile's.",
+    "editable": "set"
+   },
+   {
+    "name": "fedAttributeMap",
+    "kind": "multi",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "ONE VALUE PER MAPPING, written `<incoming name>=<LDAP attribute>`. What is NOT listed here still arrives — federation_map.js has a default table covering the ordinary OIDC claims, the SAML urn:oid: names and the WS-Federation claim URIs — so this is for the partner's own inventions rather than for the names everybody uses.",
+    "editable": "multi"
+   },
+   {
+    "name": "fedAutocreateUsers",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "DYNAMIC PROVISIONING: create a directory entry the first time this partner signs somebody in. Written TRUE when a relationship is created in development and FALSE in product (mode.defaultsFederatedAutocreate()); a relationship that stores neither reads the same way. OFF means the person must ALREADY have an entry here — provisioned ahead of time, by SCIM or by hand — and a sign-in for somebody who does not is refused, because a session needs an entry to be the subject of. (Until 2026-09-14 OFF gave a session and no entry; a stable subject made that state impossible.)",
+    "editable": "set"
+   },
+   {
+    "name": "fedSelfRegistration",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "SELF-REGISTRATION (#1395). Not the sign-in autocreate above. Empty means yes for a consumer relationship and no for any other, including enterprise. yes opts a relationship in. no opts a consumer out. The value is the word yes, no, or empty — not the TRUE/FALSE a sign-in switch stores. SAML and WS-Federation are not registration providers in this phase even when this says yes. An existing fedAutocreateUsers sign-in is unchanged.",
+    "editable": "set"
+   },
+   {
+    "name": "fedUpdateUserAttributes",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "Update the person's directory attributes on EVERY sign-in from the latest assertion or token. ON by default, which is what this service always did. OFF writes the partner's attributes only when this sign-in CREATED the entry, so a pre-provisioned person — or one somebody has since edited — keeps what the directory says. Which relationship and issuer a person came through is recorded either way.",
+    "editable": "set"
+   },
+   {
+    "name": "fedProvisionGroups",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "BUILD GROUP MEMBERSHIPS FROM THE PARTNER'S TOKEN (#358). OFF by default, and a missing value is off. On, each group name the assertion carries becomes a membership of the person this sign-in provisioned, on every successful sign-in. A group created this way is marked with this relationship. A name that already exists and is not marked as this relationship's is ignored, audited (STS-FED-0161) and the sign-in continues. A group that grants something by being held — a console group, a role's member group, an owner group, a group a policy names — is never created or joined (STS-FED-0164). It does not satisfy fedSubjectGroup: that rule runs before anybody is added.",
+    "editable": "set"
+   },
+   {
+    "name": "fedProvisionCap",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "HOW MANY PEOPLE THIS RELATIONSHIP MAY CREATE. 0 is unlimited. Empty is unlimited for an enterprise partner; a CONSUMER or social provider's relationship is never unlimited by default: it is created with federation.consumerProvisionCap (10000 unless the realm says otherwise) written here, and an empty value means that setting. At the cap a new subject is refused STS-FED-0090; a person already linked still signs in. ldap.maxEntries remains the realm ceiling. Not a count of sign-ins — fedUsers is that.",
+    "editable": "set"
+   },
+   {
+    "name": "fedProvisionIdleMinutes",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "DISABLE A PERSON THIS RELATIONSHIP IS THE ONLY SIGN-IN PATH FOR, once federationLastSeen is older than this many minutes. Empty or 0 is off: nobody is disabled for being idle. The entry and the link are kept. A person with a local userPassword, or a link through another relationship, is left alone. A partner's account-disabled signal is separate (STS-FED-0156) and blocks only that partner's sign-ins.",
+    "editable": "set"
+   },
+   {
+    "name": "fedSubjectPolicy",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "HOW THE PARTNER'S SUBJECT BECOMES A LOCAL PERSON. The subject is the partner's own stable identifier — iss + sub, a persistent NameID and the partner's entity ID — and a person carries it as a federationLink. link-at-first-sign-in (the default; empty means it): a linked subject signs in; an unlinked one naming an existing person must first sign in HERE as that person — password, and a second factor where one is held or required — and only then is the link recorded and the partner's attributes written; one naming nobody gets a new entry namespaced to this relationship where provisioning is on. pre-linked: only a link signs anybody in. jit-namespaced: an unlinked subject always gets a NEW entry, <relationship>~<subject>, never an existing person. The subject is the partner's stable identifier, with a urn:uuid: folded to sub-<uuid>; it is not the mapped username. any-existing: the name the partner sent is matched straight onto a local person, as this service did before #109 — DEVELOPMENT ONLY, refused in product, and it lets this partner sign in any account it can name.",
+    "enum": [
+     "link-at-first-sign-in",
+     "pre-linked",
+     "jit-namespaced",
+     "any-existing"
+    ],
+    "editable": "set"
+   },
+   {
+    "name": "fedSubjectGroup",
+    "kind": "multi",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "A RULE ON TOP OF THE POLICY: the person must be a member of one of these groups, each a cn or a DN. An entry this sign-in would CREATE is in no group, so with this set nobody is created. Empty: no group rule.",
+    "editable": "multi"
+   },
+   {
+    "name": "fedSubjectDomain",
+    "kind": "multi",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "A RULE ON TOP OF THE POLICY: the mail domain the partner SENT (the mapped mail, or the mapped username where it is an address) must be one of these, and so must the local entry's mail where it has one. Compared case-insensitively and exactly: example.com does not admit sub.example.com. Empty: no domain rule.",
+    "editable": "multi"
+   },
+   {
+    "name": "fedHomeRealmDomain",
+    "kind": "multi",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "HOME-REALM DISCOVERY (#148): an authorization request whose OpenID Connect Enterprise Extensions `domain_hint` is one of these goes straight to this partner's sign-in, unless the application names a partner of its own. Compared case-insensitively and exactly. A routing hint only — who is ADMITTED is fedSubjectDomain's.",
+    "editable": "multi"
+   },
+   {
+    "name": "fedSubjectPattern",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "A RULE ON TOP OF THE POLICY: a regular expression the local entry's DN must match WHOLE (it is anchored for you), such as uid=[^,]+,ou=users,.* — for an entry this sign-in would create, the DN it would be created at. At most 256 characters, no backreference and no quantifier applied to a group that is itself quantified, and it is tested against at most 1024 characters, so a pattern cannot be made to backtrack for minutes. Empty: no pattern.",
+    "editable": "set"
+   },
+   {
+    "name": "fedMayAssertAdministrators",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "LET THIS PARTNER SIGN IN A CONSOLE ADMINISTRATOR. OFF by default, and off means a person in the Admin Read or Admin Write roster — or holding REMOTE_PEPS — is refused whatever else is true, a valid link included (STS-FED-0093). Turning it on makes this partner's signing key a key to the console for every administrator linked to it.",
+    "editable": "set"
+   },
+   {
+    "name": "fedSignalEmailMatch",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "LET THIS PARTNER'S SHARED SIGNALS NAME A PERSON BY MAIL. OFF by default: a Security Event Token from a transmitter with this partner's issuer names a person by `iss_sub`, through the person's federationLink. On, an `email` subject matches the one person with that mail address as well — an address is not an identifier (OpenID Connect Core section 5.7), so only for a partner whose addresses this realm trusts.",
+    "editable": "set"
+   },
+   {
+    "name": "fedSignalsEnabled",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "RECEIVE THIS PARTNER'S SHARED SIGNALS. OFF by default on a sign-in relationship, and the whole point of an `ssf` one, where it is written ON at creation. Off, no push is accepted for this relationship and the poll job skips it; fedEnabled must be on as well.",
+    "editable": "set"
+   },
+   {
+    "name": "fedSignalsIssuer",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "THE PARTNER'S SSF ISSUER, when it is not fedPeer. Empty — the default — uses fedPeer, which is right for an OpenID Connect partner whose transmitter shares its issuer. A SAML 2.0 or WS-Federation partner's entityID is usually NOT its SSF issuer URL, so set it there. The configuration document is fetched from /.well-known/ssf-configuration under it (SSF 1.0 section 7) and must name it, and every SET's iss must be it.",
+    "editable": "set"
+   },
+   {
+    "name": "fedSignalsDelivery",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "enum": [
+     "poll",
+     "push"
+    ],
+    "what": "HOW THE PARTNER'S EVENTS ARRIVE: poll (RFC 8936, the ssf.foreign-poll job, the default) or push (RFC 8935, to /federation/signals/{id} with an authorization header only this realm and the partner know). Read when the stream is created; delete and create it again to change it.",
+    "editable": "set"
+   },
+   {
+    "name": "fedSignalsEvents",
+    "kind": "multi",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "THE EVENT TYPE URIS THE STREAM ASKS FOR (events_requested). None asks for whatever the partner supports.",
+    "editable": "multi"
+   },
+   {
+    "name": "fedSignalsTokenUrl",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "WHERE THIS REALM GETS AN ACCESS TOKEN FOR THE PARTNER'S STREAM MANAGEMENT, by client credentials. Empty uses fedTokenUrl — the same authorization server the sign-in relationship already dials.",
+    "editable": "set"
+   },
+   {
+    "name": "fedSignalsClientId",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "THIS SERVICE'S client_id FOR THE PARTNER'S STREAM MANAGEMENT. Empty uses fedClientId.",
+    "editable": "set"
+   },
+   {
+    "name": "fedSignalsClientSecret",
+    "kind": "single",
+    "role": "service-provider",
+    "sensitive": true,
+    "from": "this register",
+    "what": "THE SECRET FOR fedSignalsClientId, SEALED under the key-encryption key wherever keys persist and never shown. Empty uses fedClientSecret, sealed the same way.",
+    "editable": "set"
+   },
+   {
+    "name": "fedSignalsScope",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "The scope asked for with client credentials. Empty asks for `ssf.read ssf.manage`, the CAEP Interoperability Profile's two (section 2.7.3).",
+    "editable": "set"
+   },
+   {
+    "name": "fedSignalsBearer",
+    "kind": "single",
+    "role": "service-provider",
+    "sensitive": true,
+    "from": "this register",
+    "what": "A BEARER TOKEN THE PARTNER ISSUED, instead of client credentials. Sealed like fedSignalsClientSecret, and used whenever it is set.",
+    "editable": "set"
+   },
+   {
+    "name": "fedSloUrl",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "THE PARTNER'S SAML 2.0 SingleLogoutService — where this service sends a signed <LogoutRequest> when a person signs out HERE (/logout), and where the <LogoutResponse> to the partner's own LogoutRequest goes. From the partner's metadata. Empty: the partner is never told of a sign-out here, and a LogoutRequest from it is still honoured but answered with nothing, because there is nowhere to send the answer. SAML 2.0 only: SAML 1.1 defines no logout at all.",
+    "editable": "set"
+   },
+   {
+    "name": "fedSloBinding",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "enum": [
+     "HTTP-Redirect",
+     "HTTP-POST"
+    ],
+    "what": "Which binding a LogoutRequest or LogoutResponse this service sends the partner goes on: HTTP-Redirect (the default; the signature is over the query string) or HTTP-POST (an enveloped signature, on a real form with a real button — no script). A message FROM the partner is accepted on either.",
+    "editable": "set"
+   },
+   {
+    "name": "fedEndSessionUrl",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "THE PARTNER'S OpenID Connect end_session_endpoint (RP-Initiated Logout 1.0), from its discovery document. When a person signs out HERE, the sign-out page offers to send them there with the partner's own ID Token as id_token_hint, this relationship's client_id, and this relationship's single logout endpoint as post_logout_redirect_uri — which the partner must have registered. The ID Token is kept on the session only while this is set. Empty: the partner is not told.",
+    "editable": "set"
+   },
+   {
+    "name": "fedAcceptSignout",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "HONOUR THE PARTNER'S SIGN-OUT: a SAML LogoutRequest, an OpenID Connect Back-Channel or Front-Channel logout, a WS-Federation cleanup. ON by default — the partner is the authority on the person's sign-on, and when it ends a session or disables an account there, this is the only signal that reaches here. Off, every one of them is refused (STS-FED-0123) and the session here lives its whole lifetime.",
+    "editable": "set"
+   },
+   {
+    "name": "fedRequireSignedLogout",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "REQUIRE THE PARTNER'S SAML LogoutRequest AND LogoutResponse TO BE SIGNED, as saml-profiles-2.0-os section 4.4.4.1 says they MUST be. ON by default and ALWAYS on in product mode, where turning it off is refused (STS-FED-0132). Off — development only — accepts an UNSIGNED logout message, which lets anybody who can name a person's partner session end it: a partner under test that cannot sign yet is the only reason to. A signature that IS present is verified either way.",
+    "editable": "set"
+   },
+   {
+    "name": "fedEncryptionKeyType",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "THE KIND OF KEY A PARTNER ENCRYPTS TO: rsa-3072 (the default for SAML 2.0 and WS-Federation), ec-p256 (the default for OpenID Connect) or ec-p384 (#2660, ECDH on P-384 for a partner held to CNSA) — or, for OpenID Connect only, a post-quantum one (#82): x-wing (HPKE-10-KE, ML-KEM-768 + X25519) or ml-kem-768 (ML-KEM-768), an AKP key published in the relationship's JWKS with no certificate, from Internet-Drafts few partners implement yet. Changing it issues a new key of that kind at once and keeps the old one for federation.encryptionKeyGraceS, as a rotation does.",
+    "enum": [
+     "rsa-3072",
+     "ec-p256",
+     "ec-p384",
+     "x-wing",
+     "ml-kem-768"
+    ],
+    "editable": "set"
+   },
+   {
+    "name": "fedKeyManagementAlgorithm",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "HOW THE PARTNER WRAPS OR AGREES THE CONTENT KEY, and the only one accepted. XML (SAML 2.0, WS-Federation): rsa-oaep — XML Encryption 1.1's RSA-OAEP with SHA-256 and MGF1-SHA-256 — for an RSA key, ecdh-es (ConcatKDF, kw-aes256) for an EC one. JOSE (an OpenID Connect ID Token): RSA-OAEP-256 or RSA-OAEP for an RSA key, ECDH-ES, ECDH-ES+A128KW or ECDH-ES+A256KW for an EC one. WARNING: RSA-OAEP is OAEP over SHA-1, offered for a partner that has nothing newer; RSA-OAEP-256 is the one to use. rsa-1_5 and RSA1_5 are refused in every mode (Bleichenbacher). Empty means the default for the key type.",
+    "enum": [
+     "rsa-oaep",
+     "ecdh-es",
+     "RSA-OAEP-256",
+     "RSA-OAEP",
+     "ECDH-ES",
+     "ECDH-ES+A128KW",
+     "ECDH-ES+A256KW",
+     "HPKE-10-KE",
+     "ML-KEM-768"
+    ],
+    "editable": "set"
+   },
+   {
+    "name": "fedContentEncryptionAlgorithm",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "THE CIPHER OVER THE ASSERTION OR THE ID TOKEN, and the only one accepted: aes256-gcm (the default) or aes128-gcm for XML, A256GCM (the default) or A128GCM for JOSE. AES-CBC — XML Encryption's aes*-cbc and JOSE's A*CBC-HS* — is refused in every mode: the XML form is the padding oracle of Jager and Somorovsky (2011), and a partner that can do GCM in one can in the other.",
+    "enum": [
+     "aes256-gcm",
+     "aes128-gcm",
+     "A256GCM",
+     "A128GCM"
+    ],
+    "editable": "set"
+   },
+   {
+    "name": "fedAllowUnencrypted",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "ACCEPT A PLAINTEXT ASSERTION IN PRODUCT MODE. OFF by default, and off means a SAML 2.0 or WS-Federation assertion, or an OpenID Connect id_token by form_post, that is NOT encrypted to this relationship's key is refused (STS-FED-0140). WARNING: turning it on lets the partner send the person's NameID, mail, groups and every other attribute IN CLEAR through their browser — its history, its extensions and every TLS-terminating proxy on the way. Turn it on only for a partner that cannot encrypt, and prefer asking it to. Development mode accepts plaintext whatever this says.",
+    "editable": "set"
+   },
+   {
+    "name": "fedEncryptionKey",
+    "kind": "multi",
+    "role": "service-provider",
+    "from": "this register",
+    "sensitive": true,
+    "what": "THE KEY TABLE: one JSON row per key this relationship decrypts with — its kid, its key type, `current` or `previous`, its certificate and chain under this realm's Intermediate, and the private key, SEALED under the key-encryption key wherever keys persist. A `previous` row is kept until its retiresAt and then removed by the scheduler job federation.encryption-key-retire. Written only by create, rotate and that job; WITHHELD from every LDAP search in product and from every page and /admin-api reply, which publish the public half. The key type is a column so a hybrid post-quantum key can be a row beside the classical one once one is registered.",
+    "editable": false
+   },
+   {
+    "name": "fedClientCertificate",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "sensitive": true,
+    "what": "OPENID CONNECT, fedFapi 1-advanced ONLY (#931). THE TLS CLIENT CERTIFICATE this service presents when it dials the partner's token and UserInfo endpoints: one JSON row holding a clientAuth certificate from this realm's TLS Client Issuing CA (subject CN=federation <id> client, a urn:sts:federation: subjectAltName), its chain, its x5t#S256, its validity, and the private key, SEALED under the key-encryption key wherever keys persist. It authenticates the client where fedTokenAuth is tls_client_auth (RFC 8705 section 2.1) and is what the partner binds its access tokens to (cnf.x5t#S256, section 3). Issued when fedFapi becomes 1-advanced, at the first sign-in that has none, or by the scheduler job federation.client-certificate-renew, which also renews it federation.clientCertificateRenewDays before it expires, with the same subject. Written only by those; WITHHELD from every LDAP search in product and from every page and /admin-api reply, which publish the public half to register at the partner.",
+    "editable": false
+   },
+   {
+    "name": "fedAllowUnsolicited",
+    "kind": "single",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "Accept a response this service did not ask for — SAML 2.0's unsolicited Response, and SAML 1.1's ONLY mode of operation. OFF by default for SAML 2.0 and forced ON for SAML 1.1, because that profile has no request to be in response to. Turning it on for SAML 2.0 removes the InResponseTo check, which is worth knowing rather than worth hiding.",
+    "editable": "set"
+   },
+   {
+    "name": "fedApplication",
+    "kind": "single",
+    "role": "identity-provider",
+    "from": "this register",
+    "what": "THE POINTER, and the whole of what this side stores about the partner: the identifier of its entry in ou=applications. Its entityID, its assertion consumer service, its redirect URIs and its certificate live THERE, where every protocol module already reads them. Copying any of them here would be the two-stores failure this repository is arranged to avoid.",
+    "editable": "set"
+   },
+   {
+    "name": "fedAuthnMechanism",
+    "kind": "single",
+    "role": "identity-provider",
+    "from": "this register",
+    "what": "HOW THIS SERVICE AUTHENTICATES THE PERSON when this partner asks it to: password, password-mfa, webauthn, attested-hardware — a passkey on a hardware token proven by attestation — spnego — a Kerberos ticket the browser already holds, with no screen at all — wallet — a credential this realm issued, presented from the person's wallet — or federation, which sends them on to another relationship and is what makes this service an identity BRIDGE between two protocols. EMPTY MEANS THIS RELATIONSHIP SAYS NOTHING, which is not the same as password: it falls through to appFederationRelationship on the application entry and then to the sign-in screen, which is exactly what every relationship did before this attribute existed.",
+    "enum": [
+     "password",
+     "password-mfa",
+     "webauthn",
+     "federation",
+     "spnego",
+     "attested-hardware",
+     "wallet"
+    ],
+    "editable": "set"
+   },
+   {
+    "name": "fedAuthnRelationship",
+    "kind": "single",
+    "role": "identity-provider",
+    "from": "this register",
+    "what": "WHICH RELATIONSHIP THE PERSON IS SENT TO, when the mechanism is `federation`. It names a SERVICE-PROVIDER-side relationship in THIS realm — the register is per realm, so an id from another one names nothing here — and it is checked when it is USED rather than when it is written, because the relationship it names can be disabled or deleted afterwards by somebody who never looked at this entry. Ignored by every other mechanism, and required by this one: readinessOf() names it.",
+    "editable": "set"
+   },
+   {
+    "name": "fedRelease",
+    "kind": "multi",
+    "role": "identity-provider",
+    "from": "this register",
+    "what": "WHICH ATTRIBUTES ARE RELEASED TO THIS PARTNER, by claim or attribute name. It FILTERS what /admin/claims, /admin/saml-attributes and the groups claim would otherwise put in an artifact for this audience, and it can touch nothing else — not sub, not iss, not exp, not a NameID. NO VALUES HERE MEANS NO POLICY, not release nothing; see the header, where the difference is argued.",
+    "editable": "multi"
+   },
+   {
+    "name": "fedFirstSeen",
+    "kind": "single",
+    "role": "both",
+    "from": "this register",
+    "what": "GeneralizedTime: when this relationship was first USED, which is not when it was created.",
+    "editable": false
+   },
+   {
+    "name": "fedLastSeen",
+    "kind": "single",
+    "role": "both",
+    "from": "this register",
+    "what": "GeneralizedTime, the most recent use.",
+    "editable": false
+   },
+   {
+    "name": "fedAuthentications",
+    "kind": "single",
+    "role": "both",
+    "from": "this register",
+    "what": "How many credentials have crossed this relationship. ASSIGNED on every change — a counter that accumulated values would be nonsense — and it is a live number in a directory entry, which a real directory would not hold.",
+    "editable": false
+   },
+   {
+    "name": "fedUsers",
+    "kind": "single",
+    "role": "both",
+    "from": "this register",
+    "what": "How many distinct identities have crossed it. Counted against fedLastUser, so it counts a CHANGE of user rather than a set: right for the ordinary case and an undercount for somebody alternating between two partners. Stated here because it is a number on a page.",
+    "editable": false
+   },
+   {
+    "name": "fedLastUser",
+    "kind": "single",
+    "role": "both",
+    "from": "this register",
+    "what": "The most recent identity. On the entry rather than in memory because the entry is the store.",
+    "editable": false
+   },
+   {
+    "name": "fedApplicationUse",
+    "kind": "multi",
+    "role": "service-provider",
+    "from": "this register",
+    "what": "THE SAME TWO COUNTS, SPLIT BY THE APPLICATION THE SIGN-IN WAS FOR — one value per application, packed as `application|authentications|users|lastUser|lastSeen`. It exists because fedAuthentications answers \"how much has crossed this relationship\" and the map at /admin/federation/map has to answer \"how much has crossed it FOR EACH of the applications configured to use it\", which is a different question the moment a second application names the same partner.\n\nIT IS SERVICE-PROVIDER SIDE ONLY, and that is not an omission. An identity-provider-side relationship names exactly ONE application (fedApplication), so its per-application count IS fedAuthentications and a second attribute holding the same number under another name is the copy that comes to disagree.\n\nA VALUE IS WRITTEN ONLY FOR A PAIR THIS SERVICE IS CONFIGURED FOR, checked against the live configuration at the moment of the write rather than trusted from the request — see applicationConfiguredFor(). Without that check this attribute would be an unbounded list of strings anybody who can reach /federation/login/{id} chose, on the one entry in this directory whose contents decide whether an assertion is refused.\n\n`|` IN EITHER FREE-TEXT FIELD IS REPLACED BY `~` ON THE WAY IN, which is the trade this format makes and it is stated rather than discovered: this is a packed counter drawn on a picture, not an identifier anything joins on. The application a row is FILED under is compared in the same packed spelling throughout, so a pair round-trips to itself whatever it is called.",
+    "editable": false
+   },
+   {
+    "name": "fedLastError",
+    "kind": "single",
+    "role": "both",
+    "from": "this register",
+    "what": "WHY THE LAST ATTEMPT FAILED, in this service's own words. It is the most useful attribute here and it is why refusals are recorded rather than only logged: a federation that does not work fails at somebody else's service, and \"the signature did not verify against the configured certificate\" is the sentence that ends the argument about whose end is broken.",
+    "editable": false
+   },
+   {
+    "name": "fedLastErrorAt",
+    "kind": "single",
+    "role": "both",
+    "from": "this register",
+    "what": "GeneralizedTime for the line above. Separate, so that an old error beside a recent success reads as history rather than as the current state.",
+    "editable": false
+   }
+  ]
+ },
+ "roles": [
+  {
+   "role": "service-provider",
+   "label": "This service is the service provider",
+   "short": "Service provider",
+   "what": "A FOREIGN identity provider authenticates the person and this service consumes what it issues. This is the direction that creates directory entries for people this service has never seen, and the direction that cannot be permissive: an assertion is refused unless it verifies against the key on this relationship."
+  },
+  {
+   "role": "identity-provider",
+   "label": "This service is the identity provider",
+   "short": "Identity provider",
+   "what": "This service authenticates the person and a FOREIGN service provider consumes what it issues. Every protocol endpoint here already does that for any caller — what the relationship adds is the partner being marked as a federation partner rather than a test client, and a list of which attributes are released to it."
+  }
+ ],
+ "protocols": [
+  {
+   "protocol": "saml2",
+   "label": "SAML 2.0",
+   "family": "SAML 2.0",
+   "what": "The Web Browser SSO profile. This service sends an <AuthnRequest> to the partner and consumes the <Response> at its assertion consumer service, or issues one to the partner from /saml2.",
+   "needs": [
+    "fedSsoUrl",
+    "fedSigningCertificate",
+    "fedPeer"
+   ],
+   "spec": "saml-profiles-2.0-os section 4.1"
+  },
+  {
+   "protocol": "saml11",
+   "label": "SAML 1.1",
+   "family": "SAML 1.1",
+   "what": "The Browser/POST profile. THERE IS NO REQUEST MESSAGE — a SAML 1.1 flow is identity-provider-initiated, so what this service sends the browser to is an inter-site transfer URL carrying a TARGET, and what comes back is a <Response> with no InResponseTo to match. See the note about replay on fedNonce below.",
+   "needs": [
+    "fedSsoUrl",
+    "fedSigningCertificate",
+    "fedPeer"
+   ],
+   "spec": "saml-profiles-1.1 section 4.1"
+  },
+  {
+   "protocol": "wsfed",
+   "label": "WS-Federation 1.2",
+   "family": "WS-Federation",
+   "what": "The passive requestor profile. This service sends wa=wsignin1.0 with its own wtrealm and consumes the wresult, which carries a SAML 1.1 or SAML 2.0 assertion inside an RSTR.",
+   "needs": [
+    "fedSsoUrl",
+    "fedSigningCertificate",
+    "fedPeer"
+   ],
+   "spec": "WS-Federation 1.2 section 13"
+  },
+  {
+   "protocol": "oidc",
+   "label": "OpenID Connect",
+   "family": "OAuth 2.0 / OIDC",
+   "what": "The authorization code flow by default, and response_type=id_token with response_mode=form_post where there is to be no back channel at all. The attributes come off the ID Token, and off UserInfo where one is configured.",
+   "needs": [
+    "fedSsoUrl",
+    "fedClientId",
+    "fedPeer"
+   ],
+   "spec": "OpenID Connect Core 1.0 section 3"
+  },
+  {
+   "protocol": "oauth2",
+   "label": "OAuth 2.0",
+   "family": "OAuth 2.0 / OIDC",
+   "what": "The authorization code flow with NO ID Token — the attributes come off the access token where it is a JWT, and off a configured userinfo-shaped endpoint otherwise. It is a distinct protocol here rather than OIDC with a flag because what identifies the person is a different artifact, and getting that wrong is the whole of what goes wrong when people use OAuth 2.0 for authentication.",
+   "needs": [
+    "fedSsoUrl",
+    "fedTokenUrl",
+    "fedClientId",
+    "fedPeer"
+   ],
+   "spec": "RFC 6749 section 4.1"
+  },
+  {
+   "protocol": "ssf",
+   "label": "Shared Signals only",
+   "family": "Shared Signals",
+   "what": "A transmitter that signs nobody in here — a device manager, an endpoint agent, an HR system — sending CAEP and RISC events about people and devices this realm knows. What its events lead to is the signal-response policy's decision, and by default that is recorded and nothing more, except a device's compliance.",
+   "needs": [
+    "fedPeer"
+   ],
+   "signalsOnly": true,
+   "spec": "OpenID Shared Signals Framework 1.0"
+  }
+ ],
+ "mechanisms": [
+  {
+   "mechanism": "password",
+   "label": "Username and password",
+   "what": "This service's own sign-in screen: a username and a password, the password verified in product mode and not in development mode. The ordinary case, and what an unset mechanism falls through to once nothing else has an opinion."
+  },
+  {
+   "mechanism": "password-mfa",
+   "label": "Username and password, with MFA",
+   "what": "The same screen with the second-factor box ticked and locked, so the WebAuthn ceremony runs after the password step and the session records amr [\"pwd\",\"hwk\"] and acr \"mfa\". It is the same demand a RequestedAuthnContext can make; a protocol asking for it and a relationship configuring it produce one screen, not two."
+  },
+  {
+   "mechanism": "webauthn",
+   "label": "WebAuthn, passwordless",
+   "what": "A security key ALONE — no password is presented, so the session records amr [\"hwk\"] and ONE factor. That is why it cannot satisfy a caller that demanded a second factor: see forceMfa in authn.js, which wins over this and says so in the log."
+  },
+  {
+   "mechanism": "federation",
+   "label": "Another federation relationship",
+   "what": "THE BROKER CASE. `fedAuthnRelationship` names a SERVICE-PROVIDER-side relationship in this same realm and the person is sent there, so this service consumes somebody else's assertion and then issues its own to the partner that asked. The two protocols need not match and usually do not — that is the whole of what an identity bridge is."
+  },
+  {
+   "mechanism": "spnego",
+   "label": "Kerberos ticket (SPNEGO)",
+   "what": "INTEGRATED AUTHENTICATION. The person is sent to /authn/spnego, which answers 401 with WWW-Authenticate: Negotiate and signs them in on the service ticket their client sends back (RFC 4559 over RFC 4178 over RFC 4121). Nothing is typed and no screen is drawn. Like a security key or a wallet, it rests on a credential this service verifies in every mode — the sign-in screen's password is verified only in product mode — and what the session then claims is read off the TICKET's own flags: amr [\"pwd\"] for pre-authent, [\"hwk\"] for hw-authent, both for both, and NOTHING at all for a ticket that claims neither. A client that cannot get a ticket meets a page with the sign-in screen linked from it, because a bare 401 Negotiate is a dead end in every browser that is not configured for this host."
+  },
+  {
+   "mechanism": "attested-hardware",
+   "label": "Attested hardware key",
+   "what": "A passkey or a smart-card certificate on a hardware token this realm recorded from its own attestation (common/hardware_tokens.ts): an enterprise-attested security key, or a PIV card. The sign-in screen offers a passkey and, where the authentication policy takes one, a certificate, and no password. In an allowed list it is satisfied only by such a credential, so an application whose authentication policy names only attested-hardware is reached with a proven hardware key and nothing else."
+  },
+  {
+   "mechanism": "wallet",
+   "label": "Wallet (OpenID4VP)",
+   "what": "The person is sent to /authn/wallet, which asks their wallet — through the Digital Credentials API, or on this device by link — for a credential this realm issued them, and signs them in as the directory entry it was issued for once a fresh holder proof verifies. amr [\"pop\"] and acr \"1\" for one factor; a caller that demanded two is asked for a second factor afterwards (or has one already, where the credential's key attestation says so), so this mechanism does not lose to forceMfa the way spnego does."
+  }
+ ],
+ "subjectPolicies": [
+  {
+   "policy": "link-at-first-sign-in",
+   "label": "Link at first sign-in (default)",
+   "what": "A linked subject signs in. An unlinked one naming an existing person signs in HERE as that person first, and is then linked."
+  },
+  {
+   "policy": "pre-linked",
+   "label": "Pre-linked only",
+   "what": "Only a link made beforehand — on the console, through /admin-api or SCIM — signs anybody in."
+  },
+  {
+   "policy": "jit-namespaced",
+   "label": "Just-in-time, namespaced",
+   "what": "An unlinked subject gets a new entry named <relationship>~<name>, linked at creation, never an existing person."
+  },
+  {
+   "policy": "any-existing",
+   "label": "Any existing person, by name (development only)",
+   "what": "The name the partner sends is matched onto a local person. Refused in product mode."
+  }
+ ],
+ "signalFields": [
+  "fedSignalsEnabled",
+  "fedSignalsIssuer",
+  "fedSignalsDelivery",
+  "fedSignalsEvents",
+  "fedSignalsTokenUrl",
+  "fedSignalsClientId",
+  "fedSignalsClientSecret",
+  "fedSignalsScope",
+  "fedSignalsBearer",
+  "fedSignalEmailMatch"
+ ],
+ "discoveredFields": [
+  "fedSsoUrl",
+  "fedTokenUrl",
+  "fedUserinfoUrl",
+  "fedJwksUri"
+ ],
+ "reservedAuthorizeParams": [
+  "response_type",
+  "client_id",
+  "redirect_uri",
+  "state",
+  "scope",
+  "nonce",
+  "code_challenge",
+  "code_challenge_method",
+  "response_mode",
+  "request",
+  "request_uri"
+ ],
+ "paths": {
+  "base": "/federation",
+  "login": "/federation/login",
+  "acs": "/federation/acs",
+  "metadata": "/federation/metadata",
+  "link": "/federation/link",
+  "notifications": "/federation/notifications",
+  "stepup": "/federation/stepup",
+  "profile": "/federation/profile",
+  "slo": "/federation/slo",
+  "backchannelLogout": "/federation/backchannel-logout",
+  "frontchannelLogout": "/federation/frontchannel-logout",
+  "jwks": "/federation/jwks",
+  "atprotoClient": "/federation/atproto/client",
+  "initiateLogin": "/federation/initiate-login",
+  "fragmentScript": "/federation/fragment.js",
+  "requestObject": "/federation/request",
+  "webfinger": "/federation/webfinger",
+  "signals": "/federation/signals"
+ },
+ "encryption": {
+  "protocols": [
+   "saml2",
+   "wsfed",
+   "oidc"
+  ],
+  "keyTypes": [
+   "rsa-3072",
+   "ec-p256",
+   "ec-p384",
+   "x-wing",
+   "ml-kem-768"
+  ],
+  "joseOnlyKeyTypes": [
+   "x-wing",
+   "ml-kem-768"
+  ],
+  "xmlKeyManagement": [
+   "rsa-oaep",
+   "ecdh-es"
+  ],
+  "joseKeyManagement": [
+   "RSA-OAEP-256",
+   "RSA-OAEP",
+   "ECDH-ES",
+   "ECDH-ES+A128KW",
+   "ECDH-ES+A256KW",
+   "HPKE-10-KE",
+   "ML-KEM-768"
+  ],
+  "xmlContent": [
+   "aes256-gcm",
+   "aes128-gcm"
+  ],
+  "joseContent": [
+   "A256GCM",
+   "A128GCM"
+  ],
+  "refused": [
+   "aes128-cbc",
+   "aes192-cbc",
+   "aes256-cbc",
+   "rsa-1_5",
+   "RSA1_5",
+   "A128CBC-HS256",
+   "A192CBC-HS384",
+   "A256CBC-HS512"
+  ],
+  "managementForKey": {
+   "rsa-3072": [
+    "rsa-oaep",
+    "RSA-OAEP-256",
+    "RSA-OAEP"
+   ],
+   "ec-p256": [
+    "ecdh-es",
+    "ECDH-ES",
+    "ECDH-ES+A128KW",
+    "ECDH-ES+A256KW"
+   ],
+   "ec-p384": [
+    "ecdh-es",
+    "ECDH-ES",
+    "ECDH-ES+A128KW",
+    "ECDH-ES+A256KW"
+   ],
+   "x-wing": [
+    "HPKE-10-KE"
+   ],
+   "ml-kem-768": [
+    "ML-KEM-768"
+   ]
+  }
+ },
+ "defaultMap": [
+  {
+   "incoming": "given_name",
+   "ldap": "givenName",
+   "where": "OpenID Connect Core 1.0 / RFC 4519 2.12"
+  },
+  {
+   "incoming": "family_name",
+   "ldap": "sn",
+   "where": "OpenID Connect Core 1.0 / RFC 4519 2.32"
+  },
+  {
+   "incoming": "email",
+   "ldap": "mail",
+   "where": "OpenID Connect Core 1.0 / RFC 4524 2.16"
+  },
+  {
+   "incoming": "birthdate",
+   "ldap": "schacDateOfBirth",
+   "where": "OpenID Connect Core 1.0 / SCHAC 1.5.0 (not RFC 4519)"
+  },
+  {
+   "incoming": "nationalities",
+   "ldap": "schacCountryOfCitizenship",
+   "where": "OpenID Connect Core 1.0 / SCHAC 1.5.0 (not RFC 4519)"
+  },
+  {
+   "incoming": "street_address",
+   "ldap": "street",
+   "where": "OpenID Connect Core 1.0 address claim"
+  },
+  {
+   "incoming": "locality",
+   "ldap": "l",
+   "where": "OpenID Connect Core 1.0 address claim"
+  },
+  {
+   "incoming": "region",
+   "ldap": "st",
+   "where": "OpenID Connect Core 1.0 address claim"
+  },
+  {
+   "incoming": "postal_code",
+   "ldap": "postalCode",
+   "where": "OpenID Connect Core 1.0 address claim"
+  },
+  {
+   "incoming": "country",
+   "ldap": "c",
+   "where": "OpenID Connect Core 1.0 address claim"
+  },
+  {
+   "incoming": "formatted",
+   "ldap": "postalAddress",
+   "where": "OpenID Connect Core 1.0 address claim"
+  },
+  {
+   "incoming": "name",
+   "ldap": "cn",
+   "where": "OpenID Connect Core 1.0 / RFC 4519 2.3"
+  },
+  {
+   "incoming": "nickname",
+   "ldap": "displayName",
+   "where": "OpenID Connect Core 1.0 / RFC 2798 2.3"
+  },
+  {
+   "incoming": "preferred_username",
+   "ldap": "uid",
+   "where": "OpenID Connect Core 1.0 / RFC 4519 2.39"
+  },
+  {
+   "incoming": "phone_number",
+   "ldap": "telephoneNumber",
+   "where": "OpenID Connect Core 1.0 / RFC 4519 2.35"
+  },
+  {
+   "incoming": "msisdn",
+   "ldap": "mobile",
+   "where": "OpenID Connect Core 1.0 / RFC 4524 2.18"
+  },
+  {
+   "incoming": "job_title",
+   "ldap": "title",
+   "where": "OpenID Connect Core 1.0 / RFC 4519 2.38"
+  },
+  {
+   "incoming": "title",
+   "ldap": "schacPersonalTitle",
+   "where": "OpenID Connect Core 1.0 / SCHAC 1.5.0 (not RFC 4519)"
+  },
+  {
+   "incoming": "salutation",
+   "ldap": "salutation",
+   "where": "OpenID Connect Core 1.0 / this service's own (no standard type)"
+  },
+  {
+   "incoming": "birth_family_name",
+   "ldap": "birthFamilyName",
+   "where": "OpenID Connect Core 1.0 / this service's own (no standard type)"
+  },
+  {
+   "incoming": "birth_given_name",
+   "ldap": "birthGivenName",
+   "where": "OpenID Connect Core 1.0 / this service's own (no standard type)"
+  },
+  {
+   "incoming": "birth_middle_name",
+   "ldap": "birthMiddleName",
+   "where": "OpenID Connect Core 1.0 / this service's own (no standard type)"
+  },
+  {
+   "incoming": "also_known_as",
+   "ldap": "alsoKnownAs",
+   "where": "OpenID Connect Core 1.0 / this service's own (no standard type)"
+  },
+  {
+   "incoming": "place_of_birth.country",
+   "ldap": "placeOfBirthCountry",
+   "where": "OpenID Connect for Identity Assurance Claims Registration 1.0"
+  },
+  {
+   "incoming": "place_of_birth.region",
+   "ldap": "placeOfBirthRegion",
+   "where": "OpenID Connect for Identity Assurance Claims Registration 1.0"
+  },
+  {
+   "incoming": "place_of_birth.locality",
+   "ldap": "placeOfBirthLocality",
+   "where": "OpenID Connect for Identity Assurance Claims Registration 1.0"
+  },
+  {
+   "incoming": "organization",
+   "ldap": "o",
+   "where": "OpenID Connect Core 1.0 / RFC 4519 2.19"
+  },
+  {
+   "incoming": "organizational_unit",
+   "ldap": "ou",
+   "where": "OpenID Connect Core 1.0 / RFC 4519 2.20"
+  },
+  {
+   "incoming": "department",
+   "ldap": "departmentNumber",
+   "where": "OpenID Connect Core 1.0 / RFC 2798 2.2"
+  },
+  {
+   "incoming": "employee_number",
+   "ldap": "employeeNumber",
+   "where": "OpenID Connect Core 1.0 / RFC 2798 2.4"
+  },
+  {
+   "incoming": "employee_type",
+   "ldap": "employeeType",
+   "where": "OpenID Connect Core 1.0 / RFC 2798 2.5"
+  },
+  {
+   "incoming": "locale",
+   "ldap": "preferredLanguage",
+   "where": "OpenID Connect Core 1.0 / RFC 2798 2.7"
+  },
+  {
+   "incoming": "website",
+   "ldap": "labeledURI",
+   "where": "OpenID Connect Core 1.0 / RFC 2079"
+  },
+  {
+   "incoming": "middle_name",
+   "ldap": "middleName",
+   "where": "OpenID Connect Core 1.0 / this service's own (no standard type)"
+  },
+  {
+   "incoming": "gender",
+   "ldap": "schacGender",
+   "where": "OpenID Connect Core 1.0 / SCHAC 1.5.0 (not RFC 4519)"
+  },
+  {
+   "incoming": "zoneinfo",
+   "ldap": "timeZone",
+   "where": "OpenID Connect Core 1.0 / this service's own (no standard type)"
+  },
+  {
+   "incoming": "picture",
+   "ldap": "pictureUrl",
+   "where": "OpenID Connect Core 1.0 / this service's own (no standard type)"
+  },
+  {
+   "incoming": "profile",
+   "ldap": "profileUrl",
+   "where": "OpenID Connect Core 1.0 / this service's own (no standard type)"
+  },
+  {
+   "incoming": "description",
+   "ldap": "description",
+   "where": "OpenID Connect Core 1.0 / RFC 4519 2.5"
+  },
+  {
+   "incoming": "employee_status",
+   "ldap": "employeeStatus",
+   "where": "OpenID Connect Core 1.0 / this service's own (no standard type)"
+  },
+  {
+   "incoming": "firstName",
+   "ldap": "givenName",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "first_name",
+   "ldap": "givenName",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "fname",
+   "ldap": "givenName",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "lastName",
+   "ldap": "sn",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "last_name",
+   "ldap": "sn",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "surname",
+   "ldap": "sn",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "lname",
+   "ldap": "sn",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "emailAddress",
+   "ldap": "mail",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "email_address",
+   "ldap": "mail",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "fullName",
+   "ldap": "cn",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "full_name",
+   "ldap": "cn",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "displayname",
+   "ldap": "displayName",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "username",
+   "ldap": "uid",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "user_name",
+   "ldap": "uid",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "login",
+   "ldap": "uid",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "userid",
+   "ldap": "uid",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "phone",
+   "ldap": "telephoneNumber",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "phoneNumber",
+   "ldap": "telephoneNumber",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "mobilePhone",
+   "ldap": "mobile",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "jobTitle",
+   "ldap": "title",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "company",
+   "ldap": "o",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "city",
+   "ldap": "l",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "state",
+   "ldap": "st",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "zip",
+   "ldap": "postalCode",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "zipcode",
+   "ldap": "postalCode",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "postcode",
+   "ldap": "postalCode",
+   "where": "a common non-standard spelling"
+  },
+  {
+   "incoming": "urn:oid:2.5.4.3",
+   "ldap": "cn",
+   "where": "RFC 4519 2.3 commonName"
+  },
+  {
+   "incoming": "urn:oid:2.5.4.4",
+   "ldap": "sn",
+   "where": "RFC 4519 2.32 surname"
+  },
+  {
+   "incoming": "urn:oid:2.5.4.42",
+   "ldap": "givenName",
+   "where": "RFC 4519 2.6"
+  },
+  {
+   "incoming": "urn:oid:2.5.4.6",
+   "ldap": "c",
+   "where": "RFC 4519 2.2 countryName"
+  },
+  {
+   "incoming": "urn:oid:2.5.4.7",
+   "ldap": "l",
+   "where": "RFC 4519 2.16 localityName"
+  },
+  {
+   "incoming": "urn:oid:2.5.4.8",
+   "ldap": "st",
+   "where": "RFC 4519 2.33 stateOrProvinceName"
+  },
+  {
+   "incoming": "urn:oid:2.5.4.9",
+   "ldap": "street",
+   "where": "RFC 4519 2.34"
+  },
+  {
+   "incoming": "urn:oid:2.5.4.10",
+   "ldap": "o",
+   "where": "RFC 4519 2.19 organizationName"
+  },
+  {
+   "incoming": "urn:oid:2.5.4.11",
+   "ldap": "ou",
+   "where": "RFC 4519 2.20 organizationalUnitName"
+  },
+  {
+   "incoming": "urn:oid:2.5.4.12",
+   "ldap": "title",
+   "where": "RFC 4519 2.38"
+  },
+  {
+   "incoming": "urn:oid:2.5.4.16",
+   "ldap": "postalAddress",
+   "where": "RFC 4519 2.23"
+  },
+  {
+   "incoming": "urn:oid:2.5.4.17",
+   "ldap": "postalCode",
+   "where": "RFC 4519 2.24"
+  },
+  {
+   "incoming": "urn:oid:2.5.4.20",
+   "ldap": "telephoneNumber",
+   "where": "RFC 4519 2.35"
+  },
+  {
+   "incoming": "urn:oid:0.9.2342.19200300.100.1.1",
+   "ldap": "uid",
+   "where": "RFC 4519 2.39 userId"
+  },
+  {
+   "incoming": "urn:oid:0.9.2342.19200300.100.1.3",
+   "ldap": "mail",
+   "where": "RFC 4524 2.16"
+  },
+  {
+   "incoming": "urn:oid:2.16.840.1.113730.3.1.241",
+   "ldap": "displayName",
+   "where": "RFC 2798 2.3"
+  },
+  {
+   "incoming": "urn:oid:2.16.840.1.113730.3.1.39",
+   "ldap": "preferredLanguage",
+   "where": "RFC 2798 2.7"
+  },
+  {
+   "incoming": "urn:oid:2.16.840.1.113730.3.1.2",
+   "ldap": "departmentNumber",
+   "where": "RFC 2798 2.4"
+  },
+  {
+   "incoming": "urn:oid:2.16.840.1.113730.3.1.3",
+   "ldap": "employeeNumber",
+   "where": "RFC 2798 2.5"
+  },
+  {
+   "incoming": "urn:oid:2.16.840.1.113730.3.1.4",
+   "ldap": "employeeType",
+   "where": "RFC 2798 2.6"
+  },
+  {
+   "incoming": "urn:oid:1.3.6.1.4.1.250.1.57",
+   "ldap": "labeledURI",
+   "where": "RFC 2079"
+  },
+  {
+   "incoming": "urn:oid:1.3.6.1.4.1.5923.1.1.1.6",
+   "ldap": "uid",
+   "where": "eduPerson 2020-01 eduPersonPrincipalName — usually the USERNAME"
+  },
+  {
+   "incoming": "urn:oid:1.3.6.1.4.1.5923.1.1.1.1",
+   "ldap": "employeeType",
+   "where": "eduPerson eduPersonAffiliation"
+  },
+  {
+   "incoming": "urn:oid:1.3.6.1.4.1.25178.1.2.3",
+   "ldap": "schacDateOfBirth",
+   "where": "SCHAC 1.5.0"
+  },
+  {
+   "incoming": "urn:oid:1.3.6.1.4.1.25178.1.2.5",
+   "ldap": "schacCountryOfCitizenship",
+   "where": "SCHAC 1.5.0"
+  },
+  {
+   "incoming": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+   "ldap": "mail",
+   "where": "WS-Federation / AD FS claim URI"
+  },
+  {
+   "incoming": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname",
+   "ldap": "givenName",
+   "where": "WS-Federation / AD FS claim URI"
+  },
+  {
+   "incoming": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname",
+   "ldap": "sn",
+   "where": "WS-Federation / AD FS claim URI"
+  },
+  {
+   "incoming": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/upn",
+   "ldap": "uid",
+   "where": "WS-Federation / AD FS claim URI"
+  },
+  {
+   "incoming": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/country",
+   "ldap": "c",
+   "where": "WS-Federation / AD FS claim URI"
+  },
+  {
+   "incoming": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/locality",
+   "ldap": "l",
+   "where": "WS-Federation / AD FS claim URI"
+  },
+  {
+   "incoming": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/stateorprovince",
+   "ldap": "st",
+   "where": "WS-Federation / AD FS claim URI"
+  },
+  {
+   "incoming": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/postalcode",
+   "ldap": "postalCode",
+   "where": "WS-Federation / AD FS claim URI"
+  },
+  {
+   "incoming": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/streetaddress",
+   "ldap": "street",
+   "where": "WS-Federation / AD FS claim URI"
+  },
+  {
+   "incoming": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/homephone",
+   "ldap": "telephoneNumber",
+   "where": "WS-Federation / AD FS claim URI"
+  },
+  {
+   "incoming": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/otherphone",
+   "ldap": "telephoneNumber",
+   "where": "WS-Federation / AD FS claim URI"
+  },
+  {
+   "incoming": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/mobilephone",
+   "ldap": "mobile",
+   "where": "WS-Federation / AD FS claim URI"
+  },
+  {
+   "incoming": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/dateofbirth",
+   "ldap": "schacDateOfBirth",
+   "where": "WS-Federation / AD FS claim URI"
+  },
+  {
+   "incoming": "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/webpage",
+   "ldap": "labeledURI",
+   "where": "WS-Federation / AD FS claim URI"
+  },
+  {
+   "incoming": "http://schemas.microsoft.com/ws/2008/06/identity/claims/role",
+   "ldap": "employeeType",
+   "where": "WS-Federation / AD FS claim URI"
+  }
+ ],
+ "sourced": {
+  "prefixes": [
+   "sts",
+   "app",
+   "fed",
+   "federation",
+   "pwd",
+   "hoba"
+  ],
+  "names": [
+   "uid",
+   "objectclass",
+   "memberof",
+   "ismemberof",
+   "userpassword",
+   "entryuuid",
+   "entrydn",
+   "createtimestamp",
+   "modifytimestamp",
+   "creatorsname",
+   "modifiersname",
+   "subschemasubentry",
+   "hassubordinates",
+   "structuralobjectclass"
+  ]
+ },
+ "providers": [
+  {
+   "id": "google",
+   "label": "Google",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://developers.google.com/identity/openid-connect/openid-connect",
+   "defaults": {
+    "fedSsoUrl": "https://accounts.google.com/o/oauth2/v2/auth",
+    "fedTokenUrl": "https://oauth2.googleapis.com/token",
+    "fedJwksUri": "https://www.googleapis.com/oauth2/v3/certs",
+    "fedPeer": "https://accounts.google.com",
+    "fedScope": "openid email profile",
+    "fedTokenAuth": "client_secret_basic"
+   },
+   "needs": [
+    "fedClientSecret"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "email": "id_token:email",
+    "name": "id_token:name",
+    "given_name": "id_token:given_name",
+    "family_name": "id_token:family_name",
+    "picture": "id_token:picture",
+    "locale": "id_token:locale"
+   },
+   "emailVerified": "id_token:email_verified",
+   "mfa": null,
+   "issuerAliases": [
+    "accounts.google.com"
+   ],
+   "adapters": [],
+   "note": "OpenID Connect. The ID Token names the person; email_verified is Google's statement, and hd names a Workspace domain."
+  },
+  {
+   "id": "discord",
+   "label": "Discord",
+   "protocol": "oauth2",
+   "generic": false,
+   "docs": "https://discord.com/developers/docs/topics/oauth2",
+   "defaults": {
+    "fedSsoUrl": "https://discord.com/oauth2/authorize",
+    "fedTokenUrl": "https://discord.com/api/oauth2/token",
+    "fedUserinfoUrl": "https://discord.com/api/users/@me",
+    "fedPeer": "https://discord.com",
+    "fedScope": "identify email",
+    "fedTokenAuth": "client_secret_basic"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "userinfo",
+   "subject": "userinfo:id",
+   "claims": {
+    "preferred_username": "userinfo:username",
+    "name": "userinfo:global_name",
+    "email": "userinfo:email",
+    "locale": "userinfo:locale"
+   },
+   "emailVerified": "userinfo:verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OAuth 2.0 with no ID Token. The person is /users/@me: the id is the subject, and verified is Discord's statement about the address."
+  },
+  {
+   "id": "github",
+   "label": "GitHub",
+   "protocol": "oauth2",
+   "generic": false,
+   "docs": "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps",
+   "defaults": {
+    "fedSsoUrl": "https://github.com/login/oauth/authorize",
+    "fedTokenUrl": "https://github.com/login/oauth/access_token",
+    "fedUserinfoUrl": "https://api.github.com/user",
+    "fedEmailsUrl": "https://api.github.com/user/emails",
+    "fedPeer": "https://github.com",
+    "fedScope": "read:user user:email",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "userinfo",
+   "subject": "userinfo:id",
+   "claims": {
+    "preferred_username": "userinfo:login",
+    "name": "userinfo:name",
+    "picture": "userinfo:avatar_url",
+    "profile": "userinfo:html_url",
+    "email": "emails:@primary.email"
+   },
+   "emailVerified": "emails:@primary.verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [
+    "github-verified-email"
+   ],
+   "note": "OAuth 2.0 with no ID Token. The person is /user; the address is the primary one on /user/emails, verified only where GitHub says so — /user's own email is the public one and is not used."
+  },
+  {
+   "id": "microsoft",
+   "label": "Microsoft (personal accounts)",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc",
+   "defaults": {
+    "fedSsoUrl": "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize",
+    "fedTokenUrl": "https://login.microsoftonline.com/consumers/oauth2/v2.0/token",
+    "fedJwksUri": "https://login.microsoftonline.com/consumers/discovery/v2.0/keys",
+    "fedPeer": "https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0",
+    "fedScope": "openid profile email",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedClientSecret"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "email": "id_token:email",
+    "name": "id_token:name",
+    "preferred_username": "id_token:preferred_username"
+   },
+   "emailVerified": null,
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OpenID Connect against the consumers authority: personal Microsoft accounts only. An organisational tenant is an enterprise relationship. The address is never verified."
+  },
+  {
+   "id": "microsoft-any",
+   "label": "Microsoft (allowed tenants)",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://learn.microsoft.com/en-us/entra/identity-platform/howto-convert-app-to-be-multi-tenant",
+   "defaults": {
+    "fedSsoUrl": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+    "fedTokenUrl": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+    "fedJwksUri": "https://login.microsoftonline.com/common/discovery/v2.0/keys",
+    "fedPeer": "https://login.microsoftonline.com/{tenantid}/v2.0",
+    "fedAllowedTenants": "9188040d-6c67-4c5b-b112-36a304b66dad",
+    "fedScope": "openid profile email",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedClientSecret"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "email": "id_token:email",
+    "name": "id_token:name",
+    "preferred_username": "id_token:preferred_username"
+   },
+   "emailVerified": null,
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [
+    "microsoft-tenant-issuer"
+   ],
+   "note": "OpenID Connect against the common authority, for the tenants fedAllowedTenants lists (the personal-account tenant by default). Each token's issuer names its tenant. The address is never verified."
+  },
+  {
+   "id": "linkedin",
+   "label": "LinkedIn",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/sign-in-with-linkedin-v2",
+   "defaults": {
+    "fedSsoUrl": "https://www.linkedin.com/oauth/v2/authorization",
+    "fedTokenUrl": "https://www.linkedin.com/oauth/v2/accessToken",
+    "fedJwksUri": "https://www.linkedin.com/oauth/openid/jwks",
+    "fedUserinfoUrl": "https://api.linkedin.com/v2/userinfo",
+    "fedPeer": "https://www.linkedin.com/oauth",
+    "fedScope": "openid profile email",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedClientSecret"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "email": "id_token:email",
+    "name": "id_token:name",
+    "given_name": "id_token:given_name",
+    "family_name": "id_token:family_name",
+    "picture": "id_token:picture",
+    "locale": "id_token:locale"
+   },
+   "emailVerified": "id_token:email_verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OpenID Connect (\"Sign In with LinkedIn using OpenID Connect\", a product added to the app). The secret is sent in the body."
+  },
+  {
+   "id": "yahoo",
+   "label": "Yahoo",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://developer.yahoo.com/oauth2/guide/openid_connect/",
+   "defaults": {
+    "fedSsoUrl": "https://api.login.yahoo.com/oauth2/request_auth",
+    "fedTokenUrl": "https://api.login.yahoo.com/oauth2/get_token",
+    "fedJwksUri": "https://api.login.yahoo.com/openid/v1/certs",
+    "fedUserinfoUrl": "https://api.login.yahoo.com/openid/v1/userinfo",
+    "fedPeer": "https://api.login.yahoo.com",
+    "fedScope": "openid email profile",
+    "fedTokenAuth": "client_secret_basic"
+   },
+   "needs": [
+    "fedClientSecret"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "email": "id_token:email",
+    "name": "id_token:name",
+    "given_name": "id_token:given_name",
+    "family_name": "id_token:family_name",
+    "picture": "id_token:picture"
+   },
+   "emailVerified": "id_token:email_verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OpenID Connect."
+  },
+  {
+   "id": "slack",
+   "label": "Slack",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://api.slack.com/authentication/sign-in-with-slack",
+   "defaults": {
+    "fedSsoUrl": "https://slack.com/openid/connect/authorize",
+    "fedTokenUrl": "https://slack.com/api/openid.connect.token",
+    "fedJwksUri": "https://slack.com/openid/connect/keys",
+    "fedUserinfoUrl": "https://slack.com/api/openid.connect.userInfo",
+    "fedPeer": "https://slack.com",
+    "fedScope": "openid email profile",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedClientSecret"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "email": "id_token:email",
+    "name": "id_token:name",
+    "given_name": "id_token:given_name",
+    "family_name": "id_token:family_name",
+    "picture": "id_token:picture",
+    "locale": "id_token:locale"
+   },
+   "emailVerified": "id_token:email_verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OpenID Connect (\"Sign in with Slack\"). A Slack identity is a person in one workspace, which https://slack.com/team_id names."
+  },
+  {
+   "id": "twitch",
+   "label": "Twitch",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://dev.twitch.tv/docs/authentication/getting-tokens-oidc/",
+   "defaults": {
+    "fedSsoUrl": "https://id.twitch.tv/oauth2/authorize",
+    "fedTokenUrl": "https://id.twitch.tv/oauth2/token",
+    "fedJwksUri": "https://id.twitch.tv/oauth2/keys",
+    "fedUserinfoUrl": "https://id.twitch.tv/oauth2/userinfo",
+    "fedPeer": "https://id.twitch.tv/oauth2",
+    "fedScope": "openid user:read:email",
+    "fedTokenAuth": "client_secret_post",
+    "fedAuthorizeParams": "claims={\"id_token\":{\"email\":null,\"email_verified\":null,\"preferred_username\":null,\"picture\":null}}"
+   },
+   "needs": [
+    "fedClientSecret"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "email": "id_token:email",
+    "preferred_username": "id_token:preferred_username",
+    "picture": "id_token:picture"
+   },
+   "emailVerified": "id_token:email_verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OpenID Connect. The address and the name are sent only when asked for with the claims parameter, which fedAuthorizeParams carries."
+  },
+  {
+   "id": "salesforce",
+   "label": "Salesforce",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://help.salesforce.com/s/articleView?id=xcloud.remoteaccess_oidc_discovery_endpoint.htm&type=5",
+   "defaults": {
+    "fedSsoUrl": "https://login.salesforce.com/services/oauth2/authorize",
+    "fedTokenUrl": "https://login.salesforce.com/services/oauth2/token",
+    "fedJwksUri": "https://login.salesforce.com/id/keys",
+    "fedUserinfoUrl": "https://login.salesforce.com/services/oauth2/userinfo",
+    "fedPeer": "https://login.salesforce.com",
+    "fedScope": "openid email profile",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedClientSecret"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "email": "id_token:email",
+    "name": "id_token:name",
+    "given_name": "id_token:given_name",
+    "family_name": "id_token:family_name",
+    "preferred_username": "id_token:preferred_username",
+    "picture": "id_token:picture"
+   },
+   "emailVerified": "id_token:email_verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OpenID Connect against login.salesforce.com. The subject is a URL naming the org and the user. A My Domain is an enterprise relationship."
+  },
+  {
+   "id": "facebook",
+   "label": "Facebook",
+   "protocol": "oauth2",
+   "generic": false,
+   "docs": "https://developers.facebook.com/docs/facebook-login/guides/advanced/manual-flow",
+   "defaults": {
+    "fedSsoUrl": "https://www.facebook.com/dialog/oauth",
+    "fedTokenUrl": "https://graph.facebook.com/oauth/access_token",
+    "fedUserinfoUrl": "https://graph.facebook.com/me?fields=id,name,first_name,last_name,email",
+    "fedPeer": "https://www.facebook.com",
+    "fedScope": "public_profile email",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "userinfo",
+   "subject": "userinfo:id",
+   "claims": {
+    "email": "userinfo:email",
+    "name": "userinfo:name",
+    "given_name": "userinfo:first_name",
+    "family_name": "userinfo:last_name"
+   },
+   "emailVerified": null,
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OAuth 2.0 with the Graph API's /me. The id is app-scoped, and the address carries no verification statement, so it is unverified here."
+  },
+  {
+   "id": "amazon",
+   "label": "Amazon",
+   "protocol": "oauth2",
+   "generic": false,
+   "docs": "https://developer.amazon.com/docs/login-with-amazon/obtain-customer-profile.html",
+   "defaults": {
+    "fedSsoUrl": "https://www.amazon.com/ap/oa",
+    "fedTokenUrl": "https://api.amazon.com/auth/o2/token",
+    "fedUserinfoUrl": "https://api.amazon.com/user/profile",
+    "fedPeer": "https://www.amazon.com",
+    "fedScope": "profile",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "userinfo",
+   "subject": "userinfo:user_id",
+   "claims": {
+    "email": "userinfo:email",
+    "name": "userinfo:name"
+   },
+   "emailVerified": null,
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OAuth 2.0 (Login with Amazon) with /user/profile. The address carries no verification statement."
+  },
+  {
+   "id": "spotify",
+   "label": "Spotify",
+   "protocol": "oauth2",
+   "generic": false,
+   "docs": "https://developer.spotify.com/documentation/web-api/concepts/authorization",
+   "defaults": {
+    "fedSsoUrl": "https://accounts.spotify.com/authorize",
+    "fedTokenUrl": "https://accounts.spotify.com/api/token",
+    "fedUserinfoUrl": "https://api.spotify.com/v1/me",
+    "fedPeer": "https://accounts.spotify.com",
+    "fedScope": "user-read-email user-read-private",
+    "fedTokenAuth": "client_secret_basic"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "userinfo",
+   "subject": "userinfo:id",
+   "claims": {
+    "email": "userinfo:email",
+    "name": "userinfo:display_name"
+   },
+   "emailVerified": null,
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OAuth 2.0 with /v1/me. Spotify frames this as authorization for its Web API; the address is editable by the person and unverified here."
+  },
+  {
+   "id": "x",
+   "label": "X",
+   "protocol": "oauth2",
+   "generic": false,
+   "docs": "https://docs.x.com/resources/fundamentals/authentication/oauth-2-0/authorization-code",
+   "defaults": {
+    "fedSsoUrl": "https://x.com/i/oauth2/authorize",
+    "fedTokenUrl": "https://api.x.com/2/oauth2/token",
+    "fedUserinfoUrl": "https://api.x.com/2/users/me",
+    "fedPeer": "https://x.com",
+    "fedScope": "users.read tweet.read",
+    "fedTokenAuth": "client_secret_basic"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "userinfo",
+   "subject": "userinfo:data.id",
+   "claims": {
+    "preferred_username": "userinfo:data.username",
+    "name": "userinfo:data.name"
+   },
+   "emailVerified": null,
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OAuth 2.0 with PKCE and /2/users/me, whose answer is nested under data. No address without an elevated access tier."
+  },
+  {
+   "id": "tiktok",
+   "label": "TikTok",
+   "protocol": "oauth2",
+   "generic": false,
+   "docs": "https://developers.tiktok.com/doc/login-kit-web/",
+   "defaults": {
+    "fedSsoUrl": "https://www.tiktok.com/v2/auth/authorize/",
+    "fedTokenUrl": "https://open.tiktokapis.com/v2/oauth/token/",
+    "fedUserinfoUrl": "https://open.tiktokapis.com/v2/user/info/?fields=open_id,union_id,avatar_url,display_name",
+    "fedPeer": "https://www.tiktok.com",
+    "fedScope": "user.info.basic",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "userinfo",
+   "subject": "token:open_id",
+   "claims": {
+    "name": "userinfo:data.user.display_name",
+    "picture": "userinfo:data.user.avatar_url"
+   },
+   "emailVerified": null,
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [
+    "tiktok-client-key"
+   ],
+   "note": "OAuth 2.0 (Login Kit). It calls the client id client_key; the person is the token response's open_id, per app, and no address is offered."
+  },
+  {
+   "id": "apple",
+   "label": "Apple",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://developer.apple.com/documentation/sign_in_with_apple/sign_in_with_apple_rest_api",
+   "defaults": {
+    "fedSsoUrl": "https://appleid.apple.com/auth/authorize",
+    "fedTokenUrl": "https://appleid.apple.com/auth/token",
+    "fedJwksUri": "https://appleid.apple.com/auth/keys",
+    "fedPeer": "https://appleid.apple.com",
+    "fedScope": "name email",
+    "fedResponseMode": "form_post",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedTeamId",
+    "fedKeyId",
+    "fedClientSigningKey"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "email": "id_token:email",
+    "given_name": "form:name.firstName",
+    "family_name": "form:name.lastName"
+   },
+   "emailVerified": "id_token:email_verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [
+    "apple-client-secret",
+    "apple-user-form-field",
+    "apple-notifications"
+   ],
+   "note": "OpenID Connect with a client secret this service signs (the team id, the key id and the .p8 key), form_post, and the name once and unsigned. The address may be a private relay one. Register /federation/notifications/<id> as the server-to-server notification endpoint."
+  },
+  {
+   "id": "gitlab",
+   "label": "GitLab.com",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://docs.gitlab.com/integration/openid_connect_provider/",
+   "defaults": {
+    "fedSsoUrl": "https://gitlab.com/oauth/authorize",
+    "fedTokenUrl": "https://gitlab.com/oauth/token",
+    "fedJwksUri": "https://gitlab.com/oauth/discovery/keys",
+    "fedUserinfoUrl": "https://gitlab.com/oauth/userinfo",
+    "fedPeer": "https://gitlab.com",
+    "fedScope": "openid profile email",
+    "fedTokenAuth": "client_secret_basic"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "name": "userinfo:name",
+    "nickname": "userinfo:nickname",
+    "preferred_username": "userinfo:preferred_username",
+    "picture": "userinfo:picture",
+    "profile": "userinfo:profile",
+    "website": "userinfo:website",
+    "email": "userinfo:email"
+   },
+   "emailVerified": "userinfo:email_verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OpenID Connect at gitlab.com. A self-managed instance is gitlab-self-managed, whose issuer is its own address."
+  },
+  {
+   "id": "gitlab-self-managed",
+   "label": "GitLab (self-managed)",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://docs.gitlab.com/integration/openid_connect_provider/",
+   "defaults": {
+    "fedScope": "openid profile email",
+    "fedTokenAuth": "client_secret_basic"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedTokenUrl",
+    "fedJwksUri",
+    "fedUserinfoUrl"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "name": "userinfo:name",
+    "nickname": "userinfo:nickname",
+    "preferred_username": "userinfo:preferred_username",
+    "picture": "userinfo:picture",
+    "profile": "userinfo:profile",
+    "website": "userinfo:website",
+    "email": "userinfo:email"
+   },
+   "emailVerified": "userinfo:email_verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OpenID Connect at your own instance: set its address as the issuer, and its /oauth/authorize, /oauth/token, /oauth/discovery/keys and /oauth/userinfo. An instance vouches for its own addresses, so trust one only if you trust whoever runs it."
+  },
+  {
+   "id": "bitbucket",
+   "label": "Bitbucket",
+   "protocol": "oauth2",
+   "generic": false,
+   "docs": "https://developer.atlassian.com/cloud/bitbucket/oauth-2/",
+   "defaults": {
+    "fedSsoUrl": "https://bitbucket.org/site/oauth2/authorize",
+    "fedTokenUrl": "https://bitbucket.org/site/oauth2/access_token",
+    "fedUserinfoUrl": "https://api.bitbucket.org/2.0/user",
+    "fedEmailsUrl": "https://api.bitbucket.org/2.0/user/emails",
+    "fedPeer": "https://bitbucket.org",
+    "fedScope": "account email",
+    "fedTokenAuth": "client_secret_basic"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "userinfo",
+   "subject": "userinfo:uuid",
+   "claims": {
+    "name": "userinfo:display_name",
+    "nickname": "userinfo:nickname",
+    "picture": "userinfo:links.avatar.href",
+    "email": "emails:values.@primary.email"
+   },
+   "emailVerified": "emails:values.@primary.is_confirmed",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OAuth 2.0 with no ID Token. The person is /2.0/user; the address is the primary one on /2.0/user/emails, verified where Bitbucket says it is confirmed."
+  },
+  {
+   "id": "patreon",
+   "label": "Patreon",
+   "protocol": "oauth2",
+   "generic": false,
+   "docs": "https://docs.patreon.com/",
+   "defaults": {
+    "fedSsoUrl": "https://www.patreon.com/oauth2/authorize",
+    "fedTokenUrl": "https://www.patreon.com/api/oauth2/token",
+    "fedUserinfoUrl": "https://www.patreon.com/api/oauth2/v2/identity?fields%5Buser%5D=email,first_name,last_name,full_name,image_url,is_email_verified,url,vanity",
+    "fedPeer": "https://www.patreon.com",
+    "fedScope": "identity identity[email]",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "userinfo",
+   "subject": "userinfo:data.id",
+   "claims": {
+    "name": "userinfo:data.attributes.full_name",
+    "given_name": "userinfo:data.attributes.first_name",
+    "family_name": "userinfo:data.attributes.last_name",
+    "preferred_username": "userinfo:data.attributes.vanity",
+    "picture": "userinfo:data.attributes.image_url",
+    "profile": "userinfo:data.attributes.url",
+    "email": "userinfo:data.attributes.email"
+   },
+   "emailVerified": "userinfo:data.attributes.is_email_verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OAuth 2.0 with APIv2's /identity, whose answer is nested under data. It says whether the address is confirmed."
+  },
+  {
+   "id": "roblox",
+   "label": "Roblox",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://create.roblox.com/docs/cloud/auth/oauth2-overview",
+   "defaults": {
+    "fedSsoUrl": "https://apis.roblox.com/oauth/v1/authorize",
+    "fedTokenUrl": "https://apis.roblox.com/oauth/v1/token",
+    "fedJwksUri": "https://apis.roblox.com/oauth/v1/certs",
+    "fedPeer": "https://apis.roblox.com/oauth/",
+    "fedScope": "openid profile",
+    "fedTokenAuth": "client_secret_basic"
+   },
+   "needs": [
+    "fedClientSecret"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "name": "id_token:name",
+    "nickname": "id_token:nickname",
+    "preferred_username": "id_token:preferred_username",
+    "profile": "id_token:profile",
+    "picture": "id_token:picture"
+   },
+   "emailVerified": null,
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OpenID Connect, ES256. Registering an application needs an ID verified Roblox account, and a person must be 13 or older to authorize one. No address is read."
+  },
+  {
+   "id": "battlenet",
+   "label": "Battle.net",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://community.developer.battle.net/documentation/guides/using-oauth",
+   "defaults": {
+    "fedSsoUrl": "https://oauth.battle.net/authorize",
+    "fedTokenUrl": "https://oauth.battle.net/token",
+    "fedJwksUri": "https://oauth.battle.net/jwks/certs",
+    "fedUserinfoUrl": "https://oauth.battle.net/userinfo",
+    "fedPeer": "https://oauth.battle.net",
+    "fedScope": "openid",
+    "fedTokenAuth": "client_secret_basic"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "preferred_username": "userinfo:battletag"
+   },
+   "emailVerified": null,
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OpenID Connect, global accounts. China has its own host, oauth.battlenet.com.cn, which this profile does not cover. No address is offered."
+  },
+  {
+   "id": "epic",
+   "label": "Epic Games",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://dev.epicgames.com/docs/web-api-ref/authentication",
+   "defaults": {
+    "fedSsoUrl": "https://www.epicgames.com/id/authorize",
+    "fedTokenUrl": "https://api.epicgames.dev/epic/oauth/v1/token",
+    "fedJwksUri": "https://api.epicgames.dev/epic/oauth/v1/.well-known/jwks.json",
+    "fedUserinfoUrl": "https://api.epicgames.dev/epic/oauth/v1/userInfo",
+    "fedPeer": "https://api.epicgames.dev/epic/oauth/v1",
+    "fedScope": "openid basic_profile",
+    "fedTokenAuth": "client_secret_basic"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "preferred_username": "userinfo:preferred_username"
+   },
+   "emailVerified": null,
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OpenID Connect through Epic Account Services, which an application must have set up in the Epic Developer Portal, with the application's brand review where Epic asks for one. No address is read."
+  },
+  {
+   "id": "paypal",
+   "label": "PayPal",
+   "protocol": "oauth2",
+   "generic": false,
+   "docs": "https://developer.paypal.com/docs/log-in-with-paypal/",
+   "defaults": {
+    "fedSsoUrl": "https://www.paypal.com/connect",
+    "fedTokenUrl": "https://api-m.paypal.com/v1/oauth2/token",
+    "fedUserinfoUrl": "https://api-m.paypal.com/v1/identity/openidconnect/userinfo?schema=openid",
+    "fedPeer": "https://www.paypal.com",
+    "fedScope": "openid profile email",
+    "fedTokenAuth": "client_secret_basic"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "userinfo",
+   "subject": "userinfo:sub",
+   "claims": {
+    "name": "userinfo:name",
+    "given_name": "userinfo:given_name",
+    "family_name": "userinfo:family_name",
+    "picture": "userinfo:picture",
+    "email": "userinfo:email"
+   },
+   "emailVerified": "userinfo:email_verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "Log in with PayPal: signing in, with no payment scope. Turn the feature on for the application, and choose the fields it may read, in the PayPal developer dashboard."
+  },
+  {
+   "id": "dropbox",
+   "label": "Dropbox",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://developers.dropbox.com/oidc-guide",
+   "defaults": {
+    "fedSsoUrl": "https://www.dropbox.com/oauth2/authorize",
+    "fedTokenUrl": "https://api.dropboxapi.com/oauth2/token",
+    "fedJwksUri": "https://www.dropbox.com/.well-known/jwks",
+    "fedPeer": "https://www.dropbox.com",
+    "fedScope": "openid email profile",
+    "fedTokenAuth": "client_secret_basic"
+   },
+   "needs": [
+    "fedClientSecret"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "given_name": "id_token:given_name",
+    "family_name": "id_token:family_name",
+    "email": "id_token:email"
+   },
+   "emailVerified": "id_token:email_verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OpenID Connect with the code flow. Select the openid, email and profile scopes on the application in the Dropbox App Console."
+  },
+  {
+   "id": "box",
+   "label": "Box",
+   "protocol": "oauth2",
+   "generic": false,
+   "docs": "https://developer.box.com/guides/authentication/oauth2/",
+   "defaults": {
+    "fedSsoUrl": "https://account.box.com/api/oauth2/authorize",
+    "fedTokenUrl": "https://api.box.com/oauth2/token",
+    "fedUserinfoUrl": "https://api.box.com/2.0/users/me",
+    "fedPeer": "https://account.box.com",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "userinfo",
+   "subject": "userinfo:id",
+   "claims": {
+    "name": "userinfo:name",
+    "picture": "userinfo:avatar_url",
+    "email": "userinfo:login"
+   },
+   "emailVerified": null,
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OAuth 2.0 with /2.0/users/me. The address is the account's login and is unverified here."
+  },
+  {
+   "id": "steam",
+   "label": "Steam",
+   "protocol": "oauth2",
+   "generic": false,
+   "docs": "https://partner.steamgames.com/doc/features/auth",
+   "defaults": {
+    "fedSsoUrl": "https://steamcommunity.com/openid/login",
+    "fedTokenUrl": "https://steamcommunity.com/openid/login",
+    "fedUserinfoUrl": "https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/",
+    "fedPeer": "https://steamcommunity.com/openid",
+    "fedClientId": "steam-openid2"
+   },
+   "needs": [],
+   "primary": "token",
+   "subject": "token:steamid",
+   "claims": {
+    "name": "userinfo:response.players.0.personaname",
+    "picture": "userinfo:response.players.0.avatarfull",
+    "profile": "userinfo:response.players.0.profileurl"
+   },
+   "emailVerified": null,
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [
+    "steam-openid2"
+   ],
+   "note": "OpenID 2.0, with no client id or secret. The person is the SteamID in the claimed identifier, and no address exists. Put a Steam Web API key in fedClientSecret for a name and a picture; without one the person has neither."
+  },
+  {
+   "id": "codeberg",
+   "label": "Codeberg",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://forgejo.org/docs/latest/user/oauth2-provider/",
+   "defaults": {
+    "fedSsoUrl": "https://codeberg.org/login/oauth/authorize",
+    "fedTokenUrl": "https://codeberg.org/login/oauth/access_token",
+    "fedJwksUri": "https://codeberg.org/login/oauth/keys",
+    "fedUserinfoUrl": "https://codeberg.org/login/oauth/userinfo",
+    "fedPeer": "https://codeberg.org",
+    "fedScope": "openid profile email",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "name": "userinfo:name",
+    "preferred_username": "userinfo:preferred_username",
+    "picture": "userinfo:picture",
+    "profile": "userinfo:profile",
+    "website": "userinfo:website",
+    "email": "userinfo:email"
+   },
+   "emailVerified": "userinfo:email_verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OpenID Connect at codeberg.org, which runs Forgejo. Another Forgejo or Gitea instance is the gitea profile."
+  },
+  {
+   "id": "gitea",
+   "label": "Gitea or Forgejo instance",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://docs.gitea.com/development/oauth2-provider",
+   "defaults": {
+    "fedScope": "openid profile email",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedTokenUrl",
+    "fedJwksUri",
+    "fedUserinfoUrl"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "name": "userinfo:name",
+    "preferred_username": "userinfo:preferred_username",
+    "picture": "userinfo:picture",
+    "profile": "userinfo:profile",
+    "website": "userinfo:website",
+    "email": "userinfo:email"
+   },
+   "emailVerified": "userinfo:email_verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OpenID Connect at your own instance: set its address as the issuer, and /login/oauth/authorize, /login/oauth/access_token, /login/oauth/keys and /login/oauth/userinfo under it. An instance vouches for its own addresses, so trust one only if you trust whoever runs it."
+  },
+  {
+   "id": "huggingface",
+   "label": "Hugging Face",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://huggingface.co/docs/hub/oauth",
+   "defaults": {
+    "fedSsoUrl": "https://huggingface.co/oauth/authorize",
+    "fedTokenUrl": "https://huggingface.co/oauth/token",
+    "fedJwksUri": "https://huggingface.co/oauth/jwks",
+    "fedUserinfoUrl": "https://huggingface.co/oauth/userinfo",
+    "fedPeer": "https://huggingface.co",
+    "fedScope": "openid profile email",
+    "fedTokenAuth": "client_secret_basic"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "name": "userinfo:name",
+    "preferred_username": "userinfo:preferred_username",
+    "picture": "userinfo:picture",
+    "profile": "userinfo:profile",
+    "website": "userinfo:website",
+    "email": "userinfo:email"
+   },
+   "emailVerified": "userinfo:email_verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OpenID Connect (Sign in with Hugging Face)."
+  },
+  {
+   "id": "asana",
+   "label": "Asana",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://developers.asana.com/docs/openid-connect",
+   "defaults": {
+    "fedSsoUrl": "https://app.asana.com/-/oauth_authorize",
+    "fedTokenUrl": "https://app.asana.com/-/oauth_token",
+    "fedJwksUri": "https://app.asana.com/api/1.0/openid_connect/jwks",
+    "fedUserinfoUrl": "https://app.asana.com/api/1.0/openid_connect/userinfo",
+    "fedPeer": "https://app.asana.com/api/1.0",
+    "fedScope": "openid email profile",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "name": "userinfo:name",
+    "picture": "userinfo:picture",
+    "email": "userinfo:email"
+   },
+   "emailVerified": null,
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OpenID Connect. The address carries no verification statement."
+  },
+  {
+   "id": "atlassian",
+   "label": "Atlassian",
+   "protocol": "oauth2",
+   "generic": false,
+   "docs": "https://developer.atlassian.com/cloud/jira/platform/oauth-2-3lo-apps/",
+   "defaults": {
+    "fedSsoUrl": "https://auth.atlassian.com/authorize",
+    "fedTokenUrl": "https://auth.atlassian.com/oauth/token",
+    "fedUserinfoUrl": "https://api.atlassian.com/me",
+    "fedPeer": "https://auth.atlassian.com",
+    "fedScope": "read:me",
+    "fedAuthorizeParams": "audience=api.atlassian.com",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "userinfo",
+   "subject": "userinfo:account_id",
+   "claims": {
+    "name": "userinfo:name",
+    "nickname": "userinfo:nickname",
+    "picture": "userinfo:picture",
+    "email": "userinfo:email"
+   },
+   "emailVerified": "userinfo:email_verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OAuth 2.0 (three-legged) with the User Identity API, which has to be added to the application in the developer console."
+  },
+  {
+   "id": "replit",
+   "label": "Replit",
+   "protocol": "oidc",
+   "generic": false,
+   "docs": "https://replit.com/oidc/.well-known/openid-configuration",
+   "defaults": {
+    "fedSsoUrl": "https://replit.com/oidc/auth",
+    "fedTokenUrl": "https://replit.com/oidc/token",
+    "fedJwksUri": "https://replit.com/oidc/jwks",
+    "fedUserinfoUrl": "https://replit.com/oidc/me",
+    "fedPeer": "https://replit.com/oidc",
+    "fedScope": "openid profile email",
+    "fedTokenAuth": "client_secret_basic"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "id_token",
+   "subject": "id_token:sub",
+   "claims": {
+    "name": "userinfo:name",
+    "preferred_username": "userinfo:preferred_username",
+    "picture": "userinfo:picture",
+    "email": "userinfo:email"
+   },
+   "emailVerified": "userinfo:email_verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OpenID Connect, from Replit's discovery document alone. Whether Replit issues a client to an application it does not host could not be established."
+  },
+  {
+   "id": "mastodon",
+   "label": "Mastodon instance",
+   "protocol": "oauth2",
+   "generic": false,
+   "docs": "https://docs.joinmastodon.org/methods/oauth/",
+   "defaults": {
+    "fedScope": "profile",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "userinfo",
+   "subject": "userinfo:sub",
+   "claims": {
+    "name": "userinfo:name",
+    "preferred_username": "userinfo:preferred_username",
+    "picture": "userinfo:picture",
+    "profile": "userinfo:profile"
+   },
+   "emailVerified": null,
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OAuth 2.0 with /oauth/userinfo, on Mastodon 4.4 or later. Each instance is a relationship of its own, whose client comes from its POST /api/v1/apps. No address is offered."
+  },
+  {
+   "id": "sourceforge",
+   "label": "SourceForge",
+   "protocol": "oauth2",
+   "generic": false,
+   "docs": "https://sourceforge.net/p/forge/documentation/Allura%20API/",
+   "defaults": {
+    "fedSsoUrl": "https://sourceforge.net/auth/oauth2/authorize",
+    "fedTokenUrl": "https://sourceforge.net/rest/oauth2/token",
+    "fedUserinfoUrl": "https://sourceforge.net/rest/user",
+    "fedPeer": "https://sourceforge.net",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "userinfo",
+   "subject": "userinfo:username",
+   "claims": {
+    "name": "userinfo:name",
+    "picture": "userinfo:avatar_url"
+   },
+   "emailVerified": null,
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "OAuth 2.0 (Apache Allura). Its documentation could not be read directly, so check the address of its user endpoint at the first sign-in. No address is read."
+  },
+  {
+   "id": "stackoverflow",
+   "label": "Stack Overflow",
+   "protocol": "oauth2",
+   "generic": false,
+   "docs": "https://api.stackexchange.com/docs/authentication",
+   "defaults": {
+    "fedSsoUrl": "https://stackoverflow.com/oauth",
+    "fedTokenUrl": "https://stackoverflow.com/oauth/access_token/json",
+    "fedUserinfoUrl": "https://api.stackexchange.com/2.3/me?site=stackoverflow",
+    "fedPeer": "https://stackoverflow.com",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "userinfo",
+   "subject": "userinfo:items.0.account_id",
+   "claims": {
+    "name": "userinfo:items.0.display_name",
+    "picture": "userinfo:items.0.profile_image",
+    "profile": "userinfo:items.0.link"
+   },
+   "emailVerified": null,
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [
+    "query-access-token"
+   ],
+   "note": "OAuth 2.0 with the Stack Exchange API. Add your application's key to fedUserinfoUrl as &key=, as that API requires beside a token. The account_id is the same across the network. No address is offered."
+  },
+  {
+   "id": "oschina",
+   "label": "OSChina",
+   "protocol": "oauth2",
+   "generic": false,
+   "docs": "https://www.oschina.net/openapi/docs",
+   "defaults": {
+    "fedSsoUrl": "https://www.oschina.net/action/oauth2/authorize",
+    "fedTokenUrl": "https://www.oschina.net/action/openapi/token?dataType=json",
+    "fedUserinfoUrl": "https://www.oschina.net/action/openapi/user?dataType=json",
+    "fedPeer": "https://www.oschina.net",
+    "fedTokenAuth": "client_secret_post"
+   },
+   "needs": [
+    "fedClientSecret",
+    "fedUserinfoUrl"
+   ],
+   "primary": "userinfo",
+   "subject": "userinfo:id",
+   "claims": {
+    "name": "userinfo:name",
+    "picture": "userinfo:avatar",
+    "profile": "userinfo:url",
+    "email": "userinfo:email"
+   },
+   "emailVerified": null,
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [
+    "query-access-token"
+   ],
+   "note": "OAuth 2.0 with its OpenAPI. The address carries no verification statement."
+  },
+  {
+   "id": "discourse",
+   "label": "Discourse instance",
+   "protocol": "oauth2",
+   "generic": false,
+   "docs": "https://meta.discourse.org/t/use-discourse-as-an-identity-provider-sso-discourseconnect/32974",
+   "defaults": {
+    "fedClientId": "discourse-connect"
+   },
+   "needs": [
+    "fedClientSecret"
+   ],
+   "primary": "token",
+   "subject": "token:external_id",
+   "claims": {
+    "name": "token:name",
+    "preferred_username": "token:username",
+    "picture": "token:avatar_url",
+    "email": "token:email"
+   },
+   "emailVerified": null,
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [
+    "discourse-connect"
+   ],
+   "note": "DiscourseConnect, with the instance as the provider: set its /session/sso_provider as the sign-in address and its address as the issuer, and share the secret. The address is unverified here."
+  },
+  {
+   "id": "bluesky",
+   "label": "Bluesky",
+   "protocol": "oauth2",
+   "generic": false,
+   "docs": "https://atproto.com/specs/oauth",
+   "defaults": {
+    "fedSsoUrl": "https://bsky.social/oauth/authorize",
+    "fedTokenUrl": "https://bsky.social/oauth/token",
+    "fedUserinfoUrl": "https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile",
+    "fedPeer": "https://bsky.social",
+    "fedClientId": "atproto-client-metadata",
+    "fedScope": "atproto"
+   },
+   "needs": [],
+   "primary": "token",
+   "subject": "token:sub",
+   "claims": {
+    "name": "userinfo:displayName",
+    "preferred_username": "userinfo:handle",
+    "picture": "userinfo:avatar"
+   },
+   "emailVerified": null,
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [
+    "atproto-oauth"
+   ],
+   "note": "The AT Protocol's OAuth profile, with no registration: this service publishes its client metadata, so its address has to be public https. Accounts of the bsky.social issuer whose DID is a did:plc. No address is read, and it cannot be connected from the portal."
+  },
+  {
+   "id": "generic-oidc",
+   "label": "Another OpenID Connect provider",
+   "protocol": "oidc",
+   "generic": true,
+   "docs": "",
+   "defaults": {
+    "fedScope": "openid profile email"
+   },
+   "needs": [],
+   "primary": "id_token",
+   "subject": null,
+   "claims": {},
+   "emailVerified": "id_token:email_verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "A consumer provider outside the catalogue that speaks OpenID Connect. Configured by hand, like an enterprise one."
+  },
+  {
+   "id": "generic-oauth2",
+   "label": "Another OAuth 2.0 provider",
+   "protocol": "oauth2",
+   "generic": true,
+   "docs": "",
+   "defaults": {},
+   "needs": [
+    "fedUserinfoUrl"
+   ],
+   "primary": "userinfo",
+   "subject": null,
+   "claims": {},
+   "emailVerified": "userinfo:email_verified",
+   "mfa": null,
+   "issuerAliases": [],
+   "adapters": [],
+   "note": "A consumer provider outside the catalogue with a profile endpoint. fedSubjectClaim names its subject where it is not sub."
+  }
+ ],
+ "numbers": {
+  "ASSERTION_LIFETIME_S": 60,
+  "PATTERN_MAX": 256,
+  "PATTERN_INPUT_MAX": 1024,
+  "UNMAPPED_CAP": 50,
+  "UNMAPPED_REFRESH_MS": 3600000,
+  "LINK_MAX": 2048,
+  "STEAM_NONCE_KEEP_MS": 86400000,
+  "PROFILE_OPENED_MAX": 1048576,
+  "PROFILE_MAX_ATTEMPTS": 5,
+  "PROFILE_VALUE_MAX": 256,
+  "NOTIFICATION_MAX_AGE_S": 86400,
+  "MAX_LIVE_FLOW_COOKIES": 8,
+  "FLOW_COOKIE_TIME_WIDTH": 9,
+  "REFRESH_CLAIM_MS": 300000,
+  "FRESH_SIGN_IN_SKEW_S": 60,
+  "REGISTRATION_CLAIM_MS": 60000,
+  "REGISTRATION_WAIT_MS": 10000,
+  "REGISTRATION_POLL_MS": 250
+ }
+}

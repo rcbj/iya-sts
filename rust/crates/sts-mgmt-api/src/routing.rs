@@ -358,6 +358,17 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::UnbanSpiffeAgent
         | Operation::DeleteSpiffeAgent
         | Operation::CreateSpiffeJoinToken
+        | Operation::GetFederationRelationships
+        | Operation::CreateFederationRelationship
+        | Operation::SetFederationField
+        | Operation::AddFederationValue
+        | Operation::RemoveFederationValue
+        | Operation::EnableFederationRelationship
+        | Operation::DisableFederationRelationship
+        | Operation::CheckFederationPartner
+        | Operation::RegisterAtFederationPartner
+        | Operation::RotateFederationKey
+        | Operation::DeleteFederationRelationship
         | Operation::GetSaml11RelyingParties
         | Operation::RegisterSaml11RelyingParty
         | Operation::GetSaml2ServiceProviders
@@ -425,6 +436,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/spiffe/entries/:action"
         | "/admin-api/spiffe/brokers/:action"
         | "/admin-api/spiffe/agents/:action"
+        | "/admin-api/federation/:action"
         | "/admin-api/saml11/:action"
         | "/admin-api/saml2/:action" => Some(Handler::Family),
         _ => None,
