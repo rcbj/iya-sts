@@ -28,6 +28,7 @@
 //!   refuses the credential and sends a challenge of its own. What was spent
 //!   is spent for every node.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -39,12 +40,15 @@ use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_core::realm;
 use sts_directory::protected::{Grant, ProtectedFields, WritePrincipal};
-use sts_directory::{Attributes, Directory as Tree, Entry, EntryExt};
+use sts_directory::{
+    Attributes, Directory as Tree, Entry, EntryExt, RosterClaim,
+};
 use sts_ldap::service_dn::normalize_dn;
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::setup::Answered;
+use sts_registers::outcome::Outcome;
 use sts_registers::roles::{Roles, Who, NATIVE_ROLES};
-use sts_registers::security_roster::{claim_sentence, RosterClaims};
+use sts_registers::security_roster::{write_with_claim, NEEDS_CLAIM};
 use sts_scim::auth::{
     self as scim_auth, Access, Ask, AuthDeps, Caller, Certificate, Connection,
     DigestHashes, Host, Need, Password, Passwords, Presented, Records,
@@ -66,7 +70,7 @@ use sts_scim::store::{
 use tokio::runtime::Handle;
 
 use crate::admin_api::{groups, LiveDir, PersonWriter};
-use crate::family::{Door, Family, Shared};
+use crate::family::{prefers_json, Door, Family, Shared};
 use crate::family_policy::PersonAttributes;
 
 type Object = Map<String, Json>;
@@ -118,10 +122,6 @@ struct People {
     names: Arc<OwnNames>,
 }
 
-/// The roster's claim, taken once however often the act is worked out.
-#[derive(Default)]
-struct RosterClaim(Option<(String, String)>);
-
 impl People {
     fn door(&self) -> &Door {
         &self.shared.door
@@ -165,30 +165,6 @@ impl People {
         }
     }
 
-    fn full(&self, tree: &Tree) -> bool {
-        let most = self.setting("ldap.maxEntries").as_int();
-        let held: usize = tree.realms().iter().map(|t| t.entries.len()).sum();
-        held as i64 >= most
-    }
-
-    // `mapper.hasChildren()`.
-    fn has_children(tree: &Tree, r: usize, dn: &str) -> bool {
-        let under = format!(",{}", dn_key(dn));
-        tree.realms()[r].entries.keys().any(|k| k.ends_with(&under))
-    }
-
-    // `isBootstrapAdministratorEntry()`: by its name in the default realm,
-    // and elsewhere only where the seeding marked it.
-    fn is_bootstrap(&self, entry: &Entry, boot: &str) -> bool {
-        let name = Tree::username_of_dn(&entry.dn);
-        let marked = entry
-            .first("stsbootstrapadministrator")
-            .is_some_and(|v| v.eq_ignore_ascii_case("TRUE"));
-        !boot.is_empty()
-            && name.eq_ignore_ascii_case(boot)
-            && (marked || realm::current_id() == realm::DEFAULT_ID)
-    }
-
     // Whether somebody else has been given, since the caller looked, the
     // name or the federated subject this write gives: the look and the
     // write are one act only here. The caller looks again and says whose
@@ -213,175 +189,11 @@ impl People {
         });
         let links = given("federationlink");
         names
-            || (!links.is_empty()
-                && tree.realms()[r].entries.values().any(|e| {
-                    e.values("federationlink")
-                        .iter()
-                        .any(|v| links.contains(&v))
-                        && dn_key(&e.dn) != dn_key(&stored.dn)
-                }))
-    }
-
-    // `securityRosterDn()`.
-    fn roster_dn(&self, tree: &Tree, r: usize) -> String {
-        let name = self.setting("admin.securityGroup");
-        let name = name.as_str().trim();
-        if name.is_empty() {
-            return String::new();
-        }
-        groups::Groups { tree, r }.group_dn_for(name)
-    }
-
-    // `securityRosterHoldersIn()`: the people a roster group's attributes
-    // name who are there, by normalised DN, sorted.
-    fn holders_in(tree: &Tree, r: usize, held: &Attributes) -> Vec<String> {
-        let mut out: Vec<String> = member_dns(tree, r, held)
-            .into_iter()
-            .filter(|(dn, _)| tree.is_person_dn(r, dn))
-            .filter(|(dn, _)| tree.get(r, dn).is_some())
-            .map(|(dn, _)| dn_key(&dn))
-            .collect();
-        out.sort();
-        out.dedup();
-        out
-    }
-
-    // `securityRosterRefusal()` with the claim it asks for
-    // (`common/security_roster.ts`): two removals of the last two holders,
-    // on any nodes, are kept apart by one claim on the roster's state.
-    fn roster_refusal(
-        &self,
-        tree: &Tree,
-        r: usize,
-        before: &Entry,
-        after: &Attributes,
-        claim: &mut RosterClaim,
-    ) -> Option<Reason> {
-        let roster = self.roster_dn(tree, r);
-        if roster.is_empty() || dn_key(&before.dn) != dn_key(&roster) {
-            return None;
-        }
-        let was = Self::holders_in(tree, r, &before.attributes);
-        let now = Self::holders_in(tree, r, after);
-        if was.iter().all(|one| now.contains(one)) {
-            return None;
-        }
-        if now.is_empty() {
-            return Some(Reason {
-                code: Some(codes::STS_ADMIN_1135),
-                why: "This would remove the last Security Administrator of \
-                      the realm, and the last one is never removed: nobody \
-                      else could grant the role again. Grant it to somebody \
-                      else first."
-                    .to_string(),
-            });
-        }
-        let realm_id = realm::current_id();
-        let value = format!("{realm_id}\n{}", was.join("\n"));
-        if claim.0.as_ref().is_some_and(|(held, _)| *held == value) {
-            return None;
-        }
-        self.release(claim);
-        let why = match self.roster_claims().claim(&value) {
-            Ok(handle) => {
-                claim.0 = Some((value, handle));
-                return None;
-            }
-            Err(why) => claim_sentence(why),
-        };
-        Some(Reason {
-            code: Some(codes::STS_ADMIN_1136),
-            why: why.to_string(),
-        })
-    }
-
-    // The claim given back where the write did not happen. One that did
-    // keeps it for its lifetime, which is what holds the next one off.
-    fn release(&self, claim: &mut RosterClaim) {
-        if let Some((_, handle)) = claim.0.take() {
-            self.roster_claims().release(&handle);
-        }
-    }
-
-    fn roster_claims(&self) -> Arc<dyn RosterClaims> {
-        self.shared.registers.roster.claims(&realm::current_id())
-    }
-
-    // `forgetMember()` and the owner halves of `rewriteOwnerReferences()`:
-    // what the roles and the applications say of somebody who is gone. The
-    // service's own write, in the act of the delete. The rows to audit.
-    fn forget_in_registers(
-        tree: &mut Tree,
-        r: usize,
-        gone: &Entry,
-        members: &str,
-        name: &str,
-        via: &str,
-    ) -> Result<Vec<Json>, String> {
-        let _own = ProtectedFields::enter_directory();
-        let base = tree.realms()[r].base.clone();
-        let key = dn_key(&gone.dn);
-        let mut rows = Vec::new();
-        for (ou, owner) in [("roles", "owner"), ("applications", "appowner")] {
-            let under = format!(",{}", dn_key(&format!("ou={ou},{base}")));
-            let found: Vec<Entry> = tree.realms()[r]
-                .entries
-                .iter()
-                .filter(|(k, e)| {
-                    k.ends_with(&under)
-                        && (e.values(owner).iter().any(|v| dn_key(v) == key)
-                            || (ou == "roles"
-                                && e.values(members)
-                                    .iter()
-                                    .any(|v| v.eq_ignore_ascii_case(name))))
-                })
-                .map(|(_, e)| e.clone())
-                .collect();
-            for one in found {
-                let owned = one.values(owner).iter().any(|v| dn_key(v) == key);
-                let mut held = one.attributes.clone();
-                if let Some(owners) = held.get_mut(owner) {
-                    owners.retain(|v| dn_key(v) != key);
-                }
-                if ou == "roles" {
-                    if let Some(all) = held.get_mut(members) {
-                        all.retain(|v| !v.eq_ignore_ascii_case(name));
-                    }
-                }
-                held.retain(|_, v| !v.is_empty());
-                tree.put_entry(
-                    r,
-                    &one.dn,
-                    &pairs_of(&held),
-                    one.origin.as_deref(),
-                    None,
-                )
-                .map_err(|e| e.message)?;
-                if let Some(at) = &one.created_at {
-                    tree.restamp_created(r, &one.dn, at);
-                }
-                if owned {
-                    let what = one.first("cn").unwrap_or("").to_string();
-                    let (action, of) = if ou == "roles" {
-                        ("roles.remove-owner", format!("the role \"{what}\""))
-                    } else {
-                        ("application.remove-owner", what.clone())
-                    };
-                    let mut row = json!({
-                        "action": action, "actor": "", "target": what,
-                        "channel": "internal",
-                        "detail": format!(
-                            "took {} off the owners of {of} (deleted by \
-                             {via})", gone.dn),
-                    });
-                    if ou == "roles" {
-                        row["protocol"] = json!("XACML");
-                    }
-                    rows.push(row);
-                }
-            }
-        }
-        Ok(rows)
+            || links.into_iter().any(|link| {
+                tree.people_linked(r, link)
+                    .iter()
+                    .any(|e| dn_key(&e.dn) != dn_key(&stored.dn))
+            })
     }
 
     // `removePersonEntry()` and a group's delete, in one act: the entry,
@@ -391,7 +203,6 @@ impl People {
         id: &str,
         read: Option<&Entry>,
         kind: Create<'_>,
-        undo: bool,
     ) -> Result<Entry, DeleteRefused> {
         let person = matches!(kind, Create::Person(_));
         let via = if person {
@@ -399,113 +210,40 @@ impl People {
         } else {
             "a group delete"
         };
-        let boot = text_of(self.rbac().bootstrap_state().get("username"));
         let absent = || DeleteRefused::Absent(Some(codes::STS_LDAP_0013));
-        let mut claim = RosterClaim::default();
-        let done = self.door().act(
-            |dir| {
-                let mut tree =
-                    dir.tree.lock().unwrap_or_else(PoisonError::into_inner);
-                let r = LiveDir::realm_index(&tree, &realm::current_id())
-                    .ok_or_else(absent)?;
-                let stored = located(&tree, r, id, person)
-                    .cloned()
-                    .ok_or_else(absent)?;
-                if read.is_some_and(|one| {
-                    one.dn != stored.dn || one.attributes != stored.attributes
-                }) {
-                    return Err(DeleteRefused::Changed);
-                }
-                if person && self.is_bootstrap(&stored, &boot) {
-                    tracing::warn!(
-                        "{}ldap: refused to delete {}: it is the realm's \
-                         bootstrap administrator.",
-                        tag(codes::STS_LDAP_0077),
-                        stored.dn
-                    );
-                    return Err(DeleteRefused::Bootstrap(Some(
-                        codes::STS_LDAP_0077,
-                    )));
-                }
-                if Self::has_children(&tree, r, &stored.dn) {
-                    return Err(DeleteRefused::NotLeaf(Some(
-                        codes::STS_LDAP_0014,
-                    )));
-                }
-                if person && !undo {
-                    let roster = self.roster_dn(&tree, r);
-                    let holders = tree
-                        .get(r, &roster)
-                        .map(|e| Self::holders_in(&tree, r, &e.attributes))
-                        .unwrap_or_default();
-                    if holders == [dn_key(&stored.dn)] {
-                        return Err(DeleteRefused::LastSecurityAdministrator(
-                            format!(
-                                "{} is the last Security Administrator of \
-                                 the realm, and the last one is never \
-                                 removed: grant the role to somebody else \
-                                 first.",
-                                stored.dn
-                            ),
-                        ));
+        let (stored, rows) = self.door().act(
+            |_| {
+                let (gone, rows) = self.shared.registers.act(via, |tree| {
+                    let r = LiveDir::realm_index(tree, &realm::current_id())
+                        .ok_or_else(absent)?;
+                    let stored = located(tree, r, id, person)
+                        .cloned()
+                        .ok_or_else(absent)?;
+                    if read.is_some_and(|one| {
+                        one.dn != stored.dn
+                            || one.attributes != stored.attributes
+                    }) {
+                        return Err(DeleteRefused::Changed);
                     }
-                }
-                if !person {
-                    if let Some(why) = self.roster_refusal(
-                        &tree,
-                        r,
-                        &stored,
-                        &Attributes::new(),
-                        &mut claim,
-                    ) {
-                        return Err(DeleteRefused::LastSecurityAdministrator(
-                            why.why,
-                        ));
+                    // Every refusal, the entry, its memberships, and the
+                    // groups and service accounts it owned
+                    // (`Directory::delete()`), as the directory's own act.
+                    let _own = ProtectedFields::enter_directory();
+                    let out = tree.perform(&sts_directory::Request {
+                        dn: stored.dn.clone(),
+                        bound_dn: String::new(),
+                        encrypted: true,
+                        operation: sts_directory::Operation::Delete,
+                    });
+                    match out.error {
+                        Some(e) => Err(delete_refusal(&stored.dn, e)),
+                        None => Ok(stored),
                     }
-                }
-                // The entry, its memberships, and the groups and service
-                // accounts it owned (`Directory::delete()`), as the
-                // directory's own act.
-                let _own = ProtectedFields::enter_directory();
-                let out = tree.perform(&sts_directory::Request {
-                    dn: stored.dn.clone(),
-                    bound_dn: String::new(),
-                    encrypted: true,
-                    operation: sts_directory::Operation::Delete,
                 });
-                if let Some(e) = out.error {
-                    tracing::error!(
-                        "ldap: {} was not deleted: {}",
-                        stored.dn,
-                        e.message
-                    );
-                    return Err(DeleteRefused::Absent(e.code));
-                }
-                let (members, name) = if person {
-                    ("rolememberuser", Tree::username_of_dn(&stored.dn))
-                } else {
-                    let cn = stored.first("cn").unwrap_or("");
-                    ("rolemembergroup", cn.to_string())
-                };
-                let rows = Self::forget_in_registers(
-                    &mut tree, r, &stored, members, &name, via,
-                )
-                .unwrap_or_else(|e| {
-                    tracing::error!(
-                        "{}ldap: {name} is gone, and the roles that named \
-                         it could not be written: {e}",
-                        tag(codes::STS_ADMIN_0919)
-                    );
-                    Vec::new()
-                });
-                Ok((stored, rows))
+                Ok((gone?, rows))
             },
             || DeleteRefused::Changed,
-        );
-        if done.is_err() {
-            self.release(&mut claim);
-        }
-        let (stored, rows) = done?;
+        )?;
         for row in rows {
             self.shared.deps.audit.audit(&row);
         }
@@ -908,16 +646,6 @@ impl Directory for People {
         };
         self.door().act(
             |dir| {
-                let most = self.setting("ldap.maxEntries").as_int();
-                if dir.with(|t| self.full(t)) {
-                    return Err(refused(
-                        codes::STS_LDAP_0007,
-                        format!(
-                            "This directory holds its maximum of {most} \
-                             entries."
-                        ),
-                    ));
-                }
                 let made = PersonWriter {
                     dir: dir.clone(),
                     mode: self.shared.deps.mode.clone(),
@@ -963,7 +691,7 @@ impl Directory for People {
             // `whole()` takes it back, with everything written since.
             return Ok(());
         }
-        match self.remove(dn, None, Create::Person(dn), true) {
+        match self.remove(dn, None, Create::Person(dn)) {
             Ok(_) => Ok(()),
             Err(why) => Err(format!("{why:?}")),
         }
@@ -1138,7 +866,7 @@ impl Directory for People {
         read: Option<&Entry>,
         _by: &Caller,
     ) -> Result<(), DeleteRefused> {
-        let gone = self.remove(id, read, Create::Person(id), false)?;
+        let gone = self.remove(id, read, Create::Person(id))?;
         self.end_everything(&Tree::person_name_of(&gone), "a SCIM DELETE");
         Ok(())
     }
@@ -1172,46 +900,64 @@ impl Directory for People {
         by: &Caller,
     ) -> Result<bool, WriteRefused> {
         let principal = self.principal(by);
-        let mut claim = RosterClaim::default();
-        let done = self.door().act(
-            |dir| {
-                let mut tree =
-                    dir.tree.lock().unwrap_or_else(PoisonError::into_inner);
-                let r = LiveDir::realm_index(&tree, &realm::current_id())
-                    .ok_or(WriteRefused::Changed)?;
-                let stored = tree.get(r, dn).cloned();
-                if stored.as_ref().map(|e| &e.attributes)
-                    != read.map(|e| &e.attributes)
-                {
-                    return Err(WriteRefused::Changed);
-                }
-                if let Some(before) = &stored {
-                    if let Some(why) = self.roster_refusal(
-                        &tree, r, before, attributes, &mut claim,
-                    ) {
-                        return Err(WriteRefused::Roster(why));
+        let write = |claimed: &str| {
+            self.door().act(
+                |dir| {
+                    let mut tree =
+                        dir.tree.lock().unwrap_or_else(PoisonError::into_inner);
+                    let r = LiveDir::realm_index(&tree, &realm::current_id())
+                        .ok_or(NotWritten::Refused(
+                        WriteRefused::Changed,
+                    ))?;
+                    let stored = tree.get(r, dn);
+                    if stored.map(|e| &e.attributes)
+                        != read.map(|e| &e.attributes)
+                    {
+                        return Err(NotWritten::Refused(WriteRefused::Changed));
                     }
-                }
-                let _who = ProtectedFields::enter(principal.clone());
-                groups::write_group(
-                    &self.shared.deps.settings,
-                    &mut tree,
-                    r,
-                    dn,
-                    pairs_of(attributes),
-                    "scim",
-                )
-                .map_err(|e| {
-                    group_refusal(&tree, r, stored.as_ref(), attributes, e)
-                })?;
-                Ok(stored.is_none())
-            },
-            || WriteRefused::Changed,
-        );
-        if done.is_err() {
-            self.release(&mut claim);
+                    let made = stored.is_none();
+                    let _who = ProtectedFields::enter(principal.clone());
+                    let _claim = (!claimed.is_empty())
+                        .then(|| RosterClaim::hold(claimed));
+                    groups::write_group(
+                        &self.shared.deps.settings,
+                        &mut tree,
+                        r,
+                        dn,
+                        pairs_of(attributes),
+                        "scim",
+                    )
+                    .map(|_| made)
+                    .map_err(group_refusal)
+                },
+                || NotWritten::Refused(WriteRefused::Changed),
+            )
+        };
+        // The register's own way with a claim, told what it asks of an
+        // answer; the answer itself is kept beside it.
+        let last = RefCell::new(None);
+        let claims = self.shared.registers.roster.claims(&realm::current_id());
+        let told = write_with_claim(claims.as_ref(), |claimed| {
+            let done = write(claimed);
+            let answer = match &done {
+                Ok(_) => json!({ "ok": true }),
+                Err(NotWritten::NeedsClaim(key)) => json!({ "ok": false,
+                    "reason": NEEDS_CLAIM, "claimKey": key }),
+                Err(NotWritten::Refused(_)) => json!({ "ok": false }),
+            };
+            *last.borrow_mut() = Some(done);
+            Outcome::ok(answer)
+        });
+        match last.into_inner() {
+            Some(Ok(made)) => Ok(made),
+            Some(Err(NotWritten::Refused(why))) => Err(why),
+            Some(Err(NotWritten::NeedsClaim(_))) | None => {
+                Err(WriteRefused::Roster(Reason {
+                    code: told.code,
+                    why: text_of(told.answer["errors"].get(0)),
+                }))
+            }
         }
-        done
     }
 
     fn delete_group(
@@ -1220,7 +966,7 @@ impl Directory for People {
         read: Option<&Entry>,
         _by: &Caller,
     ) -> Result<(), DeleteRefused> {
-        self.remove(id, read, Create::Group(id), false).map(|_| ())
+        self.remove(id, read, Create::Group(id)).map(|_| ())
     }
 
     fn id_of_dn(&self, dn: &str) -> String {
@@ -1276,21 +1022,22 @@ impl Directory for People {
     }
 }
 
+/// Why a group was not written.
+enum NotWritten {
+    /// The roster's claim on this state is all that is missing.
+    NeedsClaim(String),
+    Refused(WriteRefused),
+}
+
 // `writeGroupEntry()`'s refusals, as SCIM reads them.
-fn group_refusal(
-    tree: &Tree,
-    r: usize,
-    before: Option<&Entry>,
-    after: &Attributes,
-    why: groups::WriteRefusal,
-) -> WriteRefused {
+fn group_refusal(why: groups::WriteRefusal) -> NotWritten {
     let other = |code, why: &str| {
         WriteRefused::Other(Reason {
             code: Some(code),
             why: why.to_string(),
         })
     };
-    match why {
+    NotWritten::Refused(match why {
         groups::WriteRefusal::NotAGroup => {
             other(codes::STS_LDAP_0048, "notAGroup")
         }
@@ -1300,21 +1047,16 @@ fn group_refusal(
         groups::WriteRefusal::NoParent(_) => {
             other(codes::STS_LDAP_0006, "noParent")
         }
-        groups::WriteRefusal::Dangling => {
-            let had: Vec<String> = before
-                .map(|e| member_dns(tree, r, &e.attributes))
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(dn, _)| dn_key(&dn))
-                .collect();
-            let missing = member_dns(tree, r, after)
-                .into_iter()
-                .map(|(dn, _)| dn)
-                .filter(|dn| !had.contains(&dn_key(dn)))
-                .filter(|dn| tree.get(r, dn).is_none())
-                .collect();
+        groups::WriteRefusal::Dangling(missing) => {
             WriteRefused::Dangling(Some(codes::STS_LDAP_0212), missing)
         }
+        groups::WriteRefusal::Roster(refused) => match refused.claim_key {
+            Some(key) => return NotWritten::NeedsClaim(key),
+            None => WriteRefused::Roster(Reason {
+                code: Some(refused.code),
+                why: refused.sentence,
+            }),
+        },
         groups::WriteRefusal::Stored(e)
             if e.code == Some(codes::STS_LDAP_0308) =>
         {
@@ -1324,6 +1066,27 @@ fn group_refusal(
             code: e.code,
             why: e.message,
         }),
+    })
+}
+
+// The directory's refusals of a delete, as SCIM reads them.
+fn delete_refusal(dn: &str, why: sts_directory::LdapError) -> DeleteRefused {
+    let code = why.code;
+    let is = |one: ErrorCode| code == Some(one);
+    if is(codes::STS_LDAP_0077) {
+        tracing::warn!(
+            "{}ldap: refused to delete {dn}: it is the realm's bootstrap \
+             administrator.",
+            tag(codes::STS_LDAP_0077)
+        );
+        DeleteRefused::Bootstrap(code)
+    } else if is(codes::STS_LDAP_0014) {
+        DeleteRefused::NotLeaf(code)
+    } else if is(codes::STS_ADMIN_1135) {
+        DeleteRefused::LastSecurityAdministrator(why.message)
+    } else {
+        tracing::error!("ldap: {dn} was not deleted: {}", why.message);
+        DeleteRefused::Absent(code)
     }
 }
 
@@ -1471,13 +1234,8 @@ impl FederationLinks for People {
     }
     fn holders(&self, value: &str) -> Vec<(String, String)> {
         self.read(|t, r| {
-            t.realms()[r]
-                .entries
-                .values()
-                .filter(|e| t.is_person_dn(r, &e.dn))
-                .filter(|e| {
-                    e.values("federationlink").iter().any(|v| v == value)
-                })
+            t.people_linked(r, value)
+                .into_iter()
                 .map(|e| (e.dn.clone(), Tree::person_name_of(e)))
                 .collect()
         })
@@ -2295,10 +2053,7 @@ impl Scim {
             address: http.client_address_of(&headers, peer.as_ref()),
             headers,
             body,
-            certificate: found
-                .get::<sts_tls::ConnectionFacts>()
-                .and_then(|c| c.tls.as_ref())
-                .and_then(|tls| tls.peer_chain.first().cloned()),
+            certificate: crate::family::presented_certificate(found),
         }
     }
 
@@ -2583,38 +2338,6 @@ impl Scim {
             }),
         )
     }
-}
-
-// `DescriptionPages.wantsJson()`: JSON is asked for, and HTML is not asked
-// for as much.
-fn prefers_json(accept: &str) -> bool {
-    let weight = |wanted: &str| {
-        let family = wanted.split('/').next().unwrap_or("");
-        accept
-            .split(',')
-            .filter_map(|one| {
-                let mut parts = one.split(';').map(str::trim);
-                let name = parts.next()?.to_lowercase();
-                let rank = if name == wanted {
-                    3
-                } else if name == format!("{family}/*") {
-                    2
-                } else if name == "*/*" {
-                    1
-                } else {
-                    return None;
-                };
-                let q = parts
-                    .find_map(|p| p.strip_prefix("q="))
-                    .and_then(|q| q.parse::<f64>().ok())
-                    .unwrap_or(1.0);
-                Some((rank, q))
-            })
-            .max_by_key(|(rank, _)| *rank)
-            .map_or(0.0, |(_, q)| q)
-    };
-    let json = weight("application/json");
-    json > 0.0 && json > weight("text/html")
 }
 
 // Something of the service's own failed. It is said in SCIM's words and

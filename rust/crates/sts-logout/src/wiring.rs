@@ -498,6 +498,10 @@ impl WsFedPort for Unported {
 }
 
 impl Saml2Port for Unported {
+    fn logout_addresses_for(&self, _session: &Value) -> Vec<Value> {
+        Vec::new()
+    }
+
     fn logout_targets_for(&self, _session: &Value) -> Vec<Value> {
         Vec::new()
     }

@@ -99,7 +99,7 @@ pub struct TokenAsk {
     /// An SPIFFE ID the token's agent is also to be known by, or ''.
     pub agent_id: String,
     pub actor: String,
-    /// `grpc` or `internal`.
+    /// `grpc`, `api` or `internal`.
     pub channel: &'static str,
 }
 

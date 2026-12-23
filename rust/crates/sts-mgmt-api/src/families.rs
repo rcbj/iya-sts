@@ -21,8 +21,12 @@ pub struct Asked<'a> {
     /// The operationId (`createAcmeEab`), or '' for an action nobody
     /// defined on the family's `:action` route.
     pub operation_id: &'a str,
-    /// The `:action` route's family: `pki`, `acme`, `est` or `scep`.
+    /// The `:action` route's family: `pki`, `acme`, `est`, `scep`, `scim`,
+    /// `spiffe`, or `oid4vc` with the resource it has more than one of.
     pub family: &'a str,
+    /// The path, its realm's segment off: what tells a family's several
+    /// `:action` routes apart where `operation_id` is ''.
+    pub path: &'a str,
     /// The action the path names (`create-eab`), or '' for a read.
     pub action: &'a str,
     pub query: &'a Query,
@@ -49,6 +53,14 @@ pub struct NoFamilies;
 
 impl FamilyPorts for NoFamilies {}
 
+/// Whether an act of the family runs whole on a crypto thread. Shared
+/// Signals' do not: an act there signs on the crypto pool itself and waits
+/// for a push, and would hold the thread its own signature needs.
+#[tracing::instrument(level = "debug")]
+pub fn acts_on_crypto(family: &str) -> bool {
+    !matches!(family, "ssf" | "caep" | "risc" | "signals")
+}
+
 /// The family an operation's path names.
 #[tracing::instrument(level = "debug")]
 pub fn family_of(path: &str) -> &'static str {
@@ -59,6 +71,15 @@ pub fn family_of(path: &str) -> &'static str {
         "est" => "est",
         "scep" => "scep",
         "scim" => "scim",
+        // One family with two `:action` routes, told apart after the slash.
+        "verifier-request" => "oid4vc/verifier-request",
+        "verifications" => "oid4vc/verifications",
+        "oid4vci" => "oid4vc",
+        "ssf" => "ssf",
+        "caep" => "caep",
+        "risc" => "risc",
+        "signals" => "signals",
+        "spiffe" => "spiffe",
         _ => "",
     }
 }

@@ -37,10 +37,14 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
+#[path = "admin_back_links.rs"]
+pub mod back_links;
 #[path = "admin_bootstrap.rs"]
 mod bootstrap;
 
 pub use bootstrap::ConsoleClaim;
+#[path = "admin_first_start.rs"]
+mod first_start;
 #[path = "admin_groups.rs"]
 pub(crate) mod groups;
 #[path = "admin_identity.rs"]
@@ -55,6 +59,9 @@ mod views;
 #[cfg(test)]
 #[path = "admin_create_cost.rs"]
 mod create_cost;
+#[cfg(test)]
+#[path = "admin_register_tests.rs"]
+mod register_tests;
 
 use axum::http::HeaderMap;
 use serde_json::{json, Value as Json};
@@ -332,15 +339,10 @@ impl LiveDir {
         let read = || {
             Arc::new(self.with(|t| {
                 Self::realm_index(t, realm_id)
-                    .map(|r| {
-                        t.realms()[r]
-                            .entries
-                            .iter()
-                            .filter(|(key, _)| key.ends_with(&under))
-                            .map(|(_, e)| e.clone())
-                            .collect()
-                    })
-                    .unwrap_or_default()
+                    .map(|r| t.in_container(r, ou).into_iter().cloned())
+                    .into_iter()
+                    .flatten()
+                    .collect()
             }))
         };
         if self
@@ -455,13 +457,15 @@ impl rp::RosterDirectory for Roster {
         dn: &str,
         attributes: &Json,
         origin: &str,
-        _claimed: &str,
+        claimed: &str,
     ) -> Json {
-        // NOT PORTED: the directory's own refusal of a write that takes a
-        // Security Administrator away without the claim (#3072), so nothing
-        // reads `_claimed` yet. `writeGroupEntry()`: the roster's writes (`rbac/grant`,
+        // `writeGroupEntry()`: the roster's writes (`rbac/grant`,
         // `rbac/revoke`, the bootstrap administrator's seeding) through the
-        // directory's group writer, in the roster's realm.
+        // directory's group writer, in the roster's realm. The directory
+        // itself refuses one that takes a Security Administrator away
+        // without the claim (#3072).
+        let _claim = (!claimed.is_empty())
+            .then(|| sts_directory::RosterClaim::hold(claimed));
         groups::write_group_json(
             &self.dir,
             &self.dir.settings,
@@ -514,24 +518,31 @@ pub(crate) struct RoleDir(Arc<LiveDir>, Arc<Settings>);
 
 impl rp::RoleDirectory for RoleDir {
     fn all_roles(&self) -> Vec<Json> {
-        let Some((_, held)) = self.0.container(&realm::current_id(), "roles")
-        else {
-            return Vec::new();
-        };
-        held.iter()
-            .map(|e| {
-                let mut o =
-                    sts_registers::applications::store::StoredApplication::of(
-                        e,
-                    )
-                    .to_json();
-                o["name"] = json!(e
-                    .first("cn")
-                    .map(str::to_string)
-                    .unwrap_or_else(|| Directory::username_of_dn(&e.dn)));
-                o
-            })
-            .collect()
+        self.0.with(|t| {
+            let Some(r) = LiveDir::realm_index(t, &realm::current_id()) else {
+                return Vec::new();
+            };
+            t.in_container(r, "roles")
+                .into_iter()
+                .map(|e| {
+                    let mut o =
+                        sts_registers::applications::store::StoredApplication::of(e)
+                            .to_json();
+                    let name = e.first("cn").map(str::to_string).unwrap_or_else(
+                        || {
+                            e.dn.split(',')
+                                .next()
+                                .unwrap_or("")
+                                .trim_start_matches("cn=")
+                                .trim_start_matches("CN=")
+                                .to_string()
+                        },
+                    );
+                    o["name"] = json!(name);
+                    o
+                })
+                .collect()
+        })
     }
     // `writeRole(name, attributes)` (`ldap_server.js`): the role entry
     // stored whole as `cn=<name>,ou=roles,<base>` (or where the role is
@@ -546,16 +557,10 @@ impl rp::RoleDirectory for RoleDir {
             return rp::Marked::plain(json!(false));
         };
         let roles = format!("ou=roles,{}", tree.realms()[r].base);
-        let roles_key = sts_ldap::service_dn::normalize_dn(Some(&roles));
         let in_roles: Vec<(String, Option<String>, Option<String>)> = tree
-            .realms()[r]
-            .entries
-            .iter()
-            .filter(|(k, e)| {
-                **k != roles_key
-                    && sts_ldap::service_dn::is_under(Some(&e.dn), Some(&roles))
-            })
-            .map(|(_, e)| {
+            .in_container(r, "roles")
+            .into_iter()
+            .map(|e| {
                 (
                     e.first("cn").unwrap_or("").to_string(),
                     Some(e.dn.clone()),
@@ -637,11 +642,31 @@ impl rp::RoleDirectory for RoleDir {
             },
         }
     }
-    fn delete_role(&self, _name: &str) -> bool {
-        false
+    fn delete_role(&self, name: &str) -> bool {
+        let mut tree =
+            self.0.tree.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(r) = LiveDir::realm_index(&tree, &realm::current_id()) else {
+            return false;
+        };
+        let dn = tree
+            .in_container(r, "roles")
+            .into_iter()
+            .find(|e| {
+                e.first("cn").unwrap_or("").to_lowercase()
+                    == name.to_lowercase()
+            })
+            .map(|e| e.dn.clone());
+        dn.is_some_and(|dn| tree.remove_entry(r, &dn, "roles").is_some())
     }
-    fn resolve_owner(&self, _text: &str) -> Json {
-        json!({ "kind": "", "dn": "", "name": "" })
+    fn resolve_owner(&self, text: &str) -> Json {
+        self.0.with(|t| {
+            let (kind, dn, name) =
+                match LiveDir::realm_index(t, &realm::current_id()) {
+                    Some(r) => groups::Groups { tree: t, r }.owner_of(text),
+                    None => Default::default(),
+                };
+            json!({ "kind": kind, "dn": dn, "name": name })
+        })
     }
     fn name_for_subject(&self, subject: &str) -> String {
         self.0
@@ -737,13 +762,17 @@ impl rp::Mode for RegMode {
 }
 
 /// The bootstrap administrator's name (`common/bootstrap_name.ts`).
-struct Bootstrap(Arc<Settings>, Arc<Mode>);
+struct Bootstrap(
+    Arc<Settings>,
+    Arc<Mode>,
+    Arc<sts_store::cluster_secrets::ClusterSecrets>,
+);
 
 impl rp::BootstrapName for Bootstrap {
     /// `BootstrapName.current()`, in the ambient realm's mode: the roster
     /// counts the account the seeding makes (`admin-<hmac>` in product).
     fn current(&self) -> String {
-        bootstrap::bootstrap_name(&self.0, &self.1)
+        bootstrap::bootstrap_name(&self.0, &self.1, &self.2)
     }
 }
 
@@ -953,7 +982,11 @@ impl RosterRoles {
             Arc::new(RegSettings(self.settings.clone())),
             Arc::new(LogAudit(self.audit.clone())),
             self.mode.clone(),
-            Arc::new(Bootstrap(self.settings.clone(), self.mode.mode.clone())),
+            Arc::new(Bootstrap(
+                self.settings.clone(),
+                self.mode.mode.clone(),
+                self.dir.persistence.cluster_secrets(),
+            )),
             self.claims(realm_id),
         )
     }
@@ -1100,6 +1133,14 @@ impl PersonWriter {
                     code: Some(codes::STS_LDAP_0005),
                 };
             }
+            if let Some(max) = tree.full() {
+                return Self::refused(
+                    codes::STS_LDAP_0007,
+                    format!(
+                        "This directory holds its maximum of {max} entries."
+                    ),
+                );
+            }
             let mut attributes: indexmap::IndexMap<String, Vec<String>> =
                 indexmap::IndexMap::new();
             attributes.insert(
@@ -1114,6 +1155,7 @@ impl PersonWriter {
             // the catalogue and the editor's rows (STS-LDAP-0047, 0106).
             let supplied = match sts_registers::persona::person_attributes_from(
                 &options["attributes"],
+                &sts_registers::persona::EditableRow::of_realm(&tree, r),
             ) {
                 Ok(s) => s,
                 Err((code, value)) => {
@@ -2208,6 +2250,67 @@ impl ConsolePorts for Console {
     fn roster_available(&self) -> bool {
         true
     }
+    fn approvers(&self, authority: &str) -> usize {
+        // `holders(role)`: people only, each once, and of the Security
+        // Administrators those who could also reach the decision.
+        let rbac = self.roster.rbac(&realm::current_id());
+        let holders = |role: &str| -> std::collections::BTreeSet<String> {
+            let one = rbac.roster_for(role);
+            let members = one["members"].as_array().cloned();
+            members
+                .unwrap_or_default()
+                .iter()
+                .filter(|m| m["present"] != json!(false))
+                .filter(|m| {
+                    !["application", "group"]
+                        .contains(&m["kind"].as_str().unwrap_or(""))
+                })
+                .filter_map(|m| m["username"].as_str())
+                .map(|name| name.trim().to_lowercase())
+                .filter(|name| !name.is_empty())
+                .collect()
+        };
+        let writers = holders("write");
+        if authority == "SECURITY_ADMIN" {
+            holders("security").intersection(&writers).count()
+        } else {
+            writers.len()
+        }
+    }
+    fn database_credential(&self) -> Json {
+        let status = self.persistence.status();
+        let database = !["memory", "ldif"]
+            .contains(&status["mode"].as_str().unwrap_or("memory"));
+        // No client certificate is presented and no password is read from a
+        // provider here: the one credential is the address's own.
+        let url = self.settings.value_of("persistence.databaseUrl");
+        let password = url
+            .as_str()
+            .split_once("://")
+            .and_then(|(_, rest)| rest.split(['/', '?']).next())
+            .and_then(|authority| authority.rsplit_once('@'))
+            .and_then(|(user, _)| user.split_once(':'))
+            .is_some_and(|(_, password)| !password.is_empty());
+        json!({ "database": database, "certificate": false,
+                "password": database && password })
+    }
+    fn masked_attributes(&self) -> Vec<String> {
+        let id = realm::current_id();
+        self.roster.dir.with(|t| {
+            let Some(r) = LiveDir::realm_index(t, &id) else {
+                return Vec::new();
+            };
+            t.in_container(r, "attributeDefinitions")
+                .into_iter()
+                .filter(|e| {
+                    e.first("stsattributemasked")
+                        .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+                })
+                .filter_map(|e| e.first("cn"))
+                .map(str::to_lowercase)
+                .collect()
+        })
+    }
     fn runtime_facts(&self) -> Json {
         let status = self.persistence.status();
         let mode = status["mode"].as_str().unwrap_or("memory").to_string();
@@ -2496,8 +2599,6 @@ impl Registers {
         let settings = parts.settings.clone();
         let mode = parts.mode.clone();
         let domain = settings.value_of("global.domain");
-        // The settings say who the bootstrap administrator is, whom no
-        // delete removes.
         let tree = Arc::new(Mutex::new(
             Directory::new(&realm::base_dn_of_domain(domain.as_str()))
                 .with_settings(settings.clone()),
@@ -2577,6 +2678,63 @@ impl Registers {
     }
 }
 
+impl Registers {
+    /// Deletes or renames ([`Directory::perform`]), and has the roles and
+    /// applications that named them follow, in the caller's one act
+    /// (`Door::act`): so both are written, worked out again or rolled back
+    /// together. Answers the audit rows too, for when the act is kept: one
+    /// that is worked out again has not happened.
+    #[tracing::instrument(level = "debug", skip(self, work))]
+    pub(crate) fn act<R>(
+        &self,
+        via: &str,
+        work: impl FnOnce(&mut Directory) -> R,
+    ) -> (R, Vec<Json>) {
+        let kept = Arc::new(KeptRows {
+            via: format!("(deleted by {via})"),
+            rows: Mutex::default(),
+        });
+        let registers = sts_registers::cascade::Registers {
+            roles: self.roles.clone(),
+            applications: self.apps.clone(),
+            audit: kept.clone(),
+        };
+        let realms = &self.dir.copy.registry;
+        let out = registers.act(&self.dir.tree, realms, work);
+        let mut rows = kept.rows.lock().unwrap_or_else(PoisonError::into_inner);
+        (out, std::mem::take(&mut *rows))
+    }
+}
+
+/// The rows of a cascade, kept for the end of the act. The directory calls
+/// every delete an LDAP one, and the door knows its own name.
+struct KeptRows {
+    via: String,
+    rows: Mutex<Vec<Json>>,
+}
+
+impl rp::Audit for KeptRows {
+    fn audit(&self, row: &Json) {
+        let mut row = row.clone();
+        if let Some(detail) = row["detail"].as_str() {
+            let said = detail.replace("(deleted by an LDAP delete)", &self.via);
+            row["detail"] = json!(said);
+        }
+        self.rows
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(row);
+    }
+    fn record(&self, row: &Json) {
+        self.audit(row);
+    }
+    fn failure(&self, code: sts_core::errors::ErrorCode, row: &Json) {
+        let mut row = row.clone();
+        row["errorCode"] = json!(code.as_str());
+        self.audit(&row);
+    }
+}
+
 /// `/admin-api`, built.
 pub struct AdminStack {
     pub services: Arc<Services>,
@@ -2589,6 +2747,13 @@ pub struct AdminStack {
     account: Arc<sts_mgmt_api::account::AccountApi>,
     /// The families' acts, answered once the router hands them over.
     pub families: Arc<crate::admin_families::AdminFamilies>,
+    /// Written by this service's own Shared Signals receivers
+    /// (`family_ssf`), and declared here.
+    pub(crate) announcements: RealmMap<Json>,
+    /// What a start finds missing.
+    first: first_start::FirstStart,
+    /// The roles and applications that name who is deleted or renamed.
+    registers: sts_registers::cascade::Registers,
 }
 
 impl AdminStack {
@@ -2687,7 +2852,20 @@ impl AdminStack {
             registry: parts.registry.clone(),
             roster: roster.clone(),
             credentials: parts.credentials.clone(),
+            secrets: parts.persistence.cluster_secrets(),
+            audit: parts.audit.clone(),
         });
+        let registers = sts_registers::cascade::Registers {
+            roles: roles.clone(),
+            applications: apps.clone(),
+            audit: Arc::new(LogAudit(parts.audit.clone())),
+        };
+        let first = first_start::FirstStart {
+            builder: builder.clone(),
+            seeder: seeder.clone(),
+            claims: parts.claims.clone(),
+            persistence: parts.persistence.clone(),
+        };
         // The claim the console's sign-in makes, over the registers'
         // directory (refilled where it has not been yet: no request here
         // has run since the start).
@@ -2809,7 +2987,7 @@ impl AdminStack {
                 roster,
                 persistence: parts.persistence.clone(),
                 catalogs: parts.catalogs.clone(),
-                announcements,
+                announcements: announcements.clone(),
             }),
             families: families.clone(),
             facts: ProcessFacts {
@@ -2855,8 +3033,33 @@ impl AdminStack {
             dir,
             account,
             families,
+            first,
+            registers,
             serial: Arc::new(tokio::sync::Mutex::new(())),
+            announcements,
         })
+    }
+
+    /// THE DOOR A DELETE OR A RENAME OF AN ENTRY GOES THROUGH, SCIM's and
+    /// LDAP's: the work on the directory, then what the registers owe it,
+    /// then both into the live directory together. In a unit of work they
+    /// are stored together or not at all.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn act<R>(&self, work: impl FnOnce(&mut Directory) -> R) -> R {
+        let realms = &self.dir.copy.registry;
+        let out = self.registers.act(&self.dir.tree, realms, work);
+        self.dir.write_back();
+        out
+    }
+
+    /// Seeds what a start finds missing (`admin_first_start.rs`), once the
+    /// store is open and before anything is served.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn first_start(
+        &self,
+        units: &Arc<sts_core::unit::Units>,
+    ) -> Result<(), String> {
+        self.first.run(units).await
     }
 
     /// The router, every path under `/admin-api`: the registers' directory

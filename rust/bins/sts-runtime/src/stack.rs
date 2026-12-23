@@ -108,6 +108,8 @@ pub struct Stack {
     pub pki: OnceLock<Arc<sts_pki::authority::Authority>>,
     /// `/admin-api` and `/account-api` (#444 phase 5's `apis` slice).
     pub admin: Arc<crate::admin_api::AdminStack>,
+    /// The directory's back-link repair, which a test runs by itself.
+    pub back_links: Arc<crate::admin_api::back_links::BackLinkRepair>,
     /// `tls.listenerKeys` (#162, #264): each node's own listener key, kept
     /// where minted state persists, keyed `<unit>@<node>`.
     pub listener_keys: SharedMap<Json>,
@@ -1067,6 +1069,17 @@ impl Stack {
         );
         let authn_routes = authn_routes.merge(admin.router());
         let admin_stack = admin;
+        // The directory's daily repair of the links its groups and roles
+        // left on their members (`ldap.back-link-repair`, #1622).
+        let back_links = crate::admin_api::back_links::BackLinkRepair::declare(
+            admin_stack.clone(),
+            audit.clone(),
+            units.clone(),
+            persistence.clone(),
+            &lifecycle,
+            &handles,
+        );
+        scheduler.register(back_links.clone().job())?;
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
@@ -1077,6 +1090,7 @@ impl Stack {
             lifecycle: lifecycle.clone(),
             handles: handles.clone(),
             persistence: persistence.clone(),
+            units: units.clone(),
             live: directory.clone(),
             threads: threads.clone(),
             http: http.clone(),
@@ -1090,6 +1104,7 @@ impl Stack {
             limits: signin.signin.limits.clone(),
             records: records.clone(),
             logout: logout.logout.clone(),
+            announcements: admin_stack.announcements.clone(),
             serial: admin_stack.serial.clone(),
             caches: caches.clone(),
             clustered,
@@ -1157,6 +1172,7 @@ impl Stack {
             listeners: OnceLock::new(),
             certifier,
             admin: admin_stack,
+            back_links,
             listener_keys,
             node_name,
             saml,
@@ -1238,6 +1254,7 @@ impl Stack {
             pki: authority.clone(),
             barrier: self.barrier.clone(),
             gate: self.gate.clone(),
+            units: self.units.clone(),
             load: self.load.clone(),
         });
         if self.pki.set(authority).is_err() {
@@ -1253,6 +1270,13 @@ impl Stack {
         }
         .check()
         .map_err(|r| format!("{}{}", tag(r.code), r.why))?;
+        // A store with nothing in it is given this service's own entries,
+        // and every realm its administrator, before anything is served.
+        self.signin
+            .api
+            .share_csrf(&self.persistence.cluster_secrets().text("csrf")?);
+        self.admin.first_start(&self.units).await?;
+        self.oauth.reload_directory();
         // The node joined at the store's cluster gate, before the restore.
         // The run rows the store gave back went through the run store's
         // reconcile as they were restored: each shown to the scheduler's
@@ -1584,6 +1608,9 @@ mod tests {
             Stack::build(settings(json!({
                 "persistence": { "mode": "memory" },
                 "threads": { "crypto": 2, "cryptoQueueLimit": QUEUE },
+                // This counts the crypto queue, and the first run of
+                // `spiffe.authority-rotation` would have a place in it.
+                "spiffe": { "enabled": false },
             })))
             .unwrap(),
         );
@@ -1645,6 +1672,9 @@ mod tests {
             Stack::build(settings(json!({
                 "persistence": { "mode": "memory" },
                 "threads": { "crypto": 1, "cryptoQueueLimit": 64 },
+                // This counts the crypto queue, and the first run of
+                // `spiffe.authority-rotation` would have a place in it.
+                "spiffe": { "enabled": false },
             })))
             .unwrap(),
         );

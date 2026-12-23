@@ -3,19 +3,22 @@
 
 //! What a check answered, in the words an operator and a relying party read.
 
+use std::borrow::Cow;
+
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
 
 /// One check of a presentation.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Check {
-    pub name: &'static str,
+    pub name: Cow<'static, str>,
     pub ok: bool,
     pub detail: String,
 }
 
 /// The checks of one presentation, in the order they were made. It holds
 /// when there is at least one and every one passed.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Checks(Vec<Check>);
 
 impl Checks {
@@ -28,11 +31,17 @@ impl Checks {
         detail: impl Into<String>,
     ) -> bool {
         self.0.push(Check {
-            name,
+            name: Cow::Borrowed(name),
             ok,
             detail: detail.into(),
         });
         ok
+    }
+
+    /// Those of another report, after these.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn extend(&mut self, more: &Checks) {
+        self.0.extend_from_slice(&more.0);
     }
 
     #[tracing::instrument(level = "trace", skip_all)]

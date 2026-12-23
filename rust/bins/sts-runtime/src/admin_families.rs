@@ -34,7 +34,7 @@
 use std::sync::{Arc, OnceLock};
 
 #[path = "admin_family_views.rs"]
-mod views;
+pub(crate) mod views;
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};

@@ -1,0 +1,413 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The OpenID4VC family on the wire: OpenID4VCI 1.0, OpenID4VP 1.0, the
+//! realm's DID documents and the status lists (`oid4vc/*.ts`). What a
+//! request means is `sts-oid4vc`'s; this is where its ports meet the
+//! runtime's directory, registers, keys and stores.
+//!
+//! A port with nothing behind it in this runtime REFUSES and says so where
+//! it is implemented: `ldp_vc` credentials, and a person's hosted did:web.
+
+mod fetched;
+mod issuer;
+mod keys;
+mod ports;
+mod publish;
+mod stores;
+mod verifier;
+mod verifier_config;
+mod verifier_ports;
+#[cfg(test)]
+mod verifier_tests;
+#[cfg(test)]
+mod wire_tests;
+#[cfg(test)]
+pub(crate) use stores::example_row;
+
+use std::sync::{Arc, OnceLock};
+
+use axum::extract::Request as HttpRequest;
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use serde_json::{json, Value as Json};
+use sts_core::errors::ErrorCode;
+use sts_core::realm;
+use sts_mgmt_api::families::Asked;
+use sts_mgmt_api::setup::Answered;
+use sts_oid4vc::algorithms::Algorithms;
+use sts_oid4vc::ports::SystemRandom;
+use sts_trust::rules::Rules;
+
+use crate::admin_families::views::with_protocol_endpoints;
+use crate::family::{Family, Opened, Shared};
+use keys::{Keys, RealmJose};
+use stores::{Once, Stores};
+
+pub(crate) const JSON: &str = "application/json";
+const NO_STORE: (&str, &str) = ("cache-control", "no-store");
+
+/// A request as it arrived.
+#[derive(Clone)]
+pub struct Arrived {
+    pub method: String,
+    pub path: String,
+    pub query: String,
+    /// The realm's segment, taken off before the routes are matched.
+    pub prefix: String,
+    /// `baseUrlOf(req)`, the realm's prefix included.
+    pub base: String,
+    pub headers: HeaderMap,
+    pub address: String,
+    pub body: String,
+    /// The connection's client certificate, DER.
+    pub certificate: Option<Vec<u8>>,
+}
+
+impl Arrived {
+    fn header(&self, name: &str) -> &str {
+        let held = self.headers.get(name);
+        held.and_then(|v| v.to_str().ok()).unwrap_or("")
+    }
+
+    fn param(&self, name: &str) -> Option<String> {
+        sts_oauth::js::form_decode(&self.query)
+            .into_iter()
+            .find(|(held, _)| held == name)
+            .map(|(_, value)| value)
+    }
+
+    /// `x5u`'s origin: the base with no realm on it.
+    fn origin(&self) -> String {
+        let base = self.base.as_str();
+        base.strip_suffix(&self.prefix).unwrap_or(base).to_string()
+    }
+}
+
+/// An answer, its content type with it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn answer(
+    status: u16,
+    content_type: &str,
+    headers: &[(&str, &str)],
+    body: impl Into<axum::body::Bytes>,
+    text: bool,
+) -> Response {
+    let mut all = HeaderMap::new();
+    for (name, value) in headers.iter().chain([&("content-type", content_type)])
+    {
+        if let (Ok(name), Ok(value)) = (
+            HeaderName::from_bytes(name.as_bytes()),
+            HeaderValue::from_str(value),
+        ) {
+            all.insert(name, value);
+        }
+    }
+    let status = StatusCode::from_u16(status)
+        .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    sts_http::express::send(status, all, body, text)
+}
+
+/// A refusal, recorded under its code and sent without it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn refused(
+    status: u16,
+    code: ErrorCode,
+    error: &str,
+    description: &str,
+    headers: &[(&str, &str)],
+) -> Response {
+    let body = json!({ "error": error, "error_description": description });
+    let out = answer(status, JSON, headers, body.to_string(), true);
+    sts_http::mark(out, code)
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn compact(status: u16, body: &Json) -> Response {
+    answer(status, JSON, &[NO_STORE], body.to_string(), true)
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn pretty(status: u16, content_type: &str, body: &Json) -> Response {
+    let text = serde_json::to_string_pretty(body).unwrap_or_default();
+    answer(status, content_type, &[NO_STORE], text, true)
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn plain(
+    status: u16,
+    code: Option<ErrorCode>,
+    headers: &[(&str, &str)],
+    said: &str,
+) -> Response {
+    let out = answer(status, "text/plain", headers, said.to_string(), true);
+    match code {
+        Some(code) => sts_http::mark(out, code),
+        None => out,
+    }
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn now_ms() -> i64 {
+    sts_core::time::now_ms_f64() as i64
+}
+
+/// OpenID4VC.
+pub struct Vc {
+    pub(crate) shared: Arc<Shared>,
+    pub(crate) stores: Arc<Stores>,
+    pub(crate) keys: Arc<Keys>,
+    pub(crate) once: Once,
+    pub(crate) algorithms: Algorithms,
+    pub(crate) people: ports::Directory,
+    lists: publish::ServedLists,
+    fetched: fetched::Fetched,
+    rules: Arc<Rules>,
+}
+
+impl Vc {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn family(shared: Arc<Shared>) -> Arc<dyn Family> {
+        let d = &shared.deps;
+        let stores = Stores::new(d.settings.clone(), &d.lifecycle, &d.handles);
+        let fetched = fetched::Fetched::default();
+        fetched.register(&d.caches);
+        let keys = Arc::new(Keys {
+            settings: d.settings.clone(),
+            mode: d.mode.clone(),
+            registry: d.registry.clone(),
+            persistence: d.persistence.clone(),
+            threads: d.threads.clone(),
+            authority: OnceLock::new(),
+            certifying: Arc::default(),
+        });
+        Arc::new(Vc {
+            stores: Arc::new(stores),
+            keys,
+            once: Once(d.claims.clone()),
+            algorithms: Algorithms::new(
+                d.settings.clone(),
+                Arc::new(RealmJose(d.settings.clone())),
+            ),
+            people: ports::Directory::new(d),
+            lists: publish::ServedLists::default(),
+            fetched,
+            rules: Arc::new(Rules::new(
+                d.settings.clone(),
+                d.mode.clone(),
+                d.registry.clone(),
+            )),
+            shared,
+        })
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn text(&self, key: &str) -> String {
+        self.shared.deps.settings.value_of(key).as_str().to_string()
+    }
+
+    fn arrived(&self, request: &HttpRequest) -> Arrived {
+        let http = &self.shared.deps.http;
+        let found = request.extensions();
+        let over_tls = found.get::<sts_http::cookie_wire::OverTls>().is_some();
+        let peer = found.get::<sts_http::client_address::Peer>().copied();
+        let headers = request.headers().clone();
+        Arrived {
+            method: request.method().to_string(),
+            path: request.uri().path().to_string(),
+            query: request.uri().query().unwrap_or("").to_string(),
+            prefix: http.registry().current_prefix(),
+            base: sts_authn_api::router::base_of(
+                &self.shared.deps.settings,
+                &headers,
+                over_tls,
+                &http.registry().current_prefix(),
+            ),
+            address: http.client_address_of(&headers, peer.as_ref()),
+            headers,
+            body: found
+                .get::<sts_http::body::ParsedBody>()
+                .and_then(|b| b.text.clone())
+                .unwrap_or_default(),
+            certificate: crate::family::presented_certificate(found),
+        }
+    }
+
+    /// Work that reads or writes the registers: on a blocking thread, in
+    /// this request's realm, log and unit of work.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn blocking<T: Send + 'static>(
+        &self,
+        address: &str,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, String> {
+        let around = sts_http::call_log::carried();
+        let one = realm::current();
+        let address = address.to_string();
+        let done = self.shared.deps.threads.blocking.run(move || {
+            let mut out = None;
+            let mut work = Some(work);
+            let mut run = || out = work.take().map(|work| work());
+            realm::run_sync(one, || {
+                sts_audit::AuditLog::with_source(&address, || match around {
+                    Some(around) => around(&mut run),
+                    None => run(),
+                });
+            });
+            out
+        });
+        match done.await {
+            Ok(Some(out)) => Ok(out),
+            Ok(None) => Err("the work was not done".to_string()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// `stats.recordAuthentication()`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn record(&self, address: &str, record: Json) {
+        let records = self.shared.deps.records.clone();
+        let done = self.blocking(address, move || {
+            records.record_authentication(&record, None);
+        });
+        if let Err(e) = done.await {
+            tracing::error!("an authentication was not recorded: {e}");
+        }
+    }
+
+    /// A member of an application's entry, as text.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn application(&self, id: &str) -> Option<Json> {
+        if id.is_empty() {
+            return None;
+        }
+        let (shared, id) = (self.shared.clone(), id.to_string());
+        let read = move || {
+            shared.door.refresh();
+            shared.registers.apps.get(&id)
+        };
+        self.blocking("", read).await.unwrap_or_else(|e| {
+            tracing::error!("an application was not read: {e}");
+            None
+        })
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn random(&self) -> SystemRandom {
+        SystemRandom
+    }
+}
+
+type Answering =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Response> + Send>>;
+type Handler = fn(Arc<Vc>, Arrived) -> Answering;
+
+macro_rules! at {
+    ($me:expr, $work:path) => {{
+        let work: Handler =
+            |me, arrived| Box::pin(async move { $work(&me, &arrived).await });
+        let me = $me.clone();
+        move |request: HttpRequest| {
+            let me = me.clone();
+            async move {
+                me.shared.deps.oauth.reload_directory();
+                me.shared.deps.oauth.ensure_keys().await;
+                let arrived = me.arrived(&request);
+                work(me, arrived).await.into_response()
+            }
+        }
+    }};
+}
+
+impl Family for Vc {
+    fn name(&self) -> &'static str {
+        "oid4vc"
+    }
+
+    // Its two `:action` routes are told apart after a slash.
+    fn administers(&self, name: &str) -> bool {
+        name.split('/').next() == Some(self.name())
+    }
+
+    fn opened(&self, services: &Opened) {
+        if self.keys.authority.set(services.pki.clone()).is_err() {
+            tracing::error!("oid4vc: the authority was opened twice.");
+        }
+    }
+
+    fn routes(self: Arc<Self>) -> axum::Router {
+        use crate::oauth::unrouted;
+        use axum::routing::{get, post};
+        let me = &self;
+        let mut all = axum::Router::new();
+        const ISSUER: &str = "/.well-known/openid-credential-issuer";
+        const JWT_ISSUER: &str = "/.well-known/jwt-vc-issuer";
+        macro_rules! route {
+            ($verb:ident, $path:expr, $work:path) => {
+                all =
+                    all.route($path, $verb(at!(me, $work)).fallback(unrouted));
+            };
+        }
+        route!(get, ISSUER, Vc::issuer_metadata);
+        route!(get, &format!("{ISSUER}/{{*path}}"), Vc::issuer_metadata_at);
+        route!(get, JWT_ISSUER, Vc::jwt_issuer);
+        route!(get, &format!("{JWT_ISSUER}/{{*path}}"), Vc::jwt_issuer_at);
+        route!(get, "/oid4vci/mdoc-iaca", Vc::mdoc_iaca);
+        route!(get, "/oid4vci/credential-offer/{id}", Vc::offer);
+        route!(post, "/oid4vci/nonce", Vc::nonce);
+        route!(post, "/oid4vci/credential", Vc::credential);
+        route!(post, "/oid4vci/deferred_credential", Vc::deferred);
+        route!(post, "/oid4vci/notification", Vc::notification);
+        route!(get, "/bbs/keys/{id}", Vc::bbs_key);
+        route!(get, "/.well-known/did.json", Vc::did_document);
+        route!(get, "/did.json", Vc::did_document);
+        const LINKAGE: &str = "/.well-known/did-configuration.json";
+        route!(get, LINKAGE, Vc::did_configuration);
+        route!(get, "/applications/{id}/did.json", Vc::application_did);
+        route!(get, "/oid4vci/status-lists", Vc::status_aggregation);
+        route!(get, "/oid4vci/status-lists/1", Vc::token_status_list);
+        route!(get, "/oid4vci/status-lists/mdoc", Vc::mdoc_status_list);
+        const BITS: &str = "/oid4vci/status-lists/bitstring/{purpose}";
+        route!(get, BITS, Vc::bitstring_status_list);
+        route!(get, "/oid4vp/request/{id}", Vc::request_object);
+        const HELD: &str = "/oid4vp/verifier-certificate";
+        route!(get, HELD, Vc::verifier_certificate);
+        route!(post, "/oid4vp/response", Vc::vp_response);
+        all
+    }
+
+    fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
+        if !asked.action.is_empty() {
+            return match asked.family {
+                "oid4vc/verifier-request" => {
+                    Some(self.verifier_request_action(asked))
+                }
+                "oid4vc/verifications" => {
+                    Some(self.verifications_action(asked))
+                }
+                _ => None,
+            };
+        }
+        let body = match asked.operation_id {
+            "getLastCredentialRequest" => self.last_request(),
+            "getCredentialNotification" => {
+                return Some(self.notification_view(asked));
+            }
+            "getVerifierRequest" => self.verifier_request(),
+            "getVerifications" => return Some(self.verifications(asked)),
+            _ => return None,
+        };
+        Some(Answered {
+            status: 200,
+            body: with_protocol_endpoints(body, asked),
+            code: None,
+        })
+    }
+}
+
+/// The last segment of a path, percent-decoded.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn last_segment(path: &str) -> String {
+    let raw = path.rsplit('/').next().unwrap_or("");
+    sts_http::cors::percent_decode_strict(raw).unwrap_or_default()
+}

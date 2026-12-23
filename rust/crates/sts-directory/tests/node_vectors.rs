@@ -306,7 +306,7 @@ fn snapshot(d: &Directory) -> Vec<(String, String, Json)> {
         .flat_map(|t| {
             t.entries
                 .iter()
-                .map(|(k, e)| (t.id.clone(), k.clone(), json_of(e)))
+                .map(|(k, e)| (t.id.clone(), k.to_string(), json_of(e)))
         })
         .collect()
 }
@@ -609,7 +609,7 @@ fn the_directory_is_nodes() {
                         && named == plain;
                 let theirs = node_concepts.get(&(
                     tree.id.clone(),
-                    key.clone(),
+                    key.to_string(),
                     concept.name.clone(),
                 ));
                 if trivial {

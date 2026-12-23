@@ -285,6 +285,10 @@ impl WsFedPort for Replay {
 }
 
 impl Saml2Port for Replay {
+    fn logout_addresses_for(&self, s: &Value) -> Vec<Value> {
+        list(self.call("saml2Sso", "logoutAddressesFor", json!([s])))
+    }
+
     fn logout_targets_for(&self, s: &Value) -> Vec<Value> {
         list(self.call("saml2Sso", "logoutTargetsFor", json!([s])))
     }

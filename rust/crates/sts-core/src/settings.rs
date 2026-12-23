@@ -1085,7 +1085,8 @@ impl Settings {
 
     /// The defaults that are functions: a `strongerInProduct()` pair, read
     /// in the ambient realm's mode, or one of the five of other settings.
-    fn derived(&self, key: &str) -> Json {
+    // Hot path (a resolution of a derived row): no span.
+    pub fn derived(&self, key: &str) -> Json {
         if let Some(pair) = Settings::row_of(key).by_mode {
             // `value('global.mode') === 'product' ? product : development`:
             // the realm's mode, unless the process is being asked.
@@ -1312,7 +1313,8 @@ impl Settings {
     /// `maxCountRealmProblem()` and its table, `DEFAULT_REALM_ONLY`: the
     /// settings that are the whole service's, written only while the
     /// default realm is ambient.
-    fn default_realm_only_problem(&self, key: &str) -> Option<Refusal> {
+    // Hot path (a description of every setting): no span.
+    pub fn default_realm_only_problem(&self, key: &str) -> Option<Refusal> {
         let (problem, code) = match key {
             "realms.maxCount" => (
                 "\"realms.maxCount\" can be set only in the default realm, \

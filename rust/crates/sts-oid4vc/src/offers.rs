@@ -13,6 +13,7 @@
 //! number of requests that saw the code unused, one is answered a
 //! [`Redeemed`].
 
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
@@ -40,20 +41,25 @@ pub fn random_id(random: &dyn Randomness, bytes: usize) -> VcResult<String> {
 }
 
 /// An offer passed by reference.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OfferRecord {
     pub offer: Json,
+    #[serde(rename = "expires")]
     pub expires_ms: i64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct IssuerState {
     pub configuration_ids: Vec<String>,
+    #[serde(rename = "expires")]
     pub expires_ms: i64,
 }
 
 /// What a pre-authorized code stands for.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PreAuthorized {
     pub configuration_ids: Vec<String>,
     /// Empty for a code that needs none.
@@ -67,6 +73,7 @@ pub struct PreAuthorized {
     pub signing_alg: String,
     /// The session it was made in, whose sign-out discards it.
     pub session_id: String,
+    #[serde(rename = "expires")]
     pub expires_ms: i64,
 }
 
@@ -79,6 +86,9 @@ pub trait OfferStore: Send + Sync {
     fn put_code(&self, key: &str, record: PreAuthorized);
     fn code(&self, key: &str) -> Option<PreAuthorized>;
     fn remove_code(&self, key: &str);
+    /// The same for a code past its life, which is no unit's of work:
+    /// two that find it expired do not refuse each other.
+    fn expire_code(&self, key: &str);
 }
 
 /// How the wallet will get the credential.
@@ -360,7 +370,7 @@ impl Offers<'_> {
             ));
         };
         if record.expires_ms < self.now_ms {
-            self.store.remove_code(&key);
+            self.store.expire_code(&key);
             return Ok(refuse(
                 codes::STS_OAUTH_0208,
                 "The pre-authorized code has expired.",
@@ -418,16 +428,20 @@ impl Offers<'_> {
             ));
         };
         if failures >= limit {
-            self.store.remove_code(key);
             // Whoever else held it is refused; an answer of "used" is the
-            // same end.
-            if let Claimed::Unavailable(why) = self.claim(code, &record).await {
-                tracing::error!(
-                    "{}vc_offers: a pre-authorized code could not be spent \
-                     ({}).",
-                    tag(codes::STS_VC_0051),
-                    why
-                );
+            // same end, and that request took the row out.
+            match self.claim(code, &record).await {
+                Claimed::First => self.store.remove_code(key),
+                Claimed::Used => {}
+                Claimed::Unavailable(why) => {
+                    self.store.remove_code(key);
+                    tracing::error!(
+                        "{}vc_offers: a pre-authorized code could not be \
+                         spent ({}).",
+                        tag(codes::STS_VC_0051),
+                        why
+                    );
+                }
             }
             tracing::warn!(
                 "{}vc_offers: a pre-authorized code was SPENT after {} wrong \
@@ -514,9 +528,13 @@ impl Offers<'_> {
         checked: Checked,
     ) -> VcResult<Result<Redeemed, GrantRefusal>> {
         let Checked { code, record } = checked;
-        self.store.remove_code(&key_of(&code)?);
         Ok(match self.claim(&code, &record).await {
-            Claimed::First => Ok(Redeemed { record }),
+            Claimed::First => {
+                // The winner's to write, and nobody else's: a loser that
+                // took the row out would undo the one that redeemed it.
+                self.store.remove_code(&key_of(&code)?);
+                Ok(Redeemed { record })
+            }
             Claimed::Used => {
                 tracing::warn!(
                     "{}vc_offers: a pre-authorized code this process still \
@@ -530,6 +548,7 @@ impl Offers<'_> {
                 )
             }
             Claimed::Unavailable(why) => {
+                self.store.remove_code(&key_of(&code)?);
                 tracing::error!(
                     "{}vc_offers: whether a pre-authorized code was already \
                      redeemed could not be asked of the claim store ({}). It \

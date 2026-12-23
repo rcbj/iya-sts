@@ -5,7 +5,10 @@
 //! whether it may be plain http, whether whoever answers is verified, and
 //! against which anchors.
 //!
-//! Each family has three settings. Plain http is development's, except to a
+//! Each family has a switch and three settings. The switch is the family's
+//! own: `federation.outbound` stops what goes to a partner and no event
+//! pushed to a receiver, as in Node, where each requester asks for itself.
+//! Plain http is development's, except to a
 //! loopback address where the family's own specification names one.
 //! Verification is skipped in development only; product ignores the switch
 //! and says so once. A truststore or CA file that cannot be read refuses the
@@ -26,11 +29,13 @@ use crate::{Fault, Refused};
 
 const OUTBOUND: &str = "tls-server-outbound";
 
-/// The requests that share three settings and a use case.
+/// The requests that share a switch, three settings and a use case.
 #[derive(Debug)]
 pub struct Family {
     /// What is sent, as a sentence says it.
     pub what: &'static str,
+    /// The setting that, off, stops every one of them.
+    pub sends: &'static str,
     pub allow_http: &'static str,
     pub skip_verification: &'static str,
     /// The truststore use case, whose unassigned default is the runtime's
@@ -44,6 +49,7 @@ pub struct Family {
 
 pub static FEDERATION: Family = Family {
     what: "a federation back-channel request",
+    sends: "federation.outbound",
     allow_http: "federation.outboundAllowHttp",
     skip_verification: "federation.outboundSkipTlsVerification",
     use_case: "outbound-federation",
@@ -54,6 +60,7 @@ pub static FEDERATION: Family = Family {
 
 pub static SSF: Family = Family {
     what: "an SSF push delivery",
+    sends: "ssf.pushDelivery",
     allow_http: "ssf.pushAllowHttp",
     skip_verification: "ssf.pushSkipTlsVerification",
     use_case: "outbound-ssf",
@@ -62,8 +69,11 @@ pub static SSF: Family = Family {
     skip_ignored: codes::STS_SSF_0109,
 };
 
+// `gnap_http.ts` asks `gnap.pushFinish` itself, and `outboundAllowed()` of
+// the federation module after it.
 pub static GNAP: Family = Family {
     what: "a GNAP push interaction finish",
+    sends: "federation.outbound",
     allow_http: "gnap.pushAllowHttp",
     skip_verification: "gnap.pushSkipTlsVerification",
     use_case: "outbound-gnap",
@@ -74,6 +84,7 @@ pub static GNAP: Family = Family {
 
 pub static AUDIT: Family = Family {
     what: "an audit export",
+    sends: "auditExport.enabled",
     allow_http: "auditExport.allowHttp",
     skip_verification: "auditExport.skipTlsVerification",
     use_case: "outbound-audit",
@@ -128,6 +139,18 @@ impl Policy {
             truststores,
             announced: Mutex::new(BTreeSet::new()),
         }
+    }
+
+    /// Whether the family sends anything at all.
+    #[tracing::instrument(level = "debug", skip_all, fields(what = family.what))]
+    pub fn sends(&self, family: &Family) -> Result<(), String> {
+        if self.settings.value_of(family.sends).as_bool() {
+            return Ok(());
+        }
+        Err(format!(
+            "outbound requests are turned off ({})",
+            family.sends
+        ))
     }
 
     /// `httpVerdict()`: whether an `http://` address may be dialled.

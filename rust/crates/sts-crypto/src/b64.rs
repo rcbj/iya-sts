@@ -44,9 +44,23 @@ pub fn decode_loose(text: &str) -> CryptoResult<Vec<u8>> {
         .map_err(|e| CryptoError::new(format!("not base64url: {}", e)))
 }
 
+/// Node's `Buffer.from(text, 'base64')`, for what a caller hands in that
+/// Node reads that way: either alphabet, anything else skipped, and bits
+/// that make no whole byte dropped. A hot path, so it carries no span.
+pub fn decode_as_node(text: &str) -> Vec<u8> {
+    crate::secrets::node_base64(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_node_reads_of_text_that_is_not_base64() {
+        assert_eq!(decode_as_node("Basic"), [0x05, 0xab, 0x22]);
+        assert!(decode_as_node("!!!").is_empty());
+        assert_eq!(decode_as_node("YTpi"), b"a:b");
+    }
 
     #[test]
     fn only_the_canonical_spelling() {

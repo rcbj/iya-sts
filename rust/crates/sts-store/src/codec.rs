@@ -22,10 +22,12 @@
 //! * `uuid_keys`: `entryUUID` and its aliases, lower-cased;
 //! * `class_keys`: the GROUP object classes only ([`CLASS_INDEXED`], schema
 //!   version 18), lower-cased;
-//! * `value_keys`: `attr:<name>` of [`VALUE_INDEXED`], as written, with two
+//! * `value_keys`: `attr:<name>` of [`VALUE_INDEXED`], as written, with five
 //!   derived keys: `usercertificatesha256` (the SHA-256 of each stored
-//!   certificate's DER, #1061) and `grantinggroup` (each value of a granting
-//!   attribute trimmed and lower-cased, and a DN also normalised, #1306);
+//!   certificate's DER, #1061), `grantinggroup` (each value of a granting
+//!   attribute trimmed and lower-cased, and a DN also normalised, #1306),
+//!   `certificatebinding` (what a certificate sign-in is bound by, #2012),
+//!   `usernamefold` and `registrationpending` (self-registration, #1395);
 //! * `attr_names`: the attribute NAMES, in the clear;
 //! * `dek_keys` (#623): `{ <dek id>: <count> }`, the blob's own data key
 //!   once and the key of every value sealed inside the attributes once per
@@ -50,8 +52,12 @@ pub const LABEL: &str = "directory";
 /// The keyed digests' label (`DIGEST_LABEL`).
 pub const DIGEST_LABEL: &str = "directory-index";
 
-/// The attributes `value_keys` indexes, compared exactly as written; the
-/// last two are derived keys no entry carries as an attribute.
+/// The attributes `value_keys` indexes, compared exactly as written, in
+/// Node's order. `usercertificatesha256`, `grantinggroup`,
+/// `certificatebinding`, `usernamefold` and `registrationpending` are derived
+/// keys no entry carries as an attribute. **An entry is written with every
+/// one of them**: Node keys an older entry once and does not look again, so
+/// a key left out here is a person Node no longer finds.
 pub const VALUE_INDEXED: &[&str] = &[
     "uid",
     "didsubject",
@@ -64,6 +70,19 @@ pub const VALUE_INDEXED: &[&str] = &[
     "owner",
     "usercertificatesha256",
     "grantinggroup",
+    "stspivcarduuid",
+    "certificatebinding",
+    "usernamefold",
+    "registrationpending",
+];
+
+/// The statuses `registrationpending` is keyed for: a self-registered entry
+/// nobody has activated yet.
+pub const UNACTIVATED_STATUSES: &[&str] = &[
+    "pending",
+    "pending-verification",
+    "pending-approval",
+    "inactive",
 ];
 
 /// The attributes that confer something on the members of the group they
@@ -185,6 +204,44 @@ pub fn certificate_digests_of(attrs: &Attributes) -> Vec<String> {
         }
     }
     out
+}
+
+/// `certificateBindingKeysOf()` (#2012): each `stsCertificateBinding` and,
+/// behind `upn:`, each `userPrincipalName`, lower-cased.
+fn certificate_binding_keys_of(attrs: &Attributes) -> Vec<String> {
+    let read = |name: &str, before: &str| -> Vec<String> {
+        values_of(attrs, name)
+            .iter()
+            .map(|v| v.trim().to_lowercase())
+            .filter(|v| !v.is_empty())
+            .map(|v| format!("{before}{v}"))
+            .collect()
+    };
+    let mut out = read("stscertificatebinding", "");
+    out.extend(read("userprincipalname", "upn:"));
+    unique(out)
+}
+
+/// `usernameFoldOf()` of each `uid` (#1395): lower case, `.`, `-` and `_`
+/// dropped.
+fn username_folds_of(attrs: &Attributes) -> Vec<String> {
+    let folds = values_of(attrs, "uid")
+        .iter()
+        .map(|v| v.trim().to_lowercase().replace(['.', '_', '-'], ""))
+        .filter(|v| !v.is_empty())
+        .collect();
+    unique(folds)
+}
+
+/// `registrationPendingOf()`: `1` for a registration nobody has activated.
+fn registration_pending_of(attrs: &Attributes) -> Vec<String> {
+    let status = values_of(attrs, "stsregistrationstatus");
+    let status = status.first().map_or("", |v| v.trim());
+    if UNACTIVATED_STATUSES.contains(&status) {
+        vec!["1".to_string()]
+    } else {
+        Vec::new()
+    }
 }
 
 /// A value written as a DN (`DN_SHAPED`): an attribute type and `=` at the
@@ -349,6 +406,9 @@ impl EntryCodec {
             let values = match *name {
                 "usercertificatesha256" => certificate_digests_of(attrs),
                 "grantinggroup" => granting_group_keys_of(attrs),
+                "certificatebinding" => certificate_binding_keys_of(attrs),
+                "usernamefold" => username_folds_of(attrs),
+                "registrationpending" => registration_pending_of(attrs),
                 other => unique(values_of(attrs, other)),
             };
             let kind = format!("attr:{}", name);
@@ -496,6 +556,49 @@ mod tests {
              \"$aesgcm$3$k3${digest}d$a$b$c\" \"$aesgcm$3$k4${digest}\" é$aes"
         );
         assert_eq!(sealed_value_ids(&text), vec!["k1", "k2"]);
+    }
+
+    /// A list of Node's codec, read from its source.
+    fn node_list(name: &str) -> Vec<String> {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../persistence/directory_codec.js"
+        );
+        let text = std::fs::read_to_string(path).unwrap();
+        let at = text.find(&format!("const {name} = ")).unwrap();
+        let list = &text[at..];
+        let list = &list[list.find('[').unwrap()..list.find(']').unwrap()];
+        let odd = list.split('\'').skip(1).step_by(2);
+        odd.map(str::to_string).collect()
+    }
+
+    /// The proof against Node over a store runs only by hand, and four keys
+    /// were missing here before it was run again: an entry Rust wrote was
+    /// one Node's certificate sign-in and self-registration did not find.
+    #[test]
+    fn the_indexed_attributes_are_nodes() {
+        assert_eq!(node_list("VALUE_INDEXED"), VALUE_INDEXED);
+        assert_eq!(node_list("UNACTIVATED_STATUSES"), UNACTIVATED_STATUSES);
+        assert_eq!(node_list("GRANTING_ATTRIBUTES"), GRANTING_ATTRIBUTES);
+        assert_eq!(node_list("CLASS_INDEXED"), CLASS_INDEXED);
+    }
+
+    #[test]
+    fn the_derived_keys_are_folded_as_node_folds_them() {
+        let mut a = Attributes::default();
+        let mut put = |k: &str, v: &[&str]| {
+            a.insert(k.into(), v.iter().map(|x| x.to_string()).collect());
+        };
+        put("uid", &["Da.ve_the-First", "davethefirst", "._-"]);
+        put("stsCertificateBinding", &[" X509:Carol ", ""]);
+        put("userPrincipalName", &["Carol@Corp.Example"]);
+        put("stsRegistrationStatus", &[" pending-approval ", "active"]);
+        assert_eq!(username_folds_of(&a), ["davethefirst"]);
+        let bound = ["x509:carol", "upn:carol@corp.example"];
+        assert_eq!(certificate_binding_keys_of(&a), bound);
+        assert_eq!(registration_pending_of(&a), ["1"]);
+        a.insert("stsRegistrationStatus".into(), vec!["active".into()]);
+        assert!(registration_pending_of(&a).is_empty());
     }
 
     #[test]

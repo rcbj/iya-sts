@@ -13,6 +13,7 @@
 use std::net::IpAddr;
 
 use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_crypto::jws_alg::Hash;
@@ -46,7 +47,7 @@ pub const RESPONSE_KID: &str = "dpj-";
 pub const DC_API_PROTOCOL: &str = "openid4vp-v1-signed";
 const AUDIENCE: &str = "https://self-issued.me/v2";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ResponseType {
     VpToken,
     IdToken,
@@ -74,7 +75,7 @@ impl ResponseType {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ResponseMode {
     DirectPost,
     DirectPostJwt,
@@ -303,7 +304,8 @@ pub struct NewRequest<'a> {
 }
 
 /// What an mdoc is asked for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MdocQuestion {
     pub doctype: String,
     pub namespace: String,
@@ -311,7 +313,8 @@ pub struct MdocQuestion {
 }
 
 /// What came of a transaction: what an operator and the starter read.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Verdict {
     pub ok: bool,
     pub at_ms: i64,
@@ -327,10 +330,14 @@ pub struct Verdict {
     /// The error a wallet refused with, or empty, and what it said of it.
     pub refused: String,
     pub refused_description: String,
+    /// What a self-issued ID Token said: `{ subject, claims }`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub self_issued: Option<Json>,
 }
 
 /// The request a page offered through the Digital Credentials API.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DcApi {
     pub origin: String,
     /// `dc_api.jwt` rather than `dc_api`.
@@ -340,7 +347,8 @@ pub struct DcApi {
 }
 
 /// A transaction's sign-in.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SignIn {
     pub authn_id: String,
     pub mfa_id: String,
@@ -356,7 +364,8 @@ pub struct SignIn {
 }
 
 /// A request this Verifier waits on the answer to.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Transaction {
     pub id: String,
     pub state: String,
@@ -373,9 +382,14 @@ pub struct Transaction {
     pub queries: Vec<(String, Format)>,
     pub expected_vct: String,
     pub mdoc: Option<MdocQuestion>,
+    #[serde(rename = "expires")]
     pub expires_ms: i64,
     pub verdict: Option<Verdict>,
     pub sign_in: Option<SignIn>,
+    /// Where the wallet sends the browser once it has answered a request
+    /// that signs nobody in (`completionUri`), or empty.
+    #[serde(default)]
+    pub completion_uri: String,
 }
 
 /// A request that was built.
@@ -537,6 +551,7 @@ impl Requests<'_> {
                 outcome: None,
                 completed: false,
             }),
+            completion_uri: String::new(),
         };
         Ok(BuiltRequest {
             transaction,

@@ -26,6 +26,9 @@ mod sync {
 
 #[path = "../../sts-core/src/cells.rs"]
 mod cells;
+#[path = "../../sts-core/src/ordered.rs"]
+#[allow(dead_code)] // what the cells do not ask of it
+mod ordered;
 
 use std::sync::Arc;
 
