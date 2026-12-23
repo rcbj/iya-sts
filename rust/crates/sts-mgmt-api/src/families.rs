@@ -58,7 +58,7 @@ impl FamilyPorts for NoFamilies {}
 /// for a push, and would hold the thread its own signature needs.
 #[tracing::instrument(level = "debug")]
 pub fn acts_on_crypto(family: &str) -> bool {
-    !matches!(family, "ssf" | "caep" | "risc" | "signals")
+    !matches!(family, "ssf" | "caep" | "risc" | "signals" | "oidfed")
 }
 
 /// The family an operation's path names.
@@ -80,6 +80,7 @@ pub fn family_of(path: &str) -> &'static str {
         "risc" => "risc",
         "signals" => "signals",
         "spiffe" => "spiffe",
+        "oidfed" => "oidfed",
         "roles" => "roles",
         "permissions" => "permissions",
         "ownership" => "ownership",
