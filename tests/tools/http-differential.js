@@ -204,6 +204,35 @@ function ownerOf(path, context) {
 }
 
 /**
+ * The nonce a page's scripts are admitted by, fresh for each answer
+ * (ASVS 5.0.0 3.4.3).
+ *
+ * @param answer - one side's answer
+ * @returns the nonce, or ''
+ */
+function nonceOf(answer) {
+  log.debug("Entering nonceOf().");
+  const found = /'nonce-([^']+)'/.exec(
+    String(answer.headers['content-security-policy'] || ''));
+  log.debug("Leaving nonceOf().");
+  return found ? found[1] : '';
+}
+
+/**
+ * A text with the answer's nonce named rather than quoted.
+ *
+ * @param text - a header's value or a body
+ * @param nonce - `nonceOf()`'s answer
+ * @returns the text
+ */
+function withoutNonce(text, nonce) {
+  log.debug("Entering withoutNonce().");
+  const out = nonce ? String(text).split(nonce).join('NONCE') : text;
+  log.debug("Leaving withoutNonce().");
+  return out;
+}
+
+/**
  * Compares two answers.
  *
  * @param a - Node's
@@ -221,6 +250,7 @@ function compare(a, b) {
   const coded = !!a.headers['content-encoding'] &&
     a.headers['content-encoding'] === b.headers['content-encoding'];
   const codingDependent = coded && !sameBytes;
+  const nonces = [nonceOf(a), nonceOf(b)];
   const names = Object.keys(a.headers).concat(Object.keys(b.headers))
     .filter(function (n, i, all) {
       return all.indexOf(n) === i && VOLATILE.indexOf(n) < 0;
@@ -232,7 +262,12 @@ function compare(a, b) {
       return v === undefined ? undefined
         : (Array.isArray(v) ? v.join('\n') : String(v));
     };
-    if (text(x) === text(y)) {
+    if (withoutNonce(text(x), nonces[0]) ===
+        withoutNonce(text(y), nonces[1])) {
+      return;
+    }
+    if (nonces[0] && nonces[1] && name === 'etag') {
+      notes.push('the etag is of a page with a nonce');
       return;
     }
     if (codingDependent && (name === 'content-length' || name === 'etag')) {
@@ -256,8 +291,10 @@ function compare(a, b) {
                        owner: owned ? owned.owner : '' });
   });
   if (!sameBytes) {
-    const x = coded ? decoded(a) : a.body;
-    const y = coded ? decoded(b) : b.body;
+    const x = Buffer.from(withoutNonce(coded ? decoded(a) : a.body,
+                                       nonces[0]));
+    const y = Buffer.from(withoutNonce(coded ? decoded(b) : b.body,
+                                       nonces[1]));
     if (!x.equals(y)) {
       let at = 0;
       while (at < x.length && at < y.length && x[at] === y[at]) {
@@ -267,8 +304,9 @@ function compare(a, b) {
         node: x.slice(Math.max(0, at - 60), at + 120).toString('utf8'),
         rust: y.slice(Math.max(0, at - 60), at + 120).toString('utf8') });
     } else {
-      notes.push('the body is the same text in different ' +
-                 a.headers['content-encoding'] + ' bytes');
+      notes.push(coded ? 'the body is the same text in different ' +
+                         a.headers['content-encoding'] + ' bytes'
+                       : 'the body differs in its nonce only');
     }
   }
   log.debug("Leaving compare().");

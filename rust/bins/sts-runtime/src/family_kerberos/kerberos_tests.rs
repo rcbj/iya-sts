@@ -516,7 +516,7 @@ async fn the_proxy_carries_the_same_messages() {
 async fn a_port_already_taken_is_recorded_and_the_service_goes_on() {
     let (stack, at) = start(json!({})).await;
     let (second, _) = start_at(json!({}), at.port()).await;
-    let get = Request::get("/oauth2/token").body(Body::empty()).unwrap();
+    let get = Request::get("/nope").body(Body::empty()).unwrap();
     assert_eq!(second.router().oneshot(get).await.unwrap().status(), 404);
     second.stop().await;
     signed_in(at, Over::Tcp, "EXAMPLE.COM", "alice").await;

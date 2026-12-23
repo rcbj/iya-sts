@@ -59,6 +59,10 @@ pub struct VersionInfo {
     pub commit: String,
     pub built_at: String,
     pub stamped: bool,
+    /// `key`: the random key of an image build (`STS_BUILD_KEY`, #2142),
+    /// which a page is keyed by without naming the build.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key: String,
 }
 
 /// `VERSION` in `dir` or its parent, as `version.js`'s `findRoot()` looks.
@@ -224,6 +228,7 @@ fn record(
         commit: git_commit(&root),
         built_at: crate::time::iso_seconds(now),
         stamped: false,
+        key: String::new(),
     }
 }
 
@@ -311,6 +316,15 @@ pub fn stamp_with_release(
     }
     let mut info = record(dir, now, build, release, named);
     info.stamped = true;
+    // Only recorded here, and left out where it is not 32 hex digits.
+    info.key = std::env::var("STS_BUILD_KEY")
+        .map(|key| key.trim().to_string())
+        .ok()
+        .filter(|key| {
+            key.len() == 32
+                && key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })
+        .unwrap_or_default();
     let written = std::fs::create_dir_all(dir).and_then(|()| {
         let text = serde_json::to_string_pretty(&info)
             .map_err(std::io::Error::other)?;

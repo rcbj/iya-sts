@@ -156,9 +156,10 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetNewApplicationForm
         | Operation::GetConsoleNewApplicationForm
         | Operation::GetAuditIntegrity => Some(Handler::View),
-        Operation::CreateGroup | Operation::AddGroupMember => {
-            Some(Handler::GroupsAction)
-        }
+        Operation::CreateGroup
+        | Operation::AddGroupMember
+        | Operation::AddGroupOwner
+        | Operation::RemoveGroupOwner => Some(Handler::GroupsAction),
         Operation::BuildPkiChain
         | Operation::IssuePkiKeyPair
         | Operation::RevokePkiKeyPair
