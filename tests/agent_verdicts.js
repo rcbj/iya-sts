@@ -74,6 +74,12 @@ function noExpiry(t, w) {
   log.debug('Leaving noExpiry().');
 }
 
+function down() {
+  log.debug('Entering down().');
+  log.debug('Leaving down().');
+  throw new Error('it is away');
+}
+
 function unreadable(t, k) {
   log.debug('Entering unreadable().');
   t.log.info('=== 3. a register that cannot be read ===');
@@ -96,6 +102,16 @@ function unreadable(t, k) {
     agents.list = real;
   }
   t.equal(got, 'refused', '3. GNAP does not take the subject for a person');
+  const w = world.ready(k);
+  t.equal(ownToken(w), '', '3. an agent whose marks are read has its token');
+  const facts = require('../risk/agent_facts');
+  const mark = facts.compromised;
+  facts.compromised = down;
+  try {
+    t.check(!!ownToken(w), '3. one whose marks cannot be read has none');
+  } finally {
+    facts.compromised = mark;
+  }
   log.debug('Leaving unreadable().');
 }
 
