@@ -27,7 +27,8 @@ use serde_json::{Map, Value as Json};
 /// `Number.MAX_SAFE_INTEGER`.
 const MAX_SAFE: i64 = 9_007_199_254_740_991;
 
-/// `structureOnly()`: the copy ajv compiles.
+/// `structureOnly()`: the copy ajv compiles. The keywords a node names in
+/// `x-handler-refuses` are its handler's to refuse, in words of its own.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn structure_only(node: &Json) -> Json {
     match node {
@@ -37,9 +38,13 @@ pub fn structure_only(node: &Json) -> Json {
         Json::Object(map) => {
             let refused =
                 map.get("x-refused-by-handler") == Some(&Json::Bool(true));
+            let handlers = map.get("x-handler-refuses");
+            let handlers = handlers.and_then(Json::as_array);
             let mut out = Map::new();
             for (key, value) in map {
-                if key == "required" {
+                if key == "required"
+                    || handlers.is_some_and(|all| all.iter().any(|k| k == key))
+                {
                     continue;
                 }
                 if key == "enum" && refused {
@@ -595,4 +600,21 @@ impl<'a> Walker<'a> {
 
 fn escape(key: &str) -> String {
     key.replace('~', "~0").replace('/', "~1")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn what_a_handler_refuses_is_left_to_it_and_nothing_else() {
+        let node = json!({ "properties": { "ttl": {
+            "type": "number", "minimum": 1, "maximum": 9,
+            "x-handler-refuses": ["minimum"] } } });
+        let ttl = &structure_only(&node)["properties"]["ttl"];
+        assert_eq!(ttl.get("minimum"), None);
+        assert_eq!(ttl["maximum"], 9);
+        assert_eq!(ttl["x-handler-refuses"], json!(["minimum"]));
+    }
 }

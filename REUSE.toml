@@ -143,7 +143,7 @@ SPDX-License-Identifier = "MIT"
 # The SPIRE API SDK's protobuf definitions, the SPIFFE Workload API and the
 # SPIFFE Broker API, copied verbatim. Apache-2.0.
 [[annotations]]
-path = "spiffe/protos/**"
+path = ["spiffe/protos/**", "rust/crates/sts-spiffe/protos/**"]
 precedence = "override"
 SPDX-FileCopyrightText = "The SPIFFE Authors"
 SPDX-License-Identifier = "Apache-2.0"

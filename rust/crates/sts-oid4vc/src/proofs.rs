@@ -138,13 +138,14 @@ impl Nonces<'_> {
                 Some(expires) if expires > 0 => (expires - self.now_ms).max(0),
                 _ => self.ttl_ms(),
             };
-            self.store.remove(&key_of(nonce)?);
             lifetimes.push((nonce, ttl_ms));
         }
         for (nonce, ttl_ms) in lifetimes {
             let ttl_ms = ttl_ms + CLAIM_SKEW_MS;
             match self.once.claim("oid4vci.c_nonce", nonce, ttl_ms).await {
-                Claimed::First => {}
+                // Only the request that won it writes: a loser that took the
+                // row out would end first, and undo the one still signing.
+                Claimed::First => self.store.remove(&key_of(nonce)?),
                 Claimed::Used => {
                     tracing::warn!(
                         "{}vc_issuer: a c_nonce the proofs verified against \
@@ -161,6 +162,7 @@ impl Nonces<'_> {
                     ));
                 }
                 Claimed::Unavailable(why) => {
+                    self.store.remove(&key_of(nonce)?);
                     tracing::error!(
                         "{}vc_issuer: whether a c_nonce was already spent \
                          could not be asked of the claim store ({}). The \
@@ -464,7 +466,7 @@ impl ProofVerifier<'_> {
                 ))
             }
             Some(expires) if expires < self.nonces.now_ms => {
-                self.nonces.store.remove(&key_of(&nonce)?);
+                // The next nonce handed out sweeps it.
                 return Err(nonce_refused("the proof nonce has expired."));
             }
             Some(_) => {}

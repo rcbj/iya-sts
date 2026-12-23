@@ -66,7 +66,20 @@ pub fn path_signed(cert: &Entry, issuer: &Entry) -> bool {
         return false;
     }
     match (&a.cert, &b.cert) {
-        (Some(c), Some(i)) => read::verify_signature(c, i).unwrap_or(false),
+        (Some(c), Some(i)) => {
+            read::verify_signature(c, i).unwrap_or_else(|e| {
+                // Refused either way; said, because a signature that could not
+                // be checked is not one that was checked and is wrong.
+                tracing::debug!(
+                    "pki: whether \"{}\" was signed by \"{}\" could not be \
+                 checked: {}",
+                    a.subject_rdns.join(","),
+                    b.subject_rdns.join(","),
+                    e
+                );
+                false
+            })
+        }
         _ => false,
     }
 }

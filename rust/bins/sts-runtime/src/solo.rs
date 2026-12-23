@@ -212,7 +212,7 @@ impl AppEffects for AuditedEffects {
         NoAppEffects.dial_problem(url)
     }
     fn ssf_event_known(&self, uri: &str) -> bool {
-        NoAppEffects.ssf_event_known(uri)
+        sts_ssf::events::by_uri(uri).is_some()
     }
     fn kerberos_accepts_realm(&self, realm: &str) -> bool {
         NoAppEffects.kerberos_accepts_realm(realm)

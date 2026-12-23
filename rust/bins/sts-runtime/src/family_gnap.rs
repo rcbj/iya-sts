@@ -380,10 +380,11 @@ impl PushDoor for Pushing {
         timeout_ms: u64,
         max_bytes: usize,
     ) -> Delivery {
-        use crate::outbound::{Ask, How};
+        use crate::outbound::{Ask, Effect, How};
         let asked = self.0.shared.deps.trust.outbound.send(Ask {
             family: &sts_trust::outbound::policy::GNAP,
             url: url.as_str(),
+            effect: Effect::Changes,
             method: hyper::Method::POST,
             headers: vec![("content-type", "application/json".to_string())],
             body,

@@ -8,9 +8,10 @@
 #![allow(clippy::unwrap_used)] // a test file
 #![allow(dead_code)] // each test file uses its own part of it
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD;
@@ -21,6 +22,8 @@ use sts_core::errors::ErrorCode;
 use sts_core::mode::Mode;
 use sts_core::realm::{Realm, RealmEnvironment, RealmRegistry};
 use sts_core::settings::Settings;
+use sts_crypto::algorithms::{Cause, SignaturePolicy, Surface};
+use sts_crypto::keys::KeyPolicy;
 use sts_crypto::signature_policy::RealmSignaturePolicy;
 use sts_trust::checks::Checks;
 use sts_trust::door::{Door, Parts};
@@ -585,6 +588,52 @@ impl RealmEnvironment for Env {
     }
 }
 
+thread_local! {
+    /// The signature policy of the world made on this thread. The installed
+    /// one is the process's and the tests of a binary run beside each
+    /// other: installing each world's own let one that set product put its
+    /// RSA floor on another's certificates.
+    static POLICY: RefCell<Option<Arc<RealmSignaturePolicy>>> =
+        const { RefCell::new(None) };
+}
+
+/// The runtime installs the realm's policy once; here it is asked of the
+/// thread. A thread no world was made on (a worker of a runtime with
+/// several) has the policy of settings nobody has set.
+struct PerThread(RealmSignaturePolicy);
+
+impl PerThread {
+    fn ask<T>(&self, f: impl FnOnce(&dyn SignaturePolicy) -> T) -> T {
+        let own = POLICY.with(|p| p.borrow().clone());
+        f(own.as_deref().unwrap_or(&self.0))
+    }
+}
+
+impl SignaturePolicy for PerThread {
+    fn accept_cause(&self, surface: Surface, alg: &str) -> Option<Cause> {
+        self.ask(|p| p.accept_cause(surface, alg))
+    }
+    fn key_policy(&self) -> Option<KeyPolicy> {
+        self.ask(|p| p.key_policy())
+    }
+    fn peer_rsa_floor(&self) -> u32 {
+        self.ask(|p| p.peer_rsa_floor())
+    }
+}
+
+fn policy_of_this_thread(settings: &Arc<Settings>, mode: &Arc<Mode>) {
+    static INSTALLED: Once = Once::new();
+    INSTALLED.call_once(|| {
+        let unset = Arc::new(Settings::new(Json::Null, HashMap::new()));
+        let theirs = Arc::new(Mode::new(unset.clone()));
+        sts_crypto::signature_policy::install(Arc::new(PerThread(
+            RealmSignaturePolicy::new(unset, theirs),
+        )));
+    });
+    let own = RealmSignaturePolicy::new(settings.clone(), mode.clone());
+    POLICY.with(|p| *p.borrow_mut() = Some(Arc::new(own)));
+}
+
 pub struct World {
     pub settings: Arc<Settings>,
     pub realms: Arc<RealmRegistry>,
@@ -626,9 +675,7 @@ impl World {
         ));
         let mode = Arc::new(Mode::new(settings.clone()));
         // The composition root's: without it no RSA floor is asked.
-        sts_crypto::signature_policy::install(Arc::new(
-            RealmSignaturePolicy::new(settings.clone(), mode.clone()),
-        ));
+        policy_of_this_thread(&settings, &mode);
         let realms = Arc::new(RealmRegistry::new(Arc::new(Env)));
         for one in v["realms"].as_array().into_iter().flatten() {
             realms.insert(Realm {
@@ -893,6 +940,15 @@ impl World {
             }
         }
         out
+    }
+
+    /// Trusts an authority in a realm. That it was ADDED is asserted here:
+    /// an addition refused answers `Ok` with its reason, and a test that
+    /// goes on without reading it fails later, somewhere else.
+    pub fn trust(&self, realm: Option<&str>, pem: &str) {
+        let done = self.signers.add(realm, pem, &Default::default()).unwrap();
+        assert!(done.refused.is_empty(), "refused: {:?}", done.refused);
+        assert_eq!((done.added.len(), done.duplicates), (1, 0));
     }
 
     pub fn fail(&self, which: &str) {

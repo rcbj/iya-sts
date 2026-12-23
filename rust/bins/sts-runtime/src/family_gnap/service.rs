@@ -589,6 +589,7 @@ impl OwnershipPorts for World {
             crate::outbound::Ask {
                 family: &sts_trust::outbound::policy::FEDERATION,
                 url,
+                effect: crate::outbound::Effect::Asks,
                 method: hyper::Method::GET,
                 headers: vec![("accept", "application/json".to_string())],
                 body: Vec::new(),
