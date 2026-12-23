@@ -661,3 +661,45 @@ async fn another_node_locks_the_caller_postgres() {
 async fn another_node_locks_the_caller_mariadb() {
     another_node_locks_the_caller(Database::ServicesMariadb).await;
 }
+
+/// A value the store can never hold, in an answer whose write the scheduled
+/// flush took first: the gate does not say "written". Node refuses the
+/// request that wrote it (`writeScope.lostFor()`).
+async fn a_loss_is_told(database: Database) {
+    let kek = std::env::temp_dir().join(format!(
+        "sts-standing-kek-{}",
+        sts_crypto::random::random_uuid().unwrap()
+    ));
+    let Some(mut store) = store(database, kek.to_str().unwrap()) else {
+        return;
+    };
+    // The same at every run: the store keeps what it sealed.
+    std::fs::write(&kek, "00".repeat(32)).unwrap();
+    store["atomicUnits"] = json!(false);
+    let stack = started(store).await;
+    // PostgreSQL's text holds no NUL, and MariaDB's key not so much.
+    let dn = format!("uid=a\0{}", "x".repeat(400));
+    let gate = stack.gate.clone();
+    let before = gate.mark();
+    let entry = StoredEntry {
+        dn: dn.clone(),
+        ..StoredEntry::default()
+    };
+    stack.directory.put("default", entry);
+    stack.persistence.directory_changed(Some(&dn));
+    assert!(stack.persistence.flush().await.is_err());
+    let told = gate.hold(before).await;
+    assert!(told.is_err(), "{database:?}: {told:?}");
+    // A request that began since lost nothing.
+    let before = gate.mark();
+    stack.listener_keys.set("standing", json!({ "n": 1 }));
+    gate.hold(before).await.unwrap();
+    stack.persistence.stop().await.unwrap();
+    std::fs::remove_file(kek).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_value_the_store_cannot_hold_is_not_told_as_written() {
+    a_loss_is_told(Database::Services).await;
+    a_loss_is_told(Database::ServicesMariadb).await;
+}

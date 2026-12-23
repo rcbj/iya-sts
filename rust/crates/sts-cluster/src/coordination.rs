@@ -315,8 +315,13 @@ impl ReadBarrier {
 pub trait CommitLog: Send + Sync {
     fn position(&self) -> u64;
     /// Resolves once every write up to `position` is committed; `Err` when
-    /// the commit failed.
-    fn through(&self, position: u64) -> BoxFuture<'_, Result<(), String>>;
+    /// the commit failed, or when a flush since `since` left out a value the
+    /// store can never hold: that flush may have come before this question.
+    fn through(
+        &self,
+        since: u64,
+        position: u64,
+    ) -> BoxFuture<'_, Result<(), String>>;
 }
 
 /// A response refused because the write it would report did not commit.
@@ -357,7 +362,7 @@ impl CommitGate {
         if now == before {
             return Ok(());
         }
-        self.log.through(now).await.map_err(|why| {
+        self.log.through(before, now).await.map_err(|why| {
             tracing::error!(
                 "{}persistence: a response was held for its writes, and they did not commit ({}); it is \
                  answered 503 rather than with the success its handler wrote.",

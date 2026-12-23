@@ -51,8 +51,7 @@ use crate::keystore::DataKeys;
 use crate::side::{IndexHooks, SESSIONS_HANDLE};
 
 /// What a flush answers when a value it held can never be stored.
-pub(crate) const DROPPED: &str =
-    "a value the store can never hold was not stored";
+pub const DROPPED: &str = "a value the store can never hold was not stored";
 /// What a row's NAME is sealed and digested under.
 const NAME_LABEL: &str = "minted-key";
 /// What a row's BODY is sealed under.

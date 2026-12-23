@@ -196,13 +196,23 @@ impl CommitLog for PersistenceCommits {
         self.0.upgrade().map_or(0, |p| p.write_position())
     }
 
-    fn through(&self, _position: u64) -> BoxFuture<'_, Result<(), String>> {
+    fn through(
+        &self,
+        since: u64,
+        _position: u64,
+    ) -> BoxFuture<'_, Result<(), String>> {
         let p = self.0.upgrade();
         Box::pin(async move {
             let Some(p) = p else {
                 return Ok(());
             };
-            p.settle_writes().await
+            p.settle_writes().await?;
+            // A scheduled flush may have taken this request's write first
+            // and found that the store can never hold it.
+            if p.lost_since(since) {
+                return Err(sts_store::minted::DROPPED.to_string());
+            }
+            Ok(())
         })
     }
 }

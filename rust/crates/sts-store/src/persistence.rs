@@ -32,7 +32,7 @@
 //! decided, and cells are later pieces; this is the memory and ldif half.
 
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
@@ -45,7 +45,7 @@ use sts_core::realm::DEFAULT_ID;
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::settings::Settings;
 use tokio::sync::oneshot;
-use tokio::time::Duration;
+use tokio::time::{Duration, Instant};
 
 use crate::batch::{Atom, Dropped, FlushBatch, OverridesPart, RealmsPart};
 use crate::committer::{Committer, Fate, Poison};
@@ -65,6 +65,10 @@ const LEAVING: Duration = Duration::from_secs(5);
 /// How often another node's entry is merged with a copy of the one held here
 /// before it is merged under the directory's lock.
 const MERGES_ON_A_COPY: usize = 3;
+/// A request asks within seconds of its commit; a flood of values that
+/// cannot be stored is not kept whole.
+const LOSS_KEPT: Duration = Duration::from_secs(120);
+const LOSSES_KEPT: usize = 256;
 
 /// The embedded directory, as persistence reads and restores it. Keys are
 /// normalised DNs; normalising is the directory's job, not this module's.
@@ -319,6 +323,9 @@ pub struct Persistence {
     shadow: Mutex<Shadow>,
     /// The values the store can never hold, and which value each was.
     unstorable: Mutex<Vec<(Dropped, String)>>,
+    /// Where the writes were ([`Persistence::write_position`]) when a flush
+    /// was taken that left something out, and when that was.
+    losses: Mutex<VecDeque<(u64, Instant)>>,
     flush_lock: crate::flush_turn::FlushTurn,
     replication: Mutex<Option<Arc<crate::replication::Replication>>>,
     /// The keystore's data keys, started when the store opens and before
@@ -374,6 +381,7 @@ impl Persistence {
             state: Mutex::new(State::default()),
             shadow: Mutex::new(Shadow::new()),
             unstorable: Mutex::new(Vec::new()),
+            losses: Mutex::new(VecDeque::new()),
             flush_lock: crate::flush_turn::FlushTurn::new(),
             replication: Mutex::new(None),
             data_keys: Mutex::new(crate::keystore::DataKeys::none()),
@@ -579,6 +587,26 @@ impl Persistence {
     pub fn write_position(&self) -> u64 {
         let minted = self.minted().map_or(0, |m| m.generation());
         self.generation().wrapping_add(minted)
+    }
+
+    /// A flush taken at `at` left out what the store can never hold.
+    fn note_loss(&self, at: u64) {
+        let mut held =
+            self.losses.lock().unwrap_or_else(PoisonError::into_inner);
+        held.retain(|(_, when)| when.elapsed() < LOSS_KEPT);
+        while held.len() >= LOSSES_KEPT {
+            held.pop_front();
+        }
+        held.push_back((at, Instant::now()));
+    }
+
+    /// Whether a flush taken after `since` left something out. WHICH request
+    /// wrote it is not known without a unit, so every one that was writing
+    /// is told, as everybody whose writes are in such a flush is.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn lost_since(&self, since: u64) -> bool {
+        let held = self.losses.lock().unwrap_or_else(PoisonError::into_inner);
+        held.iter().any(|(at, _)| *at > since)
     }
 
     fn write_delay_ms(&self) -> u64 {
@@ -789,6 +817,7 @@ impl Persistence {
                 None => (None, None),
             };
         let mut marks = self.take_marks();
+        let taken_at = self.write_position();
         let mut batch = FlushBatch::default();
         if let Some(taken) = journal.as_mut() {
             batch.upserts = std::mem::take(&mut taken.upserts);
@@ -852,6 +881,7 @@ impl Persistence {
         }
         self.state().retry_failures = 0;
         if !dropped.is_empty() {
+            self.note_loss(taken_at);
             // Said once to everybody whose writes were in this flush: which
             // of them owned the value is not known here.
             return Err(crate::minted::DROPPED.to_string());
