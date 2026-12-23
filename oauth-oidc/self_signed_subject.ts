@@ -55,7 +55,6 @@ interface SelfSignedDeps {
   sessions(): Json;
   approvals(): Json;
   standing(): Json;
-  renewal(): Json;
   now(): number;
 }
 
@@ -93,7 +92,6 @@ class SelfSignedSubject {
       sessions: () => require('../common/agent_sessions'),
       approvals: () => require('../common/agent_approvals'),
       standing: () => require('../common/agent_standing'),
-      renewal: () => require('./agent_renewal'),
       now: () => Date.now()
     };
   }
@@ -186,8 +184,9 @@ class SelfSignedSubject {
    * What a scheduled run may be issued a Transaction Token for.
    *
    * @param asked - the `token`, the `clientId`, the `issuer`, the request's
-   *   parsed `authorization_details`, and `risk(agentId, relationshipId,
-   *   sessionId)`, which answers the level or ''
+   *   parsed `authorization_details`, and `permits(run)`, which asks the
+   *   policies about a run and answers `{ refused, risk, principal,
+   *   approvalKind }`
    * @returns a promise of the claims an access token of this run's has, or a
    *   refusal
    */
@@ -214,6 +213,8 @@ class SelfSignedSubject {
       const standing = this.deps.standing();
       for (const id of standing.forPersonOnHost(claims.sub, hostId)) {
         const row = standing.get(id);
+        // Which of the person's approvals is the one: that is a lookup, and
+        // whether it covers the run is asked in `take()`.
         if (!run && !refused && row && this.sameAgent(row.agentId, agentId) &&
             row.operation === named.actions[0] &&
             row.resource === named.identifier) {
@@ -226,7 +227,9 @@ class SelfSignedSubject {
     }
     if (!run) {
       log.debug("Leaving SelfSignedSubject.read(). Not covered.");
-      return refused || this.refuse('STS-AGENT-0659', UNCOVERED);
+      return refused ? (refused.refused ? { ok: false,
+        refused: refused.refused } : refused)
+        : this.refuse('STS-AGENT-0659', UNCOVERED);
     }
     log.debug("Leaving SelfSignedSubject.read(). Covered.");
     return { ok: true, claims: { sub: claims.sub, sts_agent: agentId,
@@ -244,19 +247,25 @@ class SelfSignedSubject {
     return !!a && !!b && a.kind === 'agent' && a.identity === b.identity;
   }
 
-  // Finds the run this transaction already took, or takes one. Null is a
-  // standing approval that does not cover it.
+  // Finds the run this transaction already took, or takes one, which is the
+  // last thing done. Null is a standing approval that does not cover it.
   private async take(row: Json, transaction: Json, asked: Json):
       Promise<Json> {
     log.debug("Entering SelfSignedSubject.take().");
     const approvals = this.deps.approvals();
-    const renewal = this.deps.renewal();
-    const live = this.deps.delegations().liveById(row.relationshipId);
+    const run = { agentId: asked.agentId, relationshipId: row.relationshipId,
+      sessionId: '', scopes: row.scopes, audiences: row.audiences,
+      action: 'open-session', approval: null as Json };
+    const opens = asked.permits(run);
+    if (opens.refused) {
+      log.debug("Leaving SelfSignedSubject.take(). No session.");
+      return { ok: false, refused: opens.refused };
+    }
     const session = this.deps.sessions().resolve({ agentId: asked.agentId,
       delegationId: row.relationshipId, audience: row.audiences[0] });
-    if (!live || live.ok !== true || session.ok !== true) {
-      log.debug("Leaving SelfSignedSubject.take(). Ended.");
-      return null;
+    if (session.ok !== true) {
+      log.debug("Leaving SelfSignedSubject.take(). The session's store.");
+      return session;
     }
     const sessionId = session.session.id;
     const out = { ok: true, relationshipId: row.relationshipId,
@@ -272,17 +281,23 @@ class SelfSignedSubject {
       log.debug("Leaving SelfSignedSubject.take(). Already ran: " + same);
       return same ? out : null;
     }
+    const issues = (): Json => asked.permits(Object.assign({}, run, {
+      sessionId: sessionId, action: 'issue',
+      approval: { operation: transaction.actions[0],
+                  resource: transaction.identifier } }));
+    const said = issues();
+    if (said.refused) {
+      log.debug("Leaving SelfSignedSubject.take(). Denied.");
+      return { ok: false, refused: said.refused };
+    }
     const request = {
       agentId: asked.agentId, relationshipId: row.relationshipId,
       sessionId: sessionId, audiences: row.audiences, scopes: row.scopes,
-      transaction: transaction, approval: live.relationship.approval,
-      subject: renewal.root(row.relationshipId), hostId: asked.hostId,
-      risk: asked.risk(asked.agentId, row.relationshipId, sessionId),
+      transaction: transaction, approval: said.approvalKind,
+      subject: said.principal, hostId: asked.hostId, risk: said.risk,
       refusal: (): Json => {
-        const code = renewal.ended({ relationshipId: row.relationshipId,
-          sessionId: sessionId, sts_agent: asked.agentId });
-        return code ? this.refuse(code, UNCOVERED)
-          : renewal.hold(asked.agentId, row.relationshipId, asked.hostId);
+        const now = issues().refused;
+        return now ? this.refuse(now.code, now.sentence) : null;
       }
     };
     // Asked first: a transaction that is not covered would be put to the

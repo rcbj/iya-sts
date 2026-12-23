@@ -17,7 +17,12 @@
 // refuses, and never falls back to the built-in document: an administrator
 // who turned issuing off must not have it turned on again by that.
 //
-// Only a Permit with no obligation permits (`agent_tool_policy.ts`).
+// Only a Permit with no obligation permits (`agent_tool_policy.ts`). A Deny
+// says which rule it was in an obligation, and `CODES` is the one table from
+// that word to an error code. A word it does not have is still a denial.
+//
+// WHAT AN AGENT'S DELEGATION COVERS IS NOT ASKED HERE. That is
+// `agent_verdicts.ts`'s question, and both have to permit.
 //
 // A LIBRARY: it registers no route.
 // ---------------------------------------------------------------------------
@@ -31,27 +36,47 @@ const { AuthorizationRequest } = xacmlRequest;
 
 type Json = any;
 
-const AGENT = templates.AGENT_ATTRIBUTE;
+const SCOPE = templates.AGENT_ATTRIBUTE.SCOPE;
+const TXN = templates.TRANSACTION_TOKEN_ATTRIBUTE;
 
 const POLICY_NAME = 'transaction-token-issuance';
 
+const DENIED = 'STS-AGENT-0641';
+
+/** The rule that denied, to the code that is recorded. */
+const CODES: Record<string, string> = Object.freeze({
+  'relation': 'STS-AGENT-0652',
+  'scope': 'STS-AGENT-0648',
+  'sign-on': 'STS-AGENT-0653',
+  'replacements': 'STS-AGENT-0655',
+  'client': DENIED
+});
+
 /** What the policy is asked about. Every value is this service's own. */
 interface Facts {
-  /** The client that authenticated. */
+  /** The client that authenticated, and the agent host it is bound to. */
   clientId: string;
-  /** The agent host it is bound to, or ''. */
   hostId: string;
   /** `issue` or `replace`. */
   action: string;
   /** The trust domain the token is for. */
   audience: string;
-  /** Whom the token is about. */
-  subject: string;
-  /** The delegation and execution session of an agent, or ''. */
-  relationshipId: string;
-  sessionId: string;
-  /** The agent's risk level, or `NONE` where no agent acts. */
-  risk: string;
+  /** How the client came by the subject token. */
+  relation: string;
+  /** The scopes asked for, and the subject token's. */
+  requested: string[];
+  scopes: string[];
+  /** `live` or `ended`, or '' where the token names no sign-on session. */
+  signOn: string;
+  /** Which replacement this would be; 0 for a new token. */
+  replacement: number;
+}
+
+/** What it answers: the code and an administrator's reason of a refusal. */
+interface Verdict {
+  permit: boolean;
+  code: string;
+  why: string;
 }
 
 interface PolicyDeps {
@@ -122,7 +147,7 @@ class TransactionTokenPolicy {
    * @param facts - who asks, and for what
    * @returns whether it permits, and an administrator's reason
    */
-  judge(facts: Facts): { permit: boolean, why: string } {
+  judge(facts: Facts): Verdict {
     const { log } = this.deps;
     log.debug("Entering TransactionTokenPolicy.judge().");
     const one = function (value: string): string[] {
@@ -135,13 +160,15 @@ class TransactionTokenPolicy {
       if (policy) {
         const request = new AuthorizationRequest({ includeInResult: false })
           .principal(facts.clientId)
+          .subject(TXN.CLIENT_HOST, one(facts.hostId))
           .target(facts.audience)
+          .resource(SCOPE, facts.requested)
+          .resource(TXN.SUBJECT_SCOPE, facts.scopes)
           .requestedAction(facts.action)
-          .environment(AGENT.HOST, one(facts.hostId))
-          .environment(AGENT.PRINCIPAL, one(facts.subject))
-          .environment(AGENT.DELEGATION, one(facts.relationshipId))
-          .environment(AGENT.SESSION, one(facts.sessionId))
-          .environment(AGENT.RISK, one(facts.risk))
+          .environment(TXN.RELATION, one(facts.relation))
+          .environment(TXN.SIGN_ON, one(facts.signOn))
+          .environment(TXN.REPLACEMENT, [facts.replacement],
+                       model.TYPE.INTEGER)
           .build();
         answer = this.deps.pdp().evaluate(policy, request, {
           repository: this.deps.store().repository(),
@@ -156,16 +183,36 @@ class TransactionTokenPolicy {
       why = 'the policy ' + POLICY_NAME + ' could not be evaluated: ' +
         String((e && (e as Error).message) || e);
     }
+    const obligations = (answer && answer.obligations) || [];
     const permit = !!answer && answer.decision === model.DECISION.PERMIT &&
-      !(answer.obligations || []).length;
+      !obligations.length;
+    const said = answer && answer.decision === model.DECISION.DENY
+      ? this.reasonOf(obligations) : '';
     if (!permit && !why) {
       why = 'the policy ' + POLICY_NAME + ' answered ' +
         String((answer && answer.decision) || 'nothing') +
-        ((answer && answer.obligations || []).length
-          ? ' with an obligation, which nothing here can carry out' : '');
+        (said ? ', by its rule about ' + said
+          : (obligations.length ? ' with an obligation, which nothing here ' +
+            'can carry out' : ''));
     }
     log.debug("Leaving TransactionTokenPolicy.judge(). " + permit);
-    return { permit: permit, why: permit ? '' : why };
+    return { permit: permit, why: permit ? '' : why, code: permit ? ''
+      : (Object.prototype.hasOwnProperty.call(CODES, said) ? CODES[said]
+        : DENIED) };
+  }
+
+  // The word a Deny carries, or ''.
+  private reasonOf(obligations: Json[]): string {
+    const { log } = this.deps;
+    log.debug("Entering TransactionTokenPolicy.reasonOf().");
+    const found = obligations.filter((one) =>
+      one && one.id === TXN.REFUSAL)[0];
+    const said = ((found && found.assignments) || []).filter((one: Json) =>
+      one.attributeId === TXN.REASON)[0];
+    const out = String((said && (said.lexical !== undefined ? said.lexical
+      : said.value)) || '');
+    log.debug("Leaving TransactionTokenPolicy.reasonOf(). " + out);
+    return out;
   }
 }
 
@@ -180,6 +227,5 @@ const shared = new TransactionTokenPolicy(
 export = {
   TransactionTokenPolicy: TransactionTokenPolicy,
   POLICY_NAME: POLICY_NAME,
-  judge: (facts: Facts): { permit: boolean, why: string } =>
-    shared.judge(facts)
+  judge: (facts: Facts): Verdict => shared.judge(facts)
 };

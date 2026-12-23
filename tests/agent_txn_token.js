@@ -9,16 +9,18 @@
 // WHAT A TRANSACTION TOKEN RESTS ON, AND THE COUNT OF ITS REPLACEMENTS
 // (#3028, section 22).
 //
-// The real `oauth-oidc/transaction_token.ts`, the real signer and verifier
-// and the real claim store in this process, over registers this file fills.
+// The real `oauth-oidc/transaction_token.ts`, registers, policies, engine,
+// signer and claim store of this process, in a realm of its own. What a test
+// replaces is what it breaks.
 // `tests/protocol/sts_agent_txn_token.js` is the same over HTTP; what is here
 // is what HTTP cannot time or break.
 //
-//   A  each thing one rests on, missing or unreadable, at issue and at
-//      replacement
+//   A  each thing one rests on, ended or unreadable, at issue and at
+//      replacement, and each policy changed while nothing else is
 //   B  what ends while a replacement is being counted issues nothing
 //   C  two processes and one count, and a count that cannot be made
-//   D  a lower limit or lifetime is in effect at the next replacement
+//   D  a lower limit of the policy, or a shorter lifetime, is in effect at
+//      the next replacement
 //   E  the token is in no audit row and no log line
 //   F  the verifier tells the two kinds of token apart, both ways
 // ===========================================================================
@@ -28,25 +30,27 @@ delete process.env.CONFIG_FILE;
 const claims = require('../cluster/cluster_claims');
 const helpers = require('../common/helpers');
 const TransactionToken = require('../oauth-oidc/transaction_token');
+const world = require('./tools/agent_authz_world');
 
 const log = require('bunyan').createLogger({ name: 'agent_txn_token',
   level: process.env.LOG_LEVEL || 'info' });
 
 const ISSUER = 'https://sts.example';
-const AGENT = 'urn:uuid:11111111-1111-4111-8111-111111111111';
 const PERSON = 'urn:uuid:22222222-2222-4222-8222-222222222222';
+const POLICY = 'transaction-token-issuance';
 const LIMIT = 8;
 const AT_ONCE = 20;
-const DETAIL = 'agent_transaction';
+const BOTH = 'openid profile';
+const ACTION = { transaction_id: 'one', actions: ['read'],
+                 identifier: world.RESOURCE, details: { month: 'May' } };
 
-// Registers in which everything stands, each fact of which a test can take
-// away.
-function world() {
-  log.debug('Entering world().');
-  const w = { revoked: false, live: true, ended: '', hold: null,
-    level: 'LOW', approval: '', evidence: null, permit: true,
-    scope: null, home: '', claim: claims.claim, limit: LIMIT,
-    lifetime: 300, audits: [], links: [] };
+// An agent with a delegation and a session, and what a test may take away.
+function setting(k, terms) {
+  log.debug('Entering setting().');
+  const w = Object.assign(world.ready(k, Object.assign({
+    scopes: ['openid', 'profile'] }, terms || {})), {
+    k: k, revoked: false, live: true, home: '', claim: claims.claim,
+    lifetime: 300, audits: [], links: [] });
   w.deps = {
     claims: {
       claim: function (opts) {
@@ -54,63 +58,11 @@ function world() {
       },
       release: claims.release
     },
-    setting: function (key) {
-      return key === 'agents.transactionTokenLifetimeS' ? w.lifetime
-        : w.limit;
+    setting: function () {
+      return w.lifetime;
     },
     isRevoked: function () {
       return w.revoked;
-    },
-    opaque: function () {
-      return { lookup: function () {
-        return { kind: 'unknown' };
-      } };
-    },
-    delegations: function () {
-      return { liveById: function () {
-        return w.live ? { ok: true, relationship: { delegate: AGENT,
-          approval: w.approval } } : { ok: false };
-      } };
-    },
-    approvals: function () {
-      return { constructor: { TYPE: DETAIL },
-        requiresApproval: function (row) {
-          return !!row.approval;
-        },
-        evidence: function () {
-          return w.evidence;
-        } };
-    },
-    hosts: function () {
-      return { hostForClient: function () {
-        return 'host-1';
-      } };
-    },
-    renewal: function () {
-      return {
-        ended: function () {
-          return w.ended;
-        },
-        hold: function () {
-          return w.hold;
-        },
-        scopeNow: function (subject) {
-          return w.scope === null ? subject.scope : w.scope;
-        }
-      };
-    },
-    facts: function () {
-      return { evaluate: function () {
-        if (w.level === 'broken') {
-          throw new Error('no risk facts');
-        }
-        return { ok: true, level: w.level };
-      } };
-    },
-    policy: function () {
-      return { judge: function () {
-        return { permit: w.permit, why: 'this test says so' };
-      } };
     },
     audit: function () {
       return { record: function (row) {
@@ -124,16 +76,26 @@ function world() {
     }
   };
   w.tokens = new TransactionToken(w.deps);
-  log.debug('Leaving world().');
+  log.debug('Leaving setting().');
   return w;
+}
+
+// Writes the realm's own Transaction Token policy.
+function edit(k, params, enabled) {
+  log.debug('Entering edit().');
+  const built = world.must(k.templates.build(POLICY, params || {},
+    { name: POLICY }), 'template');
+  world.must(k.store.write(POLICY, k.xml.writePolicy(built.policy),
+    { enabled: enabled !== false, isRoot: false }), 'policy');
+  log.debug('Leaving edit().');
 }
 
 function request(w, body) {
   log.debug('Entering request().');
   log.debug('Leaving request().');
-  return { body: Object.assign({ scope: 'read',
+  return { body: Object.assign({ scope: 'openid',
     requested_token_type: TransactionToken.TYPE, audience: ISSUER }, body),
-  audiences: [ISSUER], details: null, clientId: 'worker',
+  audiences: [ISSUER], details: null, clientId: w.agent.client,
   authenticated: true, issuer: ISSUER, algorithm: 'RS256',
   authorization: '', sessionIsLive: function () {
     return w.live;
@@ -142,14 +104,14 @@ function request(w, body) {
   } };
 }
 
-async function access(extra) {
+async function access(w, extra) {
   log.debug('Entering access().');
   const now = Math.floor(Date.now() / 1000);
   const token = await helpers.signJwtAsOffLoop(Object.assign({ iss: ISSUER,
-    sub: PERSON, aud: 'https://tool.example', client_id: 'worker',
-    typ: 'Bearer', scope: 'read write', jti: 'jti-' + now, iat: now,
-    exp: now + 600, sts_agent: AGENT, relationshipId: 'rel-1',
-    sessionId: 'session-1' }, extra || {}), 'RS256', undefined,
+    sub: PERSON, aud: world.RESOURCE, client_id: w.agent.client,
+    typ: 'Bearer', scope: BOTH, jti: 'jti-' + now, iat: now,
+    exp: now + 600, sts_agent: w.agent.urn, relationshipId: w.relationship,
+    sessionId: w.session }, extra || {}), 'RS256', undefined,
   { header: { typ: 'at+jwt' } });
   log.debug('Leaving access().');
   return token;
@@ -185,72 +147,209 @@ function read(answer) {
     .toString('utf8'));
 }
 
-async function standing(t, token) {
+async function standing(t, k) {
   log.debug('Entering standing().');
+  const broken = function (register, answer) {
+    const Question = require('../common/agent_question').AgentQuestion;
+    return new Question(Object.assign(Question.defaultDeps(), {
+      [register]: answer }));
+  };
   const ways = [
-    ['a revoked subject token', 'STS-AGENT-0646', { revoked: true }],
-    ['a delegation that is not live', 'STS-AGENT-0653', { live: false }],
-    ['a session or an agent that ended', 'STS-AGENT-0653',
-     { ended: 'STS-AGENT-0400' }],
-    ['a hold', 'STS-AGENT-0653', { hold: { ok: false, errors: ['held'] } }],
-    ['a risk that is not known', 'STS-AGENT-0660', { level: '' }],
-    ['risk facts that throw', 'STS-AGENT-0660', { level: 'broken' }],
-    ['an approval that is not there', 'STS-AGENT-0654',
-     { approval: 'ciba' }],
-    ['no scope left of the delegation\'s', 'STS-AGENT-0647', { scope: '' }],
-    ['a scope the delegation lost', 'STS-AGENT-0648', { scope: 'write' }],
-    ['a policy that refuses', 'STS-AGENT-0641', { permit: false }]
+    ['a revoked subject token', ['0646', '0646'], function (w) {
+      w.revoked = true;
+    }],
+    ['a revoked delegation', ['0077', '0077'], function (w) {
+      k.delegations.revoke(w.relationship);
+    }],
+    ['a terminated session', ['0092', '0352'], function (w) {
+      k.sessions.terminate(w.session);
+    }],
+    ['a suspended agent', ['0302', '0302'], function (w) {
+      world.must(k.agents.act('suspend', { id: w.agent.id }, 'the-admin'),
+                 'suspend');
+    }],
+    ['a hold', ['0223', '0223'], function (w) {
+      world.must(k.holds.place({ userId: w.owner.dn, hostId: w.agent.host,
+        hosts: [{ id: w.agent.host }] },
+      { administrator: true, name: 'the-admin' }), 'hold');
+    }],
+    ['a HIGH risk', ['0122', '0122'], function (w) {
+      world.must(k.facts.record({ subject: w.agent.urn, score: 1000,
+        realm: k.realms.currentId() }), 'risk');
+    }],
+    ['a risk that cannot be read', ['0436', '0436'], function (w) {
+      w.deps.question = function () {
+        return broken('risk', function () {
+          return { evaluate: function () {
+            return { ok: false };
+          } };
+        });
+      };
+    }],
+    ['a register that throws', ['0442', '0442'], function (w) {
+      w.deps.question = function () {
+        return broken('delegations', function () {
+          throw new Error('the directory is away');
+        });
+      };
+    }]
   ];
   for (const way of ways) {
-    const w = world();
+    const w = setting(k);
+    const token = await access(w);
     const good = await issue(w, token);
     t.equal(said(good), 'issued', 'A. issued before ' + way[0]);
-    Object.assign(w, way[2]);
-    t.equal(said(await issue(w, token)), way[1], 'A. and not with it');
-    t.equal(said(await replace(w, good.response.access_token)), way[1],
-      'A. nor replaced');
+    way[2](w);
+    w.tokens = new TransactionToken(w.deps);
+    t.equal([said(await issue(w, token)),
+      said(await replace(w, good.response && good.response.access_token))]
+      .join(), way[1].map(function (one) {
+      return 'STS-AGENT-' + one;
+    }).join(), 'A. and with it neither issued nor replaced');
   }
-  const w = world();
-  w.home = 'Homed elsewhere.';
-  t.equal(said(await issue(w, await access({ username: 'alice' }))),
-    'STS-AGENT-0653', 'A. a person homed in another cell');
-  const own = world();
-  const mine = await access({ sts_agent: undefined, sid: 'sign-on',
-    relationshipId: undefined, sessionId: undefined });
-  const first = await issue(own, mine);
-  t.equal(said(first), 'issued', 'A. a person\'s own token');
-  own.live = false;
-  t.equal(said(await issue(own, mine)) + ' ' +
-    said(await replace(own, first.response.access_token)),
-  'STS-AGENT-0653 STS-AGENT-0653', 'A. and not after the sign-out');
-  const bare = await access({ relationshipId: undefined,
-                              sessionId: undefined });
-  t.equal(said(await issue(world(), bare)), 'STS-AGENT-0653',
-    'A. an agent\'s token that names no delegation');
   log.debug('Leaving standing().');
 }
 
-async function meanwhile(t, token) {
+// A delegation that asks for an approval, and what was approved.
+async function approvals(t, k) {
+  log.debug('Entering approvals().');
+  const w = setting(k, { approval: 'ciba' });
+  let found = null;
+  w.deps.approvals = function () {
+    return { constructor: { TYPE: 'agent_transaction' },
+      evidence: function (query) {
+        w.query = query;
+        return found && { approvalId: 'approval-1', standingId: '',
+                          transaction: found };
+      } };
+  };
+  w.tokens = new TransactionToken(w.deps);
+  const token = await access(w, { authorization_details: [{
+    type: 'agent_transaction', transaction_id: 'one' }] });
+  t.equal(said(await issue(w, token)), 'STS-AGENT-0353',
+    'A. an approval that is not there');
+  found = ACTION;
+  const good = await issue(w, token);
+  t.equal(said(good), 'issued', 'A. and with it');
+  t.check(good.response && w.query.transactionId === 'one' &&
+    JSON.stringify(read(good).tctx.transaction) === JSON.stringify({
+      id: 'one', operation: 'read', resource: world.RESOURCE,
+      details: { month: 'May' } }), 'A. says what was approved',
+  JSON.stringify(w.query));
+  const next = await replace(w, good.response.access_token);
+  t.check(said(next) === 'issued' && w.query.approvalId === 'approval-1',
+    'A. and is replaced on the same approval', said(next));
+  found = Object.assign({}, ACTION, { actions: ['delete'] });
+  t.check(!!(await issue(w, token)).refused,
+    'A. an approval of what the delegation does not cover is not one');
+  found = null;
+  t.check(!!(await replace(w, good.response.access_token)).refused,
+    'A. nor is it replaced once the approval is gone');
+  log.debug('Leaving approvals().');
+}
+
+async function people(t, k) {
+  log.debug('Entering people().');
+  const w = setting(k);
+  const alone = { sts_agent: undefined, relationshipId: undefined,
+                  sessionId: undefined };
+  t.equal(said(await issue(w, await access(w, alone))), 'STS-AGENT-0398',
+    'A. a token of an agent\'s client that does not say so');
+  const plain = 'plain-' + w.agent.client;
+  world.application(k, plain);
+  const own = Object.assign({ client_id: plain, sid: 'sign-on',
+                              aud: w.agent.client }, alone);
+  const mine = await access(w, own);
+  const first = await issue(w, mine);
+  t.equal(said(first), 'issued', 'A. a person\'s own token');
+  t.check(first.response && !read(first).tctx.agent &&
+    !read(first).tctx.risk, 'A. which says nothing of an agent');
+  w.live = false;
+  t.equal(said(await issue(w, mine)) + ' ' +
+    said(await replace(w, first.response.access_token)),
+  'STS-AGENT-0653 STS-AGENT-0653', 'A. and not after the sign-out');
+  w.live = true;
+  w.home = 'Homed elsewhere.';
+  t.equal(said(await issue(w, await access(w, Object.assign({
+    username: 'alice' }, own)))), 'STS-AGENT-0653',
+  'A. a person homed in another cell');
+  log.debug('Leaving people().');
+}
+
+// One thing changes, a policy, and the answer changes with it.
+async function policies(t, k) {
+  log.debug('Entering policies().');
+  const w = setting(k);
+  const token = await access(w);
+  const good = (await issue(w, token)).response.access_token;
+  const both = async function () {
+    return said(await issue(w, token)) + ' ' + said(await replace(w, good));
+  };
+  edit(k, { boundClients: 'no' });
+  t.equal(await both(), 'STS-AGENT-0641 STS-AGENT-0641',
+    'A. policy: no client on a host');
+  edit(k, { boundClients: 'no', clients: w.agent.client });
+  t.equal(await both(), 'issued issued', 'A. policy: that client by name');
+  edit(k, {}, false);
+  t.equal(await both(), 'STS-AGENT-0641 STS-AGENT-0641',
+    'A. policy: disabled');
+  edit(k, { maximumReplacements: '0' });
+  t.equal(await both(), 'issued STS-AGENT-0655',
+    'A. policy: no replacement');
+  k.store.remove(POLICY);
+  t.equal(await both(), 'issued issued', 'A. policy: the built-in one');
+  world.editPolicy(k, { deniedOperations: 'issue' });
+  t.equal(await both(), 'STS-AGENT-0122 issued',
+    'A. the agents\' policy: nothing is issued');
+  world.editPolicy(k, { deniedOperations: 'renew' });
+  t.equal(await both(), 'issued STS-AGENT-0122',
+    'A. the agents\' policy: nothing is replaced');
+  world.editPolicy(k);
+  const narrow = setting(k, { scopes: ['openid'] });
+  const wide = await access(narrow);
+  t.equal(said(await issue(narrow, wide)) + ' ' +
+    said(await issue(narrow, wide, { scope: BOTH })),
+  'issued STS-AGENT-0106', 'A. a scope the delegation does not have');
+  t.equal(said(await issue(narrow, wide, { scope: 'openid email' })),
+    'STS-AGENT-0648', 'A. nor one the token does not have');
+  t.equal(said(await issue(w, await access(w, {
+    aud: 'https://another.example' }))), 'STS-AGENT-0106',
+  'A. an API the delegation does not have');
+  log.debug('Leaving policies().');
+}
+
+async function meanwhile(t, k) {
   log.debug('Entering meanwhile().');
-  for (const end of [{ ended: 'STS-AGENT-0400' }, { revoked: true },
-    { hold: { ok: false, errors: ['held'] } }]) {
-    const w = world();
-    const good = await issue(w, token);
+  const ends = {
+    'a session': function (w) {
+      k.sessions.terminate(w.session);
+    },
+    'a delegation': function (w) {
+      k.delegations.revoke(w.relationship);
+    },
+    'the token it came from': function (w) {
+      w.revoked = true;
+    }
+  };
+  for (const name of Object.keys(ends)) {
+    const w = setting(k);
+    const good = await issue(w, await access(w));
     w.claim = async function (opts) {
       const got = await claims.claim(opts);
-      Object.assign(w, end);
+      ends[name](w);
       return got;
     };
-    t.check(said(await replace(w, good.response.access_token)) !== 'issued' &&
-      w.audits.length === 1, 'B. ended while it was counted: ' +
-      Object.keys(end)[0]);
+    const out = await replace(w, good.response.access_token);
+    t.check(!!out.refused && !out.response && w.audits.length === 1,
+      'B. ended while it was counted: ' + name, said(out));
   }
   log.debug('Leaving meanwhile().');
 }
 
-async function counting(t, token) {
+async function counting(t, k) {
   log.debug('Entering counting().');
-  const w = world();
+  const w = setting(k);
+  const token = await access(w);
   const good = (await issue(w, token)).response.access_token;
   // Another process: the same store, and nothing else in common.
   const there = new TransactionToken(w.deps);
@@ -267,8 +366,8 @@ async function counting(t, token) {
   }).sort().join(), '1,2,3,4,5,6,7,8', 'C. each with a number of its own');
   t.equal(said(await replace(w, good, there)), 'STS-AGENT-0655',
     'C. and no more');
-  const down = world();
-  const other = (await issue(down, token)).response.access_token;
+  const down = setting(k);
+  const other = (await issue(down, await access(down))).response.access_token;
   down.claim = function () {
     return Promise.resolve({ ok: false, reason: 'store' });
   };
@@ -279,18 +378,19 @@ async function counting(t, token) {
   log.debug('Leaving counting().');
 }
 
-async function lowered(t, token) {
+async function lowered(t, k) {
   log.debug('Entering lowered().');
-  const w = world();
+  const w = setting(k);
+  const token = await access(w);
   const good = await issue(w, token);
-  w.limit = 1;
+  edit(k, { maximumReplacements: '1' });
   w.lifetime = 20;
   const one = await replace(w, good.response.access_token);
   const two = await replace(w, one.response.access_token);
   t.check(read(one).exp - read(one).iat === 20 &&
     read(one).exp < read(good).exp, 'D. the shorter lifetime');
   t.equal(said(two), 'STS-AGENT-0655', 'D. the lower limit');
-  w.limit = LIMIT;
+  k.store.remove(POLICY);
   w.lifetime = 300;
   const three = await replace(w, one.response.access_token);
   t.equal(read(three).exp, read(one).exp,
@@ -298,9 +398,10 @@ async function lowered(t, token) {
   log.debug('Leaving lowered().');
 }
 
-async function written(t, token) {
+async function written(t, k) {
   log.debug('Entering written().');
-  const w = world();
+  const w = setting(k);
+  const token = await access(w);
   const lines = [];
   const stream = { write: function (line) {
     lines.push(String(line));
@@ -321,7 +422,7 @@ async function written(t, token) {
     }), 'E. no token in an audit row or a log line');
   t.check(w.audits.every(function (row) {
     return row.detail.txn === read(good).txn &&
-      row.detail.sessionId === 'session-1';
+      row.detail.sessionId === w.session;
   }) && w.links.length === 2, 'E. the txn is, beside the session');
   log.debug('Leaving written().');
 }
@@ -339,9 +440,11 @@ function verifies(token, opts) {
   return out;
 }
 
-async function kinds(t, token) {
+async function kinds(t, k) {
   log.debug('Entering kinds().');
-  const txn = (await issue(world(), token)).response.access_token;
+  const w = setting(k);
+  const token = await access(w);
+  const txn = (await issue(w, token)).response.access_token;
   t.equal([verifies(token), verifies(txn),
     verifies(token, { transactionToken: true }),
     verifies(txn, { transactionToken: true })].join(),
@@ -359,13 +462,18 @@ async function kinds(t, token) {
 
 async function run(t) {
   log.debug('Entering run().');
-  const token = await access();
-  await standing(t, token);
-  await meanwhile(t, token);
-  await counting(t, token);
-  await lowered(t, token);
-  await written(t, token);
-  await kinds(t, token);
+  const k = world.registers();
+  await world.inRealm(k, 'txn', async function () {
+    await standing(t, k);
+    await approvals(t, k);
+    await people(t, k);
+    await policies(t, k);
+    await meanwhile(t, k);
+    await counting(t, k);
+    await lowered(t, k);
+    await written(t, k);
+    await kinds(t, k);
+  });
   log.debug('Leaving run().');
 }
 

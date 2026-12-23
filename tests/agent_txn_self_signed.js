@@ -44,7 +44,8 @@ const stranger = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
 
 function world() {
   log.debug('Entering world().');
-  const w = { agent: AGENT, host: 'host-1', covers: true, live: true,
+  const w = { agent: AGENT, host: 'host-1', covers: true,
+    denies: '', asked: [], opened: 0,
     session: true, revokedKey: false, settled: 0, known: null, asks: 0,
     row: { agentId: AGENT, operation: 'delete',
       resource: ACTION.identifier, relationshipId: 'rel-1',
@@ -65,15 +66,13 @@ function world() {
     hosts: { hostForClient: function () {
       return w.host;
     } },
-    delegations: { liveById: function () {
-      return w.live ? { ok: true, relationship: { approval: 'ciba' } }
-        : { ok: false };
-    }, AgentDelegations: { party: function (id) {
+    delegations: { AgentDelegations: { party: function (id) {
       return { kind: 'agent', identity: id };
     } } },
     sessions: { resolve: function () {
+      w.opened += 1;
       return w.session ? { ok: true, session: { id: 'session-1' } }
-        : { ok: false };
+        : errorCodes.mark({ ok: false, errors: ['full'] }, 'STS-AGENT-0090');
     } },
     approvals: {
       readTransaction: function (detail) {
@@ -101,18 +100,7 @@ function world() {
         return w.row;
       },
       covering: function () {
-        return Promise.resolve(w.covers ? w.row : null);
-      }
-    },
-    renewal: {
-      root: function () {
-        return 'uid=alice';
-      },
-      ended: function () {
-        return '';
-      },
-      hold: function () {
-        return null;
+        return Promise.resolve(w.covers ? 'standing-1' : '');
       }
     }
   };
@@ -146,11 +134,15 @@ async function ask(w, token, details, client) {
   log.debug('Entering ask().');
   const out = await w.subject.read({ token: token,
     clientId: client || CLIENT, issuer: ISSUER,
-    details: details || [ACTION], risk: function () {
-      return 'LOW';
+    details: details || [ACTION], permits: function (run) {
+      w.asked.push(run);
+      return { risk: 'LOW', principal: 'uid=alice', approvalKind: 'ciba',
+        refused: w.denies === run.action ? { code: 'STS-AGENT-0122',
+          sentence: 'no', error: 'invalid_request' } : null };
     } });
   log.debug('Leaving ask().');
-  return out.ok === true ? 'taken' : errorCodes.codeOf(out);
+  return out.ok === true ? 'taken'
+    : (out.refused ? out.refused.code : errorCodes.codeOf(out));
 }
 
 async function whose(t) {
@@ -201,8 +193,6 @@ async function whom(t) {
     'a client on no host': { host: '' },
     'a client on another host': { host: 'host-2' },
     'another agent': { agent: OTHER },
-    'an ended delegation': { live: false },
-    'an ended session': { session: false },
     'one that no longer covers it': { covers: false }
   };
   for (const name of Object.keys(ways)) {
@@ -210,6 +200,18 @@ async function whom(t) {
     t.equal(await ask(w, signed()) + ' ' + w.settled + ' ' + w.asks,
       'STS-AGENT-0659 0 0', 'B. ' + name + ', and nobody is asked');
   }
+  let w = Object.assign(world(), { denies: 'open-session' });
+  t.equal(await ask(w, signed()) + ' ' + w.opened + ' ' + w.settled,
+    'STS-AGENT-0122 0 0', 'B. denied a session: none is opened');
+  w = Object.assign(world(), { denies: 'issue' });
+  t.equal(await ask(w, signed()) + ' ' + w.settled, 'STS-AGENT-0122 0',
+    'B. denied the token: no run is taken');
+  t.equal(JSON.stringify(w.asked[1].approval), JSON.stringify({
+    operation: 'delete', resource: ACTION.identifier }),
+  'B. it was asked about the action the approval is for');
+  w = Object.assign(world(), { session: false });
+  t.equal(await ask(w, signed()) + ' ' + w.settled, 'STS-AGENT-0090 0',
+    'B. a session that cannot be opened');
   const details = {
     'another operation': [Object.assign({}, ACTION,
                                         { actions: ['archive'] })],
@@ -219,7 +221,7 @@ async function whom(t) {
     'two actions': [ACTION, ACTION]
   };
   for (const name of Object.keys(details)) {
-    const w = world();
+    w = world();
     t.equal(await ask(w, signed(), details[name]) + ' ' + w.settled + ' ' +
       w.asks, 'STS-AGENT-0659 0 0', 'B. ' + name);
   }

@@ -98,10 +98,10 @@ function judge(row, facts) {
     } }));
   const got = policy.judge(Object.assign({ clientId: 'worker',
     hostId: 'host-1', action: 'issue', audience: 'https://sts.example',
-    subject: 'urn:uuid:1', relationshipId: 'rel-1', sessionId: 'session-1',
-    risk: 'LOW' }, facts || {}));
+    relation: 'issued-to', requested: ['read'], scopes: ['read', 'write'],
+    signOn: '', replacement: 0 }, facts || {}));
   log.debug('Leaving judge(). ' + got.why);
-  return got.permit;
+  return got.permit ? 'permit' : got.code.slice(-4);
 }
 
 function entry(params, enabled) {
@@ -118,22 +118,40 @@ function entry(params, enabled) {
 function policy(t) {
   log.debug('Entering policy().');
   const unbound = { hostId: '' };
-  t.equal(judge(null), true, 'B. the default takes a client on a host');
-  t.equal(judge(null, unbound), false, 'B. and no other');
-  t.equal(judge(null, { hostId: '', action: 'replace' }), false,
-    'B. to replace one either');
-  t.equal(judge(null, { risk: 'HIGH' }), false, 'B. nor a high risk');
-  t.equal(judge(null, { risk: 'NONE' }), true,
-    'B. a request with no agent has no risk to refuse');
-  t.equal(judge(entry({ clients: 'worker' }), unbound), true,
+  const facts = [
+    ['a client on a host', {}, 'permit'],
+    ['any other client', unbound, '0641'],
+    ['another client\'s token', { relation: 'none' }, '0652'],
+    ['a token addressed to the client', { relation: 'addressed-to' },
+     'permit'],
+    ['a relation nobody stated', { relation: '' }, '0641'],
+    ['no scope', { requested: [] }, '0648'],
+    ['a scope the token has not', { requested: ['read', 'x'] }, '0648'],
+    ['a live sign-on session', { signOn: 'live' }, 'permit'],
+    ['an ended one', { signOn: 'ended' }, '0653'],
+    ['the eighth replacement', { action: 'replace', replacement: 8,
+      relation: 'transaction' }, 'permit'],
+    ['the ninth', { action: 'replace', replacement: 9,
+      relation: 'transaction' }, '0655'],
+    ['another client replacing one', { action: 'replace', replacement: 1,
+      relation: 'transaction', hostId: '' }, '0641']
+  ];
+  facts.forEach(function (one) {
+    t.equal(judge(null, one[1]), one[2], 'B. the built-in one: ' + one[0]);
+  });
+  t.equal(judge(entry({ clients: 'worker' }), unbound), 'permit',
     'B. a realm\'s entry may name a client');
-  t.equal(judge(entry({ clients: 'another' }), unbound), false,
+  t.equal(judge(entry({ clients: 'another' }), unbound), '0641',
     'B. and that one only');
-  t.equal(judge(entry({ boundClients: 'no', clients: 'another' })), false,
+  t.equal(judge(entry({ boundClients: 'no', clients: 'another' })), '0641',
     'B. or take none for being on a host');
-  t.equal(judge(entry({}, false)), false,
+  t.equal(judge(entry({ maximumReplacements: '1' }), { replacement: 2 }),
+    '0655', 'B. or allow fewer replacements');
+  t.equal(judge(entry({ maximumReplacements: 'many' })), '0641',
+    'B. a limit that is no number refuses');
+  t.equal(judge(entry({}, false)), '0641',
     'B. a disabled entry is not the default');
-  t.equal(judge({ enabled: true, document: 'not a policy' }), false,
+  t.equal(judge({ enabled: true, document: 'not a policy' }), '0641',
     'B. nor is one that does not load');
   log.debug('Leaving policy().');
 }

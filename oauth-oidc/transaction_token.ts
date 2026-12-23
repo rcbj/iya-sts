@@ -15,6 +15,13 @@
 // on in the `Txn-Token` header BESIDE an access token for each tool. It is no
 // access token: `helpers.verifyOwnJws()` refuses one at every other door.
 //
+// WHO MAY HAVE ONE IS TWO QUESTIONS TO THE POLICY ENGINE, and both have to
+// permit. `xacml/transaction_token_policy.ts` is asked for every client: whose
+// token it is made from, its scope, how often it was replaced and who asks.
+// `xacml/agent_verdicts.ts` is asked where an agent acts: what the delegation
+// covers, and that everything behind it stands. Code here reads and verifies,
+// and refuses only what is not valid or cannot be read.
+//
 // EVERY FACT IN `tctx` IS THIS SERVICE'S. The delegation and the session are
 // the subject token's, which this realm signed; the host, the risk and the
 // approval are read from their registers when the token is issued. What the
@@ -28,10 +35,10 @@
 // known. Development's unverified read is not made here.
 //
 // A REPLACEMENT keeps `txn`, `sub`, `aud`, `rctx` and `tctx`, narrows `scope`,
-// adds its client to the chain, and never outlives what it replaces. Whether
-// the session, the delegation, the agent and the approval still stand is asked
-// again. The replacements of one `txn` are numbered slots claimed once for the
-// cluster, so two at once, at one node or two, cannot both take the last one.
+// adds its client to the chain, and never outlives what it replaces. Both
+// questions are asked again. The replacements of one `txn` are numbered and
+// each number is claimed once for the cluster, so two at once, at one node or
+// two, cannot both take the last one.
 //
 // A LIBRARY: it registers no route. `oauth2.ts` calls `exchange()`.
 // ---------------------------------------------------------------------------
@@ -42,10 +49,10 @@ import errorCodes = require('../common/error_codes');
 import stsCrypto = require('../common/crypto');
 import claims = require('../cluster/cluster_claims');
 import writeScope = require('../persistence/write_scope');
-import realms = require('../common/realms');
 import stats = require('../common/admin_stats');
 import TransactionTokenContext = require('./transaction_token_context');
 import SelfSignedSubject = require('./self_signed_subject');
+import properties = require('./properties');
 
 type Json = any;
 
@@ -54,6 +61,20 @@ const { log } = helpers;
 const URN = 'urn:ietf:params:oauth:token-type:';
 
 const SCOPE = 'agent-transaction-token';
+
+/** The OAuth error and the sentence for a denial of the realm's policy. */
+const SAID: Record<string, [string, string]> = Object.freeze({
+  'STS-AGENT-0648': ['invalid_scope',
+    'scope is required, and may name only what the subject_token has.'],
+  'STS-AGENT-0652': ['invalid_request', 'The subject_token was neither ' +
+    'issued to this client nor is it addressed to it.'],
+  'STS-AGENT-0653': ['invalid_request',
+    'The session behind the subject_token has ended.'],
+  'STS-AGENT-0655': ['invalid_request',
+    'This Transaction Token has been replaced as often as it may be.'],
+  other: ['unauthorized_client',
+    'This client may not be issued a Transaction Token.']
+});
 
 /** What `oauth2.ts` knows about the request. */
 interface Asked {
@@ -83,9 +104,32 @@ interface Rests {
   agentId: string;
   relationshipId: string;
   sessionId: string;
-  hostId: string;
+  // The client the subject token was issued to: where it runs is where the
+  // agent does. A gateway in front of it has a host of its own, or none.
+  client: string;
+  audiences: string[];
   approvalId: string;
   transactionId: string;
+}
+
+/** What is asked for, and how the client came by its subject token. */
+interface Wanted {
+  action: 'issue' | 'replace';
+  relation: string;
+  // The subject token's.
+  scope: string;
+  replacement: number;
+}
+
+/** Both answers, and what the registers say of an agent. */
+interface Decided {
+  refused: Refusal | null;
+  risk: string;
+  agentId: string;
+  hostId: string;
+  approvalId: string;
+  standingId: string;
+  transaction: Json;
 }
 
 interface Refusal {
@@ -102,11 +146,11 @@ interface TransactionDeps {
   isRevoked(jti: string): boolean;
   opaque(): Json;
   applications(): Json;
-  delegations(): Json;
+  agents(): Json;
   approvals(): Json;
   hosts(): Json;
-  renewal(): Json;
-  facts(): Json;
+  question(): Json;
+  verdicts(): Json;
   policy(): Json;
   selfSigned: Pick<SelfSignedSubject, 'read'>;
   audit(): Json;
@@ -149,11 +193,11 @@ class TransactionToken {
       isRevoked: (jti: string): boolean => stats.isRevoked(jti),
       opaque: () => require('./opaque_access_token'),
       applications: () => require('../common/applications'),
-      delegations: () => require('../common/agent_delegations'),
+      agents: () => require('../common/agents'),
       approvals: () => require('../common/agent_approvals'),
       hosts: () => require('../common/agent_hosts'),
-      renewal: () => require('./agent_renewal'),
-      facts: () => require('../risk/agent_facts'),
+      question: () => require('../common/agent_question'),
+      verdicts: () => require('../xacml/agent_verdicts'),
       policy: () => require('../xacml/transaction_token_policy'),
       selfSigned: new SelfSignedSubject(),
       audit: () => require('../common/audit'),
@@ -281,7 +325,6 @@ class TransactionToken {
       return { refused: this.refuse('STS-AGENT-0653', 'invalid_request',
         home) };
     }
-    const hosts = this.deps.hosts();
     const rests: Rests = {
       jti: String(subject.jti || ''),
       signOnSession: String(subject.sid || subject.session_id ||
@@ -289,22 +332,17 @@ class TransactionToken {
       agentId: String(subject.sts_agent || ''),
       relationshipId: String(subject.relationshipId || ''),
       sessionId: String(subject.sessionId || ''),
-      // Where the agent runs is where the client its token was issued to
-      // runs. A gateway in front of it has a host of its own, or none.
-      hostId: String(hosts.hostForClient(subject.client_id) || ''),
+      client: String(subject.client_id || ''),
+      audiences: [].concat(subject.aud || []).map(String),
       approvalId: '',
       transactionId: String(read.transactionId || '')
     };
-    const held = this.stands(rests, asked);
-    const scope = held.refused ? null
-      : this.scopeRefusal(asked, String(this.deps.renewal()
-        .scopeNow(subject) || ''));
-    const refused = held.refused || scope ||
-      this.policyRefusal(asked, 'issue', rests, String(subject.sub),
-                         held.risk);
-    if (refused) {
+    const held = this.decide(asked, rests, { action: 'issue',
+      relation: String(read.relation), scope: String(subject.scope || ''),
+      replacement: 0 });
+    if (held.refused) {
       log.debug("Leaving TransactionToken.issue(). Refused.");
-      return { refused: refused };
+      return { refused: held.refused };
     }
     const at = Math.floor(this.deps.now() / 1000);
     const lifetime = this.deps.setting('agents.transactionTokenLifetimeS');
@@ -315,13 +353,12 @@ class TransactionToken {
       req_wl: asked.clientId, req_wl_chain: [asked.clientId],
       replacements: 0,
       rctx: TransactionToken.known({
-        client: String(subject.client_id || ''), requested: context.rctx }),
+        client: rests.client, requested: context.rctx }),
       tctx: TransactionToken.known({
         subject_token: rests.jti, sign_on_session: rests.signOnSession,
-        agent: rests.agentId || held.agentId, delegation: rests.relationshipId,
-        session: rests.sessionId, host: rests.hostId,
-        audience: [].concat(subject.aud || []).map(String),
-        risk: held.risk === 'NONE' ? '' : held.risk,
+        agent: held.agentId, delegation: rests.relationshipId,
+        session: rests.sessionId, host: held.hostId,
+        audience: rests.audiences, risk: held.risk,
         approval: held.approvalId, standing_approval: held.standingId,
         transaction: held.transaction, requested: context.tctx })
     };
@@ -388,10 +425,11 @@ class TransactionToken {
       ? this.refuse('STS-AGENT-0651', 'invalid_request', error) : null };
   }
 
-  // The claims of an access token of this realm's, that this client was
-  // issued or that is addressed to it.
+  // The claims of an access token of this realm's, and how this client came
+  // by it.
   private accessToken(asked: Asked, type: string):
-      { claims?: Json, transactionId?: string, refused?: Refusal } {
+      { claims?: Json, relation?: string, transactionId?: string,
+        refused?: Refusal } {
     log.debug("Entering TransactionToken.accessToken().");
     const token = String(asked.body.subject_token);
     const handle = this.deps.opaque().lookup(token);
@@ -422,10 +460,9 @@ class TransactionToken {
       refused = this.refuse('STS-AGENT-0644', 'invalid_request',
         'The subject_token is not an access token of this authorization ' +
         'server\'s.');
-    } else if (!refused && !this.isTheirs(read, asked.clientId)) {
-      refused = this.refuse('STS-AGENT-0652', 'invalid_request',
-        'The subject_token was neither issued to this client nor is it ' +
-        'addressed to it.');
+    } else if (!refused && !String(read.scope || '').trim()) {
+      refused = this.refuse('STS-AGENT-0647', 'invalid_scope',
+        'The scope of the subject_token cannot be determined.');
     }
     if (refused) {
       log.debug("Leaving TransactionToken.accessToken(). Refused.");
@@ -437,8 +474,9 @@ class TransactionToken {
         return !!one && one.type === TYPE;
       });
     log.debug("Leaving TransactionToken.accessToken(). " + type);
-    return { claims: read, transactionId: named.length === 1
-      ? String((named[0] as Json).transaction_id || '') : '' };
+    return { claims: read, relation: this.relationOf(read, asked.clientId),
+      transactionId: named.length === 1
+        ? String((named[0] as Json).transaction_id || '') : '' };
   }
 
   private expired(): Refusal {
@@ -455,125 +493,187 @@ class TransactionToken {
       'The subject_token has been revoked.');
   }
 
-  // Whether a client may act on an access token: its own, or one that names
-  // it as an API the token is for.
-  private isTheirs(read: Json, clientId: string): boolean {
-    log.debug("Entering TransactionToken.isTheirs().");
+  // Whether an access token is the client's own, or names it as an API the
+  // token is for.
+  private relationOf(read: Json, clientId: string): string {
+    log.debug("Entering TransactionToken.relationOf().");
     const applications = this.deps.applications();
-    const yes = read.client_id === clientId || [].concat(read.aud || [])
+    const addressed = [].concat(read.aud || [])
       .some(function (one: Json): boolean {
         const entry = applications.forAudience(String(one));
         return String(one) === clientId || (!!entry &&
           [].concat((entry.fields || {}).oauthClientId || [])
             .map(String).indexOf(clientId) >= 0);
       });
-    log.debug("Leaving TransactionToken.isTheirs(). " + yes);
-    return yes;
+    const out = read.client_id === clientId ? 'issued-to'
+      : (addressed ? 'addressed-to' : 'none');
+    log.debug("Leaving TransactionToken.relationOf(). " + out);
+    return out;
   }
 
-  // A scheduled run's subject (`self_signed_subject.ts`).
+  // A scheduled run's subject (`self_signed_subject.ts`). Both questions are
+  // asked before it takes a run, which is spent last.
   private async scheduled(asked: Asked):
-      Promise<{ claims?: Json, transactionId?: string, refused?: Refusal }> {
+      Promise<{ claims?: Json, relation?: string, transactionId?: string,
+                refused?: Refusal }> {
     log.debug("Entering TransactionToken.scheduled().");
+    const relation = 'self-signed';
     const read = await this.deps.selfSigned.read({
       token: String(asked.body.subject_token), clientId: asked.clientId,
       issuer: asked.issuer, details: asked.details,
-      risk: (agentId: string, relationshipId: string, sessionId: string) =>
-        this.riskOf(agentId, relationshipId, sessionId)
+      permits: (run: Json): Json => {
+        const rests: Rests = { jti: '', signOnSession: '',
+          agentId: run.agentId, relationshipId: run.relationshipId,
+          sessionId: run.sessionId, client: asked.clientId,
+          audiences: run.audiences, approvalId: '', transactionId: '' };
+        const own = this.judged(asked, rests, { action: 'issue',
+          relation: relation, scope: run.scopes.join(' '), replacement: 0 });
+        return own ? { refused: own, risk: '' }
+          : this.asAgent(asked, rests, run.action, run.approval);
+      }
     });
     log.debug("Leaving TransactionToken.scheduled(). " + read.ok);
     return read.ok === true
-      ? { claims: read.claims, transactionId: read.transactionId }
-      : { refused: this.refuse(
+      ? { claims: read.claims, relation: relation,
+          transactionId: read.transactionId }
+      : { refused: read.refused || this.refuse(
         String(errorCodes.codeOf(read) || 'STS-AGENT-0659'),
         String(read.error || 'invalid_request'),
         String((read.errors && read.errors[0]) || '')) };
   }
 
-  // The agent's risk level as the facts are now, or '' when it is not known.
-  private riskOf(agentId: string, relationshipId: string,
-      sessionId: string): string {
-    log.debug("Entering TransactionToken.riskOf().");
-    let out = '';
-    try {
-      const read = this.deps.facts().evaluate({ subject: agentId,
-        relationshipId: relationshipId, sessionId: sessionId,
-        realm: realms.currentId() });
-      out = read && read.ok === true ? String(read.level || '') : '';
-    } catch (e) {
-      log.debug("Caught in TransactionToken.riskOf(): " +
-        ((e && (e as Error).message) || e));
-    }
-    log.debug("Leaving TransactionToken.riskOf(). " + out);
-    return out;
-  }
-
-  // Whether everything a token rests on is still there, read now. It awaits
-  // nothing, so it can be asked again after something that did.
-  private stands(rests: Rests, asked: Asked): Json {
-    log.debug("Entering TransactionToken.stands().");
-    const renewal = this.deps.renewal();
-    const out: Json = { refused: null, risk: 'NONE', agentId: '',
-                        approvalId: '', standingId: '', transaction: null };
-    const ended = this.refuse('STS-AGENT-0653', 'invalid_request',
-      'The session, the delegation or the agent behind this token has ' +
-      'ended.');
+  // Both questions, from what the registers say now. It awaits nothing, so it
+  // can be asked again after something that did.
+  private decide(asked: Asked, rests: Rests, wanted: Wanted): Decided {
+    log.debug("Entering TransactionToken.decide(). " + wanted.action);
+    const out: Decided = { refused: null, risk: '', agentId: '', hostId: '',
+      approvalId: '', standingId: '', transaction: null };
+    // A client that is an agent's acts as that agent, whatever its token
+    // says or leaves out. A register that cannot tell is asked about as one.
+    const owner = rests.client
+      ? this.deps.agents().agentForOauthClient(rests.client) : null;
+    const agent = !!(rests.agentId || rests.relationshipId ||
+      rests.sessionId || (owner && (owner.ok !== true || owner.agentId)));
     if (rests.jti && this.deps.isRevoked(rests.jti)) {
       out.refused = this.revoked();
-    } else if (!rests.relationshipId && !rests.sessionId) {
-      // A person's or a service's own token. One that names a sign-on
-      // session is good while that is.
-      out.refused = rests.agentId || (rests.signOnSession &&
-        !asked.sessionIsLive(rests.signOnSession)) ? ended : null;
     } else {
-      const live = this.deps.delegations().liveById(rests.relationshipId);
-      const row = live && live.ok === true ? live.relationship : null;
-      if (!row || renewal.ended({ relationshipId: rests.relationshipId,
-        sessionId: rests.sessionId,
-        sts_agent: rests.agentId || undefined })) {
-        out.refused = ended;
-      } else {
-        out.agentId = rests.agentId || String(row.delegate);
-        this.readAgent(rests, row, out);
-      }
+      out.refused = this.judged(asked, agent
+        ? Object.assign({}, rests, { signOnSession: '' }) : rests, wanted);
     }
-    log.debug("Leaving TransactionToken.stands(). " + !out.refused);
-    return out;
-  }
-
-  // The hold, the approval and the risk of an agent whose delegation and
-  // session are live.
-  private readAgent(rests: Rests, row: Json, out: Json): void {
-    log.debug("Entering TransactionToken.readAgent().");
-    const held = this.deps.renewal().hold(out.agentId, rests.relationshipId,
-                                          rests.hostId);
-    const approvals = this.deps.approvals();
-    out.risk = this.riskOf(out.agentId, rests.relationshipId,
-                           rests.sessionId);
-    if (held) {
-      out.refused = this.refuse(
-        String(errorCodes.codeOf(held) || 'STS-AGENT-0653'),
-        'invalid_request', String((held.errors && held.errors[0]) || ''));
-    } else if (!out.risk) {
-      out.refused = this.refuse('STS-AGENT-0660', 'invalid_request',
-        'The agent\'s risk could not be read.');
-    } else if (approvals.requiresApproval(row)) {
+    if (!out.refused && agent) {
       const found = rests.approvalId || rests.transactionId
-        ? approvals.evidence({ agentId: out.agentId,
+        ? this.deps.approvals().evidence({
+          agentId: rests.agentId || (owner && owner.agentId),
           relationshipId: rests.relationshipId, sessionId: rests.sessionId,
           approvalId: rests.approvalId, transactionId: rests.transactionId })
         : null;
+      const verdicts = this.deps.verdicts();
+      const said = this.asAgent(asked, Object.assign({}, rests, {
+        agentId: rests.agentId || String((owner && owner.agentId) || '') }),
+      wanted.action === 'replace' ? verdicts.ACTION.RENEW
+        : verdicts.ACTION.ISSUE, found && {
+          operation: String((found.transaction.actions || [])[0] || ''),
+          resource: String(found.transaction.identifier || '') });
+      out.refused = said.refused;
+      out.risk = said.risk;
+      out.agentId = said.agentId;
+      out.hostId = said.hostId;
       if (found) {
         out.approvalId = found.approvalId;
         out.standingId = found.standingId;
         out.transaction = TransactionToken.transactionOf(found.transaction);
-      } else {
-        out.refused = this.refuse('STS-AGENT-0654', 'invalid_request',
-          'The delegation requires an approval, and there is none in ' +
-          'effect for this transaction.');
       }
     }
-    log.debug("Leaving TransactionToken.readAgent(). " + !out.refused);
+    log.debug("Leaving TransactionToken.decide(). " + !out.refused);
+    return out;
+  }
+
+  // The realm's Transaction Token policy (`transaction_token_policy.ts`).
+  private judged(asked: Asked, rests: Rests, wanted: Wanted):
+      Refusal | null {
+    log.debug("Entering TransactionToken.judged().");
+    const verdict = this.deps.policy().judge({
+      clientId: asked.clientId, action: wanted.action,
+      hostId: String(this.deps.hosts().hostForClient(asked.clientId) || ''),
+      audience: asked.issuer, relation: wanted.relation,
+      requested: TransactionToken.words(asked.body.scope),
+      scopes: TransactionToken.words(wanted.scope),
+      signOn: !rests.signOnSession ? ''
+        : (asked.sessionIsLive(rests.signOnSession) ? 'live' : 'ended'),
+      replacement: wanted.replacement });
+    let out: Refusal | null = null;
+    if (verdict.permit !== true) {
+      log.info(errorCodes.tag(verdict.code) + 'oauth2: the client "' +
+        asked.clientId + '" was refused a Transaction Token: ' +
+        verdict.why + '.');
+      const said = SAID[verdict.code] || SAID.other;
+      out = this.refuse(verdict.code, said[0], said[1]);
+    }
+    log.debug("Leaving TransactionToken.judged(). " + verdict.permit);
+    return out;
+  }
+
+  // What every policy about an agent says of these scopes at these APIs, and
+  // of the approved action, where there is one. A token is for all of what
+  // was asked or it is not issued.
+  private asAgent(asked: Asked, rests: Rests, action: string,
+      approval: Json): Json {
+    log.debug("Entering TransactionToken.asAgent(). " + action);
+    const verdicts = this.deps.verdicts();
+    const about = this.deps.question().gather({ agentId: rests.agentId,
+      relationshipId: rests.relationshipId, sessionId: rests.sessionId,
+      clientIds: rests.client ? [rests.client] : undefined,
+      door: 'txn', grant: 'token-exchange', approval: approval || null });
+    const facts: Json = about.facts || {};
+    const questions: Json[] = [];
+    this.spelled(TransactionToken.words(asked.body.scope), rests.audiences,
+                 facts).forEach(function (scope): void {
+      (rests.audiences.length ? rests.audiences : [undefined])
+        .forEach(function (target): void {
+          questions.push(target === undefined ? { scope: scope }
+            : { scope: scope, target: target });
+        });
+    });
+    if (approval) {
+      questions.push({ operation: approval.operation,
+                       resource: approval.resource });
+    }
+    const verdict = verdicts.ask({ action: action, about: about,
+                                   questions: questions });
+    let refused: Refusal | null = null;
+    if (verdict.ok !== true || verdict.dropped.length) {
+      const first = verdict.dropped[0] || verdict.refused;
+      const marked = verdicts.refusal(Object.assign({}, verdict,
+                                                    { refused: first }));
+      refused = this.refuse(String(errorCodes.codeOf(marked)),
+        ['uncovered', 'scope-lost'].indexOf(first && first.reason) >= 0
+          ? 'invalid_scope' : 'invalid_request', String(marked.errors[0]));
+    }
+    log.debug("Leaving TransactionToken.asAgent(). " + !refused);
+    return { refused: refused, risk: String(facts.risk || ''),
+             agentId: String(facts.agentId || ''),
+             principal: String(facts.principal || ''),
+             approvalKind: String(facts.approvalKind || ''),
+             hostId: String((facts.hostIds || [])[0] || '') };
+  }
+
+  // The scopes as the delegation spells them. A permission is on a token for
+  // its one API by its bare name, and on the delegation by its identifier.
+  private spelled(scopes: string[], audiences: string[], facts: Json):
+      string[] {
+    log.debug("Entering TransactionToken.spelled().");
+    const applications = this.deps.applications();
+    const listed: string[] = ((facts.chain || [])[0] || {}).scopes || [];
+    const out = scopes.map(function (scope): string {
+      return listed.indexOf(scope) >= 0 ? scope
+        : listed.filter(function (one): boolean {
+          const found = applications.forPermission(one);
+          return !!found && String(found.name) === scope &&
+            audiences.indexOf(String(found.baseUri)) >= 0;
+        })[0] || scope;
+    });
+    log.debug("Leaving TransactionToken.spelled().");
+    return out;
   }
 
   // What was approved, as a tool compares it. A payment has its three
@@ -586,45 +686,6 @@ class TransactionToken {
       id: t.transaction_id, operation: t.actions && t.actions[0],
       resource: t.identifier, details: t.details,
       payee: t.payee, amount: t.amount, currency: t.currency });
-  }
-
-  // `scope` is required, and never more than `available`.
-  private scopeRefusal(asked: Asked, available: string): Refusal | null {
-    log.debug("Entering TransactionToken.scopeRefusal().");
-    const wanted = TransactionToken.words(asked.body.scope);
-    const held = TransactionToken.words(available);
-    let out: Refusal | null = null;
-    if (!held.length) {
-      out = this.refuse('STS-AGENT-0647', 'invalid_scope',
-        'The scope of the subject_token cannot be determined.');
-    } else if (!wanted.length || wanted.some(function (one) {
-      return held.indexOf(one) < 0;
-    })) {
-      out = this.refuse('STS-AGENT-0648', 'invalid_scope',
-        'scope is required, and may name only what the subject_token has.');
-    }
-    log.debug("Leaving TransactionToken.scopeRefusal(). " + !out);
-    return out;
-  }
-
-  // The realm's policy on who may ask (`transaction_token_policy.ts`).
-  private policyRefusal(asked: Asked, action: string, rests: Rests,
-      subject: string, risk: string): Refusal | null {
-    log.debug("Entering TransactionToken.policyRefusal().");
-    const verdict = this.deps.policy().judge({
-      clientId: asked.clientId, action: action, audience: asked.issuer,
-      hostId: String(this.deps.hosts().hostForClient(asked.clientId) || ''),
-      subject: subject, relationshipId: rests.relationshipId,
-      sessionId: rests.sessionId, risk: risk });
-    if (verdict.permit !== true) {
-      log.info(errorCodes.tag('STS-AGENT-0641') + 'oauth2: the client "' +
-        asked.clientId + '" was refused a Transaction Token: ' +
-        verdict.why + '.');
-    }
-    log.debug("Leaving TransactionToken.policyRefusal(). " + verdict.permit);
-    return verdict.permit === true ? null
-      : this.refuse('STS-AGENT-0641', 'unauthorized_client',
-        'This client may not be issued a Transaction Token.');
   }
 
   // A token in place of one that is still good (section 13.15).
@@ -662,28 +723,22 @@ class TransactionToken {
       agentId: String(about.agent || ''),
       relationshipId: String(about.delegation || ''),
       sessionId: String(about.session || ''),
-      hostId: String(about.host || ''),
+      client: String((held.rctx || {}).client || ''),
+      audiences: [].concat(about.audience || []).map(String),
       approvalId: String(about.approval || ''),
       transactionId: ''
     };
-    const now = (): Refusal | null => {
-      const read = this.stands(rests, asked);
-      return read.refused || this.scopeRefusal(asked, String(
-        this.deps.renewal().scopeNow({ relationshipId: about.delegation,
-          scope: held.scope, aud: about.audience }) || '')) ||
-        this.policyRefusal(asked, 'replace', rests, held.sub, read.risk);
+    const now = (n: number): Refusal | null => {
+      return this.decide(asked, rests, { action: 'replace',
+        relation: 'transaction', scope: String(held.scope || ''),
+        replacement: n }).refused;
     };
-    refused = now();
-    const slot = refused ? null : await this.takeSlot(held);
-    if (refused || !slot || slot.refused) {
-      log.debug("Leaving TransactionToken.replace(). Not replaced.");
-      return { refused: refused || slot.refused };
-    }
-    // A sign-out, a revocation or a hold may have come while the slot was
-    // asked for. The slot stays taken: nothing is owed to a dead token.
-    refused = now();
+    const slot = await this.takeSlot(held, now);
+    // A sign-out, a revocation or a hold may have come while the number was
+    // claimed. It stays taken: nothing is owed to a dead token.
+    refused = slot.refused || now(Number(slot.number));
     if (refused) {
-      log.debug("Leaving TransactionToken.replace(). Ended meanwhile.");
+      log.debug("Leaving TransactionToken.replace(). Not replaced.");
       return { refused: refused };
     }
     const at = Math.floor(this.deps.now() / 1000);
@@ -699,33 +754,32 @@ class TransactionToken {
     return { response: await this.sign(asked, payload, 'replaced') };
   }
 
-  // The next free replacement of a `txn`. A slot is claimed once for the
-  // cluster, so the limit holds whichever tokens of the chain are presented
-  // and wherever.
-  private async takeSlot(held: Json):
+  // The next free replacement of a `txn`, where the policies permit that one.
+  // A number is claimed once for the cluster, so the limit holds whichever
+  // tokens of the chain are presented and wherever.
+  private async takeSlot(held: Json, refusal: (n: number) => Refusal | null):
       Promise<{ number?: number, refused?: Refusal }> {
     log.debug("Entering TransactionToken.takeSlot().");
-    const limit = this.deps.setting('agents.transactionTokenReplacements');
     const ttlMs = Math.max(1000, held.exp * 1000 - this.deps.now()) + 60000;
     let taken = 0;
-    let lost = false;
-    for (let n = Number(held.replacements) + 1; n <= limit && !taken && !lost;
-         n += 1) {
-      const got = await this.deps.claims.claim({ scope: SCOPE,
-        value: held.txn + '#' + n, ttlMs: ttlMs });
-      if (got.ok === true) {
+    let refused: Refusal | null = null;
+    for (let n = Number(held.replacements) + 1; !taken && !refused; n += 1) {
+      refused = n > properties.TXN_REPLACEMENTS
+        ? this.refuse('STS-AGENT-0655', ...SAID['STS-AGENT-0655'])
+        : refusal(n);
+      const got = refused ? null : await this.deps.claims.claim({
+        scope: SCOPE, value: held.txn + '#' + n, ttlMs: ttlMs });
+      if (got && got.ok === true) {
         taken = n;
         writeScope.compensate(() => this.deps.claims.release(got.handle));
-      } else {
-        lost = got.reason !== 'used';
+      } else if (got && got.reason !== 'used') {
+        refused = this.refuse('STS-AGENT-0656', 'temporarily_unavailable',
+          'The replacements of this Transaction Token could not be ' +
+          'counted.');
       }
     }
     log.debug("Leaving TransactionToken.takeSlot(). " + taken);
-    return taken ? { number: taken } : { refused: lost
-      ? this.refuse('STS-AGENT-0656', 'temporarily_unavailable',
-        'The replacements of this Transaction Token could not be counted.')
-      : this.refuse('STS-AGENT-0655', 'invalid_request',
-        'This Transaction Token has been replaced as often as it may be.') };
+    return refused ? { refused: refused } : { number: taken };
   }
 
   // Signs and records one. The token itself is written nowhere: not in the

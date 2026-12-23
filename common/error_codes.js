@@ -26790,17 +26790,13 @@ const CODES = [
       'neither issued to the client nor addressed to it (#3028).',
     spec: 'draft-ietf-oauth-transaction-tokens-11' },
   { code: 'STS-AGENT-0653',
-    summary: 'A Transaction Token was refused because the session, the ' +
-      'delegation or the agent behind it has ended (#3028).',
-    spec: 'draft-ietf-oauth-transaction-tokens-11' },
-  { code: 'STS-AGENT-0654',
-    summary: 'A Transaction Token was refused because the delegation ' +
-      'requires an approval and there is none in effect for the transaction ' +
-      '(#3028).',
+    summary: 'A Transaction Token was refused because the sign-on session ' +
+      'behind a person\'s own token has ended, or because the cell that ' +
+      'person belongs to refused them (#3028).',
     spec: 'draft-ietf-oauth-transaction-tokens-11' },
   { code: 'STS-AGENT-0655',
     summary: 'A Transaction Token was not replaced because it has been ' +
-      'replaced as often as agents.transactionTokenReplacements permits ' +
+      'replaced as often as the transaction-token-issuance policy permits ' +
       '(#3028).',
     spec: 'draft-ietf-oauth-transaction-tokens-11' },
   { code: 'STS-AGENT-0656',
@@ -26820,10 +26816,6 @@ const CODES = [
   { code: 'STS-AGENT-0659',
     summary: 'A Transaction Token was refused because no standing approval ' +
       'of that person covers the transaction for this client (#3028).',
-    spec: 'draft-ietf-oauth-transaction-tokens-11' },
-  { code: 'STS-AGENT-0660',
-    summary: 'A Transaction Token was refused because the risk of the agent ' +
-      'could not be read (#3028).',
     spec: 'draft-ietf-oauth-transaction-tokens-11' },
   { code: 'STS-AGENT-0661',
     summary: 'A Transaction Token was not replaced because the request ' +

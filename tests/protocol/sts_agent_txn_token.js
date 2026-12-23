@@ -415,10 +415,20 @@ async function whoAsks(w, agent) {
   log.debug('Leaving whoAsks().');
 }
 
+// Writes the realm's policy about agents from its template again.
+async function agentPolicy(denied) {
+  log.debug('Entering agentPolicy(). ' + denied);
+  await kit.admin(BASE, '/xacml/create-from-template',
+    { template: 'agent-authorization', name: 'agent-authorization',
+      p_deniedOperations: denied });
+  log.debug('Leaving agentPolicy().');
+}
+
 // Each way the ground goes from under a token. The gateway asks, so that an
 // agent whose own client may no longer sign in is not refused for that.
 async function ended(w, gateway) {
   log.debug('Entering ended().');
+  let held = '';
   const hosts = async function (client) {
     const r = await kit.call('GET', BASE + '/admin-api/agent-hosts');
     return (r.json.rows || r.json.hosts || []).filter(function (one) {
@@ -426,24 +436,27 @@ async function ended(w, gateway) {
     })[0].id;
   };
   const ways = {
-    'a terminated session': ['0653', function (one) {
+    'a terminated session': ['0092', '0352', function (one) {
       return kit.admin(BASE, '/agent-sessions/terminate',
                        { id: one.claims.sessionId });
     }],
-    'a revoked delegation': ['0653', function (one) {
+    'a revoked delegation': ['0077', '0077', function (one) {
       return kit.admin(BASE, '/agent-delegations/revoke',
                        { id: one.delegation });
     }],
-    'a suspended agent': ['0653', function (one) {
+    'a suspended agent': ['0302', '0302', function (one) {
       return kit.admin(BASE, '/agents/suspend', { id: one.id });
     }],
-    'a revoked access token': ['0646', async function (one) {
+    'a revoked access token': ['0646', '0646', async function (one) {
       const r = await w.token(one.client, { token: one.token },
                               '/oauth2/revoke');
       assert.strictEqual(r.status, HttpStatus.OK, r.text);
     }],
-    'a restriction hold': ['0223', async function (one) {
-      await kit.hold(BASE, w.dn, await hosts(one.client));
+    'an agents\' policy that denies': ['0122', '0122', function () {
+      return agentPolicy('issue, renew');
+    }],
+    'a restriction hold': ['0223', '0223', async function (one) {
+      held = await kit.hold(BASE, w.dn, await hosts(one.client));
     }]
   };
   for (const name of Object.keys(ways)) {
@@ -454,16 +467,24 @@ async function ended(w, gateway) {
         assert.strictEqual(claimsOf(good).tctx.agent, agent.urn);
         assert.strictEqual(claimsOf(good).rctx.client, agent.client);
       });
-    await ways[name][1](agent);
+    await ways[name][2](agent);
     await refused('5. after it, none is issued', 'STS-AGENT-' +
       ways[name][0], 'invalid_request', function () {
         return ask(w, gateway, agent.token);
       });
     await refused('5. and the one it had is not replaced', 'STS-AGENT-' +
-      ways[name][0], 'invalid_request', function () {
+      ways[name][1], 'invalid_request', function () {
         return replace(w, gateway, good.json.access_token);
       });
+    if (ways[name][1] === '0122') {
+      await agentPolicy('');
+      const after = await replace(w, gateway, good.json.access_token);
+      job.check('5. until the policy permits it again', function () {
+        claimsOf(after);
+      });
+    }
   }
+  await kit.admin(BASE, '/agent-holds/restore', { holdId: held });
   log.debug('Leaving ended().');
 }
 
@@ -531,13 +552,14 @@ async function replacements(w, agent, gateway) {
     'invalid_request', function () {
       return replace(w, gateway, first.json.access_token);
     });
-  await setting('agents.transactionTokenReplacements', 0);
+  await kit.admin(BASE, '/xacml/create-from-template',
+    { template: POLICY, name: POLICY, p_maximumReplacements: '0' });
   const none = await ask(w, agent.client, agent.token);
-  await refused('6. a realm that allows no replacement makes none',
+  await refused('6. a policy that allows no replacement makes none',
     'STS-AGENT-0655', 'invalid_request', function () {
       return replace(w, gateway, none.json.access_token);
     });
-  await setting('agents.transactionTokenReplacements', LIMIT);
+  await kit.admin(BASE, '/xacml/delete', { name: POLICY });
 
   await setting('agents.transactionTokenLifetimeS', SHORTEST_S);
   const brief = await ask(w, agent.client, agent.token);

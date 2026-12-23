@@ -146,6 +146,9 @@ class OauthOidcProperties {
   // add to a Transaction Token, and how deep it may be.
   static readonly TXN_CONTEXT_BYTES = 4096;
   static readonly TXN_CONTEXT_DEPTH = 5;
+  // oauth-oidc/transaction_token.ts: the most replacements of one transaction
+  // whatever a policy says, because each adds a client to the token.
+  static readonly TXN_REPLACEMENTS = 32;
   // oauth-oidc/self_signed_subject.ts: how old a self-signed subject token
   // may be, and how long it may live.
   static readonly SELF_SIGNED_AGE_S = 300;

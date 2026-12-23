@@ -26652,14 +26652,7 @@ const SETTINGS = [
     env: 'STS_AGENTS_TRANSACTION_TOKEN_LIFETIME_S', type: 'int',
     dflt: 300, min: 10, max: 300, runtime: true,
     description: 'The longest a Transaction Token lives. A replacement ' +
-                 'never outlives the token it replaces.' },
-  { key: 'agents.transactionTokenReplacements', group: 'Agents',
-    label: 'Transaction Token replacements',
-    env: 'STS_AGENTS_TRANSACTION_TOKEN_REPLACEMENTS', type: 'int',
-    dflt: 8, min: 0, max: 8, runtime: true,
-    description: 'How many times one transaction\'s token may be replaced, ' +
-                 'counting every replacement of every token of that ' +
-                 'transaction. 0 refuses every replacement.' }
+                 'never outlives the token it replaces.' }
   // `report.usersGroup` was here until #1030 (2026-10-27): who may be
   // issued `report:use` is the native role REPORT_USE now, held through
   // the seeded group `report-users` or as a member (`common/roles.js`),
