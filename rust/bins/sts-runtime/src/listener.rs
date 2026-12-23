@@ -461,6 +461,16 @@ fn peer_refused_certificate(error: &str) -> Option<(u32, &'static str)> {
         .map(|(n, name, _)| (*n, *name))
 }
 
+/// A verified client certificate that nothing holds to its rules: unverified.
+fn refuse_unheld(facts: &mut TlsFacts) {
+    facts.authorized = false;
+    facts.authorization_error = Some(
+        "ERR_STS_PATH_RULES: nothing holds a client certificate to its rules \
+         on this listener"
+            .to_string(),
+    );
+}
+
 impl TlsListener {
     /// A listener with its first context.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -663,14 +673,7 @@ impl TlsListener {
         if facts.authorized {
             match self.clients.get() {
                 Some(clients) => clients.hold(&mut facts, &self.label).await,
-                None => {
-                    facts.authorized = false;
-                    facts.authorization_error = Some(
-                        "ERR_STS_PATH_RULES: nothing holds a client \
-                         certificate to its rules on this listener"
-                            .to_string(),
-                    );
-                }
+                None => refuse_unheld(&mut facts),
             }
         }
         if applied.require_verified && !facts.authorized {
