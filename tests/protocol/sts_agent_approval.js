@@ -76,7 +76,7 @@ const BASE = ROOT + '/realm/' + REALM;
 const TOKEN_LIFETIME_S = 300;
 const SHORTEST_S = 60;
 const AT_ONCE = 8;
-const CHECKS = 57;
+const CHECKS = 58;
 
 // What a payment is made from: under the address the delegations list, which
 // is this realm's own, so it is known once the realm is.
@@ -162,7 +162,7 @@ async function approvedAgent(w, name, terms) {
   const made = await w.agent(name, true);
   const given = Object.assign({ scopes: [exchangeKit.SCOPE],
     heldScopes: [exchangeKit.SCOPE], audiences: [w.audience],
-    approval: 'ciba' }, terms || {});
+    operations: ['pay', 'refund'], approval: 'ciba' }, terms || {});
   const sponsor = given.sponsor || w.dn;
   delete given.sponsor;
   made.delegation = (await kit.delegate(BASE, w.dn, made.urn, sponsor,
@@ -562,6 +562,24 @@ async function audited(w, agent) {
     assert.strictEqual(spent[0].detail.approvalId,
                        requested[0].detail.approvalId);
   });
+  const every = [(await rows('agent.approval.requested')).length,
+    (await rows('agent.approval.spent')).length];
+  let counted = {};
+  for (let i = 0; i < 40; i += 1) {
+    const r = await kit.call('GET', BASE + '/admin-api/metrics');
+    counted = r.json.agents || {};
+    if (counted.approvalsRequested >= every[0] &&
+        counted.approvalsSpent >= every[1]) {
+      break;
+    }
+    // Another process's count arrives with its change log.
+    await sleep(250);
+  }
+  job.check('12. the metrics count each request and each approval spent',
+    function () {
+      assert.deepStrictEqual([counted.approvalsRequested,
+        counted.approvalsSpent], every);
+    });
   for (const action of ['escalated', 'denied', 'cancelled']) {
     const found = await rows('agent.approval.' + action);
     job.check('12. ' + action + ' is recorded', function () {

@@ -203,7 +203,8 @@ function childMain() {
     };
     const delegate = function (agent, extra) {
       const made = delegations.grant(Object.assign({ delegator: dn,
-        delegate: agent.urn, sponsor: dn, scopes: [READ],
+        delegate: agent.urn, sponsor: dn,
+        operations: ['read'], scopes: [READ],
         heldScopes: [READ, WRITE], audiences: [AUDIENCE],
         resources: [AUDIENCE],
         expiresAt: '2099-01-01T00:00:00Z' }, extra || {}));
@@ -382,7 +383,8 @@ function childMain() {
     const beside = agentOf('beside');
     const onto = function (from, extra) {
       const made = delegations.grant(Object.assign({ sponsor: dn,
-        delegator: from.urn, delegate: child.urn, scopes: [READ],
+        delegator: from.urn, delegate: child.urn,
+        operations: ['read'], scopes: [READ],
         heldScopes: [READ], audiences: [AUDIENCE], resources: [AUDIENCE],
         expiresAt: '2099-01-01T00:00:00Z' }, extra));
       note(made.ok === true, 'fixture: a delegation below another',
@@ -828,18 +830,17 @@ function childMain() {
     const wide = await exchange(keeper.client, 'refresh_token');
     const one = await exchange(keeper.client, 'access_token',
       { scope: WRITE });
-    const real6 = delegations.liveById;
+    const authority = require(ROOT_DIR + '/common/delegator_authority');
+    const real6 = authority.holding;
     const seen6 = async function (lost) {
-      delegations.liveById = function (id) {
-        const held = real6(id);
-        const row = held.ok === true ? Object.assign({}, held.relationship)
-          : null;
-        Object.keys(row ? lost : {}).forEach(function (list) {
-          row[list] = row[list].filter(function (value) {
+      authority.holding = function () {
+        const held = Object.assign({}, real6.apply(null, arguments));
+        Object.keys(lost).forEach(function (list) {
+          held[list] = held[list].filter(function (value) {
             return lost[list].indexOf(value) < 0;
           });
         });
-        return row ? Object.assign({}, held, { relationship: row }) : held;
+        return held;
       };
       const out = [];
       for (const value of [wide.json.access_token, wide.json.refresh_token,
@@ -848,7 +849,7 @@ function childMain() {
           { token: value });
         out.push(got.json.active === true ? got.json.scope : got.text);
       }
-      delegations.liveById = real6;
+      authority.holding = real6;
       return out.map(function (text) {
         return text.replace(/\s/g, '+');
       }).join(' ');

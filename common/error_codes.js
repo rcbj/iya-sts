@@ -25957,7 +25957,7 @@ const CODES = [
   { code: 'STS-AGENT-0113',
     summary: 'A workload grant was refused because the requested scope ' +
       'is outside the relationship (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0120',
     summary: 'An authorization was denied because a capability was ' +
       'treated as a grant. A capability is a description (#3028).',
@@ -26221,12 +26221,14 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0261',
     summary: 'Name the workload-evidence digest (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0262',
     summary: 'Name the person the link is for (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0263',
-    summary: 'The link goes to the owner, an operator, or (#3028).',
+    summary: 'A workload-evidence link was asked for somebody who is not ' +
+      'the agent\'s owner, an operator of it or an administrator of the ' +
+      'realm (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0264',
     summary: 'The address is not taken from the request (#3028).',
@@ -26236,7 +26238,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0266',
     summary: 'That workload-evidence link has no token to reveal (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0267',
     summary: 'Name the link (#3028).',
     spec: '' },
@@ -26251,7 +26253,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0271',
     summary: 'Submit the evidence text (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0272',
     summary: 'That workload-evidence link was already used (#3028).',
     spec: '' },
@@ -26260,19 +26262,19 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0274',
     summary: 'Name the realm (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0275',
     summary: 'Name the relationship (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0276',
     summary: 'The relationship is not live (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0277',
     summary: 'The requested scope is outside the relationship (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0278',
     summary: 'The requested audience is outside the relationship (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0279',
     summary: 'Name the holder confirmation (#3028).',
     spec: '' },
@@ -26284,7 +26286,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0282',
     summary: 'Name the agent the grant is for (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0283',
     summary: 'Name the client credential (#3028).',
     spec: '' },
@@ -26296,7 +26298,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0286',
     summary: 'The named agent is not the delegate (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0287',
     summary: 'Name the holder confirmation (#3028).',
     spec: '' },
@@ -26305,7 +26307,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0289',
     summary: 'The delegate is not an agent (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0300',
     summary: 'The workload-evidence link could not be mailed (#3028).',
     spec: '' },
@@ -26337,7 +26339,7 @@ const CODES = [
   { code: 'STS-AGENT-0314',
     summary: 'A workload-evidence link named an agent this realm\'s ' +
       'register does not hold (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0330',
     summary: 'The delegation register could not be read, so a delegation ' +
       'was refused (#3028).',
@@ -26490,6 +26492,29 @@ const CODES = [
       'may not use: the delegator holds none of the roles the application ' +
       'behind it requires, or in product mode no application registers it ' +
       '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0417',
+    summary: 'An agent marked as compromised asked for a token, or used one ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0418',
+    summary: 'A request for an agent named a value no delegation can list: ' +
+      'an address with a dot segment or an escaped slash, or a value with a ' +
+      'control character (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0419',
+    summary: 'An agent was refused because the sponsor of it, or of a ' +
+      'delegation it acts on, is disabled, gone or could not be read ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0420',
+    summary: 'An agent was refused a token, a renewal or the use of a token ' +
+      'because a delegation of its chain lists no operations (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0421',
+    summary: 'A delegation was refused, or an agent was refused on one, ' +
+      'because one of its lists has more than 64 values or a value longer ' +
+      'than 1024 characters (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0430',
     summary: 'An agent was refused because the realm has no agent-' +
@@ -26758,6 +26783,35 @@ const CODES = [
     summary: 'Whether a person is held on an agent host could not be said, ' +
       'because the directory names nobody by what was given or could not ' +
       'be read, so the agent was refused (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0530',
+    summary: 'A workload-evidence offer carried the evidence, which only ' +
+      'the person it is sent to can say (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0531',
+    summary: 'A workload-evidence link named an agent with no SPIFFE ' +
+      'credential that is not revoked (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0532',
+    summary: 'The person a workload-evidence link was sent to is no longer ' +
+      'the agent\'s owner, an operator of it or an administrator of the ' +
+      'realm (#3028).',
+      spec: '' },
+  { code: 'STS-AGENT-0580',
+    summary: 'An agent host names an OAuth client another host already ' +
+      'has (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0581',
+    summary: 'An operator of an agent host asked to change its roles, which ' +
+      'its owners and an administrator may (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0582',
+    summary: 'An agent host\'s session was ended, and its refresh family ' +
+      'could not be marked revoked on every node (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0583',
+    summary: 'An agent host names an owner or an operator the directory ' +
+      'does not hold as a person or a group (#3028).',
     spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
@@ -27680,6 +27734,77 @@ const CODES = [
       'AES is table-driven; the mail send records STS-MAIL-0243 with the ' +
       'sentence.',
     spec: 'none — the mail is not sent' },
+  { code: 'STS-OPENPGP-0042',
+    summary: 'The attestation sent with an OpenPGP key (#3148) is not one ' +
+      'to three YubiKey attestation statements with the device\'s ' +
+      'attestation certificate, as PEM. The key was not registered.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0043',
+    summary: 'An attestation statement is of a public key that is not in ' +
+      'the OpenPGP key it was sent with (#3148): the two public keys were ' +
+      'compared, never the fingerprint in the statement, which its owner ' +
+      'can change.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0044',
+    summary: 'An OpenPGP attestation statement does not chain to an OpenPGP ' +
+      'attestation anchor of the realm (openpgp.attestationAnchors, or the ' +
+      'truststores of the use case openpgp-attestation; #3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0045',
+    summary: 'An OpenPGP attestation statement does not say that the key ' +
+      'was generated on the device (#3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0046',
+    summary: 'An OpenPGP attestation statement names no serial number, or ' +
+      'the statements sent together name two (#3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0047',
+    summary: 'The realm requires a device attestation of every OpenPGP key ' +
+      'that signs or is encrypted to (openpgp.requireAttestation), and none ' +
+      'was sent or one of them is not attested (#3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0048',
+    summary: 'A shipped OpenPGP attestation certificate ' +
+      '(common/pki_openpgp_anchors.json) did not match its pinned SHA-256 ' +
+      'and is not used (#3148).',
+    spec: '' },
+  { code: 'STS-OPENPGP-0049',
+    summary: 'Refused under paranoid PKI mode for openpgp-attestation: a ' +
+      'YubiKey OpenPGP key attestation chain; nothing established what the ' +
+      'use case needs, or the use case itself refused (a self-signed leaf, ' +
+      'an anchor out of reach).',
+    spec: 'the use case\'s refusal (#1360, #3148)' },
+  { code: 'STS-OPENPGP-0050',
+    summary: 'An OpenPGP key was written to a person\'s entry, the device ' +
+      'that attested it could not be recorded, and the key could not be ' +
+      'taken back (#3148). The registration was refused; remove the key ' +
+      'under Directory → OpenPGP keys.',
+    spec: '' },
+  { code: 'STS-OPENPGP-0051',
+    summary: 'The OpenPGP key on the entry was replaced or removed while an ' +
+      'attestation of it was being verified (#3148). Nothing was changed.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0052',
+    summary: 'A request to attest a registered OpenPGP key carried no ' +
+      'attestation (#3148).',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0053',
+    summary: 'An OpenPGP attestation does not cover the key that signed the ' +
+      'challenge (#3148). Anybody can bind another person\'s public ' +
+      'encryption key to their own key, so its statement alone does not ' +
+      'show that they have the device.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0054',
+    summary: 'A registered OpenPGP key cannot be attested because which of ' +
+      'its keys signed the challenge is not known: it was registered before ' +
+      'that was kept and had several signing keys (#3148). Register it again.',
+    spec: 'none (HTTP 400 from /account-api) — audited' },
+  { code: 'STS-OPENPGP-0055',
+    summary: 'A refused OpenPGP registration did not put back the key the ' +
+      'person had before (#3148): its device was reported lost or stolen, ' +
+      'or whether it was could not be read. They have to register a key ' +
+      'again.',
+    spec: '' },
   // ===== SVCACCT ===========================================================
   { code: 'STS-SVCACCT-0001',
     summary: 'A service-account policy profile was named with something ' +

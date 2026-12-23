@@ -529,7 +529,7 @@ function run(t) {
       displayName: 'Gateway',
       owners: [OPS],
       operators: [BOB],
-      clientId: CLIENT
+      clientId: CLIENT + '-two'
     }
   });
   const id = owned.body && owned.body.host && owned.body.host.id;

@@ -141,6 +141,7 @@ class AgentFacts {
       sequence: sequence,
       score: score
     };
+    require('../common/agent_metrics').record('riskDecisions', subject);
     this.log.debug("Leaving AgentFacts.record().");
     return out;
   }

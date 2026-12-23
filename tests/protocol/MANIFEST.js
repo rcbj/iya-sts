@@ -294,9 +294,16 @@ const JOBS = [
   // host list, no session and no addressee's role. `local: true`: the
   // routes are ours. The realm is removed.
   { file: 'sts_agent_host.js',           browser: false, local: true },
+  // A HOST'S SESSIONS AND THE AGENT METRICS (#3028). A host's client opens
+  // a session by authenticating and no request body does; what it does is
+  // counted in the session and the realm, unique and present apart; and
+  // who configures a host from the portal. `local: true`: the register and
+  // the metrics are ours. The realm is removed.
+  { file: 'sts_agent_host_metrics.js',   browser: false, local: true },
   // A WORKLOAD ATTESTATION (#3028). The bytes are hashed and not stored.
-  // The same digest is refused on every agent. `local: true`: the
-  // register is ours. The realm is removed.
+  // The same digest is refused on every agent. A person records one from an
+  // emailed link too, read from Mailpit. `local: true`: the register is
+  // ours. The realm is removed.
   { file: 'sts_agent_workload.js',       browser: false, local: true },
   // AN AGENT'S JWT-SVID AT A TOKEN EXCHANGE (#3028). Its own workload is
   // accepted; another agent's, an expired one and a revoked one are not,
@@ -315,6 +322,10 @@ const JOBS = [
   // over mutual TLS, the policy edited between them, and each decision read
   // back. In two realms of its own. `local: true`: the policy is ours.
   { file: 'sts_agent_authz.js',          browser: false, local: true },
+  // EVERY DOOR ASKS THE SAME POLICIES ABOUT AN AGENT (#3028): one fact, or
+  // only the realm's policy, is changed and each door must answer alike. In a
+  // realm of its own. `local: true`: the policies are ours.
+  { file: 'sts_agent_policy.js',         browser: false, local: true },
   // WHO ADMINISTERS AN AGENT, BY THE REALM'S ACCESS-CONTROL POLICY (#3028):
   // an owner, an operator, a stranger and an administrator ask the same
   // thing before and after the policy is edited, and with none deciding.

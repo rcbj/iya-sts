@@ -61,7 +61,8 @@ function agent(t, owner, name) {
 function delegate(t, from, to, sponsor, more) {
   log.debug('Entering delegate().');
   const made = delegations.grant(Object.assign({ delegator: from,
-    delegate: to, sponsor: sponsor, expiresAt: FUTURE, scopes: [],
+    delegate: to, sponsor: sponsor, expiresAt: FUTURE,
+    operations: ['read'], scopes: [],
     heldScopes: [], audiences: [AUDIENCE], approval: 'ciba' }, more || {}));
   t.check(made && made.ok === true, 'fixture: ' + from + ' to ' + to,
           JSON.stringify(made));
@@ -83,8 +84,8 @@ function covering(t, from, next) {
   const covers = approvals.deps.covers;
   const rows = AUDIENCE + '/records';
   const free = delegate(t, from, next(), from);
-  t.equal(covers(free, 'anything', 'any thing'), true,
-    'G. a delegation that lists neither covers any');
+  t.equal(covers(free, 'anything', 'any thing'), false,
+    'G. a delegation that lists neither covers nothing');
   const upper = next();
   const lower = next();
   const listed = delegate(t, from, upper, from, { operations: ['delete'],
@@ -103,9 +104,8 @@ function covering(t, from, next) {
     });
   const below = delegate(t, upper, lower, from, { parent: listed,
     operations: [], resources: [] });
-  t.check(covers(below, 'delete', rows) && !covers(below, 'read', rows) &&
-    !covers(below, 'delete', AUDIENCE),
-  'G. one below it that lists none has its lists');
+  t.check(!covers(below, 'delete', rows) && !covers(below, 'read', rows),
+    'G. nor does one below it that lists none');
   t.equal(covers('no-such', 'delete', rows), false,
     'G. and one that is not there covers nothing');
   log.debug('Leaving covering().');

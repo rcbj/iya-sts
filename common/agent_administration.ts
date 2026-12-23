@@ -60,7 +60,7 @@ interface Question {
   act: string;
   // What of the act is judged, where one act is asked about more than once:
   // `set-owners`, `bind-credential`, `address`, `answer-link`.
-  aspect?: string;
+  aspect?: string | string[];
   caller: Caller;
   relations?: string[];
   attributes?: string[];
@@ -108,6 +108,8 @@ const NEEDS_SECURITY: [string, string] = ['STS-AGENT-0514',
   'This operation needs admin:security.'];
 const NO_OPERATOR: [string, string] = ['STS-AGENT-0064',
   'An operator cannot change the owner, the sponsor, or the operators.'];
+const NOT_ADDRESSEE: [string, string] = ['STS-AGENT-0270',
+  'Only the person the link was sent to can submit it.'];
 const NOT_YOURS: [string, string] = ['STS-AGENT-0499',
   'No such request waits for you.'];
 
@@ -148,6 +150,8 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
       'An operator cannot change the owners.'],
     'operator-operators': ['STS-AGENT-0251',
       'An operator cannot change the operators.'],
+    'operator-roles': ['STS-AGENT-0581',
+      'An operator cannot change the roles.'],
     'only-caller': ['STS-AGENT-0252',
       'The owners cannot be only the caller.'],
     'last-owner': ['STS-AGENT-0253', 'The last owner cannot be removed.']
@@ -165,8 +169,8 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
   'agent-evidence': {
     'addressee': ['STS-AGENT-0263', 'The link goes to the owner, an ' +
       'operator, or an administrator.'],
-    'not-addressee': ['STS-AGENT-0270',
-      'Only the person the link was sent to can submit it.']
+    'nobody': NOT_ADDRESSEE,
+    'not-addressee': NOT_ADDRESSEE
   },
   'agent-approval': {
     'agent': ['STS-AGENT-0504', 'An agent does not approve a transaction.'],

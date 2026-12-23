@@ -81,8 +81,8 @@ const BAD_PURPOSE = 'The purpose was rejected.';
 const BAD_EXPIRY = 'The expiry must be an ISO-8601 instant in UTC, such ' +
   'as 2026-12-19T00:00:00Z.';
 const ACTIONS = 'create, update, activate, suspend, resume, restrict, ' +
-  'expire, revoke, terminate, issueCredential, rotateCredential, ' +
-  'activateCredential, suspendCredential, revokeCredential, ' +
+  'expire, revoke, terminate, setApprovalPolicy, issueCredential, ' +
+  'rotateCredential, activateCredential, suspendCredential, revokeCredential, ' +
   'attestWorkload, resolveCredential';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -284,12 +284,12 @@ async function admit(id, secret) {
   return token;
 }
 
-function needsWrite(answer) {
+function needsWrite(answer, scope) {
   log.debug('Entering needsWrite().');
   assert.strictEqual(answer.status, HttpStatus.FORBIDDEN,
     answer.text.slice(0, 400));
   const errors = (answer.body && answer.body.errors) || [];
-  assert.ok(errors.join('\n').indexOf('admin:write') >= 0,
+  assert.ok(errors.join('\n').indexOf(scope || 'admin:write') >= 0,
     answer.text.slice(0, 400));
   log.debug('Leaving needsWrite().');
 }
@@ -897,7 +897,10 @@ async function everyAct(id) {
       encodeURIComponent('/admin-api/agents/' + name));
     check('without admin:write ' + name + ' is refused and audited',
       function () {
-        needsWrite(answer);
+        // Naming what an agent may do without asking is a Security
+        // Administrator's act.
+        needsWrite(answer, name === 'setApprovalPolicy' ?
+          'admin:security' : 'admin:write');
         const found = ((rows.body && (rows.body.rows || rows.body.events)) ||
           []).filter(function (row) {
           return row.outcome === 'refused' && !!row.errorCode &&
@@ -1056,7 +1059,7 @@ async function cascades() {
   const childBody = { delegator: 'urn:uuid:' + id,
     delegate: 'urn:uuid:' + below, sponsor: sponsor, parent: parent,
     scopes: ['agt.read'], audiences: ['https://agt.example.com'],
-    resources: ['https://agt.example.com'],
+    resources: ['https://agt.example.com'], operations: ['read'],
     expiresAt: '2098-01-01T00:00:00Z', depth: 1 };
   const child = (await kit.admin(site(), '/agent-delegations/grant',
     childBody)).relationship.id;

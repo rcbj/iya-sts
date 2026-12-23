@@ -42,7 +42,9 @@ Ended sessions do not count. They are kept for 30 days.
 
 `GET /admin-api/agent-sessions?session=<id>` adds what the session's id ties
 together: the person, the sponsor, the chain, and the tokens, approvals and
-risk levels of the run. That record is kept for 120 days.
+risk levels of the run. Every token issued in the session is there, and none
+that was not. The record holds the newest 1000 of those events, and is kept
+for 120 days.
 
 ## Token exchange
 
@@ -99,7 +101,13 @@ approval page of its own GNAP request, and what they do approve is issued on
 their delegation, or not at all. [WS-Trust](ws-trust.md)'s `ActAs` follows the
 same rule. `OnBehalfOf` hides the actor, so it is refused for an agent.
 
-A delegation that requires an approval can be used by a token exchange only.
+In GNAP, each `action` of an access right, and a right written as a string, is
+compared with the delegation's `scopes`, and each of its `locations` with its
+`audiences` and `resources`. A right is granted only when all of them are
+passed on. A delegation does not limit `type`, `identifier`, `datatypes` or
+`privileges`.
+
+A delegation that requires an approval cannot be used by WS-Trust.
 
 ## What the token says
 

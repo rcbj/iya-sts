@@ -2518,6 +2518,306 @@ Scope: `account:manage`.
 | `messages[].params.{key}.params.{key}` | string, or number |  |  |
 | `ok` | boolean |  |  |
 
+## GET /account-api/agent-evidence
+
+`getAgentEvidenceLink`
+
+**What a workload-evidence link asks for**
+
+The agent a mailed link is about and its SPIFFE credentials, for the person the link was sent to. The link's token is in `X-Link-Token`. It signs nobody in. Nothing is spent. Without a token the answer says the page is opened from the link, and names no agent.
+
+The door of the portal's `GET /portal/agent-evidence`.
+
+Scope: `account:manage`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `X-Link-Token` | header | string |  | The single-use secret the link carried in its fragment. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+
+**200**: What the link asks for.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | string |  | The agent's id. |
+| `agentName` | string |  | The agent's registered name, or empty. |
+| `credentials` | list |  |  |
+| `credentials[]` | object |  | A SPIFFE credential of the agent that is not revoked. |
+| `credentials[].id` | string | yes |  |
+| `credentials[].ref` | string | yes | The SPIFFE ID. |
+| `expiresAt` | string |  | When the link stops working. |
+| `kind` | one of `evidence` | yes |  |
+| `refused` | string |  | Why the link was refused, in English. |
+| `submitted` | boolean |  | Whether the evidence was recorded. |
+| `token` | string |  | The token the request presented, for the page's own form. |
+
+**400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`, with the `view` the page is drawn from.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+| `view` | object |  | The page: what the link asks for, that it is done, or why not. |
+| `view.agent` | string |  | The agent's id. |
+| `view.agentName` | string |  | The agent's registered name, or empty. |
+| `view.credentials` | list |  |  |
+| `view.credentials[]` | object |  | A SPIFFE credential of the agent that is not revoked. |
+| `view.credentials[].id` | string | yes |  |
+| `view.credentials[].ref` | string | yes | The SPIFFE ID. |
+| `view.expiresAt` | string |  | When the link stops working. |
+| `view.kind` | one of `evidence` | yes |  |
+| `view.refused` | string |  | Why the link was refused, in English. |
+| `view.submitted` | boolean |  | Whether the evidence was recorded. |
+| `view.token` | string |  | The token the request presented, for the page's own form. |
+
+**401**: No access token, or one that does not verify.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**403**: The token does not carry `account:manage`, the access policy refused the person, the link was sent to somebody else, or the person is no longer the agent's owner, an operator or an administrator.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+| `view` | object |  | The page: what the link asks for, that it is done, or why not. |
+| `view.agent` | string |  | The agent's id. |
+| `view.agentName` | string |  | The agent's registered name, or empty. |
+| `view.credentials` | list |  |  |
+| `view.credentials[]` | object |  | A SPIFFE credential of the agent that is not revoked. |
+| `view.credentials[].id` | string | yes |  |
+| `view.credentials[].ref` | string | yes | The SPIFFE ID. |
+| `view.expiresAt` | string |  | When the link stops working. |
+| `view.kind` | one of `evidence` | yes |  |
+| `view.refused` | string |  | Why the link was refused, in English. |
+| `view.submitted` | boolean |  | Whether the evidence was recorded. |
+| `view.token` | string |  | The token the request presented, for the page's own form. |
+
+**503**: The link could not be confirmed unused, or the register could not be read.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+| `view` | object |  | The page: what the link asks for, that it is done, or why not. |
+| `view.agent` | string |  | The agent's id. |
+| `view.agentName` | string |  | The agent's registered name, or empty. |
+| `view.credentials` | list |  |  |
+| `view.credentials[]` | object |  | A SPIFFE credential of the agent that is not revoked. |
+| `view.credentials[].id` | string | yes |  |
+| `view.credentials[].ref` | string | yes | The SPIFFE ID. |
+| `view.expiresAt` | string |  | When the link stops working. |
+| `view.kind` | one of `evidence` | yes |  |
+| `view.refused` | string |  | Why the link was refused, in English. |
+| `view.submitted` | boolean |  | Whether the evidence was recorded. |
+| `view.token` | string |  | The token the request presented, for the page's own form. |
+
+## POST /account-api/agent-evidence
+
+`submitOwnAgentEvidence`
+
+**Record your workload evidence**
+
+Records the SHA-256 digest of `text` on the agent, as an administrator's `attestWorkload` does, and spends the link. The text is not kept. The link works once. It is not spent when the evidence itself is refused.
+
+The door of the portal's `POST /portal/agent-evidence`.
+
+Scope: `account:manage`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `Iya-Transaction-ID` | header | string |  | The transaction identifier this operation redeems. Required when transactions.enforce is on, the default in product. Development defaults to warn, and a store upgraded from 1.1.x stays at warn until an administrator changes it: under warn a call without it runs and the audit log records transaction.missing. Under off it is not asked for. One use, for this operation, this caller and this sign-on session. A second presentation is refused. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for the DPoP-bound access token, which `Authorization: DPoP <token>` requires. |
+| `X-Requested-With` | header | string |  | Added by an Android WebView, naming the application that hosts the page. This API reads nothing in it. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `credential` | string | yes | Which of the agent's SPIFFE credentials the evidence is about, by its id. |
+| `expiresInDays` | integer | yes | How many days the evidence counts. |
+| `text` | string | yes | What you know of the workload. Only its digest is kept. |
+| `token` | string | yes | The token from the mailed link. |
+
+**200**: Recorded.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+| `view` | object | yes | The page: what the link asks for, that it is done, or why not. |
+| `view.agent` | string |  | The agent's id. |
+| `view.agentName` | string |  | The agent's registered name, or empty. |
+| `view.credentials` | list |  |  |
+| `view.credentials[]` | object |  | A SPIFFE credential of the agent that is not revoked. |
+| `view.credentials[].id` | string | yes |  |
+| `view.credentials[].ref` | string | yes | The SPIFFE ID. |
+| `view.expiresAt` | string |  | When the link stops working. |
+| `view.kind` | one of `evidence` | yes |  |
+| `view.refused` | string |  | Why the link was refused, in English. |
+| `view.submitted` | boolean |  | Whether the evidence was recorded. |
+| `view.token` | string |  | The token the request presented, for the page's own form. |
+
+**400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`, with the `view` the page is drawn from.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+| `view` | object |  | The page: what the link asks for, that it is done, or why not. |
+| `view.agent` | string |  | The agent's id. |
+| `view.agentName` | string |  | The agent's registered name, or empty. |
+| `view.credentials` | list |  |  |
+| `view.credentials[]` | object |  | A SPIFFE credential of the agent that is not revoked. |
+| `view.credentials[].id` | string | yes |  |
+| `view.credentials[].ref` | string | yes | The SPIFFE ID. |
+| `view.expiresAt` | string |  | When the link stops working. |
+| `view.kind` | one of `evidence` | yes |  |
+| `view.refused` | string |  | Why the link was refused, in English. |
+| `view.submitted` | boolean |  | Whether the evidence was recorded. |
+| `view.token` | string |  | The token the request presented, for the page's own form. |
+
+**401**: No access token, or one that does not verify.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**403**: The token does not carry `account:manage`, the access policy refused the person, the link was sent to somebody else, or the person is no longer the agent's owner, an operator or an administrator.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+| `view` | object |  | The page: what the link asks for, that it is done, or why not. |
+| `view.agent` | string |  | The agent's id. |
+| `view.agentName` | string |  | The agent's registered name, or empty. |
+| `view.credentials` | list |  |  |
+| `view.credentials[]` | object |  | A SPIFFE credential of the agent that is not revoked. |
+| `view.credentials[].id` | string | yes |  |
+| `view.credentials[].ref` | string | yes | The SPIFFE ID. |
+| `view.expiresAt` | string |  | When the link stops working. |
+| `view.kind` | one of `evidence` | yes |  |
+| `view.refused` | string |  | Why the link was refused, in English. |
+| `view.submitted` | boolean |  | Whether the evidence was recorded. |
+| `view.token` | string |  | The token the request presented, for the page's own form. |
+
+**503**: The link could not be confirmed unused, or the register could not be read.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+| `view` | object |  | The page: what the link asks for, that it is done, or why not. |
+| `view.agent` | string |  | The agent's id. |
+| `view.agentName` | string |  | The agent's registered name, or empty. |
+| `view.credentials` | list |  |  |
+| `view.credentials[]` | object |  | A SPIFFE credential of the agent that is not revoked. |
+| `view.credentials[].id` | string | yes |  |
+| `view.credentials[].ref` | string | yes | The SPIFFE ID. |
+| `view.expiresAt` | string |  | When the link stops working. |
+| `view.kind` | one of `evidence` | yes |  |
+| `view.refused` | string |  | Why the link was refused, in English. |
+| `view.submitted` | boolean |  | Whether the evidence was recorded. |
+| `view.token` | string |  | The token the request presented, for the page's own form. |
+
 ## GET /account-api/agent-hosts
 
 `getAgentHosts`
@@ -10274,6 +10574,18 @@ Scope: `account:manage`.
 | `key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `key.armored` | string | yes | The public key, ASCII-armored. |
+| `key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `key.attested.keys[].fingerprint` | string | yes |  |
+| `key.attested.keys[].slot` | string | yes |  |
+| `key.attested.keys[].touchPolicy` | string | yes |  |
+| `key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `key.attested.missing[]` | string |  |  |
+| `key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `key.created` | string | yes | When the key was made, ISO 8601. |
 | `key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -10371,7 +10683,7 @@ Scope: `account:manage`.
 
 **Registers, removes or publishes your OpenPGP key, or sets your mail encryption**
 
-`challenge` issues a registration challenge (one at a time, for `openpgp.challengeLifetimeS`). `register` takes `publicKey` (one armored public key) and `signed` (the challenge signed with `gpg --clearsign`; on a YubiKey OpenPGP card the card signs): the key must be neither revoked nor expired, use an algorithm `openpgp.algorithms` names (including an RFC 9980 composite), carry a valid user id with your entry's address, and have signed exactly the challenge since it was issued. `openpgp.pqcOnly` narrows a new registration to a post-quantum composite. `remove` removes it. `publish` and `withdraw` set whether the Web Key Directory answers it. `mail-encryption` takes `choice` (`none`, `openpgp`, `smime`). `smime` takes `certificate` (a PEM certificate naming your address; empty removes it). `smime-kem-challenge` takes `publicKey`, an ML-KEM public key (RFC 9935; the PEM `openssl pkey -pubout` writes), and answers in the view's `smimeKemChallenge` a ciphertext encapsulated to it (#2220). `smime-kem-issue` takes `secret`, the 32-octet shared secret `openssl pkeyutl -decap` recovers from it with the private key, hex or base64: on a match the realm's EST Issuing CA issues an ML-KEM S/MIME certificate naming your address (the `email` profile, `keyEncipherment` only), it becomes your S/MIME certificate, and the answer's `view.smimeKemIssued` carries it with its chain. The challenge is spent whatever the answer. It asks for a recent sign-in. A refusal carries the page's `view`.
+`challenge` issues a registration challenge (one at a time, for `openpgp.challengeLifetimeS`). `register` takes `publicKey` (one armored public key) and `signed` (the challenge signed with `gpg --clearsign`; on a YubiKey OpenPGP card the card signs): the key must be neither revoked nor expired, use an algorithm `openpgp.algorithms` names (including an RFC 9980 composite), carry a valid user id with your entry's address, and have signed exactly the challenge since it was issued. `openpgp.pqcOnly` narrows a new registration to a post-quantum composite. With `attestation`, the device that generated the key is recorded with it, and reporting that device lost removes the key; an attestation that does not verify refuses the registration, and `openpgp.requireAttestation` refuses a key without one. `attest` takes `attestation` for the key registered now. `remove` removes it. `publish` and `withdraw` set whether the Web Key Directory answers it. `mail-encryption` takes `choice` (`none`, `openpgp`, `smime`). `smime` takes `certificate` (a PEM certificate naming your address; empty removes it). `smime-kem-challenge` takes `publicKey`, an ML-KEM public key (RFC 9935; the PEM `openssl pkey -pubout` writes), and answers in the view's `smimeKemChallenge` a ciphertext encapsulated to it (#2220). `smime-kem-issue` takes `secret`, the 32-octet shared secret `openssl pkeyutl -decap` recovers from it with the private key, hex or base64: on a match the realm's EST Issuing CA issues an ML-KEM S/MIME certificate naming your address (the `email` profile, `keyEncipherment` only), it becomes your S/MIME certificate, and the answer's `view.smimeKemIssued` carries it with its chain. The challenge is spent whatever the answer. It asks for a recent sign-in. A refusal carries the page's `view`.
 
 The door of the portal's `POST /portal/openpgp`.
 
@@ -10389,7 +10701,8 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `action` | one of `challenge`, `register`, `remove`, `publish`, `withdraw`, `mail-encryption`, `smime`, `smime-kem-challenge`, `smime-kem-issue` | yes | What to do. |
+| `action` | one of `challenge`, `register`, `attest`, `remove`, `publish`, `withdraw`, `mail-encryption`, `smime`, `smime-kem-challenge`, `smime-kem-issue` | yes | What to do. |
+| `attestation` | string |  | `register`, optional, and `attest`: a YubiKey's attestation of the key (#3148), as PEM: the certificate `ykman openpgp keys attest` writes for each key of it, and the device's own (`ykman openpgp certificates export att`). |
 | `certificate` | string |  | `smime`: a PEM or base64 DER certificate; empty removes it. |
 | `choice` | string |  | `mail-encryption`: `none`, `openpgp` or `smime`. |
 | `publicKey` | string |  | `register`: the armored OpenPGP public key. `smime-kem-challenge`: the ML-KEM public key, PEM. |
@@ -10412,6 +10725,18 @@ Scope: `account:manage`.
 | `(shape 1).view.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `(shape 1).view.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `(shape 1).view.key.armored` | string | yes | The public key, ASCII-armored. |
+| `(shape 1).view.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `(shape 1).view.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `(shape 1).view.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `(shape 1).view.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `(shape 1).view.key.attested.keys[].fingerprint` | object | yes | Nested deeper than this page draws. |
+| `(shape 1).view.key.attested.keys[].slot` | object | yes | Nested deeper than this page draws. |
+| `(shape 1).view.key.attested.keys[].touchPolicy` | object | yes | Nested deeper than this page draws. |
+| `(shape 1).view.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `(shape 1).view.key.attested.missing[]` | string |  |  |
+| `(shape 1).view.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `(shape 1).view.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `(shape 1).view.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `(shape 1).view.key.created` | string | yes | When the key was made, ISO 8601. |
 | `(shape 1).view.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `(shape 1).view.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -10471,6 +10796,18 @@ Scope: `account:manage`.
 | `view.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.key.attested.keys[].fingerprint` | string | yes |  |
+| `view.key.attested.keys[].slot` | string | yes |  |
+| `view.key.attested.keys[].touchPolicy` | string | yes |  |
+| `view.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.key.attested.missing[]` | string |  |  |
+| `view.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -10560,6 +10897,18 @@ Scope: `account:manage`.
 | `view.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.key.attested.keys[].fingerprint` | string | yes |  |
+| `view.key.attested.keys[].slot` | string | yes |  |
+| `view.key.attested.keys[].touchPolicy` | string | yes |  |
+| `view.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.key.attested.missing[]` | string |  |  |
+| `view.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -10613,6 +10962,18 @@ Scope: `account:manage`.
 | `view.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.key.attested.keys[].fingerprint` | string | yes |  |
+| `view.key.attested.keys[].slot` | string | yes |  |
+| `view.key.attested.keys[].touchPolicy` | string | yes |  |
+| `view.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.key.attested.missing[]` | string |  |  |
+| `view.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |

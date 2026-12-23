@@ -721,9 +721,9 @@ Scope: `admin:write`.
 
 `offerAgentEvidence`
 
-**Offer a workload-evidence link (#3028)**
+**Mail a workload-evidence link (#3028)**
 
-Offers one workload-evidence link. The answer is the offer id and when it expires, in milliseconds since the epoch. The raw token is not in the answer. An address on the body is refused and is not the recipient: mail goes to a directory address. What the addressee is to the agent is read from the agent's register entry and the realm's administrators, not from the body. A presented token with admin:write is admitted. A presented token without it is admitted only when that subject is the named agent's owner or an operator. The link is spent once.
+Mails one link to a person, who signs in to the portal and records what runs behind one of the agent's SPIFFE credentials. The answer is the offer id and when the link expires, in milliseconds since the epoch. The token is not in the answer, and no operation returns it. An address, a digest or a text on the body is refused: mail goes to the directory's address, and the evidence is what the person writes. What the addressee is to the agent is read from the register, the group that owns it included, and from the realm's administrators. A presented token with admin:write is admitted. A presented token without it is admitted only when that subject is the named agent's owner or an operator.
 
 **Mirrors** `POST /admin/agent-evidence/offer` on the admin console.
 
@@ -741,10 +741,9 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `addresseeDn` | string |  | The addressee, a username or a distinguished name. They have to be the agent's owner, one of its operators or an administrator of this realm. Mail goes to the address their directory entry holds, not to an address on the body. |
-| `agentId` | string |  | The agent the link is about. The id this service assigned, not a client id. |
-| `digest` | string |  | The SHA-256 digest of the evidence text, 64 hex digits. The text itself is not stored on the offer. |
+| `agentId` | string |  | The agent the link is about. The id this service assigned, not a client id. It has to have a SPIFFE credential that is not revoked. |
 
-**200**: The link was offered. The raw token is not here.
+**200**: The link was mailed. The token is not here.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -752,7 +751,7 @@ Scope: `admin:write`.
 | `offerId` | string | yes |  |
 | `ok` | boolean | yes |  |
 
-**400**: The operation was refused; `errors` says why and no token is returned.
+**400**: The operation was refused; `errors` says why.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -773,135 +772,7 @@ Scope: `admin:write`.
 | `status` | integer |  |  |
 | `why` | string |  |  |
 
-**503**: The link could not be confirmed. No token is returned.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `errors` | list | yes |  |
-| `errors[]` | string |  |  |
-| `ok` | boolean | yes |  |
-
-## POST /admin-api/agent-evidence/reveal
-
-`revealAgentEvidence`
-
-**Reveal a workload-evidence token once (#3028)**
-
-Returns a token for the link `offerId`, once. It is a second token for the same link: the mailed one is stored as its hash and cannot be repeated. The second call is refused, and the token is not put in a list. The write check runs first, against the agent the link is about, and a refusal leaves the token for a caller who is admitted.
-
-**Mirrors** `POST /admin/agent-evidence/reveal` on the admin console.
-
-Scope: `admin:write`.
-
-**Parameters**
-
-| Name | In | Type | Required | What it is |
-|---|---|---|---|---|
-| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
-| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
-
-**Request body**
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `offerId` | string |  | The offer a token is returned for, once. A second call is refused, and the token is not listed. |
-
-**200**: The raw token, once. It is not logged.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `ok` | boolean | yes |  |
-| `token` | string | yes |  |
-
-**400**: The operation was refused; `errors` says why. A second reveal is this refusal.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `errors` | list | yes |  |
-| `errors[]` | string |  |  |
-| `ok` | boolean | yes |  |
-
-**403**: The caller does not hold admin:write and is not the agent's owner or an operator. The token stays.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `error` | string |  |  |
-| `error_description` | string |  |  |
-| `errors` | list |  |  |
-| `errors[]` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean |  |  |
-| `status` | integer |  |  |
-| `why` | string |  |  |
-
-**503**: The link could not be confirmed. No token is returned.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `errors` | list | yes |  |
-| `errors[]` | string |  |  |
-| `ok` | boolean | yes |  |
-
-## POST /admin-api/agent-evidence/submit
-
-`submitAgentEvidence`
-
-**Submit workload evidence and spend the link (#3028)**
-
-Submits `text` and spends the link once. The person submitting is the subject of the access token, and has to be the person the link was sent to. The write check runs first, against the agent the link is about. A refusal does not spend the claim. `text` is only the field that was sent. A digest the offer stored is not copied into it. A second submit is refused. The answer carries the digest and the text, not the raw token.
-
-**Mirrors** `POST /admin/agent-evidence/submit` on the admin console.
-
-Scope: `admin:write`.
-
-**Parameters**
-
-| Name | In | Type | Required | What it is |
-|---|---|---|---|---|
-| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
-| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
-
-**Request body**
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `text` | string |  | The evidence text the person submits. Only this field is that text. |
-| `token` | string |  | The token from the mailed link or from reveal. Either one spends the link. A digest stored on the offer is not copied into this field. |
-
-**200**: The text was submitted and the link was spent. The raw token is not here.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `addresseeDn` | string | yes |  |
-| `addresseeRole` | string | yes |  |
-| `agentId` | string | yes |  |
-| `digest` | string | yes |  |
-| `ok` | boolean | yes |  |
-| `realm` | string | yes |  |
-| `text` | string | yes |  |
-
-**400**: The operation was refused; `errors` says why. A second submit is this refusal.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `errors` | list | yes |  |
-| `errors[]` | string |  |  |
-| `ok` | boolean | yes |  |
-
-**403**: The caller does not hold admin:write and is not the agent's owner or an operator. The claim is not spent.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `error` | string |  |  |
-| `error_description` | string |  |  |
-| `errors` | list |  |  |
-| `errors[]` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean |  |  |
-| `status` | integer |  |  |
-| `why` | string |  |  |
-
-**503**: The link could not be confirmed unused.
+**503**: The register could not be read. Nothing was mailed.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -1239,7 +1110,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `clientId` | string |  | The host's OAuth client id. Omitted is none. A client id is not an agent id and is not a session. |
+| `clientId` | string |  | The host's OAuth client id. Omitted is none. One another host has is refused. A client id is not an agent id and is not a session. |
 | `displayName` | string |  | The name an administrator sees. Empty is refused. The body does not choose the host id. |
 | `operators` | list, or string |  |  |
 | `operators[]` | string |  |  |
@@ -1369,7 +1240,7 @@ Scope: `admin:write`.
 
 **End an agent-host session (#3028)**
 
-Ends the session `sessionId` on the host named by `host`, or by `id` when `host` is absent. A client id is not that session. The live count decreases by one. The unique count does not, and the ended id stays counted. This does not open a session and does not delete the host.
+Ends the session `sessionId` on the host named by `host`, or by `id` when `host` is absent. A client id is not that session. The live count decreases by one. The unique count does not, and the ended id stays counted. The refresh token and the access tokens the session rests on are revoked. This does not open a session and does not delete the host.
 
 **Mirrors** `POST /admin/agent-hosts/end-session` on the admin console.
 
@@ -5355,7 +5226,7 @@ Scope: `admin:read`.
 | `tokens[].credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `tokens[].credentials[].smartCard` | boolean | yes | Whether the evidence says its key is on a smart card. |
 | `tokens[].credentials[].source` | string | yes | The evidence source it was recorded from. |
-| `tokens[].evidenceSources` | list | yes | Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`. |
+| `tokens[].evidenceSources` | list | yes | Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `openpgp-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`. |
 | `tokens[].evidenceSources[]` | string |  |  |
 | `tokens[].firmware` | string | yes |  |
 | `tokens[].formFactor` | string | yes |  |
@@ -6033,7 +5904,7 @@ Scope: `admin:write`.
 | `token.credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `token.credentials[].smartCard` | boolean | yes | Whether the evidence says its key is on a smart card. |
 | `token.credentials[].source` | string | yes | The evidence source it was recorded from. |
-| `token.evidenceSources` | list | yes | Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`. |
+| `token.evidenceSources` | list | yes | Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `openpgp-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`. |
 | `token.evidenceSources[]` | string |  |  |
 | `token.firmware` | string | yes |  |
 | `token.formFactor` | string | yes |  |
@@ -6638,7 +6509,7 @@ Scope: `admin:write`.
 | `token.credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `token.credentials[].smartCard` | boolean | yes | Whether the evidence says its key is on a smart card. |
 | `token.credentials[].source` | string | yes | The evidence source it was recorded from. |
-| `token.evidenceSources` | list | yes | Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`. |
+| `token.evidenceSources` | list | yes | Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `openpgp-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`. |
 | `token.evidenceSources[]` | string |  |  |
 | `token.firmware` | string | yes |  |
 | `token.formFactor` | string | yes |  |
@@ -6895,6 +6766,18 @@ Scope: `admin:read`.
 | `person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `person.key.armored` | string | yes | The public key, ASCII-armored. |
+| `person.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `person.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `person.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `person.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `person.key.attested.keys[].fingerprint` | object | yes | Nested deeper than this page draws. |
+| `person.key.attested.keys[].slot` | object | yes | Nested deeper than this page draws. |
+| `person.key.attested.keys[].touchPolicy` | object | yes | Nested deeper than this page draws. |
+| `person.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `person.key.attested.missing[]` | string |  |  |
+| `person.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `person.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `person.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `person.key.created` | string | yes | When the key was made, ISO 8601. |
 | `person.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `person.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -6927,6 +6810,148 @@ Scope: `admin:read`.
 | `wkd.domains` | list | yes |  |
 | `wkd.domains[]` | string |  |  |
 | `wkd.enabled` | boolean | yes |  |
+
+## POST /admin-api/openpgp/attest
+
+`attestOpenPgpKey`
+
+**Record the device that holds a person's OpenPGP key (#3148)**
+
+Verifies `attestation`, a YubiKey's attestation of the key registered for `user`, and records that device as the one that holds it, so reporting the device lost removes the key. Each certificate must be of a key of that OpenPGP key, chain to the realm's OpenPGP attestation roots (`openpgp.attestationAnchors`), and say the key was generated on the device. No new challenge is asked: the key was proved when it was registered.
+
+**Mirrors** `POST /admin/openpgp` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string | yes | A YubiKey's attestation of the key (#3148), as PEM: the certificate `ykman openpgp keys attest` writes for each key of it, and the device's own (`ykman openpgp certificates export att`). |
+| `user` | string | yes | The person, by username. |
+
+**200**: Done: the sentence, and the person as they now are.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `challenge` | object, or null | yes | The person's outstanding registration challenge (#1955): the text to sign with `gpg --clearsign`. |
+| `challenge.expiresAt` | string | yes | When it lapses, ISO 8601. |
+| `challenge.text` | string | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+| `view` | object | yes |  |
+| `view.found` | boolean | yes | Whether `user` names a person of this realm. |
+| `view.person` | object, or null | yes |  |
+| `view.person.challenge` | object, or null | yes | The person's outstanding registration challenge (#1955): the text to sign with `gpg --clearsign`. |
+| `view.person.challenge.expiresAt` | string | yes | When it lapses, ISO 8601. |
+| `view.person.challenge.text` | string | yes |  |
+| `view.person.key` | object, or null | yes | The person's registered OpenPGP public key (#1955). |
+| `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
+| `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
+| `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.person.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.person.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.person.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.person.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.person.key.attested.keys[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.person.key.attested.missing[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.person.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.person.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
+| `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
+| `view.person.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
+| `view.person.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
+| `view.person.key.fingerprint` | string | yes | The fingerprint, lower-case hex: 40 characters for a v4 key, 64 for a v6 one. |
+| `view.person.key.registeredAt` | string | yes | When it was registered, ISO 8601. |
+| `view.person.key.registeredVia` | string | yes | Where: `portal` or `api`. |
+| `view.person.key.userIds` | list | yes | The user ids that carried the entry's address when it was registered. |
+| `view.person.key.userIds[]` | string |  |  |
+| `view.person.key.version` | integer | yes | The key version, 4 or 6. |
+| `view.person.mail` | string | yes | The address on the person's entry. |
+| `view.person.mailEncryption` | object | yes | How mail to the person is encrypted (#1955). |
+| `view.person.mailEncryption.choice` | string | yes | `none`, `openpgp` or `smime`. |
+| `view.person.mailEncryption.openpgpUsable` | boolean | yes | Whether the registered OpenPGP key has an encryption key valid now. |
+| `view.person.mailEncryption.smimeCertificate` | object, or null | yes |  |
+| `view.person.mailEncryption.smimeCertificate.pem` | string |  |  |
+| `view.person.mailEncryption.smimeCertificate.serial` | string | yes |  |
+| `view.person.mailEncryption.smimeCertificate.subject` | string | yes |  |
+| `view.person.mailEncryption.smimeProblem` | string | yes | Why no S/MIME certificate on the entry can receive, in English; empty otherwise. |
+| `view.person.mailEncryption.smimeUsable` | boolean | yes | Whether the person's userSMIMECertificate holds a certificate that can receive now. |
+| `view.person.username` | string | yes |  |
+| `view.person.wkd` | object | yes | The person's Web Key Directory publication (#1955). |
+| `view.person.wkd.domainServed` | boolean | yes | Whether the domain of the person's address is one the realm's directory serves. |
+| `view.person.wkd.enabled` | boolean | yes | Whether the realm answers the Web Key Directory (`openpgp.wkd`). |
+| `view.person.wkd.hash` | string | yes | The hashed local part of the person's address, z-base-32. |
+| `view.person.wkd.optedIn` | boolean | yes | Whether the person chose to publish their key. |
+| `view.person.wkd.published` | boolean | yes | Whether it is answered now: a key, the choice, the realm's switch and a domain the realm serves. |
+| `view.person.wkd.url` | string | yes | The advanced method's URL for the address; empty without one. |
+| `view.user` | string | yes | The person asked about; empty for none. |
+| `view.wkd` | object | yes | The realm's Web Key Directory: its switch and the domains it serves. |
+| `view.wkd.domains` | list | yes |  |
+| `view.wkd.domains[]` | string |  |  |
+| `view.wkd.enabled` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**404**: No such person in this realm.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**500**: The act verified but could not be written, or threw.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
 
 ## POST /admin-api/openpgp/challenge
 
@@ -6972,6 +6997,16 @@ Scope: `admin:write`.
 | `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.person.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.person.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.person.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.person.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.person.key.attested.keys[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.person.key.attested.missing[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.person.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.person.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.person.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.person.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -7104,6 +7139,16 @@ Scope: `admin:write`.
 | `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.person.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.person.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.person.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.person.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.person.key.attested.keys[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.person.key.attested.missing[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.person.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.person.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.person.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.person.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -7235,6 +7280,16 @@ Scope: `admin:write`.
 | `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.person.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.person.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.person.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.person.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.person.key.attested.keys[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.person.key.attested.missing[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.person.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.person.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.person.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.person.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -7328,7 +7383,7 @@ Scope: `admin:write`.
 
 **Register a person's OpenPGP key on their proof (#1955)**
 
-`publicKey` (one armored public key) and `signed` (the person's outstanding challenge signed with `gpg --clearsign`): the key must be neither revoked nor expired, use an algorithm `openpgp.algorithms` names (RFC 9980 composites ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ML-KEM-768+X25519 and ML-KEM-1024+X448, then Ed25519, Ed448, ECDSA and ECDH on P-256 to P-521, X25519, X448, and RSA of `openpgp.minRsaBits`), carry a valid user id with the entry's address, and have signed exactly the challenge since it was issued. `openpgp.pqcOnly` narrows a new registration to the composites. It replaces any key the person had.
+`publicKey` (one armored public key) and `signed` (the person's outstanding challenge signed with `gpg --clearsign`): the key must be neither revoked nor expired, use an algorithm `openpgp.algorithms` names (RFC 9980 composites ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ML-KEM-768+X25519 and ML-KEM-1024+X448, then Ed25519, Ed448, ECDSA and ECDH on P-256 to P-521, X25519, X448, and RSA of `openpgp.minRsaBits`), carry a valid user id with the entry's address, and have signed exactly the challenge since it was issued. `openpgp.pqcOnly` narrows a new registration to the composites. It replaces any key the person had. With `attestation`, the device that generated the key is recorded with it, and reporting that device lost removes the key; an attestation that does not verify refuses the registration, and `openpgp.requireAttestation` refuses a key without one.
 
 **Mirrors** `POST /admin/openpgp` on the admin console.
 
@@ -7345,6 +7400,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `attestation` | string |  | A YubiKey's attestation of the key (#3148), as PEM: the certificate `ykman openpgp keys attest` writes for each key of it, and the device's own (`ykman openpgp certificates export att`). |
 | `publicKey` | string | yes | The armored OpenPGP public key. |
 | `signed` | string | yes | The person's challenge, signed with gpg --clearsign. |
 | `user` | string | yes | The person, by username. |
@@ -7368,6 +7424,16 @@ Scope: `admin:write`.
 | `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.person.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.person.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.person.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.person.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.person.key.attested.keys[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.person.key.attested.missing[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.person.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.person.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.person.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.person.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -7499,6 +7565,16 @@ Scope: `admin:write`.
 | `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.person.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.person.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.person.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.person.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.person.key.attested.keys[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.person.key.attested.missing[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.person.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.person.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.person.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.person.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -7631,6 +7707,16 @@ Scope: `admin:write`.
 | `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.person.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.person.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.person.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.person.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.person.key.attested.keys[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.person.key.attested.missing[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.person.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.person.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.person.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.person.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -7762,6 +7848,16 @@ Scope: `admin:write`.
 | `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.person.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.person.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.person.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.person.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.person.key.attested.keys[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.person.key.attested.missing[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.person.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.person.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.person.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.person.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |

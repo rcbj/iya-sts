@@ -35,6 +35,11 @@ const log = require('bunyan').createLogger({ name: 'agent_tool_policy',
 
 const NAME = 'agent-authorization';
 
+// What a door adds, for the attributes that are only on some questions.
+const ASKED = Object.freeze({ action: 'issue', scope: 'reports.read',
+  audience: 'https://archive.example', door: 'gnap', grant: 'refresh_token',
+  principalKind: 'person', approvalKind: 'none' });
+
 const FACTS = Object.freeze({
   agentId: 'urn:uuid:11111111-2222-4333-8444-555555555555',
   operation: 'read', resource: world.RESOURCE,
@@ -189,17 +194,21 @@ function catalogue(t, k) {
     [model.CATEGORY.ENVIRONMENT, { DELEGATION: 'relationshipId',
       DELEGATOR: 'delegator', PRINCIPAL: 'principal', DEPTH: 'depth',
       SESSION: 'sessionId', HOST: 'hostIds', RISK: 'risk',
-      APPROVAL: 'approval' }]];
+      APPROVAL: 'approval', DOOR: 'door', GRANT: 'grant',
+      PRINCIPAL_KIND: 'principalKind', APPROVAL_KIND: 'approvalKind' }],
+    [model.CATEGORY.ACTION, { ACTION: 'action' }],
+    [model.CATEGORY.RESOURCE, { SCOPE: 'scope', AUDIENCE: 'audience' }]];
   const seen = [];
   rows.forEach(function (row) {
     Object.keys(row[1]).forEach(function (name) {
-      const held = [].concat(FACTS[row[1][name]])[0];
+      const held = [].concat(Object.assign({}, FACTS,
+        ASKED)[row[1][name]])[0];
       denyOn(k, row[0], id[name], name === 'DEPTH' ? model.TYPE.INTEGER
         : text, String(held));
-      says(t, judge(k), 'STS-AGENT-0122', '7. denied for its ' + name);
+      says(t, judge(k, ASKED), 'STS-AGENT-0122', '7. denied for its ' + name);
       denyOn(k, row[0], id[name], name === 'DEPTH' ? model.TYPE.INTEGER
         : text, name === 'DEPTH' ? '9' : 'another');
-      says(t, judge(k), '', '7. and not for another ' + name);
+      says(t, judge(k, ASKED), '', '7. and not for another ' + name);
       seen.push(name);
     });
   });

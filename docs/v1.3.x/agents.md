@@ -166,7 +166,9 @@ The history keeps the last 16 changes. The audit log keeps them all.
 Revoking a delegation revokes every delegation granted under it, and ends the
 execution sessions opened on each of them. Every limit
 on a child is checked again at use against the parent as it is now. A chain
-is at most 64 delegations long.
+is at most 64 delegations long. The scopes, the audiences, the resources, the
+operations and the agents a delegation names are lists of at most 64 values, of
+at most 1024 characters each; a delegation with a longer one is refused.
 
 Revoke and terminate keep the entry. They do not delete it.
 
@@ -239,7 +241,7 @@ answers:
 | `permitAgentAdministration` | `yes` | `no` refuses every one of these operations |
 | `ownerAgentActions` | every act but `create` | What an owner or an operator may do to an agent |
 | `ownerAgentHostActions` | `read, place, restore, update` | What an owner or an operator of a host may do to it and to the holds on it |
-| `operatorProtectedAttributes` | `owner, sponsor, operators, owners` | What an operator may not change |
+| `operatorProtectedAttributes` | `owner, sponsor, operators, owners, roles` | What an operator may not change |
 | `forbidLiftingOwnHold` | `yes` | Whether a person is refused who lifts the hold on themselves, an administrator included |
 
 An agent, and a token an agent acts with, administers nothing.
@@ -389,9 +391,21 @@ decides as it does for everybody:
 
 1. **The delegation.** A live delegation to the agent names the operation and
    the resource. Nothing else can add one: not a capability, not a policy and
-   not the request.
+   not the request. This rule is a policy built into the service, which nobody
+   can edit.
 2. **The policy `agent-authorization`** of the realm. It can refuse an action
    that a delegation covers.
+
+**The same two policies decide an agent's tokens**: whether one is issued, with
+what in it, whether it is renewed, and whether it is still good each time it
+is used, at introspection, at UserInfo and at the service's own APIs. So an
+edit of `agent-authorization` that denies an agent stops the tokens it already
+holds, and they are good again if the edit is undone before they expire. This
+covers token exchange, a person's sign-in to the agent, assertion grants, the
+agent's own client credentials, GNAP and WS-Trust. A client that is not an
+agent's is not asked about. An agent that asks for its own token acts for
+nobody, so it needs no delegation and no host. Its lifecycle, its workload
+evidence, its risk and a hold at any host it has still decide.
 
 The realm reads the rest from its own records: the owner, the sponsor, the
 lifecycle, the depth of the delegation, the host and its holds, the execution
@@ -506,15 +520,53 @@ An owner or an operator is a person or a group in the realm's directory, by
 name or distinguished name. `update` changes them, and the last owner cannot
 be removed. `delete` removes the host, its sessions and its holds. All
 three need `admin:write` and are audited. A host's owners and operators who
-are not administrators work in the user portal, where an operator can
-change neither the owners nor the operators.
+are not administrators work in the user portal. An owner, or a member of a
+group that owns the host, changes its owners, operators and roles there. An
+operator sees the host and changes none of the three. A client id belongs to
+one host: a second host that names it is refused.
 
 `GET /admin-api/agent-hosts` lists the hosts with their session counters:
 `live` now, and `unique` over the host's life. `?host=<id>` is one host.
-A session is opened by the host's own authentication, so
-`open-session` always refuses. `end-session` ends one.
 
 A realm holds at most 1000 hosts.
+
+### Host sessions
+
+**A session opens when the host's own OAuth client authenticates**, by any
+method the client may use: a secret, a signed assertion, a client
+certificate, GNAP's key proof, or a WS-Trust credential in product mode. A
+client registered as public opens one with the device grant, where the
+person who approves the device is who authenticates. Nothing a request says
+opens one, so `open-session` always refuses.
+
+There is one session for each grant. A refresh continues it. It ends when
+its refresh token expires or is revoked. A grant with no refresh token ends
+a day after it was last used, or when its token is revoked. A host that
+exchanges other people's tokens works in the session it used last.
+`end-session` ends one, and revokes the refresh token and the access tokens
+it rests on. A host has at most 1000 live sessions: one more ends the one
+used longest ago. The last 5000 are kept, and `unique` counts them all.
+
+## Agent metrics
+
+`GET /admin-api/metrics` has the realm's agent figures in `agents`, and
+**Metrics → Agents** in the console draws the same ones. They are counters,
+kept as the service's other counters are. They decide nothing.
+
+- `unique` is how many different agents the service has seen. An agent
+  counts once, and still counts after it is revoked, terminated or deleted.
+- `present` is how many have not ended: not revoked, not terminated, not
+  expired. `peakPresent` is the highest it has been.
+- `registered` and `destroyed`, execution sessions started and ended,
+  delegations recorded and revoked, tokens issued and refused,
+  authentications accepted and refused, access evaluations permitted and
+  denied, approvals requested and spent, and risk decisions.
+- `hostSessions` lists the 200 newest host sessions, each with its own
+  figures. They stay after the session ends, and a later session does not
+  reset them.
+
+Only an agent is counted. A client id, a person and any other workload are
+not.
 
 ## Restriction holds
 
@@ -525,7 +577,9 @@ agents on another host, carry on.
 `POST /admin-api/agent-holds/place` takes `userId` and `hostId`, and holds
 every agent acting for that person there. The person has to be in the realm's
 directory and the host in its register. From the moment it is answered, a
-request for a token is refused by every process and every node. `restore`
+request for a token is refused by every process and every node, and a token
+the agent already holds is not active. It is active again once the hold is
+lifted, if it has not expired. A hold on any host of the agent stops it. `restore`
 takes the `holdId` and clears it. A hold already restored is refused, and of
 several restores at once one succeeds. `check` answers whether an agent may
 proceed; a check that names no user is refused while anybody is held on that
@@ -556,13 +610,31 @@ hold is never lifted to make room.
 
 ## The workload-evidence link
 
-`POST /admin-api/agent-evidence/offer` mails a link that lasts fifteen
-minutes to the agent's owner, one of its operators or an administrator of
-the realm. Which of them the person is comes from the agent's entry and the
-administrators' group, and the address from their directory entry. `reveal`
-returns a second token for the link, once. `submit` spends the link with the
-text the person wrote. The person is the subject of the access token, and
-has to be the one the link was sent to.
+A person who knows what runs behind an agent's SPIFFE credential can say so
+from a mailed link, instead of an administrator recording it with
+`attestWorkload`. Both store the same record: the SHA-256 digest, the
+credential, when it was presented and when it expires. The text is not kept,
+and the digest confers no authority.
+
+`POST /admin-api/agent-evidence/offer` takes the `agentId` and an
+`addresseeDn`, and mails the link. The person has to be the agent's owner
+or in the group that owns it, one of its operators, or an administrator of
+the realm, and the message goes to the address their directory entry holds.
+The agent needs a SPIFFE credential that is not revoked. An address, a
+digest or a text on the request is refused. The answer is the offer's id and
+its expiry. No operation returns the link's token: it is in the message, and
+the service keeps its hash. Only an administrator, or the agent's owner or
+an operator, may offer one. The offer is in the audit log.
+
+The link opens the portal ([The workload-evidence
+page](user-facing-pages.md#the-workload-evidence-page)). It does not sign
+the person in: they sign in as themselves, and have to be the person it was
+sent to and still the agent's owner, an operator or an administrator. The
+link works once and for fifteen minutes by the server's clock. Evidence that
+is refused, such as text that was recorded before, does not use it up.
+
+The realm needs a mail transport ([Mail](mail.md)). Without one, the offer is
+refused.
 
 ## Across a cluster
 

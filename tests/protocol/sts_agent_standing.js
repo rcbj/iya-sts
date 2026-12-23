@@ -393,13 +393,7 @@ async function payment(w, alice) {
 async function heldAndFailed(w, alice, agent) {
   log.debug('Entering heldAndFailed().');
   const inside = { details: { reason: 'expired', megabytes: '2' } };
-  const host = (await kit.call('GET', BASE + '/admin-api/agent-hosts?per=50'))
-    .json;
-  const mine = (host.hosts || host.rows || []).filter(function (one) {
-    return one.clientId === agent.client;
-  })[0];
-  assert.ok(mine, 'the agent has no host');
-  const holdId = await kit.hold(BASE, w.dn, mine.id);
+  const holdId = await kit.hold(BASE, w.dn, agent.host);
   const stopped = await agent.act(inside);
   await kit.admin(BASE, '/agent-holds/restore', { holdId: holdId });
   let row = (await rowsOf(agent))[0];

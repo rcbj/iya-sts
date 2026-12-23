@@ -304,6 +304,7 @@ function root(delegator, delegate, sponsor, extra) {
     scopes: [READ],
     heldScopes: [READ],
     audiences: [AUDIENCE],
+    operations: ['read'],
     expiresAt: FUTURE,
     approval: 'ciba',
     depth: 3,
@@ -383,7 +384,7 @@ async function heldAuthority(aliceDn, bobDn) {
     });
   const child = { delegator: urnFirst, delegate: urnSecond,
     sponsor: bobDn, parent: given.body.relationship.id,
-    scopes: [PAY], expiresAt: SOONER, depth: 1 };
+    scopes: [PAY], operations: ['read'], expiresAt: SOONER, depth: 1 };
   await done('roles/remove-member', holder);
   const lost = await act('grant', child);
   check('once the role is gone the agent cannot pass the scope on',
@@ -437,7 +438,7 @@ async function heldAudience(aliceDn, bobDn) {
   const id = given.body.relationship.id;
   const child = { delegator: first, delegate: second, sponsor: bobDn,
     parent: id, scopes: [READ], audiences: [VAULT_API],
-    expiresAt: SOONER, depth: 1 };
+    operations: ['read'], expiresAt: SOONER, depth: 1 };
   await done('roles/remove-member', holder);
   const lost = await act('grant', child);
   const row = await read(id);
@@ -598,7 +599,7 @@ async function widening(aliceDn, bobDn) {
     parent.text.slice(0, 400));
   const child = { delegator: a, delegate: b, sponsor: bobDn,
     parent: parent.body.relationship.id, scopes: [READ],
-    expiresAt: SOONER };
+    operations: ['list'], expiresAt: SOONER };
   const wider = [{ resources: [AUDIENCE, OTHER] },
     { operations: ['list', 'delete'] },
     { notBefore: '2020-01-01T00:00:00Z' }];
@@ -657,7 +658,8 @@ async function atOnce(aliceDn, bobDn) {
   const id = parent.body.relationship.id;
   const child = function (to) {
     return act('grant', { delegator: a, delegate: to, sponsor: bobDn,
-      parent: id, scopes: [READ], expiresAt: SOONER, depth: 1 });
+      parent: id, scopes: [READ], operations: ['read'],
+      expiresAt: SOONER, depth: 1 });
   };
   const all = await Promise.all([child(kids[0]), act('revoke', { id: id }),
     child(kids[1])]);
@@ -837,6 +839,7 @@ async function main() {
     parent: parentId,
     scopes: [READ],
     heldScopes: [READ],
+    operations: ['read'],
     expiresAt: SOONER
   };
   const wider = await act('grant', Object.assign({}, childBase, {
@@ -909,6 +912,7 @@ async function main() {
     parent: childId,
     scopes: [READ],
     heldScopes: [READ],
+    operations: ['read'],
     expiresAt: SOONER,
     depth: 1
   });

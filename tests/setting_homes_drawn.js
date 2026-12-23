@@ -180,8 +180,9 @@ async function runBody(t) {
           JSON.stringify([pages['/admin/openpgp'] || null,
                           pages['/admin/hardware-tokens'] || null]));
   // #2446: one offer switch on OpenPGP, PIV, SSH user certificates and
-  // Hardware tokens. YubiKey OTP and OATH tokens are unchanged.
-  t.check(keysOf('OpenPGP').length === 9 && keysOf('PIV').length === 9 &&
+  // Hardware tokens. YubiKey OTP and OATH tokens are unchanged. #3148: two
+  // on OpenPGP for a key's attestation.
+  t.check(keysOf('OpenPGP').length === 11 && keysOf('PIV').length === 9 &&
           keysOf('YubiKey OTP').length === 3 &&
           keysOf('OATH tokens').length === 4 &&
           keysOf('SSH user certificates').length === 8 &&
