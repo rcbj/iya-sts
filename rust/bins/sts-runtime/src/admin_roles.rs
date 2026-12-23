@@ -10,9 +10,7 @@
 //! ([`RolePep::preview`]), over the registers the acts write, so it is
 //! decided as an issuance would be and nothing is audited or counted.
 //!
-//! **NOT HERE YET**: an eligibility policy written as ALFA is refused (there
-//! is no ALFA reader in Rust), and an application's passkey profile is not
-//! asked whether it wants a device-bound session, which the enforcement
+//! **NOT HERE YET**: an application's passkey profile is not asked whether it wants a device-bound session, which the enforcement
 //! point reads as "no" with a line in the log.
 
 use std::sync::Arc;
@@ -24,9 +22,10 @@ use sts_core::settings::Settings;
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::paging::{Options, Paging};
 use sts_mgmt_api::setup::Setup;
+use sts_pap::admin::description_of;
 use sts_pdp::eligibility::{
-    Eligibility, EligibleRoles, Question, RoleEligibility,
-    RoleRow as EligibleRole,
+    Eligibility, EligibleRoles, PolicySource, Question, Refusal,
+    RoleEligibility, RoleRow as EligibleRole,
 };
 use sts_pdp::issuance::KINDS;
 use sts_pdp::ports::{Asked as Read, Fault, SignInFacts};
@@ -635,21 +634,30 @@ impl rp::RolePolicies for ConsoleRoles {
         };
         // Both given is no source, as neither is: the register's own order
         // (an unknown role and a static one first) is `set_policy()`'s.
-        let both = !document.trim().is_empty() && !alfa.trim().is_empty();
-        let document = if both { String::new() } else { document };
-        let only_alfa = document.trim().is_empty() && !alfa.trim().is_empty();
-        if only_alfa && !both {
-            return refused(
-                codes::STS_XACML_0037,
-                "This server does not read ALFA yet. Send the policy as \
-                 `document` (XACML 3.0 XML)."
-                    .to_string(),
-            );
-        }
+        let is_alfa = !alfa.trim().is_empty();
+        let both = is_alfa && !document.trim().is_empty();
+        let source = || {
+            if both || !is_alfa {
+                let document = if both { "" } else { document.as_str() };
+                return Ok(PolicySource {
+                    document: document.to_string(),
+                    ..PolicySource::default()
+                });
+            }
+            let policy = sts_pap::alfa::parse(&alfa).map_err(|why| {
+                Refusal::new(codes::STS_XACML_0037, "unparseable", why)
+            })?;
+            Ok(PolicySource {
+                document: sts_xacml::xml::write_policy(&policy),
+                description: Some(description_of(&policy).to_string())
+                    .filter(|said| !said.is_empty()),
+                is_alfa,
+            })
+        };
         let realm_id = realm::current_id();
         match self
             .eligibility
-            .set_policy(&realm_id, role, &document, actor)
+            .set_policy_from(&realm_id, role, &source, actor)
         {
             Ok(Ok(set)) => rp::Marked::plain(json!({
                 "ok": true, "policy": set.policy, "created": set.is_created,

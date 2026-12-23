@@ -151,6 +151,16 @@ pub(crate) fn holder_of(
     Ok(holds.then(|| application.clone()))
 }
 
+/// A policy's own description; empty for none.
+/// A hot path, so it carries no span (the logging rule's exemption).
+pub fn description_of(policy: &PolicyNode) -> &str {
+    match policy {
+        PolicyNode::Policy(p) => &p.description,
+        PolicyNode::PolicySet(s) => &s.description,
+        _ => "",
+    }
+}
+
 impl PolicyAdmin {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(
@@ -240,11 +250,7 @@ impl PolicyAdmin {
         policy: &PolicyNode,
     ) -> Asked<Result<bool, Refused>> {
         let document = write_policy(policy);
-        let description = match policy {
-            PolicyNode::Policy(p) => p.description.clone(),
-            PolicyNode::PolicySet(s) => s.description.clone(),
-            _ => String::new(),
-        };
+        let description = description_of(policy).to_string();
         self.store.change(realm, |now| {
             let is_root = now.rows()?.root().is_none();
             let options = WriteOptions {
