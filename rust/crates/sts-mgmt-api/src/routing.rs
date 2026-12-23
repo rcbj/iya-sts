@@ -159,6 +159,8 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
             Some(Handler::GroupsAction)
         }
         Operation::BuildPkiChain
+        | Operation::IssuePkiKeyPair
+        | Operation::RevokePkiKeyPair
         | Operation::RevokePkiCertificate
         | Operation::ReleasePkiCertificateHold
         | Operation::CreateAcmeEab

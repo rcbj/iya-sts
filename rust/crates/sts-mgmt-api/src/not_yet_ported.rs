@@ -350,8 +350,6 @@ macro_rules! not_yet_ported {
         | Operation::RemoveSignerTrustAnchor
         | Operation::RecheckPinnedCertificates
         | Operation::SetParanoidPkiRow
-        | Operation::IssuePkiKeyPair
-        | Operation::RevokePkiKeyPair
         | Operation::UploadPkiCertificate
         | Operation::ClearPkiChain
         | Operation::IssuePkiCertificate

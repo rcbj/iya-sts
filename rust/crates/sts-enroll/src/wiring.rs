@@ -48,8 +48,10 @@ use sts_threads::crypto::{CryptoPool, PoolError};
 
 use crate::acme::store::AcmeStore;
 use crate::acme::Acme;
+use crate::assertion_keys::AssertionKeys;
 use crate::core::{Core, CoreDeps};
 use crate::est::{Est, EstStore};
+use crate::holder_lock::{HolderLock, Stored};
 use crate::ports::{
     Application, Applications, Entries, EntryRead, PasswordVerdict, Passwords,
     Quiet, Roles, Roster,
@@ -229,6 +231,22 @@ impl Entries for DirectoryEntries {
                     _ => None,
                 }
             })
+            .filter(|(id, _)| !id.is_empty())
+            .collect()
+    }
+
+    // One walk, for the page that lists them.
+    fn people_holding(&self, names: &[&str]) -> Vec<(String, EntryRead)> {
+        let (realm, base) = self.realm();
+        let users = format!(",ou=users,{}", base).to_lowercase();
+        self.directory
+            .realm_entries(&realm)
+            .into_iter()
+            .filter(|(key, e)| {
+                key.ends_with(&users)
+                    && names.iter().any(|name| !first(e, name).is_empty())
+            })
+            .map(|(_, e)| (first(&e, "uid"), read_of(&e)))
             .filter(|(id, _)| !id.is_empty())
             .collect()
     }
@@ -540,6 +558,25 @@ pub struct Families {
     /// What the three have done (`enrollment_monitor.ts`), for the monitor
     /// views; the same instance the core records through.
     pub monitor: Arc<crate::monitor::EnrollmentMonitor>,
+    /// The key pairs people sign assertions about themselves with.
+    pub assertion_keys: AssertionKeys,
+}
+
+/// The holder lock's store: this node's writes, and the others'.
+struct HolderStore(Arc<Persistence>);
+
+impl Stored for HolderStore {
+    fn catch_up(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            // None where there is no store to share with anybody.
+            if self.0.sync_now().await.is_none() {
+                tracing::debug!("holder lock: nothing to catch up with.");
+            }
+        })
+    }
+    fn commit(&self) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(self.0.settle_writes())
+    }
 }
 
 impl EnrollStack {
@@ -618,7 +655,19 @@ impl EnrollStack {
                 Arc::new(MemoryBuckets::default()),
             )),
         });
+        let assertion_keys = AssertionKeys {
+            entries: core.d.entries.clone(),
+            authority: core.d.authority.clone(),
+            settings: core.d.settings.clone(),
+            keystore: core.d.keystore.clone(),
+            signals: core.d.signals.clone(),
+            lock: HolderLock {
+                claims: core.d.claims.clone(),
+                stored: Arc::new(HolderStore(parts.persistence.clone())),
+            },
+        };
         Arc::new(Families {
+            assertion_keys,
             acme: Acme::new(core.clone(), self.acme.clone()),
             est: Est::new(core.clone(), self.est.clone()),
             scep: Scep::new(core.clone(), self.scep.clone()),
