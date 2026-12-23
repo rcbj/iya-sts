@@ -455,6 +455,9 @@ impl Gnap {
             d.persistence.clone(),
             crate::solo::AuditedEffects::new(
                 d.audit.clone(),
+                d.trust.door.clone(),
+                d.settings.clone(),
+                d.mode.clone(),
                 d.signals.clone(),
                 // This family writes no GNAP member of an application.
                 Default::default(),

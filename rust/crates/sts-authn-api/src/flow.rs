@@ -202,6 +202,14 @@ pub struct SignIn {
     pub post_login: Arc<dyn PostLogin>,
 }
 
+/// The issuance policy's sentence, as the screen says it.
+fn gate_sentence(gate: &Json) -> Sentence {
+    Sentence::stored(
+        text(gate.get("why")),
+        gate.get("message").unwrap_or(&Json::Null),
+    )
+}
+
 impl SignIn {
     // -------------------------------------------------------------------
     // The clocks.
@@ -796,7 +804,7 @@ impl SignIn {
                     self.screen_refused(
                         call,
                         &mut record,
-                        text(gate.get("why")),
+                        gate_sentence(&gate),
                         400,
                         false,
                         false,
@@ -1252,7 +1260,15 @@ impl SignIn {
                 .marked(codes::STS_AUTHN_0201);
         }
         let gate = self.facts.gate_session(&application, username, true);
-        if gate.get("allowed") != Some(&Json::Bool(true)) {
+        // BEFORE A KEY HAS ANSWERED NOBODY HAS AUTHENTICATED, and who holds
+        // no passkey was given a ceremony: a refusal here would tell a
+        // stranger that this name holds one, and which roles it has. The
+        // session's start asks the policy again, once the key has answered.
+        let unproven =
+            passwordless && self.facts.predicate("hidesPasskeyHolders");
+        if gate.get("allowed") != Some(&Json::Bool(true))
+            && (!unproven || truthy(gate.get("retiring")))
+        {
             tracing::info!(
                 "authn: the issuance policy refused a session for \"{}\" at \
                  \"{}\". {}",
@@ -1269,7 +1285,7 @@ impl SignIn {
                 .screen_refused(
                     call,
                     &mut record,
-                    text(gate.get("why")),
+                    gate_sentence(&gate),
                     400,
                     false,
                     false,
@@ -1646,7 +1662,10 @@ impl SignIn {
         .contains(&code)
             && !why.is_empty();
         let message = if says {
-            why.into()
+            match said.get("refusedMessage") {
+                Some(message) => Sentence::stored(why, message),
+                None => why.into(),
+            }
         } else {
             SignIn::failed_for(username)
         };

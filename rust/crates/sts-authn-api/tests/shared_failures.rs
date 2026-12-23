@@ -9,6 +9,8 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)] // tests
 
+mod gate;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
@@ -84,6 +86,7 @@ async fn node(
     }
     directory.put("default", e);
     let stack = SignInStack::declare(RuntimeParts {
+        gate: Arc::new(gate::Gate::Everybody),
         signals: Arc::new(sts_credentials::ports::NoSignals),
         transactions: sts_transactions::Transactions::new(
             sts_transactions::Parts::alone(settings.clone()),
