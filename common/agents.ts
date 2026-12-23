@@ -1782,8 +1782,16 @@ class Agents {
     let act = claims && claims.act;
     while (act && typeof act === 'object') {
       const sub = String(act.sub || '');
-      out.push(act.iss && act.iss !== claims.iss ?
-        { issuer: String(act.iss), subject: sub } : sub);
+      if (act.iss && act.iss !== claims.iss) {
+        out.push({ issuer: String(act.iss), subject: sub });
+      } else {
+        // Outside RFC 9700 mode the chain spells a client by its bare id,
+        // which alone is nobody: it is asked as the client as well.
+        out.push(sub);
+        if (sub && !/^urn:sts:client:/i.test(sub)) {
+          out.push('urn:sts:client:' + sub);
+        }
+      }
       act = act.act;
     }
     helpers.log.debug("Leaving Agents.partiesOf(). " + out.length);
