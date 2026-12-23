@@ -122,6 +122,8 @@ pub struct Stack {
     /// `tls.listenerKeys` (#162, #264): each node's own listener key, kept
     /// where minted state persists, keyed `<unit>@<node>`.
     pub listener_keys: SharedMap<Json>,
+    /// Who counts the policy decisions, and hears of a policy's change.
+    pub(crate) watch: Arc<crate::policy_watch::PolicyWatch>,
     /// `cluster.nodeName`, else the host name.
     pub node_name: String,
     /// SAML 2.0 (`10a`, #444 phase 7): its stores and the routes ported.
@@ -1037,7 +1039,11 @@ impl Stack {
             Arc::downgrade(&persistence),
             threads.crypto.clone(),
         );
-        let watch = crate::policy_watch::PolicyWatch::new();
+        let watch = crate::policy_watch::PolicyWatch::new(
+            &lifecycle,
+            &handles,
+            &persistence,
+        );
         let policies = Arc::new(crate::family_kerberos::policy::Policies::new(
             Arc::new(crate::family_kerberos::policy::World {
                 watch: watch.clone(),
@@ -1277,6 +1283,7 @@ impl Stack {
             serial: admin_stack.serial.clone(),
             caches: caches.clone(),
             clustered,
+            points: admin_stack.points.clone(),
             selected,
             forgetters: forgetters.clone(),
             transactions: transactions.clone(),
@@ -1343,6 +1350,7 @@ impl Stack {
             admin: admin_stack,
             back_links,
             listener_keys,
+            watch,
             node_name,
             saml,
             families,

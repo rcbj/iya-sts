@@ -70,7 +70,7 @@ pub const EDITOR_ACTIONS: [&str; 35] = [
     "edit-reference",
 ];
 
-/// `PEP_ACTIONS`: the remote enforcement points' acts, which are not here.
+/// `PEP_ACTIONS`: the remote enforcement points' acts ([`crate::peps::acts`]).
 pub const PEP_ACTIONS: [&str; 22] = [
     "enable-pep",
     "disable-pep",
@@ -96,7 +96,7 @@ pub const PEP_ACTIONS: [&str; 22] = [
     "generate-pep-route-policy",
 ];
 
-/// `CLUSTER_ACTIONS`: their clusters' acts, which are not here either.
+/// `CLUSTER_ACTIONS`: their clusters' acts.
 pub const CLUSTER_ACTIONS: [&str; 12] = [
     "create-pep-cluster",
     "delete-pep-cluster",

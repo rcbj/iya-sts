@@ -66,6 +66,7 @@ pub mod device;
 pub mod exchange;
 mod exchange_assertion;
 pub mod pre_authorized;
+pub mod proxied;
 
 /// What a token request is.
 #[derive(Debug, Clone, Default)]

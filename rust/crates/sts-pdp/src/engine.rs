@@ -74,6 +74,10 @@ impl Engine {
         self.registers.as_ref()
     }
 
+    pub fn information(&self) -> &dyn Information {
+        self.information.as_ref()
+    }
+
     /// The repository this decision is made from.
     pub fn snapshot(&self, realm: &str) -> Asked<Arc<Snapshot>> {
         self.store.snapshot(realm)

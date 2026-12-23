@@ -60,6 +60,7 @@ const DEPARTS: &[&str] = &[
     "crates/sts-oauth/src/grants.rs|independent",
     "crates/sts-oauth/src/minted.rs|later stands",
     "crates/sts-oauth/src/revocation.rs|independent",
+    "crates/sts-pap/src/monitor.rs|independent",
 ];
 
 /// `file|function|call`.

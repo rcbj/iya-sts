@@ -62,7 +62,7 @@ use sts_trust::Fault;
 mod clients;
 mod signers;
 
-pub(crate) use clients::Identity;
+pub(crate) use clients::{common_name_of, Identity};
 pub(crate) use signers::{alone, hex_of, NamedBy, SignedBy, StoredOn, Unknown};
 
 use crate::outbound::{

@@ -286,6 +286,7 @@ impl FirstStart {
         }
         self.builder.dir.write_back();
         seeder.seed_account(&one.id);
+        seeder.remote_peps.everybody(&one.id, "startup");
         let done = self.password(&one.id)?;
         seeder.report_closed_console(&one.id);
         Ok(done)
