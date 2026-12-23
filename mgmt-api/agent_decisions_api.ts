@@ -117,7 +117,7 @@ class AgentDecisionsApi {
     const { log } = this.deps;
     log.debug("Entering AgentDecisionsApi.buildRoutes().");
     const self = this;
-    const table: IyaApi.AdminRow[] = [
+    const ROUTES: IyaApi.AdminRow[] = [
       { method: 'GET', path: PATH, tag: 'Directory',
         operationId: 'getAgentDecisions',
         mirrors: 'GET /admin/agent-decisions', parameters: QUERY.slice(),
@@ -126,7 +126,7 @@ class AgentDecisionsApi {
         } }
     ];
     log.debug("Leaving AgentDecisionsApi.buildRoutes().");
-    return table;
+    return ROUTES;
   }
 }
 
