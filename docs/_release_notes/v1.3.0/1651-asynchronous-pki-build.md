@@ -2,6 +2,7 @@
 title: "A certificate authority build can answer at once"
 kind: added
 issue: 1651
+pr: 3170
 ---
 `POST /admin-api/pki/build`, `build-scope` and `recertify` take `"async": true`
 and answer 202 with a run id; `GET /admin-api/pki/run` answers how the run
