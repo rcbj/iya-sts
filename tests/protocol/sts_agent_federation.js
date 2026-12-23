@@ -101,21 +101,26 @@ async function main() {
     return second.world.token(second.agent.client, Object.assign({
       resource: second.world.audience, scope: exchanges.SCOPE }, form));
   };
-  await kit.refusedAs(second.base, 'STS-AGENT-0602', function () {
-    return present({ grant_type: platforms.GRANT,
-      assertion: first.token });
-  }, refused('invalid_grant'));
+  // A platform's registration declares nobody whose assertions are about
+  // people, so these two are from an issuer this realm does not know.
+  const plain = await present({ grant_type: platforms.GRANT,
+    assertion: first.token });
   job.check('1. the first realm\'s token is no assertion about its person',
-    function () {});
-  for (const type of ['jwt', 'access_token']) {
-    await kit.refusedAs(second.base, 'STS-AGENT-0602', function () {
-      return present({ grant_type: exchanges.EXCHANGE,
-        subject_token: first.token,
-        subject_token_type: exchanges.TYPE + type });
-    }, refused('invalid_request'));
-    job.check('1. nor is it a subject_token of type ' + type,
-      function () {});
-  }
+    function () {
+      assert.ok(refused('invalid_grant')(plain), plain.text.slice(0, 300));
+    });
+  const typed = await present({ grant_type: exchanges.EXCHANGE,
+    subject_token: first.token, subject_token_type: exchanges.TYPE + 'jwt' });
+  job.check('1. nor is it a subject_token of type jwt', function () {
+    assert.ok(typed.status === HttpStatus.BAD_REQUEST &&
+      !typed.json.access_token, typed.text.slice(0, 300));
+  });
+  await kit.refusedAs(second.base, 'STS-AGENT-0602', function () {
+    return present({ grant_type: exchanges.EXCHANGE,
+      subject_token: first.token,
+      subject_token_type: exchanges.TYPE + 'access_token' });
+  }, refused('invalid_request'));
+  job.check('1. nor one of type access_token', function () {});
   const seen = await kit.call('POST', second.base + '/oauth2/introspect',
     new URLSearchParams({ client_id: second.agent.client,
       client_secret: second.world.secretOf(second.agent.client),

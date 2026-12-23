@@ -116,15 +116,23 @@ async function world(base) {
       heldScopes: [SCOPE], audiences: [audience], operations: ['read'] });
   }
 
-  // Tries to delegate with no operation listed: refused when it is made, or
-  // stored and good for nothing. The answer of the service.
-  function empty(agent) {
+  // Tries to delegate with no operation listed, runs `use`, and answers what
+  // it did. The delegation is refused when it is made, or stored and good for
+  // nothing, and is revoked.
+  async function empty(agent, use) {
     log.debug('Entering empty().');
-    log.debug('Leaving empty().');
-    return kit.call('POST', base + '/admin-api/agent-delegations/grant', {
-      delegator: dn, delegate: agent.urn, sponsor: dn, scopes: [SCOPE],
+    const made = await kit.call('POST', base +
+      '/admin-api/agent-delegations/grant', { delegator: dn,
+      delegate: agent.urn, sponsor: dn, scopes: [SCOPE],
       heldScopes: [SCOPE], audiences: [audience], resources: [audience],
       operations: [], expiresAt: '2099-01-01T00:00:00Z' });
+    const answer = await use();
+    if (made.json.relationship) {
+      await kit.admin(base, '/agent-delegations/revoke',
+        { id: made.json.relationship.id });
+    }
+    log.debug('Leaving empty().');
+    return answer;
   }
 
   // An active agent with its client, its host and, unless `alone`, a live

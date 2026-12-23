@@ -156,8 +156,9 @@ async function refusals() {
     return redeem({ client_id: alone.client }, {}, alone.client);
   }, refused('access_denied'));
   const lone = await state.world.agent('empty', true);
-  await state.world.empty(lone);
-  const bare = await redeem({ client_id: lone.client }, {}, lone.client);
+  const bare = await state.world.empty(lone, function () {
+    return redeem({ client_id: lone.client }, {}, lone.client);
+  });
   job.check('3. nor does one whose delegation would list no operations',
     function () {
       assert.ok(bare.status === HttpStatus.BAD_REQUEST &&

@@ -140,6 +140,14 @@ function childMain() {
         wag({ cnf: { 'x5t#S256': 'C'.repeat(43) } }),
         { jkt: '', x5t: 'C'.repeat(43) });
 
+      // A registration of this realm's own issuer matches nothing: what this
+      // realm signs is judged as its own.
+      w.register({ name: 'Itself', profile: 'wag', issuer: w.ISSUER,
+        jwks: JSON.stringify(issuer.jwks), sponsor: 'alice-' + w.stamp,
+        host: robot.host });
+      await w.refusedFor('2. one this realm issued itself',
+        'STS-AGENT-0600', wag({ iss: w.ISSUER }));
+
       // --- 3. Tenants.
       const shared = w.outside.issuer('https://shared.agk.test/' + w.stamp);
       ['north', 'south'].forEach(function (tenant) {
@@ -199,6 +207,12 @@ function childMain() {
       '6. and the token is the agent\'s, on that delegation, with no ' +
       'refresh token and no longer life than the assertion',
       JSON.stringify(issued));
+      const beside = w.agent('beside');
+      await w.refusedFor('6. a grant through another agent\'s client',
+        'STS-AGENT-0352', wag(), { clientId: beside.client });
+      await w.accepted('6. a client that is no agent\'s, on no host, carries ' +
+        'one: the platform\'s host is the host', wag(),
+      { clientId: 'agk-tool-' + w.stamp });
       const joined = await w.accepted('6. another grant is valid', wag());
       note(joined && issued && joined.sessionId === issued.sessionId,
         '6. and runs in the session that is open');

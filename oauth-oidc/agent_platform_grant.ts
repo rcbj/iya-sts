@@ -367,14 +367,13 @@ class AgentPlatformGrant {
         'identifier and nothing else. The platform has to issue it for ' +
         input.issuer + '.');
     }
+    // `verified()` has asked `nbf`.
     const now = Math.floor(Date.now() / 1000);
     const skew = AgentPlatformGrant.skew();
     const longest = require('./assertion_grant').maxLifetimeSeconds() ||
       OauthOidcProperties.PLATFORM_ASSERTION_MAX_S;
     if (!number(claims.exp) || !number(claims.iat) ||
         claims.exp <= now - skew || claims.iat > now + skew ||
-        (claims.nbf !== undefined &&
-          (!number(claims.nbf) || claims.nbf > now + skew)) ||
         claims.exp - claims.iat > longest) {
       log.debug("Leaving AgentPlatformGrant.checked(). The times.");
       throw AgentPlatformGrant.time();

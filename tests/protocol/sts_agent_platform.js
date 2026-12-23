@@ -271,8 +271,9 @@ async function registered() {
   }, refused('access_denied'));
   job.check('6. a valid grant with no delegation behind it is refused',
     function () {});
-  await state.world.empty(worker);
-  const bare = await redeem({});
+  const bare = await state.world.empty(worker, function () {
+    return redeem({});
+  });
   job.check('6. nor is one whose delegation would list no operations',
     function () {
       assert.ok(bare.status === HttpStatus.BAD_REQUEST &&
