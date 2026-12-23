@@ -274,6 +274,11 @@ pub trait PolicyEnvironment {
         -> bool;
     /// `i18n.canonical(tag)`: the canonical BCP 47 tag, '' for none.
     fn canonical_locale(&self, tag: &str) -> String;
+    /// `i18n.answers(tag)`: whether a page can be drawn in the tag's
+    /// language. Nowhere, where no catalogue is in reach.
+    fn draws_locale(&self, _tag: &str) -> bool {
+        false
+    }
     /// The person editor's universe, or the reason it could not be asked.
     fn offered_attributes(
         &self,

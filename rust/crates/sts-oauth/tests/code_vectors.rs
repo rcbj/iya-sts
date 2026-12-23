@@ -730,6 +730,7 @@ async fn the_code_flow() {
             crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
             clock,
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
+                custom: None,
                 settings: settings.clone(),
                 clients: clients.clone(),
                 signer: signer.clone(),
@@ -753,6 +754,7 @@ async fn the_code_flow() {
             used: None,
             records: None,
             requested: None,
+            custom: None,
             delegation: None,
             acts: None,
             devices: None,

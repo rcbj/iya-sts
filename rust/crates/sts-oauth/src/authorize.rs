@@ -2982,6 +2982,7 @@ impl AuthorizationEndpoint {
                         with_access: types.iter().any(|t| t == "token"),
                         with_id: types.iter().any(|t| t == "id_token"),
                         scope_claims: types.len() == 1,
+                        claims: claims_request.clone(),
                     },
                 )
                 .await;

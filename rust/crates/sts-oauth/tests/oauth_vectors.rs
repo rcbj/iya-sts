@@ -553,6 +553,7 @@ async fn token_endpoint() {
                 used: None,
                 records: None,
                 requested: None,
+                custom: None,
                 delegation: None,
                 acts: None,
                 devices: None,

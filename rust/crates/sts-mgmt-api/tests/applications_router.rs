@@ -205,6 +205,7 @@ fn app_with(
         console: Arc::new(sts_mgmt_api::console::NoConsole),
         families,
         acts: Arc::new(sts_mgmt_api::acts::ProcessCounter::default()),
+        connections: Arc::new(sts_mgmt_api::tls_connection::NoConnections),
         facts: ProcessFacts {
             config_file: None,
             defaults_file: String::new(),

@@ -48,8 +48,13 @@ impl sts_oauth::clients::Clients for Declared {
         None
     }
     fn allowed_scopes_of(&self, client_id: &str) -> Option<Vec<String>> {
-        (client_id == "declares")
-            .then(|| vec!["openid".to_string(), "tickets".to_string()])
+        let held: &[&str] = match client_id {
+            "declares" => &["openid", "tickets"],
+            "manages" => &["ssf.manage"],
+            "reads" => &["ssf.read"],
+            _ => return None,
+        };
+        Some(held.iter().map(|one| one.to_string()).collect())
     }
 }
 
@@ -210,6 +215,23 @@ fn every_scope_of_this_services_own_apis_needs_a_declaration() {
     }
 }
 
+#[test]
+fn a_client_that_declares_ssf_manage_may_ask_for_ssf_read() {
+    let renamed = json!({ "ssf": { "authScopeWrite": "signals:write" } });
+    for file in [json!({}), json!({ "mode": "product" }), renamed] {
+        let w = world(file.clone());
+        let refused = |scope: &str, client: &str| {
+            policy(&w).refusal(scope, client).is_some()
+        };
+        assert!(!refused("ssf.read ssf.manage", "manages"), "{file}");
+        assert!(!refused("ssf.read", "reads"), "{file}");
+        assert!(refused("ssf.manage", "reads"), "{file}");
+        assert!(refused("ssf.read", "declares"), "{file}");
+        // Only a Shared Signals scope is covered by another.
+        assert!(refused("scim:read", "manages"), "{file}");
+    }
+}
+
 fn code_ttl(file: Json) -> f64 {
     let w = world(file);
     sts_oauth::grants::GrantStores::declare(
@@ -290,6 +312,7 @@ fn userinfo(w: &World, people: Arc<Dora>) -> UserInfo {
         used: None,
         records: None,
         requested: None,
+        custom: None,
         delegation: None,
         acts: None,
         devices: None,
@@ -305,6 +328,7 @@ fn userinfo(w: &World, people: Arc<Dora>) -> UserInfo {
 #[tokio::test]
 async fn userinfo_refuses_the_token_of_a_person_who_was_deleted() {
     let ask = |sub: &str| UserinfoAsk {
+        any_audience: false,
         base: "https://sts.example".into(),
         method: "GET".into(),
         htu: "https://sts.example/oauth2/userinfo".into(),

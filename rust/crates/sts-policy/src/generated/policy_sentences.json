@@ -1,0 +1,633 @@
+{
+ "sentences": {
+  "password": {
+   "minLength": "at least {{n}} characters",
+   "history": "not your current password or any of the {{n}} before it"
+  },
+  "authn": {
+   "firstFactors": "first factors: {{list}}",
+   "secondFactors": "second factors: {{list}}",
+   "param.none": "none",
+   "secondAlways": "a second factor is required of everybody",
+   "secondIfHeld": "a second factor is required of those who hold one",
+   "adminAlways": "administrators must set one up (the built-in administrator is offered one)",
+   "adminOffer": "administrators who hold none are offered one at each sign-in",
+   "adminAsked": "administrators are asked as everybody else is",
+   "emailTtl": "an emailed code or link is valid for {{n}} seconds",
+   "emailTtlInactive": "an emailed code or link is valid for {{n}} seconds — INACTIVE: this realm cannot send mail",
+   "attestedAlways": "every sign-in must end on a credential held on an attested hardware token (the built-in administrator excepted)"
+  },
+  "serviceAccount": {
+   "exempt": "service accounts are EXEMPT from the second factor",
+   "notExempt": "service accounts meet the second-factor rules everybody does",
+   "browser": "service accounts may sign in at a browser",
+   "noBrowser": "service accounts are refused at every browser sign-in",
+   "doors": "password doors: {{list}}",
+   "param.none": "none",
+   "rotation": "passwords rotate every {{days}} days, the previous one working for {{minutes}} minutes",
+   "noRotation": "an account that names a push destination rotates every {{days}} days, the previous one working for {{minutes}} minutes",
+   "owner": "every service account names an owner",
+   "noOwner": "a service account may have no owner"
+  },
+  "passkey": {
+   "usernameless": "a passkey may sign a person in with no username (user verification required)",
+   "noUsernameless": "every sign-in names the person first: no passkey sign-in without a username",
+   "requireUsernameless": "an application that signs in with a passkey alone asks for no username: a passkey sign-in with no username is the only way in",
+   "createPasskey": "\"Create a passkey\" asks for a discoverable credential (residentKey required)",
+   "securityKeyRequired": "\"Use a security key\" asks residentKey {{value}}, so it makes a discoverable credential too",
+   "securityKeyOther": "\"Use a security key\" asks residentKey {{value}}, so a key enrolled through it may need the username to sign in",
+   "deviceBound": "only device-bound passkeys: a synced (backup-eligible) passkey is refused at registration and at sign-in",
+   "synced": "synced (backup-eligible) passkeys are accepted",
+   "noPinLength": "no minimum PIN length is asked of a security key",
+   "pinLengthAccepted": "a security key must report a minimum PIN of at least {{n}} characters, at registration and at sign-in; a key that does not report is accepted",
+   "pinLengthRefused": "a security key must report a minimum PIN of at least {{n}} characters, at registration and at sign-in; a key that does not report is refused",
+   "attestationAtSignIn": "every passkey sign-in is held to the attestation rules in force",
+   "attestationAtRegistration": "the attestation rules are checked when a passkey is registered",
+   "hints": "\"Create a passkey\" hints {{passkey}}; \"Use a security key\" {{securityKey}}; a sign-in {{signIn}}",
+   "param.nothing": "nothing",
+   "enterpriseSerial": "a security key registers only with a trusted enterprise attestation naming a serial in the person's {{attribute}}",
+   "noEnterpriseSerial": "no security-key serial is checked",
+   "promptAttribute": "a passkey prompt shows the person's {{attribute}}",
+   "promptAttributeExtras": "a passkey prompt shows the person's {{attribute}}, and the service's name with its {{extras}}",
+   "promptName": "a passkey prompt shows the person's name as the sign-in knows it",
+   "promptNameExtras": "a passkey prompt shows the person's name as the sign-in knows it, and the service's name with its {{extras}}",
+   "chooseOne": "a person with several passkeys chooses one at sign-in",
+   "aggregate": "a person's passkeys are offered as one sign-in choice",
+   "postQuantumOff": "a passkey signs in and registers whatever its signature algorithm",
+   "postQuantumSignIn": "only a post-quantum (ML-DSA) passkey signs a person in; a classical one may still be registered",
+   "postQuantumEverywhere": "only a post-quantum (ML-DSA) passkey is registered or signs a person in",
+   "attestationAlgorithms": "a passkey registers only with a trusted attestation whose statement and certificate chain are signed with {{algorithms}}",
+   "recoveryAny": "an account recovery restores access at once, whatever passkey the person holds",
+   "recoveryNotWeaker": "after an account recovery, a person who holds a passkey reaches no application until a passkey satisfying this policy has signed them in",
+   "recoveryOperatorOnly": "a person who holds a passkey recovers their account only through an administrator, and then reaches no application until a passkey satisfying this policy has signed them in",
+   "registrationList": "a passkey registration offers {{algorithms}}, in that order, in place of the realm's list",
+   "registrationPqOnly": "a passkey registration offers only post-quantum (ML-DSA) algorithms, from {{algorithms}}, and no classical retry",
+   "registrationPqFirst": "a passkey registration offers post-quantum (ML-DSA) algorithms first and the classical ones after them, from {{algorithms}}",
+   "registrationClassicalOnly": "a passkey registration offers only classical algorithms, from {{algorithms}}: no post-quantum passkey is made",
+   "param.realmAlgorithms": "the realm's webauthn.algorithms",
+   "lanesBoth": "a person may hold a classical and a post-quantum passkey side by side, each under its own user handle",
+   "lanesOne": "a person holds their passkeys in one lane, whatever the realm's webauthn.pqcAlongsideClassical says",
+   "adminEnrolment": "an administrator may enrol a passkey for a person, in the administrator's own browser, verified as the person's own is",
+   "clientRules": "a passkey registration from {{rules}} offers no ML-DSA, where a classical passkey is allowed"
+  },
+  "locale": {
+   "drawnIn": "a page whose reader names no language a catalog answers is drawn in {{tag}}",
+   "drawnInUncatalogued": "a page whose reader names no language a catalog answers is drawn in {{tag}} — which no catalog answers, so its words are English and its dates and numbers are formatted for {{tag}}",
+   "populated": "a person created without a preferredLanguage is given {{tag}}",
+   "notPopulated": "a person created without a preferredLanguage is given none",
+   "mail": "mail to a person whose entry names no language is written in {{tag}}"
+  },
+  "attributes": {
+   "required": "a person in this realm must hold {{list}} to be created, and an edit may not take a value of any of them away",
+   "enforced": "enforced: this realm is in product mode, so every door that creates or edits a person refuses one without them",
+   "notEnforced": "not enforced: this realm is in development mode, where a person may be created with no more than a username",
+   "custom": "this realm defines {{n}} custom attribute(s): {{list}}",
+   "noCustom": "this realm defines no custom attribute",
+   "defined": "The custom attribute {{name}} is defined in this realm at {{dn}}. It may now be set on a person and required by this policy.",
+   "updated": "The custom attribute {{name}} is changed. Its syntax and whether it holds several values are as they were.",
+   "undefined": "The custom attribute {{name}} is no longer defined in this realm.",
+   "named": "it applies to a person who names it, or who is in a group that names it, where no other policy they name has a lower precedence than {{precedence}}"
+  },
+  "postLogin": {
+   "off": "nobody this profile reaches is asked anything after signing in",
+   "pqcMigration": "a person holding a classical passkey is asked, after signing in, to register a post-quantum (ML-DSA) passkey",
+   "methodUpgrade": "the ML-DSA passkey replaces the classical one in place, after the person uses the classical one once",
+   "methodAlongside": "the ML-DSA passkey is added beside the classical one",
+   "methodAutomatic": "the ML-DSA passkey is added beside the classical one where two lanes are offered, and replaces it in place where one is",
+   "attestationAny": "a passkey counts as post-quantum when its key algorithm is ML-DSA",
+   "attestationPq": "a passkey counts as post-quantum only when its key algorithm and its recorded attestation are post-quantum",
+   "fallbackClassical": "a person with no passkey whose device cannot make ML-DSA is offered a classical passkey instead",
+   "snooze": "Skip puts it off for {{days}} day(s)",
+   "grace": "after {{days}} day(s) from the first invitation Skip is gone and the sign-in is held until it is done",
+   "noGrace": "it can always be skipped",
+   "noPasskeyLeave": "a person holding no passkey is not asked",
+   "noPasskeyInvite": "a person holding no passkey is invited to register a post-quantum passkey, and may always skip it",
+   "noPasskeyRequire": "a person holding no passkey is asked to register a post-quantum passkey, and may skip it until the grace period ends",
+   "mailMigration": "a person whose mail is encrypted to a classical OpenPGP key or S/MIME certificate is asked, after signing in, to register a post-quantum (ML-KEM) one",
+   "mailOfferEither": "they may register an OpenPGP key or upload an S/MIME certificate",
+   "mailOfferOpenpgp": "they may register an OpenPGP key",
+   "mailOfferSmime": "they may upload an S/MIME certificate",
+   "mailNoKeyLeave": "a person whose mail is not encrypted is not asked",
+   "mailNoKeyInvite": "a person whose mail is not encrypted is invited to register a post-quantum key, and may always skip it",
+   "mailNoKeyRequire": "a person whose mail is not encrypted is asked to register a post-quantum key, and may skip it until the grace period ends",
+   "mailKeep": "a classical OpenPGP key a post-quantum one replaces is kept beside it, and published with it, for {{days}} day(s)",
+   "mailKeepNone": "a classical OpenPGP key a post-quantum one replaces is removed at once",
+   "pivReissue": "a person holding a PIV slot certificate ({{slots}}) is asked, after signing in, to enrol a new one",
+   "pivTriggerClassical": "a certificate is due when a classical CA signed it and this realm's EST Issuing CA is post-quantum",
+   "pivTriggerExpiring": "a certificate is due {{days}} day(s) before it expires",
+   "pivTriggerBoth": "a certificate is due when a classical CA signed it and this realm's EST Issuing CA is post-quantum, or {{days}} day(s) before it expires",
+   "pivTargetRekey": "a post-quantum subject key is asked for in each signature slot whose key is still classical; slot 9d is not asked, because a key-management key is a KEM and a KEM cannot sign this enrolment's certificate request",
+   "pivSuperseded": "the old certificate is revoked when the new one is first used to sign in",
+   "appliesTo": "applies where an application or a group names it (appPostLoginPolicy, stsPostLoginPolicy), at precedence {{precedence}}"
+  }
+ },
+ "view": {
+  "enforced": "ENFORCED. This realm is in product mode, so every password set here — at every door below — must meet the profile, and a new password may not repeat a remembered one.",
+  "notEnforced": "NOT ENFORCED. This realm is in development mode, where no password is checked at any door, so a rule about one would be a rule about a credential nothing reads. The history is still RECORDED, so a realm switched to product mode starts with one. A GENERATED password meets the profile in both modes.",
+  "generatorSource": "node's crypto.randomInt, rejection-sampled so that no character of the pool is likelier than another",
+  "generatorPools": [
+   "lowercase letters",
+   "uppercase letters",
+   "digits",
+   "symbols"
+  ],
+  "generatorDrawsUntil": "the password satisfies the profile, so every generated password is uniform over the passwords the profile accepts",
+  "doors": [
+   {
+    "door": "/admin/users/new and /admin/users (Set password)",
+    "via": "credentials.setPassword()"
+   },
+   {
+    "door": "POST /admin-api/users/create and /admin-api/users/set-password",
+    "via": "credentials.setPassword()"
+   },
+   {
+    "door": "/portal/password",
+    "via": "credentials.setPassword()"
+   },
+   {
+    "door": "/portal/activate (the first password a person sets)",
+    "via": "credentials.setPassword()"
+   },
+   {
+    "door": "an LDAP add or modify of userPassword on 389 or 636",
+    "via": "credentials.preparePassword()"
+   },
+   {
+    "door": "/authn/password-change (the change a sign-in requires; the application signed in to may name the policy)",
+    "via": "credentials.setPassword()"
+   },
+   {
+    "door": "/portal/reset-password (a reset link)",
+    "via": "credentials.setPassword()"
+   }
+  ],
+  "notDoors": "SCIM carries no password (this service advertises changePassword: false), and a password is never set by signing in. Passwords stored BEFORE a rule changed are not re-checked: nothing here holds a password in a form that could be, and the rule applies from the next change.",
+  "mailWhy": "This realm cannot send mail, so the two email mechanisms cannot be turned on and are never offered. Configure a transport on Server configuration > Mail."
+ },
+ "nistWarning": "NIST SP 800-63B-4 section 3.1.3.1: \"Email SHALL NOT be used for out-of-band authentication\", because a mailbox may be reached with a password alone, and mail may be read in transit or rerouted. Off by default for that reason; turn it on only where that is an accepted risk.",
+ "mechanisms": [
+  {
+   "id": "password",
+   "what": "A password on the sign-in screen. As a SECOND factor it is the password asked for after a wallet or other passwordless first factor."
+  },
+  {
+   "id": "passkey",
+   "what": "Any passkey (WebAuthn credential) the person holds, signing them in with no password. A passkey has no role: this row says, at each sign-in, whether any of them may be a first factor in this realm, unless the first factors of the authentication policy an application names (appAuthnPolicy) say otherwise."
+  },
+  {
+   "id": "securityKey",
+   "what": "Any passkey (WebAuthn credential) the person holds, asked for after a first factor. A passkey has no role: this row says, at each sign-in, whether any of them may be a second factor in this realm, unless the second factors of the authentication policy an application names (appAuthnPolicy) say otherwise."
+  },
+  {
+   "id": "totp",
+   "what": "An RFC 6238 one-time code. Never a first factor: this service holds the same shared secret the app does. Off here, nobody may ENROL one; a person who already holds one is still asked for it, because an off switch that downgraded every enrolled account to a password alone would do something other than it says (this row replaced totp.enabled, and keeps its contract)."
+  },
+  {
+   "id": "hotp",
+   "what": "An RFC 4226 one-time code from a counter-based token (#1955): a YubiKey's OTP slot, or a vendor's token an administrator imported from a PSKC seed file. Never a first factor. OFF BY DEFAULT, and it must be turned on for this realm before anybody can enrol, claim or be assigned an HOTP token, so no HOTP token is used at sign-in until it is. Off here, nobody may ENROL or claim one; a person who already holds one is still asked for it, as an authenticator app's holder is."
+  },
+  {
+   "id": "yubico-otp",
+   "what": "A YubiKey OTP (Yubico's published modhex one-time password, #1955). Never a first factor: this service holds the AES key. OFF BY DEFAULT, and it must be turned on for this realm (with yubiotp.offered) before anybody can enrol, claim or be assigned a YubiKey OTP, so none is used at sign-in until it is. Off here, nobody may ENROL, assign or claim one, even when yubiotp.offered is on; a person who already holds one is still asked for it."
+  },
+  {
+   "id": "recoveryCode",
+   "what": "A single-use code from a set the person generated. Off here, no new set may be generated; a set already held still works (this row replaced backupCodes.enabled, and keeps its contract)."
+  },
+  {
+   "id": "emailCode",
+   "what": "A six-digit code mailed to the person's VERIFIED address. NIST SP 800-63B-4 section 3.1.3.1: \"Email SHALL NOT be used for out-of-band authentication\", because a mailbox may be reached with a password alone, and mail may be read in transit or rerouted. Off by default for that reason; turn it on only where that is an accepted risk."
+  },
+  {
+   "id": "emailLink",
+   "what": "A single-use link mailed to the person's VERIFIED address, which completes the sign-in only in the browser that started it. NIST SP 800-63B-4 section 3.1.3.1: \"Email SHALL NOT be used for out-of-band authentication\", because a mailbox may be reached with a password alone, and mail may be read in transit or rerouted. Off by default for that reason; turn it on only where that is an accepted risk."
+  },
+  {
+   "id": "certificate",
+   "what": "A verified TLS client certificate that is not a smart card: GET /tls/sign-in, or Continue with your certificate on the sign-in screen. A smart card certificate is the smart card row's, which follows this one while unset (#2031)."
+  },
+  {
+   "id": "smartCard",
+   "what": "A smart card (PIV/CAC) certificate, at GET /tls/sign-in or Continue with your certificate: an attested PIV key, a certificate enrolled here under a PIV slot profile, an outside card mapped by its card UUID (piv.externalIssuers, stsPivCardUuid), or one under a certSignIn.profiles profile marked smartCard. ABSENT, it follows stsAuthnCertificatePrimary, so a policy written before it keeps its meaning (#2031)."
+  },
+  {
+   "id": "smartCardCardAuth",
+   "what": "A PIV card authentication (slot 9e) certificate, whose key works without a PIN. It is a smart card too, so the smart card row must also be on. ABSENT, it follows the piv.cardAuthSignIn setting (#2031)."
+  },
+  {
+   "id": "kerberos",
+   "what": "GET /authn/spnego with a Kerberos ticket, other than PKINIT with a smart card, which is its own row and follows this one while unset (#2031)."
+  },
+  {
+   "id": "pkinitSmartCard",
+   "what": "GET /authn/spnego with a Kerberos ticket that carries this realm's pkinit-smartcard indicator: the KDC issued it on PKINIT from a smart card. ABSENT, it follows stsAuthnKerberosPrimary (#2031)."
+  },
+  {
+   "id": "wallet",
+   "what": "/authn/wallet with a credential this realm issued, or a SIOPv2 self-issued ID Token from an enrolled key. As a SECOND factor, the wallet presented after a password."
+  },
+  {
+   "id": "federation",
+   "what": "A sign-in asserted by a configured federation partner."
+  }
+ ],
+ "syntaxes": [
+  {
+   "id": "string",
+   "what": "Text, at most 1024 characters, no control character."
+  },
+  {
+   "id": "integer",
+   "what": "A whole number (RFC 4517 section 3.3.16)."
+  },
+  {
+   "id": "boolean",
+   "what": "TRUE or FALSE (RFC 4517 section 3.3.3)."
+  },
+  {
+   "id": "date",
+   "what": "A date, stored YYYYMMDD and accepted as YYYY-MM-DD too."
+  },
+  {
+   "id": "email",
+   "what": "An email address (RFC 5322 addr-spec, local@domain)."
+  },
+  {
+   "id": "uri",
+   "what": "An http or https URL."
+  },
+  {
+   "id": "dn",
+   "what": "A distinguished name (RFC 4514)."
+  }
+ ],
+ "offered": [
+  {
+   "name": "cn",
+   "label": "Common name",
+   "schema": "RFC 4519 2.3",
+   "custom": false
+  },
+  {
+   "name": "sn",
+   "label": "Surname",
+   "schema": "RFC 4519 2.32",
+   "custom": false
+  },
+  {
+   "name": "telephoneNumber",
+   "label": "Telephone number",
+   "schema": "RFC 4519 2.35",
+   "custom": false
+  },
+  {
+   "name": "seeAlso",
+   "label": "See also",
+   "schema": "RFC 4519 2.30",
+   "custom": false
+  },
+  {
+   "name": "description",
+   "label": "Description",
+   "schema": "RFC 4519 2.5",
+   "custom": false
+  },
+  {
+   "name": "title",
+   "label": "Job title",
+   "schema": "RFC 4519 2.38",
+   "custom": false
+  },
+  {
+   "name": "ou",
+   "label": "Organizational unit",
+   "schema": "RFC 4519 2.20",
+   "custom": false
+  },
+  {
+   "name": "l",
+   "label": "Locality",
+   "schema": "RFC 4519 2.16",
+   "custom": false
+  },
+  {
+   "name": "st",
+   "label": "State or province",
+   "schema": "RFC 4519 2.33",
+   "custom": false
+  },
+  {
+   "name": "street",
+   "label": "Street address",
+   "schema": "RFC 4519 2.34",
+   "custom": false
+  },
+  {
+   "name": "postalAddress",
+   "label": "Postal address",
+   "schema": "RFC 4519 2.23",
+   "custom": false
+  },
+  {
+   "name": "postalCode",
+   "label": "Postal code",
+   "schema": "RFC 4519 2.24",
+   "custom": false
+  },
+  {
+   "name": "postOfficeBox",
+   "label": "Post office box",
+   "schema": "RFC 4519 2.25",
+   "custom": false
+  },
+  {
+   "name": "physicalDeliveryOfficeName",
+   "label": "Delivery office",
+   "schema": "RFC 4519 2.22",
+   "custom": false
+  },
+  {
+   "name": "registeredAddress",
+   "label": "Registered address",
+   "schema": "RFC 4519 2.27",
+   "custom": false
+  },
+  {
+   "name": "destinationIndicator",
+   "label": "Destination indicator",
+   "schema": "RFC 4519 2.6",
+   "custom": false
+  },
+  {
+   "name": "preferredDeliveryMethod",
+   "label": "Preferred delivery method",
+   "schema": "RFC 4519 2.26",
+   "custom": false
+  },
+  {
+   "name": "facsimileTelephoneNumber",
+   "label": "Fax number",
+   "schema": "RFC 4519 2.10",
+   "custom": false
+  },
+  {
+   "name": "internationalISDNNumber",
+   "label": "ISDN number",
+   "schema": "RFC 4519 2.15",
+   "custom": false
+  },
+  {
+   "name": "telexNumber",
+   "label": "Telex number",
+   "schema": "RFC 4519 2.37",
+   "custom": false
+  },
+  {
+   "name": "teletexTerminalIdentifier",
+   "label": "Teletex terminal",
+   "schema": "RFC 4519 2.36",
+   "custom": false
+  },
+  {
+   "name": "x121Address",
+   "label": "X.121 address",
+   "schema": "RFC 4519 2.42",
+   "custom": false
+  },
+  {
+   "name": "displayName",
+   "label": "Display name",
+   "schema": "RFC 2798 2.3",
+   "custom": false
+  },
+  {
+   "name": "givenName",
+   "label": "Given name",
+   "schema": "RFC 4519 2.12",
+   "custom": false
+  },
+  {
+   "name": "initials",
+   "label": "Initials",
+   "schema": "RFC 4519 2.14",
+   "custom": false
+  },
+  {
+   "name": "o",
+   "label": "Organization",
+   "schema": "RFC 4519 2.19",
+   "custom": false
+  },
+  {
+   "name": "businessCategory",
+   "label": "Business category",
+   "schema": "RFC 4519 2.1",
+   "custom": false
+  },
+  {
+   "name": "departmentNumber",
+   "label": "Department number",
+   "schema": "RFC 2798 2.2",
+   "custom": false
+  },
+  {
+   "name": "employeeNumber",
+   "label": "Employee number",
+   "schema": "RFC 2798 2.4",
+   "custom": false
+  },
+  {
+   "name": "employeeType",
+   "label": "Employee type",
+   "schema": "RFC 2798 2.5",
+   "custom": false
+  },
+  {
+   "name": "roomNumber",
+   "label": "Room number",
+   "schema": "RFC 4524 2.22",
+   "custom": false
+  },
+  {
+   "name": "manager",
+   "label": "Manager",
+   "schema": "RFC 4524 2.17",
+   "custom": false
+  },
+  {
+   "name": "secretary",
+   "label": "Secretary",
+   "schema": "RFC 4524 2.23",
+   "custom": false
+  },
+  {
+   "name": "homePhone",
+   "label": "Home phone",
+   "schema": "RFC 4524 2.12",
+   "custom": false
+  },
+  {
+   "name": "homePostalAddress",
+   "label": "Home address",
+   "schema": "RFC 4524 2.13",
+   "custom": false
+  },
+  {
+   "name": "mobile",
+   "label": "Mobile number",
+   "schema": "RFC 4524 2.18",
+   "custom": false
+  },
+  {
+   "name": "pager",
+   "label": "Pager number",
+   "schema": "RFC 4524 2.20",
+   "custom": false
+  },
+  {
+   "name": "carLicense",
+   "label": "Car licence",
+   "schema": "RFC 2798 2.1",
+   "custom": false
+  },
+  {
+   "name": "preferredLanguage",
+   "label": "Preferred language",
+   "schema": "RFC 2798 2.7",
+   "custom": false
+  },
+  {
+   "name": "labeledURI",
+   "label": "Labelled URI",
+   "schema": "RFC 2079",
+   "custom": false
+  },
+  {
+   "name": "x500UniqueIdentifier",
+   "label": "X.500 unique identifier",
+   "schema": "RFC 4519 2.43",
+   "custom": false
+  },
+  {
+   "name": "schacPersonalTitle",
+   "label": "Title (honorific)",
+   "schema": "SCHAC 1.5.0 (not RFC 4519)",
+   "custom": false
+  },
+  {
+   "name": "salutation",
+   "label": "Salutation",
+   "schema": "this service's own (no standard type)",
+   "custom": false
+  },
+  {
+   "name": "schacCountryOfCitizenship",
+   "label": "Nationalities",
+   "schema": "SCHAC 1.5.0 (not RFC 4519)",
+   "custom": false
+  },
+  {
+   "name": "birthFamilyName",
+   "label": "Family name at birth",
+   "schema": "this service's own (no standard type)",
+   "custom": false
+  },
+  {
+   "name": "birthGivenName",
+   "label": "Given name at birth",
+   "schema": "this service's own (no standard type)",
+   "custom": false
+  },
+  {
+   "name": "birthMiddleName",
+   "label": "Middle name at birth",
+   "schema": "this service's own (no standard type)",
+   "custom": false
+  },
+  {
+   "name": "alsoKnownAs",
+   "label": "Also known as",
+   "schema": "this service's own (no standard type)",
+   "custom": false
+  },
+  {
+   "name": "placeOfBirthCountry",
+   "label": "Country of birth",
+   "schema": "this service's own (no standard type)",
+   "custom": false
+  },
+  {
+   "name": "placeOfBirthRegion",
+   "label": "Region of birth",
+   "schema": "this service's own (no standard type)",
+   "custom": false
+  },
+  {
+   "name": "placeOfBirthLocality",
+   "label": "Locality of birth",
+   "schema": "this service's own (no standard type)",
+   "custom": false
+  },
+  {
+   "name": "schacDateOfBirth",
+   "label": "Date of birth",
+   "schema": "SCHAC 1.5.0 (not RFC 4519)",
+   "custom": false
+  },
+  {
+   "name": "c",
+   "label": "Country",
+   "schema": "RFC 4519 2.2",
+   "custom": false
+  },
+  {
+   "name": "middleName",
+   "label": "Middle name",
+   "schema": "this service's own (no standard type)",
+   "custom": false
+  },
+  {
+   "name": "schacGender",
+   "label": "Gender",
+   "schema": "SCHAC 1.5.0 (not RFC 4519)",
+   "custom": false
+  },
+  {
+   "name": "timeZone",
+   "label": "Time zone",
+   "schema": "this service's own (no standard type)",
+   "custom": false
+  },
+  {
+   "name": "pictureUrl",
+   "label": "Picture URL",
+   "schema": "this service's own (no standard type)",
+   "custom": false
+  },
+  {
+   "name": "profileUrl",
+   "label": "Profile page URL",
+   "schema": "this service's own (no standard type)",
+   "custom": false
+  },
+  {
+   "name": "employeeStatus",
+   "label": "Employee status",
+   "schema": "this service's own (no standard type)",
+   "custom": false
+  },
+  {
+   "name": "uid",
+   "label": "User id",
+   "schema": "RFC 4519 2.39",
+   "custom": false
+  },
+  {
+   "name": "mail",
+   "label": "Email address",
+   "schema": "RFC 4524 2.16",
+   "custom": false
+  }
+ ]
+}
