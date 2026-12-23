@@ -136,6 +136,7 @@ mod stack;
 mod stack_slots_tests;
 #[cfg(test)]
 mod standing_tests;
+mod starting;
 mod store;
 mod surface_callbacks;
 mod threads;
@@ -169,6 +170,7 @@ use tower::ServiceExt;
 use crate::listener::TlsListener;
 use crate::listeners::{certificate_for, Listeners};
 use crate::stack::Stack;
+use crate::starting::{Starting, Stop};
 
 /// A start that cannot go on, its sentence already tagged: exit 1.
 fn fatal_line(message: &str) -> ! {
@@ -309,26 +311,6 @@ async fn serve_plain(tcp: TcpListener, router: axum::Router) {
     }
 }
 
-async fn shutdown_signal() {
-    #[cfg(unix)]
-    {
-        let Ok(mut term) = tokio::signal::unix::signal(
-            tokio::signal::unix::SignalKind::terminate(),
-        ) else {
-            let _ignored = tokio::signal::ctrl_c().await.is_ok();
-            return;
-        };
-        tokio::select! {
-            _ = term.recv() => {}
-            _ = tokio::signal::ctrl_c() => {}
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ignored = tokio::signal::ctrl_c().await.is_ok();
-    }
-}
-
 /// Step 2: what `tls_server.js` checks when it is required.
 fn tls_at_require(settings: &Arc<Settings>, truststore: &Truststore) {
     PolicyWriteRule::install(settings);
@@ -446,14 +428,67 @@ fn register_renew_job(
     stack.scheduler.register(job)
 }
 
+/// THE PLAIN-HTTP REVOCATION LISTENER (`pki_service.ts`'s `listen()`):
+/// `/pki/`, SCEP and `/healthcheck` only, on the http:// address every
+/// certificate names. Recorded rather than fatal, as Node's is. Bound before
+/// the store is opened, where Node binds it last (`starting.rs`).
+async fn revocation_socket(
+    settings: &Settings,
+    host: &str,
+) -> Option<TcpListener> {
+    let port = settings.value_of("pki.httpPort").as_int();
+    if port <= 0 {
+        return None;
+    }
+    match TcpListener::bind(&format!("{}:{}", host, port)).await {
+        Ok(tcp) => Some(tcp),
+        Err(e) => {
+            tracing::error!(
+                "{}pki: the plain-HTTP revocation listener could not start: \
+                 {}. Every http:// CRL and OCSP address in this service's \
+                 certificates will answer nothing.",
+                tag(codes::STS_CORE_0043),
+                e
+            );
+            None
+        }
+    }
+}
+
 async fn run(settings: Arc<Settings>) -> Result<(), String> {
+    let mut stop = Stop::listen();
     // 2.
     let truststore = Arc::new(Truststore::default());
     tls_at_require(&settings, &truststore);
     // 3.
     let stack = Arc::new(Stack::build(settings.clone())?);
     stack.trust.clients_of(truststore.clone());
-    if let Err(e) = stack.start().await {
+    let host = settings.value_of("global.host").as_str().to_string();
+    let host = if host.is_empty() {
+        "0.0.0.0".to_string()
+    } else {
+        host
+    };
+    let mut tasks = tokio::task::JoinSet::new();
+    let starting = Arc::new(Starting::default());
+    let revocation = revocation_socket(&settings, &host).await;
+    let has_revocation = revocation.is_some();
+    if let Some(tcp) = revocation {
+        tasks.spawn(serve_plain(tcp, starting.router()));
+    }
+    let started = tokio::select! {
+        started = stack.start() => started,
+        () = stop.asked() => {
+            tracing::info!(
+                "runtime: stopping before the start had ended; what is \
+                 pending is written down first."
+            );
+            tasks.abort_all();
+            stack.stop().await;
+            return Ok(());
+        }
+    };
+    if let Err(e) = started {
         fatal(
             codes::STS_CORE_0036,
             &format!(
@@ -522,12 +557,6 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
     }));
     register_renew_job(&stack, &listeners)?;
     // 6.
-    let host = settings.value_of("global.host").as_str().to_string();
-    let host = if host.is_empty() {
-        "0.0.0.0".to_string()
-    } else {
-        host
-    };
     let port = settings.value_of("global.port").as_int();
     let https = settings.value_of("global.https").as_bool();
     // A product process does not serve its main port in cleartext
@@ -539,7 +568,6 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
     }
     let bind = format!("{}:{}", host, port);
     let router = stack.router();
-    let mut tasks = tokio::task::JoinSet::new();
     tasks.spawn(listeners.clone().follow_authorities());
     tasks.spawn(listeners.clone().follow_directory());
     let label = format!("the main port ({})", port);
@@ -572,32 +600,15 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
         })?;
         tasks.spawn(serve_plain(tcp, router.clone()));
     }
-    // THE PLAIN-HTTP REVOCATION LISTENER (`pki_service.ts`'s `listen()`):
-    // `/pki/`, SCEP and `/healthcheck` only, on the http:// address every
-    // certificate names. Recorded rather than fatal, as Node's is.
-    let revocation_port = settings.value_of("pki.httpPort").as_int();
-    if revocation_port > 0 {
-        let at = format!("{}:{}", host, revocation_port);
-        match TcpListener::bind(&at).await {
-            Ok(tcp) => {
-                tracing::info!(
-                    "pki: the revocation endpoints are also on plain HTTP port {} (/pki/ only), which is \
-                     the address every certificate this service issues names for its CRL, its OCSP \
-                     responder and its issuer's certificate.",
-                    revocation_port
-                );
-                tasks.spawn(serve_plain(
-                    tcp,
-                    crate::pki::revocation_listener(router.clone()),
-                ));
-            }
-            Err(e) => tracing::error!(
-                "{}pki: the plain-HTTP revocation listener could not start: {}. Every http:// CRL and \
-                 OCSP address in this service's certificates will answer nothing.",
-                tag(codes::STS_CORE_0043),
-                e
-            ),
-        }
+    starting.started(crate::pki::revocation_listener(router.clone()));
+    if has_revocation {
+        tracing::info!(
+            "pki: the revocation endpoints are also on plain HTTP port {} \
+             (/pki/ only), which is the address every certificate this \
+             service issues names for its CRL, its OCSP responder and its \
+             issuer's certificate.",
+            settings.value_of("pki.httpPort").as_int()
+        );
     }
     tracing::info!(
         "WS-Trust STS listening on {}://{}:{} (mode {}). The listener certificate is {}.",
@@ -685,7 +696,7 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
     }
     tokio::select! {
         _ = async { while tasks.join_next().await.is_some() {} } => {}
-        _ = shutdown_signal() => {
+        () = stop.asked() => {
             tracing::info!("runtime: stopping; what is pending is written down first.");
         }
     }

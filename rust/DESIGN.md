@@ -784,6 +784,24 @@ the jobs and the operations, calls it and never a driver.
 * The audit log is counted and never sealed anew. The realms' key sets are
   counted here and sealed anew by the keystore.
 
+### 4.6.4 A start that waits
+
+Node gives the read of the change log before its bootstrap 4.6 seconds, once,
+and goes on with what it restored. Rust does not go on, because a second node
+would build the realm again: it waits for the read it began, however long a
+slow database takes, and says at every 4.6 seconds how far it is. Three reads
+in a row that fail and bring nothing end the start (`STS-AUTHN-0064`).
+
+While it waits (`starting.rs`):
+
+* a stop is answered. SIGTERM is listened for from the first moment, because
+  process 1 of a container does not get a signal that it does not listen for;
+* the main port is not bound, so that a balancer takes the node for not ready;
+* the plain-HTTP port (`pki.httpPort`), which Node binds last, is bound first
+  and answers 503, `{"message":"Starting"}` and `Retry-After` to every path,
+  `/healthcheck` among them. A check that asks there can tell a start from a
+  process that is gone.
+
 ### 4.7 Phase 3 end-to-end: Rust opens a store Node wrote (2026-11-14)
 
 `tests/tools/rust-store-e2e.sh <postgres|mariadb> <node image> <rust image>
