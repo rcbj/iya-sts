@@ -760,8 +760,6 @@ impl Persistence {
         if let Some(taken) = journal.as_mut() {
             batch.upserts = std::mem::take(&mut taken.upserts);
             batch.deletes = std::mem::take(&mut taken.deletes);
-            // Nothing is stored before the keys it was sealed under.
-            keys.settle().await;
         }
         if let Some(marks) = marks.as_mut() {
             self.fill(driver.as_ref(), marks, &mut batch);
@@ -775,6 +773,12 @@ impl Persistence {
             }
             return unsealed.map_or(Ok(false), Err);
         }
+        // NOTHING IS STORED BEFORE THE KEYS IT WAS SEALED UNDER
+        // (`settleDeks()`, which Node's flush begins with): the minted rows,
+        // and an entry too, which holds what its writer sealed. After the
+        // whole flush was read, since another thread may have made a key and
+        // sealed an entry with it meanwhile.
+        keys.settle().await;
         let fate = match self.seal_settings(&mut batch).await {
             Ok(()) => Committer::new(driver).commit(batch, Poison::Drop).await,
             Err(why) => Fate::NotStored(StoreError::new(why)),
