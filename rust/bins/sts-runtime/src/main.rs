@@ -84,6 +84,7 @@ mod family_spiffe;
 mod family_ssf;
 #[cfg(test)]
 mod family_tests;
+mod family_ws_federation;
 mod family_ws_trust;
 mod identity_funnel;
 mod issuance;

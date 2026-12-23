@@ -429,7 +429,6 @@ macro_rules! not_yet_ported {
         | Operation::GetOathTokensSettings
         | Operation::GetSshUserCaSettings
         | Operation::GetOpenPgpSettings
-        | Operation::UploadWsFedMetadata
         | Operation::IssueApplicationWsTrustDecryptionKey
         | Operation::GetXacmlPepClusters
         | Operation::SyncXacmlPep

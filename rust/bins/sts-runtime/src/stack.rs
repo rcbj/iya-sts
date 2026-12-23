@@ -1118,6 +1118,7 @@ impl Stack {
         // 23a, second to last): `/logout`, `/logout/signed-out`, and the
         // page's operations behind `/authn-api/logout`.
         let logout_saml2 = Arc::new(sts_logout::wiring::Saml2Slot::default());
+        let logout_wsfed = Arc::new(sts_logout::wiring::WsFedSlot::default());
         let logout = sts_logout::wiring::LogoutStack::build(
             sts_logout::wiring::LogoutParts {
                 settings: settings.clone(),
@@ -1130,6 +1131,7 @@ impl Stack {
                 http: http.clone(),
                 surfaces: surfaces.clone(),
                 saml2: logout_saml2.clone(),
+                wsfed: logout_wsfed.clone(),
                 gnap: Some(Arc::new(oauth.gnap.clone())),
             },
         );
@@ -1232,6 +1234,7 @@ impl Stack {
             records: records.clone(),
             logout: logout.logout.clone(),
             logout_saml2,
+            logout_wsfed,
             signin_gate,
             application_documents: documents,
             saml: saml.clone(),

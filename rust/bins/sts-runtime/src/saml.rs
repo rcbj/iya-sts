@@ -29,6 +29,7 @@ use sts_saml::saml11_profile;
 use sts_saml::signing_failure::SigningFailure;
 use sts_store::key_sets::published_in;
 use sts_store::persistence::Persistence;
+use sts_ws_federation::metadata::{role_descriptor, RoleFacts};
 
 /// What the back channel presents: each listener certificate (PEM) with
 /// the chain the first is stored with, and the service Root.
@@ -128,6 +129,17 @@ pub fn xml_policy(settings: &Settings, mode: &Mode) -> XmlPolicy {
         // so a key registered before the floor is refused until it is listed.
         rsa_grandfathered: None,
     }
+}
+
+/// Which view of the realm's one metadata document (#524).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum View {
+    /// SAML's, scoped to a service provider or not: its path segment and
+    /// its `samlSpAuthnRequestsSigned`, '' for the unscoped one.
+    Saml { slug: String, declared: String },
+    /// WS-Federation's: its role beside SAML's, whose endpoints are
+    /// unscoped, since a `wtrealm` need not be a SAML provider.
+    Federation,
 }
 
 /// `pki.chainThroughRoot()`: the certificate, its chain, and the service
@@ -388,18 +400,19 @@ impl SamlStack {
     }
 
     /// `metadataFor(base, sp)`: the document, or the signing failure
-    /// (#1865), a realm with no XML signing key included. `slug` and
-    /// `declared` are the service provider's it is scoped to: its path
-    /// segment and its `samlSpAuthnRequestsSigned`, '' for the unscoped one.
+    /// (#1865), a realm with no XML signing key included.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn metadata_for(
         &self,
         surface: &str,
         base: &str,
         issuer: &str,
-        slug: &str,
-        declared: &str,
+        view: &View,
     ) -> Result<String, SigningFailure> {
+        let (slug, declared) = match view {
+            View::Saml { slug, declared } => (slug.as_str(), declared.as_str()),
+            View::Federation => ("", ""),
+        };
         let s = &self.settings;
         let policy = xml_policy(s, &self.mode);
         let (digests, signing) = xmldsig::xml_algorithm_support(&policy);
@@ -424,6 +437,16 @@ impl SamlStack {
                 "this realm has no XML signing key",
             ));
         };
+        // The security token service is on the same listener: this runtime
+        // knows no other yet.
+        let role = (*view == View::Federation).then(|| {
+            role_descriptor(&RoleFacts {
+                base,
+                ws_trust_base: base,
+                signing: &published,
+                invents_claim_values: self.mode.invents_claim_values(),
+            })
+        });
         let inputs = MetadataInputs {
             id: sts_saml::assertion::gen_id(),
             idp_entity_id: issuer.to_string(),
@@ -435,7 +458,7 @@ impl SamlStack {
             signing: published,
             back_channel_keys: self.back_channel_keys(),
             saml11: metadata::saml11_parts(base, slug),
-            wsfed_role: String::new(),
+            wsfed_role: role.unwrap_or_default(),
             elsewhere: Vec::new(),
             want_authn_requests_signed: need.required().0,
             pki_base: base.to_string(),

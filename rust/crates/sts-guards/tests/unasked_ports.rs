@@ -464,11 +464,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "UNTIL FILLED: no back-channel notice at a sign-out.",
     ),
     (
-        "crates/sts-logout/src/wiring.rs|WsFedPort for Unported",
-        "cleanup_targets_for",
-        "UNTIL FILLED: no WS-Federation clean-up at a sign-out.",
-    ),
-    (
         "crates/sts-logout/src/wiring.rs|FederationSloPort for Unported",
         "render_partner_logouts",
         "UNTIL FILLED: no partner is told of a sign-out.",
@@ -891,6 +886,10 @@ const UNFILLED: &[(&str, &str)] = &[
     (
         "crates/sts-store/src/minted.rs|restore",
         "the rows are in the journal, and the timer's flush writes them",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|cleanup_targets_for",
+        "filled with the WS-Federation family; without it nobody holds a sign-in to clean up",
     ),
 ];
 

@@ -68,6 +68,7 @@ pub fn acts_on_crypto(family: &str) -> bool {
             | "signals"
             | "saml2"
             | "saml11"
+            | "wsfed"
             | "wstrust-decryption-key"
     )
 }
@@ -137,6 +138,7 @@ pub fn family_of(path: &str) -> &'static str {
         "spiffe" => "spiffe",
         "saml2" | "saml-idp-initiated" => "saml2",
         "saml11" => "saml11",
+        "wsfed" => "wsfed",
         "delegation" => "delegation",
         "roles" => "roles",
         "permissions" => "permissions",

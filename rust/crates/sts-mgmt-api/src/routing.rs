@@ -342,6 +342,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetSaml11RelyingParties
         | Operation::RegisterSaml11RelyingParty
         | Operation::GetSaml2ServiceProviders
+        | Operation::UploadWsFedMetadata
         | Operation::RegisterSaml2ServiceProvider
         | Operation::AddSaml2LogoutService
         | Operation::RemoveSaml2LogoutService

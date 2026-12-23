@@ -514,12 +514,6 @@ impl BackchannelPort for Unported {
     }
 }
 
-impl WsFedPort for Unported {
-    fn cleanup_targets_for(&self, _session: &Value) -> Vec<Value> {
-        Vec::new()
-    }
-}
-
 impl FederationSloPort for Unported {
     fn can_tell_partner(&self, _held: &Value) -> Value {
         json!({ "ok": false,
@@ -783,6 +777,30 @@ impl Saml2Port for Saml2Slot {
     }
 }
 
+/// WS-Federation's, filled the same way.
+#[derive(Default)]
+pub struct WsFedSlot(OnceLock<Weak<dyn WsFedPort>>);
+
+impl WsFedSlot {
+    /// The family's port. The first one given stands.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set(&self, port: &Arc<dyn WsFedPort>) {
+        if self.0.set(Arc::downgrade(port)).is_err() {
+            tracing::debug!("logout: WS-Federation's port was already set.");
+        }
+    }
+}
+
+impl WsFedPort for WsFedSlot {
+    fn cleanup_targets_for(&self, session: &Value) -> Vec<Value> {
+        self.0
+            .get()
+            .and_then(Weak::upgrade)
+            .map(|port| port.cleanup_targets_for(session))
+            .unwrap_or_default()
+    }
+}
+
 /// What the composition root hands [`LogoutStack::build`].
 pub struct LogoutParts {
     pub settings: Arc<Settings>,
@@ -797,6 +815,7 @@ pub struct LogoutParts {
     pub http: Arc<sts_http::HttpLayer>,
     pub surfaces: Arc<sts_http::surfaces::SurfaceHost>,
     pub saml2: Arc<Saml2Slot>,
+    pub wsfed: Arc<WsFedSlot>,
     /// The GNAP grants a person gave; `None` in a process without GNAP.
     pub gnap: Option<Arc<dyn GnapPort>>,
 }
@@ -883,7 +902,7 @@ impl LogoutStack {
             }),
             frontchannel: unported.clone(),
             backchannel: unported.clone(),
-            wsfed: unported.clone(),
+            wsfed: parts.wsfed,
             saml2: parts.saml2,
             federation_slo: unported.clone(),
             oauth2: unported.clone(),
