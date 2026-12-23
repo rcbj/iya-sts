@@ -44,4 +44,6 @@ pub mod passkey_wiring;
 pub mod pending;
 pub mod ports;
 pub mod router;
+pub mod service_accounts;
+pub mod transactions;
 pub mod wiring;

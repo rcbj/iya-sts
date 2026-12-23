@@ -104,6 +104,8 @@ pub struct AuthnApi {
     /// is built (a late binding, as the sign-out's); empty, they are not
     /// answered here.
     pub consent: std::sync::OnceLock<Arc<dyn crate::ports::ConsentPages>>,
+    /// The transaction registry (`transactions.rs`).
+    pub transactions: Arc<sts_transactions::Transactions>,
 }
 
 fn header_of(headers: &HeaderMap, name: &str) -> String {
@@ -401,7 +403,8 @@ impl AuthnApi {
 
     /// `bound(req, res)`: JSON, an origin of this service, and the token
     /// of the cookie's session.
-    fn bound(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn bound(
         &self,
         arrived: &Arrived,
         request: &Request,
@@ -477,7 +480,8 @@ impl AuthnApi {
     }
 
     /// `bodyOf(req, res, op)`: the body held to the operation's model.
-    fn body_of(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn body_of(
         &self,
         arrived: &Arrived,
         op: &Operation,
@@ -769,7 +773,7 @@ impl AuthnApi {
                     {
                         Some(refused) => Some(refused),
                         None => match self
-                            .handle(op, &param, &query, arrived, &call)
+                            .redeemed(op, &param, &query, arrived, &call)
                             .await
                         {
                             Outcome::Answered(a) => Some(a),
@@ -801,6 +805,7 @@ impl AuthnApi {
             sent.status,
             "application/json",
             sent.body.as_bytes(),
+            answer.registry,
         ) {
             model::report(&problem);
             return Sent {
@@ -820,6 +825,22 @@ impl AuthnApi {
         sent
     }
 
+    /// The operation, once a marked one's transaction identifier is
+    /// redeemed (`redeemIfMarked()`).
+    async fn redeemed(
+        &self,
+        op: &Operation,
+        id: &str,
+        query: &str,
+        arrived: &Arrived,
+        call: &Call,
+    ) -> Outcome {
+        match self.redeem_if_marked(op, arrived, call).await {
+            Err(refused) => Outcome::Answered(refused),
+            Ok(()) => self.handle(op, id, query, arrived, call).await,
+        }
+    }
+
     async fn handle(
         &self,
         op: &Operation,
@@ -830,6 +851,9 @@ impl AuthnApi {
     ) -> Outcome {
         let done = |a: Answer| Outcome::Answered(a);
         match op.handler {
+            Handler::Transactions => {
+                done(self.transactions_door(op, arrived, call).await)
+            }
             Handler::Index => done(self.index()),
             Handler::OpenApi => done(Answer::json(
                 200,

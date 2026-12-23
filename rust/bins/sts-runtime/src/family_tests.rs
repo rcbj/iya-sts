@@ -55,6 +55,7 @@ async fn world(atomic: bool) -> World {
         persistence: stack.persistence.clone(),
         live: stack.directory.clone(),
         audit: stack.audit.clone(),
+        trust: stack.trust.door.clone(),
         forgetters: stack.forgetters.clone(),
         gnap: stack.oauth.gnap.clone(),
         devices: stack.admin.dir.devices.clone(),

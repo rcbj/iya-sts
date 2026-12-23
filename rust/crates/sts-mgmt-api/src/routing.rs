@@ -52,6 +52,10 @@ pub enum Handler {
     /// A family's own act or view (`families.rs`): the certificate
     /// authority's and the enrollment protocols', with their monitors.
     Family,
+    /// `POST /admin-api/transactions` and its four actions, answered by the
+    /// transaction registry before anything else acts
+    /// (`transactions.rs`).
+    Transactions,
 }
 
 include!("not_yet_ported.rs");
@@ -340,6 +344,17 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::UnbanSpiffeAgent
         | Operation::DeleteSpiffeAgent
         | Operation::CreateSpiffeJoinToken
+        | Operation::GetFederationRelationships
+        | Operation::CreateFederationRelationship
+        | Operation::SetFederationField
+        | Operation::AddFederationValue
+        | Operation::RemoveFederationValue
+        | Operation::EnableFederationRelationship
+        | Operation::DisableFederationRelationship
+        | Operation::CheckFederationPartner
+        | Operation::RegisterAtFederationPartner
+        | Operation::RotateFederationKey
+        | Operation::DeleteFederationRelationship
         | Operation::GetSaml11RelyingParties
         | Operation::RegisterSaml11RelyingParty
         | Operation::GetSaml2ServiceProviders
@@ -385,6 +400,13 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::RecordUserVerification
         | Operation::RemoveUserVerification
         | Operation::GetNewDeviceForm => Some(Handler::Family),
+        Operation::PostAdminTransactions
+        | Operation::PostAdminTransactionsStatus
+        | Operation::PostAdminTransactionsRevoke
+        | Operation::PostAdminTransactionsProbe
+        | Operation::PostAdminTransactionsProbeNavigation => {
+            Some(Handler::Transactions)
+        }
         not_yet_ported!() => None,
     }
 }
@@ -399,6 +421,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         "/admin-api/applications/:action" => Some(Handler::ApplicationsAction),
         "/admin-api/users/:action" => Some(Handler::UsersAction),
         "/admin-api/groups/:action" => Some(Handler::GroupsAction),
+        "/admin-api/transactions/:action" => Some(Handler::Transactions),
         "/admin-api/roles/:action"
         | "/admin-api/permissions/:action"
         | "/admin-api/ownership/:action"
@@ -424,6 +447,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/spiffe/entries/:action"
         | "/admin-api/spiffe/brokers/:action"
         | "/admin-api/spiffe/agents/:action"
+        | "/admin-api/federation/:action"
         | "/admin-api/saml11/:action"
         | "/admin-api/saml2/:action"
         | "/admin-api/devices/:action" => Some(Handler::Family),

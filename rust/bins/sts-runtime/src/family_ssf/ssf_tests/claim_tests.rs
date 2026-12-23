@@ -287,7 +287,14 @@ impl<'a> Browser<'a> {
         assert!(!id.is_empty(), "{screen}");
         let page = format!("/authn-api/pending/{id}");
         let body = json!({ "username": who, "password": "any" });
-        self.asked(&page, "/password", body).await
+        let (code, done) = self.asked(&page, "/password", body).await;
+        // An administrator is asked to set up a second factor, and may say
+        // later.
+        if done["step"] != "enrol" {
+            return (code, done);
+        }
+        let page = format!("/authn-api/mfa/{}", done["id"].as_str().unwrap());
+        self.asked(&page, "/skip", json!({})).await
     }
 
     /// The scopes of the token a signed-in person's console gets.

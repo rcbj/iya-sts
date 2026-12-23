@@ -665,6 +665,15 @@ impl Saml {
                 );
             }
             if confirm {
+                if let Some(weak) = apps.under_the_xml_rsa_floor(&observed) {
+                    return no(
+                        codes::STS_KEYS_0256,
+                        format!(
+                            "The observed certificate cannot be registered: \
+                             {weak}. Discard it instead."
+                        ),
+                    );
+                }
                 let problem = saml_certificate_problem(apps, &observed);
                 if !problem.is_empty() {
                     return no(

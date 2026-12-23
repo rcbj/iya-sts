@@ -143,16 +143,6 @@ macro_rules! not_yet_ported {
         | Operation::SetKerberosPacClaimAttributes
         | Operation::SelectAllKerberosPacClaimAttributes
         | Operation::ClearKerberosPacClaimAttributes
-        | Operation::GetFederationRelationships
-        | Operation::CreateFederationRelationship
-        | Operation::SetFederationField
-        | Operation::AddFederationValue
-        | Operation::RemoveFederationValue
-        | Operation::EnableFederationRelationship
-        | Operation::DisableFederationRelationship
-        | Operation::CheckFederationPartner
-        | Operation::RegisterAtFederationPartner
-        | Operation::RotateFederationKey
         | Operation::DiscoverFederationSignals
         | Operation::CreateFederationSignalsStream
         | Operation::ReadFederationSignalsStream
@@ -166,7 +156,6 @@ macro_rules! not_yet_ported {
         | Operation::AddFederationSignalsSubject
         | Operation::RemoveFederationSignalsSubject
         | Operation::UnblockFederationSignals
-        | Operation::DeleteFederationRelationship
         | Operation::GetAuthorizationServers
         | Operation::CreateAuthorizationServer
         | Operation::SetAuthorizationServerMember
@@ -493,11 +482,6 @@ macro_rules! not_yet_ported {
         | Operation::GetAccountReview
         | Operation::GetPortalPages
         | Operation::GetMdocIaca
-        | Operation::PostAdminTransactions
-        | Operation::PostAdminTransactionsStatus
-        | Operation::PostAdminTransactionsRevoke
-        | Operation::PostAdminTransactionsProbe
-        | Operation::PostAdminTransactionsProbeNavigation
         | Operation::GetConditionalAccess
         | Operation::SaveConditionalAccess
         | Operation::RemoveConditionalAccess

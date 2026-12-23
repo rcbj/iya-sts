@@ -201,6 +201,8 @@ pub struct AdminParts {
     pub directory_ports: Arc<sts_authn_api::wiring::DirectoryPorts>,
     /// Who else holds something in a person's name.
     pub forgetters: sts_registers::cascade::Forgetters,
+    /// The transaction registry, asked before a marked operation.
+    pub transactions: Arc<sts_transactions::Transactions>,
 }
 
 /// The registers' directory, over the live one.
@@ -1075,6 +1077,13 @@ impl RosterRoles {
             )),
             self.claims(realm_id),
         )
+    }
+
+    /// `BootstrapName.current()`, in the ambient realm's mode.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn bootstrap_name(&self) -> String {
+        let secrets = self.dir.persistence.cluster_secrets();
+        bootstrap::known_name(&self.settings, &self.mode.mode, &secrets)
     }
 
     /// What keeps two removals of a realm's last Security Administrators
@@ -2594,6 +2603,8 @@ pub(crate) struct RegisterParts {
     pub live: Arc<MemoryDirectory>,
     pub devices: Arc<crate::devices::Register>,
     pub audit: Arc<sts_audit::AuditLog>,
+    /// Which certificates an application may register.
+    pub trust: Arc<sts_trust::door::Door>,
     pub forgetters: sts_registers::cascade::Forgetters,
     pub gnap: crate::family_gnap::Seam,
 }
@@ -2631,6 +2642,9 @@ impl Registers {
         );
         let effects = crate::solo::AuditedEffects::new(
             parts.audit.clone(),
+            parts.trust.clone(),
+            settings.clone(),
+            parts.mode.clone(),
             parts.signals.clone(),
             parts.gnap.clone(),
         );
@@ -2841,6 +2855,7 @@ impl AdminStack {
             persistence: parts.persistence.clone(),
             live: parts.live.clone(),
             audit: parts.audit.clone(),
+            trust: parts.trust.door.clone(),
             forgetters: parts.forgetters.clone(),
             gnap: parts.oauth.gnap.clone(),
         };
@@ -2878,6 +2893,12 @@ impl AdminStack {
             &parts.audit,
             &registers,
         ));
+        let reg_mode = Arc::new(RegMode {
+            mode: mode.clone(),
+            registry: parts.registry.clone(),
+        });
+        let permissions =
+            registers.permissions(reg_mode.clone(), parts.audit.clone());
         registers
             .apps
             .set_fga_lifecycle(Some(Arc::new(fga::FgaPolicies {
@@ -2886,12 +2907,6 @@ impl AdminStack {
                 audit: parts.audit.clone(),
                 apps: Arc::downgrade(&registers.apps),
             })));
-        let reg_mode = Arc::new(RegMode {
-            mode: mode.clone(),
-            registry: parts.registry.clone(),
-        });
-        let permissions =
-            registers.permissions(reg_mode.clone(), parts.audit.clone());
         let Registers {
             dir,
             apps,
@@ -3037,6 +3052,7 @@ impl AdminStack {
                 apps: apps.clone(),
             }),
             acts: Arc::new(sts_mgmt_api::acts::ProcessCounter::default()),
+            transactions: parts.transactions.clone(),
             access: Arc::new(owners::OwnerAccess::new(ownership.clone())),
             dpop,
             setup_ports: Arc::new(Setup {

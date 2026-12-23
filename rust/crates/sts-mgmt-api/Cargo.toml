@@ -12,6 +12,7 @@ publish.workspace = true
 
 [dependencies]
 sts-threads.workspace = true
+sts-transactions.workspace = true
 sts-core.workspace = true
 sts-crypto.workspace = true
 sts-directory.workspace = true

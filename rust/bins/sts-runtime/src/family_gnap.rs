@@ -19,8 +19,6 @@
 //!
 //! * the biscuit and zcap formats: no engine, so neither is offered;
 //! * a SAML assertion, released or presented;
-//! * transaction identifiers (`transactions.enforce`): no registry, so an
-//!   act that has to carry one is refused;
 //! * mail to a resource owner: the request waits on their portal;
 //! * Shared Signals events, the device register and the account review.
 
@@ -457,6 +455,9 @@ impl Gnap {
             d.persistence.clone(),
             crate::solo::AuditedEffects::new(
                 d.audit.clone(),
+                d.trust.door.clone(),
+                d.settings.clone(),
+                d.mode.clone(),
                 d.signals.clone(),
                 // This family writes no GNAP member of an application.
                 Default::default(),

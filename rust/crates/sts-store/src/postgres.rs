@@ -310,7 +310,8 @@ pub(crate) const INDEX_COLUMNS: &str = crate::written!(
 
 /// The engine's failure as a store failure, and what may be done about it
 /// (`dialect.isRetryable()`, `dialect.isPermanentDataError()`).
-fn err<E: std::fmt::Display + 'static>(e: E) -> StoreError {
+// Hot path (a value is built): no span.
+pub(crate) fn err<E: std::fmt::Display + 'static>(e: E) -> StoreError {
     let any: &dyn std::any::Any = &e;
     let engine = any.downcast_ref::<tokio_postgres::Error>();
     let fault = engine.and_then(tokio_postgres::Error::code).map_or(
@@ -588,7 +589,10 @@ impl PostgresDriver {
         Ok(Some(i64::from(row.get::<_, i32>("pid"))))
     }
 
-    async fn client(&self) -> StoreResult<deadpool_postgres::Object> {
+    // Hot path (every statement): no span.
+    pub(crate) async fn client(
+        &self,
+    ) -> StoreResult<deadpool_postgres::Object> {
         self.pool.get().await.map_err(err)
     }
 
@@ -1599,6 +1603,12 @@ impl Driver for PostgresDriver {
     }
 
     fn change_log(&self) -> Option<&dyn ChangeLog> {
+        Some(self)
+    }
+
+    fn transactions(
+        &self,
+    ) -> Option<&dyn crate::transactions::TransactionRows> {
         Some(self)
     }
 

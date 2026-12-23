@@ -70,6 +70,7 @@ mod devices;
 mod family;
 mod family_account;
 mod family_devices;
+mod family_federation;
 mod family_gate;
 mod family_gnap;
 mod family_home;
@@ -109,6 +110,9 @@ mod stack_slots_tests;
 mod store;
 mod surface_callbacks;
 mod threads;
+mod transactions;
+#[cfg(test)]
+mod transactions_tests;
 mod trust;
 #[cfg(test)]
 mod unit_tests;

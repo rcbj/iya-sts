@@ -112,6 +112,10 @@ const SPAWNS: &[&str] = &[
 /// `file|function`, once for each job, and how it writes.
 const JOBS: &[(&str, &str)] = &[
     (
+        "bins/sts-runtime/src/family_federation/jobs.rs|job",
+        "one relationship's row at a time, read again as it is written",
+    ),
+    (
         "bins/sts-runtime/src/admin_back_links.rs|job",
         "a page of entries at a time, each a unit of its own",
     ),
@@ -206,6 +210,10 @@ const JOBS: &[(&str, &str)] = &[
     ),
     (
         "crates/sts-store/src/clean_up.rs|windows_job",
+        "the store's own statement",
+    ),
+    (
+        "crates/sts-transactions/src/jobs.rs|jobs",
         "the store's own statement",
     ),
     (

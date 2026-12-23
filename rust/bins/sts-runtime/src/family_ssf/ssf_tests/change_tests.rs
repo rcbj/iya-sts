@@ -324,6 +324,43 @@ async fn an_applications_life(units: bool) {
     on.stop().await;
 }
 
+/// A key pair of a person's, issued and revoked: `certificateChanged()`, a
+/// credential-change of type x509 that names the certificate and holds none.
+async fn a_persons_certificate(units: bool) {
+    let on = Service::start(hears_all(units)).await;
+    on.person("kay").await;
+    let ear = on.ear("ann").await;
+    let mut body = json!({ "target": "person", "identifier": "kay",
+                           "purpose": "jwt" });
+    let path = |act: &str| format!("/admin-api/pki/{act}");
+    let (status, made) = on.admin_act(path("issue"), body.clone()).await;
+    assert_eq!(status, 200, "{made}");
+    let pem = made["certificatePem"].as_str().unwrap();
+    let der = sts_pki::x509::keys::pem_to_der(pem).unwrap();
+    let (issuer, serial, _) =
+        sts_pki::fields::certificate_identifiers(&der).unwrap();
+    let told = ear.one().await;
+    body["handle"] = made["kid"].clone();
+    on.does("pki/revoke", body).await;
+    for (told, kind) in [(told, "create"), (ear.one().await, "revoke")] {
+        assert_eq!(told.kind, "credential-change");
+        assert_eq!(told.body["change_type"], kind);
+        assert_eq!(told.body["credential_type"], "x509");
+        assert_eq!(told.body["x509_issuer"], issuer.as_str());
+        assert_eq!(told.body["x509_serial"], serial.as_str());
+        assert_eq!(told.body["initiating_entity"], "admin");
+        assert!(!told.body.to_string().contains("BEGIN"), "{told:?}");
+    }
+    on.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_persons_certificate_is_told_by_its_issuer_and_serial() {
+    for units in [false, true] {
+        a_persons_certificate(units).await;
+    }
+}
+
 fn a_certificate() -> String {
     let (private, public) = sts_crypto::pkcs7::generate_rsa(2048).unwrap();
     sts_pki::x509::issue::self_signed_cert_pem(&json!({
