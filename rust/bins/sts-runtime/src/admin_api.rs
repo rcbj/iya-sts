@@ -35,7 +35,7 @@
 //! (`admin_scope.refusalFor()` answers none for the operations ported).
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 #[path = "admin_back_links.rs"]
 pub mod back_links;
@@ -74,6 +74,8 @@ pub(crate) mod remote_peps;
 #[path = "admin_roles.rs"]
 pub(crate) mod roles;
 pub(crate) use roles::application_choices;
+#[path = "admin_scheduler.rs"]
+mod scheduler;
 #[path = "admin_service_accounts.rs"]
 mod service_accounts_views;
 #[path = "admin_sessions.rs"]
@@ -213,6 +215,8 @@ pub struct AdminParts {
     pub audit: Arc<sts_audit::AuditLog>,
     /// What is counted of every decision, and who numbers a policy change.
     pub watch: Arc<crate::policy_watch::PolicyWatch>,
+    /// The jobs, their runs, and who leads them.
+    pub scheduler: Arc<sts_cluster::scheduler::Scheduler>,
     /// The cluster's claims, which the console roster takes one of.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     /// This process's threads: the work the acts are done on, and what
@@ -2010,6 +2014,7 @@ struct Gate {
     ownership: Arc<sts_registers::ownership::Ownership>,
     dir: Arc<LiveDir>,
     apps: Arc<ApplicationRegistry>,
+    scheduler: Weak<sts_cluster::scheduler::Scheduler>,
 }
 
 /// `securityChangeOf()`'s hooks: what the Security Administrator rules read
@@ -2335,10 +2340,11 @@ impl GatePorts for Gate {
     fn realm_refusal(
         &self,
         _realm: &str,
-        _operation: &ConsoleOperation,
-        _body: Option<&Json>,
+        operation: &ConsoleOperation,
+        body: Option<&Json>,
     ) -> Option<String> {
-        None
+        let jobs = self.scheduler.upgrade()?;
+        scheduler::refused_to_a_realm(&jobs, operation, body)
     }
 }
 
@@ -2366,6 +2372,7 @@ impl KeySource for Keys {
 struct Setup {
     documents: Arc<ApplicationDocuments>,
     node: crate::admin_node::NodeViews,
+    scheduler: scheduler::ConsoleScheduler,
     settings: Arc<Settings>,
     families: Arc<crate::admin_families::AdminFamilies>,
     /// A new realm's subtree, applications and native roles
@@ -2509,6 +2516,7 @@ impl SetupPorts for Setup {
         asked: &sts_mgmt_api::families::Asked<'_>,
     ) -> Option<sts_mgmt_api::setup::Answered> {
         let answered = self.node.answer(asked);
+        let answered = answered.or_else(|| self.scheduler.answer(asked));
         let mut answered = answered.or_else(|| self.views.answer(asked))?;
         if asked.operation_id == "getUsers" && answered.body["known"] == true {
             // The key pairs are the enrollment register's, which is made
@@ -3255,6 +3263,7 @@ impl AdminStack {
                 ownership: ownership.clone(),
                 dir: dir.clone(),
                 apps: apps.clone(),
+                scheduler: Arc::downgrade(&parts.scheduler),
             }),
             acts: Arc::new(sts_mgmt_api::acts::ProcessCounter::default()),
             transactions: parts.transactions.clone(),
@@ -3268,6 +3277,9 @@ impl AdminStack {
                 }),
                 settings: settings.clone(),
                 families: families.clone(),
+                scheduler: scheduler::ConsoleScheduler(Arc::downgrade(
+                    &parts.scheduler,
+                )),
                 node: crate::admin_node::NodeViews::new(
                     settings.clone(),
                     parts.threads.clone(),

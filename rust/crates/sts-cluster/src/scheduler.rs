@@ -33,7 +33,7 @@ use std::collections::HashMap;
 
 use indexmap::IndexMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -41,6 +41,7 @@ use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_core::realm::{self, Realm, RealmRegistry, DEFAULT_ID};
+use sts_core::unit;
 
 use crate::schedule::{
     compare_rows, run_id_for, span, BoxFuture, JobSpec, Kind, RunContext,
@@ -54,6 +55,7 @@ mod report;
 
 pub use history::Purged;
 pub use load::{least_loaded, InFlight, Loads, RuntimeLoad, WorkerLoad};
+pub use report::{Listed, ReportAsked, ReportSizes};
 
 use index::RunIndex;
 
@@ -381,6 +383,16 @@ struct State {
     exclusive_noted: std::collections::HashSet<String>,
 }
 
+/// Who asks the scheduler for something, and where.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct By<'a> {
+    pub actor: &'a str,
+    /// The page or the operation, for a reader of the audit log.
+    pub via: &'a str,
+    /// The audit row's channel, `console` or `http`.
+    pub channel: &'a str,
+}
+
 /// A refusal of a request to the scheduler, for a 4xx answer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Refusal {
@@ -403,6 +415,8 @@ pub struct Scheduler {
     deps: Deps,
     extras: Extras,
     state: Mutex<State>,
+    /// One request for a run at a time.
+    asking: Mutex<()>,
     tick_lock: tokio::sync::Mutex<()>,
     me: Weak<Scheduler>,
 }
@@ -492,6 +506,7 @@ impl Scheduler {
                 exclusive_holders: HashMap::new(),
                 exclusive_noted: std::collections::HashSet::new(),
             }),
+            asking: Mutex::new(()),
             tick_lock: tokio::sync::Mutex::new(()),
             me: me.clone(),
         })
@@ -504,9 +519,8 @@ impl Scheduler {
     }
 
     fn schedules(&self) -> std::sync::RwLockReadGuard<'_, Schedules> {
-        self.schedules
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        let held = self.schedules.read();
+        held.unwrap_or_else(PoisonError::into_inner)
     }
 
     fn arc(&self) -> Option<Arc<Scheduler>> {
@@ -607,6 +621,17 @@ impl Scheduler {
         } else {
             realm_id
         };
+        let (me, at, noted) = (self.me.clone(), realm.to_string(), row.clone());
+        // In a unit of work the row is its own until it ends, and a tick
+        // that looks for it meanwhile finds none and drops it from the
+        // index: it is noted again as everybody sees it.
+        if unit::inside() {
+            unit::after_commit(move || {
+                if let Some(me) = me.upgrade() {
+                    me.note_admitted(&at, &noted);
+                }
+            });
+        }
         let mut st = self.state();
         st.index.note(realm, &row);
         // A finished interval body stays until the flush has it, then the
@@ -2249,8 +2274,7 @@ impl Scheduler {
         job_id: &str,
         realm: Option<&str>,
         params: Json,
-        requested_by: &str,
-        via: &str,
+        by: &By<'_>,
     ) -> Result<Queued, Refusal> {
         let Some(job) = self.job(job_id) else {
             return Err(Refusal {
@@ -2307,18 +2331,21 @@ impl Scheduler {
         } else {
             Json::Null
         };
-        let existing = self.deps.rows.rows(&realm_id).into_iter().find(|row| {
-            text(row, "kind") == "run"
-                && text(row, "trigger") == "manual"
+        // Looked for and written by one request at a time, or two that ask
+        // at once would each find none.
+        let _one = self.asking.lock().unwrap_or_else(PoisonError::into_inner);
+        let existing = self.pending().into_iter().find(|(realm, row)| {
+            *realm == realm_id
+                && text(row, "kind") == "run"
                 && text(row, "jobId") == job.id
                 && text(row, "state") == "queued"
                 && same_params(row.get("params"), &params)
         });
-        if let Some(row) = existing {
+        if let Some((_, row)) = existing {
             return Ok(Queued {
                 run_id: text(&row, "runId").to_string(),
                 already_queued: true,
-                run: row,
+                run: report::run_view(&row),
             });
         }
         let now = self.now_ms();
@@ -2326,29 +2353,25 @@ impl Scheduler {
             &realm_id,
             json!({ "runId": format!("m-{}", random_id(12)), "kind": "run", "jobId": job.id,
                     "realm": realm_id, "slot": null, "dueAt": now, "trigger": "manual", "params": params,
-                    "requestedBy": requested_by, "requestedVia": via, "state": "queued", "attempt": 0,
+                    "requestedBy": by.actor, "requestedVia": by.via, "state": "queued", "attempt": 0,
                     "fenceAt": 0, "queuedAt": now }),
         );
         let run_id = text(&row, "runId").to_string();
         self.deps.audit.record(json!({
-            "action": "scheduler.run", "protocol": "scheduler", "channel": "console", "actor": requested_by,
+            "action": "scheduler.run", "protocol": "scheduler", "channel": by.channel, "actor": by.actor,
             "target": job.id,
             "summary": format!("A run of {} was queued by hand{}.", job.id,
-                               if via.is_empty() { String::new() } else { format!(" at {}", via) }),
+                               if by.via.is_empty() { String::new() } else { format!(" at {}", by.via) }),
             "detail": { "runId": run_id, "realm": realm_id } }));
         Ok(Queued {
             run_id,
             already_queued: false,
-            run: row,
+            run: report::run_view(&row),
         })
     }
 
     /// Asks the leader, wherever it is, to stand down at its next tick.
-    pub fn request_step_down(
-        &self,
-        requested_by: &str,
-        via: &str,
-    ) -> Result<Json, Refusal> {
+    pub fn request_step_down(&self, by: &By<'_>) -> Result<Json, Refusal> {
         if !self.deps.cluster.enabled() {
             return Err(Refusal {
                 error_code: codes::STS_SCHED_0010,
@@ -2363,15 +2386,15 @@ impl Scheduler {
         let row = self.write_row(
             DEFAULT_ID,
             json!({ "runId": format!("{}{}", COMMAND_PREFIX, random_id(9)), "kind": "command",
-                    "command": "step-down", "state": "queued", "requestedBy": requested_by,
-                    "requestedVia": via, "queuedAt": self.now_ms(), "leaderAtRequest": at_request,
+                    "command": "step-down", "state": "queued", "requestedBy": by.actor,
+                    "requestedVia": by.via, "queuedAt": self.now_ms(), "leaderAtRequest": at_request,
                     "attempt": 0, "fenceAt": 0 }),
         );
         self.deps.audit.record(json!({
-            "action": "scheduler.step-down", "protocol": "scheduler", "channel": "console",
-            "actor": requested_by, "target": LEADER_LEASE,
+            "action": "scheduler.step-down", "protocol": "scheduler", "channel": by.channel,
+            "actor": by.actor, "target": LEADER_LEASE,
             "summary": format!("The scheduler's leader was asked to stand down{}.",
-                               if via.is_empty() { String::new() } else { format!(" at {}", via) }),
+                               if by.via.is_empty() { String::new() } else { format!(" at {}", by.via) }),
             "detail": { "command": row.get("runId") } }));
         Ok(
             json!({ "command": row.get("runId"), "leaderAtRequest": row.get("leaderAtRequest") }),

@@ -62,12 +62,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
          revokes is not noted.",
     ),
     (
-        "bins/sts-runtime/src/admin_api.rs|GatePorts for Gate",
-        "realm_refusal",
-        "None hands the question to the crate's own `admin_scope`, which \
-         refuses.",
-    ),
-    (
         "bins/sts-runtime/src/admin_api.rs|SetupPorts for Setup",
         "listeners_of advertised_base",
         "Addresses drawn on a page.",

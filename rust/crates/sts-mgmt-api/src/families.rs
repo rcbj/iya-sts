@@ -188,6 +188,7 @@ pub fn family_of(path: &str) -> &'static str {
         "devices" => "devices",
         "device-registration" => "device-registration",
         "device-compliance" => "device-compliance",
+        "scheduler" => "scheduler",
         _ => "",
     }
 }
