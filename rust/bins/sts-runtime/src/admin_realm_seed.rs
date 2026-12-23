@@ -16,8 +16,8 @@
 //!    in development (`mode.inventsClaimValues()`);
 //! 3. `applications.seedInternalApplications({ scope: 'every' })`: the
 //!    applications that are this service (the console, the portal, the
-//!    reports client, the API resources and the API client), then
-//!    `fillHostedSessionBounds()` — `sts-registers`' port of both;
+//!    reports client, the API resources and the API client), then what an
+//!    entry an earlier release seeded lacks (`admin_seed_fills.rs`);
 //! 4. `roles.seedNativeRoles()`: the native roles and their groups.
 //!
 //! STEPS 1 AND 2 ARE DATA — prose and fixed values, one shape per mode —
@@ -32,10 +32,11 @@
 //! attributes are a set, RFC 4512 section 2.5). A group named by a
 //! `roles.*` setting takes the realm's name for it, and is not made where
 //! the setting is empty or carries DN syntax (`STS-LDAP-0041`), as Node
-//! does. The default realm's Kerberos trust and trust-anchor container are
-//! the default realm's alone: the container is in the table's `default`,
-//! with the protocol debugger's application, and the trust is not (its keys
-//! are sealed, and `sts-kdc` has no writer of one yet).
+//! does. What the default realm alone is given is in the table's `default`:
+//! the trust-anchor container, the protocol debugger's application and, in
+//! development, the Kerberos trust with PARTNER.COM. The trust's keys are in
+//! the table as Node's constant and are sealed HERE, as `Krb5Trusts.seal()`
+//! does: under this service's own key, where it has one that outlives it.
 //!
 //! STEP 3'S SPECS ARE NODE'S `internalApplications()`, exported the same
 //! way, their URLs written against `@@BASE@@`: the base is
@@ -43,8 +44,10 @@
 //! else this service's own `scheme://localhost:port` (the API resources
 //! adding the prefix to that), and `@@DEBUGGER@@` the debugger's own
 //! listener's. `@@ISSUED@@` is the instant in seconds, `@@EXPIRES@@` when a
-//! client secret made then expires, and every `@@RANDOM@@` is `randomId(24)`. A hosted application's own
-//! listener (`helpers.rebaseTo()`, `listeners.applications`) is not
+//! client secret made then expires, and every `@@RANDOM@@` is
+//! `randomId(24)`. NO RANDOM VALUE, NO REALM: where the source of them fails
+//! nothing is built, since a secret with nothing in it is everybody's. A
+//! hosted application's own listener (`helpers.rebaseTo()`, `listeners.applications`) is not
 //! ported in this runtime, so every address is on the base.
 //!
 //! What a realm's creation also sets off in Node and this runtime does not
@@ -60,8 +63,13 @@ use sts_core::mode::Mode;
 use sts_core::realm::{self, RealmRegistry};
 use sts_core::settings::Settings;
 use sts_registers::applications::ApplicationRegistry;
+use sts_store::keystore::DataKeys;
+use sts_store::persistence::Persistence;
 
 use super::LiveDir;
+
+#[path = "admin_seed_fills.rs"]
+mod fills;
 
 /// The table `tests/tools/export-realm-seed.js` writes.
 static TABLE: LazyLock<Json> = LazyLock::new(|| {
@@ -84,6 +92,8 @@ pub struct RealmBuilder {
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
+    pub audit: Arc<sts_audit::AuditLog>,
+    pub persistence: Arc<Persistence>,
 }
 
 fn values_of(v: &Json) -> Vec<String> {
@@ -113,6 +123,7 @@ fn unmarked(text: &str, base: &str, domain: &str) -> String {
     text.replace("@@BASE@@", base)
         .replace("@@DOMAIN@@", domain)
         .replace("@@DC@@", dc)
+        .replace("@@NOW@@", &sts_core::time::iso(chrono::Utc::now()))
 }
 
 /// What a spec's markers stand for.
@@ -123,49 +134,95 @@ struct Filled<'a> {
     expires: i64,
 }
 
-// A spec's markers replaced: the base URLs, the instants, the random ids.
-fn spec_of(value: &Json, with: &Filled) -> Json {
-    match value {
-        Json::Array(a) => {
-            Json::Array(a.iter().map(|v| spec_of(v, with)).collect())
+// A row's sealed attributes (`Krb5Trusts.seal()`): as they stand where this
+// service has no key that outlives it, and sealed where it has one. False
+// where it has one that would not seal.
+fn seal(
+    row: &Json,
+    attributes: &mut [(String, Vec<String>)],
+    keys: &DataKeys,
+) -> bool {
+    let Some(labels) = row["sealed"].as_object() else {
+        return true;
+    };
+    if !keys.sealed() {
+        return true;
+    }
+    for (name, values) in attributes {
+        let Some(label) = labels.get(name).and_then(Json::as_str) else {
+            continue;
+        };
+        for value in values {
+            // The default realm's alone, and so under its data key.
+            let Some(sealed) = keys.seal(value, label, "") else {
+                return false;
+            };
+            *value = sealed;
         }
-        Json::Object(o) => Json::Object(
-            o.iter()
-                .map(|(k, v)| (k.clone(), spec_of(v, with)))
-                .collect(),
+    }
+    true
+}
+
+// A spec's markers replaced: the base URLs, the instants, the random ids.
+fn spec_of(value: &Json, with: &Filled) -> Result<Json, String> {
+    Ok(match value {
+        Json::Array(a) => Json::Array(
+            a.iter()
+                .map(|v| spec_of(v, with))
+                .collect::<Result<_, _>>()?,
         ),
+        Json::Object(o) => {
+            let mut out = serde_json::Map::new();
+            for (k, v) in o {
+                out.insert(k.clone(), spec_of(v, with)?);
+            }
+            Json::Object(out)
+        }
         Json::String(s) if s == "@@ISSUED@@" => json!(with.issued),
         Json::String(s) if s == "@@EXPIRES@@" => json!(with.expires),
-        Json::String(s) if s == "@@RANDOM@@" => json!(
-            // `randomId(24)`: 24 random bytes, base64url.
-            sts_crypto::random::random_token(Some(192)).unwrap_or_default()
-        ),
+        // `randomId(24)`: 24 random bytes, base64url.
+        Json::String(s) if s == "@@RANDOM@@" => {
+            json!(sts_crypto::random::random_token(Some(192))
+                .map_err(|e| format!("no random value could be made: {e}"))?)
+        }
         Json::String(s) => Json::String(
             s.replace("@@BASE@@", with.base)
                 .replace("@@DEBUGGER@@", with.debugger),
         ),
         other => other.clone(),
-    }
+    })
+}
+
+/// What one start did in a realm, for its line in the log.
+#[derive(Debug, Default)]
+struct Applied {
+    specs: usize,
+    made: usize,
+    bounds: usize,
 }
 
 impl RealmBuilder {
-    /// The realm builder's four steps, in the realm.
+    /// The realm builder's four steps, in the realm; `Err`, with nothing
+    /// built, where no random value could be made.
     #[tracing::instrument(level = "debug", skip(self))]
-    pub fn build(&self, realm_id: &str) {
+    pub fn build(&self, realm_id: &str) -> Result<(), String> {
         let Some(one) = self.registry.get(realm_id) else {
-            return;
+            return Ok(());
         };
-        {
-            let mut tree =
-                self.dir.tree.lock().unwrap_or_else(PoisonError::into_inner);
-            if LiveDir::realm_index(&tree, realm_id).is_none() {
-                tree.add_realm(realm_id, &self.registry.base_dn_of(&one));
-            }
-        }
         realm::run_sync(one.clone(), || {
+            let specs = self.specs(realm_id, &one)?;
+            {
+                let mut tree = self
+                    .dir
+                    .tree
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                if LiveDir::realm_index(&tree, realm_id).is_none() {
+                    tree.add_realm(realm_id, &self.registry.base_dn_of(&one));
+                }
+            }
             let seeded = self.seed_directory(realm_id, &one);
-            let made = self.seed_applications(realm_id, &one);
-            let filled = self.apps.fill_hosted_session_bounds();
+            let done = self.seed_applications(realm_id, &specs);
             let roles = self.roles.seed_native_roles();
             tracing::info!(
                 "ldap: built the \"{}\" realm's subtree at {}: {} seeded \
@@ -174,11 +231,42 @@ impl RealmBuilder {
                 realm_id,
                 self.registry.base_dn_of(&one),
                 seeded,
-                made,
-                filled,
+                done.made,
+                done.bounds,
                 roles
             );
-        });
+            Ok(())
+        })
+    }
+
+    /// `reseedAfterRestore()`: what a start puts back into a realm the store
+    /// already held — this service's own applications and the native roles,
+    /// each where it is missing, and what this release added to them. The
+    /// people, the groups and the containers are as the store has them, so
+    /// what somebody deleted stays deleted.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn reseed(&self, realm_id: &str) -> Result<(), String> {
+        let Some(one) = self.registry.get(realm_id) else {
+            return Ok(());
+        };
+        realm::run_sync(one.clone(), || {
+            let specs = self.specs(realm_id, &one)?;
+            let done = self.seed_applications(realm_id, &specs);
+            let roles = self.roles.seed_native_roles();
+            tracing::info!(
+                "applications: {} of this service's own {} application(s) \
+                 and {} native role(s) were put back into the \"{}\" realm. \
+                 An existing entry is left as it is, so an edit survives a \
+                 restart, and none of these can be deleted. {} hosted session \
+                 bound(s) were filled where absent.",
+                done.made,
+                done.specs,
+                roles,
+                realm_id,
+                done.bounds
+            );
+            Ok(())
+        })
     }
 
     // What only the default realm is given.
@@ -198,7 +286,11 @@ impl RealmBuilder {
         .as_array()
         .cloned()
         .unwrap_or_default();
-        let own = Self::own(realm_id, "seed");
+        let mut own = Self::own(realm_id, "seed");
+        if !product {
+            own.extend(Self::own(realm_id, "development"));
+        }
+        let keys = self.persistence.data_keys();
         let base = self.registry.base_dn_of(one);
         let domain = self.registry.domain_of(one);
         let mut tree =
@@ -223,6 +315,15 @@ impl RealmBuilder {
                         ));
                     }
                 }
+            }
+            if !seal(&row, &mut attributes, &keys) {
+                tracing::warn!(
+                    "ldap: {} was not seeded in \"{}\": its keys could not \
+                     be sealed.",
+                    dn,
+                    realm_id
+                );
+                continue;
             }
             // A group a `roles.*` setting names, under the realm's name.
             if let Some(key) = row["setting"].as_str() {
@@ -282,19 +383,17 @@ impl RealmBuilder {
         )
     }
 
-    // `seedInternalApplications()`: with `{ scope: 'every' }` in any realm
-    // but the default one.
-    fn seed_applications(&self, realm_id: &str, one: &realm::Realm) -> usize {
-        if !self
-            .settings
-            .value_of("applications.seedInternal")
-            .as_bool()
-        {
-            tracing::info!(
-                "applications: the console and the management API were not \
-                 seeded as applications; applications.seedInternal is off."
-            );
-            return 0;
+    // `internalApplications()` in the ambient realm: every realm's rows, and
+    // in the default one its own. None where `applications.seedInternal` is
+    // off.
+    fn specs(
+        &self,
+        realm_id: &str,
+        one: &realm::Realm,
+    ) -> Result<Vec<Json>, String> {
+        let seeds = self.settings.value_of("applications.seedInternal");
+        if !seeds.as_bool() {
+            return Ok(Vec::new());
         }
         let prefix = self.registry.prefix_of(one);
         let pinned = self
@@ -322,13 +421,6 @@ impl RealmBuilder {
             (b.clone(), b)
         };
         let issued = chrono::Utc::now().timestamp();
-        let specs = TABLE["applications"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .into_iter()
-            .chain(Self::own(realm_id, "applications"))
-            .collect::<Vec<Json>>();
         let debugger = self.debugger_base();
         let mut with = Filled {
             base: "",
@@ -336,38 +428,79 @@ impl RealmBuilder {
             issued,
             expires: self.apps.default_client_secret_expiry(issued),
         };
-        // The PINNED secret is the default realm's alone (2026-09-14, #32):
-        // one secret opening every realm's management API would be one
-        // credential for every realm.
-        let secret = if realm_id == realm::DEFAULT_ID {
-            let set = self.settings.value_of("adminApi.clientSecret");
-            set.as_str().to_string()
-        } else {
-            String::new()
-        };
-        let mut made = 0;
-        for spec in &specs {
+        let rows = TABLE["applications"].as_array().into_iter().flatten();
+        let own = Self::own(realm_id, "applications");
+        let mut out = Vec::new();
+        for spec in rows.chain(own.iter()) {
             let resource = spec["kinds"].as_array().is_some_and(|k| {
                 k.iter().any(|x| x == "oauth2-resource-server")
             });
             with.base = if resource { &api_base } else { &base };
-            let mut filled = spec_of(spec, &with);
-            if !secret.is_empty() && filled["identifier"] == "sts-api-client" {
-                filled["registration"]["client_secret"] = json!(secret);
+            let mut filled = spec_of(spec, &with)?;
+            if realm_id == realm::DEFAULT_ID {
+                self.from_settings(&mut filled);
             }
-            if self.apps.seed_internal_application(&filled) {
-                made += 1;
+            out.push(filled);
+        }
+        Ok(out)
+    }
+
+    // What the default realm's rows say from a setting: the audience
+    // `/admin-api` is pinned to, beside its address, and the PINNED secret,
+    // which is the default realm's alone (2026-09-14, #32): one secret
+    // opening every realm's management API would be one credential for every
+    // realm.
+    fn from_settings(&self, spec: &mut Json) {
+        if spec["identifier"] == "sts-management-api" {
+            let set = self.settings.value_of("adminApi.audience");
+            let pinned = json!(set.as_str().trim());
+            let held = spec["attributes"]["oauthAudience"].as_array_mut();
+            if let Some(held) = held {
+                if pinned != "" && !held.contains(&pinned) {
+                    held.push(pinned);
+                }
             }
         }
-        tracing::info!(
-            "applications: {} of this service's own {} application(s) were \
-             seeded into the \"{}\" realm. They are ORDINARY entries — edit \
-             one, or delete it, and it stays that way until a restart.",
+        if spec["identifier"] == fills::API_CLIENT {
+            let secret = self.pinned_secret();
+            if !secret.is_empty() {
+                spec["registration"]["client_secret"] = json!(secret);
+            }
+        }
+    }
+
+    // `seedInternalApplications()` over the rows `specs()` made, `{ scope:
+    // 'every' }` in any realm but the default one.
+    fn seed_applications(&self, realm_id: &str, specs: &[Json]) -> Applied {
+        let seeds = self.settings.value_of("applications.seedInternal");
+        if !seeds.as_bool() {
+            // An entry an older seed wrote is still here, and in product an
+            // empty list would refuse its sign-in (#2374).
+            self.fill_static_surface_response_modes();
+            tracing::info!(
+                "applications: the console and the management API were not \
+                 seeded as applications; applications.seedInternal is off."
+            );
+            return Applied::default();
+        }
+        let made = specs
+            .iter()
+            .filter(|spec| self.apps.seed_internal_application(spec))
+            .count();
+        if realm_id == realm::DEFAULT_ID {
+            self.retire_debugger_api_application();
+            self.adopt_pinned_secret();
+        }
+        let bounds = self.apps.fill_hosted_session_bounds();
+        self.fill_api_permissions();
+        self.fill_client_grants();
+        self.fill_retired_client_flags();
+        self.fill_static_surface_response_modes();
+        Applied {
+            specs: specs.len(),
             made,
-            specs.len(),
-            realm_id
-        );
-        made
+            bounds,
+        }
     }
 }
 
@@ -413,7 +546,8 @@ mod tests {
                 issued: 7,
                 expires: 9,
             },
-        );
+        )
+        .unwrap();
         let of = &filled["registration"];
         assert_eq!(of["client_secret_expires_at"], 9);
         assert_eq!(of["redirect_uris"], json!(["https://d/_sts/callback"]));
@@ -429,5 +563,61 @@ mod tests {
                 .len(),
             32
         );
+    }
+
+    const CHILD: &str = "STS_SEED_TEST_NO_RANDOMNESS";
+
+    /// A PROCESS WITH NO RANDOM VALUES TO BE HAD, OpenSSL being told of a
+    /// generator it does not have: nothing empty stands for one, and the
+    /// service does not start.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn nothing_is_made_where_there_is_no_randomness() {
+        use sts_store::cluster_secrets::ClusterSecrets;
+        let started = |mode: &str| {
+            let is = json!({ "mode": mode, "persistence": {
+                             "mode": "memory" } });
+            let settings = Arc::new(Settings::new(is, Default::default()));
+            (Mode::new(settings.clone()), settings)
+        };
+        if std::env::var(CHILD).is_ok() {
+            let spec = json!({ "client_secret": "@@RANDOM@@" });
+            let with = Filled {
+                base: "",
+                debugger: "",
+                issued: 0,
+                expires: 0,
+            };
+            assert!(spec_of(&spec, &with).is_err());
+            let secrets = ClusterSecrets::default();
+            for name in ["csrf", "bootstrap-name"] {
+                assert!(secrets.text(name).is_err(), "{name}");
+            }
+            let (mode, settings) = started("product");
+            let name = super::super::bootstrap::bootstrap_name;
+            assert!(name(&settings, &mode, &secrets).is_err());
+            for one in ["development", "product"] {
+                let (_, settings) = started(one);
+                assert!(crate::stack::Stack::build(settings).is_err());
+            }
+            return;
+        }
+        let run = sts_crypto::random::random_uuid().unwrap();
+        let conf = std::env::temp_dir().join(format!("sts-seed-{run}.cnf"));
+        std::fs::write(
+            &conf,
+            "openssl_conf = init\n[init]\nrandom = none\n[none]\n\
+             random = NO-SUCH-GENERATOR\n",
+        )
+        .unwrap();
+        let (_, path) = module_path!().split_once("::").unwrap();
+        let test = "nothing_is_made_where_there_is_no_randomness";
+        let done = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture"])
+            .arg(format!("{path}::{test}"))
+            .env(CHILD, "1")
+            .env("OPENSSL_CONF", &conf)
+            .status();
+        std::fs::remove_file(&conf).unwrap();
+        assert!(done.unwrap().success());
     }
 }

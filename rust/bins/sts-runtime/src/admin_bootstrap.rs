@@ -58,13 +58,14 @@ const DOMAIN: &str = "iya-sts bootstrap administrator name";
 /// name, or the generated one where product does not allow a default. Its
 /// key is the `bootstrap-name` secret every node of the store agrees on, so
 /// it is the same name on each of them and at every start, and nobody
-/// else's guess.
+/// else's guess. `Err` where it cannot be derived, which is never answered
+/// with the name of a key that has nothing in it.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn bootstrap_name(
     settings: &Settings,
     mode: &Mode,
     secrets: &ClusterSecrets,
-) -> String {
+) -> Result<String, String> {
     let named = settings
         .value_of("admin.bootstrapUsername")
         .as_str()
@@ -75,14 +76,32 @@ pub fn bootstrap_name(
         lower.is_empty() || DEFAULT_NAMES.contains(&lower.as_str());
     if !mode.predicate("generatesBootstrapName").unwrap_or(false) || !is_default
     {
-        return named;
+        return Ok(named);
     }
-    let key = secrets.text(BOOTSTRAP_NAME).unwrap_or_default();
+    let key = secrets.text(BOOTSTRAP_NAME)?;
     let digest =
         sts_crypto::raw_sig::hmac_sha256(key.as_bytes(), DOMAIN.as_bytes())
-            .unwrap_or_default();
+            .map_err(|e| e.to_string())?;
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-    format!("admin-{}", &hex[..16.min(hex.len())])
+    Ok(format!("admin-{}", &hex[..16.min(hex.len())]))
+}
+
+/// [`bootstrap_name`] for a question about somebody: nobody is called by the
+/// name that could not be derived, which is said.
+// A hot path (every roster read), so it carries no span.
+pub(super) fn known_name(
+    settings: &Settings,
+    mode: &Mode,
+    secrets: &ClusterSecrets,
+) -> String {
+    bootstrap_name(settings, mode, secrets).unwrap_or_else(|why| {
+        tracing::error!(
+            "{}admin_rbac: the bootstrap administrator's name could not be \
+             derived: {why}",
+            sts_core::log::tag(codes::STS_ADMIN_0706)
+        );
+        String::new()
+    })
 }
 
 /// What the seeding needs.
@@ -253,16 +272,21 @@ impl Seeder {
         // In product nobody's password is accepted unchecked: a generated
         // one, handed back ONCE, and changed at the first sign-in.
         let password = realm::run_sync(one, || {
-            let generated = self
+            let set = self
                 .credentials
                 .generate_password(&seeded.username)
-                .unwrap_or_default();
-            match self.credentials.set_password(
-                &seeded.username,
-                &generated,
-                &json!({ "generated": true }),
-            ) {
-                Ok(v) if v.value.get("ok") == Some(&Json::Bool(true)) => {
+                .and_then(|generated| {
+                    let set = self.credentials.set_password(
+                        &seeded.username,
+                        &generated,
+                        &json!({ "generated": true }),
+                    )?;
+                    Ok((generated, set))
+                });
+            match set {
+                Ok((generated, v))
+                    if v.value.get("ok") == Some(&Json::Bool(true)) =>
+                {
                     self.write_flag(
                         realm_id,
                         &seeded.username,
@@ -330,7 +354,7 @@ impl Seeder {
     /// `realm_id` names: the account, and no password.
     #[tracing::instrument(level = "debug", skip(self))]
     pub(super) fn seed_account(&self, realm_id: &str) -> Seeded {
-        let name = bootstrap_name(&self.settings, &self.mode, &self.secrets);
+        let name = known_name(&self.settings, &self.mode, &self.secrets);
         if name.is_empty() {
             return Seeded::default();
         }
@@ -616,7 +640,7 @@ impl Seeder {
         amr: &[String],
         authority: &str,
     ) -> bool {
-        let wanted = bootstrap_name(&self.settings, &self.mode, &self.secrets);
+        let wanted = known_name(&self.settings, &self.mode, &self.secrets);
         if wanted.is_empty() || username.to_lowercase() != wanted.to_lowercase()
         {
             return false;

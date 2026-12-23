@@ -1,0 +1,429 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! What a start finds in a store that has been started on before, and what
+//! two that start on an empty one at once make of it (#444). Each over
+//! files, and over the PostgreSQL that `STS_TEST_SEED_DATABASE_URL` names
+//! (unset: said, and passed): a database built from `postgres/schema.sql`
+//! that nobody is connected to, which every test here copies. Product mode
+//! dials no database it cannot authenticate, so
+//! `STS_TEST_SEED_DATABASE_CA` is the file its certificate is trusted by.
+//!
+//! In both modes, with `persistence.atomicUnits` unset and on.
+
+#![allow(clippy::unwrap_used)] // tests
+
+use std::collections::BTreeMap;
+use std::process::{Child, Command};
+
+use serde_json::{json, Value as Json};
+
+use super::super::LiveDir;
+use super::tests::{product, started, Scratch};
+use crate::stack::Stack;
+
+const CHILD: &str = "STS_SEED_TEST_CHILD";
+
+/// Every mode, with units off and on.
+const KINDS: [(&str, bool); 4] = [
+    ("development", false),
+    ("development", true),
+    ("product", false),
+    ("product", true),
+];
+
+type Client = tokio_postgres::Client;
+
+async fn connect(url: &str) -> Client {
+    use openssl::ssl::{SslConnector, SslMethod, SslVerifyMode};
+    let mut tls = SslConnector::builder(SslMethod::tls()).unwrap();
+    tls.set_verify(SslVerifyMode::NONE);
+    let tls = postgres_openssl::MakeTlsConnector::new(tls.build());
+    let (client, connection) = tokio_postgres::connect(url, tls).await.unwrap();
+    tokio::spawn(connection);
+    client
+}
+
+/// One database of a test's own.
+struct Database {
+    url: String,
+}
+
+impl Database {
+    async fn new() -> Option<Database> {
+        let Ok(from) = std::env::var("STS_TEST_SEED_DATABASE_URL") else {
+            eprintln!("STS_TEST_SEED_DATABASE_URL is not set: not checked");
+            return None;
+        };
+        let (server, template) = from.rsplit_once('/').unwrap();
+        let run = sts_crypto::random::random_uuid().unwrap();
+        let name = format!("seed_{}", run.replace('-', ""));
+        let owner = connect(&format!("{server}/postgres")).await;
+        // One copy of a template at a time.
+        owner
+            .batch_execute("SELECT pg_advisory_lock(444)")
+            .await
+            .unwrap();
+        owner
+            .batch_execute(&format!(
+                "CREATE DATABASE {name} TEMPLATE {template}"
+            ))
+            .await
+            .unwrap();
+        // A database's own setting, which a copy is not given.
+        owner
+            .batch_execute(&format!(
+                "ALTER DATABASE {name} SET search_path = sts, public"
+            ))
+            .await
+            .unwrap();
+        Some(Database {
+            url: format!("{server}/{name}"),
+        })
+    }
+
+    /// Every stored entry, with the transaction that wrote it: a row that
+    /// is written again has another, whatever is in it.
+    async fn rows(&self) -> Vec<String> {
+        let sql = "SELECT t.xmin::text || ' ' || t::text \
+                   FROM sts.sts_ldap_entries t ORDER BY 1";
+        let rows = connect(&self.url).await.query(sql, &[]).await.unwrap();
+        rows.iter().map(|r| r.get(0)).collect()
+    }
+}
+
+/// Where a test's service keeps what it knows.
+enum Kept {
+    Files,
+    Database(Database),
+}
+
+impl Kept {
+    /// What is stored of the directory.
+    async fn rows(&self, scratch: &Scratch) -> Vec<String> {
+        match self {
+            Kept::Database(d) => d.rows().await,
+            Kept::Files => {
+                let mut out = Vec::new();
+                for one in std::fs::read_dir(scratch.0.join("data")).unwrap() {
+                    let file = one.unwrap().path();
+                    if file.extension().is_some_and(|e| e == "ldif") {
+                        out.push(std::fs::read_to_string(&file).unwrap());
+                    }
+                }
+                out.sort();
+                assert!(!out.is_empty(), "the directory is a file");
+                out
+            }
+        }
+    }
+}
+
+fn operator(kept: &Kept, scratch: &Scratch, kind: (&str, bool)) -> Json {
+    let mut out = product(&scratch.0);
+    out["mode"] = json!(kind.0);
+    if kind.1 {
+        out["persistence"]["atomicUnits"] = json!(true);
+    }
+    if let Kept::Database(d) = kept {
+        out["persistence"]["mode"] = json!("postgres");
+        out["persistence"]["databaseUrl"] = json!(d.url);
+        let ca = std::env::var("STS_TEST_SEED_DATABASE_CA");
+        out["persistence"]["databaseTlsCaFile"] =
+            json!(ca.expect("STS_TEST_SEED_DATABASE_CA is set beside the URL"));
+        out["keys"]["source"] = json!("persisted");
+        out["keys"]["kekProvider"] = json!("file");
+    }
+    out
+}
+
+/// The default realm's entries, by the part of their DN before its base.
+type Entries = BTreeMap<String, BTreeMap<String, Vec<String>>>;
+
+async fn entries(stack: &Stack) -> Entries {
+    let _one = stack.admin.serial.lock().await;
+    stack.admin.dir.reload();
+    stack.admin.dir.with(|t| {
+        let r = LiveDir::realm_index(t, "default").unwrap();
+        let base = t.realms()[r].base.to_lowercase();
+        let of = |dn: &str| dn.to_lowercase().replace(&base, "");
+        t.realms()[r]
+            .entries
+            .values()
+            .map(|e| {
+                // An attribute with no values is one that is not stored.
+                let held = e.attributes.clone().into_iter();
+                (of(&e.dn), held.filter(|(_, v)| !v.is_empty()).collect())
+            })
+            .collect()
+    })
+}
+
+/// What two readings of the realm do not agree on.
+fn differences(a: &Entries, b: &Entries) -> Vec<String> {
+    let names = a.keys().chain(b.keys().filter(|k| !a.contains_key(*k)));
+    names
+        .filter(|dn| a.get(*dn) != b.get(*dn))
+        .map(|dn| format!("{dn}: {:?} / {:?}", a.get(dn), b.get(dn)))
+        .collect()
+}
+
+fn app(id: &str) -> String {
+    format!("cn={id},ou=applications,")
+}
+
+/// Somebody changes entries: `None` deletes one, and an attribute with no
+/// values goes.
+async fn edited(stack: &Stack, edits: &[(&str, Option<(&str, &[&str])>)]) {
+    let dir = &stack.admin.dir;
+    // One at a time, as a request is: the service's jobs run beside it.
+    let _one = stack.admin.serial.lock().await;
+    dir.reload();
+    {
+        let mut t = dir.tree();
+        let base = t.realms()[0].base.clone();
+        for (dn, to) in edits {
+            let dn = format!("{dn}{base}");
+            let Some((name, values)) = to else {
+                t.remove_entry(0, &dn, "a test").unwrap();
+                continue;
+            };
+            let held = t.get(0, &dn).cloned().unwrap();
+            let mut pairs: Vec<(String, Vec<String>)> = held
+                .attributes
+                .into_iter()
+                .filter(|(k, _)| !k.eq_ignore_ascii_case(name))
+                .collect();
+            if !values.is_empty() {
+                let values = values.iter().map(|v| v.to_string()).collect();
+                pairs.push((name.to_lowercase(), values));
+            }
+            let origin = held.origin.as_deref();
+            t.put_entry(0, &dn, &pairs, origin, None).unwrap();
+        }
+    }
+    dir.write_back();
+    stack.persistence.flush().await.unwrap();
+}
+
+/// The secrets the management API's client may present, the first one new.
+fn secrets(stack: &Stack) -> Vec<(String, i64)> {
+    let apps = &stack.admin.first.builder.apps;
+    let client = apps.load("sts-api-client").record;
+    apps.client_secret_records_of(&client.fields)
+        .into_iter()
+        .map(|one| (one.secret, one.expires_at))
+        .collect()
+}
+
+async fn starts_again(kept: Kept, kind: (&str, bool)) {
+    let what = format!(
+        "restart-{}-{}-{}",
+        kind.0,
+        kind.1,
+        matches!(kept, Kept::Files)
+    );
+    let scratch = Scratch::new(&what);
+    let mut with = operator(&kept, &scratch, kind);
+    with["adminApi"] = json!({ "clientSecret": "the first secret" });
+
+    let first = started(with.clone()).await;
+    let made = entries(&first).await;
+    let trust = made.get("cn=partner.com,ou=kerberostrusts,");
+    assert_eq!(trust.is_some(), kind.0 == "development", "{what}");
+    if let Some(trust) = trust {
+        // Sealed where the service's keys outlive it, and opened by the
+        // reader of trusts either way.
+        let keys = &trust["stskrb5trustkeys"][0];
+        assert_eq!(
+            sts_crypto::secrets::is_encrypted_with_kek(keys),
+            first.persistence.data_keys().sealed(),
+            "{what}"
+        );
+        assert!(!trust["stskrb5trustdata"][0].contains("@@"));
+    }
+    assert_eq!(secrets(&first)[0].0, "the first secret");
+    // Somebody who is there in either mode, and goes.
+    let (person, person_dn) = if kind.0 == "development" {
+        ("uid=alice,ou=users,", "uid=alice,ou=users,")
+    } else {
+        ("ou=trustanchors,", "ou=trustAnchors,")
+    };
+    assert!(made.contains_key(person), "{what}");
+    let role = made
+        .keys()
+        .find(|dn| dn.ends_with(",ou=roles,"))
+        .unwrap()
+        .clone();
+    let (console, pep) = (app("sts-admin-console"), app("sts-remote-pep"));
+    let (portal, api) = (app("sts-user-portal"), app("sts-account-api"));
+    let permissions: Vec<&str> = made[&api]["oauthpermission"]
+        .iter()
+        .map(String::as_str)
+        .filter(|v| !v.starts_with("account:read|"))
+        .collect();
+    let report = app("sts-report");
+    edited(
+        &first,
+        &[
+            (person_dn, None),
+            (&report, None),
+            (&role, None),
+            // An administrator's own.
+            (&console, Some(("description", &["ours now"]))),
+            (
+                &console,
+                Some(("oauthRedirectUri", &["https://ours.example/cb"])),
+            ),
+            // As an earlier release seeded them.
+            (&api, Some(("oauthPermission", &permissions))),
+            (&pep, Some(("oauthDelegatedPermission", &["urn:x:kept"]))),
+            (&portal, Some(("oauthResponseMode", &[]))),
+            (
+                &pep,
+                Some(("oauthTlsClientCertificateBoundAccessTokens", &["TRUE"])),
+            ),
+        ],
+    )
+    .await;
+    let left = entries(&first).await;
+    assert!(!left.contains_key(person), "{what}");
+    first.stop().await;
+
+    with["adminApi"]["clientSecret"] = json!("the second secret");
+    let second = started(with.clone()).await;
+    let now = entries(&second).await;
+    assert!(!now.contains_key(person), "{what}: deleted, and stays so");
+    assert!(now.contains_key(&report), "{what}: put back");
+    assert_eq!(now[&role]["cn"], made[&role]["cn"], "{what}: put back");
+    assert_eq!(now[&console], left[&console], "{what}: as it was edited");
+    let read = |v: &String| v.starts_with("account:read|");
+    assert!(now[&api]["oauthpermission"].iter().any(read), "{what}");
+    let grants = &now[&pep]["oauthdelegatedpermission"];
+    for one in ["urn:x:kept", "urn:sts:authzen-api:authzen:evaluate"] {
+        assert!(grants.iter().any(|v| v == one), "{what}: {one}");
+    }
+    let flag = "oauthtlsclientcertificateboundaccesstokens";
+    assert!(!now[&pep].contains_key(flag), "{what}");
+    assert_eq!(
+        now[&portal]["oauthresponsemode"], made[&portal]["oauthresponsemode"],
+        "{what}"
+    );
+    let held = secrets(&second);
+    assert_eq!(held[0].0, "the second secret", "{what}: adopted");
+    let old = held.iter().find(|one| one.0 == "the first secret");
+    let ends = old.map(|one| one.1).unwrap();
+    assert!(ends > 0, "{what}: the one it replaces ends");
+    // Whoever administers it is who did, with the password they had.
+    for (dn, before) in &made {
+        if before.contains_key("stsbootstrapadministrator") {
+            assert_eq!(&now[dn], before, "{what}");
+        }
+    }
+    second.persistence.flush().await.unwrap();
+    second.stop().await;
+
+    // Nothing has changed since, so nothing is written.
+    let stored = kept.rows(&scratch).await;
+    let third = started(with).await;
+    let changed = differences(&entries(&third).await, &now);
+    assert_eq!(changed, Vec::<String>::new(), "{what}");
+    third.persistence.flush().await.unwrap();
+    third.stop().await;
+    assert!(kept.rows(&scratch).await == stored, "{what}: written again");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_second_start_over_files() {
+    for kind in KINDS {
+        starts_again(Kept::Files, kind).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_second_start_over_postgres() {
+    for kind in KINDS {
+        let Some(database) = Database::new().await else {
+            return;
+        };
+        starts_again(Kept::Database(database), kind).await;
+    }
+}
+
+fn child(test: &str, is: &Json) -> Child {
+    Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "--nocapture", test])
+        .env(CHILD, is.to_string())
+        .spawn()
+        .unwrap()
+}
+
+/// What a process started by a test was told, in that process.
+fn told() -> Option<Json> {
+    let text = std::env::var(CHILD).ok()?;
+    Some(serde_json::from_str(&text).unwrap())
+}
+
+fn name_of(test: &str) -> String {
+    let here = module_path!();
+    let (_, path) = here.split_once("::").unwrap();
+    format!("{path}::{test}")
+}
+
+/// TWO PROCESSES ON ONE EMPTY STORE AT ONCE. Whichever builds the realm, what
+/// each holds the moment it has started is the same realm: one secret for
+/// each client, one administrator, one password.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_processes_on_an_empty_store_serve_one_realm() {
+    if let Some(is) = told() {
+        let stack = started(is["operator"].clone()).await;
+        let out = json!({ "entries": entries(&stack).await });
+        std::fs::write(is["out"].as_str().unwrap(), out.to_string()).unwrap();
+        stack.stop().await;
+        return;
+    }
+    for kind in KINDS {
+        let Some(database) = Database::new().await else {
+            return;
+        };
+        let what = format!("two-{}-{}", kind.0, kind.1);
+        let scratch = Scratch::new(&what);
+        let kept = Kept::Database(database);
+        let mut both = Vec::new();
+        for name in ["one", "two"] {
+            let mut with = operator(&kept, &scratch, kind);
+            // Each its own files, so each password file is its own.
+            with["persistence"]["dataDir"] = json!(scratch.0.join(name));
+            with["cluster"] =
+                json!({ "mode": "active-active", "nodeName": name });
+            let out = scratch.0.join(format!("{name}.json"));
+            let is = json!({ "operator": with, "out": out });
+            let test =
+                name_of("two_processes_on_an_empty_store_serve_one_realm");
+            both.push((child(&test, &is), out));
+        }
+        let mut seen: Vec<Entries> = Vec::new();
+        for (mut one, out) in both {
+            assert!(one.wait().unwrap().success(), "{what}");
+            let text = std::fs::read_to_string(out).unwrap();
+            let of: Json = serde_json::from_str(&text).unwrap();
+            let of = serde_json::from_value(of["entries"].clone());
+            seen.push(of.unwrap());
+        }
+        assert!(seen[0].len() > 40, "{what}");
+        let apart = differences(&seen[0], &seen[1]);
+        assert_eq!(apart, Vec::<String>::new(), "{what}");
+        let files = ["one", "two"].map(|name| {
+            let file = scratch.0.join(name).join("bootstrap-admin-password");
+            std::fs::read_to_string(file).ok()
+        });
+        let told: Vec<&String> = files.iter().flatten().collect();
+        assert_eq!(told.len(), usize::from(kind.0 == "product"), "{what}");
+        for text in told {
+            let (name, password) = text.trim_end().split_once(':').unwrap();
+            let who = &seen[0][&format!("uid={name},ou=users,")];
+            let held = &who["userpassword"][0];
+            assert!(sts_crypto::secrets::verify_secret(password, held));
+        }
+    }
+}

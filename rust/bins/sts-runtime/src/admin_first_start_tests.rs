@@ -205,8 +205,9 @@ async fn a_product_realm_is_opened_once_and_then_left_alone() {
     first.persistence.flush().await.unwrap();
     first.stop().await;
 
-    // A start after it changes nothing: the same person, password and
-    // client, no second account, and nothing brought back.
+    // A start after it changes nothing but that: the same person, password
+    // and client, and no second account. The application is this service's
+    // own, and is put back.
     let second = started(operator.clone()).await;
     let (again, _) = administrator(&second, "default");
     assert_eq!(again.first("uid"), Some(name.as_str()));
@@ -218,7 +219,7 @@ async fn a_product_realm_is_opened_once_and_then_left_alone() {
             .attributes,
         console.attributes
     );
-    assert!(entry(&second, "default", gone).is_none());
+    assert!(entry(&second, "default", gone).is_some());
     // Nobody may have read it yet.
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
     second
@@ -256,9 +257,11 @@ async fn the_operators_own_password_is_the_one_and_is_not_written_down() {
     }
 }
 
-/// Claims another node holds, or that cannot be asked for at all.
+/// Claims another node holds until it was asked `held` times, or that
+/// cannot be asked for at all.
 struct Elsewhere {
     asked: AtomicUsize,
+    held: usize,
     broken: bool,
 }
 
@@ -271,13 +274,18 @@ impl Claims for Elsewhere {
         _ttl_ms: f64,
     ) -> BoxFuture<'_, Result<Claim, ClaimRefused>> {
         assert_eq!((scope, value), ("ops.bootstrap", "administrator"));
-        self.asked.fetch_add(1, Ordering::SeqCst);
-        let refused = if self.broken {
-            ClaimRefused::Store("this test's store is away".into())
+        let before = self.asked.fetch_add(1, Ordering::SeqCst);
+        let answer = if self.broken {
+            Err(ClaimRefused::Store("this test's store is away".into()))
+        } else if before < self.held {
+            Err(ClaimRefused::Held)
         } else {
-            ClaimRefused::Held
+            Ok(Claim {
+                claimed_at: 0.0,
+                handle: Json::Null,
+            })
         };
-        Box::pin(async move { Err(refused) })
+        Box::pin(async move { answer })
     }
     fn release(&self, _handle: &Json) -> BoxFuture<'_, ()> {
         Box::pin(async {})
@@ -285,12 +293,13 @@ impl Claims for Elsewhere {
 }
 
 /// A stack that was not started, its claims held elsewhere.
-fn waiting(broken: bool) -> (Stack, Arc<Elsewhere>, FirstStart) {
+fn waiting(held: usize, broken: bool) -> (Stack, Arc<Elsewhere>, FirstStart) {
     let operator = json!({ "persistence": { "mode": "memory" } });
     let settings = Settings::new(operator, HashMap::new());
     let stack = Stack::build(Arc::new(settings)).unwrap();
     let claims = Arc::new(Elsewhere {
         asked: AtomicUsize::new(0),
+        held,
         broken,
     });
     let own = &stack.admin.first;
@@ -299,36 +308,72 @@ fn waiting(broken: bool) -> (Stack, Arc<Elsewhere>, FirstStart) {
         seeder: own.seeder.clone(),
         claims: claims.clone(),
         persistence: own.persistence.clone(),
+        crypto: own.crypto.clone(),
     };
     (stack, claims, first)
 }
 
-#[tokio::test]
-async fn a_node_that_lost_seeds_nothing_and_serves_the_winners_realm() {
-    let (stack, claims, first) = waiting(false);
-    let live = stack.directory.clone();
+/// What the store gave back: a realm with these in it.
+fn arrived(stack: &Stack, whole: bool) -> usize {
+    use sts_store::persistence::LiveDirectory as _;
     let base = stack.admin.dir.with(|t| t.realms()[0].base.clone());
-    let theirs = format!("ou=users,{base}");
+    let one = |dn: &str, of: &[(&str, &str)]| Entry {
+        dn: format!("{dn},{base}"),
+        attributes: of
+            .iter()
+            .map(|(k, v)| (k.to_string(), vec![v.to_string()]))
+            .collect(),
+        ..Entry::default()
+    };
+    let group = stack.settings.value_of("admin.writeGroup");
+    let cn = group.as_str();
+    let mut theirs = vec![one("ou=users", &[("ou", "users")])];
+    if whole {
+        let who = format!("uid=opal,ou=users,{base}");
+        theirs.push(one("uid=opal,ou=users", &[("uid", "opal")]));
+        theirs.push(one(
+            &format!("cn={cn},ou=groups"),
+            &[("cn", cn), ("member", &who)],
+        ));
+    }
+    let count = theirs.len();
+    stack.directory.replace_realm("default", theirs);
+    count
+}
+
+#[tokio::test]
+async fn a_node_that_has_the_realm_goes_on_when_another_holds_the_claim() {
+    let (stack, claims, first) = waiting(usize::MAX, false);
+    let theirs = arrived(&stack, true);
     first.run(&stack.units).await.unwrap();
     assert_eq!(claims.asked.load(Ordering::SeqCst), 1);
-    assert_eq!(first.builder.dir.with(|t| t.realms()[0].entries.len()), 0);
-    // The winner's rows arrive.
-    use sts_store::persistence::LiveDirectory as _;
-    live.replace_realm(
-        "default",
-        vec![Entry {
-            dn: theirs,
-            ..Entry::default()
-        }],
-    );
-    first.builder.dir.reload();
     // What is there is the winner's, and nothing beside it.
-    assert_eq!(first.builder.dir.with(|t| t.realms()[0].entries.len()), 1);
+    let held = first.builder.dir.with(|t| t.realms()[0].entries.len());
+    assert_eq!(held, theirs);
+}
+
+#[tokio::test]
+async fn a_node_with_nothing_waits_and_does_what_a_dead_winner_did_not() {
+    let (stack, claims, first) = waiting(3, false);
+    first.run(&stack.units).await.unwrap();
+    assert_eq!(claims.asked.load(Ordering::SeqCst), 4);
+    assert!(entry(&stack, "default", "uid=alice,ou=users").is_some());
+}
+
+/// Its containers are stored, and nobody is there to run it.
+#[tokio::test]
+async fn a_node_with_a_part_of_the_realm_waits_for_the_rest() {
+    let (stack, claims, first) = waiting(2, false);
+    arrived(&stack, false);
+    first.run(&stack.units).await.unwrap();
+    assert_eq!(claims.asked.load(Ordering::SeqCst), 3);
+    let (who, _) = administrator(&stack, "default");
+    assert_eq!(who.first("uid"), Some("admin"));
 }
 
 #[tokio::test]
 async fn a_store_that_cannot_be_asked_is_not_written_to() {
-    let (stack, claims, first) = waiting(true);
+    let (stack, claims, first) = waiting(0, true);
     first.run(&stack.units).await.unwrap();
     assert_eq!(claims.asked.load(Ordering::SeqCst), 1);
     assert_eq!(first.builder.dir.with(|t| t.realms()[0].entries.len()), 0);
@@ -352,7 +397,7 @@ async fn a_realm_made_here_is_at_the_public_base_url() {
         .unwrap();
     let before = chrono::Utc::now().timestamp();
     let first = &stack.admin.first;
-    first.builder.build("acme");
+    first.builder.build("acme").unwrap();
     let after = chrono::Utc::now().timestamp();
     let base = "https://sts.example.org/realm/acme";
     let console =
