@@ -445,10 +445,13 @@ class SshUserCa {
         source: 'ssh-security-key-attestation',
         vendor: hardwareTokens.HardwareTokens.fidoVendor({
           deviceSerialSource: serial ? serial.source : '',
+          deviceVendor: serial ? String(facts.deviceVendor ||
+            certificate.attestationVendorName(attestation.certificate)) : '',
           model: String(facts.model || ''),
           aaguid: String(facts.aaguid || '') }),
         serial: serial ? String(serial.serial) : '',
         model: String(facts.model || ''),
+        aaguid: String(facts.aaguid || ''),
         format: String(attestation.version || '')
       }
     };
@@ -476,7 +479,7 @@ class SshUserCa {
         credential: { kind: 'ssh', ref: fingerprint,
                       label: 'OpenSSH security key' },
         evidence: { source: 'ssh-security-key-attestation',
-                    format: evidence.format }
+                    aaguid: evidence.aaguid, format: evidence.format }
       });
     }
     log.debug("Leaving SshUserCa.recordHardwareCredential(). " +
