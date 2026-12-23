@@ -2695,14 +2695,14 @@ impl Registers {
     /// Deletes or renames ([`Directory::perform`]), and has the roles and
     /// applications that named them follow, in the caller's one act
     /// (`Door::act`): so both are written, worked out again or rolled back
-    /// together. Answers the audit rows too, for when the act is kept: one
-    /// that is worked out again has not happened.
+    /// together. Answers what is owed once the act is kept: one that is
+    /// worked out again has not happened.
     #[tracing::instrument(level = "debug", skip(self, work))]
     pub(crate) fn act<R>(
         &self,
         via: &str,
         work: impl FnOnce(&mut Directory) -> R,
-    ) -> (R, Vec<Json>) {
+    ) -> (R, Followed) {
         let kept = Arc::new(KeptRows {
             via: format!("(deleted by {via})"),
             rows: Mutex::default(),
@@ -2713,10 +2713,22 @@ impl Registers {
             audit: kept.clone(),
         };
         let realms = &self.dir.copy.registry;
-        let out = registers.act(&self.dir.tree, realms, work);
+        let departures = &self.dir.copy.departures;
+        let (out, people) = registers
+            .act(&self.dir.tree, realms, |tree| departures.during(tree, work));
         let mut rows = kept.rows.lock().unwrap_or_else(PoisonError::into_inner);
-        (out, std::mem::take(&mut *rows))
+        let rows = std::mem::take(&mut *rows);
+        (out, Followed { rows, people })
     }
+}
+
+/// What an act on the directory owes once it is kept.
+#[must_use = "the audit log and the other registers have not been told"]
+pub(crate) struct Followed {
+    /// The audit rows of what the roles and applications did.
+    pub(crate) rows: Vec<Json>,
+    /// Who was deleted, by realm and name.
+    pub(crate) people: Vec<(String, String)>,
 }
 
 /// The rows of a cascade, kept for the end of the act. The directory calls
@@ -2767,6 +2779,8 @@ pub struct AdminStack {
     first: first_start::FirstStart,
     /// The roles and applications that name who is deleted or renamed.
     registers: sts_registers::cascade::Registers,
+    /// What holds a deleted person's approvals.
+    gnap: crate::family_gnap::Seam,
 }
 
 impl AdminStack {
@@ -3051,6 +3065,7 @@ impl AdminStack {
             families,
             first,
             registers,
+            gnap: parts.oauth.gnap.clone(),
             serial: Arc::new(tokio::sync::Mutex::new(())),
             announcements,
         })
@@ -3058,13 +3073,19 @@ impl AdminStack {
 
     /// THE DOOR A DELETE OR A RENAME OF AN ENTRY GOES THROUGH, SCIM's and
     /// LDAP's: the work on the directory, then what the registers owe it,
-    /// then both into the live directory together. In a unit of work they
+    /// then both into the live directory together, then what else was kept
+    /// under the name of whoever is gone. In a unit of work they
     /// are stored together or not at all.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn act<R>(&self, work: impl FnOnce(&mut Directory) -> R) -> R {
         let realms = &self.dir.copy.registry;
-        let out = self.registers.act(&self.dir.tree, realms, work);
+        let departures = &self.dir.copy.departures;
+        let (out, people) =
+            self.registers.act(&self.dir.tree, realms, |tree| {
+                departures.during(tree, work)
+            });
         self.dir.write_back();
+        self.gnap.forget_people(realms, &people);
         out
     }
 

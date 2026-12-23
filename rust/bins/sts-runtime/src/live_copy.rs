@@ -20,7 +20,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use sts_core::realm::{self, RealmRegistry};
 use sts_core::settings::Settings;
-use sts_directory::ports::DirectoryJournal;
+use sts_directory::ports::{
+    DirectoryJournal, DirectoryNotice, DirectoryObserver,
+};
 use sts_directory::Directory;
 use sts_store::model::StoredEntry;
 use sts_store::persistence::MemoryDirectory;
@@ -71,6 +73,46 @@ impl DirectoryJournal for Touched {
     }
 }
 
+/// The people an act deletes, by realm and name, while one listens. Filled
+/// and taken under the directory's own lock, so an act hears of its own.
+#[derive(Default)]
+pub struct Departures(Mutex<Option<Vec<(String, String)>>>);
+
+impl Departures {
+    /// Does the work, and answers who it deleted too: everybody whose entry
+    /// left `ou=users`, by the name the entry had.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn during<R>(
+        &self,
+        tree: &mut Directory,
+        work: impl FnOnce(&mut Directory) -> R,
+    ) -> (R, Vec<(String, String)>) {
+        let held = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        *held() = Some(Vec::new());
+        let out = work(tree);
+        let gone = held().take().unwrap_or_default();
+        let person = |(id, dn): (String, String)| {
+            let r = tree.realms().iter().position(|t| t.id == id)?;
+            tree.is_person_dn(r, &dn)
+                .then(|| (id, Directory::username_of_dn(&dn)))
+        };
+        (out, gone.into_iter().filter_map(person).collect())
+    }
+}
+
+impl DirectoryObserver for Departures {
+    // A hot path (every write of the directory), so it carries no span.
+    fn notice(&self, notice: DirectoryNotice) {
+        if let DirectoryNotice::Removed { realm, entry } = notice {
+            let mut held =
+                self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(gone) = held.as_mut() {
+                gone.push((realm, entry.dn));
+            }
+        }
+    }
+}
+
 /// What a copy was made of: the live directory's change count, and the
 /// realms with their bases.
 type MadeAt = (u64, Vec<(String, String)>);
@@ -86,6 +128,8 @@ pub struct LiveCopy {
     pub live: Arc<MemoryDirectory>,
     pub tree: Arc<Mutex<Directory>>,
     pub touched: Arc<Touched>,
+    /// Who an act deletes.
+    pub departures: Arc<Departures>,
     made_at: Mutex<Option<MadeAt>>,
     /// What a write of an entry is merged against when somebody else wrote
     /// it since; `None` for a copy nothing is written back from.
@@ -115,6 +159,7 @@ impl LiveCopy {
             live,
             tree,
             touched: Arc::new(Touched::default()),
+            departures: Arc::default(),
             made_at: Mutex::new(None),
             bases: None,
             undone: Arc::new(Touched::default()),
@@ -207,6 +252,7 @@ impl LiveCopy {
             Directory::new(&realm::base_dn_of_domain(domain.as_str()))
                 .with_settings(self.settings.clone())
                 .telling_registers()
+                .with_observer(self.departures.clone())
                 .with_journal(self.touched.clone());
         if let Some(mut bases) = self.bases() {
             bases.clear();

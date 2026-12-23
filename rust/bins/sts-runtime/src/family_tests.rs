@@ -20,7 +20,7 @@ use sts_store::persistence::LiveDirectory;
 use sts_store::shadow::EntryLookup;
 use sts_store::StoredEntry;
 
-use crate::admin_api::{LiveDir, RegisterParts, Registers};
+use crate::admin_api::{Followed, LiveDir, RegisterParts, Registers};
 use crate::family::Door;
 use crate::stack::Stack;
 
@@ -338,7 +338,7 @@ async fn a_delete_and_what_follows_it_are_one_act() {
             let (gone, other) = (eve.clone(), world.dn.clone());
             let kept = world.operation(keep, move |door, _| {
                 let mut turns = 0;
-                let rows = door.act(
+                let followed = door.act(
                     |dir| {
                         turns += 1;
                         if turns == 1 {
@@ -349,22 +349,26 @@ async fn a_delete_and_what_follows_it_are_one_act() {
                             std::thread::spawn(put).join().unwrap();
                         }
                         administered(&mut dir.tree());
-                        let (done, rows) = registers.act("a test", |tree| {
-                            let _own = ProtectedFields::enter_directory();
-                            tree.perform(&Request {
-                                dn: gone.clone(),
-                                bound_dn: other.clone(),
-                                encrypted: true,
-                                operation: operation.clone(),
-                            })
-                        });
+                        let (done, followed) =
+                            registers.act("a test", |tree| {
+                                let _own = ProtectedFields::enter_directory();
+                                tree.perform(&Request {
+                                    dn: gone.clone(),
+                                    bound_dn: other.clone(),
+                                    encrypted: true,
+                                    operation: operation.clone(),
+                                })
+                            });
                         assert_eq!(done.error, None);
-                        Ok::<_, ()>(rows)
+                        Ok::<_, ()>(followed)
                     },
                     || (),
                 );
-                let rows = rows.unwrap();
+                let Followed { rows, people } = followed.unwrap();
                 assert!(turns > 1, "the other door was not seen");
+                let left = (REALM.to_string(), "eve".to_string());
+                let left = if name.is_none() { vec![left] } else { vec![] };
+                assert_eq!(people, left);
                 let said = if name.is_none() { 2 } else { 0 };
                 assert_eq!(rows.len(), said, "{rows:?}");
                 for row in &rows {

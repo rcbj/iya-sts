@@ -12,6 +12,7 @@
 //! builds, signs and sends it once the operation is kept.
 
 use serde_json::{json, Value as Json};
+use sts_core::realm::{self, RealmRegistry};
 use sts_gnap::js;
 use sts_gnap::revocation;
 use sts_gnap::service::{Service as _, Signal};
@@ -262,7 +263,7 @@ impl Seam {
     /// `forgetApprover()`: a person who was deleted approved nothing, so
     /// that nobody made again under the name is taken for them.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn forget_approver(&self, username: &str) {
+    fn forget_approver(&self, username: &str) {
         let done = self.family().and_then(|family| {
             family.apart(|world, _| {
                 world.parts.stores.forget_approver(&username.to_lowercase());
@@ -270,6 +271,23 @@ impl Seam {
         });
         if done.is_none() {
             tracing::debug!("gnap: no approver was held.");
+        }
+    }
+
+    /// The same for everybody an act on the directory deleted, each in
+    /// their realm, once the act is kept. Every door that deletes a person
+    /// comes here.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn forget_people(
+        &self,
+        realms: &RealmRegistry,
+        gone: &[(String, String)],
+    ) {
+        for (id, name) in gone {
+            // A realm that went took its register with it.
+            if let Some(one) = realms.get(id) {
+                realm::run_sync(one, || self.forget_approver(name));
+            }
         }
     }
 }

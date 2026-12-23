@@ -16,15 +16,18 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde_json::{json, Map, Value as Json};
 use sts_core::settings::Settings;
-use sts_core::unit::{Committer, Later, Refusal, Work};
+use sts_core::unit::{Committer, Ended, Later, Refusal, Work};
 use sts_crypto::b64;
 use sts_crypto::jws::{generate_key, sign_input};
 use sts_crypto::jws_alg::Hash;
 use sts_crypto::keys::JwsKey;
+use sts_directory::protected::ProtectedFields;
+use sts_directory::{Operation, Request};
 use sts_store::unit_commit::{Commits, UnitCommits};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+use crate::admin_api::LiveDir;
 use crate::stack::Stack;
 
 /// The header the test's connection says its certificate in: what the TLS
@@ -1367,6 +1370,72 @@ async fn an_operation_that_is_not_kept_uses_nothing_up() {
 
 // ---------------------------------------------------------------------------
 // Two nodes.
+/// Who approved an application is forgotten with the person, whichever door
+/// deleted them and in whichever realm, and nobody else is: somebody made
+/// again under the name approved nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_deleted_person_approved_nothing() {
+    for atomic in [false, true] {
+        for (prefix, realm) in [("", "default"), ("/realm/acme", "acme")] {
+            let on = Service::start(plain(atomic)).await;
+            let handle = on.stack.handles.handle_for("gnap.approvers").unwrap();
+            let approvers = |realm: &str| handle.access.read(realm, "app");
+            let all = json!(["ann", "bea", "cyd"]);
+            for one in ["default", "acme"] {
+                handle.access.write(one, "app", Some(all.clone())).unwrap();
+            }
+            let users = format!("{}{prefix}/scim/v2/Users", on.base);
+            let scim = |method: &str, url: &str, body: &Json| {
+                let mut ask = Ask::json(method, url, body);
+                let basic = STANDARD.encode("admin:password!");
+                ask.headers
+                    .push(("authorization".into(), format!("Basic {basic}")));
+                ask
+            };
+            let mut ids = Vec::new();
+            for name in ["Ann", "bea"] {
+                let body = json!({ "userName": name, "schemas":
+                    ["urn:ietf:params:scim:schemas:core:2.0:User"] });
+                let made = on.send(&scim("POST", &users, &body)).await;
+                assert_eq!(made.status, 201, "{}", made.text);
+                ids.push(made.json()["id"].as_str().unwrap().to_string());
+            }
+            // SCIM's door.
+            let one = format!("{users}/{}", ids[0]);
+            let gone = on.send(&scim("DELETE", &one, &Json::Null)).await;
+            assert_eq!(gone.status, 204, "{}", gone.text);
+            assert_eq!(approvers(realm), Some(json!(["bea", "cyd"])));
+
+            // The one the directory's own operations go through.
+            let admin = &on.stack.admin;
+            let done = on.stack.units.run(
+                "a delete",
+                async {
+                    let _one = admin.serial.lock().await;
+                    admin.dir.reload();
+                    admin.act(|tree| {
+                        let r = LiveDir::realm_index(tree, realm).unwrap();
+                        let bea = tree.existing_user_entry(r, "bea").unwrap();
+                        let _own = ProtectedFields::enter_directory();
+                        tree.perform(&Request {
+                            dn: bea.dn.clone(),
+                            bound_dn: String::new(),
+                            encrypted: true,
+                            operation: Operation::Delete,
+                        })
+                    })
+                },
+                |out| out.error.is_none(),
+            );
+            assert!(matches!(done.await, Ended::Committed(_)));
+            assert_eq!(approvers(realm), Some(json!(["cyd"])));
+            let other = if realm == "acme" { "default" } else { "acme" };
+            assert_eq!(approvers(other), Some(all));
+            on.stop().await;
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 
 /// One client's requests at two nodes of one cluster at the same time, on
