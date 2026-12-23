@@ -20,13 +20,11 @@
 //   * `POST /admin-api/agent-holds/check` — whether this agent may
 //     proceed. A missing host is a refusal, not a pass.
 //
-// WHO MAY. An administrator, with admin:write; or an owner or an operator
-// of that agent host, with owner:write, when the access-control policy's
-// owner rule permits it (`ownerAgentHostActions`). The gate has asked the
-// policy; this door asks again whether the person is one, so it does not
-// rest on the gate alone. NEVER AN AGENT, by its own credential or by a
-// token that names it: an agent that lifts the hold on itself is not held.
-// And a host's operator who is the person held does not restore their own.
+// WHO MAY is the access-control policy's (`xacml/agent_admin_rules.ts`),
+// asked through `agent_door.ts` with who calls, what they are to the host,
+// and whether the hold a restore names is on them. An administrator, or an
+// owner or operator of that host; never an agent, by its own credential or
+// by a token that names it; and never the person who is held.
 //
 // THE ACTOR is the administrator or operator who acted. Place and restore pass
 // that caller into the store. A name on the body, including `actor`,
@@ -38,11 +36,9 @@
 // a person in this realm's directory, because a hold on a name nobody
 // has holds nobody, and would answer that it did.
 //
-// Any other presented token is refused here, in every
-// mode, with the sentence the agent register uses. The gate's scope
-// list is that token. A request that presents no token, and no scope
-// list, stays development's open API. It is not a 403. The store
-// still refuses the act when that request names no caller.
+// A request that presents no token, where the management API asks for none,
+// is development's open API. The store still refuses the act when that
+// request names no caller.
 //
 // The store is `common/agent_holds.ts`'s own instance, the one the
 // token endpoints check, and it mails the notice. `admin_api.ts`
@@ -54,43 +50,30 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
-import realms = require('../common/realms');
 import HttpStatus = require('../common/http_status');
-import AgentCaller = require('./agent_caller');
+import ownership = require('../common/ownership');
+import AgentDoor = require('./agent_door');
 
 type Json = any;
+
+const { Ownership } = ownership;
 
 interface AgentHoldsApiDeps {
   log: typeof helpers.log;
   parseBody: typeof helpers.parseBody;
   errorCodes: typeof errorCodes;
   audit: { audit(event: Json): unknown };
-  realms: typeof realms;
-  verifyOwnJws: typeof helpers.verifyOwnJws;
+  // Who may ask, which the access-control policy decides.
+  door: { admit(req: Json, res: Json, asked: Json,
+    facts?: (caller: Json) => Json): Json | null };
   // The two registers and the directory, when a handler runs.
   loadHolds(): Json;
   loadHosts(): Json;
   loadAgents(): Json;
-  ownership(): Json;
 }
-
-interface Admitted {
-  ok: boolean;
-  actor: string;
-  /** The username of an owner or operator who is no administrator. */
-  steward?: string;
-}
-
-const NEEDS_WRITE = 'This operation needs admin:write.';
 
 // The claims store did not answer, so nothing was wrong with the request.
 const UNCONFIRMED_CODE = 'STS-AGENT-0468';
-
-const NOT_AGENT = 'An agent does not place or restore a hold.';
-
-const NOT_OWN = 'Somebody else has to restore a hold on you.';
-
-const WRITE_CODE = 'STS-AGENT-0071';
 
 const NAME_HOST = 'Name the agent host.';
 
@@ -142,8 +125,7 @@ class AgentHoldsApi {
       parseBody: helpers.parseBody,
       errorCodes: errorCodes,
       audit: audit,
-      realms: realms,
-      verifyOwnJws: helpers.verifyOwnJws,
+      door: new AgentDoor(AgentDoor.defaultDeps()),
       loadHolds: function (): Json {
         return require('../common/agent_holds');
       },
@@ -152,9 +134,6 @@ class AgentHoldsApi {
       },
       loadAgents: function (): Json {
         return require('../common/agents');
-      },
-      ownership: function (): Json {
-        return require('../common/ownership');
       }
     };
   }
@@ -208,41 +187,6 @@ class AgentHoldsApi {
   }
 
   /**
-   * One audit row for a write the caller was not allowed to make. The
-   * actor is the caller, never a field of the body. A throw here does
-   * not change the HTTP answer.
-   *
-   * @param actor - the caller
-   * @param action - the act that was asked for
-   * @param code - why it was refused
-   * @param sentence - what the caller is told
-   */
-  note(actor: string, action: string, code: string,
-      sentence: string): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentHoldsApi.note().");
-    try {
-      this.deps.audit.audit({
-        action: 'agent.hold.administration.refused',
-        actor: actor || '',
-        errorCode: code,
-        // error-code: none — the caller's, on the line above
-        outcome: 'refused',
-        protocol: 'Management API',
-        channel: 'https',
-        target: action || '',
-        summary: sentence
-      });
-    } catch (e) {
-      // The refusal is already the answer. Losing the row is recorded
-      // here and does not become a second failure.
-      log.debug("Caught in AgentHoldsApi.note(): " +
-        ((e && (e as Error).message) || e));
-    }
-    log.debug("Leaving AgentHoldsApi.note().");
-  }
-
-  /**
    * Records that a hold was placed or restored. The actor is the
    * caller argument. A throw here does not change the HTTP answer.
    *
@@ -283,202 +227,6 @@ class AgentHoldsApi {
         ((e && (e as Error).message) || e));
     }
     log.debug("Leaving AgentHoldsApi.recorded().");
-  }
-
-  /**
-   * Refuses a caller who may not make this write. The code is marked and
-   * audited, and is not in the JSON.
-   *
-   * @param res - the response
-   * @param action - the act that was asked for
-   * @param actor - the caller
-   * @param code - why; the token's scope where it is omitted
-   * @param sentence - what the caller is told
-   */
-  refuseWrite(res: Json, action: string, actor: string,
-      code: string = WRITE_CODE, sentence: string = NEEDS_WRITE): void {
-    const { log, errorCodes: codes } = this.deps;
-    log.debug("Entering AgentHoldsApi.refuseWrite().");
-    this.note(actor, action, code, sentence);
-    codes.mark(res, code);
-    this.sendJson(res, HttpStatus.FORBIDDEN, {
-      ok: false,
-      errors: [sentence]
-    });
-    log.debug("Leaving AgentHoldsApi.refuseWrite().");
-  }
-
-  /**
-   * The access token the request presents, or empty.
-   *
-   * Bearer and DPoP are both a presented token. Anything else is no
-   * token, which is development's open management API.
-   *
-   * @param req - the request
-   * @returns the compact token, or empty
-   */
-  presentedToken(req: Json): string {
-    const { log } = this.deps;
-    log.debug("Entering AgentHoldsApi.presentedToken().");
-    const headers = (req && req.headers) || {};
-    const said = String(headers.authorization ||
-      headers.Authorization || '');
-    const matched = /^(Bearer|DPoP)\s+(\S+)\s*$/i.exec(said);
-    const token = matched ? matched[2].trim() : '';
-    log.debug("Leaving AgentHoldsApi.presentedToken().");
-    return token;
-  }
-
-  /**
-   * The claims of a token this service signed, or null.
-   *
-   * This realm's key is tried first. A service-wide token presented
-   * under a realm prefix was signed by the default realm, so that
-   * key is the second try. A token neither key verifies is refused.
-   *
-   * @param token - the compact token
-   * @returns the claims, or null
-   */
-  verifiedClaims(token: string): Json | null {
-    const { log, verifyOwnJws, realms: realmTable } = this.deps;
-    log.debug("Entering AgentHoldsApi.verifiedClaims().");
-    try {
-      const claims = verifyOwnJws(token);
-      log.debug("Leaving AgentHoldsApi.verifiedClaims(). This realm.");
-      return claims;
-    } catch (e) {
-      // The ambient key did not verify it. The default realm's key
-      // is a different signature, not a second error to the caller.
-      log.debug("Caught in AgentHoldsApi.verifiedClaims(): " +
-        ((e && (e as Error).message) || e));
-    }
-    try {
-      const claims = realmTable.run(
-        realmTable.get(realmTable.DEFAULT_ID), function (): Json {
-          return verifyOwnJws(token);
-        });
-      log.debug("Leaving AgentHoldsApi.verifiedClaims(). " +
-        "The default realm.");
-      return claims;
-    } catch (e) {
-      // Neither key verified it. The act is refused, not retried.
-      log.debug("Caught in AgentHoldsApi.verifiedClaims(): " +
-        ((e && (e as Error).message) || e));
-    }
-    log.debug("Leaving AgentHoldsApi.verifiedClaims(). None.");
-    return null;
-  }
-
-  /**
-   * A name for the store and the audit row. The body is not read.
-   * A token's username wins, then its client id, then its subject.
-   * The gate's caller uses name, then client id, then subject.
-   *
-   * @param caller - the gate's caller, if it set one
-   * @param claims - the verified claims, if this door verified them
-   * @returns the name, or empty
-   */
-  callerName(caller: Json, claims: Json | null): string {
-    const { log } = this.deps;
-    log.debug("Entering AgentHoldsApi.callerName().");
-    let name = '';
-    if (claims) {
-      const username = String(claims.username || '').trim();
-      const clientId = String(claims.client_id || '').trim();
-      const sub = String(claims.sub || '').trim();
-      name = username || clientId || sub;
-    } else if (caller) {
-      const who = String(caller.name || '').trim();
-      const clientId = String(caller.clientId || '').trim();
-      const sub = String(caller.sub || '').trim();
-      name = who || clientId || sub;
-    }
-    log.debug("Leaving AgentHoldsApi.callerName().");
-    return name.slice(0, 256);
-  }
-
-  /**
-   * Whether this caller is an agent, or acts through one.
-   *
-   * @param caller - the gate's caller, or null
-   * @param claims - the verified claims, or null
-   * @returns whether any party the token names is an agent
-   */
-  isAgent(caller: Json, claims: Json | null): boolean {
-    const { log } = this.deps;
-    log.debug("Entering AgentHoldsApi.isAgent().");
-    const from = claims || {};
-    const row = caller || {};
-    const yes = this.deps.loadAgents().actorIsAgent({
-      name: String(row.name || from.username || '').trim(),
-      sub: String(from.sub || row.sub || '').trim(),
-      clientId: String(from.client_id || row.clientId || '').trim(),
-      parties: AgentCaller.partiesOf(claims)
-    }) === true;
-    log.debug("Leaving AgentHoldsApi.isAgent(). " + yes);
-    return yes;
-  }
-
-  /**
-   * Whether this write may proceed.
-   *
-   * admin:write is an administrator. owner:write is one of the named
-   * host's owners or operators, as a person. An agent is refused whatever
-   * it carries. No token at all is development's open API. The gate's
-   * claims are used where it verified the token, and the token is verified
-   * here where it did not. The response is already sent when this is not
-   * ok. The actor is never taken from the body.
-   *
-   * @param req - the request
-   * @param res - the response
-   * @param action - the act, for the audit row
-   * @param body - the parsed body, read for the host alone
-   * @returns whether to act, and the caller when it may
-   */
-  writeAdmitted(req: Json, res: Json, action: string, body: Json):
-      Admitted {
-    const { log } = this.deps;
-    log.debug("Entering AgentHoldsApi.writeAdmitted().");
-    const locals = res.locals || {};
-    const caller = locals.apiCaller || null;
-    const gated = !!caller && Array.isArray(caller.scopes);
-    const token = gated ? '' : this.presentedToken(req);
-    if (!gated && !token) {
-      log.debug("Leaving AgentHoldsApi.writeAdmitted(). No token.");
-      return { ok: true, actor: this.callerName(caller, null) };
-    }
-    const claims = gated ? null : this.verifiedClaims(token);
-    if (!gated && !claims) {
-      this.refuseWrite(res, action, '');
-      log.debug("Leaving AgentHoldsApi.writeAdmitted(). Unverified.");
-      return { ok: false, actor: '' };
-    }
-    const actor = this.callerName(gated ? caller : null, claims);
-    if (this.isAgent(gated ? caller : null,
-      gated ? locals.apiTokenClaims || null : claims)) {
-      this.refuseWrite(res, action, actor, 'STS-AGENT-0470', NOT_AGENT);
-      log.debug("Leaving AgentHoldsApi.writeAdmitted(). An agent.");
-      return { ok: false, actor: '' };
-    }
-    const scopes: string[] = gated ? caller.scopes
-      : String(claims && claims.scope || '').split(/\s+/);
-    if (scopes.indexOf('admin:write') >= 0) {
-      log.debug("Leaving AgentHoldsApi.writeAdmitted(). An administrator.");
-      return { ok: true, actor: actor };
-    }
-    const person = gated
-      ? (caller.kind === 'application' ? '' : String(caller.name || ''))
-      : String(claims && claims.username || '').trim();
-    const host = this.hostOf(body);
-    if (person && host && action !== 'check' &&
-        scopes.indexOf('owner:write') >= 0 &&
-        this.deps.ownership().owns(person, 'agent-host', host) === true) {
-      log.debug("Leaving AgentHoldsApi.writeAdmitted(). The host's.");
-      return { ok: true, actor: actor, steward: person };
-    }
-    this.refuseWrite(res, action, actor);
-    log.debug("Leaving AgentHoldsApi.writeAdmitted(). Refused.");
-    return { ok: false, actor: '' };
   }
 
   /**
@@ -611,29 +359,33 @@ class AgentHoldsApi {
   }
 
   /**
-   * Whether an owner or operator asks to restore the hold on themselves.
-   * An administrator may: nobody is above them to ask.
+   * Whether the hold a restore names is on the person who asks. The user is
+   * resolved again, and the stored name is compared where the directory
+   * holds nobody of it now. A directory that does not answer cannot say it
+   * is somebody else, so it is them.
    *
-   * @param admitted - the caller
-   * @param action - the act
+   * @param caller - who asks
    * @param body - the parsed body
    * @returns whether it is theirs
    */
-  ownHold(admitted: Admitted, action: string, body: Json): boolean {
+  heldBy(caller: Json, body: Json): boolean {
     const { log } = this.deps;
-    log.debug("Entering AgentHoldsApi.ownHold().");
-    let own = false;
-    if (admitted.steward && action === 'restore') {
-      const held = this.deps.loadHolds().get(body.holdId);
-      const agents = this.deps.loadAgents();
-      const self = agents.person(admitted.steward);
-      const on = held && held.ok === true
-        ? agents.person(held.hold.userId) : null;
-      // A person who cannot be told apart is not somebody else.
-      own = !self || !self.dn || !on || !on.dn ||
-        String(self.dn).toLowerCase() === String(on.dn).toLowerCase();
+    log.debug("Entering AgentHoldsApi.heldBy().");
+    const held = this.deps.loadHolds().get(body.holdId);
+    if (!caller.dn || !held || held.ok !== true) {
+      log.debug("Leaving AgentHoldsApi.heldBy(). Nobody's.");
+      return false;
     }
-    log.debug("Leaving AgentHoldsApi.ownHold(). " + own);
+    let own = true;
+    try {
+      const on = this.deps.loadAgents().person(held.hold.userId);
+      own = Ownership.dnKey((on && on.dn) || held.hold.userId) ===
+        Ownership.dnKey(caller.dn);
+    } catch (e) {
+      log.debug("Caught in AgentHoldsApi.heldBy(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentHoldsApi.heldBy(). " + own);
     return own;
   }
 
@@ -653,25 +405,27 @@ class AgentHoldsApi {
     try {
       const parsed = this.deps.parseBody(req);
       const body = parsed && typeof parsed === 'object' ? parsed : {};
-      const admitted = this.writeAdmitted(req, res, action, body);
-      if (!admitted.ok) {
+      const host = this.hostOf(body);
+      const self = this;
+      const caller = this.deps.door.admit(req, res, { kind: 'agent-hold',
+        id: host, act: action, stewards: true,
+        refusedAs: 'agent.hold.administration.refused' },
+      function (who: Json): Json {
+        return { relations: action === 'restore' &&
+          self.heldBy(who, body) ? ['held-person'] : [] };
+      });
+      if (!caller) {
         log.debug("Leaving AgentHoldsApi.perform(). Not admitted.");
         return;
       }
-      if (this.ownHold(admitted, action, body)) {
-        this.refuseWrite(res, action, admitted.actor, 'STS-AGENT-0471',
-          NOT_OWN);
-        log.debug("Leaving AgentHoldsApi.perform(). Their own.");
-        return;
-      }
-      const result = await this.ask(action, body, admitted.actor);
+      const result = await this.ask(action, body, caller.name);
       if (!result || result.ok !== true) {
         this.sendStore(res, result);
         log.debug("Leaving AgentHoldsApi.perform(). Refused.");
         return;
       }
       if (action === 'place' || action === 'restore') {
-        this.recorded(admitted.actor, action, result.hold);
+        this.recorded(caller.name, action, result.hold);
       }
       this.sendJson(res, HttpStatus.OK, result);
       log.debug("Leaving AgentHoldsApi.perform().");

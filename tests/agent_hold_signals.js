@@ -17,6 +17,7 @@
 
 delete process.env.CONFIG_FILE;
 
+const ldap = require('../ldap/ldap_server');
 const holds = require('../common/agent_holds');
 const agentSignals = require('../ssf/agent_signals');
 
@@ -79,6 +80,8 @@ function restoreEmit(signals, owned, original) {
 
 async function run(t) {
   log.debug('Entering run().');
+  ldap.createUser(USER, { invent: false, attributes: { cn: USER,
+    givenName: 'Hold', sn: 'Signal', mail: USER + '@example.test' } });
   const seen = [];
   const owned = Object.prototype.hasOwnProperty.call(
     agentSignals, 'emit');

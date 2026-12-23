@@ -1539,6 +1539,15 @@ const SECTIONS = [
                'same person may be both. Activate, suspend, resume, ' +
                'restrict, expire, revoke or terminate it here. None of ' +
                'that changes a token.' },
+      // STANDING APPROVALS (#3028, section 13): what people let agents
+      // repeat. Drawn by `admin-ui/web_agent_standing.ts`.
+      { path: '/admin/agent-standing', label: 'Standing approvals',
+        blurb: 'The activities that people let agents repeat without ' +
+               'asking them each time: what is fixed, how many runs were ' +
+               'used and when it ends. Nobody gives one here. Revoke one, ' +
+               'shorten it where the policy <code>agent-approval</code> ' +
+               'allows that, or put back one that ended on an error or on ' +
+               'risk.' },
       // ACCOUNT REVIEW (ASVS 5.0.0 14.2.7): the dormant and disabled
       // accounts of the realm, a page at a time, out of
       // `common/account_review.ts`'s index; a list to act on, so a

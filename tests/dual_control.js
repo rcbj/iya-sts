@@ -487,6 +487,21 @@ async function run(t) {
             'J. turning admin.dualControl off is held itself; another ' +
             'setting is not', JSON.stringify({ offHeld: offHeld,
                                                otherHeld: otherHeld }));
+    // #3175: a reset of it is held at each operation that can make one.
+    const resets = ['set', 'set-many', 'reset'].map(function (action) {
+      const req = requestOf(action, { reset: 'admin.dualControl' });
+      return adminApi.holdForSecondAdministrator(settingEntry,
+        String(settingEntry.route || settingEntry.path), req,
+        responseFor(req, callerOf(alice)).res);
+    });
+    const plainReset = requestOf('reset', { reset: 'saml.organizationName' });
+    t.check(resets.every(function (held) {
+      return held === true;
+    }) && adminApi.holdForSecondAdministrator(settingEntry,
+      String(settingEntry.route || settingEntry.path), plainReset,
+      responseFor(plainReset, callerOf(alice)).res) === false,
+            'J2. so is a reset of it, by `reset`, whatever the action; a ' +
+            'reset of another setting is not', JSON.stringify(resets));
   } finally {
     config.setOverride('admin.dualControl', before === true);
     dualControl.resetForTests();

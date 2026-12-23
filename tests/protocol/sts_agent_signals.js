@@ -194,10 +194,9 @@ async function repeats(world) {
   await kit.delegate(world.base, world.dn, agent.urn, world.dn, {
     scopes: [exchange.SCOPE], heldScopes: [exchange.SCOPE],
     audiences: [world.audience], approval: "ciba", operations: ["delete"] });
-  await act(world, "/policies/save-agentApproval-policy", {
-    profile: "repeat", standing: true, personChooses: true,
-    administratorChooses: true, maxDays: 30, maxRuns: 10, endOnNewError: true,
-    endAtRisk: "HIGH" });
+  await act(world, "/xacml/create-from-template", {
+    template: "agent-approval", name: "repeat", p_personChooses: "yes",
+    p_administratorChooses: "yes", p_maxDays: "30", p_maxRuns: "10" });
   await act(world, "/agents/setApprovalPolicy", { id: agent.id,
                                                   policy: "repeat" });
   const asked = await world.exchange(agent.client, await world.signIn(), {
@@ -531,8 +530,8 @@ async function unheard() {
   const next = await world.exchange(agent.client, await world.signIn());
   K.check("5. with Shared Signals off, a suspended agent's token is " +
           "inactive and its next exchange refused", function () {
-    assert.strictEqual(live.json.active, true, live.text.slice(0, 300));
-    assert.strictEqual(dead.json.active, false, dead.text.slice(0, 300));
+    assert.strictEqual(live.active, true, JSON.stringify(live));
+    assert.strictEqual(dead.active, false, JSON.stringify(dead));
     assert.ok(!exchange.issued(next), next.text.slice(0, 300));
   });
   log.debug("Leaving unheard().");

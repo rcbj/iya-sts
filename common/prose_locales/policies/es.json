@@ -1379,6 +1379,14 @@
     "en": "52a07dbeabc876c9",
     "text": "DESACTIVADO POR DEFECTO. Activado, se pide al navegador que haga cumplir la fila anterior (enforceCredentialProtectionPolicy), y se rechaza un registro cuyo autenticador informe un nivel inferior al que pide la fila anterior; una llave que no informa nada está en el nivel 1. Necesita que la fila anterior tenga un nivel distinto de none. Si se omite al guardar, se conserva el valor predeterminado integrado."
   },
+  "passkey.FIELDS.allowSharedDevices.label": {
+    "en": "82b16396def93a42",
+    "text": "Permitir que varias personas compartan un dispositivo de hardware"
+  },
+  "passkey.FIELDS.allowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "DESACTIVADO DE FORMA PREDETERMINADA. En modo producto, una llave de seguridad o tarjeta inteligente que contiene la credencial de una persona (una passkey, un certificado, una clave SSH u OpenPGP, un token de códigos) se rechaza a cualquier otra persona de este realm. Activado, varias personas pueden registrar credenciales en un dispositivo; si una de ellas lo notifica como perdido o robado, se eliminan las credenciales de todas. Un dispositivo solo se reconoce cuando su atestación indica el número de serie. Los dispositivos que ya comparten varias personas siguen funcionando y no aceptan a nadie más mientras esto esté desactivado. El modo desarrollo no rechaza a nadie. Se configura solo en el perfil predeterminado, para todo el realm. Si se omite al guardar, se conserva el valor guardado."
+  },
   "passkey.SCHEMA.objectClasses.stsPasskeyPolicy.what": {
     "en": "44bab556bd6240cc",
     "text": "La clase de este servicio para una política de llaves de acceso: cómo se comportan las llaves de acceso en este dominio. La entrada lleva el nombre del PERFIL (`cn=default`)."
@@ -1494,6 +1502,10 @@
   "passkey.SCHEMA.attributes.stsPasskeyEnforceCredProtect.what": {
     "en": "52a07dbeabc876c9",
     "text": "DESACTIVADO POR DEFECTO. Activado, se pide al navegador que haga cumplir la fila anterior (enforceCredentialProtectionPolicy), y se rechaza un registro cuyo autenticador informe un nivel inferior al que pide la fila anterior; una llave que no informa nada está en el nivel 1. Necesita que la fila anterior tenga un nivel distinto de none. Si se omite al guardar, se conserva el valor predeterminado integrado."
+  },
+  "passkey.SCHEMA.attributes.stsPasskeyAllowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "DESACTIVADO DE FORMA PREDETERMINADA. En modo producto, una llave de seguridad o tarjeta inteligente que contiene la credencial de una persona (una passkey, un certificado, una clave SSH u OpenPGP, un token de códigos) se rechaza a cualquier otra persona de este realm. Activado, varias personas pueden registrar credenciales en un dispositivo; si una de ellas lo notifica como perdido o robado, se eliminan las credenciales de todas. Un dispositivo solo se reconoce cuando su atestación indica el número de serie. Los dispositivos que ya comparten varias personas siguen funcionando y no aceptan a nadie más mientras esto esté desactivado. El modo desarrollo no rechaza a nadie. Se configura solo en el perfil predeterminado, para todo el realm. Si se omite al guardar, se conserva el valor guardado."
   },
   "passkey.SCHEMA.attributes.stsPasskeyPrecedence.what": {
     "en": "cd02467de702ad24",
@@ -1666,6 +1678,10 @@
   "passkey.sentences.adminEnrolment": {
     "en": "41023a55f549b1cd",
     "text": "un administrador puede registrar una llave de acceso para una persona, en el propio navegador del administrador, verificada como lo está la de la persona"
+  },
+  "passkey.sentences.allowSharedDevices": {
+    "en": "67cae1dc32b89668",
+    "text": "un dispositivo de hardware puede contener las credenciales de varias personas"
   },
   "passkey.sentences.clientRules": {
     "en": "1081afaa606e937a",

@@ -940,12 +940,12 @@ too, and so does completing a reset link. `caep.autoEmitTypes` and
 ### Policies — `/admin/policies`
 
 **Directory → Policies** holds every kind of policy a realm has.
-[Policies](policies.md) is the account of the eight kinds and of how a named
+[Policies](policies.md) is the account of the seven kinds and of how a named
 policy is chosen: the holder names it, and the lowest precedence applies.
 `GET /admin-api/policies` answers each kind as a member, and
 `POST /admin-api/policies/save-<kind>-policy` and `reset-<kind>-policy`
 write them, where the kind is `password`, `authn`, `serviceAccount`,
-`passkey`, `locale`, `attributes`, `postLogin` or `agentApproval`. The page is one tab per
+`passkey`, `locale`, `attributes` or `postLogin`. The page is one tab per
 kind, and each of those tabs has the sub-tabs **Default**, **Named
 policies** and **New policy**. A last tab, **All profiles**, lists every
 profile of every kind. The authentication policy's named profiles use

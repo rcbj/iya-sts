@@ -26,6 +26,7 @@ delete process.env.CONFIG_FILE;
 const errorCodes = require('../common/error_codes');
 const approvals = require('../common/agent_approvals');
 const standing = require('../common/agent_standing');
+const kit = require('./tools/agent_standing_kit');
 
 const log = require('bunyan').createLogger({ name: 'agent_standing_settle',
   level: process.env.LOG_LEVEL || 'info' });
@@ -43,9 +44,7 @@ function world() {
   worlds += 1;
   const w = { rel: 'rel-settle-' + worlds + '-' + Date.now(), mails: 0,
     audits: [], held: null, counters: null,
-    policy: { standing: true, personChooses: true,
-              administratorChooses: true, maxDays: 90, maxRuns: 100,
-              endOnNewError: true, endAtRisk: 'HIGH' } };
+    policy: kit.CHOOSING };
   const audit = function () {
     return { record: function (row) {
       w.audits.push(row);
@@ -60,10 +59,8 @@ function world() {
         kept.put(row.id, JSON.parse(JSON.stringify(row)));
       });
     }
-    const engine = new Standing(Object.assign({ store: kept, audit: audit,
-      policy: function () {
-        return w.policy;
-      } }, w.counters ? { counters: w.counters } : {}));
+    const engine = new Standing(Object.assign(kit.deps(w), { store: kept,
+      audit: audit }, w.counters ? { counters: w.counters } : {}));
     const book = new Approvals({ store: rows, audit: audit,
       approvers: {
         of: function () {
@@ -134,14 +131,14 @@ async function given(t) {
   log.debug('Entering given().');
   const w = world();
   const node = w.node();
-  w.policy.standing = false;
+  w.policy = null;
   const off = await w.given(node);
   t.check(errorCodes.codeOf(off.said) === 'STS-AGENT-0201' &&
     node.book.waitingFor('alice')[0].state === 'pending',
-  'A. refused with the policy off, and the request still waits',
+  'A. refused with no policy, and the request still waits',
   JSON.stringify(off.said));
   t.equal(node.kept.size(), 0, 'A. and nothing was given');
-  w.policy.standing = true;
+  w.policy = kit.CHOOSING;
   const plain = await node.book.answer(off.approval, 'alice', true, {});
   t.check(plain.ok === true && node.kept.size() === 0,
     'A. an ordinary approval gives none');
@@ -242,9 +239,7 @@ async function withdrawn(t) {
   const cut = world();
   const good = cut.node();
   await cut.given(good);
-  cut.counters = { next: function () {
-    return Promise.resolve({ ok: false, reason: 'store' });
-  }, advance: function () {
+  cut.counters = { advance: function () {
     return Promise.resolve({ ok: false, reason: 'store' });
   } };
   const lost = cut.node(good);

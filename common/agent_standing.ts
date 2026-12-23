@@ -10,9 +10,9 @@
 // THAT REPEATS.
 //
 // `agent_approvals.ts` spends one approval on one transaction. A person who
-// approves one may, where the agent's policy allows it
-// (`agent_approval_policy.ts`, off by default), let the same activity happen
-// again, so many times, until a day.
+// approves one may, where the policies permit it, let the same activity happen
+// again, so many times, until a day. Nothing permits it in a realm where
+// nobody made such a policy.
 //
 // THE ACTIVITY is the agent, the delegation, the scopes, the audiences, the
 // operation and the resource, and the person's limits on what the
@@ -33,14 +33,19 @@
 // transaction with the claim it always takes. What is outside a limit is not
 // refused here: the person is asked about that one transaction.
 //
-// A RUN IS A NUMBER OF `cluster_counters.next()`, handed out once whatever
-// node asks. The approved transaction itself is run 1. A number above the
-// limit is no run. STOPPING MOVES THE SAME COUNTER PAST EVERY LIMIT, so a node
-// that has not heard of a revocation is still given no run. A restored
-// approval counts under a new generation, from where it had come to. A
-// transaction id is good for one run, however old it is.
+// A RUN IS A NUMBER, and `cluster_counters.advance()` gives each one once,
+// whatever node asks. The approved transaction itself is run 1. The policies
+// are asked about a number before it is taken, so a refusal uses up none. A
+// number above the limit is no run. STOPPING MOVES THE SAME COUNTER PAST
+// EVERY LIMIT, so a node that has not heard of a revocation is still given no
+// run. A restored approval counts under a new generation, from where it had
+// come to. A transaction id is good for one run, however old it is.
 //
-// THE POLICY IS READ AT EVERY RUN, and the tighter of it and the row holds.
+// THE POLICIES DECIDE, at the approval and at every run: the realm's, and the
+// `agent-approval` entry or the one the agent names. The facts and the run go
+// to them; how long, how often, who chooses and what ends one come back. The
+// tighter of what they say and the row holds. What stays here is validity:
+// the row, its own limits, and the number.
 // The limits of a row only shrink, and a revoked one stays revoked, in every
 // merge of two nodes' rows.
 //
@@ -54,6 +59,8 @@ import stsCrypto = require('./crypto');
 import writeScope = require('../persistence/write_scope');
 import AgentStore = require('./agent_store');
 import counters = require('../cluster/cluster_counters');
+import agentQuestion = require('./agent_question');
+import templates = require('../xacml/xacml_templates');
 
 type Json = any;
 
@@ -91,15 +98,15 @@ const PAYMENT = ['payee', 'amount', 'currency'];
 
 type State = 'active' | 'ended' | 'revoked';
 
-/** The policy an agent names, as `agent_approval_policy.ts` answers it. */
-interface Policy {
-  standing: boolean;
-  personChooses: boolean;
-  administratorChooses: boolean;
-  maxDays: number;
-  maxRuns: number;
-  endOnNewError: boolean;
-  endAtRisk: string;
+type Gathered = ReturnType<typeof agentQuestion.gather>;
+
+/** Who a schedule comes from. */
+type Chooser = 'policy' | 'person' | 'administrator';
+
+/** The most days and runs the policies let, as they say it beside a Permit. */
+interface Most {
+  days: number;
+  runs: number;
 }
 
 type Kind = 'exact' | 'up-to' | 'any';
@@ -115,6 +122,7 @@ interface Terms {
   days: number;
   runs: number;
   limits: Limit[];
+  scheduledBy: Chooser;
 }
 
 interface StandingRow {
@@ -139,6 +147,8 @@ interface StandingRow {
   hosts: string[];
   /** The person whose approval it came from. */
   chosenBy: string;
+  /** Whose the days and the runs are. */
+  scheduledBy: Chooser;
   approvalId: string;
   /** The transactions it was used for, as digests of their ids. */
   used: string[];
@@ -195,13 +205,24 @@ const sharedStanding = AgentStore.shared<StandingRow>(STANDING_ROWS);
 interface StandingDeps {
   log: typeof helpers.log;
   store: AgentStore<StandingRow>;
-  counters: { next(opts: Json): Promise<Json>;
-              advance(opts: Json): Promise<Json> };
+  counters: { advance(opts: Json): Promise<Json> };
   now(): number;
-  /** The policy the agent names, or null when it cannot be read. */
-  policy(agentId: string): Policy | null;
+  /** The registers and the policies. */
+  question: { gather(asking: Json): Gathered };
+  verdicts(): Json;
+  policy(): Json;
+  /** The entry an agent names, or ''. Throws where it cannot be read. */
+  namedBy(agentId: string): string;
   audit(): Json;
 }
+
+const ADVICE = templates.AGENT_REPEAT_ADVICE;
+
+// What a policy may end one with, and the code that is recorded.
+const ENDINGS: Record<string, string> = Object.freeze({
+  error: 'STS-AGENT-0210',
+  risk: 'STS-AGENT-0211'
+});
 
 /**
  * What people let agents repeat (#3028).
@@ -220,6 +241,12 @@ class AgentStanding {
   static readonly NO_ERROR =
     /^STS-AGENT-(049[2-8]|021[5-9]|022[0-4]|0397)$/;
 
+  /** The entry of `ou=policies` for an agent that names none. */
+  static readonly POLICY_NAME = 'agent-approval';
+
+  /** A policy that says more than this has said nothing. */
+  static readonly MOST: Most = Object.freeze({ days: 366, runs: 1000 });
+
   /** Above every limit a policy can set. */
   static readonly STOPPED = 1000000000;
 
@@ -233,8 +260,6 @@ class AgentStanding {
   static readonly CODE_SCHEDULE = 'STS-AGENT-0205';
   static readonly CODE_ABSENT = 'STS-AGENT-0206';
   static readonly CODE_RUNS = 'STS-AGENT-0208';
-  static readonly CODE_ERROR = 'STS-AGENT-0210';
-  static readonly CODE_RISK = 'STS-AGENT-0211';
   static readonly CODE_REVOKED = 'STS-AGENT-0212';
   static readonly CODE_COUNT = 'STS-AGENT-0213';
   static readonly CODE_RAISED = 'STS-AGENT-0214';
@@ -268,8 +293,15 @@ class AgentStanding {
       now: function (): number {
         return Date.now();
       },
-      policy: function (agentId: string): Policy | null {
-        return require('./agent_approval_policy').forAgent(agentId);
+      question: agentQuestion,
+      verdicts: function (): Json {
+        return require('../xacml/agent_verdicts');
+      },
+      policy: function (): Json {
+        return require('../xacml/agent_tool_policy');
+      },
+      namedBy: function (agentId: string): string {
+        return require('./agents').approvalPolicyOf(agentId);
       },
       audit: function (): Json {
         return require('./audit');
@@ -334,21 +366,152 @@ class AgentStanding {
     return out;
   }
 
-  // The agent's policy where it allows standing approvals, or null. One
-  // that cannot be read allows none.
-  private allowed(agentId: string): Policy | null {
+  /**
+   * What the registers say about an activity now.
+   *
+   * @param activity - a request, or a standing approval
+   * @returns the facts; not `ok` where they could not be read
+   */
+  private about(activity: Json): Gathered {
     const { log } = this.deps;
-    log.debug("Entering AgentStanding.allowed().");
-    let policy: Policy | null = null;
+    log.debug("Entering AgentStanding.about().");
+    const out = this.deps.question.gather({ agentId: activity.agentId,
+      relationshipId: activity.relationshipId, door: 'standing-approval',
+      audience: activity.audiences[0] || '',
+      approval: AgentStanding.actionOf(activity) });
+    log.debug("Leaving AgentStanding.about(). " + out.ok);
+    return out;
+  }
+
+  // The operation and the resource of a request, of its view, or of a row.
+  private static actionOf(activity: Json):
+      { operation: string, resource: string } {
+    helpers.log.debug("Entering AgentStanding.actionOf().");
+    const t = activity.transaction;
+    helpers.log.debug("Leaving AgentStanding.actionOf().");
+    return t ? { operation: t.actions[0], resource: t.identifier }
+      : { operation: activity.operation, resource: activity.resource };
+  }
+
+  private entryOf(agentId: string): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentStanding.entryOf().");
+    const out = this.deps.namedBy(agentId) || AgentStanding.POLICY_NAME;
+    log.debug("Leaving AgentStanding.entryOf().");
+    return out;
+  }
+
+  /**
+   * Asks the policies about one schedule or one run: the realm's, and the
+   * one the agent names. A Permit that does not say the most days and runs,
+   * or that they do not fit, is worth nothing.
+   *
+   * @param action - `LET_REPEAT` or `REPEAT` of `agent_boundary.ts`
+   * @param about - what `about()` answered
+   * @param activity - the request or the row
+   * @param repeat - the schedule asked for, or the run
+   * @returns the most days and runs, or null where it is not permitted
+   */
+  private permitted(action: 'let-repeat' | 'repeat', about: Gathered,
+      activity: Json, repeat: Json): Most | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentStanding.permitted(). " + action);
+    let out: Most | null = null;
     try {
-      policy = this.deps.policy(agentId);
+      const verdict = this.deps.verdicts().ask({ action: action,
+        about: about.ok === true ? { ok: true, facts: Object.assign({},
+          about.facts, { repeat: repeat }) } : about,
+        questions: [AgentStanding.actionOf(activity)],
+        policies: [this.entryOf(activity.agentId)] });
+      const most = verdict.ok === true
+        ? AgentStanding.mostOf(verdict.advice) : null;
+      out = most && repeat.days <= most.days && repeat.runs <= most.runs
+        ? most : null;
     } catch (e) {
-      log.debug("Caught in AgentStanding.allowed(): " +
+      log.debug("Caught in AgentStanding.permitted(): " +
         ((e && (e as Error).message) || e));
     }
-    const yes = !!policy && policy.standing === true;
-    log.debug("Leaving AgentStanding.allowed(). " + yes);
-    return yes ? policy : null;
+    log.debug("Leaving AgentStanding.permitted(). " + !!out);
+    return out;
+  }
+
+  // The tightest limits the advice of some Permits says, or null where it
+  // says none, or one of them cannot be read.
+  private static mostOf(advice: Json[]): Most | null {
+    helpers.log.debug("Entering AgentStanding.mostOf().");
+    const said = (advice || []).filter(function (one) {
+      return one.id === ADVICE.LIMITS;
+    }).map(function (one) {
+      return { days: Number(one.values[ADVICE.DAYS]),
+               runs: Number(one.values[ADVICE.RUNS]) };
+    });
+    const whole = said.length > 0 && said.every(function (one) {
+      return Number.isInteger(one.days) && one.days >= 1 &&
+        one.days <= AgentStanding.MOST.days &&
+        Number.isInteger(one.runs) && one.runs >= 1 &&
+        one.runs <= AgentStanding.MOST.runs;
+    });
+    helpers.log.debug("Leaving AgentStanding.mostOf(). " + whole);
+    return whole ? {
+      days: Math.min(...said.map((one) => one.days)),
+      runs: Math.min(...said.map((one) => one.runs)) } : null;
+  }
+
+  /**
+   * Whether the policy the agent names ends a standing approval for good,
+   * and why. It is asked beside `permitted()`, because a run can be refused
+   * for a reason that passes. A policy that is not there, or that does not
+   * decide, ends nothing and permits nothing.
+   *
+   * @param about - what `about()` answered
+   * @param row - the standing approval
+   * @param repeat - the run
+   * @returns `error`, `risk` or ''
+   */
+  private endedBy(about: Gathered, row: StandingRow, repeat: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentStanding.endedBy().");
+    let out = '';
+    try {
+      if (about.ok === true) {
+        const policy = this.deps.policy();
+        const said = policy.judgeWith(policy.load(
+          this.entryOf(row.agentId)), Object.assign({}, about.facts,
+          AgentStanding.actionOf(row), { action: 'repeat',
+                                         repeat: repeat }));
+        const ends = said.advice.filter(function (one: Json) {
+          return one.id === ADVICE.ENDS;
+        })[0];
+        const reason = !said.permit && ends
+          ? ends.values[ADVICE.REASON] : '';
+        out = ENDINGS[reason] ? reason : '';
+      }
+    } catch (e) {
+      log.debug("Caught in AgentStanding.endedBy(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentStanding.endedBy(). " + out);
+    return out;
+  }
+
+  // The run a row would have next, as the policies are asked about it.
+  private runOf(row: StandingRow, run: number, newError: boolean): Json {
+    const { log, now } = this.deps;
+    log.debug("Entering AgentStanding.runOf().");
+    log.debug("Leaving AgentStanding.runOf().");
+    return { days: Math.floor((now() - row.at) / DAY_MS) + 1, runs: run,
+             chosenBy: row.scheduledBy, newError: newError };
+  }
+
+  // Whether a schedule of one day and one run may be given at all, by whom.
+  private lets(about: Gathered, activity: Json, chosenBy: Chooser):
+      Most | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentStanding.lets(). " + chosenBy);
+    const out = this.permitted('let-repeat', about, activity,
+      { days: 1, runs: 1, chosenBy: chosenBy, newError: false });
+    log.debug("Leaving AgentStanding.lets(). " + !!out);
+    return out;
   }
 
   // What a transaction says besides its operation and its resource, by
@@ -457,18 +620,19 @@ class AgentStanding {
   }
 
   /**
-   * What a person who approves a transaction of this agent may be offered.
+   * What a person who approves a request may be offered.
    *
-   * @param agentId - the agent
-   * @returns `{ days, runs, choose }`, or null where the policy allows none
+   * @param request - the request, as its register holds it or shows it
+   * @returns `{ days, runs, choose }`, or null where the policies allow none
    */
-  offer(agentId: string): Json {
+  offer(request: Json): Json {
     const { log } = this.deps;
     log.debug("Entering AgentStanding.offer().");
-    const policy = this.allowed(agentId);
-    log.debug("Leaving AgentStanding.offer(). " + !!policy);
-    return policy ? { days: policy.maxDays, runs: policy.maxRuns,
-                      choose: policy.personChooses } : null;
+    const about = this.about(request);
+    const most = this.lets(about, request, 'policy');
+    log.debug("Leaving AgentStanding.offer(). " + !!most);
+    return most ? { days: most.days, runs: most.runs,
+                    choose: !!this.lets(about, request, 'person') } : null;
   }
 
   /**
@@ -484,10 +648,11 @@ class AgentStanding {
   terms(request: Json, asked: Json): Json {
     const { log, store } = this.deps;
     log.debug("Entering AgentStanding.terms().");
-    const policy = this.allowed(request.agentId);
+    const about = this.about(request);
+    const most = this.lets(about, request, 'policy');
     const limits = this.limitsOf(request.transaction, asked && asked.limits);
     let out: Json;
-    if (!policy) {
+    if (!most) {
       out = this.refuse(AgentStanding.CODE_OFF, OFF);
     } else if (store.keys('relationship:' + request.relationshipId)
       .filter((id) => this.isActive(store.get(id))).length >=
@@ -496,7 +661,7 @@ class AgentStanding {
     } else if (!limits) {
       out = this.refuse(AgentStanding.CODE_LIMITS, LIMITS);
     } else {
-      out = this.schedule(asked, policy, policy.personChooses);
+      out = this.schedule(asked, most, about, request, 'person');
       if (out.ok === true) {
         out.limits = limits;
       }
@@ -505,17 +670,21 @@ class AgentStanding {
     return out;
   }
 
-  // A schedule inside the policy, or the refusal of it.
-  private schedule(asked: Json, policy: Policy, mayChoose: boolean): Json {
+  // A schedule the policies permit, or the refusal of it. A member left out
+  // is the most they let.
+  private schedule(asked: Json, most: Most, about: Gathered, activity: Json,
+      chooser: Chooser): Json {
     const { log } = this.deps;
     log.debug("Entering AgentStanding.schedule().");
     const given = asked && typeof asked === 'object' ? asked : {};
     const named = ['days', 'runs'].filter(function (one) {
       return given[one] !== undefined && given[one] !== null;
     });
-    const out = { ok: true, days: policy.maxDays, runs: policy.maxRuns };
+    const by: Chooser = named.length ? chooser : 'policy';
+    const out = { ok: true, days: most.days, runs: most.runs,
+                  scheduledBy: by };
     let refused: Json = null;
-    if (named.length && !mayChoose) {
+    if (named.length && !this.lets(about, activity, chooser)) {
       refused = this.refuse(AgentStanding.CODE_NOT_CHOSEN, NOT_CHOSEN);
     } else if (!named.every(function (one) {
       return Number.isInteger(given[one]) && given[one] >= 1;
@@ -524,7 +693,8 @@ class AgentStanding {
     } else {
       Object.assign(out, given.days ? { days: given.days } : {},
                     given.runs ? { runs: given.runs } : {});
-      if (out.days > policy.maxDays || out.runs > policy.maxRuns) {
+      if (!this.permitted('let-repeat', about, activity, { days: out.days,
+        runs: out.runs, chosenBy: by, newError: false })) {
         refused = this.refuse(AgentStanding.CODE_LONG, BEYOND);
       }
     }
@@ -557,7 +727,8 @@ class AgentStanding {
       subject: request.subject,
       person: AgentStanding.personKey(request.subject),
       hosts: request.hostId ? [request.hostId] : [],
-      chosenBy: person, approvalId: request.id,
+      chosenBy: person, scheduledBy: terms.scheduledBy,
+      approvalId: request.id,
       used: [AgentStanding.usedKey(request)], taken: 1, state: 'active',
       reason: '', knownErrors: [], generation: 0, revision: 0
     };
@@ -586,49 +757,49 @@ class AgentStanding {
   }
 
   /**
-   * The standing approval that covers what an agent asks, by the row and by
-   * the policy as they are now. A run at the policy's risk level ends every
-   * one that would have covered it.
+   * The standing approval that covers what an agent asks: the row says what
+   * the person let repeat, and the policies whether it may be repeated now.
+   * What the policy says ends one ends every one that would have covered it.
    *
    * @param asked - what the token would be issued for
    * @returns a promise of the approval's id, or ''
    */
   async covering(asked: Json): Promise<string> {
-    const { log, store, now } = this.deps;
+    const { log, store } = this.deps;
     log.debug("Entering AgentStanding.covering().");
-    const policy = this.allowed(asked.agentId);
     const used = AgentStanding.usedKey(asked);
-    const rows = (policy
-      ? store.keys('relationship:' + asked.relationshipId) : [])
+    const rows = store.keys('relationship:' + asked.relationshipId)
       .map(function (id) {
         return store.get(id);
       }).filter((row): row is StandingRow => {
-        return this.isActive(row) &&
-          row.at + policy.maxDays * DAY_MS > now() &&
-          row.taken < policy.maxRuns &&
-          row.used.indexOf(used) < 0 &&
+        return this.isActive(row) && row.used.indexOf(used) < 0 &&
           AgentStanding.within(row.limits, asked.transaction) &&
           row.hash === this.hashOf(asked, row.limits);
       }).sort(function (a, b) {
         return a.at - b.at || (a.id < b.id ? -1 : 1);
       });
-    const risky = !!policy && (asked.risk === 'HIGH' ||
-      asked.risk === policy.endAtRisk);
-    // A level nobody can place ends nothing, and lets nothing repeat.
-    const known = ['LOW', 'MEDIUM'].indexOf(asked.risk) >= 0;
-    if (risky) {
-      for (const row of rows) {
-        await this.stop(row.id, 'ended', 'risk', '',
-                        AgentStanding.CODE_RISK);
+    const about = rows.length ? this.about(asked) : null;
+    let out = '';
+    for (const row of about ? rows : []) {
+      const run = this.runOf(row, row.taken + 1, false);
+      if (this.permitted('repeat', about as Gathered, asked, run)) {
+        out = row.id;
+        break;
+      }
+      const reason = this.endedBy(about as Gathered, row, run);
+      if (reason) {
+        await this.stop(row.id, 'ended', reason, '', ENDINGS[reason]);
       }
     }
-    log.debug("Leaving AgentStanding.covering(). " + rows.length);
-    return risky || !known || !rows.length ? '' : rows[0].id;
+    log.debug("Leaving AgentStanding.covering(). " + !!out);
+    return out;
   }
 
   /**
-   * Takes one run. The number comes from the shared counter, so no two calls
-   * have the same one and none is above the limit.
+   * Takes one run. The policies are asked about the number it would have,
+   * and only then is that number taken from the shared counter, which gives
+   * it once. Where another run took it first, they are asked about the next
+   * one. A run that is refused uses up nothing.
    *
    * @param id - the approval `covering()` named
    * @returns a promise of `{ ok: true, run, chosenBy }`, or
@@ -638,33 +809,56 @@ class AgentStanding {
     const { log, store } = this.deps;
     log.debug("Entering AgentStanding.take().");
     const row = store.get(id);
-    const policy = row ? this.allowed(row.agentId) : null;
-    if (!row || !policy || !this.isActive(row)) {
+    const over = { ok: false, reason: 'over' };
+    if (!row || !this.isActive(row)) {
       log.debug("Leaving AgentStanding.take(). Over.");
-      return { ok: false, reason: 'over' };
+      return over;
     }
-    const next = await this.deps.counters.next({
-      scope: AgentStanding.COUNTER, key: id + ':' + row.generation,
-      floor: row.taken });
-    if (next.ok !== true) {
-      log.debug("Leaving AgentStanding.take(). Not counted.");
-      return { ok: false, reason: 'store' };
-    }
-    const limit = Math.min(row.maxRuns, policy.maxRuns);
-    const held = store.get(id);
-    if (next.value > limit || !held || held.state !== 'active') {
-      if (next.value === limit + 1 && held && held.state === 'active') {
-        await this.stop(id, 'ended', 'runs', '', AgentStanding.CODE_RUNS);
+    const about = this.about(row);
+    let run = row.taken + 1;
+    let taken: Json = null;
+    while (!taken) {
+      if (run > row.maxRuns) {
+        // The runs went to other nodes. The counter is past every limit
+        // where one of them stopped it instead, and that node wrote down why.
+        const held = store.get(id);
+        if (run <= AgentStanding.STOPPED && held &&
+            held.state === 'active') {
+          await this.stop(id, 'ended', 'runs', '', AgentStanding.CODE_RUNS);
+        }
+        log.debug("Leaving AgentStanding.take(). No run is left.");
+        return over;
       }
-      log.debug("Leaving AgentStanding.take(). No run left.");
-      return { ok: false, reason: 'over' };
+      if (!this.permitted('repeat', about, row,
+                          this.runOf(row, run, false))) {
+        log.debug("Leaving AgentStanding.take(). Not permitted.");
+        return over;
+      }
+      const moved = await this.deps.counters.advance({
+        scope: AgentStanding.COUNTER, key: id + ':' + row.generation,
+        value: run });
+      if (moved.ok === true) {
+        taken = moved;
+      } else if (moved.reason === 'behind' && moved.highest >= run) {
+        run = moved.highest + 1;
+      } else {
+        log.debug("Leaving AgentStanding.take(). Not counted.");
+        return { ok: false, reason: 'store' };
+      }
+    }
+    // It may have been stopped while the counter was asked. Another call that
+    // found no run left takes nothing from the one that had the last.
+    const held = store.get(id);
+    if (!held || (held.state !== 'active' && held.reason !== 'runs')) {
+      log.debug("Leaving AgentStanding.take(). Stopped meanwhile.");
+      return over;
     }
     // The counter has given the run whatever becomes of this request.
     store.touch(id, function (copy) {
-      copy.taken = Math.max(copy.taken, next.value);
+      copy.taken = Math.max(copy.taken, run);
     });
-    log.debug("Leaving AgentStanding.take(). Run " + next.value + ".");
-    return { ok: true, run: next.value, chosenBy: row.chosenBy };
+    log.debug("Leaving AgentStanding.take(). Run " + run + '.');
+    return { ok: true, run: run, chosenBy: row.chosenBy };
   }
 
   /**
@@ -779,7 +973,7 @@ class AgentStanding {
     } else if (row.state !== 'ended' || row.endsAt <= now() ||
         ['error', 'risk'].indexOf(row.reason) < 0) {
       refused = this.refuse(AgentStanding.CODE_RUNS, OVER);
-    } else if (!this.allowed(row.agentId)) {
+    } else if (!this.lets(this.about(row), row, 'policy')) {
       refused = this.refuse(AgentStanding.CODE_OFF, OFF);
     }
     if (refused) {
@@ -812,14 +1006,16 @@ class AgentStanding {
     const { log, store } = this.deps;
     log.debug("Entering AgentStanding.shorten().");
     const row = typeof id === 'string' && id ? store.get(id) : null;
-    const policy = row ? this.allowed(row.agentId) : null;
-    if (!row || !policy || !this.isActive(row)) {
+    const about = row ? this.about(row) : null;
+    const most = row ? this.lets(about as Gathered, row, 'policy') : null;
+    if (!row || !most || !this.isActive(row)) {
       log.debug("Leaving AgentStanding.shorten(). Not a live one.");
       return !row ? this.refuse(AgentStanding.CODE_ABSENT, NO_SUCH)
-        : (policy ? this.refuse(AgentStanding.CODE_RUNS, OVER)
+        : (most ? this.refuse(AgentStanding.CODE_RUNS, OVER)
           : this.refuse(AgentStanding.CODE_OFF, OFF));
     }
-    const given = this.schedule(asked, policy, policy.administratorChooses);
+    const given = this.schedule(asked, most, about as Gathered, row,
+                                'administrator');
     if (given.ok !== true) {
       log.debug("Leaving AgentStanding.shorten(). Outside the policy.");
       return given;
@@ -834,6 +1030,7 @@ class AgentStanding {
     const written = store.change(row.id, function (copy) {
       copy.endsAt = endsAt;
       copy.maxRuns = runs;
+      copy.scheduledBy = 'administrator';
     }) as StandingRow;
     this.record(written, 'agent.standing.shortened', actor, 'success',
       'The schedule of a standing approval was shortened.');
@@ -858,15 +1055,16 @@ class AgentStanding {
     for (const id of errorClass && !AgentStanding.NO_ERROR.test(errorClass)
       ? store.keys('relationship:' + relationshipId) : []) {
       const row = store.get(id);
-      const policy = this.isActive(row) ? this.allowed(row.agentId) : null;
-      // A policy that is off, or cannot be read, gives no run anyway.
-      if (policy && policy.endOnNewError &&
-          row.knownErrors.indexOf(errorClass) < 0) {
+      const reason = this.isActive(row) &&
+        row.knownErrors.indexOf(errorClass) < 0
+        ? this.endedBy(this.about(row), row,
+                       this.runOf(row, row.taken + 1, true)) : '';
+      if (reason) {
         store.touch(id, function (copy) {
           copy.knownErrors = AgentStore.union(copy.knownErrors,
             [errorClass]).sort().slice(0, AgentStanding.LIST_CAP);
         });
-        await this.stop(id, 'ended', 'error', '', AgentStanding.CODE_ERROR);
+        await this.stop(id, 'ended', reason, '', ENDINGS[reason]);
         ended += 1;
       }
     }
@@ -953,6 +1151,30 @@ class AgentStanding {
       store.keys('person:' + AgentStanding.personKey(who))) : [];
     log.debug("Leaving AgentStanding.listFor(). " + ids.length);
     return this.ordered(ids);
+  }
+
+  /**
+   * What a person is to a standing approval, for the access-control policy.
+   *
+   * @param id - the approval
+   * @param username - the person
+   * @returns `giver` for who gave it and `held-person` for whom the agent
+   *   acts for, each where it is so
+   */
+  relationsTo(id: unknown, username: string): string[] {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentStanding.relationsTo().");
+    const row = typeof id === 'string' && id ? store.get(id) : null;
+    const who = String(username || '').toLowerCase();
+    const out = [];
+    if (row && who && row.chosenBy.toLowerCase() === who) {
+      out.push('giver');
+    }
+    if (row && who && row.person === AgentStanding.personKey(who)) {
+      out.push('held-person');
+    }
+    log.debug("Leaving AgentStanding.relationsTo(). " + out.length);
+    return out;
   }
 
   /**

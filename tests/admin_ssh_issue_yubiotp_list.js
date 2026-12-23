@@ -84,6 +84,10 @@ function issuerWith(policy, ambientActor) {
     } },
     hardwareTokens: { recordAttested: function () {
       return { ok: true };
+    }, sharedRefusalFor: async function () {
+      return null;
+    }, underDevice: async function (_device, act) {
+      return act();
     } },
     errorCodes: errorCodes,
     audit: {

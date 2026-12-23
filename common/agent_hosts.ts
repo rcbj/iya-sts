@@ -77,6 +77,8 @@ import errorCodes = require('./error_codes');
 import realms = require('./realms');
 import AgentStore = require('./agent_store');
 
+type Json = any;
+
 const NAME_HOST = 'Name the host.';
 
 const NAME_SESSION = 'Name the session.';
@@ -93,29 +95,13 @@ const NAME_SPIFFE = 'Name the SPIFFE IDs as a list.';
 
 const NAME_CLIENT = 'Name the client id.';
 
-const ADMIN_CREATE = 'Only an administrator can create a host.';
-
-const ADMIN_DELETE = 'Only an administrator can delete a host.';
-
 const NO_HOST = 'No such host.';
 
 const NO_SESSION = 'No such session.';
 
 const NOT_LIVE = 'That session is not live.';
 
-const OP_OWNERS = 'An operator cannot change the owners.';
-
-const OP_OPERATORS = 'An operator cannot change the operators.';
-
-const OP_ROLES = 'An operator cannot change the roles.';
-
 const CLIENT_TAKEN = 'Another agent host already has that client.';
-
-const ONLY_CALLER = 'The owners cannot be only the caller.';
-
-const LAST_OWNER = 'The last owner cannot be removed.';
-
-const NO_CONFIGURE = 'You cannot configure this host.';
 
 const NOT_AUTH = 'Authenticate the host before opening a session.';
 
@@ -192,12 +178,12 @@ interface HostDeps {
 }
 
 interface Caller {
-  dn: string;
   name: string;
-  sub: string;
-  administrator: boolean;
-  groups: string[];
-  realm: string;
+  standing: string[];
+  kind: string;
+  dn: string;
+  keys: string[];
+  [fact: string]: unknown;
 }
 
 interface HostRow {
@@ -322,12 +308,6 @@ interface ListOk {
 interface ListNo {
   ok: false;
   result: Refused;
-}
-
-interface Role {
-  admin: boolean;
-  owner: boolean;
-  operator: boolean;
 }
 
 /** The fields an update changes, each merged by its own write count. */
@@ -689,179 +669,61 @@ class AgentHosts {
   }
 
   /**
-   * Adds a distinguished name to a key list once.
+   * Who asks, as the access-control policy is asked about them. A door
+   * passes the caller it built. Anything else is a caller inside this
+   * service: a distinguished name, or `{ dn, name, groups, administrator }`,
+   * an administrator only when the object says so.
    *
-   * @param keys - the keys already collected
-   * @param value - a candidate name
-   */
-  private pushDn(keys: string[], value: string): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentHosts.pushDn().");
-    if (this.isDn(value)) {
-      const key = this.dnKey(value);
-      if (keys.indexOf(key) < 0) {
-        keys.push(key);
-      }
-    }
-    log.debug("Leaving AgentHosts.pushDn().");
-  }
-
-  /**
-   * The caller's own distinguished names: dn, name and sub, when
-   * each is a distinguished name. A group is not the caller. A
-   * username is not a distinguished name.
-   *
-   * @param caller - the server's subject
-   * @returns the keys
-   */
-  private selfKeys(caller: Caller): string[] {
-    const { log } = this.deps;
-    log.debug("Entering AgentHosts.selfKeys().");
-    const keys: string[] = [];
-    this.pushDn(keys, caller.dn);
-    this.pushDn(keys, caller.name);
-    this.pushDn(keys, caller.sub);
-    log.debug("Leaving AgentHosts.selfKeys().");
-    return keys;
-  }
-
-  /**
-   * Who the caller is as an owner: their own distinguished names and
-   * every group the server says they are in.
-   *
-   * @param caller - the server's subject
-   * @returns the keys
-   */
-  private identityKeys(caller: Caller): string[] {
-    const { log } = this.deps;
-    log.debug("Entering AgentHosts.identityKeys().");
-    const keys = this.selfKeys(caller);
-    const groups = caller.groups;
-    const capped = groups.length > LIST_CAP ? LIST_CAP : groups.length;
-    for (let i = 0; i < capped; i += 1) {
-      this.pushDn(keys, groups[i]);
-    }
-    log.debug("Leaving AgentHosts.identityKeys().");
-    return keys;
-  }
-
-  /**
-   * The subject a later route would pass. A string is a person, and
-   * is an administrator only when the object says so. The body is
-   * not read here.
-   *
-   * @param input - the server's subject
+   * @param input - the caller
    * @returns the caller
    */
   private callerOf(input: unknown): Caller {
     const { log } = this.deps;
     log.debug("Entering AgentHosts.callerOf().");
-    const caller: Caller = {
-      dn: '',
-      name: '',
-      sub: '',
-      administrator: false,
-      groups: [],
-      realm: ''
-    };
-    if (typeof input === 'string') {
-      const raw = input.trim();
-      if (this.isDn(raw)) {
-        caller.dn = raw;
-      } else {
-        caller.name = raw.slice(0, TEXT_MAX);
-      }
-      log.debug("Leaving AgentHosts.callerOf(). A string.");
-      return caller;
+    const row: Json = this.objectOf(input) || { name: input };
+    if (Array.isArray(row.standing)) {
+      log.debug("Leaving AgentHosts.callerOf(). A door's.");
+      return row;
     }
-    const row = this.objectOf(input);
-    if (!row) {
-      log.debug("Leaving AgentHosts.callerOf(). Nobody.");
-      return caller;
-    }
-    caller.dn = this.text(row.dn).slice(0, DN_MAX);
-    caller.name = this.text(row.name).slice(0, TEXT_MAX);
-    caller.sub = this.text(row.sub).slice(0, TEXT_MAX);
-    caller.realm = this.text(row.realm).slice(0, TEXT_MAX);
-    caller.administrator = row.administrator === true;
-    if (Array.isArray(row.groups)) {
-      const found: string[] = [];
-      const cap = row.groups.length > LIST_CAP ? LIST_CAP
-        : row.groups.length;
-      for (let i = 0; i < cap; i += 1) {
-        const one = row.groups[i];
-        if (typeof one === 'string' && this.isDn(one.trim())) {
-          found.push(one.trim().slice(0, DN_MAX));
-        }
-      }
-      caller.groups = found;
+    const dn = this.text(row.dn) ||
+      (this.isDn(this.text(row.name)) ? this.text(row.name) : '');
+    const { describe } = require('./agent_administration');
+    const caller: Caller = describe({ name: dn || this.text(row.name),
+      kind: 'person', sub: this.text(row.sub),
+      standing: [row.administrator === true ? 'administrator' :
+        'person'] });
+    if (caller.kind === 'nobody' && dn) {
+      caller.kind = 'person';
+      caller.dn = dn;
+      caller.keys = [dn].concat(Array.isArray(row.groups) ? row.groups : [])
+        .map((one: string): string => this.dnKey(String(one)));
     }
     log.debug("Leaving AgentHosts.callerOf().");
     return caller;
   }
 
   /**
-   * Whether the caller is named by that list, directly or through a
-   * group.
+   * Asks the access-control policy whether this caller may do this to this
+   * host.
    *
-   * @param caller - the server's subject
-   * @param values - the distinguished names on the host
-   * @returns whether any key matches
+   * @param caller - who asks
+   * @param id - the host, or empty when it is being created
+   * @param act - the act
+   * @param more - the fields a change writes, and the owners it leaves
+   * @returns the refusal, or null
    */
-  private listed(caller: Caller, values: string[]): boolean {
+  private barred(caller: Caller, id: string, act: string,
+      more: Json = {}): Refused | null {
     const { log } = this.deps;
-    log.debug("Entering AgentHosts.listed().");
-    const keys = this.identityKeys(caller);
-    let yes = false;
-    for (let i = 0; i < values.length && !yes; i += 1) {
-      if (keys.indexOf(this.dnKey(values[i])) >= 0) {
-        yes = true;
-      }
-    }
-    log.debug("Leaving AgentHosts.listed(). " + yes);
-    return yes;
-  }
-
-  /**
-   * Whether every distinguished name in the list is the caller, and
-   * the list is not empty. A group the caller is in does not count.
-   *
-   * @param values - the proposed owners
-   * @param caller - the server's subject
-   * @returns whether the list is only the caller
-   */
-  private onlyCaller(values: string[], caller: Caller): boolean {
-    const { log } = this.deps;
-    log.debug("Entering AgentHosts.onlyCaller().");
-    const self = this.selfKeys(caller);
-    let only = self.length > 0 && values.length > 0;
-    for (let i = 0; i < values.length && only; i += 1) {
-      if (self.indexOf(this.dnKey(values[i])) < 0) {
-        only = false;
-      }
-    }
-    log.debug("Leaving AgentHosts.onlyCaller(). " + only);
-    return only;
-  }
-
-  /**
-   * What the caller may do to this host. The administrator flag is
-   * the object's boolean, not a name.
-   *
-   * @param caller - the server's subject
-   * @param row - the host
-   * @returns the three facts
-   */
-  private roleOf(caller: Caller, row: HostRow): Role {
-    const { log } = this.deps;
-    log.debug("Entering AgentHosts.roleOf().");
-    const role = {
-      admin: caller.administrator === true,
-      owner: this.listed(caller, row.owners),
-      operator: this.listed(caller, row.operators)
-    };
-    log.debug("Leaving AgentHosts.roleOf().");
-    return role;
+    log.debug("Entering AgentHosts.barred(). " + act);
+    const administration = require('./agent_administration');
+    const row = id ? this.stewards(id) : null;
+    const refused = administration.decide(Object.assign({
+      kind: 'agent-host', id: id, act: act, caller: caller,
+      relations: row ? administration.relations(caller,
+        { owner: row.owner, operator: row.operator }) : [] }, more));
+    log.debug("Leaving AgentHosts.barred(). " + !!refused);
+    return refused;
   }
 
   /**
@@ -1170,8 +1032,8 @@ class AgentHosts {
     const { log } = this.deps;
     log.debug("Entering AgentHosts.create().");
     const caller = this.callerOf(callerIn);
-    if (caller.administrator !== true) {
-      const refused = this.refuse('STS-AGENT-0246', ADMIN_CREATE);
+    const refused = this.barred(caller, '', 'create');
+    if (refused) {
       log.debug("Leaving AgentHosts.create(). Not an administrator.");
       return refused;
     }
@@ -1294,8 +1156,8 @@ class AgentHosts {
       return refused;
     }
     const caller = this.callerOf(callerIn);
-    if (caller.administrator !== true) {
-      const refused = this.refuse('STS-AGENT-0247', ADMIN_DELETE);
+    const refused = this.barred(caller, id, 'delete');
+    if (refused) {
       log.debug("Leaving AgentHosts.delete(). Not an administrator.");
       return refused;
     }
@@ -1355,6 +1217,22 @@ class AgentHosts {
     log.debug("Leaving AgentHosts.ownership(). " + !!row);
     return row ? { id: row.id, owners: row.owners.concat(row.operators) }
       : null;
+  }
+
+  /**
+   * Who a host names, each on its own, for the access-control policy.
+   *
+   * @param id - the host's id
+   * @returns the owners and the operators, or null for no such host
+   */
+  stewards(id: string): { id: string, owner: string[],
+      operator: string[] } | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentHosts.stewards().");
+    const row = this.deps.hosts.get(String(id || '').trim().toLowerCase());
+    log.debug("Leaving AgentHosts.stewards(). " + !!row);
+    return row ? { id: row.id, owner: row.owners.slice(),
+      operator: row.operators.slice() } : null;
   }
 
   /**
@@ -1454,56 +1332,29 @@ class AgentHosts {
       return refused;
     }
     const caller = this.callerOf(callerIn);
-    const role = this.roleOf(caller, row);
-    if (!role.owner && !role.operator && !role.admin) {
-      const refused = this.refuse('STS-AGENT-0254', NO_CONFIGURE);
-      log.debug("Leaving AgentHosts.update(). Cannot configure.");
-      return refused;
-    }
-    const touchesOwners = this.has(body, 'owners');
-    const touchesOperators = this.has(body, 'operators');
-    if (touchesOwners && !role.owner && !role.admin) {
-      const refused = this.refuse('STS-AGENT-0250', OP_OWNERS);
-      log.debug("Leaving AgentHosts.update(). Operator owners.");
-      return refused;
-    }
-    if (touchesOperators && !role.owner && !role.admin) {
-      const refused = this.refuse('STS-AGENT-0251', OP_OPERATORS);
-      log.debug("Leaving AgentHosts.update(). Operator operators.");
-      return refused;
-    }
-    if (this.has(body, 'roles') && !role.owner && !role.admin) {
-      const refused = this.refuse('STS-AGENT-0581', OP_ROLES);
-      log.debug("Leaving AgentHosts.update(). Operator roles.");
+    const refused = this.barred(caller, id, 'update', {
+      attributes: FIELDS.filter((name) => this.has(body, name)) });
+    if (refused) {
+      log.debug("Leaving AgentHosts.update(). Not permitted.");
       return refused;
     }
     let owners = row.owners;
-    if (touchesOwners) {
-      if (typeof body.owners === 'string' &&
-          this.onlyCaller([body.owners], caller)) {
-        const refused = this.refuse('STS-AGENT-0252', ONLY_CALLER);
-        log.debug("Leaving AgentHosts.update(). Only the caller.");
-        return refused;
-      }
+    if (this.has(body, 'owners')) {
       const parsed = this.parseDnList(body.owners, 'owner');
       if (parsed.ok === false) {
         log.debug("Leaving AgentHosts.update(). Owners refused.");
         return parsed.result;
       }
-      if (this.onlyCaller(parsed.values, caller)) {
-        const refused = this.refuse('STS-AGENT-0252', ONLY_CALLER);
-        log.debug("Leaving AgentHosts.update(). Only the caller.");
-        return refused;
-      }
-      if (!parsed.values.length) {
-        const refused = this.refuse('STS-AGENT-0253', LAST_OWNER);
-        log.debug("Leaving AgentHosts.update(). Last owner.");
-        return refused;
+      const left = this.barred(caller, id, 'update', {
+        aspect: 'set-owners', ownersAfter: parsed.values });
+      if (left) {
+        log.debug("Leaving AgentHosts.update(). The owners it leaves.");
+        return left;
       }
       owners = parsed.values;
     }
     let operators = row.operators;
-    if (touchesOperators) {
+    if (this.has(body, 'operators')) {
       const parsed = this.parseDnList(body.operators, 'operator');
       if (parsed.ok === false) {
         log.debug("Leaving AgentHosts.update(). Operators refused.");

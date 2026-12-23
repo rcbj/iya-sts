@@ -76,6 +76,17 @@ async function world(base) {
         client_secret: secrets[identifier] }, form)));
   }
 
+  // What the API the tokens are for is told of one.
+  async function introspect(value) {
+    log.debug('Entering introspect().');
+    const r = await kit.call('POST', base + '/oauth2/introspect',
+      new URLSearchParams({ token: value, client_id: tool,
+        client_secret: secrets[tool] }));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+    log.debug('Leaving introspect().');
+    return r.json;
+  }
+
   // A new token of the person's: one an agent exchanged is refused to
   // another.
   async function signIn(scope) {
@@ -98,15 +109,6 @@ async function world(base) {
     return token(identifier, Object.assign({ grant_type: EXCHANGE,
       subject_token: subject, subject_token_type: TYPE + 'access_token',
       resource: audience, scope: SCOPE }, extra || {}));
-  }
-
-  // Asked by the application the tokens are for.
-  function introspect(value) {
-    log.debug('Entering introspect().');
-    log.debug('Leaving introspect().');
-    return kit.call('POST', base + '/oauth2/introspect',
-      new URLSearchParams({ client_id: tool, client_secret: secrets[tool],
-        token: value }));
   }
 
   await registry.ensurePerson(base, username, password);

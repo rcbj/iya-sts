@@ -34,6 +34,7 @@ const api = require('../mgmt-api/agent_evidence_api');
 const portal = require('../portal/portal_agent_evidence');
 const page = require('../portal/web_agent_evidence');
 const mail = require('../common/mail');
+const { gated } = require('./tools/agent_callers');
 
 const log = require('bunyan').createLogger({
   name: 'agent-evidence-routes',
@@ -101,8 +102,8 @@ function response() {
 function asCaller(name, scopes, more) {
   log.debug('Entering asCaller().');
   const res = response();
-  res.locals.apiCaller = Object.assign({ name: name, kind: 'person',
-    realm: 'default', scopes: scopes }, more || {});
+  res.locals.apiCaller = gated(Object.assign({ name: name, kind: 'person',
+    realm: 'default', scopes: scopes }, more || {}));
   log.debug('Leaving asCaller().');
   return res;
 }
@@ -319,7 +320,7 @@ function people(t) {
 async function holders(t) {
   log.debug('Entering holders().');
   for (const what of ['owner', 'operator']) {
-    const res = asCaller(made[what], ['admin:read']);
+    const res = asCaller(made[what], ['owner:write']);
     await post(OFFER, fields(), res);
     const body = jsonOf(res);
     t.check(res.statusCode === HttpStatus.OK && body && body.ok === true &&
@@ -328,11 +329,11 @@ async function holders(t) {
       'status=' + res.statusCode);
   }
   const barred = [
-    ['the sponsor', asCaller(made.sponsor, ['admin:read'])],
+    ['the sponsor', asCaller(made.sponsor, ['owner:write'])],
     ['the owner\'s name in another realm', asCaller(made.owner,
-      ['admin:read'], { realm: 'elsewhere' })],
+      ['owner:write'], { realm: 'elsewhere' })],
     ['an application with the owner\'s name', asCaller(made.owner,
-      ['admin:read'], { kind: 'application' })]
+      ['owner:write'], { kind: 'application' })]
   ];
   for (const [who, res] of barred) {
     await post(OFFER, fields(), res);

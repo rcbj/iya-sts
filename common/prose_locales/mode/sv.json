@@ -1571,6 +1571,18 @@
     "en": "928ac21f7148b553",
     "text": "En sådan nod nekar inloggningar och registreringar med en nyckel (passkey), ett klientcertifikat eller en importerad kodtoken tills den läser de andras ändringar igen (STS-HWTOKEN-0019). En lista över spärrade enheter som inte kan läsas leder till nekande i båda lägena."
   },
+  "mode.requirements.one-person-per-device.what": {
+    "en": "818fc5c3ca42ec87",
+    "text": "En hårdvaruenhet bär en persons autentiseringsuppgifter"
+  },
+  "mode.requirements.one-person-per-device.development": {
+    "en": "5ab447a59535ae93",
+    "text": "Flera personer får registrera autentiseringsuppgifter på samma säkerhetsnyckel eller smartkort."
+  },
+  "mode.requirements.one-person-per-device.product": {
+    "en": "68ed74db661e8181",
+    "text": "En enhet vars attestering anger serienumret nekas en andra person så länge den bär någon annans autentiseringsuppgift (STS-HWTOKEN-0026), om inte allowSharedDevices är på i realmens standardpolicy för passkeys. En enhet som flera redan delade fortsätter att fungera för dem och tar ingen ny person."
+  },
   "mode.requirements.fresh-key-attestation.what": {
     "en": "703b4411bf1f7787",
     "text": "En TPM-nyckelattestering i en begäran om enhetscertifikat måste vara färsk"

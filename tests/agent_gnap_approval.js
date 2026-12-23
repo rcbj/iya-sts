@@ -33,6 +33,7 @@ delete process.env.CONFIG_FILE;
 const errorCodes = require('../common/error_codes');
 const approvals = require('../common/agent_approvals');
 const standing = require('../common/agent_standing');
+const kit = require('./tools/agent_standing_kit');
 const holds = require('../common/agent_holds');
 const renewal = require('../oauth-oidc/agent_renewal');
 const issuance = require('../common/agent_issuance');
@@ -174,8 +175,8 @@ function surround() {
   log.debug('Entering surround().');
   // The files after this one in the process have the real ones back.
   const before = { deps: Object.assign({}, approvals.deps),
-    policy: standing.deps.policy, root: renewal.root, ended: renewal.ended,
-    mayIssue: issuance.mayIssue };
+    standing: Object.assign({}, standing.deps), root: renewal.root,
+    ended: renewal.ended, mayIssue: issuance.mayIssue };
   state.rel = 'rel-gnap-' + Date.now();
   Object.assign(approvals.deps, {
     covers: function () {
@@ -193,11 +194,7 @@ function surround() {
       return { send: function () {} };
     }
   });
-  standing.deps.policy = function () {
-    return { standing: true, personChooses: true, administratorChooses: true,
-             maxDays: 90, maxRuns: 100, endOnNewError: true,
-             endAtRisk: 'HIGH' };
-  };
+  Object.assign(standing.deps, kit.deps({ policy: kit.CHOOSING }));
   const note = standing.noteError.bind(standing);
   standing.noteError = function (id, code) {
     state.noted.push(code);
@@ -216,7 +213,7 @@ function surround() {
   log.debug('Leaving surround().');
   return function () {
     Object.assign(approvals.deps, before.deps);
-    standing.deps.policy = before.policy;
+    Object.assign(standing.deps, before.standing);
     delete standing.noteError;
     Object.assign(renewal, { root: before.root, ended: before.ended });
     issuance.mayIssue = before.mayIssue;
@@ -426,10 +423,14 @@ async function stops(t, grants, standingId) {
   const grant = made(next(), {}, other);
   await grants.settle(REQ, grant);
   t.equal(grant.state, 'pending', 'F. it waits');
+  // What the policies say of a delegation that is held: that, and not that
+  // it is over.
   state.stopped = HELD;
+  state.alive = HELD;
   t.check(kept(await grants.settle(REQ, grant), HELD) &&
     grant.state === 'approved', 'F. a hold leaves the grant');
   state.stopped = '';
+  state.alive = null;
   t.check((await asks(grants, grant, next(), other)).ok === true,
     'F. which goes on when it is lifted');
   t.equal(standing.get(standingId).state, 'active',

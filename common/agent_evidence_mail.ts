@@ -60,8 +60,6 @@ config.registerLogger(log);
 const NAME_AGENT = 'Name the agent.';
 const NAME_ADDRESSEE = 'Name the person the link is for.';
 const NO_PERSON = 'No such user.';
-const UNRELATED = 'The link goes to the owner, an operator, or an ' +
-  'administrator.';
 const ADDRESS = 'The address is not taken from the request.';
 const NOT_OWN = 'The evidence is what the person submits. It is not taken ' +
   'from the offer.';
@@ -70,7 +68,6 @@ const NOT_MAILED = 'The workload-evidence link could not be mailed.';
 const NAME_TOKEN = 'Name the link.';
 const UNKNOWN = 'No such workload-evidence link.';
 const EXPIRED = 'That workload-evidence link has expired.';
-const ACTOR = 'Only the person the link was sent to can submit it.';
 const NO_LONGER = 'You are no longer the agent\'s owner, an operator, or ' +
   'an administrator.';
 const SPENT = 'That workload-evidence link was already used.';
@@ -116,6 +113,7 @@ interface EvidenceDeps {
   log: { debug(message: string): void; warn(message: string): void };
   errorCodes: {
     mark(target: object, code: string): object;
+    codeOf(target: object): string;
     tag(code: string): string;
   };
   crypto: {
@@ -127,6 +125,9 @@ interface EvidenceDeps {
                   realm: string }): Promise<{ ok?: boolean,
                                               reason?: string }>;
   };
+  // Whether a caller may have a link sent, or use one, is the
+  // access-control policy's.
+  administration(): Json;
   now(): number;
   realm(): string;
   cap: number;
@@ -198,13 +199,11 @@ class AgentEvidenceMail {
 
   static readonly CODE_AGENT = 'STS-AGENT-0260';
   static readonly CODE_ADDRESSEE = 'STS-AGENT-0262';
-  static readonly CODE_ROLE = 'STS-AGENT-0263';
   static readonly CODE_ADDRESS = 'STS-AGENT-0264';
   static readonly CODE_FULL = 'STS-AGENT-0265';
   static readonly CODE_TOKEN = 'STS-AGENT-0267';
   static readonly CODE_UNKNOWN = 'STS-AGENT-0268';
   static readonly CODE_EXPIRED = 'STS-AGENT-0269';
-  static readonly CODE_ACTOR = 'STS-AGENT-0270';
   static readonly CODE_SPENT = 'STS-AGENT-0272';
   static readonly CODE_UNCONFIRMED = 'STS-AGENT-0273';
 
@@ -250,6 +249,7 @@ class AgentEvidenceMail {
       cap: AgentEvidenceMail.CAP,
       links: sharedLinks,
       mail: { send: AgentEvidenceMail.sendLink },
+      administration: (): Json => require('./agent_administration'),
       agents: (): Json => require('./agents'),
       ownership: (): Json => require('./ownership'),
       roster: (): Json => require('../admin-ui/admin_rbac'),
@@ -272,10 +272,11 @@ class AgentEvidenceMail {
    * Mails one link. The token is not in the result and not on the row.
    *
    * @param input - `agentId` and `addresseeDn`, a username or a DN
-   * @param actor - who offers it, for the audit row
+   * @param caller - who offers it, as `agent_administration.ts` describes
+   *   them; a name is a caller inside this service
    * @returns the offer id and the expiry, or one sentence
    */
-  offer(input: unknown, actor: string = ''):
+  offer(input: unknown, caller: Json = ''):
       { ok: true, offerId: string, expiresAt: number } | Refusal {
     const { log: logger, crypto, links } = this.deps;
     logger.debug("Entering AgentEvidenceMail.offer().");
@@ -298,9 +299,12 @@ class AgentEvidenceMail {
       return this.refuse(AgentEvidenceMail.CODE_PERSON, NO_PERSON);
     }
     const role = this.roleOf(found.dn, subject.agent);
-    if (!role) {
-      logger.debug("Leaving AgentEvidenceMail.offer(). Unrelated.");
-      return this.refuse(AgentEvidenceMail.CODE_ROLE, UNRELATED);
+    const asks = this.callerOf(caller);
+    const barred = this.barred(asks, subject.agent, 'offer', ['address'],
+      { addressee: role ? [role] : [] });
+    if (barred) {
+      logger.debug("Leaving AgentEvidenceMail.offer(). Not permitted.");
+      return barred;
     }
     if (!this.roomForAnother()) {
       logger.debug("Leaving AgentEvidenceMail.offer(). Full.");
@@ -326,7 +330,7 @@ class AgentEvidenceMail {
       logger.debug("Leaving AgentEvidenceMail.offer(). Not mailed.");
       return unsent;
     }
-    this.recordOffer(row, actor);
+    this.recordOffer(row, asks.name);
     logger.debug("Leaving AgentEvidenceMail.offer().");
     return { ok: true, offerId: row.offerId, expiresAt: row.expiresAt };
   }
@@ -334,14 +338,14 @@ class AgentEvidenceMail {
   /**
    * What the link is for, to the person it was sent to. Nothing is spent.
    *
-   * @param input - `token`, and `actorDn` as the server resolved it
+   * @param input - `token`, and `caller` as the door described them
    * @returns the agent and the SPIFFE credentials it may name, or one
    *   sentence
    */
   look(input: unknown): Json {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentEvidenceMail.look().");
-    const opened = this.open(this.recordOf(input));
+    const opened = this.open(this.recordOf(input), 'read');
     if (opened.ok !== true) {
       logger.debug("Leaving AgentEvidenceMail.look(). Refused.");
       return opened;
@@ -357,14 +361,14 @@ class AgentEvidenceMail {
    * Records the person's evidence and spends the link.
    *
    * @param input - `token`, `credential`, `text` and `expiresAt` from the
-   *   person, `actorDn` and `actor` as the server resolved them
+   *   person, and `caller` as the door described them
    * @returns the register's answer, or one sentence
    */
   async submit(input: unknown): Promise<Json> {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentEvidenceMail.submit().");
     const record = this.recordOf(input);
-    const opened = this.open(record);
+    const opened = this.open(record, 'submit');
     if (opened.ok !== true) {
       logger.debug("Leaving AgentEvidenceMail.submit(). Refused.");
       return opened;
@@ -384,7 +388,7 @@ class AgentEvidenceMail {
       return unclaimed;
     }
     const done = await register.act('attestWorkload', form,
-      { name: String(record.actor || ''), kind: 'person' });
+      { name: opened.name, kind: 'person' });
     logger.debug("Leaving AgentEvidenceMail.submit(). " +
       !!(done && done.ok === true));
     return done;
@@ -472,14 +476,14 @@ class AgentEvidenceMail {
   /**
    * The link a token opens, for the person presenting it.
    *
-   * @param record - `token` and `actorDn`
-   * @returns `{ ok, row, role, subject }`, or the refusal
+   * @param record - `token` and `caller`
+   * @param act - `read`, or `submit`
+   * @returns `{ ok, row, role, subject, name }`, or the refusal
    */
-  private open(record: Record<string, unknown>): Json {
+  private open(record: Record<string, unknown>, act: string): Json {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentEvidenceMail.open().");
     const token = typeof record.token === 'string' ? record.token : '';
-    const actorDn = this.trimmed(record.actorDn, AgentEvidenceMail.DN_MAX);
     let out: Json = null;
     if (!token) {
       out = this.refuse(AgentEvidenceMail.CODE_TOKEN, NAME_TOKEN);
@@ -489,25 +493,82 @@ class AgentEvidenceMail {
       out = this.refuse(AgentEvidenceMail.CODE_UNKNOWN, UNKNOWN);
     } else if (!out && row.expiresAt <= this.deps.now()) {
       out = this.refuse(AgentEvidenceMail.CODE_EXPIRED, EXPIRED);
-    } else if (!out && (!actorDn ||
-        actorDn.toLowerCase() !== row.addresseeDn.toLowerCase())) {
-      out = this.refuse(AgentEvidenceMail.CODE_ACTOR, ACTOR);
-    } else if (!out && row.spent) {
-      out = this.refuse(AgentEvidenceMail.CODE_SPENT, SPENT);
     }
     if (out) {
       logger.debug("Leaving AgentEvidenceMail.open(). Refused.");
       return out;
     }
+    // Whether the caller is the person it was sent to (`offer()` takes no
+    // group), and whether that person is still anything to the agent, are
+    // one question.
     const role = this.roleOf(row.addresseeDn, row.agentId);
-    if (!role) {
-      logger.debug("Leaving AgentEvidenceMail.open(). Unrelated.");
-      return this.refuse(AgentEvidenceMail.CODE_NO_LONGER, NO_LONGER);
+    const caller = this.callerOf(record.caller, 'none');
+    const barred = this.barred(caller, row.agentId, act,
+      ['answer-link', 'address'], {
+        addressee: role ? [role] : [],
+        relations: this.deps.administration().relations(caller,
+          { addressee: [row.addresseeDn] }),
+        codes: { addressee: [AgentEvidenceMail.CODE_NO_LONGER, NO_LONGER] }
+      });
+    if (barred) {
+      logger.debug("Leaving AgentEvidenceMail.open(). Not permitted.");
+      return barred;
+    }
+    if (row.spent) {
+      logger.debug("Leaving AgentEvidenceMail.open(). Spent.");
+      return this.refuse(AgentEvidenceMail.CODE_SPENT, SPENT);
     }
     const subject = this.deps.agents().evidenceSubject(row.agentId);
     logger.debug("Leaving AgentEvidenceMail.open().");
     return subject && subject.ok === true ?
-      { ok: true, row: row, role: role, subject: subject } : subject;
+      { ok: true, row: row, role: role, subject: subject,
+        name: caller.name } : subject;
+  }
+
+  /**
+   * Who asks, as the access-control policy is asked about them.
+   *
+   * @param given - the caller a door described, or a name
+   * @param standing - the standing of anything else
+   * @returns the caller
+   */
+  private callerOf(given: Json, standing: string = 'internal'): Json {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentEvidenceMail.callerOf().");
+    const out = given && Array.isArray(given.standing) ? given :
+      this.deps.administration().describe({ standing: [standing],
+        name: typeof given === 'string' ? given : '', kind: 'person' });
+    logger.debug("Leaving AgentEvidenceMail.callerOf().");
+    return out;
+  }
+
+  /**
+   * Asks the access-control policy about one act on an agent's evidence.
+   *
+   * @param caller - who asks
+   * @param agentId - the agent
+   * @param act - the act
+   * @param aspects - what of it is judged
+   * @param more - the addressee's words, and relations and codes
+   * @returns the refusal, or null
+   */
+  private barred(caller: Json, agentId: string, act: string,
+      aspects: string[], more: Json): Refusal | null {
+    const { log: logger, errorCodes: codes } = this.deps;
+    logger.debug("Entering AgentEvidenceMail.barred(). " + act);
+    const administration = this.deps.administration();
+    const held = administration.objectFacts(caller, 'agent', agentId);
+    const refused = administration.decide({ kind: 'agent-evidence',
+      id: agentId, act: act, aspect: aspects, caller: caller, ...more,
+      state: held.state,
+      relations: held.relations.concat(more.relations || []) });
+    if (refused) {
+      // error-code: none — the policy's refusal, whose code is on it
+      logger.warn(codes.tag(codes.codeOf(refused)) +
+        'workload-evidence link: ' + refused.errors[0]);
+    }
+    logger.debug("Leaving AgentEvidenceMail.barred(). " + !!refused);
+    return refused;
   }
 
   /**
