@@ -65,7 +65,7 @@ use sts_scim::service::{Deps, Method, Request};
 use sts_scim::store::{
     Audit, Authority, Configuration, Create, DeleteRefused, Directory, Done,
     FederationLinks, GroupEntry, Held, Link, Member, NewPerson, NotCreated,
-    NotHeld, PersonPolicy, Reason, Settings, WriteRefused, Writing,
+    NotHeld, PersonPolicy, Reason, Settings, Still, WriteRefused, Writing,
 };
 use tokio::runtime::Handle;
 
@@ -203,6 +203,7 @@ impl People {
         id: &str,
         read: Option<&Entry>,
         kind: Create<'_>,
+        still: Still<'_>,
     ) -> Result<Entry, DeleteRefused> {
         let person = matches!(kind, Create::Person(_));
         let via = if person {
@@ -213,6 +214,9 @@ impl People {
         let absent = || DeleteRefused::Absent(Some(codes::STS_LDAP_0013));
         let (stored, rows) = self.door().act(
             |_| {
+                if !still() {
+                    return Err(DeleteRefused::Changed);
+                }
                 let (gone, rows) = self.shared.registers.act(via, |tree| {
                     let r = LiveDir::realm_index(tree, &realm::current_id())
                         .ok_or_else(absent)?;
@@ -691,7 +695,7 @@ impl Directory for People {
             // `whole()` takes it back, with everything written since.
             return Ok(());
         }
-        match self.remove(dn, None, Create::Person(dn)) {
+        match self.remove(dn, None, Create::Person(dn), &|| true) {
             Ok(_) => Ok(()),
             Err(why) => Err(format!("{why:?}")),
         }
@@ -754,8 +758,9 @@ impl Directory for People {
         read: &Entry,
         attributes: &Attributes,
         writing: Writing<'_>,
+        still: Still<'_>,
     ) -> Result<(), WriteRefused> {
-        let principal = match writing.by {
+        let writer = || match writing.by {
             Some(by) if !writing.completes_create => {
                 let mut one = self.principal(by);
                 if writing.derived_name {
@@ -769,6 +774,10 @@ impl Directory for People {
         };
         let verified = self.door().act(
             |dir| {
+                if !still() {
+                    return Err(WriteRefused::Changed);
+                }
+                let principal = writer();
                 let mut tree =
                     dir.tree.lock().unwrap_or_else(PoisonError::into_inner);
                 let r = LiveDir::realm_index(&tree, &realm::current_id())
@@ -864,9 +873,9 @@ impl Directory for People {
         &self,
         id: &str,
         read: Option<&Entry>,
-        _by: &Caller,
+        still: Still<'_>,
     ) -> Result<(), DeleteRefused> {
-        let gone = self.remove(id, read, Create::Person(id))?;
+        let gone = self.remove(id, read, Create::Person(id), still)?;
         let name = Tree::person_name_of(&gone);
         self.end_everything(&name, "a SCIM DELETE");
         self.shared.deps.oauth.gnap.forget_approver(&name);
@@ -900,11 +909,15 @@ impl Directory for People {
         read: Option<&Entry>,
         attributes: &Attributes,
         by: &Caller,
+        still: Still<'_>,
     ) -> Result<bool, WriteRefused> {
-        let principal = self.principal(by);
         let write = |claimed: &str| {
             self.door().act(
                 |dir| {
+                    if !still() {
+                        return Err(NotWritten::Refused(WriteRefused::Changed));
+                    }
+                    let principal = self.principal(by);
                     let mut tree =
                         dir.tree.lock().unwrap_or_else(PoisonError::into_inner);
                     let r = LiveDir::realm_index(&tree, &realm::current_id())
@@ -918,7 +931,7 @@ impl Directory for People {
                         return Err(NotWritten::Refused(WriteRefused::Changed));
                     }
                     let made = stored.is_none();
-                    let _who = ProtectedFields::enter(principal.clone());
+                    let _who = ProtectedFields::enter(principal);
                     let _claim = (!claimed.is_empty())
                         .then(|| RosterClaim::hold(claimed));
                     groups::write_group(
@@ -966,9 +979,9 @@ impl Directory for People {
         &self,
         id: &str,
         read: Option<&Entry>,
-        _by: &Caller,
+        still: Still<'_>,
     ) -> Result<(), DeleteRefused> {
-        self.remove(id, read, Create::Group(id)).map(|_| ())
+        self.remove(id, read, Create::Group(id), still).map(|_| ())
     }
 
     fn id_of_dn(&self, dn: &str) -> String {
