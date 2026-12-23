@@ -6,9 +6,6 @@
 //! secrets by id and expiry, the managed key pair of each assertion
 //! profile, and the message-signing certificates. Never a secret, and never
 //! a private key: whether one is held is all that is said.
-//!
-//! Absent rather than empty, because this runtime does not read it yet:
-//! `wstrustDecryption`.
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -112,7 +109,14 @@ fn certificate_summary(pem: &str) -> Json {
     })
 }
 
-fn summaries(pem: &str) -> Vec<Json> {
+/// `pki.PURPOSES`' label of one.
+// Hot path: one row of a table.
+pub(super) fn purpose_label(id: &str) -> &'static str {
+    PURPOSES.iter().find(|p| p.id == id).map_or("", |p| p.label)
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn summaries(pem: &str) -> Vec<Json> {
     let all = split_pem_certificates(pem);
     all.iter().map(|one| certificate_summary(one)).collect()
 }
@@ -311,6 +315,12 @@ pub(super) fn state(
         "caAvailable": ca_available,
         "oauthDeclared": speaks("oauth2") || speaks("oidc"),
         "sources": KEY_SOURCES,
+        "wstrustDecryption":
+            crate::family_ws_trust::decryption_admin::state_of(
+                apps,
+                ca_available,
+                row["identifier"].as_str().unwrap_or_default(),
+            ),
     });
     if let Some(enroll) = enroll {
         let holder = row["identifier"].as_str().unwrap_or_default();

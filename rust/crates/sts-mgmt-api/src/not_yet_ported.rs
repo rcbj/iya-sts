@@ -83,7 +83,6 @@ macro_rules! not_yet_ported {
         | Operation::SetUserNotDelegated
         | Operation::SetUserMayAct
         | Operation::SetUserDelegationSemantics
-        | Operation::AnswerUserCibaRequest
         | Operation::RemoveUserDevice
         | Operation::ExportUserLdif
         | Operation::ImportUserLdif
@@ -99,11 +98,6 @@ macro_rules! not_yet_ported {
         | Operation::ProveUserPasskeyUpgrade
         | Operation::FinishUserPasskeyUpgrade
         | Operation::CancelUserPasskeyUpgrade
-        | Operation::BeginUserPasskeyEnrolment
-        | Operation::FinishUserPasskeyEnrolment
-        | Operation::RetryBackchannelDelivery
-        | Operation::RestoreLoggedOutToken
-        | Operation::ClearKerberosSignOut
         | Operation::GetDirectoryApplications
         | Operation::GetDirectoryFederations
         | Operation::GetDirectorySpiffe
@@ -113,20 +107,6 @@ macro_rules! not_yet_ported {
         | Operation::GetDirectoryDevices
         | Operation::ClearEmailFactor
         | Operation::GetCredentialLineage
-        | Operation::GetIssuedSet
-        | Operation::RevokeToken
-        | Operation::RestoreToken
-        | Operation::RevokeIssuedArtifact
-        | Operation::RestoreIssuedArtifact
-        | Operation::RevokeIssuedSet
-        | Operation::RestoreIssuedSet
-        | Operation::RevokeTokensByKind
-        | Operation::RevokeTokensBySubject
-        | Operation::RevokeTokensByUser
-        | Operation::RevokeAllTokens
-        | Operation::GetTokenLifetimes
-        | Operation::SetTokenLifetimes
-        | Operation::ResetTokenLifetimes
         | Operation::GetSamlAssertions
         | Operation::SetSamlAssertions
         | Operation::ResetSamlAssertions
@@ -161,20 +141,12 @@ macro_rules! not_yet_ported {
         | Operation::AddFederationSignalsSubject
         | Operation::RemoveFederationSignalsSubject
         | Operation::UnblockFederationSignals
-        | Operation::GetAuthorizationServers
-        | Operation::CreateAuthorizationServer
-        | Operation::SetAuthorizationServerMember
-        | Operation::RemoveAuthorizationServerMember
-        | Operation::ResetAuthorizationServerMember
-        | Operation::DeleteAuthorizationServer
         | Operation::GenerateApplicationDidKey
         | Operation::SignApplicationDomainLinkage
         | Operation::EnableApplicationFga
         | Operation::DisableApplicationFga
         | Operation::CreateApplicationFgaPolicy
         | Operation::ResetApplicationFgaPolicy
-        | Operation::IssueApplicationSoftwareStatement
-        | Operation::RevokeApplicationRegistration
         | Operation::RefreshApplicationMetadata
         | Operation::LoadProtectedResourceMetadata
         | Operation::ExportApplicationLdif
@@ -184,27 +156,9 @@ macro_rules! not_yet_ported {
         | Operation::EnableXacmlPep
         | Operation::ForgetXacmlPep
         | Operation::IssueXacmlPepCertificate
-        | Operation::GetCertificates
-        | Operation::GetPkiTrust
-        | Operation::AddSignerTrustAnchors
-        | Operation::RemoveSignerTrustAnchor
-        | Operation::RecheckPinnedCertificates
-        | Operation::SetParanoidPkiRow
-        | Operation::ClearPkiChain
-        | Operation::IssuePkiCertificate
-        | Operation::RemovePkiObject
-        | Operation::ClearPkiObjects
-        | Operation::ExportPkiKeyPair
         | Operation::BuildPkiRoot
-        | Operation::BuildPkiScope
-        | Operation::ReissuePkiUseCase
-        | Operation::RecertifyPkiUseCase
-        | Operation::ImportPkiCa
         | Operation::PinPkiKeyPair
         | Operation::UnpinPkiKeyPair
-        | Operation::GetTruststore
-        | Operation::AddTrustAnchors
-        | Operation::RemoveTrustAnchor
         | Operation::GetKerberosPrincipals
         | Operation::CreateKerberosServicePrincipal
         | Operation::RotateKerberosServicePrincipal
@@ -237,11 +191,6 @@ macro_rules! not_yet_ported {
         | Operation::ImportPolicies
         | Operation::ClearPasskeyClient
         | Operation::ClearPasskeyClients
-        | Operation::GetConsent
-        | Operation::RevokeGlobalConsent
-        | Operation::RevokeConsent
-        | Operation::RevokeApplicationConsent
-        | Operation::ForgetUserConsent
         | Operation::GetOidfed
         | Operation::AddOidfedSubordinate
         | Operation::RemoveOidfedSubordinate
@@ -337,8 +286,6 @@ macro_rules! not_yet_ported {
         | Operation::SendAccountCommand
         | Operation::SendTenantCommand
         | Operation::RetryCommandDelivery
-        | Operation::GetOutboundDeliveries
-        | Operation::RetryOutboundDelivery
         | Operation::GetPartnerSignals
         | Operation::GetMalwareScanning
         | Operation::TestMalwareScanning
@@ -352,10 +299,6 @@ macro_rules! not_yet_ported {
         | Operation::GetDelegationChain
         | Operation::GetConsoleDelegationUser
         | Operation::GetConsoleDelegationApplication
-        | Operation::ApplyPkiProfile
-        | Operation::GeneratePkiKeyPair
-        | Operation::GeneratePkiAltKeyPair
-        | Operation::UsePkiStoredKey
         | Operation::GenerateClientSecret
         // New in the model since 2026-11-15 (the 2026-12-22 re-baseline).
         | Operation::GetNewDeviceForm
@@ -375,7 +318,6 @@ macro_rules! not_yet_ported {
         | Operation::GetSshUserCaSettings
         | Operation::GetOpenPgpSettings
         | Operation::UploadWsFedMetadata
-        | Operation::IssueApplicationWsTrustDecryptionKey
         | Operation::GetXacmlPepClusters
         | Operation::SyncXacmlPep
         | Operation::IssueXacmlPepCredential
@@ -455,7 +397,6 @@ macro_rules! not_yet_ported {
         | Operation::PostRegistrationReject
         | Operation::GetRegistrationLinks
         | Operation::PostRegistrationLinksRevoke
-        | Operation::InspectCertificates
         | Operation::RevealMaskedValue
     };
 }

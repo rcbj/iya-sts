@@ -50,7 +50,7 @@ use sts_credentials::ports::{self as cred_ports, Hook};
 use sts_credentials::session_checks::SessionChecks;
 use sts_credentials::webauthn::ceremonies::Ceremonies;
 use sts_credentials::webauthn::enrolment::{
-    declare_pending_keys, KeyDoors, KeyDoorsDeps,
+    declare_pending_admin_keys, declare_pending_keys, KeyDoors, KeyDoorsDeps,
 };
 use sts_credentials::webauthn::policy::WebauthnPolicy;
 use sts_directory::{AccountLock, Field, LiveIndex};
@@ -1390,6 +1390,8 @@ pub struct RuntimeParts {
     pub gate: Arc<dyn SignInGate>,
     /// The threads passwords are hashed on.
     pub crypto: Arc<sts_threads::crypto::CryptoPool>,
+    /// Tells a session's relying parties that it ended.
+    pub backchannel: Option<Arc<dyn authn_ports::Backchannel>>,
     /// The transaction registry, one for the process.
     pub transactions: Arc<sts_transactions::Transactions>,
 }
@@ -1481,7 +1483,7 @@ impl SignInStack {
                 },
                 audit: unconfigured.clone(),
                 binding: unconfigured.clone(),
-                backchannel: None,
+                backchannel: parts.backchannel.clone(),
                 session_management: None,
                 risk: None,
                 claims: None,
@@ -1514,6 +1516,10 @@ impl SignInStack {
                 none: crate::passkey_wiring::NoMetadata,
             }),
             pending: declare_pending_keys(&parts.lifecycle, &parts.handles),
+            pending_admin: declare_pending_admin_keys(
+                &parts.lifecycle,
+                &parts.handles,
+            ),
         }));
         let signin = Arc::new(SignIn {
             stores: PendingStores::declare(&parts.lifecycle, &parts.handles),

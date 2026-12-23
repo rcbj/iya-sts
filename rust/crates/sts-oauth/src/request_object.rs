@@ -15,16 +15,15 @@
 //!   round-trip fields of the outer query kept.
 //! * **A pushed reference** (`urn:ietf:params:oauth:request_uri:`) is a key
 //!   into [`crate::par`]'s store, never fetched.
+//! * **A registered `request_uri`** is fetched through [`RequestUris`];
+//!   one the client never registered is refused and never dialled.
 //! * **A `jti` is accepted once** (`oauth2.requestObjectJtiOnce`, on by
 //!   default), per client.
 //!
 //! WHAT IS NOT HERE, and what is answered meanwhile: an ENCRYPTED request
 //! object (five parts) is refused `invalid_request_object`
 //! (`STS-OAUTH-0355`'s code, with a sentence saying this runtime opens none
-//! yet), as is a client whose keys are only at a `jwks_uri`; a
-//! `request_uri` that is not pushed is refused as unregistered
-//! (`STS-OAUTH-0345`) or, when registered, as not fetched
-//! (`STS-OAUTH-0346`) — this runtime dials no client's URL yet; the
+//! yet), as is a client whose keys are only at a `jwks_uri`; the
 //! certificate chain and revocation of a key carrying `x5c`, OpenID
 //! Federation's proof claims and FAPI's lifetime rules are not asked. The
 //! `jti` history is this process's (Node's is the used-assertion store).
@@ -94,8 +93,18 @@ pub struct Resolution {
     pub jar: Jar,
 }
 
+/// Who fetches a `request_uri` a client registered.
+pub trait RequestUris: Send + Sync {
+    /// What it answers with, the address as it was sent, fragment and all.
+    fn content<'a>(
+        &'a self,
+        uri: &'a str,
+    ) -> crate::token_endpoint::Awaited<'a, Result<String, Refusal>>;
+}
+
 /// The verifier.
 pub struct RequestObjects {
+    pub uris: Arc<dyn RequestUris>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub pushed: Arc<PushedRequests>,
@@ -685,7 +694,7 @@ impl RequestObjects {
 
     /// `resolve(opts)`: `Ok(None)` for a request that is not JWT-secured.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn resolve(
+    pub async fn resolve(
         &self,
         query: &Map<String, Json>,
         client: &Json,
@@ -785,14 +794,8 @@ impl RequestObjects {
                     "the request_uri \"{}\" is not one client \"{}\" has registered (request_uris). This service fetches a request_uri only when the client registered it beforehand, so that it cannot be made to dial a URL a request chose (RFC 9101 section 10.4). Register it on the application, or send the request object by value.",
                     wanted, client_id)));
             }
-            return Err(refusal(
-                codes::STS_OAUTH_0346,
-                "invalid_request_uri",
-                "the registered request_uri cannot be fetched: this \
-                 authorization server does not yet dial a request_uri; send \
-                 the request object by value, or push it to /oauth2/par."
-                    .into(),
-            ));
+            // As it was sent: the fragment names a version of the content.
+            self.uris.content(&uri).await?
         };
         let (params, alg, once) = self.verify_object(
             &compact, client, &client_id, query, issuer, as_base,

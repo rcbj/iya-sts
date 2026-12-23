@@ -25,8 +25,8 @@
     allow(dead_code)
 )]
 
-use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
-use base64::Engine;
+use base64::engine::general_purpose::{GeneralPurpose, NO_PAD, STANDARD};
+use base64::{alphabet, Engine};
 
 /// The smallest RSA key `azure-keys` wraps with (`AZURE_RSA_MIN_BITS`).
 pub const AZURE_RSA_MIN_BITS: usize = 3072;
@@ -121,7 +121,13 @@ pub fn node_base64(text: &str) -> Vec<u8> {
     if clean.len() % 4 == 1 {
         clean.pop();
     }
-    STANDARD_NO_PAD.decode(clean.as_bytes()).unwrap_or_default()
+    // Bits that make no whole byte are dropped, as node drops them; with
+    // the alphabet and the length made right above, nothing else can fail.
+    let engine = GeneralPurpose::new(
+        &alphabet::STANDARD,
+        NO_PAD.with_decode_allow_trailing_bits(true),
+    );
+    engine.decode(clean.as_bytes()).unwrap_or_default()
 }
 
 /// node's `Buffer.toString('base64')`.
@@ -425,5 +431,10 @@ mod tests {
             0
         )
         .is_none());
+    }
+
+    #[test]
+    fn bits_that_make_no_byte_are_dropped() {
+        assert_eq!(node_base64("AB"), [0]);
     }
 }

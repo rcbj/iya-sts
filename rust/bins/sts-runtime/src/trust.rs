@@ -59,10 +59,12 @@ use sts_trust::signers::SignerTruststore;
 use sts_trust::truststores::{Sources, Truststores};
 use sts_trust::Fault;
 
+mod client_truststore;
 mod clients;
+pub(crate) mod pin_sources;
 mod signers;
 
-pub(crate) use clients::Identity;
+pub(crate) use clients::{slot_holder, Identity};
 pub(crate) use signers::{alone, hex_of, NamedBy, SignedBy, StoredOn, Unknown};
 
 use crate::outbound::{
@@ -91,7 +93,9 @@ const STORES: &str = "ou=truststores,";
 const SIGNERS: &str = "ou=signertrustanchors,";
 
 fn is_trust_key(key: &str) -> bool {
-    key.contains(STORES) || key.contains(SIGNERS)
+    key.contains(STORES)
+        || key.contains(SIGNERS)
+        || key.contains(client_truststore::ANCHORS)
 }
 
 /// Whether it is one name, whose own commas are escaped.
@@ -1052,6 +1056,7 @@ impl Trust {
     /// The truststore the listeners verify a client with.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn clients_of(&self, held: Arc<sts_tls::truststore::Truststore>) {
+        pin_sources::of_clients(&self.pins, &held);
         if self.client.0.set(held).is_err() {
             tracing::debug!("trust: the client truststore was already given");
         }

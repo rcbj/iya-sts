@@ -183,7 +183,8 @@ function familyViewTables() {
     tierLabels: view.tierLabels,
     serviceScope: view.serviceScope,
     reasons: view.revocation.reasons,
-    crlLifetimeMinutes: view.revocation.crlLifetimeMinutes
+    crlLifetimeMinutes: view.revocation.crlLifetimeMinutes,
+    workbench: workbenchTables(view.workbench)
   };
   // `protocolEndpoints` (`admin-core/protocol_endpoints.ts`'s `forPage()`),
   // which the management API appends to a GET mirroring a Protocols page:
@@ -213,6 +214,28 @@ function familyViewTables() {
       });
   });
   log.debug("Leaving familyViewTables().");
+  return out;
+}
+
+/**
+ * What the Certificate Workbench's view never varies: its fields and how
+ * each is read, the approaches, the profiles, every algorithm with its
+ * family, and which signatures each key can make. The draft, the authorities
+ * of a realm, its objects and the menus narrowed by them are computed in
+ * Rust (`admin_pki_workbench.rs`).
+ *
+ * @param {any} view - `pkiView()`'s `workbench`
+ * @returns {any} the tables
+ */
+function workbenchTables(view) {
+  log.debug("Entering workbenchTables().");
+  const authoring = require(path.join(ROOT, 'common', 'pki_authoring'));
+  const out = Object.assign({}, view, { fieldSpecs: authoring.FIELDS });
+  ['pqMode', 'keyAlgorithms', 'signatureAlgorithms', 'signerLabel',
+   'issuers', 'objects', 'draft'].forEach(function (name) {
+    delete out[name];
+  });
+  log.debug("Leaving workbenchTables().");
   return out;
 }
 

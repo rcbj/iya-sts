@@ -462,6 +462,7 @@ pub fn dkim_verify(
         taken.push(lowered);
     }
     data.extend(relaxed_header(b"DKIM-Signature", &without_b));
+    // A value that does not read is empty, which no signature is.
     let signature = STANDARD.decode(tag("b")).unwrap_or_default();
     let ok = (|| -> Result<bool, openssl::error::ErrorStack> {
         let key = PKey::public_key_from_pem(public_key_pem.as_bytes())?;

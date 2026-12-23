@@ -347,6 +347,30 @@ impl TokenRegister {
         first
     }
 
+    /// `revokedByGrant()`: whether the token was revoked with its grant.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn revoked_by_grant(&self, jti: &str) -> bool {
+        self.revoked.by_grant(jti)
+    }
+
+    /// `restore()`: whether the token had been revoked. No authorization
+    /// server can undo a revocation; this one is for experimenting.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn restore(&self, realm: &str, jti: &str) -> bool {
+        if self.revoked.by_grant(jti) {
+            return false;
+        }
+        let was = self.revoked.restore(jti);
+        let view = self.tokens.in_realm(realm);
+        if let Some(mut record) = view.get(jti) {
+            record["revoked"] = json!(false);
+            record["revokedAt"] = json!(0);
+            record["revokedVia"] = json!("");
+            view.set(jti, record);
+        }
+        was
+    }
+
     /// `revokeWhere(predicate, via)`: every revocable, unrevoked record the
     /// predicate holds of, revoked; the count.
     #[tracing::instrument(level = "debug", skip_all)]

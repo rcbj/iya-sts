@@ -83,8 +83,14 @@ impl Core {
         via: &str,
         client_auth: bool,
     ) -> Outcome<Principal> {
-        let der = pem_to_der(pem).unwrap_or_default();
-        if let Err((_, why)) = self.d.fields.credential(&der, !client_auth) {
+        let checked =
+            pem_to_der(pem).map_err(|e| e.to_string()).and_then(|der| {
+                self.d
+                    .fields
+                    .credential(&der, !client_auth)
+                    .map_err(|(_, why)| why)
+            });
+        if let Err(why) = checked {
             return Err(Refusal::new(
                 codes::STS_ENROLL_0018,
                 401,

@@ -540,13 +540,7 @@ impl TokenEndpoint {
     {
         let audience = s(client.get("client_id"));
         let fapi_default =
-            if crate::authorization_servers::fapi_profile(&self.settings)
-                == "1-advanced"
-            {
-                "PS256"
-            } else {
-                "RS256"
-            };
+            crate::token_algorithms::response_default(&self.settings);
         let sign_alg =
             match s(client.get("introspection_signed_response_alg")).trim() {
                 "" => fapi_default.to_string(),

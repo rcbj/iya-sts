@@ -69,6 +69,7 @@ mod assertion_keys_tests;
 mod browser_sso;
 mod certificates;
 mod claim_sets;
+mod client_registration;
 mod family;
 mod family_account;
 mod family_federation;
@@ -108,6 +109,7 @@ mod person_rules;
 mod person_rules_tests;
 mod pki;
 mod policy_watch;
+mod request_uris;
 mod saml;
 mod serial_turn;
 mod sightings;
@@ -467,6 +469,20 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
     if stack.listeners.set(listeners.clone()).is_err() {
         tracing::debug!("tls: the listeners were already handed over.");
     }
+    {
+        // Weakly: the listeners hold the truststore that asks them.
+        let asked = Arc::downgrade(&listeners);
+        stack.trust.keep_client_anchors(
+            &listeners.truststore,
+            Box::new(move || {
+                asked
+                    .upgrade()
+                    .map(|all| all.also_trusted())
+                    .unwrap_or_default()
+            }),
+        );
+    }
+    stack.admin.families.set_listeners(listeners.clone());
     check_every_policy(&settings, &listeners);
     // 5.
     let custom = match sts_tls::definitions::service_listeners(&settings) {
@@ -505,6 +521,7 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
     let router = stack.router();
     let mut tasks = tokio::task::JoinSet::new();
     tasks.spawn(listeners.clone().follow_authorities());
+    tasks.spawn(listeners.clone().follow_directory());
     let label = format!("the main port ({})", port);
     if https {
         let applied =
