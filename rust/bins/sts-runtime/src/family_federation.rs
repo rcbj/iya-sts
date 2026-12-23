@@ -25,14 +25,17 @@ mod consumer_answer;
 mod dial;
 mod fapi;
 mod finish;
+mod groups;
 mod jobs;
 mod keys;
 mod notifications;
 mod pages;
+pub(crate) mod people;
 mod ports;
 mod refresh;
 mod saml_answer;
 mod signout;
+mod slo;
 mod start;
 mod stores;
 mod wire;
@@ -43,6 +46,7 @@ mod federation_tests;
 use std::sync::{Arc, OnceLock, Weak};
 
 use axum::extract::Request as HttpRequest;
+use axum::http::StatusCode;
 use axum::http::{header, HeaderValue};
 use axum::response::Response;
 use serde_json::{json, Value as Json};
@@ -52,13 +56,16 @@ use sts_core::log::tag;
 use sts_core::realm;
 use sts_core::time::now_ms_f64;
 use sts_core::unit;
+use sts_federation::pointers;
 use sts_federation::record::Record;
 use sts_federation::relying::{sign_in, Refused};
 use sts_federation::{rules, surface, usage};
+use sts_http::i18n::Translator;
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::setup::Answered;
 use sts_oauth::signin::{EveryMechanism, PendingSignIns};
 use sts_pki::authority::hierarchy::Authority;
+use sts_registers::js;
 use sts_registers::js::locale_compare;
 use tokio::runtime::Handle;
 
@@ -67,6 +74,7 @@ use self::ports::{entry_of, record_of, relationships, Rules};
 use self::stores::Stores;
 use self::wire::Arrived;
 use crate::admin_api::LiveDir;
+use crate::browser_sso::BrowserSso;
 use crate::family::{Family, FamilyDeps, Opened, Shared};
 
 /// An answer, or the refusal a page is drawn of.
@@ -91,11 +99,15 @@ pub struct Federation {
     stores: Stores,
     /// A sign-in here, for an account that is to be linked.
     begin: PendingSignIns,
+    /// What asks before a browser leaves this service.
+    browser: BrowserSso,
     /// The realms' certificate authority, once it has started.
     pki: OnceLock<Arc<Authority>>,
     /// Said when a relationship was registered at its partner.
     registered: tokio::sync::Notify,
     me: Weak<Federation>,
+    /// The runtime, for what follows a write made on any thread.
+    rt: OnceLock<Handle>,
 }
 
 /// One request's work.
@@ -103,6 +115,8 @@ struct Turn<'a> {
     fed: &'a Arc<Federation>,
     rt: &'a Handle,
     arrived: Arrived,
+    /// The request itself, where there is one.
+    request: Option<HttpRequest>,
     /// The cookies an answer sets.
     out: authn::Response,
     /// Whose refusals are written down.
@@ -123,6 +137,7 @@ impl<'a> Turn<'a> {
             fed,
             rt,
             arrived,
+            request: None,
             out: authn::Response::default(),
             record: None,
             named: String::new(),
@@ -141,6 +156,28 @@ impl Turn<'_> {
             deps: self.deps(),
             arrived: &self.arrived,
         }
+    }
+
+    /// The browser sent to a partner, or the page that asks first
+    /// (`RedirectNotice.redirect()`).
+    fn leaves(&self, status: StatusCode, to: &str) -> Response {
+        match &self.request {
+            Some(request) => {
+                let visit = self.fed.browser.visit(request);
+                self.fed.browser.redirect(&visit, status.as_u16(), to)
+            }
+            None => sts_http::redirect_with(status, to),
+        }
+    }
+
+    /// What a page whose form goes to a partner shows beside it, where the
+    /// person is asked first.
+    fn held(&self, t: &Translator<'_>, to: &str, form: &str) -> String {
+        let held = self.request.as_ref().and_then(|request| {
+            let visit = self.fed.browser.visit(request);
+            self.fed.browser.held_form(&visit, t, to, form)
+        });
+        held.unwrap_or_default()
     }
 
     // `notHereView()`: a 404 of the surface's.
@@ -271,14 +308,21 @@ impl Federation {
         };
         pages::register_script(deps);
         let stores = Stores::declare(deps);
-        Arc::new_cyclic(|me| Federation {
+        let live = shared.deps.live.clone();
+        let me = Arc::new_cyclic(|me| Federation {
             me: me.clone(),
             registered: tokio::sync::Notify::new(),
             stores,
             begin,
+            browser: BrowserSso::new(shared.clone()),
             pki: OnceLock::new(),
             shared,
-        })
+            rt: OnceLock::new(),
+        });
+        live.observed_by(me.clone());
+        let port: Arc<dyn sts_logout::ports::FederationSloPort> = me.clone();
+        me.shared.deps.logout_federation.set(&port);
+        me
     }
 
     fn enabled(&self) -> bool {
@@ -330,9 +374,27 @@ impl Federation {
         }
     }
 
-    // `recordUse()`. Which applications a relationship is configured for is
-    // not asked yet, so no use is counted for one.
-    fn used(&self, id: &str, user: &str) {
+    // `recordUse()`. The application came with the browser, so a use is
+    // counted for one only where a register says it is this partner's.
+    fn used(&self, id: &str, user: &str, application: &str) {
+        let shared = &self.shared;
+        let application = js::trim(application);
+        let configured = application.is_empty() || {
+            let entry = shared.registers.apps.get(application);
+            let all = ports::relationships(shared);
+            let all: Vec<_> = all.iter().map(ports::record_of).collect();
+            pointers::configured_for(&all, entry.as_ref(), application, id)
+                .is_some()
+        };
+        if !configured {
+            tracing::warn!(
+                "federation: a sign-in through {id} named the application \
+                 \"{application}\", which is NOT configured to authenticate \
+                 through it. The sign-in stands, and no use is counted for \
+                 the application."
+            );
+        }
+        let application = if configured { application } else { "" };
         let most = self
             .shared
             .deps
@@ -341,7 +403,7 @@ impl Federation {
             .as_int();
         let most = usize::try_from(most).unwrap_or(0);
         self.note(id, |record, now| {
-            usage::signed_in(record, user, "", most, now);
+            usage::signed_in(record, user, application, most, now);
         });
     }
 
@@ -389,6 +451,7 @@ impl Federation {
         let (me, rt) = (self.clone(), Handle::current());
         let done = self.shared.waiting(address, move || {
             let mut turn = Turn::begun(&me, &rt, arrived);
+            turn.request = Some(request);
             let mut response = match work(&mut turn) {
                 Ok(response) => response,
                 Err(no) => turn.refused(&no),
@@ -415,7 +478,7 @@ impl Federation {
                 tag(codes::STS_FED_0042)
             );
             let mut out = sts_http::html("Internal Server Error".to_string());
-            *out.status_mut() = axum::http::StatusCode::INTERNAL_SERVER_ERROR;
+            *out.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
             sts_http::mark(out, codes::STS_FED_0042)
         })
     }
@@ -429,6 +492,10 @@ impl Family for Federation {
     fn opened(&self, services: &Opened) {
         if self.pki.set(services.pki.clone()).is_err() {
             tracing::error!("federation: the authority was opened twice.");
+        }
+        let kept = Handle::try_current().map(|rt| self.rt.set(rt).is_ok());
+        if !kept.unwrap_or(false) {
+            tracing::error!("federation: the runtime was not kept.");
         }
     }
 
@@ -493,6 +560,16 @@ impl Family for Federation {
                 &one("backchannelLogout"),
                 axum::routing::post(at(|turn| turn.back_channel_logout()))
                     .fallback(none),
+            )
+            .route(
+                &one("slo"),
+                get(at(|turn| turn.slo()))
+                    .post(at(|turn| turn.slo()))
+                    .fallback(none),
+            )
+            .route(
+                &one("frontchannelLogout"),
+                get(at(|turn| turn.front_channel_logout())).fallback(none),
             )
             .route(
                 &one("notifications"),

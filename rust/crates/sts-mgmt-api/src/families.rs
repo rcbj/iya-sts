@@ -98,6 +98,10 @@ pub fn family_of(path: &str) -> &'static str {
         | "applications/revoke-tls-client-certificate" => {
             return "signing-certificates";
         }
+        // Two acts on a person that are federation's.
+        "users/federation-link" | "users/federation-unlink" => {
+            return "federation";
+        }
         "users/certificates"
         | "users/add-certificate"
         | "users/remove-certificate"

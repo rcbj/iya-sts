@@ -400,6 +400,8 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::DeleteSpiffeAgent
         | Operation::CreateSpiffeJoinToken
         | Operation::GetFederationRelationships
+        | Operation::LinkUserFederation
+        | Operation::UnlinkUserFederation
         | Operation::CreateFederationRelationship
         | Operation::SetFederationField
         | Operation::AddFederationValue

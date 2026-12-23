@@ -4,7 +4,8 @@
 #![allow(clippy::unwrap_used)] // tests
 
 //! A sign-in through a partner that answers with an assertion, over HTTP:
-//! SAML 2.0, SAML 1.1 and WS-Federation.
+//! SAML 2.0, SAML 1.1 and WS-Federation. Its helpers are no hot path, and
+//! being a test's they carry no span.
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
@@ -17,11 +18,11 @@ use sts_xml::dom::Document;
 
 use super::{Answer, Browser, Run, FED, THEIRS};
 
-const PEER: &str = "https://idp.partner.example/";
-const NS: &str = "urn:oasis:names:tc:SAML:2.0";
+pub(super) const PEER: &str = "https://idp.partner.example/";
+pub(super) const NS: &str = "urn:oasis:names:tc:SAML:2.0";
 
 /// The key a realm signs XML with: a partner's, or somebody else's.
-async fn signer(run: &Run, of: &str) -> XmlSigner {
+pub(super) async fn signer(run: &Run, of: &str) -> XmlSigner {
     let stack = &run.stack;
     let keys = stack.persistence.key_sets().unwrap();
     keys.open_or_make(of).await.unwrap();
@@ -29,7 +30,7 @@ async fn signer(run: &Run, of: &str) -> XmlSigner {
     realm::run_sync(one, || stack.saml.signer("saml").unwrap().0)
 }
 
-async fn started(units: bool, more: Json) -> Run {
+pub(super) async fn started(units: bool, more: Json) -> Run {
     let run = Run::start(units, json!({})).await;
     let theirs = signer(&run, THEIRS).await;
     let mut all = json!({
@@ -44,7 +45,7 @@ async fn started(units: bool, more: Json) -> Run {
     run
 }
 
-fn at(seconds: i64) -> String {
+pub(super) fn at(seconds: i64) -> String {
     let now = chrono::Utc::now() + chrono::Duration::seconds(seconds);
     sts_core::time::iso(now)
 }
@@ -55,10 +56,10 @@ fn acs() -> String {
 
 /// What an assertion says.
 #[derive(Clone)]
-struct Says {
+pub(super) struct Says {
     id: String,
     issuer: String,
-    subject: String,
+    pub(super) subject: String,
     audience: String,
     recipient: String,
     /// The request, or '' to name none.
@@ -69,7 +70,7 @@ struct Says {
     conditions: Option<String>,
 }
 
-fn says(id: &str, to: &str) -> Says {
+pub(super) fn says(id: &str, to: &str) -> Says {
     Says {
         id: id.into(),
         issuer: PEER.into(),
@@ -84,7 +85,7 @@ fn says(id: &str, to: &str) -> Says {
 }
 
 impl Says {
-    fn assertion(&self) -> String {
+    pub(super) fn assertion(&self) -> String {
         let to = match self.to.as_str() {
             "" => String::new(),
             to => format!(" InResponseTo=\"{to}\""),
@@ -123,7 +124,7 @@ impl Says {
         )
     }
 
-    fn assertion11(&self) -> String {
+    pub(super) fn assertion11(&self) -> String {
         format!(
             "<saml:Assertion \
              xmlns:saml=\"urn:oasis:names:tc:SAML:1.0:assertion\" \
@@ -149,7 +150,7 @@ impl Says {
     }
 }
 
-fn response(inside: &str, to: &str) -> String {
+pub(super) fn response(inside: &str, to: &str) -> String {
     response_with(inside, to, "Success", &acs())
 }
 
@@ -183,7 +184,7 @@ fn response11(inside: &str) -> String {
     )
 }
 
-fn wresult(inside: &str) -> String {
+pub(super) fn wresult(inside: &str) -> String {
     format!(
         "<t:RequestSecurityTokenResponse \
          xmlns:t=\"http://schemas.xmlsoap.org/ws/2005/02/trust\">\
@@ -198,11 +199,11 @@ impl XmlSignerExt for XmlSigner {
     }
 }
 
-trait XmlSignerExt {
+pub(super) trait XmlSignerExt {
     fn signed(&self, xml: &str) -> String;
 }
 
-async fn post(
+pub(super) async fn post(
     run: &Run,
     browser: &mut Browser,
     fields: &[(&str, &str)],
@@ -214,7 +215,7 @@ async fn post(
     browser.send(run, "POST", &to, &form).await
 }
 
-async fn answer(
+pub(super) async fn answer(
     run: &Run,
     browser: &mut Browser,
     xml: &str,
@@ -226,7 +227,10 @@ async fn answer(
 }
 
 /// A SAML 2.0 sign-in that was started: its handle and the request's ID.
-async fn asked(run: &Run, browser: &mut Browser) -> (String, String) {
+pub(super) async fn asked(
+    run: &Run,
+    browser: &mut Browser,
+) -> (String, String) {
     let sent = run.begun(browser, "").await;
     let deflated = STANDARD.decode(&sent["SAMLRequest"]).unwrap();
     let mut xml = String::new();

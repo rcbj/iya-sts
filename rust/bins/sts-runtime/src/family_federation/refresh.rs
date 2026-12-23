@@ -93,9 +93,9 @@ impl Turn<'_> {
             return self.fapi_token(record, flow, &form);
         }
         match self.shared_secret(record) {
-            Ok(secret) => self
-                .dial()
-                .token(record, &oauth::authenticated(record, form, &secret)),
+            Ok(secret) => {
+                self.token(record, oauth::authenticated(record, form, &secret))
+            }
             Err(no) => {
                 let why = self.pages().english(&no.why);
                 Fetched::failed(record.text("fedTokenUrl"), no.code, why)

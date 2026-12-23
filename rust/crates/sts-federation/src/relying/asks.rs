@@ -71,8 +71,8 @@ impl Parameters {
     }
 }
 
-/// The address, ready to have a parameter added.
-fn joined(address: &str) -> String {
+/// The address, ready to have a parameter added. A hot path: no span.
+pub(super) fn joined(address: &str) -> String {
     let joiner = if address.contains('?') { '&' } else { '?' };
     format!("{address}{joiner}")
 }
