@@ -401,12 +401,12 @@ unchanged. An agent caller of such an entry is 403, `STS-AGENT-0004`,
 "An agent does not administer the register." The code is marked and is
 not in the JSON.
 
-The caller resolves the way `/admin-api/agents` does. A stored OAuth
-client id, `urn:uuid:` of an agent id, and a stored SPIFFE ID are an
-agent. So is a DN whose immediate parent RDN is exactly `ou=agents`. A
-bare username is not. A client id is not looked up as an agent id. An
-application is not an agent because its kind is application. A
-credential confers no authority: the refusal issues nothing.
+The caller is judged by `Agents.actorIsAgent()`, the function
+`/admin-api/agents` asks, and never by a copy of it here: the copy missed
+the agent a delegated token acts for. `scim_auth.ts` carries the three
+claims `Agents.partiesOf()` reads (`iss`, `act`, `sts_agent`) beside the
+principal, so a token whose subject is a person is still an agent's.
+`tests/agent_scim.js`, `tests/protocol/sts_agent_scim.js`.
 
 ---
 

@@ -643,6 +643,12 @@ process and node of a cell, and in product mode they are kept across a
 restart. In a deployment of several cells, hosts and holds are kept in the
 global tier, so a hold placed in one cell stops the agent in all of them.
 
+When two people act on one agent at the same moment in different processes,
+the more severe act stands: a revocation or a suspension is never undone by
+a resume that raced it, and a credential recorded or activated meanwhile
+follows the agent. Every credential, attestation, operator and capability
+either of them added is kept. Resuming the agent afterwards works as usual.
+
 ## The console
 
 **Directory → Agents** draws the list and, with `?agent=<id>`, one agent.
