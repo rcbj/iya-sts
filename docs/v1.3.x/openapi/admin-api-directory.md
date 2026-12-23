@@ -2011,10 +2011,47 @@ Scope: `admin:read`.
 | `correlation.chain[]` | string |  |  |
 | `correlation.events` | list | yes |  |
 | `correlation.events[].at` | string | yes |  |
-| `correlation.events[].kind` | string | yes | `issuance`, `approval`, `risk`, `signal`, `workload` or `end`. |
-| `correlation.events[].ref` | string | yes | What it was: a token's `jti`, an approval's id, a risk level, a host's id, or the reason the session ended. |
+| `correlation.events[].kind` | string | yes | `issuance`, `approval`, `risk`, `signal`, `workload`, `from`, `onward` or `end`. |
+| `correlation.events[].ref` | string | yes | What it was: a token's `jti`, an approval's id, a risk level, a host's id, a signal's type and what it was about, the session a presented token came from (`from`) or the one its exchange went on in (`onward`), or the reason the session ended. |
 | `correlation.person` | string | yes | Whom the delegation's chain begins with. |
 | `correlation.sponsor` | string | yes |  |
+| `correlation.trail` | list | yes | Every session of the same run, the first one first, whichever of them was asked for. At most 50. |
+| `correlation.trail[].agent` | string | yes | The agent whose session it is. |
+| `correlation.trail[].audience` | string | yes | What the session's tokens are for. Empty when the session is no longer kept. |
+| `correlation.trail[].chain` | list | yes |  |
+| `correlation.trail[].chain[]` | string |  |  |
+| `correlation.trail[].decisions` | list | yes | What the authorization service was asked in this session, newest first: the operation, the resource, the policy with its revision, and the caller's request id. |
+| `correlation.trail[].decisions[].agentId` | string |  |  |
+| `correlation.trail[].decisions[].approval` | string |  |  |
+| `correlation.trail[].decisions[].at` | string | yes |  |
+| `correlation.trail[].decisions[].decision` | one of `permit`, `deny` | yes | What the delegation and the agent authorization policy said. |
+| `correlation.trail[].decisions[].delegator` | string |  |  |
+| `correlation.trail[].decisions[].depth` | integer |  | How many delegations stand between that principal and the agent. |
+| `correlation.trail[].decisions[].hostIds` | list |  |  |
+| `correlation.trail[].decisions[].hostIds[]` | string |  |  |
+| `correlation.trail[].decisions[].id` | string | yes | The id the AuthZEN answer and the audit row carry. |
+| `correlation.trail[].decisions[].lifecycle` | string |  |  |
+| `correlation.trail[].decisions[].operation` | string |  |  |
+| `correlation.trail[].decisions[].outcome` | one of `permit`, `deny`, `error` | yes | What the enforcement point was told. The realm's own policy may refuse what the agent decision permitted. |
+| `correlation.trail[].decisions[].policy` | object |  | Absent when the request was refused before a policy was asked. |
+| `correlation.trail[].decisions[].policy.digest` | string | yes | The digest of the document's content, whatever its number. |
+| `correlation.trail[].decisions[].policy.id` | string | yes | The PolicyId of the document that decided. |
+| `correlation.trail[].decisions[].policy.name` | string | yes | The name of the policy in this realm's repository. |
+| `correlation.trail[].decisions[].policy.revision` | integer |  | The revision of that policy. Absent when the change had not been numbered yet. |
+| `correlation.trail[].decisions[].principal` | string |  | Whom the delegation chain begins with. |
+| `correlation.trail[].decisions[].relationshipId` | string |  |  |
+| `correlation.trail[].decisions[].requestId` | string |  |  |
+| `correlation.trail[].decisions[].resource` | string |  |  |
+| `correlation.trail[].decisions[].risk` | string |  |  |
+| `correlation.trail[].decisions[].sessionId` | string |  |  |
+| `correlation.trail[].decisions[].why` | string | yes |  |
+| `correlation.trail[].events` | list | yes |  |
+| `correlation.trail[].events[].at` | string | yes |  |
+| `correlation.trail[].events[].kind` | string | yes | `issuance`, `approval`, `risk`, `signal`, `workload`, `from`, `onward` or `end`. |
+| `correlation.trail[].events[].ref` | string | yes | What it was: a token's `jti`, an approval's id, a risk level, a host's id, a signal's type and what it was about, the session a presented token came from (`from`) or the one its exchange went on in (`onward`), or the reason the session ended. |
+| `correlation.trail[].person` | string | yes |  |
+| `correlation.trail[].session` | string | yes |  |
+| `correlation.trail[].sponsor` | string | yes |  |
 | `ok` | boolean | yes |  |
 | `session` | object |  |  |
 | `session.agentId` | string | yes |  |
@@ -2089,10 +2126,47 @@ Scope: `admin:write`.
 | `correlation.chain[]` | string |  |  |
 | `correlation.events` | list | yes |  |
 | `correlation.events[].at` | string | yes |  |
-| `correlation.events[].kind` | string | yes | `issuance`, `approval`, `risk`, `signal`, `workload` or `end`. |
-| `correlation.events[].ref` | string | yes | What it was: a token's `jti`, an approval's id, a risk level, a host's id, or the reason the session ended. |
+| `correlation.events[].kind` | string | yes | `issuance`, `approval`, `risk`, `signal`, `workload`, `from`, `onward` or `end`. |
+| `correlation.events[].ref` | string | yes | What it was: a token's `jti`, an approval's id, a risk level, a host's id, a signal's type and what it was about, the session a presented token came from (`from`) or the one its exchange went on in (`onward`), or the reason the session ended. |
 | `correlation.person` | string | yes | Whom the delegation's chain begins with. |
 | `correlation.sponsor` | string | yes |  |
+| `correlation.trail` | list | yes | Every session of the same run, the first one first, whichever of them was asked for. At most 50. |
+| `correlation.trail[].agent` | string | yes | The agent whose session it is. |
+| `correlation.trail[].audience` | string | yes | What the session's tokens are for. Empty when the session is no longer kept. |
+| `correlation.trail[].chain` | list | yes |  |
+| `correlation.trail[].chain[]` | string |  |  |
+| `correlation.trail[].decisions` | list | yes | What the authorization service was asked in this session, newest first: the operation, the resource, the policy with its revision, and the caller's request id. |
+| `correlation.trail[].decisions[].agentId` | string |  |  |
+| `correlation.trail[].decisions[].approval` | string |  |  |
+| `correlation.trail[].decisions[].at` | string | yes |  |
+| `correlation.trail[].decisions[].decision` | one of `permit`, `deny` | yes | What the delegation and the agent authorization policy said. |
+| `correlation.trail[].decisions[].delegator` | string |  |  |
+| `correlation.trail[].decisions[].depth` | integer |  | How many delegations stand between that principal and the agent. |
+| `correlation.trail[].decisions[].hostIds` | list |  |  |
+| `correlation.trail[].decisions[].hostIds[]` | string |  |  |
+| `correlation.trail[].decisions[].id` | string | yes | The id the AuthZEN answer and the audit row carry. |
+| `correlation.trail[].decisions[].lifecycle` | string |  |  |
+| `correlation.trail[].decisions[].operation` | string |  |  |
+| `correlation.trail[].decisions[].outcome` | one of `permit`, `deny`, `error` | yes | What the enforcement point was told. The realm's own policy may refuse what the agent decision permitted. |
+| `correlation.trail[].decisions[].policy` | object |  | Absent when the request was refused before a policy was asked. |
+| `correlation.trail[].decisions[].policy.digest` | string | yes | The digest of the document's content, whatever its number. |
+| `correlation.trail[].decisions[].policy.id` | string | yes | The PolicyId of the document that decided. |
+| `correlation.trail[].decisions[].policy.name` | string | yes | The name of the policy in this realm's repository. |
+| `correlation.trail[].decisions[].policy.revision` | integer |  | The revision of that policy. Absent when the change had not been numbered yet. |
+| `correlation.trail[].decisions[].principal` | string |  | Whom the delegation chain begins with. |
+| `correlation.trail[].decisions[].relationshipId` | string |  |  |
+| `correlation.trail[].decisions[].requestId` | string |  |  |
+| `correlation.trail[].decisions[].resource` | string |  |  |
+| `correlation.trail[].decisions[].risk` | string |  |  |
+| `correlation.trail[].decisions[].sessionId` | string |  |  |
+| `correlation.trail[].decisions[].why` | string | yes |  |
+| `correlation.trail[].events` | list | yes |  |
+| `correlation.trail[].events[].at` | string | yes |  |
+| `correlation.trail[].events[].kind` | string | yes | `issuance`, `approval`, `risk`, `signal`, `workload`, `from`, `onward` or `end`. |
+| `correlation.trail[].events[].ref` | string | yes | What it was: a token's `jti`, an approval's id, a risk level, a host's id, a signal's type and what it was about, the session a presented token came from (`from`) or the one its exchange went on in (`onward`), or the reason the session ended. |
+| `correlation.trail[].person` | string | yes |  |
+| `correlation.trail[].session` | string | yes |  |
+| `correlation.trail[].sponsor` | string | yes |  |
 | `ok` | boolean | yes |  |
 | `session` | object |  |  |
 | `session.agentId` | string | yes |  |
@@ -2170,10 +2244,47 @@ Scope: `admin:write`.
 | `correlation.chain[]` | string |  |  |
 | `correlation.events` | list | yes |  |
 | `correlation.events[].at` | string | yes |  |
-| `correlation.events[].kind` | string | yes | `issuance`, `approval`, `risk`, `signal`, `workload` or `end`. |
-| `correlation.events[].ref` | string | yes | What it was: a token's `jti`, an approval's id, a risk level, a host's id, or the reason the session ended. |
+| `correlation.events[].kind` | string | yes | `issuance`, `approval`, `risk`, `signal`, `workload`, `from`, `onward` or `end`. |
+| `correlation.events[].ref` | string | yes | What it was: a token's `jti`, an approval's id, a risk level, a host's id, a signal's type and what it was about, the session a presented token came from (`from`) or the one its exchange went on in (`onward`), or the reason the session ended. |
 | `correlation.person` | string | yes | Whom the delegation's chain begins with. |
 | `correlation.sponsor` | string | yes |  |
+| `correlation.trail` | list | yes | Every session of the same run, the first one first, whichever of them was asked for. At most 50. |
+| `correlation.trail[].agent` | string | yes | The agent whose session it is. |
+| `correlation.trail[].audience` | string | yes | What the session's tokens are for. Empty when the session is no longer kept. |
+| `correlation.trail[].chain` | list | yes |  |
+| `correlation.trail[].chain[]` | string |  |  |
+| `correlation.trail[].decisions` | list | yes | What the authorization service was asked in this session, newest first: the operation, the resource, the policy with its revision, and the caller's request id. |
+| `correlation.trail[].decisions[].agentId` | string |  |  |
+| `correlation.trail[].decisions[].approval` | string |  |  |
+| `correlation.trail[].decisions[].at` | string | yes |  |
+| `correlation.trail[].decisions[].decision` | one of `permit`, `deny` | yes | What the delegation and the agent authorization policy said. |
+| `correlation.trail[].decisions[].delegator` | string |  |  |
+| `correlation.trail[].decisions[].depth` | integer |  | How many delegations stand between that principal and the agent. |
+| `correlation.trail[].decisions[].hostIds` | list |  |  |
+| `correlation.trail[].decisions[].hostIds[]` | string |  |  |
+| `correlation.trail[].decisions[].id` | string | yes | The id the AuthZEN answer and the audit row carry. |
+| `correlation.trail[].decisions[].lifecycle` | string |  |  |
+| `correlation.trail[].decisions[].operation` | string |  |  |
+| `correlation.trail[].decisions[].outcome` | one of `permit`, `deny`, `error` | yes | What the enforcement point was told. The realm's own policy may refuse what the agent decision permitted. |
+| `correlation.trail[].decisions[].policy` | object |  | Absent when the request was refused before a policy was asked. |
+| `correlation.trail[].decisions[].policy.digest` | string | yes | The digest of the document's content, whatever its number. |
+| `correlation.trail[].decisions[].policy.id` | string | yes | The PolicyId of the document that decided. |
+| `correlation.trail[].decisions[].policy.name` | string | yes | The name of the policy in this realm's repository. |
+| `correlation.trail[].decisions[].policy.revision` | integer |  | The revision of that policy. Absent when the change had not been numbered yet. |
+| `correlation.trail[].decisions[].principal` | string |  | Whom the delegation chain begins with. |
+| `correlation.trail[].decisions[].relationshipId` | string |  |  |
+| `correlation.trail[].decisions[].requestId` | string |  |  |
+| `correlation.trail[].decisions[].resource` | string |  |  |
+| `correlation.trail[].decisions[].risk` | string |  |  |
+| `correlation.trail[].decisions[].sessionId` | string |  |  |
+| `correlation.trail[].decisions[].why` | string | yes |  |
+| `correlation.trail[].events` | list | yes |  |
+| `correlation.trail[].events[].at` | string | yes |  |
+| `correlation.trail[].events[].kind` | string | yes | `issuance`, `approval`, `risk`, `signal`, `workload`, `from`, `onward` or `end`. |
+| `correlation.trail[].events[].ref` | string | yes | What it was: a token's `jti`, an approval's id, a risk level, a host's id, a signal's type and what it was about, the session a presented token came from (`from`) or the one its exchange went on in (`onward`), or the reason the session ended. |
+| `correlation.trail[].person` | string | yes |  |
+| `correlation.trail[].session` | string | yes |  |
+| `correlation.trail[].sponsor` | string | yes |  |
 | `ok` | boolean | yes |  |
 | `session` | object |  |  |
 | `session.agentId` | string | yes |  |
