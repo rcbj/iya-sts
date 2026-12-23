@@ -75,11 +75,15 @@ const FACT = Object.freeze({
   PARTY: NS + 'party',
   // Whether each person, group or application of the chain stands.
   STANDING: NS + 'delegator-standing',
+  // How the sponsor of each link and of the agent stands.
+  SPONSORS: NS + 'sponsor-standing',
   // The kinds of list the last link has, and those the delegator still
   // holds something of.
   LISTED: NS + 'listed-kind',
   STILL_HELD: NS + 'held-kind',
   ACTOR: NS + 'actor',
+  // Who the last link is from, and to.
+  DELEGATOR: NS + 'delegator-party',
   DELEGATE: NS + 'delegate',
   CLIENT_AGENT: NS + 'client-agent',
   ASKED: NS + 'asked',
@@ -284,6 +288,13 @@ class AgentBoundary {
           [A.bag(FACT.STILL_HELD), A.words(['scope', 'operation'])]))))],
       ['not-held', 'A delegator grants only what it holds.', when(GRANTS,
         A.not(A.covered(FACT.ASKED, FACT.PASSED)))],
+      ['not-person', 'An identity assertion is about a person, who let the ' +
+        'agent act.', when([ACTION.ISSUE], chain(A.both([
+        same(A.one(AGENT.GRANT, TYPE.STRING, 'string'),
+             B.value(TYPE.STRING, 'id-jag')),
+        A.not(B.apply(F3 + 'string-starts-with', [
+          B.value(TYPE.STRING, 'person:'),
+          A.one(FACT.DELEGATOR, TYPE.STRING, 'string')]))])))],
       ['not-delegate', 'The agent is the one the delegation names.', when(
         RUNS, chain(A.not(same(A.one(FACT.ACTOR, TYPE.STRING, 'string'),
                                A.one(FACT.DELEGATE, TYPE.STRING, 'string')))))],
@@ -308,6 +319,9 @@ class AgentBoundary {
       ['lifecycle', 'Every agent of the chain is active or restricted.', when(
         RUNS, A.not(A.within(A.env(FACT.LIFECYCLES),
                              A.words(['active', 'restricted']))))],
+      ['sponsor', 'Whoever answers for a delegation, and for the agent, is ' +
+        'an enabled entry of this realm.',
+        A.not(A.within(A.env(FACT.SPONSORS), A.words(['enabled'])))],
       ['attestation', 'The agent\'s workload evidence is current, and is ' +
         'there where the realm requires it.', when(RUNS, A.any([
         same(A.one(FACT.ATTESTATION, TYPE.STRING, 'string'),
