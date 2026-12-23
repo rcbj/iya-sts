@@ -345,6 +345,49 @@ async function checkHandOn(t, had) {
            await asked('Example Keys', serial, without)].join(' '),
           'true ' + SHARED + ' ', '4f. WHETHER ITS HOLDER IS THERE CANNOT BE ' +
           'READ: it is refused; and with nobody there it is free');
+  // Each kind reads by name, and answers a failed read as nothing held.
+  const noKeys = { loadCredentials: function () {
+    return Object.assign({}, credentials, { keysOf: function () {
+      return [];
+    } });
+  } };
+  t.equal([await asked('Example Keys', serial, using(noKeys)),
+           await asked('Example Keys', serial, using(Object.assign({
+             personNamed: function () {
+               return null;
+             } }, noKeys)))].join(' '), ' ' + SHARED, '4f-ii. A HOLDER WHOSE ' +
+          'NAME CANNOT BE LOOKED UP STILL HOLDS IT, where one found with no ' +
+          'passkey left does not');
+  const cert = new Cls(Cls.defaultDeps());
+  const readable = function (ok) {
+    log.debug("Entering readable().");
+    cert.deps.loadEnrollment = function () {
+      return { resolveEntry: function () {
+        return { ok: ok };
+      }, enrolledOf: function () {
+        return [];
+      } };
+    };
+    log.debug("Leaving readable().");
+    return cert.retirers.x509.holds({ kind: 'x509', ref: 'ab' }, DAN);
+  };
+  t.equal([readable(true), readable(false)].join(' '), 'false true',
+          '4f-iii. nor is a certificate gone because its entry was not read');
+  const Pgp = require('../common/openpgp_keys').OpenPgpKeys;
+  const pgp = new Pgp(Pgp.defaultDeps());
+  let openpgp = null;
+  pgp.person = function () {
+    return { fingerprint: 'cd'.repeat(20),
+             classicalInfo: { fingerprint: 'AB'.repeat(20) } };
+  };
+  pgp.installRetirer({ registerRetirer: function (kind, one) {
+    openpgp = one;
+    return true;
+  } });
+  t.check(openpgp.holds({ ref: 'ab'.repeat(20) }, DAN) &&
+          !openpgp.holds({ ref: 'ef'.repeat(20) }, DAN),
+          '4f-iv. a classical OpenPGP key kept beside a new one is held, ' +
+          'however its fingerprint was written');
   const deleted = ldap.deletePerson('uid=' + DAN + ',' + ldap.usersDn());
   const next = await give(BEN, serial);
   const row = await rowOf(serial);
@@ -415,6 +458,12 @@ async function checkAtOnce(t) {
         row.shared) {
       bad.push(serial + ' ' + won + ' ' + refused);
     }
+    // One person may win every round, and a person has a cap on passkeys.
+    [ANN, BEN, CAM].forEach(function (name, at) {
+      if (answers[at].answer.ok) {
+        credentials.removeKey(name, answers[at].id);
+      }
+    });
   }
   t.check(!bad.length, '5a. OF THREE PEOPLE REGISTERING ONE DEVICE AT ONCE, ' +
           'ONE DOES, ten times of ten', bad.join('; '));

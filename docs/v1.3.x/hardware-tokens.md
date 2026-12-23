@@ -395,6 +395,9 @@ if it is interrupted, and is then off. A device you have unblocked is not
 blocked again, and neither is one that an earlier release registered again under
 another spelling of its maker's name: only its old keys are blocked.
 
+The same job then reads the tokens once more to list the devices that several
+people already held, so the **shared** filter shows them too.
+
 If a device was reported lost at a node still on the earlier release while the
 nodes were being upgraded, run `hardware-tokens.block-old-losses-again` in that
 realm from **Monitoring → Scheduler** once every node is upgraded.

@@ -2604,7 +2604,8 @@ class OpenPgpKeys {
         holds: function (c: Json, username: string): boolean {
           const p = self.person(username);
           return !!p && [p.fingerprint, String((p.classicalInfo || {})
-            .fingerprint || '')].indexOf(String(c.ref).toLowerCase()) >= 0;
+            .fingerprint || '').toLowerCase()].indexOf(
+              String(c.ref).toLowerCase()) >= 0;
         }
       }) === true;
     log.debug("Leaving OpenPgpKeys.installRetirer(). " + ok);
