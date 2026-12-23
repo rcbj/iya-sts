@@ -48,8 +48,8 @@ pub mod uuid;
 
 pub use account_lock::AccountLock;
 pub use directory::{
-    Change, Directory, GroupRow, Operation, Outcome, PersonGroups, Request,
-    SearchEntry,
+    Change, Directory, GroupRow, LinksRepaired, Operation, Outcome,
+    PersonGroups, Request, SearchEntry,
 };
 pub use domain_map::{DomainMap, FromOptions};
 pub use entries::{Entries, Field, Index};

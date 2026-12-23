@@ -286,6 +286,11 @@ pub fn summaries(all: bool) -> Vec<Json> {
             );
             one.insert("mirrors".into(), Json::from(r.mirrors.as_str()));
             one.insert("kind".into(), Json::from(r.kind.as_str()));
+            one.insert(
+                "transaction".into(),
+                sts_core::transactions::declared("management", &r.operation_id)
+                    .map_or(Json::Null, |t| serde_json::json!({ "type": t })),
+            );
             if r.route.is_none() {
                 if let Some(d) = &r.drawn_on {
                     one.insert("drawnOn".into(), Json::from(d.clone()));
@@ -829,7 +834,20 @@ fn run(
         },
         Handler::Config => s.config_json(),
         Handler::ConfigAction => s.config_action(&action, body),
-        Handler::Mode => s.mode_json(),
+        Handler::Mode => {
+            let mut answered = s.mode_json();
+            if let Some(o) = answered.body.as_object_mut() {
+                o.insert(
+                    "dualControl".into(),
+                    crate::console::dual_control(services),
+                );
+                o.insert(
+                    "databaseCredential".into(),
+                    services.console.database_credential(),
+                );
+            }
+            answered
+        }
         Handler::Realms => s.realms_json(root, query),
         Handler::RealmsAction => s.realms_action(&action, body),
         Handler::Status => s.status_json(),

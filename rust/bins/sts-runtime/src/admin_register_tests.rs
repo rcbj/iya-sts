@@ -432,3 +432,64 @@ async fn a_delete_and_its_roles_are_one_change() {
     third.stop().await;
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// `ldap.back-link-repair`: a realm's first run drops what a person wrote
+/// into their own `memberOf` and says so in the audit log, and the next one
+/// finds nothing to do.
+#[tokio::test]
+async fn the_first_repair_drops_and_records_a_self_written_membership() {
+    let dir = std::env::temp_dir()
+        .join(format!("sts-back-links-{}", std::process::id()));
+    let settings = Settings::new(
+        json!({ "persistence": { "mode": "ldif", "dataDir": dir,
+                                 "atomicUnits": true } }),
+        std::collections::HashMap::new(),
+    );
+    let stack = crate::stack::Stack::build(Arc::new(settings)).unwrap();
+    stack.start().await.unwrap();
+    let base = stack.admin.dir.with(|t| t.realms()[0].base.clone());
+    let kept = entry(
+        person(&base, "kept"),
+        &[
+            ("objectclass", vec!["inetOrgPerson".into()]),
+            ("uid", vec!["kept".into()]),
+            ("memberof", vec![format!("cn=ADMIN_WRITE,ou=groups,{base}")]),
+        ],
+    );
+    stack.directory.put("default", kept);
+    // A directory older than the scheme: the one seeded here is not.
+    let mut root = stack
+        .admin
+        .dir
+        .with(|t| t.get(0, &base.to_lowercase()).cloned())
+        .unwrap();
+    let version = root.attributes.shift_remove("stsbacklinkversion");
+    assert_eq!(version, Some(vec!["1".to_string()]));
+    stack.directory.put("default", root);
+    let repair = back_links::BackLinkRepair {
+        admin: stack.admin.clone(),
+        audit: stack.audit.clone(),
+        units: stack.units.clone(),
+    };
+    let rows = || {
+        let dropped =
+            |r: &sts_audit::AuditRow| r.action == "directory.memberof-dropped";
+        stack.audit.list().into_iter().filter(dropped).count()
+    };
+    let lost = repair.run("default", &|| false).await;
+    assert!(lost.is_err(), "a run that lost its claim: {lost:?}");
+    let first = repair.run("default", &|| true).await.unwrap();
+    assert_eq!((&first["dropped"], rows()), (&json!(1), 1), "{first}");
+    stack.admin.dir.reload();
+    let held = stack.admin.dir.with(|t| {
+        let e = t.existing_user_entry(0, "kept").unwrap();
+        e.values("memberof").to_vec()
+    });
+    assert_eq!(held, Vec::<String>::new());
+    let second = repair.run("default", &|| true).await.unwrap();
+    assert_eq!(second["entriesChanged"], json!(0), "{second}");
+    assert_eq!(rows(), 1);
+    assert!(repair.run("nowhere", &|| true).await.is_err());
+    stack.stop().await;
+    std::fs::remove_dir_all(&dir).unwrap();
+}

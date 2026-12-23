@@ -54,6 +54,28 @@ impl<V> Ordered<V> {
         self.rows.get_mut(self.at.get(key)?).map(|(_, v)| v)
     }
 
+    /// Up to `count` keys after a place, in order, and the last one's place:
+    /// a walk that lets go of the map between its steps. A hot path: no
+    /// span.
+    pub fn page(
+        &self,
+        after: Option<u64>,
+        count: usize,
+    ) -> (Vec<String>, Option<u64>) {
+        let from = after.map_or(0, |at| at.saturating_add(1));
+        let mut last = None;
+        let keys = self
+            .rows
+            .range(from..)
+            .take(count)
+            .map(|(at, (key, _))| {
+                last = Some(*at);
+                key.to_string()
+            })
+            .collect();
+        (keys, last)
+    }
+
     /// The place, the key and the row. A hot path: no span.
     pub fn get_full(&self, key: &str) -> Option<(u64, &str, &V)> {
         let at = *self.at.get(key)?;

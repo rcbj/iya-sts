@@ -1030,6 +1030,16 @@ impl Stack {
         );
         let authn_routes = authn_routes.merge(admin.router());
         let admin_stack = admin;
+        // The directory's daily repair of the links its groups and roles
+        // left on their members (`ldap.back-link-repair`, #1622).
+        scheduler.register(
+            Arc::new(crate::admin_api::back_links::BackLinkRepair {
+                admin: admin_stack.clone(),
+                audit: audit.clone(),
+                units: units.clone(),
+            })
+            .job(),
+        )?;
         // SAML 2.0 (`10a`, #444 phase 7): its stores under Node's handles,
         // declared before the store opens.
         let saml = crate::saml::SamlStack::declare(
