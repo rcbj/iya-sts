@@ -13,8 +13,10 @@
 //   1. off by default: neither configuration is offered and none is issued;
 //   2. WHO: the agent, its owner directly or through the owning group, an
 //      administrator; not a stranger, an operator, a sponsor, another agent,
-//      an ordinary application, nor a token unverified or revoked. A token an
-//      agent holds for its owner is that agent;
+//      an ordinary application, nor a token unverified or revoked, nor one
+//      an agent holds for somebody. The access-control policy decides, and
+//      the agent policies whether the agent is good now: only the policy
+//      changes in a row of each;
 //   3. WHICH: an exact id, never a part of one;
 //   4. WHAT: an SD-JWT VC signed by the realm, its own type, a status, an end
 //      no later than the agent's, and no row that could sign anybody in;
@@ -30,6 +32,8 @@ const roles = require('../common/roles');
 const ldap = require('../ldap/ldap_server');
 const applications = require('../common/applications');
 const agents = require('../common/agents');
+const hosts = require('../common/agent_hosts');
+const world = require('./tools/agent_authz_world');
 const accountState = require('../common/account_state');
 const store = require('../xacml/xacml_store');
 const templates = require('../xacml/xacml_templates');
@@ -122,8 +126,11 @@ function prepare(t) {
     applications.createApplication({ identifier: client });
     const held = agents.act('issueCredential', { id: made.agent.id,
       kind: 'oauth-client', ref: client }, 'the-admin');
-    t.check(made.ok === true && held.ok === true,
-      'precondition: an agent and its client', JSON.stringify([made, held]));
+    const host = hosts.create({ administrator: true, name: 'the-admin' },
+      { displayName: 'host', owners: [w.owner.dn], clientId: client });
+    t.check(made.ok === true && held.ok === true && host.ok === true,
+      'precondition: an agent, its client and its host',
+      JSON.stringify([made, held, host]));
     return { id: made.agent.id, dn: made.agent.dn, client: client,
              urn: 'urn:uuid:' + made.agent.id };
   };
@@ -134,7 +141,8 @@ function prepare(t) {
   w.app = 'vca-app-' + stamp;
   applications.createApplication({ identifier: w.app });
   const granted = delegations.grant({ delegator: w.other.dn,
-    delegate: w.agent.dn, sponsor: w.sponsor.dn, scopes: ['a.read'],
+    delegate: w.agent.dn, sponsor: w.sponsor.dn, operations: ['read'],
+    scopes: ['a.read'],
     heldScopes: ['a.read'], audiences: ['https://a.example'],
     expiresAt: '2099-01-01T00:00:00.000Z' });
   t.check(granted.ok === true, 'precondition: a delegation to the agent',
@@ -167,7 +175,10 @@ async function who(t, w) {
       { agent_id: w.agent.id }, ''],
     ['the agent for its owner, itself', { sub: w.owner.sub,
       client_id: w.agent.client, sts_agent: w.agent.urn },
-    { agent_id: w.agent.id }, ''],
+    { agent_id: w.agent.id }, 'STS-AGENT-0675'],
+    ['the agent, a party of its owner\'s token', { sub: w.owner.sub,
+      client_id: w.app, act: { sub: w.agent.urn } },
+    { agent_id: w.agent.id }, 'STS-AGENT-0675'],
     ['the agent for its owner, another of that owner\'s agents',
       { sub: w.owner.sub, client_id: w.agent.client,
         sts_agent: w.agent.urn }, { agent_id: w.short.id },
@@ -254,9 +265,14 @@ async function gates(t, w) {
   let written;
   let said;
   try {
-    written = [policy({ ownerAgentActions: 'suspend' })];
+    written = [policy({ agentCredentialRelations: 'self' })];
     said = [await issue('AgentCredential', owner, wanted),
-      await issue('AgentCredential', byAdmin, wanted)];
+      await issue('AgentCredential', byAdmin, wanted),
+      await issue('AgentCredential', as(w.agent.client), {})];
+    written.push(policy({ agentCredentialRelations: 'owner, operator' }));
+    said.push(await issue('AgentCredential', { sub: w.operator.sub,
+      client_id: 'vca-none' }, wanted),
+    await issue('AgentCredential', as(w.agent.client), {}));
     written.push(policy({}, { enabled: false }));
     said.push(await issue('AgentCredential', owner, wanted),
       await issue('AgentCredential', byAdmin, wanted));
@@ -267,10 +283,13 @@ async function gates(t, w) {
   const codes = said.map(function (one) {
     return one.code || 'issued';
   });
-  t.check(written.join() === 'true,true' && codes.slice(0, 2).join() ===
-    'STS-AGENT-0675,issued',
-  '2. not to an owner the access policy lets read nothing', codes.join());
-  t.check(codes.slice(2).join() === 'STS-AGENT-0675,STS-AGENT-0675,issued',
+  t.check(written.join() === 'true,true,true' && codes.slice(0, 3).join() ===
+    'STS-AGENT-0675,issued,issued',
+  '2. not to an owner the access policy leaves out', codes.join());
+  t.check(codes.slice(3, 5).join() === 'issued,STS-AGENT-0675',
+    '2. and to an operator, and not the agent, where the policy says so',
+    codes.join());
+  t.check(codes.slice(5).join() === 'STS-AGENT-0518,STS-AGENT-0518,issued',
     '2. to no owner and no administrator with no policy to say Permit',
     codes.join());
   accountState.setDisabled(w.member.name, true, { actor: 'test' });
@@ -278,8 +297,7 @@ async function gates(t, w) {
   accountState.setDisabled(w.member.name, false, { actor: 'test' });
   t.check(disabled.code === 'STS-AGENT-0675',
     '2. nor to an owner whose account is disabled', disabled.code);
-  const token = { sub: w.owner.sub, client_id: w.shared.client,
-    sts_agent: w.shared.urn };
+  const token = as(w.shared.client);
   const before = await issue('AgentCredential', token, {});
   const held = agents.list({ agent: w.shared.id }).agent.credentials[0];
   const moved = agents.act('suspendCredential', { id: w.shared.id,
@@ -289,6 +307,31 @@ async function gates(t, w) {
     after.code === 'STS-AGENT-0675',
   '2. nor to an agent whose client\'s credential is suspended',
   JSON.stringify([before.code, moved.ok, after.code]));
+  // THE AGENT POLICIES: the realm's own, and a fact of the register's.
+  const k = world.registers();
+  const both = async function () {
+    return [await issue('AgentCredential', as(w.agent.client), {}),
+      await issue('DelegationCredential', as(w.agent.client),
+        { delegation_id: w.delegation })].map(function (one) {
+      return one.code || 'issued';
+    }).join();
+  };
+  const seen = [await both()];
+  try {
+    world.editPolicy(k, { lifecycles: 'restricted' });
+    seen.push(await both());
+  } finally {
+    world.editPolicy(k);
+  }
+  seen.push(await both());
+  accountState.setDisabled(w.sponsor.name, true, { actor: 'test' });
+  seen.push(await both());
+  accountState.setDisabled(w.sponsor.name, false, { actor: 'test' });
+  t.check(JSON.stringify(seen) === JSON.stringify(['issued,issued',
+    'STS-AGENT-0122,STS-AGENT-0122', 'issued,issued',
+    'STS-AGENT-0419,STS-AGENT-0419']),
+  '2. nor where the agent policies refuse the agent: by the realm\'s ' +
+    'policy, and by a sponsor who is disabled', JSON.stringify(seen));
   log.debug("Leaving gates().");
 }
 
@@ -356,7 +399,7 @@ async function status(t, w) {
     [SUSPENDED, SUSPENDED].join(), String(VALID),
     [INVALID, INVALID].join()]),
   '5. the status follows the register', JSON.stringify(seen));
-  t.check(held.code === 'STS-AGENT-0677',
+  t.check(held.code === 'STS-AGENT-0302',
     '5. none is issued about a suspended agent', held.code);
   log.debug("Leaving status().");
 }

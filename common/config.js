@@ -16663,7 +16663,7 @@ const SETTINGS = [
                  'and copies this at startup. So changing it here changes ' +
                  'what the next Reset produces, and the request on the wire ' +
                  'only once that Reset is pressed (or POST ' +
-                 '/admin-api/verifier-request/reset is called). It is a ' +
+                 '/admin-api/verifier-request/defaults is called). It is a ' +
                  'reset target rather than a live value on purpose: a ' +
                  'deployment that configured this should get ITS list back ' +
                  'from Reset and not the catalogue\'s defaults. A claim this ' +

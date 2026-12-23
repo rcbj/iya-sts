@@ -8,9 +8,10 @@
 // ===========================================================================
 // A PRESENTED AGENT OR DELEGATION CREDENTIAL (#3028) IS WORTH WHAT THE
 // REGISTER SAYS NOW. The verifier asks it only after the issuer's signature
-// has verified, and only for the two types this service issues. What the
-// credential says of itself, its status included, does not make it live, and
-// a yes grants nothing. Any other type keeps the checks it had.
+// has verified, and only for the two types this service issues. The agent
+// policies decide, as for any token of an agent: what the credential says of
+// itself, its status included, does not make it live, and a yes grants
+// nothing. Any other type keeps the checks it had.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -22,6 +23,7 @@ const ldap = require('../ldap/ldap_server');
 const agents = require('../common/agents');
 const delegations = require('../common/agent_delegations');
 const VcAgent = require('../oid4vc/vc_agent');
+const world = require('./tools/agent_authz_world');
 const verifier = require('../oid4vc/vc_verifier');
 
 const log = require('bunyan').createLogger({
@@ -223,7 +225,8 @@ async function run(t) {
   const agent = make();
   const another = make();
   const granted = delegations.grant({ delegator: delegator,
-    delegate: agent.dn, sponsor: owner, scopes: ['a.read'],
+    delegate: agent.dn, sponsor: owner, operations: ['read'],
+    scopes: ['a.read'],
     heldScopes: ['a.read'], audiences: ['https://a.example'],
     expiresAt: '2099-01-01T00:00:00.000Z' });
   t.check(granted.ok === true, 'precondition: a delegation to the agent',
@@ -271,6 +274,17 @@ async function run(t) {
   refused(await ask({ vct: VcAgent.DELEGATION_VCT, sub: aboutAgent.sub },
     [{ name: 'delegation_id', value: aboutBoth.delegation_id }]),
   'nor is it read from a disclosure');
+
+  // Only the realm's policy changes.
+  const k = world.registers();
+  try {
+    world.editPolicy(k, { lifecycles: 'restricted' });
+    refused(await ask(aboutAgent), 'an agent the realm\'s policy refuses');
+    refused(await ask(aboutBoth), 'and its delegation');
+  } finally {
+    world.editPolicy(k);
+  }
+  live(await ask(aboutBoth), 'the policy permits it again');
 
   delegations.suspend(id);
   refused(await ask(aboutBoth), 'a suspended delegation');

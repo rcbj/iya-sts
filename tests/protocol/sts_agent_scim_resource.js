@@ -139,11 +139,11 @@ async function test() {
     assert.ok(forbidden(strange), strange.text.slice(0, 300));
   });
 
-  await R.ownersMay('read, suspend');
+  await R.policy('access-control', { ownerAgentActions: 'read, suspend' });
   const narrowed = await steward('PATCH', '/Agents/' + id,
     patch('displayName', 'Against the policy'));
   const still = await steward('GET', '/Agents/' + id);
-  await R.ownersMay(null);
+  await R.policy('access-control', null);
   job.check('3. what the access policy takes from owners, it cannot do',
     function () {
       assert.ok(forbidden(narrowed), narrowed.text.slice(0, 300));

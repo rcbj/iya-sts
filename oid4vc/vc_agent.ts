@@ -14,19 +14,26 @@
 // signs and gives them a status like every other credential; this file decides
 // WHO is issued one, WHAT it says, and what one that is presented is worth.
 //
-// WHO: the agent, its owner (a person who is it, or is in the group that is
-// it), or an administrator. For a delegation, the agent is its delegate. An
-// operator is not an owner here. The caller is read from the access token
-// this realm signed and has not revoked, in every mode. The request says
-// WHICH agent (`agent_id`) or delegation (`delegation_id`), members this
-// service defines (OpenID4VCI 1.0 section 8.2 allows more), and never who asks.
-// A token an agent holds for a person is the AGENT asking: it is issued its
-// own and no other of that person's agents'.
+// THE EMBEDDED PDP DECIDES (rcbj, 2026-12-23), twice. Who may have one is the
+// access-control policy's (`common/agent_administration.ts`): with the
+// built-in one the agent, its owner or an administrator, and no operator.
+// Whether the agent and its delegation are good NOW is the agent policies'
+// (`common/agent_issuance.ts`), the ones every token of an agent is asked of:
+// `issue` here, and `use` each time one is presented. This file gathers who
+// asks and what the register holds.
+//
+// For a delegation, the agent is its delegate. The caller is read from the
+// access token this realm signed and has not revoked, in every mode. The
+// request says WHICH agent (`agent_id`) or delegation (`delegation_id`),
+// members this service defines (OpenID4VCI 1.0 section 8.2 allows more), and
+// never who asks.
+// The agent asks with its OWN token. One it holds for a person is neither the
+// person asking nor the agent, and is issued nothing.
 //
 // WHAT IT GRANTS: NOTHING. It is no token, it is kept off the register of
 // credentials that may sign somebody in (`vc_issued.ts`), and whoever is
 // shown it is told what was so when it was signed. Presented to this realm,
-// the realm's own register is read again and decides; to anybody else its
+// the policies are asked again, about its own register; to anybody else its
 // status does the same, because the status list reads the register too
 // (`standing()`, asked by `VcStatus.statusOf()`). It ends no later than the
 // agent or the delegation does.
@@ -48,7 +55,6 @@ import helpers = require('../common/helpers');
 import config = require('../common/config');
 import errorCodes = require('../common/error_codes');
 import realms = require('../common/realms');
-import accessGate = require('../common/access_gate');
 import stats = require('../common/admin_stats');
 import vcConfigs = require('./vc_configs');
 
@@ -63,20 +69,24 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const NOT_ISSUED = 'This credential is issued to an agent, to its owner or ' +
   'to an administrator, for an agent or a delegation this realm holds.';
 const NOT_LIVE = 'The agent or the delegation is not active.';
+
+// What the agent policies are told is asked for, and at which door.
+const GRANT = 'agent-credential';
+const DOOR = 'oid4vc';
 const UNREADABLE = 'The agent register could not be read.';
 
 interface VcAgentDeps {
   log: typeof helpers.log;
   config: { value(key: string): Json };
   errorCodes: typeof errorCodes;
-  accessGate: typeof accessGate;
   isRevoked: (jti: string) => Json;
   realmId: () => string;
   accountDisabled: (username: string) => boolean;
   agents: () => Json;
   delegations: () => Json;
   directory: () => Json;
-  ownership: () => Json;
+  administration: () => Json;
+  issuance: () => Json;
   roles: () => Json;
   adminRbac: () => Json;
 }
@@ -86,7 +96,8 @@ interface VcAgentDeps {
  * verified names. Kept on a deferred issuance, so it holds names and no token.
  */
 interface Caller {
-  kind: 'agent' | 'person' | 'application';
+  // `delegated`: an agent's client, with a token it holds for somebody.
+  kind: 'agent' | 'person' | 'application' | 'delegated';
   // The agent's id, the username, or the client id.
   name: string;
 }
@@ -123,7 +134,6 @@ class VcAgent {
       log: helpers.log,
       config: config,
       errorCodes: errorCodes,
-      accessGate: accessGate,
       isRevoked: function (jti: string): Json {
         return stats.isRevoked(jti);
       },
@@ -142,8 +152,11 @@ class VcAgent {
       directory: function (): Json {
         return require('../ldap/ldap_server');
       },
-      ownership: function (): Json {
-        return require('../common/ownership');
+      administration: function (): Json {
+        return require('../common/agent_administration');
+      },
+      issuance: function (): Json {
+        return require('../common/agent_issuance');
       },
       roles: function (): Json {
         return require('../common/roles');
@@ -271,7 +284,8 @@ class VcAgent {
   }
 
   // The ONE agent a token's parties are. Its client's credential must be
-  // usable now. Two different agents in one token are nobody.
+  // usable now. Two different agents in one token are nobody, and an agent
+  // that is only a party of the token is `delegated`.
   private agentOf(claims: Json, sub: string, client: string): Caller | null {
     const { log } = this.deps;
     log.debug("Entering VcAgent.agentOf().");
@@ -292,8 +306,11 @@ class VcAgent {
     add(VcAgent.uuidOf(held.agentId));
     const usable = held.ok === true && ids.length === 1 &&
       (!client || !agents.oauthClientBlock(client));
-    log.debug("Leaving VcAgent.agentOf(). " + usable);
-    return usable ? { kind: 'agent', name: ids[0] } : null;
+    const own = (!sub || subject === ids[0]) && !claims.act &&
+      !claims.relationshipId;
+    log.debug("Leaving VcAgent.agentOf(). " + usable + ' ' + own);
+    return !usable ? null : (own ? { kind: 'agent', name: ids[0] }
+      : { kind: 'delegated', name: client || ids[0] });
   }
 
   // The person a subject is, by entryUUID and never by name.
@@ -326,52 +343,46 @@ class VcAgent {
     return yes;
   }
 
-  // The access policy's answer for an administrator or an owner, whom the
-  // caller has established: the question `/admin-api` asks of this agent. No
-  // answer but a Permit permits, so a policy that is off opens nothing here.
-  private permits(caller: Caller, id: string, admin: boolean): boolean {
-    const { log, accessGate: gate } = this.deps;
-    log.debug("Entering VcAgent.permits(). admin=" + admin);
-    const answer = gate.check({
-      resource: gate.RESOURCE.MANAGEMENT_API, action: gate.ACTION.READ,
-      requiredRoles: [admin ? 'ADMIN_WRITE' : 'ADMIN_READ'],
-      requiredAllRoles: [],
-      ownedObject: admin ? null : { kind: 'agent', id: id, action: 'read',
-        attributes: [], requiredRole: 'OWNER_READ', person: caller.name },
-      // The issuer's own scope stands for `owner:read`.
-      subject: { name: caller.name, authenticated: true,
-        kind: caller.kind === 'application' ? 'application' : 'user',
-        effective: true, roles: [admin ? 'ADMIN_WRITE' : 'OWNER_READ'],
-        sessionId: null },
-      context: { method: 'POST', path: '/oid4vci/credential' }
-    });
-    const yes = answer.allowed === true && answer.decision === 'Permit';
-    log.debug("Leaving VcAgent.permits(). " + yes);
-    return yes;
+  /**
+   * Asks the access-control policy whether this caller may have a credential
+   * about this agent.
+   *
+   * @param caller - who the access token named
+   * @param view - the agent
+   * @returns the refusal, with its code, or null
+   */
+  private barred(caller: Caller, view: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering VcAgent.barred(). " + caller.kind);
+    const administration = this.deps.administration();
+    const id = String(view.id).toLowerCase();
+    // The issuer's own scope stands for `owner:read`.
+    const standing = (this.administers(caller) ? ['administrator'] : [])
+      .concat(caller.kind === 'person' ? ['owner-read'] : []);
+    const asker = administration.describe({ name: caller.name,
+      kind: caller.kind === 'application' ? 'application' : 'person',
+      sub: caller.kind === 'agent' ? 'urn:uuid:' + caller.name : '',
+      clientId: caller.kind === 'application' ? caller.name : '',
+      delegated: caller.kind === 'delegated',
+      standing: standing.length ? standing : ['none'], door: 'oid4vci' });
+    const held = administration.objectFacts(asker, 'agent', id);
+    const self = caller.kind === 'agent' && caller.name === id;
+    const refused = administration.decide({ kind: 'agent-credential', id: id,
+      act: 'issue', caller: asker, state: held.state,
+      relations: held.relations.concat(self ? ['self'] : []),
+      codes: { 'agent': ['STS-AGENT-0675', NOT_ISSUED],
+               'needs-write': ['STS-AGENT-0675', NOT_ISSUED] } });
+    log.debug("Leaving VcAgent.barred(). " + !!refused);
+    return refused;
   }
 
-  // Whether the caller is that agent, its owner, or an administrator.
-  private mayHave(caller: Caller, view: Json): boolean {
-    const { log } = this.deps;
-    log.debug("Entering VcAgent.mayHave().");
-    if (caller.kind === 'agent') {
-      log.debug("Leaving VcAgent.mayHave(). An agent.");
-      return caller.name === String(view.id).toLowerCase();
-    }
-    if (caller.kind === 'person' && this.deps.accountDisabled(caller.name)) {
-      log.debug("Leaving VcAgent.mayHave(). Disabled.");
-      return false;
-    }
-    const admin = this.administers(caller);
-    let yes = admin && this.permits(caller, String(view.id), true);
-    if (!admin && caller.kind === 'person') {
-      const ownership = this.deps.ownership();
-      yes = ownership.identityOf(caller.name).keys.indexOf(
-        ownership.Ownership.dnKey(view.owner)) >= 0 &&
-        this.permits(caller, String(view.id), false);
-    }
-    log.debug("Leaving VcAgent.mayHave(). " + yes);
-    return yes;
+  // What the agent policies are asked about: the agent, on a delegation or
+  // for itself.
+  private static asking(agentId: string, delegationId: string): Json {
+    helpers.log.debug("Entering VcAgent.asking().");
+    helpers.log.debug("Leaving VcAgent.asking().");
+    return Object.assign({ agentId: 'urn:uuid:' + agentId, door: DOOR,
+      grant: GRANT }, delegationId ? { relationshipId: delegationId } : {});
   }
 
   // -------------------------------------------------------------------------
@@ -487,7 +498,7 @@ class VcAgent {
     }
     let held: Json = null;
     let agent: Json = null;
-    let may = false;
+    let barred: Json = null;
     try {
       if (kind === 'delegation') {
         held = this.delegationView(String(request.delegationId || ''));
@@ -497,27 +508,37 @@ class VcAgent {
         agent = this.agentView(String(request.agentId ||
           (caller.kind === 'agent' ? caller.name : '')));
       }
-      may = !!agent && this.mayHave(caller, agent);
+      // An account that is switched off has no valid token.
+      barred = !agent ? null : (caller.kind === 'person' &&
+        this.deps.accountDisabled(caller.name)
+        ? this.deps.errorCodes.mark({}, 'STS-AGENT-0675')
+        : this.barred(caller, agent));
     } catch (e) {
       log.debug("Caught in VcAgent.issue(): " + ((e && e.message) || e));
       log.debug("Leaving VcAgent.issue(). Unreadable.");
       throw this.refusal('STS-AGENT-0678', UNREADABLE,
         'the register could not be read: ' + ((e && e.message) || e));
     }
-    if (!agent || !may) {
-      const code = agent ? 'STS-AGENT-0675' : 'STS-AGENT-0676';
+    if (!agent || barred) {
+      const code = agent ? String(this.deps.errorCodes.codeOf(barred) ||
+        'STS-AGENT-0675') : 'STS-AGENT-0676';
       log.debug("Leaving VcAgent.issue(). Refused.");
-      // error-code: none — one of the two above
-      throw this.refusal(code, NOT_ISSUED, agent ? 'the ' + caller.kind +
-        ' is not the agent, its owner or an administrator.' :
+      // error-code: none — the policy's, or one of the two above
+      throw this.refusal(code, NOT_ISSUED, agent ? 'the access-control ' +
+        'policy does not let the ' + caller.kind + ' have it.' :
         'the request names no ' + kind + ' this realm holds.');
     }
+    const id = String(agent.id).toLowerCase();
     const about = kind + ':' + (held ? String(held.relationship.id)
-      .toLowerCase() : String(agent.id).toLowerCase());
-    if (this.standing(about) !== 'live') {
-      log.debug("Leaving VcAgent.issue(). Not live.");
-      throw this.refusal('STS-AGENT-0677', NOT_LIVE, about +
-        ' is not live.');
+      .toLowerCase() : id);
+    const stopped = this.deps.issuance().mayIssue(VcAgent.asking(id,
+      held ? String(held.relationship.id) : ''));
+    if (stopped) {
+      log.debug("Leaving VcAgent.issue(). Not now.");
+      // error-code: none — the agent policies' own
+      throw this.refusal(String(this.deps.errorCodes.codeOf(stopped) ||
+        'STS-AGENT-0678'), NOT_LIVE, 'the agent policies refuse ' + about +
+        ' now.');
     }
     const ends = [agent.expiresAt, held && held.relationship.expiresAt]
       .map(function (one: Json): number {
@@ -607,29 +628,27 @@ class VcAgent {
       return null;
     }
     const sub = VcAgent.uuidOf(payload.sub);
+    const id = kind === 'delegation' ? VcAgent.uuidOf(payload.delegation_id)
+      : '';
+    let code = 'STS-AGENT-0679';
     let live = false;
-    try {
-      if (kind === 'agent') {
-        live = !!sub && this.standing('agent:' + sub) === 'live';
-      } else {
-        const id = VcAgent.uuidOf(payload.delegation_id);
-        const held = this.delegationView(id);
-        live = !!held && String(held.agent.id).toLowerCase() === sub &&
-          this.standing('delegation:' + id) === 'live';
-      }
-    } catch (e) {
-      log.debug("Caught in VcAgent.presented(): " + ((e && e.message) || e));
-      live = false;
+    if (sub && (id || kind === 'agent')) {
+      // The policy compares the delegate with the subject.
+      const used = this.deps.issuance().mayUse(VcAgent.asking(sub, id), []);
+      live = used.ok === true;
+      code = String((used.refused && used.refused.code) || code);
     }
     if (!live) {
-      log.info(codes.tag('STS-AGENT-0679') + 'oid4vp: a presented ' + kind +
-               ' credential is about nothing live in this realm\'s register.');
+      // error-code: none — the policy's, or 0679 for one naming no record
+      log.info(codes.tag(code) + 'oid4vp: a presented ' + kind +
+               ' credential was refused: its agent may not use it now.');
     }
     log.debug("Leaving VcAgent.presented(). " + live);
     return { ok: live, sentence: live
       ? 'this realm\'s register holds the ' + kind + ' as live. It grants ' +
         'nothing.'
-      : 'this realm\'s register holds no live ' + kind + ' of that name.' };
+      : 'this realm\'s register holds no ' + kind + ' of that name that is ' +
+        'usable now.' };
   }
 
   /**

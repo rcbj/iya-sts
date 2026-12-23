@@ -53,6 +53,7 @@ function childMain() {
   (async function () {
     require(ROOT + '/common/protocol_stack');
     const app = require(ROOT + '/common/app');
+    const HttpStatus = require(ROOT + '/common/http_status');
     const config = require(ROOT + '/common/config');
     const realms = require(ROOT + '/common/realms');
     const audit = require(ROOT + '/common/audit');
@@ -150,11 +151,13 @@ function childMain() {
       'A1. off, discovery does not name the resource', r.text);
       r = await admin('GET', '/Schemas/' + AGENT);
       const type = await admin('GET', '/ResourceTypes/Agent');
-      note(r.status === 404 && type.status === 404,
+      note(r.status === HttpStatus.NOT_FOUND &&
+        type.status === HttpStatus.NOT_FOUND,
         'A2. nor by name', r.status + ' ' + type.status);
       r = await admin('POST', '/Agents', resource());
       const list = await admin('GET', '/Agents');
-      note(r.status === 501 && list.status === 501 && count() === 0,
+      note(r.status === HttpStatus.NOT_IMPLEMENTED &&
+        list.status === HttpStatus.NOT_IMPLEMENTED && count() === 0,
         'A3. off, /Agents is 501 to an administrator', r.text);
       r = await admin('POST', '/Bulk', { schemas: [BULK], Operations: [
         { method: 'POST', path: '/Agents', bulkId: 'a', data: resource() }]
@@ -170,11 +173,11 @@ function childMain() {
       const named = (schemas.json.attributes || []).map(function (one) {
         return one.name;
       }).sort().join(',');
-      note(r.status === 200 && r.json.schema === AGENT &&
+      note(r.status === HttpStatus.OK && r.json.schema === AGENT &&
         r.json.endpoint === '/Agents' &&
         r.json.schemaExtensions[0].schema === EXT &&
         named === 'active,agentUserName,description,displayName,owners' &&
-        ext.status === 200,
+        ext.status === HttpStatus.OK,
       'B1. on, the resource type and its schemas are published',
       r.text + schemas.status + named + ext.status);
 
@@ -185,7 +188,8 @@ function childMain() {
           row.actor === 'asr-other';
       });
       r = await other('POST', '/Agents', resource());
-      note(r.status === 403 && count() === 0 && r.text.indexOf('STS-') < 0,
+      note(r.status === HttpStatus.FORBIDDEN && count() === 0 &&
+        r.text.indexOf('STS-') < 0,
         'C1. a caller with SCIM access and no role creates nothing',
         r.status + ' ' + r.text);
       note(rows(function (row) {
@@ -195,14 +199,14 @@ function childMain() {
       }) === refusedRows + 1,
       'C2. and the refusal is one audit row, over SCIM');
       r = await owner('POST', '/Agents', resource());
-      note(r.status === 403 && count() === 0,
+      note(r.status === HttpStatus.FORBIDDEN && count() === 0,
         'C3. nor does somebody who names themselves its owner', r.text);
       r = await admin('POST', '/Agents', resource({ description: 'Tours',
         [EXT]: { purpose: 'guide', expiresAt: '2099-01-01T00:00:00Z',
           capabilities: ['book'] } }));
       const id = r.json.id;
       const made = register(id) || {};
-      note(r.status === 201 && r.json.active === false &&
+      note(r.status === HttpStatus.CREATED && r.json.active === false &&
         r.json.agentUserName === id && made.lifecycle === 'pending' &&
         made.owner === dnOf('asr-owner') &&
         made.sponsor === dnOf('asr-sponsor') && made.purpose === 'guide' &&
@@ -233,12 +237,13 @@ function childMain() {
       answers.join());
       r = await owner('GET', '/Agents/' + id);
       const ownerList = await owner('GET', '/Agents');
-      note(r.status === 200 && r.json.id === id && ownerList.status === 403,
+      note(r.status === HttpStatus.OK && r.json.id === id &&
+        ownerList.status === HttpStatus.FORBIDDEN,
         'C7. its owner reads it and lists none',
         r.status + ' ' + ownerList.status);
       r = await owner('PATCH', '/Agents/' + id, patch([{ op: 'replace',
         path: 'active', value: true }]));
-      note(r.status === 200 && r.json.active === true &&
+      note(r.status === HttpStatus.OK && r.json.active === true &&
         register(id).lifecycle === 'active',
       'C8. and activates it', r.status + r.text);
 
@@ -280,12 +285,13 @@ function childMain() {
         return one === 403;
       }) && count() === 1 && register(id).displayName === 'Tour guide' &&
         register(id).lifecycle === 'active' &&
-        (await admin('GET', '/Agents/' + id)).status === 200,
+        (await admin('GET', '/Agents/' + id)).status === HttpStatus.OK,
       'C11. with no policy to say Permit nobody is let in', open.join());
 
       // An agent whose id begins this one's: exact, not a prefix.
       r = await owner('GET', '/Agents/' + id.slice(0, 20));
-      note(r.status === 403, 'C9. a part of the id is not the agent',
+      note(r.status === HttpStatus.FORBIDDEN,
+        'C9. a part of the id is not the agent',
         r.status);
 
       // D. THE AGENT ITSELF, holding ADMIN_WRITE.
@@ -361,19 +367,20 @@ function childMain() {
       r = await admin('GET', '/Agents/' + id);
       const back = r.json;
       r = await admin('PUT', '/Agents/' + id, back);
-      note(back.active === true && r.status === 200 &&
+      note(back.active === true && r.status === HttpStatus.OK &&
         register(id).lifecycle === 'restricted',
       'E1. writing back what was read does not lift a restriction',
       r.status + r.text);
       agents.act('resume', { id: id }, 'the-admin');
       r = await admin('PATCH', '/Agents/' + id, patch([{ op: 'replace',
         value: { active: false } }]));
-      note(r.status === 200 && r.json.active === false &&
+      note(r.status === HttpStatus.OK && r.json.active === false &&
         register(id).lifecycle === 'suspended', 'E2. active false suspends',
       r.status + r.text);
       r = await admin('PATCH', '/Agents/' + id, patch([{ op: 'replace',
         path: 'displayName', value: 'Renamed' }]));
-      note(r.status === 200 && register(id).lifecycle === 'suspended' &&
+      note(r.status === HttpStatus.OK &&
+        register(id).lifecycle === 'suspended' &&
         register(id).displayName === 'Renamed',
       'E3. a PATCH of the name leaves it suspended', r.status + r.text);
       agents.act('resume', { id: id }, 'the-admin');
@@ -398,7 +405,7 @@ function childMain() {
       register(id).lifecycle);
       r = await admin('PATCH', '/Agents/' + id, patch([{ op: 'replace',
         path: 'active', value: true }]));
-      note(r.status === 200 && register(id).lifecycle === 'active',
+      note(r.status === HttpStatus.OK && register(id).lifecycle === 'active',
         'E5. active true resumes it', r.status + r.text);
 
       // F. A PUT THAT DOES NOT SAY
@@ -406,14 +413,14 @@ function childMain() {
         active: true, displayName: 'Core only',
         owners: [{ value: idOf('asr-owner') }] });
       const kept = register(id);
-      note(r.status === 200 && kept.displayName === 'Core only' &&
+      note(r.status === HttpStatus.OK && kept.displayName === 'Core only' &&
         !kept.description && kept.expiresAt && kept.purpose === 'guide' &&
         kept.sponsor === dnOf('asr-sponsor'),
       'F1. a PUT of the core schema keeps the expiry and the sponsor',
       r.status + JSON.stringify(kept));
       r = await admin('PATCH', '/Agents/' + id, patch([{ op: 'remove',
         path: EXT + ':purpose' }]));
-      note(r.status === 200 && !register(id).purpose &&
+      note(r.status === HttpStatus.OK && !register(id).purpose &&
         !!register(id).expiresAt, 'F2. a PATCH removes one member',
       r.status + r.text);
 
@@ -433,19 +440,23 @@ function childMain() {
       wrong.join());
       r = await admin('PATCH', '/Agents/' + id, patch([{ op: 'add',
         path: 'owners', value: [{ value: idOf('asr-other') }] }]));
-      note(r.status === 400 && register(id).owner === dnOf('asr-owner'),
+      note(r.status === HttpStatus.BAD_REQUEST &&
+        register(id).owner === dnOf('asr-owner'),
         'G2. a second owner is refused', r.status + r.text);
       const agentDn = register(id).dn;
       r = await admin('PATCH', '/Agents/' + id, patch([{ op: 'replace',
         path: 'owners', value: [{ value: agentDn }] }]));
-      note(r.status === 403 && register(id).owner === dnOf('asr-owner'),
+      note(r.status === HttpStatus.FORBIDDEN &&
+        register(id).owner === dnOf('asr-owner'),
         'G3. an agent does not own an agent', r.status + r.text);
       r = await admin('PATCH', '/Agents/' + id, patch([{ op: 'replace',
         path: 'owners', value: [{ value: idOf('asr-other') }] }]));
-      note(r.status === 200 && register(id).owner === dnOf('asr-other'),
+      note(r.status === HttpStatus.OK &&
+        register(id).owner === dnOf('asr-other'),
         'G4. another person\'s id is', r.status + r.text);
       r = await owner('GET', '/Agents/' + id);
-      note(r.status === 403, 'G5. and the former owner no longer reads it',
+      note(r.status === HttpStatus.FORBIDDEN,
+        'G5. and the former owner no longer reads it',
         r.status);
 
       // H. BULK AND SEARCH
@@ -461,12 +472,13 @@ function childMain() {
       'H1. a Bulk asks each operation the same question', r.text);
       r = await admin('GET', '/Agents/' + id);
       const again = await admin('DELETE', '/Agents/' + id);
-      note(r.status === 404 && again.status === 404,
+      note(r.status === HttpStatus.NOT_FOUND &&
+        again.status === HttpStatus.NOT_FOUND,
         'H2. a deleted agent is not found', r.status + ' ' + again.status);
       r = await admin('POST', '/Agents', resource({ active: true,
         displayName: 'Second' }));
       const second = r.json.id;
-      note(r.status === 201 && r.json.active === true &&
+      note(r.status === HttpStatus.CREATED && r.json.active === true &&
         register(second).lifecycle === 'active',
       'H3. active true on a create activates it', r.status + r.text);
       r = await admin('GET', '/Agents?filter=' +
@@ -481,7 +493,7 @@ function childMain() {
       const search = { schemas: [SEARCH], filter: 'displayName eq "Second"' };
       r = await admin('POST', '/.search', search);
       const theirs = await other('POST', '/.search', search);
-      note(r.json.totalResults === 1 && theirs.status === 200 &&
+      note(r.json.totalResults === 1 && theirs.status === HttpStatus.OK &&
         theirs.json.totalResults === 0,
       'H5. the search across types shows agents to a reader alone',
       r.text + theirs.text);
@@ -489,7 +501,8 @@ function childMain() {
       r = await admin('PATCH', '/Agents/' + second, patch([
         { op: 'replace', path: 'displayName', value: 'Back' },
         { op: 'replace', path: 'active', value: true }]));
-      note(r.status === 400 && r.json.scimType === 'mutability' &&
+      note(r.status === HttpStatus.BAD_REQUEST &&
+        r.json.scimType === 'mutability' &&
         register(second).lifecycle === 'revoked' &&
         register(second).displayName === 'Second',
       'H6. a revoked agent does not become active, and nothing is stored',
@@ -506,7 +519,8 @@ function childMain() {
       r = await admin('PATCH', '/Agents/' + third, patch([
         { op: 'replace', path: 'displayName', value: 'Back' },
         { op: 'replace', path: 'active', value: true }]));
-      note(r.status === 400 && r.json.scimType === 'mutability' &&
+      note(r.status === HttpStatus.BAD_REQUEST &&
+        r.json.scimType === 'mutability' &&
         register(third).displayName === 'Third',
       'H7. nor does one past its expiry, and nothing is stored',
       r.status + r.text);
@@ -554,7 +568,8 @@ function run(t) {
 
 module.exports = {
   name: 'agent_scim_resource',
-  describe: 'the SCIM Agent resource (#3028): off by default, the register\'s ' +
+  describe: 'the SCIM Agent resource (#3028): off by default, the ' +
+    'register\'s ' +
     'acts and its authorization, and an agent refused',
   run: run
 };

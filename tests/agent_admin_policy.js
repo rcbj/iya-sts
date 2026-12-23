@@ -76,6 +76,7 @@ function caller(standing, kind, more) {
 const ADMIN = caller('administrator', 'person');
 const SECURITY = caller('security-administrator', 'person');
 const OWNER = caller('owner', 'person');
+const READER = caller('owner-read', 'person');
 const ONLOOKER = caller('none', 'person');
 const OPEN = caller('open', 'nobody', { dn: '', keys: [] });
 const PERSON = caller('person', 'person', { door: 'portal' });
@@ -189,6 +190,30 @@ const RULES = [
    'Permit'],
   ['agent', 'issueCredential', ADMIN, { aspect: 'bind-credential',
     state: ['client-internal'] }, 'STS-AGENT-0371'],
+  // The verifiable credential about an agent. `self` is the agent's own
+  // credential; a token it holds for somebody is not that.
+  ['agent-credential', 'issue', caller('none', 'agent'),
+   { relations: ['self'] }, 'Permit'],
+  ['agent-credential', 'issue', caller('none', 'agent'), {},
+   'STS-AGENT-0521'],
+  ['agent-credential', 'issue', caller('administrator', 'agent'), {},
+   'STS-AGENT-0521'],
+  ['agent-credential', 'issue', caller('none', 'delegated'),
+   { relations: ['self'] }, 'STS-AGENT-0521'],
+  ['agent-credential', 'revoke', caller('none', 'agent'),
+   { relations: ['self'] }, 'STS-AGENT-0521'],
+  ['agent', 'update', caller('none', 'agent'), { relations: ['self'] },
+   'STS-AGENT-0004'],
+  ['agent-credential', 'issue', READER, { relations: ['owner'] },
+   'Permit'],
+  ['agent-credential', 'issue', ONLOOKER, { relations: ['owner'] }, WRITE],
+  ['agent-credential', 'issue', READER, { relations: ['operator'] },
+   WRITE],
+  ['agent-credential', 'issue', READER, {}, WRITE],
+  ['agent-credential', 'issue', READER, { relations: ['deputy'],
+    state: ['owner-gone'] }, 'Permit'],
+  ['agent-credential', 'issue', READER, { relations: ['deputy'] }, WRITE],
+  ['agent-credential', 'issue', ADMIN, {}, 'Permit'],
   // A host.
   ['agent-host', 'create', ADMIN, {}, 'Permit'],
   ['agent-host', 'create', OPEN, {}, 'STS-AGENT-0246'],
@@ -319,14 +344,20 @@ const CHANGES = [
   [{ ownerAgentActions: 'read' }, 'agent', 'update', OWNER,
    { relations: ['owner'] }],
   [{ ownerAgentHostActions: 'read' }, 'agent-host', 'update', PERSON,
-   { relations: ['owner'], attributes: ['roles'] }]
+   { relations: ['owner'], attributes: ['roles'] }],
+  [{ agentCredentialRelations: 'self' }, 'agent-credential', 'issue',
+   READER, { relations: ['owner'] }],
+  [{ agentCredentialRelations: 'owner' }, 'agent-credential', 'issue',
+   caller('none', 'agent'), { relations: ['self'] }]
 ];
 
 const LOOSER = [
   [{ operatorProtectedAttributes: 'owner' }, 'agent', 'update', OWNER,
    { relations: ['operator'], attributes: ['operators'] }],
   [{ forbidLiftingOwnHold: 'no' }, 'agent-hold', 'restore', ADMIN,
-   { relations: ['held-person'] }]
+   { relations: ['held-person'] }],
+  [{ agentCredentialRelations: 'self, owner, operator' },
+   'agent-credential', 'issue', READER, { relations: ['operator'] }]
 ];
 
 function changed(t) {

@@ -240,6 +240,7 @@ answers:
 | `ownerAgentActions` | every act but `create` | What an owner or an operator may do to an agent |
 | `ownerAgentHostActions` | `read, place, restore, update` | What an owner or an operator of a host may do to it and to the holds on it |
 | `operatorProtectedAttributes` | `owner, sponsor, operators, owners` | What an operator may not change |
+| `agentCredentialRelations` | `self, owner` | Who, besides an administrator, is issued a [credential about an agent](oid4vci.md#credentials-about-agents): the agent itself, its owner, or an `operator` |
 | `forbidLiftingOwnHold` | `yes` | Whether a person is refused who lifts the hold on themselves, an administrator included |
 
 An agent, and a token an agent acts with, administers nothing.

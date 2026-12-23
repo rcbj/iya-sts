@@ -23,6 +23,10 @@
 // an administrator may still place a hold, suspend and revoke. Reading is the
 // management API's own gate's, which stays as it was.
 //
+// `self` IS A RELATION A DOOR ADDS: the caller is the agent the question is
+// about, by its own credential and not as a party of somebody's token. The
+// credential issuer sends it (`oid4vc/vc_agent.ts`).
+//
 // NO ERROR CODE IS IN THE POLICY. The rule that denied gives a word, and
 // `REFUSALS` below turns it into the code and the sentence.
 //

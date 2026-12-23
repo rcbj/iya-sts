@@ -195,13 +195,13 @@ async function test() {
   job.check('2. and not to a stranger, whatever the request says',
     function () {});
   const ownerToken = await R.personToken(owner.username, both);
-  await R.ownersMay('suspend');
+  await R.policy('access-control', { agentCredentialRelations: 'self' });
   await kit.refusedAs(R.base, 'STS-AGENT-0675', function () {
     return ask(ownerToken, 'AgentCredential', named);
   }, denied);
-  await R.ownersMay(null);
-  job.check('2. nor to its owner where the access policy lets owners read ' +
-    'nothing', function () {});
+  await R.policy('access-control', null);
+  job.check('2. nor to its owner where the access policy leaves owners out',
+    function () {});
   const delegated = got(await ask(itself, 'DelegationCredential',
     { delegation_id: relationship.id }), 'the delegation\'s delegate');
 
@@ -236,6 +236,14 @@ async function test() {
     assert.strictEqual(shown.text.indexOf('STS-'), -1, shown.text);
   };
   await look();
+  // Only the realm's policy about agents changes, and the register does not:
+  // the Verifier asks it, and the status list says what the register does.
+  await R.policy('agent-authorization', { lifecycles: 'restricted' });
+  await look();
+  await kit.refusedAs(R.base, 'STS-AGENT-0122', function () {
+    return ask(itself, 'AgentCredential');
+  }, denied);
+  await R.policy('agent-authorization', {});
   await kit.admin(R.base, '/agents/suspend', { id: agent.id });
   await look();
   await kit.admin(R.base, '/agents/resume', { id: agent.id });
@@ -243,9 +251,10 @@ async function test() {
   await kit.admin(R.base, '/agents/revoke', { id: agent.id });
   await look();
   states.push(await statusOf(delegated));
-  job.check('4. accepted while the agent is live and no longer, and the ' +
-    'status list says the same', function () {
-    assert.deepStrictEqual(states, [[true, VALID], [false, SUSPENDED],
+  job.check('4. accepted while the policy permits and the agent is live, ' +
+    'and the status list follows the register', function () {
+    assert.deepStrictEqual(states, [[true, VALID], [false, VALID],
+      [false, SUSPENDED],
       [true, VALID], [false, INVALID], INVALID]);
   });
   log.info(job.checks + ' checks passed.');

@@ -419,9 +419,12 @@ are the ones `/admin-api/agents` has. It is why a `/Users` or `/Groups` write
 of an agent entry stays refused, the section above.
 
 * **`scim:write` is not the authorization; the embedded PDP's answer is.**
-  `permits()` passes the console role the caller holds now and, for a person,
-  the agent they name, and the realm's access policy decides as it does for
-  `/admin-api`: ADMIN_WRITE, or an owner or operator by exact DN. Only an
+  `callerFor()` states who asks, as `common/agent_administration.ts` describes
+  them, and the realm's access policy decides by the rules `/admin-api` is
+  decided by: ADMIN_WRITE, or an owner or operator by exact DN. It is asked
+  here before the agent is looked up, and by the register about what the
+  write changes. A console reader's read is the management API's question.
+  Only an
   administrator creates or lists. **Nothing but a Permit permits**, so with
   `xacml.enforceAccess` off or the policy disabled `/Agents` refuses everybody,
   administrators included: the console is where that is put right. The register

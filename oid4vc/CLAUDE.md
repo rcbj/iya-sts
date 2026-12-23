@@ -1384,9 +1384,13 @@ why it grants nothing. What a change elsewhere can break:
   configuration in development: `configurationRefusal()` and `callerOf()` are
   strict. The request's `agent_id` and `delegation_id` name the object, never
   the caller.
-* **An owner and an administrator are the embedded PDP's decision**
-  (`permits()`), by the realm's access policy, and nothing but a Permit
-  permits.
+* **Both decisions are the embedded PDP's.** Who may have one: `barred()`,
+  kind `agent-credential` of `common/agent_administration.ts`, where `self` is
+  sent only for the agent's own token. Whether the agent is good now:
+  `common/agent_issuance.ts`, `mayIssue()` when one is issued and `mayUse()`
+  when one is presented, with the grant word `agent-credential`, which the
+  boundary's `undelegated` rule knows. `standing()` decides nothing: it is
+  what the status list publishes about the register.
 * **A deferred row keeps the request and is decided again at collection.**
 * **The status is DERIVED.** `VcStatus.statusOf()` asks `standing()` for a row
   with `about`, so a suspension needs no write to the list. `counts()` reads

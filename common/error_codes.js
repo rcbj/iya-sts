@@ -26794,9 +26794,10 @@ const CODES = [
       'does not hold as a person or a group (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0670',
-    summary: 'A SCIM write of an Agent was refused: the caller holds no ' +
-      'ADMIN_WRITE and does not own or operate that agent. scim:write alone ' +
-      'does not reach the agent register. Nothing was written (#3028).',
+    summary: 'A SCIM write of an Agent was refused by the access-control ' +
+      'policy: with the built-in one, the caller holds no ADMIN_WRITE and ' +
+      'does not own or operate that agent. scim:write alone does not reach ' +
+      'the agent register. Nothing was written (#3028).',
     spec: 'RFC 7644 section 3.12' },
   { code: 'STS-AGENT-0671',
     summary: 'A SCIM read of Agents was refused: the caller holds neither ' +
@@ -26830,18 +26831,15 @@ const CODES = [
       'Credential Request names no agent or delegation this realm holds. ' +
       'The caller is told what it is told for STS-AGENT-0675 (#3028).',
     spec: 'OpenID4VCI 1.0 section 8.3.1.2' },
-  { code: 'STS-AGENT-0677',
-    summary: 'An agent or delegation credential was not issued: the agent ' +
-      'or the delegation is pending, suspended, ended or expired (#3028).',
-    spec: 'OpenID4VCI 1.0 section 8.3.1.2' },
   { code: 'STS-AGENT-0678',
     summary: 'An agent or delegation credential was not issued: the agent ' +
       'register could not be read (#3028).',
     spec: 'OpenID4VCI 1.0 section 8.3.1.2' },
   { code: 'STS-AGENT-0679',
     summary: 'A presented agent or delegation credential was refused: its ' +
-      'issuer signature verified, and this realm\'s register holds nothing ' +
-      'live under the name it carries (#3028).',
+      'issuer signature verified, and it carries no id an agent or a ' +
+      'delegation could have. One that names a record is refused under the ' +
+      'agent policies\' own code (#3028).',
     spec: 'OpenID4VP 1.0 section 8.6' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
