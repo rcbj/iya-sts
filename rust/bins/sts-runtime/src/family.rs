@@ -56,6 +56,16 @@ pub trait Family: Send + Sync {
         Vec::new()
     }
 
+    /// The certificate authority has started, and with it what a family
+    /// that issues or that has a socket of its own is built over.
+    fn opened(&self, services: &Opened) {
+        let _ = services;
+    }
+
+    /// The process is stopping: nothing more is accepted on its sockets.
+    /// Called before the last flush.
+    fn stop(&self) {}
+
     /// An operation of its console page. `None` for one it does not have,
     /// which is answered as a route that is not there. It is asked while
     /// the request holds the registers' lock, so it may read and may not
@@ -66,6 +76,16 @@ pub trait Family: Send + Sync {
     }
 }
 
+/// What exists once the certificate authority has started
+/// ([`Family::opened`]). A socket of a family's own has no HTTP layer in
+/// front of it, so it asks the read barrier and the commit gate itself.
+pub struct Opened {
+    pub pki: Arc<sts_pki::authority::Authority>,
+    pub barrier: Arc<sts_cluster::coordination::ReadBarrier>,
+    pub gate: Arc<sts_cluster::coordination::CommitGate>,
+    pub load: Arc<sts_cluster::scheduler::RuntimeLoad>,
+}
+
 /// What every family is built over: the runtime's own instances.
 pub struct FamilyDeps {
     pub settings: Arc<Settings>,
@@ -73,7 +93,6 @@ pub struct FamilyDeps {
     pub registry: Arc<RealmRegistry>,
     pub lifecycle: Arc<RealmLifecycle>,
     /// What a family declares its own stores on. SCIM has none.
-    #[allow(dead_code)]
     pub handles: Arc<StoreHandles>,
     pub persistence: Arc<Persistence>,
     pub live: Arc<MemoryDirectory>,
@@ -86,6 +105,8 @@ pub struct FamilyDeps {
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     pub oauth: Arc<crate::oauth::OAuthStack>,
     pub sessions: Arc<sts_authn::Sessions>,
+    /// The sign-in screen's logic, for a door that answers one.
+    pub signin: Arc<sts_authn_api::flow::SignIn>,
     pub credentials: Arc<sts_credentials::credentials::Credentials>,
     /// The limit on guesses (`common/websecurity`'s doors).
     pub limits: Arc<sts_credentials::limits::RateLimiter>,
@@ -94,6 +115,11 @@ pub struct FamilyDeps {
     pub logout: Arc<sts_logout::Logout>,
     /// The management API's one-at-a-time lock ([`Door::act`]).
     pub serial: Arc<tokio::sync::Mutex<()>>,
+    pub caches: Arc<sts_cache::CacheRegistry>,
+    /// Certificate trust, and the one way out (`outbound`).
+    pub trust: Arc<crate::trust::Trust>,
+    /// Whether several nodes share the store.
+    pub clustered: bool,
 }
 
 /// The directory as the families have it.
@@ -331,11 +357,15 @@ fn from(address: String) -> Around {
 
 /// EVERY FAMILY, ONE LINE EACH, in the order their routes are matched
 /// (`common/protocol_stack.ts`). Built before the store opens, so a family
-/// declares its stores in its constructor.
+/// declares its stores in its constructor. An `Err` stops the start: a
+/// family that would answer wrongly under its settings says so there.
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn declare(deps: FamilyDeps) -> Families {
+pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
     let shared = Shared::new(deps);
-    Families(vec![crate::family_scim::Scim::family(shared)])
+    Ok(Families(vec![
+        crate::family_scim::Scim::family(shared.clone()),
+        crate::family_kerberos::KerberosFamily::declare(shared)?,
+    ]))
 }
 
 /// The families the runtime has.
@@ -358,6 +388,16 @@ impl Families {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn listeners(&self) -> Vec<Arc<dyn FamilyListener>> {
         self.0.iter().flat_map(|f| f.clone().listeners()).collect()
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn opened(&self, services: &Opened) {
+        self.0.iter().for_each(|f| f.opened(services));
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn stop(&self) {
+        self.0.iter().for_each(|f| f.stop());
     }
 
     /// The family an operation of `/admin-api` belongs to, asked.

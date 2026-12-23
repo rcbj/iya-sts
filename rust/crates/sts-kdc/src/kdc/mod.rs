@@ -73,6 +73,8 @@ pub(crate) mod pa {
 
 /// KDC_ERR_SVC_UNAVAILABLE.
 const SVC_UNAVAILABLE: i64 = 29;
+/// KRB_ERR_RESPONSE_TOO_BIG.
+const RESPONSE_TOO_BIG: i64 = 52;
 /// KRB_ERR_GENERIC.
 const GENERIC: i64 = 60;
 /// The key usage of the checksum over an AS-REQ (RFC 6806 section 11).
@@ -533,6 +535,18 @@ impl Kdc<'_> {
                 "the KDC could not complete this request; try again"
             }
             .to_string(),
+            ..Refuse::default()
+        })
+    }
+
+    /// The answer over UDP in place of a reply of `length` bytes, which is
+    /// more than a datagram may carry here: the client asks again over TCP.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn too_big_for_udp(&self, length: usize) -> Reply {
+        self.refuse(Refuse {
+            code: RESPONSE_TOO_BIG,
+            error_code: Some(codes::STS_KRB_0054),
+            e_text: format!("the reply is {length} bytes; retry over TCP"),
             ..Refuse::default()
         })
     }
