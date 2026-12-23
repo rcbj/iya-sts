@@ -23,6 +23,8 @@ sts-store.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+sts-pki.workspace = true
+tokio.workspace = true
 sts-model.workspace = true
 
 [lints]
