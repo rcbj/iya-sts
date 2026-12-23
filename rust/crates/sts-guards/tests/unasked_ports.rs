@@ -966,6 +966,14 @@ const UNFILLED: &[(&str, &str)] = &[
         "crates/sts-logout/src/wiring.rs|cleanup_targets_for",
         "filled with the WS-Federation family; without it nobody holds a sign-in to clean up",
     ),
+    (
+        "bins/sts-runtime/src/family_uma/seam.rs|delete_pct",
+        "the family joins as the service starts, and Stack::unfilled() names the slot at the start where it did not",
+    ),
+    (
+        "bins/sts-runtime/src/family_uma/seam.rs|pcts_of",
+        "the family joins as the service starts, and Stack::unfilled() names the slot at the start where it did not",
+    ),
 ];
 
 /// The implementation, or the trait, a function is written in.

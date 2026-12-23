@@ -1485,6 +1485,9 @@ impl Stack {
         if !self.signals.heard() {
             out.push("Shared Signals of a changed credential");
         }
+        if self.oauth.uma.family().is_none() {
+            out.push("a person's claims tokens of User-Managed Access");
+        }
         out
     }
 

@@ -147,9 +147,15 @@ pub fn of(
             return Err(UNSAID);
         }
     }
-    // What the last to have it wrote is read before anything is counted.
-    if wait(rt, deps.persistence.sync_now()).is_none() {
-        tracing::debug!("uma: this process does not coordinate after all.");
+    // What the last to have it wrote is read before anything is counted, or
+    // nothing is.
+    let synced = wait(rt, deps.persistence.sync_now());
+    if synced.is_some_and(|s| s.coordinating && !s.caught_up) {
+        tracing::error!(
+            "{}uma: what other nodes wrote for an owner could not be read.",
+            tag(codes::STS_UMA_0001)
+        );
+        return Err(UNSAID);
     }
     Ok(Mine(Some(turn)))
 }
