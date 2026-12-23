@@ -220,19 +220,19 @@ function childMain() {
         Buffer.from(head + '.' + body), pair.privateKey)
         .toString('base64url');
     };
-    const samlFor = function () {
+    const samlFor = function (attributes) {
       return signer.b64u(signer.sign(signer.buildAssertion({
         issuer: SAML_ISS, subject: ALICE, audience: TOKEN,
-        recipient: TOKEN }), samlCert.privateKeyPem, samlCert.certPem, {}));
+        recipient: TOKEN, attributes: attributes || {} }), samlCert.privateKeyPem, samlCert.certPem, {}));
     };
     const bearer = {
       'RFC 7523': function (client, claims) {
         return as(client, { grant_type: JWT_GRANT, resource: AUDIENCE,
           scope: READ + ' ' + WRITE, assertion: jwtFor(claims) });
       },
-      'RFC 7522': function (client) {
+      'RFC 7522': function (client, attributes) {
         return as(client, { grant_type: SAML_GRANT, resource: AUDIENCE,
-          scope: READ + ' ' + WRITE, assertion: samlFor() });
+          scope: READ + ' ' + WRITE, assertion: samlFor(attributes) });
       }
     };
     const refusedAs = function (r, status, error) {
@@ -263,13 +263,19 @@ function childMain() {
     }
     delegate(bearerAgent);
     for (const name of Object.keys(bearer)) {
-      const got = await bearer[name](bearerAgent.client);
+      const got = await bearer[name](bearerAgent.client, {
+        subject: 'invented', actor: 'invented', sessionId: 'invented',
+        operations: 'invented' });
       const claims = claimsOf(got);
       note(got.status === 200 && claims.scope === READ &&
         [].concat(claims.aud).join() === AUDIENCE &&
         claims.sts_agent === bearerAgent.urn && !got.json.refresh_token,
       '1. ' + name + ': with a delegation it gets the overlap, named as ' +
       'the agent\'s, and no refresh token', brief(got));
+      note(got.status === 200 &&
+        JSON.stringify(claims).indexOf('invented') < 0,
+      '1. ' + name + ': the assertion states nothing of the delegation',
+      brief(got));
     }
 
     // --- 2. A delegation that requires an approval nobody gave.
@@ -619,6 +625,15 @@ function childMain() {
       'issues nothing, pushed or asked for',
     JSON.stringify(unread) + brief(asked503));
 
+    const engine = new oauth2.OAuth2Server(
+      oauth2.OAuth2Server.defaultDeps());
+    const priced = { base: 'http://127.0.0.1:' + port, clientId: own.client,
+      username: ALICE, scope: READ, resources: [AUDIENCE], jkt: '' };
+    note(engine.agentPersonGrant(priced).refused === false &&
+      engine.agentPersonGrant(Object.assign({ details:
+        [{ type: 'payment' }] }, priced)).code === 'STS-AGENT-0106',
+    '5. authorization_details are in no delegation, and are refused',
+    JSON.stringify(engine.agentPersonGrant(priced)));
     // The delegation made for the push still stands: these are refused for
     // what they are.
     const front = await send('GET', '/oauth2/authorize?' +
