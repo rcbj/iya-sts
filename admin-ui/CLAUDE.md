@@ -2417,7 +2417,10 @@ the console's three forms send it and follow it (`ConsoleRuntime.followRun()`).
   of the hierarchy, which a worker's build reaches late, so the first `done`
   had none. The answer crosses from a worker in `schedulerRunDone`, whose
   members `common/request_pool.js` copies BY NAME: only a service with request
-  workers shows one that was left out (`sts_pki_async_build`).
+  workers shows one that was left out (`sts_pki_async_build`). **It is kept for
+  less than the row** (`cluster/CLAUDE.md`, *A whole answer goes before its
+  row*); after that `hierarchyRun()` says the act was done and where the
+  hierarchy is.
 * **A run builds once.** Its id is saved in the branch's row by the write that
   replaces the branch (`builds`), so a second attempt after a node stopped
   finds it made. `mayCommit()` is asked just before that write, so a run past

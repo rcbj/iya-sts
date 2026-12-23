@@ -1098,6 +1098,16 @@ come back once — a keyed digest has no prefix a query can filter on — and th
 history walk deletes them from the rows it holds. Startup was not
 re-measured on 8081.
 
+**A WHOLE ANSWER GOES BEFORE ITS ROW (#1651).** An on-demand run's row carries
+no expiry, so every front process restores and holds the last
+`scheduler.runHistoryCount` of them for good. A `keepsAnswer` job's row also
+holds what the run answered, which for a certificate authority is a chain with
+its signatures. The answer is for the caller that polls, so
+`scheduler.history` takes it off all but the newest ten runs of a job in a
+realm (`ANSWERS_KEPT`), and off every run an hour after it ended
+(`ANSWER_KEPT_MS`). The row stays. The change log carries only keys, so a
+large answer costs it nothing.
+
 **A REMOVED REALM'S JOBS GO WITH IT (#338).** A realm job is registered ONCE
 and runs in every realm `realms.list()` names (`realmIdsFor()`), so there is
 no per-realm registration to undo: a realm that leaves the list — in the

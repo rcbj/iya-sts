@@ -558,6 +558,28 @@ async function run(t) {
           'with its run', JSON.stringify(queuedK));
   t.equal(modelProblem('DualControlRequest', queuedK.approval), '',
           'K2. and the request with its run matches its model');
+  const lateK = await lib.approve(idK, callerOf(bob), function () {
+    throw new Error('a decided act must not run again');
+  });
+  t.check(lateK.ok === false &&
+          /was queued as run m-k/.test(lateK.errors.join(' ')) &&
+          !/has run/.test(lateK.errors.join(' ')),
+          'K3. somebody who decides it too late is told it was queued, not ' +
+          'that it has run', JSON.stringify(lateK.errors));
+  const words = { text: function (key) {
+    return key;
+  }, html: function (key) {
+    return key;
+  } };
+  const pageK = require('../admin-ui/web_approvals').render(
+    { requests: [queuedK.approval, Object.assign({}, queuedK.approval,
+      { id: 'dc_plain', outcome: { status: HttpStatus.OK, ok: true } })] },
+    { t: words, write: true });
+  t.check(pageK.indexOf('<strong>consoleApprovals.queuedAs ' +
+                        '<a href="/admin/scheduler?run=m-k">') >= 0 &&
+          pageK.split('<strong>done</strong>').length === 2,
+          'K4. the page says queued and links the run; an act that ran is ' +
+          'still done', pageK.slice(0, 1500));
 
   // I. PARITY
   const operations = {};

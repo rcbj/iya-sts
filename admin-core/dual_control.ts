@@ -990,7 +990,8 @@ class DualControl {
     const by = row.decidedBy ? ' by ' + row.decidedBy : '';
     const how: Record<string, string> = {
       approved: 'was already approved' + by + ' and is being run',
-      done: 'was already approved' + by + ' and has run',
+      done: 'was already approved' + by + (row.outcome && row.outcome.run
+        ? ' and was queued as run ' + row.outcome.run : ' and has run'),
       failed: 'was already approved' + by + ' and did not complete (' +
               String(row.reason || 'it failed') + ')',
       refused: 'was already refused' + by,

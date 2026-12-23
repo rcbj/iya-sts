@@ -2175,7 +2175,11 @@ class PkiAdmin {
       out.answer = { ok: false,
                      errors: [run.why || 'The run did not finish.'] };
     } else if (state === 'done') {
-      out.answer = run.answer || { ok: true };
+      // The scheduler keeps a whole answer for an hour at the most, and the
+      // run's row for longer.
+      out.answer = run.answer || { ok: true, message: 'The act was done. ' +
+        'What it answered is no longer kept; GET /admin-api/pki has the ' +
+        'hierarchy as it is.' };
     }
     log.debug('Leaving PkiAdmin.hierarchyRun(). ' + state);
     return out;

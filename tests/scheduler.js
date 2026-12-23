@@ -43,7 +43,8 @@
 //      run whatever its age, J4 failed runs inside the window, J5 command,
 //      per-process and unregistered jobs' rows, J6 bounded batches each
 //      written down before the next, J7 the expiry a start reads by, J8 the
-//      pinning of a stopped job's kept runs;
+//      pinning of a stopped job's kept runs, J9 the whole answers, which
+//      go before their rows (#1651);
 //   N. a removed realm (#338): a run still going there writes nothing back,
 //      nothing runs there again, the report and Run now forget it, and the
 //      sweep deletes the rows naming it;
@@ -748,6 +749,52 @@ async function run(t) {
     t.check(w6.runRows().length === 1 && r6c.more === false,
             'J6. the next run finishes it: one run, the latest, is left',
             JSON.stringify({ left: w6.runRows().length, r6c: r6c }));
+
+    // J9. A WHOLE ANSWER IS KEPT FOR LESS THAN ITS ROW (#1651): the newest
+    // ten of a job in a realm, for an hour; the rows stay either way.
+    const w9 = kit.world({ clustered: false,
+                           settings: { 'scheduler.runHistoryCount': 100,
+                                       'scheduler.runHistoryHours': 1,
+                                       'scheduler.tickS': 600 } });
+    const n9 = w9.node('solo');
+    n9.scheduler.register(baseJob({ id: 'test.answers', everyMs: undefined,
+                                    manualOnly: true, keepsAnswer: true }));
+    n9.scheduler.start('front');
+    await w9.advance(60000);
+    const map9 = w9.stores.get('default');
+    for (let i = 0; i < 14; i++) {
+      map9.set('m-' + i, { runId: 'm-' + i, kind: 'run',
+        jobId: 'test.answers', realm: 'default', state: 'succeeded',
+        endedAt: w9.db - i * 60000, updatedAt: w9.db - i * 60000,
+        result: 'summary ' + i, answer: { n: i } });
+    }
+    const answered = function () {
+      return Array.from(map9.values()).filter(function (row) {
+        return row.answer;
+      }).map(function (row) {
+        return row.answer.n;
+      }).sort(function (a, b) {
+        return a - b;
+      }).join();
+    };
+    const r9 = await n9.scheduler.purgeHistory();
+    t.check(r9.shed === 4 && r9.removed === 0 &&
+            answered() === '0,1,2,3,4,5,6,7,8,9' &&
+            map9.get('m-13').result === 'summary 13' &&
+            map9.get('m-13').state === 'succeeded',
+            'J9. the newest ten runs keep their whole answer, and the others ' +
+            'keep their row without it',
+            JSON.stringify({ r9: r9, answered: answered() }));
+    await w9.advance(HOUR + 60000);
+    const r9b = await n9.scheduler.purgeHistory();
+    t.check(answered() === '' && map9.has('m-0') && map9.has('m-13') &&
+            (await n9.scheduler.findRun('m-0', { answer: true })).answer ===
+              null,
+            'J9. and an hour later none does, with every row still there',
+            JSON.stringify({ r9b: r9b, answered: answered() }));
+    const r9c = await n9.scheduler.purgeHistory();
+    t.check(r9c.shed === 0, 'J9. a row that has lost its answer is not ' +
+            'written again', JSON.stringify(r9c));
 
     // J7. THE START READS LESS THAN THE STORE HOLDS: a row's expiry is past
     // the instant the purge could first drop it, and never before.

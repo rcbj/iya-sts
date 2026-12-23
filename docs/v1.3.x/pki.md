@@ -2237,7 +2237,8 @@ curl -sk "https://localhost:8081/admin-api/pki/run?run=m-…" -H "$H"
   the run's `requestedVia` names the approval.
 * A finished run is kept as long as any other (`scheduler.runHistoryCount`,
   `scheduler.runHistoryHours`), and `GET /admin-api/pki` always has the
-  hierarchy as it is.
+  hierarchy as it is. The whole `answer` is kept for an hour, on the ten latest
+  runs of a trust realm; after that `answer` says only that the act was done.
 
 The console's Build, Rebuild and Renew buttons do this, and show how the run
 stands under the form. Leaving the page does not stop it.

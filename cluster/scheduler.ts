@@ -316,6 +316,7 @@ interface JobSpec {
   // resolved to (#1651), beside the summary of 500 characters. It is written
   // with the run's end, so whoever reads that the run is over reads what it
   // answered; `findRun(id, { answer: true })` gives it, and no list does.
+  // The newest few are kept, for an hour (ANSWERS_KEPT, ANSWER_KEPT_MS).
   keepsAnswer?: boolean;
   // Runs the job. Resolves a small JSON summary, which the run row keeps.
   run: (ctx: RunContext) => Promise<Json> | Json;
@@ -620,6 +621,14 @@ const HISTORY_PURGE_MS = ClusterProperties.HISTORY_PURGE_MS;
 // next run's, and a start skips most of it meanwhile (the expiry below).
 const HISTORY_BATCH = ClusterProperties.HISTORY_BATCH;
 const HISTORY_MAX_BATCHES = ClusterProperties.HISTORY_MAX_BATCHES;
+// HOW LONG A RUN'S WHOLE ANSWER IS KEPT (#1651), which is less than its row.
+// An on-demand run's row carries no expiry, so every front process holds the
+// last `scheduler.runHistoryCount` of them for good, and an answer can carry
+// a certificate chain with post-quantum signatures. The answer is for the
+// caller that polls: the newest ANSWERS_KEPT of a job in a realm, for
+// ANSWER_KEPT_MS, and `scheduler.history` takes it off the row after that.
+const ANSWERS_KEPT = ClusterProperties.ANSWERS_KEPT;
+const ANSWER_KEPT_MS = ClusterProperties.ANSWER_KEPT_MS;
 // The expiry a row is written with is this far past the instant the purge
 // would first be free to delete it, so a job that runs on every slot never
 // has a kept row near its expiry — see `expiryOf()`.
@@ -4258,8 +4267,9 @@ class Scheduler {
     return Math.max(at, pinned);
   }
 
-  // What the purge would do now, without doing it: `{ deletes, pins }`, each
-  // a list of `{ realm, key, row }`.
+  // What the purge would do now, without doing it: `{ deletes, pins, sheds }`,
+  // each a list of `{ realm, key, row }`. A shed row is kept without its
+  // whole answer.
   private historyPlan(now: number): Json {
     const { log, realms } = this.deps;
     const self = this;
@@ -4267,6 +4277,7 @@ class Scheduler {
     const bounds = this.historyBounds();
     const deletes: Json[] = [];
     const pins: Json[] = [];
+    const sheds: Json[] = [];
     const defined = new Set<string>(realms.list().map(function (r: Json) {
       return String(r.id);
     }));
@@ -4331,6 +4342,10 @@ class Scheduler {
           const byTime = now - one.ended <= bounds.keepMs;
           if (byCount || byTime) {
             keep(realmId, one.key, one.row);
+            if (one.row.answer && (i >= ANSWERS_KEPT ||
+                                   now - one.ended > ANSWER_KEPT_MS)) {
+              sheds.push({ realm: realmId, key: one.key, row: one.row });
+            }
           } else {
             deletes.push({ realm: realmId, key: one.key, row: one.row });
           }
@@ -4338,8 +4353,9 @@ class Scheduler {
       });
     });
     log.debug("Leaving Scheduler.historyPlan(). " + deletes.length +
-              " to delete, " + pins.length + " to pin.");
-    return { deletes: deletes, pins: pins };
+              " to delete, " + pins.length + " to pin, " + sheds.length +
+              " to shed.");
+    return { deletes: deletes, pins: pins, sheds: sheds };
   }
 
   /**
@@ -4347,11 +4363,13 @@ class Scheduler {
    * `scheduler.runHistoryCount` runs or the last `scheduler.runHistoryHours`,
    * whichever keeps more, and always the latest — with the rows that name a
    * removed realm, in batches written down one at a time; and pins a kept
-   * row whose expiry is near. The body of the `scheduler.history` job.
+   * row whose expiry is near. It also takes the whole answer off a kept row
+   * once it is past its own bound (#1651). The body of the
+   * `scheduler.history` job.
    *
    * @param opts - `at`, the instant (now by default); `stillOwner()`, asked
    *   between batches; `batch` and `maxBatches`, for a test
-   * @returns a promise of `{ removed, orphaned, pinned, more, batches }`
+   * @returns a promise of `{ removed, orphaned, pinned, shed, more, batches }`
    */
   async purgeHistory(opts?: Json): Promise<Json> {
     const { log } = this.deps;
@@ -4370,7 +4388,7 @@ class Scheduler {
     const plan = this.historyPlan(now);
     const defined = new Set<string>(this.deps.realms.list().map(
       function (r: Json): string { return String(r.id); }));
-    const out = { removed: 0, orphaned: 0, pinned: 0, more: false,
+    const out = { removed: 0, orphaned: 0, pinned: 0, shed: 0, more: false,
                   batches: 0 };
     let next = 0;
     while (next < plan.deletes.length) {
@@ -4401,11 +4419,22 @@ class Scheduler {
         keepUntil: now + PIN_FOR_MS }));
       out.pinned += 1;
     });
-    if (out.pinned) {
+    // THE ANSWERS, bounded like a batch too. The row stays.
+    plan.sheds.slice(0, batch).forEach(function (one: Json): void {
+      if (!stillOwner()) {
+        return;
+      }
+      const lighter = Object.assign({}, self.storeOf(one.realm).get(one.key) ||
+                                        one.row);
+      delete lighter.answer;
+      self.writeRow(one.realm, lighter);
+      out.shed += 1;
+    });
+    if (out.pinned || out.shed) {
       await settle();
     }
     log.debug("Leaving Scheduler.purgeHistory(). " + out.removed +
-              " removed, " + out.pinned + " pinned.");
+              " removed, " + out.pinned + " pinned, " + out.shed + " shed.");
     return out;
   }
 
