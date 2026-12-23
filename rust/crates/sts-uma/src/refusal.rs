@@ -19,7 +19,7 @@ pub struct Refusal {
 }
 
 impl Refusal {
-    /// A plain constructor, so it carries no span.
+    /// A hot path and a plain constructor: no span.
     pub fn new(
         status: u16,
         code: ErrorCode,
@@ -35,7 +35,7 @@ impl Refusal {
         }
     }
 
-    /// The same, with a member more. A plain setter: no span.
+    /// The same, with a member more. A hot path: no span.
     #[must_use]
     pub fn with(mut self, name: &str, value: Json) -> Refusal {
         self.extra.insert(name.to_string(), value);

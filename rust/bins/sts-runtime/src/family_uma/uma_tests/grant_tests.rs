@@ -182,6 +182,27 @@ fn nobody_known_is_asked_who_they_are_and_a_stranger_is_refused() {
 }
 
 #[test]
+fn a_claims_token_that_is_no_token_names_nobody() {
+    many().block_on(async {
+        let world = World::new(json!({})).await;
+        let own = world.id_token("client", "olive").await;
+        let parts: Vec<&str> = own.split('.').collect();
+        let written = URL_SAFE_NO_PAD.encode("\"text\"");
+        let said_by_none = format!("{}.{written}.{}", parts[0], parts[2]);
+        let unsigned = format!("{}.{written}.", parts[0]);
+        let mut ticket = world.ticket("view").await;
+        for token in ["text", "a.b.c", &said_by_none, &unsigned] {
+            let said = world.ask_as(&ticket, token).await;
+            said.is_refused(403, "need_info");
+            ticket = text(&said.json(), "ticket").to_string();
+        }
+        // The ticket each was answered with is still good.
+        world.ask_as(&ticket, &own).await.is(200);
+        world.at.stop().await;
+    });
+}
+
+#[test]
 fn a_ticket_is_spent_once() {
     many().block_on(async {
         let world = World::new(json!({})).await;
@@ -205,6 +226,29 @@ fn a_ticket_is_spent_once() {
             .ask("client", &stray)
             .await
             .is_refused(400, "invalid_scope");
+        world.at.stop().await;
+    });
+}
+
+#[test]
+fn what_is_past_its_life_is_removed_and_nothing_else() {
+    many().block_on(async {
+        let world = World::new(json!({ "ticketLifetimeS": 5 })).await;
+        world.ticket("view").await;
+        let own = world.id_token("client", "olive").await;
+        let ticket = world.ticket("view").await;
+        world.ask_as(&ticket, &own).await.is(200);
+        let held = || world.at.rows("default").lines().count();
+        // Past the seconds a ticket lives.
+        tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+        let before = held();
+        let ran = world.at.on.run_job("uma.sweep").await;
+        assert!(
+            ran["summary"].as_str().unwrap().contains("removed"),
+            "{ran}"
+        );
+        // The RPT and the claims token that came with it are left.
+        assert_eq!(held(), 2, "of {before}");
         world.at.stop().await;
     });
 }

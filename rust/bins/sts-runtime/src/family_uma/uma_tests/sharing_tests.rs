@@ -212,8 +212,8 @@ fn an_administrator_sees_it_all_and_ends_it() {
         let view = read("").await;
         let servers = view["resourceServers"].as_array().unwrap();
         let one = servers.iter().find(|s| s["identifier"] == "plain");
-        assert_eq!(one.unwrap()["protectionGranted"], "on");
-        assert_eq!(one.unwrap()["ownsResources"], "on");
+        assert_eq!(one.unwrap()["protectionGranted"], true);
+        assert_eq!(one.unwrap()["ownsResources"], true);
         ask("disable-resource-server", plain).await.is(200);
         ask("nonsense", json!({})).await.is(400);
 
@@ -242,13 +242,14 @@ fn an_administrator_sees_it_all_and_ends_it() {
         assert_eq!(view["resources"]["total"], 1);
         let jti = view["rpts"]["rows"][0]["jti"].clone();
         assert!(!view.to_string().contains(rpt));
-        let held = at.get("/admin-api/users?user=pat").await.is(200);
-        assert_eq!(held["uma"]["held"][0]["jti"], jti, "{held}");
         let counted = at.get("/admin-api/uma/monitor").await.is(200);
         assert_eq!(counted["totals"]["rpts"], 1, "{counted}");
         ask("revoke-rpt", json!({ "rpt": jti })).await.is(200);
         ask("revoke-rpt", json!({ "rpt": jti })).await.is(400);
         assert!(!is_active(&at, &pat, rpt).await);
+        let person = at.get("/admin-api/users?user=pat").await.is(200);
+        assert_eq!(person["uma"]["user"], "pat", "{person}");
+        assert_eq!(person["uma"]["held"], json!([]));
 
         // The application's own requests that wait.
         let gone = json!({ "owner": "rs", "share": first });

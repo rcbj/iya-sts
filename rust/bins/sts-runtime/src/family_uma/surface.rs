@@ -184,6 +184,7 @@ fn described(call: &Call<'_>) -> Result<Map<String, Json>, Response> {
 }
 
 /// `POST /uma/rreg`.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn register(call: &Call<'_>) -> Response {
     done(try_register(call))
 }
@@ -243,6 +244,7 @@ fn try_register(call: &Call<'_>) -> Result<Response, Response> {
 }
 
 /// `GET /uma/rreg`.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn list(call: &Call<'_>) -> Response {
     let caller = match admit(call) {
         Ok(caller) => caller,
@@ -276,6 +278,7 @@ fn located(call: &Call<'_>) -> Result<(Caller, Json), Response> {
 }
 
 /// `GET /uma/rreg/{id}`.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn read(call: &Call<'_>) -> Response {
     match located(call) {
         Ok((_, row)) => answer(200, &description::describe(&row)),
@@ -284,6 +287,7 @@ pub(super) fn read(call: &Call<'_>) -> Response {
 }
 
 /// `PUT /uma/rreg/{id}`.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn update(call: &Call<'_>) -> Response {
     done(try_update(call))
 }
@@ -332,6 +336,7 @@ fn try_update(call: &Call<'_>) -> Result<Response, Response> {
 }
 
 /// `DELETE /uma/rreg/{id}`.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn delete(call: &Call<'_>) -> Response {
     let (caller, row) = match located(call) {
         Ok(found) => found,
@@ -361,6 +366,7 @@ pub(super) fn delete(call: &Call<'_>) -> Response {
 
 /// `POST /uma/perm`: the ticket a resource server hands to whoever it
 /// turned away.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn permission(call: &Call<'_>) -> Response {
     let caller = match admit(call) {
         Ok(caller) => caller,
@@ -404,6 +410,7 @@ pub(super) fn permission(call: &Call<'_>) -> Response {
 }
 
 /// A path of this API's asked with a verb it does not take.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn unsupported(call: &Call<'_>) -> Response {
     if let Some(off) = off(call.uma) {
         return off;
@@ -423,6 +430,7 @@ pub(super) fn unsupported(call: &Call<'_>) -> Response {
 }
 
 /// `metadata()`: the authorization server's document, and what UMA adds.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn metadata(uma: &Uma, base: &str) -> Json {
     let mut out = uma.shared.deps.oauth.document_at(base, true);
     if let Some(held) = out.as_object_mut() {
@@ -441,6 +449,7 @@ pub(super) fn metadata(uma: &Uma, base: &str) -> Json {
 }
 
 /// `GET /.well-known/uma2-configuration`.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn discovery(call: &Call<'_>) -> Response {
     discovery_at(call.uma, &call.sent.base)
 }
@@ -455,6 +464,7 @@ fn discovery_at(uma: &Uma, base: &str) -> Response {
 
 /// The same with `/realm/<id>` after it, for a client that puts the issuer's
 /// path behind the well-known one.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn discovery_of_realm(call: &Call<'_>) -> Response {
     let sent = call.sent;
     let rest = sent.path.strip_prefix(METADATA_PATH).unwrap_or("");
@@ -502,6 +512,7 @@ fn overview(uma: &Uma, base: &str) -> Json {
 }
 
 /// `GET /uma`: the description page, or the document it draws.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn describe(call: &Call<'_>) -> Response {
     let sent = call.sent;
     let info = overview(call.uma, &sent.base);

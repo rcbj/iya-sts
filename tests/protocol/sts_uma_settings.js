@@ -44,6 +44,7 @@ let RS = "";
 let CLIENT = "";
 let OWNER = "";
 let PARTY = "";
+let OTHER = "";
 let pat = "";
 let photo = "";
 const SECRETS = {};
@@ -138,7 +139,8 @@ async function setUp() {
   CLIENT = "ums-client-" + K.STAMP;
   OWNER = "ums-olive-" + K.STAMP;
   PARTY = "ums-pat-" + K.STAMP;
-  for (const who of [OWNER, PARTY]) {
+  OTHER = "ums-quinn-" + K.STAMP;
+  for (const who of [OWNER, PARTY, OTHER]) {
     await K.person(realm, who, PASSWORD);
   }
   for (const one of [[RS, ["client_credentials", "password"], ["oauth2"]],
@@ -350,17 +352,37 @@ async function edited() {
     log.debug("Leaving act().");
     return r;
   };
-  // With whoever's claim `mail` is this, which the directory answers.
-  const mail = await K.send(api("/users?user=" + PARTY));
+  // A share by a gathered claim, which the text makes a rule about what the
+  // directory holds.
   const made = await act({ action: "share", resource: diary,
-    scope: ["view"], recipientKind: "claim", claim: "mail",
-    recipient: PARTY + "@example.net" });
+    scope: ["view"], recipientKind: "claim", claim: "uid",
+    recipient: PARTY });
   assert.strictEqual(made.status, HttpStatus.OK, JSON.stringify(made.json));
-  log.info("ALFA " + JSON.stringify(made.json).slice(0, 6000));
-  log.info("USER " + mail.text.slice(0, 3000));
+  const shut = await act({ action: "alfa", alfa: "namespace x { }" });
   await K.set(realm, "uma.ownerAlfaEditing", true);
   const seen = await portal.api("GET", "/account-api/shared");
-  log.info("SEEN " + JSON.stringify(seen.json).slice(0, 6000));
+  const alfa = String((seen.json && seen.json.alfa) || "");
+  const written = alfa.replace("urn:sts:xacml:uma:claim:uid", "uid");
+  assert.notStrictEqual(written, alfa, "the text names the claim: " + alfa);
+  const kept = await act({ action: "alfa", alfa: written });
+  await K.unset(realm, "uma.ownerAlfaEditing");
+  check("O5. a document is edited as text only under uma.ownerAlfaEditing",
+        function () {
+    assert.strictEqual(shut.status, HttpStatus.FORBIDDEN,
+                       JSON.stringify(shut.json));
+    assert.strictEqual(kept.status, HttpStatus.OK, JSON.stringify(kept.json));
+  });
+  const read = await asks(PARTY, ["view"], token, diary);
+  const other = await asks(OTHER, ["view"], token, diary);
+  await K.set(realm, "uma.requestingPartyAttributes", "mail");
+  const unread = await asks(PARTY, ["view"], token, diary);
+  await K.unset(realm, "uma.requestingPartyAttributes");
+  check("O6. an owner's rule reads the directory's attributes that " +
+        "uma.requestingPartyAttributes names, and no other", function () {
+    assert.strictEqual(read.status, HttpStatus.OK, K.shown(read));
+    refusedWith(other, HttpStatus.FORBIDDEN, "request_denied");
+    assert.strictEqual(unread.status, HttpStatus.FORBIDDEN, K.shown(unread));
+  });
   log.debug("Leaving edited().");
 }
 
@@ -375,4 +397,4 @@ async function test() {
   log.debug("Leaving test().");
 }
 
-K.main(test, 12);
+K.main(test, 15);

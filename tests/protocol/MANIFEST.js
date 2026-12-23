@@ -3245,6 +3245,11 @@ const JOBS = [
   // other three are sts_uma_codes.js's).
   { file: 'sts_uma_settings.js', browser: false, local: true,
     optIn: '444' },
+  // What else decides a UMA permission (#444): the fine-grained and the
+  // issuance policy, an obligation nobody can discharge, a withdrawal
+  // (uma_grant F, I, X2, R1, N4).
+  { file: 'sts_uma_layers.js', browser: false, local: true,
+    optIn: '444' },
   // #293 WP1 (2026-10-13): clients an administrator created through
   // /admin-api, in a development and a product realm — the device grant
   // for a client declaring it (and refused one that does not), PAR required

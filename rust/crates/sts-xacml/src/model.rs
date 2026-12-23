@@ -386,7 +386,7 @@ impl XacmlError {
         }
     }
 
-    /// The same, saying which attribute it is.
+    /// The same, saying which attribute it is. A hot path: no span.
     pub fn naming(mut self, category: &str, attribute_id: &str) -> XacmlError {
         self.missing = Some(Box::new(MissingAttribute {
             category: category.to_string(),

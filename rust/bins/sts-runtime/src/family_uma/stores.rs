@@ -44,7 +44,7 @@ pub enum State {
 }
 
 impl State {
-    /// A plain table, so it carries no span.
+    /// A hot path and a plain table: no span.
     pub fn name(self) -> &'static str {
         match self {
             State::Issued => "issued",

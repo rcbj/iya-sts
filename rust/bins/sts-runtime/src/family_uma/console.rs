@@ -303,10 +303,8 @@ impl Uma {
     // The decisions counted at this enforcement point.
     fn counted(&self) -> Json {
         let monitor = &self.shared.deps.watch.monitor;
-        let rows = monitor.rows(&realm::current_id()).into_iter();
-        rows.filter(|row| row["id"] == "uma")
-            .next()
-            .unwrap_or_default()
+        let mut rows = monitor.rows(&realm::current_id()).into_iter();
+        rows.find(|row| row["id"] == "uma").unwrap_or_default()
     }
 
     // `view()`.

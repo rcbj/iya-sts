@@ -6,7 +6,7 @@
 //! The running family, asked over HTTP: a resource server, a client and the
 //! people who own and ask.
 
-use base64::engine::general_purpose::STANDARD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use serde_json::{json, Value as Json};
 use sts_guards::databases::Database;
@@ -26,7 +26,9 @@ const FORM: &str = "application/x-www-form-urlencoded";
 
 trait Said {
     /// Its body, where it is of this status.
+    #[track_caller]
     fn is(self, status: u16) -> Json;
+    #[track_caller]
     fn is_refused(&self, status: u16, error: &str);
 }
 

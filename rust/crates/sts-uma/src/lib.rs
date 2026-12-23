@@ -11,6 +11,8 @@
 //! those, and holds what this crate decides to one request at a time.
 
 #![forbid(unsafe_code)]
+// A refusal is the answer it is sent as, and is the rare path.
+#![allow(clippy::result_large_err)]
 
 pub mod claims;
 pub mod description;

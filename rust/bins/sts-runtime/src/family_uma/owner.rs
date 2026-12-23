@@ -116,7 +116,7 @@ impl Uma {
             .unwrap_or_default()
     }
 
-    // A share as a page draws it.
+    // A share as a page draws it, once for each: a hot path, no span.
     pub(super) fn drawn(&self, share: &Share) -> Json {
         share.to_json(|subject| self.name_of(subject))
     }
@@ -158,6 +158,7 @@ impl Uma {
     }
 
     // The owner to this act alone, until its operation has ended.
+    #[tracing::instrument(level = "debug", skip(self))]
     pub(super) fn mine(&self, owner: &str) -> Result<Mine, Refused> {
         let rt = Handle::current();
         turn::of(&self.shared, &rt, owner)
@@ -286,8 +287,9 @@ impl Uma {
         )?;
         let party = js::member(waiting, "requestingParty");
         let expires = document::date_time(self.stores.now() + APPROVAL_S);
-        let mut at = document::approval_place(&policy);
-        for one in Permission::of(waiting.get("permissions")) {
+        let first = document::approval_place(&policy);
+        let asked = Permission::of(waiting.get("permissions"));
+        for (at, one) in (first..).zip(asked) {
             let share = Share {
                 id: random_id(9),
                 resource: one.resource,
@@ -301,7 +303,6 @@ impl Uma {
                 .rule()
                 .map_err(|why| refused(codes::STS_UMA_0309, why))?;
             policy.rules.insert(at, rule);
-            at += 1;
         }
         self.write_document(owner, PolicyNode::Policy(policy), &version)
     }

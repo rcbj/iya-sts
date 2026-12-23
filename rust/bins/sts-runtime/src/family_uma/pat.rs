@@ -46,7 +46,7 @@ pub struct Caller {
 }
 
 impl Caller {
-    /// A plain table, so it carries no span.
+    /// A hot path and a plain table: no span.
     pub fn owner_kind(&self) -> &'static str {
         if self.is_application {
             "application"

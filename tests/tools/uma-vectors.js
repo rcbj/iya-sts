@@ -118,8 +118,6 @@ function clientScopes() {
   });
 }
 
-// A day no month has is not here: Node rolls it into the next month, and the
-// crate refuses it.
 function forms() {
   const base = { resource: 'photo', scopes: ['view'],
                  recipientKind: 'person', recipient: 'bob' };

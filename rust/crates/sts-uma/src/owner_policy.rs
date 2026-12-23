@@ -508,7 +508,7 @@ pub fn starting(owner: &str) -> Result<PolicyNode, String> {
     templates::build(TEMPLATE, &json!({ "owner": owner }), "uma-owner")
 }
 
-/// The id every owner's document has. A plain name: no span.
+/// The id every owner's document has. A hot path: no span.
 pub fn policy_id(owner: &str) -> String {
     templates::uma_owner_policy_id(owner)
 }
@@ -524,7 +524,7 @@ fn next_version(version: &str) -> String {
     format!("{major}.{}", minor.parse::<u64>().map_or(1, |n| n + 1))
 }
 
-/// `countRules()`. A walk over the document: no span.
+/// `countRules()`. A hot path: no span.
 pub fn count_rules(node: &PolicyNode) -> usize {
     match node {
         PolicyNode::Policy(policy) => policy.rules.len(),
@@ -591,7 +591,7 @@ pub fn withdrawn(policy: &mut Policy, id: &str) -> Option<Share> {
 
 /// Where an approval goes: right after the owner's own rule, so before the
 /// share that asks each time, whose obligation it answers.
-/// One comparison: no span.
+/// A hot path of one comparison: no span.
 pub fn approval_place(policy: &Policy) -> usize {
     usize::from(policy.rules.first().is_some_and(|r| r.id == SELF_RULE))
 }
@@ -724,6 +724,27 @@ mod tests {
         assert_eq!(good.recipient, Recipient::Person("urn:uuid:ann".into()));
         assert_eq!(good.expires, "2030-03-18T23:59:59Z");
         assert!(good.ask_me);
+    }
+
+    #[test]
+    fn a_day_the_calendar_does_not_have_ends_no_share() {
+        for no_day in [
+            "2030-02-31",
+            "2030-04-31",
+            "2031-02-29",
+            "2030-02-31T10:00:00Z",
+            "2030-02-31T10:00",
+        ] {
+            let one = form("realm", "", &[("expires", no_day)]);
+            let refused = asked(&one).unwrap_err();
+            assert_eq!(refused.code, codes::STS_UMA_0305, "{no_day}");
+            assert_eq!(
+                refused.why, "The expiry must be a date in the future.",
+                "{no_day}"
+            );
+        }
+        let leap = form("realm", "", &[("expires", "2032-02-29")]);
+        assert_eq!(asked(&leap).unwrap().expires, "2032-02-29T23:59:59Z");
     }
 
     #[test]

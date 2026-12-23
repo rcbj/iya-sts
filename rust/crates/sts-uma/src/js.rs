@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! Values as the service's other half reads them: a row of a store may have
-//! been written by either. Each is one look at one value on every request,
-//! so none carries a span (the logging rule's exemption).
+//! been written by either. Each is one look at one value on every request: a
+//! hot path, whose functions carry no span.
 
 use serde_json::Value as Json;
 

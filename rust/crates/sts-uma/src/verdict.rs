@@ -28,7 +28,7 @@ pub enum Layer {
 }
 
 impl Layer {
-    /// A plain table, so it carries no span.
+    /// A hot path and a plain table: no span.
     pub fn name(self) -> &'static str {
         match self {
             Layer::Realm => "realm",
@@ -50,7 +50,7 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    /// A plain table, so it carries no span.
+    /// A hot path and a plain table: no span.
     pub fn name(self) -> &'static str {
         match self {
             Outcome::Permit => "permit",
@@ -78,7 +78,7 @@ pub struct Verdict {
 }
 
 impl Verdict {
-    /// A plain constructor, so it carries no span.
+    /// A hot path and a plain constructor: no span.
     pub fn new(
         outcome: Outcome,
         layer: Layer,
@@ -97,7 +97,7 @@ impl Verdict {
         }
     }
 
-    /// It could not be decided. A plain constructor: no span.
+    /// It could not be decided. A hot path: no span.
     pub fn fault(layer: Layer, code: ErrorCode, why: String) -> Verdict {
         Verdict::new(Outcome::Fault, layer, Some(code), why)
     }
