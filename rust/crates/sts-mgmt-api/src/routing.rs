@@ -121,6 +121,15 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::SetUserPassword
         | Operation::ResetUserPassword
         | Operation::IssuePasswordResetLink
+        | Operation::IssueActivationLink
+        | Operation::SetUserServiceAccount
+        | Operation::AddServiceAccountOwner
+        | Operation::RemoveServiceAccountOwner
+        | Operation::SetServiceAccountDestination
+        | Operation::SetUserAttribute
+        | Operation::AddUserAttributeValue
+        | Operation::RemoveUserAttributeValue
+        | Operation::UpdateUserFields
         | Operation::ClearUserAuthenticatorApp
         | Operation::ClearUserBackupCodes
         | Operation::ClearUserSecurityKey
@@ -185,6 +194,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetRoles
         | Operation::PreviewRoleIssuance
         | Operation::GetOwnership
+        | Operation::GetServiceAccounts
         | Operation::SetOwnerProtected
         | Operation::GetNewRoleForm
         | Operation::SetRoleMembershipMode
@@ -232,7 +242,53 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::SavePostLoginPolicy
         | Operation::ResetPostLoginPolicy
         | Operation::GetPolicies
-        | Operation::GetConfigDump => Some(Handler::View),
+        | Operation::GetConfigDump
+        | Operation::GetXacml
+        | Operation::GetXacmlPolicies
+        | Operation::GetXacmlEditor
+        | Operation::GetXacmlDecision
+        | Operation::GetXacmlMonitor
+        | Operation::CreateXacmlPolicy
+        | Operation::ImportXacmlAlfa
+        | Operation::EnableXacmlPolicy
+        | Operation::DisableXacmlPolicy
+        | Operation::SetXacmlRootPolicy
+        | Operation::DeleteXacmlPolicy
+        | Operation::EditXacmlPolicy
+        | Operation::AddXacmlRule
+        | Operation::EditXacmlMatch
+        | Operation::RemoveXacmlNode
+        | Operation::AddXacmlTargetClause
+        | Operation::AddXacmlAlternative
+        | Operation::AddXacmlMatch
+        | Operation::EditXacmlRule
+        | Operation::AddXacmlCondition
+        | Operation::SetXacmlApply
+        | Operation::SetXacmlValue
+        | Operation::SetXacmlDesignator
+        | Operation::SetXacmlVariable
+        | Operation::AddXacmlArgument
+        | Operation::EditXacmlApply
+        | Operation::EditXacmlValue
+        | Operation::EditXacmlDesignator
+        | Operation::AddXacmlRuleObligation
+        | Operation::AddXacmlPolicyObligation
+        | Operation::AddXacmlRuleAdvice
+        | Operation::AddXacmlPolicyAdvice
+        | Operation::EditXacmlObligation
+        | Operation::AddXacmlAssignment
+        | Operation::AddXacmlPolicyToSet
+        | Operation::AddXacmlPolicySetToSet
+        | Operation::AddXacmlPolicyReference
+        | Operation::AddXacmlPolicySetReference
+        | Operation::EditXacmlReference
+        | Operation::AddXacmlVariable
+        | Operation::RenameXacmlVariable
+        | Operation::SetXacmlExpressionSelector
+        | Operation::EditXacmlSelector
+        | Operation::SetXacmlExpressionFunction
+        | Operation::EditXacmlFunctionReference
+        | Operation::EditXacmlAssignment => Some(Handler::View),
         Operation::GetTlsConnection => Some(Handler::TlsConnection),
         Operation::CreateGroup
         | Operation::AddGroupMember
@@ -432,7 +488,8 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/policies/:action"
         | "/admin-api/sessions/:action"
         | "/admin-api/logout/:action"
-        | "/admin-api/userinfo-claims/:action" => Some(Handler::View),
+        | "/admin-api/userinfo-claims/:action"
+        | "/admin-api/xacml/:action" => Some(Handler::View),
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"
         | "/admin-api/gnap/:action"

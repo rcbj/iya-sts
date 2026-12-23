@@ -570,7 +570,7 @@ async function build(ROOT) {
   const peopleActions = new AdminActions(Object.assign(
     AdminActions.defaultDeps(),
     { auditLog: auditPort, applications: appsPort, roles: roles, rbac: rbac,
-      credentials: credPort, accountState: accountState,
+      credentials: credPort, accountState: accountState, stats: statsPort,
       accountSignals: rec.object('accountSignals',
                                  req('ssf/account_signals')),
       serviceAccounts: rec.object('serviceAccounts',
@@ -578,6 +578,7 @@ async function build(ROOT) {
       serviceAccountPolicy: rec.object('serviceAccountPolicy',
                                        req('common/service_account_policy'))
     }));
+  peopleActions.setLogoutReader(logoutPort);
   peopleActions.setDirectoryWriter(rec.fn('directory', 'createUser',
                                           ldap.createUser));
   peopleActions.setGroupWriter(rec.object('groups', {
@@ -643,6 +644,46 @@ async function build(ROOT) {
     function () {
       return false;
     });
+  // A person made a service account, its owners and its destination, asked
+  // by an administrator who has a name (the rule that an owner does not
+  // remove themselves reads it).
+  const service = function (body) {
+    const ctx = { actor: 'vectors', via: 'api',
+                  admin: { username: 'vectors' } };
+    rec.step(steps, 'users', 'usersAction', { body: body }, function () {
+      return peopleActions.usersAction(body, ctx);
+    });
+  };
+  service({ action: 'set-service-account', serviceAccount: true });
+  service({ action: 'set-service-account', user: 'frank' });
+  service({ action: 'set-service-account', user: 'frank',
+            owners: ['nobody-here'] });
+  service({ action: 'set-service-account', user: 'frank',
+            serviceAccount: 'true', owners: 'dora\nemil' });
+  service({ action: 'set-service-account', user: 'frank',
+            owners: ['dora', 'emil'], evidence: ' asked by the owner ' });
+  service({ action: 'set-service-account', user: 'frank',
+            serviceAccount: false });
+  service({ action: 'set-service-account', user: 'frank', owners: [] });
+  service({ action: 'set-service-account', user: 'ghost-person',
+            owners: ['dora'] });
+  service({ action: 'add-service-account-owner', user: 'svc-one',
+            owner: 'emil' });
+  service({ action: 'add-service-account-owner', user: 'svc-one',
+            owner: 'emil' });
+  service({ action: 'add-service-account-owner', user: 'svc-one',
+            owner: 'svc-one' });
+  service({ action: 'add-service-account-owner', user: 'dora',
+            owner: 'emil' });
+  service({ action: 'remove-service-account-owner', user: 'svc-one',
+            owner: 'nobody-here' });
+  service({ action: 'remove-service-account-owner', user: 'svc-one',
+            owner: 'uid=emil,' + ldap.usersDn() });
+  service({ action: 'set-service-account-destination', user: 'svc-one',
+            destination: 'cn=no-such-place', secretName: 'svc-one' });
+  service({ action: 'set-service-account-destination', user: 'svc-one',
+            destination: 'cn=no-such-place' });
+  service({ action: 'set-service-account-destination', user: 'svc-one' });
   users({ action: 'fly' });
   const groups = function (body) {
     rec.step(steps, 'groups', 'groupsAction', { body: body }, function () {

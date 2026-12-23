@@ -280,7 +280,25 @@ impl Replication {
     /// Pulls and applies everything after the last row seen. One pull at a
     /// time: a pull asked for while one runs waits for it, then runs.
     pub async fn pull(&self) -> Result<i64, String> {
-        let _one = self.running.lock().await;
+        let turn = self.running.lock().await;
+        self.pull_in(turn).await
+    }
+
+    /// The same, unless one that began after pull number `need` has finished
+    /// by the time it is this caller's turn: readers that wait together
+    /// share one.
+    async fn pull_past(&self, need: u64) -> Result<(), String> {
+        let turn = self.running.lock().await;
+        if self.state().last_completed_start_no > need {
+            return Ok(());
+        }
+        self.pull_in(turn).await.map(|_| ())
+    }
+
+    async fn pull_in(
+        &self,
+        _turn: tokio::sync::MutexGuard<'_, ()>,
+    ) -> Result<i64, String> {
         let Some(log) = self.driver.change_log() else {
             return Ok(0);
         };
@@ -584,7 +602,7 @@ impl Replication {
             // The pull goes on; only the reader stops waiting at the
             // deadline. A failed pull is the pull's to report.
             if let Ok(Err(e)) =
-                tokio::time::timeout(deadline - now, self.pull()).await
+                tokio::time::timeout(deadline - now, self.pull_past(need)).await
             {
                 tracing::debug!("a pull under a read barrier failed: {}", e);
             }

@@ -4,11 +4,12 @@
 //! OPENID FEDERATION ON `/admin-api` (`oidfed_api.ts`): the page's view and
 //! the acts.
 //!
-//! **AN ACT ASKS OTHER ENTITIES BEFORE IT TAKES A TURN.** A request of
-//! `/admin-api` holds the management API's registers until it is answered,
-//! and an entity may take as long as it likes. So an act gives that turn
-//! back first, waits for what it asks outside every lock and unit of work,
-//! and then decides over the register as it stands, one act at a time.
+//! **AN ACT ASKS OTHER ENTITIES BEFORE IT TAKES A TURN.** An entity may take
+//! as long as it likes, so an act waits for what it asks outside every lock
+//! and unit of work, the management API's turn given up meanwhile
+//! ([`sts_core::unit::outside`]), and then decides over the register as it
+//! stands, one act at a time. Nothing that has this family's turn takes the
+//! management API's, so the two are always taken in one order.
 
 use std::sync::Arc;
 
@@ -64,7 +65,6 @@ impl Oidfed {
         }
         let mut body = asked.body.as_object().cloned().unwrap_or_default();
         body.insert("action".to_string(), json!(asked.action));
-        crate::admin_api::leave_turn();
         Some(match Box::pin(self.act(&here, &entity, &body)).await {
             Ok(mut answer) => {
                 answer.insert("ok".to_string(), json!(true));

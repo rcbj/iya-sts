@@ -24,6 +24,7 @@ use std::process::{Child, Command};
 
 use mysql_async::prelude::Queryable as _;
 use serde_json::{json, Value as Json};
+use sts_guards::databases;
 
 use super::super::LiveDir;
 use super::tests::{product, started, Scratch};
@@ -54,15 +55,11 @@ impl Engine {
         }
     }
 
-    /// The names of its URL and of its certificate's file.
-    fn variables(self) -> (&'static str, &'static str) {
+    /// What its tests' databases are made from.
+    fn given(self) -> databases::Database {
         match self {
-            Engine::Postgres => {
-                ("STS_TEST_SEED_DATABASE_URL", "STS_TEST_SEED_DATABASE_CA")
-            }
-            Engine::Mariadb => {
-                ("STS_TEST_SEED_MARIADB_URL", "STS_TEST_SEED_MARIADB_CA")
-            }
+            Engine::Postgres => databases::Database::Seed,
+            Engine::Mariadb => databases::Database::SeedMariadb,
         }
     }
 }
@@ -97,11 +94,7 @@ struct Database {
 
 impl Database {
     async fn new(engine: Engine) -> Option<Database> {
-        let (named, _) = engine.variables();
-        let Ok(from) = std::env::var(named) else {
-            eprintln!("{named} is not set: not checked");
-            return None;
-        };
+        let from = engine.given().address()?;
         let (server, template) = from.rsplit_once('/').unwrap();
         let run = sts_crypto::random::random_uuid().unwrap();
         let name = format!("seed_{}", run.replace('-', ""));
@@ -218,8 +211,7 @@ fn operator(kept: &Kept, scratch: &Scratch, kind: (&str, bool)) -> Json {
     if let Kept::Database(d) = kept {
         out["persistence"]["mode"] = json!(d.engine.name());
         out["persistence"]["databaseUrl"] = json!(d.url);
-        let (_, ca) = d.engine.variables();
-        let ca = std::env::var(ca).expect("it is set beside the URL");
+        let ca = d.engine.given().certificate();
         out["persistence"]["databaseTlsCaFile"] = json!(ca);
         out["keys"]["source"] = json!("persisted");
         out["keys"]["kekProvider"] = json!("file");

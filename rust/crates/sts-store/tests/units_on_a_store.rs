@@ -587,6 +587,9 @@ async fn units_over_files_and_over_nothing() {
     let there = |n: &str| q.directory.entry_at(REALM, &dn(n)).is_some();
     assert_eq!((there("1"), there("2"), there("3")), (false, true, true));
     assert_eq!(q.settings.runtime_overrides().get(ORG), Some(&json!("2")));
+    // Neither has a flush to come, which would write into it again.
+    q.persistence.stop().await.unwrap();
+    p.persistence.stop().await.unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 
     let p = process_with(StoreMode::Memory, None, true);

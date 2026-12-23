@@ -68,11 +68,11 @@ async fn node_saw(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_node_node_and_a_rust_node_agree_on_who_leads() {
-    let (Ok(url), Ok(image)) = (
-        std::env::var("STS_TEST_DATABASE_URL"),
-        std::env::var("STS_NODE_INTEROP_IMAGE"),
-    ) else {
-        eprintln!("STS_TEST_DATABASE_URL or STS_NODE_INTEROP_IMAGE unset");
+    let Ok(image) = std::env::var("STS_NODE_INTEROP_IMAGE") else {
+        eprintln!("STS_NODE_INTEROP_IMAGE unset: not checked");
+        return;
+    };
+    let Some(url) = sts_guards::databases::Database::Postgres.address() else {
         return;
     };
     let store = Arc::new(PostgresDriver::new(&url, false, 2).unwrap());

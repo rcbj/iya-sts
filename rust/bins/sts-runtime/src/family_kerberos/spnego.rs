@@ -23,7 +23,7 @@ use sts_authn::ports as authn;
 use sts_authn_api::flow::Call;
 use sts_core::errors::codes;
 use sts_core::realm as ambient;
-use sts_core::realm_store::{RealmMap, RealmView, Retain, StoreSpec};
+use sts_core::realm_store::{RealmMap, RealmView, Reason, Retain, StoreSpec};
 use sts_credentials::totp::encode_uri_component;
 use sts_http::error_page::{self, DiagnosticRow, ErrorPageSpec};
 use sts_http::i18n::Translator;
@@ -106,16 +106,25 @@ impl Stores {
                 })),
                 ..StoreSpec::persisted(name)
             };
-            RealmMap::new(&deps.lifecycle, &deps.handles, spec)
+            spec
         };
+        let stored = |spec| RealmMap::new(&deps.lifecycle, &deps.handles, spec);
         Stores {
-            replays: made("krb5.replayCache", None, "krb5.clockSkew", 2000),
-            pending: made(
+            replays: stored(StoreSpec {
+                // Seen by one request alone until it is committed, the row
+                // would be made by each that brings the same Authenticator,
+                // and the first of the refused undo the accepted one.
+                independent: Some(Reason::new(
+                    "an Authenticator that was seen stays seen",
+                )),
+                ..made("krb5.replayCache", None, "krb5.clockSkew", 2000)
+            }),
+            pending: stored(made(
                 "spnego.pending",
                 Some("at"),
                 "krb5.spnegoPendingTtlSeconds",
                 1000,
-            ),
+            )),
             one: Mutex::default(),
         }
     }

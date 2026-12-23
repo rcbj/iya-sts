@@ -627,7 +627,7 @@ impl Method {
                 spiffe: self.spiffe.clone(),
                 caller: caller.clone(),
             };
-            match self.as_unit(work(call, message)).await {
+            match self.as_unit(Box::pin(work(call, message))).await {
                 Ok(answer) => {
                     self.record(Some(&caller), Ok(json!({})));
                     Ok(Response::new(answer))

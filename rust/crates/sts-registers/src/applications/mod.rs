@@ -22,7 +22,7 @@
 //! WHAT REPLACED WHAT (brief-phase3, DESIGN section 4):
 //!
 //! * the SLOT `setDirectory()` is gone: the register holds the directory
-//!   (`Arc<Mutex<Directory>>`) and the five functions `ldap_server.js`
+//!   (`Arc<SharedDirectory>`) and the five functions `ldap_server.js`
 //!   fills the slot with are [`store`]'s methods over it;
 //! * the slot `setFgaLifecycle()` STAYS a slot ([`FgaLifecycle`]): the
 //!   XACML family fills it later, and until it does an application is
@@ -62,11 +62,12 @@ pub mod write;
 
 pub mod ports;
 
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
+use self::checks::values::{NoSources, ValueSources};
 use serde_json::{Map, Value};
 use sts_core::errors::ErrorCode;
-use sts_directory::Directory;
+use sts_directory::shared::SharedDirectory;
 
 pub use record::{Fields, Record};
 pub use tables::Tables;
@@ -174,10 +175,11 @@ pub trait FgaLifecycle: Send + Sync {
 
 /// The register.
 pub struct ApplicationRegistry {
-    directory: Option<Arc<Mutex<Directory>>>,
+    directory: Option<Arc<SharedDirectory>>,
     env: Arc<dyn AppEnv>,
     effects: Arc<dyn AppEffects>,
     fga: RwLock<Option<Arc<dyn FgaLifecycle>>>,
+    sources: OnceLock<Arc<dyn ValueSources>>,
     /// `pendingCredentialWrites`: the credential changes written and not
     /// yet announced, by realm and identifier, in the order first written.
     pending: Mutex<Vec<write::PendingCredentialWrite>>,
@@ -200,7 +202,7 @@ impl ApplicationRegistry {
     /// write is refused (STS-REG-0002).
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(
-        directory: Option<Arc<Mutex<Directory>>>,
+        directory: Option<Arc<SharedDirectory>>,
         env: Arc<dyn AppEnv>,
         effects: Arc<dyn AppEffects>,
     ) -> ApplicationRegistry {
@@ -209,8 +211,22 @@ impl ApplicationRegistry {
             env,
             effects,
             fga: RwLock::new(None),
+            sources: OnceLock::new(),
             pending: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Gives the register what its value checks ask of other modules, once.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_value_sources(&self, sources: Arc<dyn ValueSources>) {
+        if self.sources.set(sources).is_err() {
+            tracing::warn!("a register's value sources were given twice");
+        }
+    }
+
+    // A hot path (asked of every value written), so it carries no span.
+    pub(crate) fn sources(&self) -> &dyn ValueSources {
+        self.sources.get().map_or(&NoSources, |held| held.as_ref())
     }
 
     /// `setFgaLifecycle(hooks)`: installs the slot, or empties it.

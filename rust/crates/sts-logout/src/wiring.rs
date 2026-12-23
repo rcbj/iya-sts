@@ -33,6 +33,7 @@ use sts_authn::Sessions;
 use sts_core::mode::Mode;
 use sts_core::realm::RealmRegistry;
 use sts_core::settings::{SettingValue, Settings};
+use sts_oauth::grant_signals::Act;
 
 use crate::door::{SignOutDoor, SignOutPages};
 use crate::js::{or_empty, string_of, truthy};
@@ -405,8 +406,13 @@ impl StatsPort for TokensPort {
                 false
             };
             let realm = sts_core::realm::current_id();
-            let none =
-                register.revoke_where(&realm, &collect, "", now_ms() as i64);
+            let none = register.revoke_where(
+                &realm,
+                &collect,
+                "",
+                Act::default(),
+                now_ms() as i64,
+            );
             debug_assert_eq!(none, 0);
         }
         let rows = seen.into_inner().unwrap_or_default();
@@ -432,13 +438,14 @@ impl StatsPort for TokensPort {
         out
     }
 
-    fn revoke(&self, jti: &str, why: &str, _opts: &Value) -> bool {
+    fn revoke(&self, jti: &str, why: &str, opts: &Value) -> bool {
+        let entity = opts["initiatingEntity"].as_str().unwrap_or("");
         match &self.register {
             Some(r) => r.revoke(
                 &sts_core::realm::current_id(),
                 jti,
                 why,
-                false,
+                Act::by(entity),
                 now_ms() as i64,
             ),
             None => false,

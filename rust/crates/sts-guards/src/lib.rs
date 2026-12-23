@@ -29,6 +29,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod databases;
+
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::fs;

@@ -373,6 +373,19 @@ struct OpenRefusal {
 /// What a re-homing before the class check sealed whatever it moved under.
 const REHOMED_CLASS: &str = "rehomed";
 
+/// Rows taken to be written, owed again if the writer goes away: a request
+/// is dropped at any wait.
+struct Owed<'a> {
+    keys: &'a DataKeys,
+    rows: Vec<(String, String)>,
+}
+
+impl Drop for Owed<'_> {
+    fn drop(&mut self) {
+        self.keys.state().dirty.extend(self.rows.drain(..));
+    }
+}
+
 impl DataKeys {
     /// A keystore holding no key-encryption key: nothing seals.
     pub fn none() -> Arc<DataKeys> {
@@ -1134,7 +1147,9 @@ impl DataKeys {
                 return;
             }
         }
-        self.settle().await;
+        if let Err(e) = self.settle().await {
+            tracing::debug!("keystore: the digest key is still owed: {e}");
+        }
     }
 
     /// `dekRowText()`: this process's DEKs of one scope and realm.
@@ -1174,20 +1189,23 @@ impl DataKeys {
         json!({ "v": DEK_ROW_VERSION, "scope": scope, "realm": realm, "deks": deks })
     }
 
-    /// `settleDeks()`: every data-key row not yet in the store written, so
-    /// a writer of sealed values stores nothing before the keys it was
-    /// sealed under. A failed write is said (`STS-KEYS-0093`) and kept for
-    /// the next settle.
-    pub async fn settle(&self) {
+    /// `settleDeks()`: every data-key row not yet in the store written. A
+    /// WRITER OF SEALED VALUES ASKS FIRST, AND STORES NOTHING ON AN ERROR:
+    /// what is sealed under a key that is in no row opens nowhere after a
+    /// restart. The row stays owed, and is written by whoever asks next.
+    pub async fn settle(&self) -> Result<(), String> {
         let _one = self.writing.lock().await;
         let Some(driver) = self.driver.clone() else {
-            return;
+            return Ok(());
         };
-        let dirty: Vec<(String, String)> = {
-            let mut st = self.state();
-            std::mem::take(&mut st.dirty).into_iter().collect()
+        let mut refused = Ok(());
+        let mut owed = Owed {
+            keys: self,
+            rows: std::mem::take(&mut self.state().dirty)
+                .into_iter()
+                .collect(),
         };
-        for (scope, realm) in dirty {
+        while let Some((scope, realm)) = owed.rows.last().cloned() {
             let row_key = dek_row_key(&scope, &realm);
             let result = match self.wrap_pending(&scope, &realm).await {
                 Ok(()) => {
@@ -1195,6 +1213,7 @@ impl DataKeys {
                 }
                 Err(e) => Err(e),
             };
+            owed.rows.pop();
             match result {
                 Ok(Some(material)) => {
                     if let Err(e) = self.adopt(&row_key, &material, false) {
@@ -1204,17 +1223,21 @@ impl DataKeys {
                 }
                 Ok(None) => {}
                 Err(e) => {
-                    tracing::error!(
-                        "{}keystore: the \"{}\" data-key row could not be written: {}. What was sealed under its \
-                         new keys will not open after a restart until it is.",
+                    let why = format!(
+                        "{}keystore: the \"{}\" data-key row could not be \
+                         written: {}. Nothing sealed under its new keys is \
+                         stored until it is.",
                         tag(codes::STS_KEYS_0093),
                         row_key,
                         e
                     );
+                    tracing::error!("{}", why);
                     self.state().dirty.insert((scope, realm));
+                    refused = Err(why);
                 }
             }
         }
+        refused
     }
 
     async fn write_row(

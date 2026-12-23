@@ -7,6 +7,8 @@
 //! `postgres/schema.sql`: a store opens only for the key-encryption key it
 //! was sealed under.
 
+use sts_guards::databases::Database;
+
 use super::client_tests::Provider;
 use super::*;
 
@@ -185,8 +187,7 @@ async fn once_at_two_nodes(url: &str, units: bool) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn what_is_good_once_is_good_once_at_two_nodes() {
-    let Ok(url) = std::env::var("STS_TEST_FEDERATION_DATABASE_URL") else {
-        eprintln!("STS_TEST_FEDERATION_DATABASE_URL is not set: not checked");
+    let Some(url) = Database::Federation.address() else {
         return;
     };
     for units in [false, true] {

@@ -58,6 +58,30 @@ pub struct Reports<'a> {
     pub mode: &'a Mode,
 }
 
+// `bcp.enabled()`.
+fn bcp_on(settings: &Settings, mode: &Mode) -> bool {
+    let flag = |key: &str| settings.value_of(key).as_bool();
+    flag("oauth2.rfc9700")
+        || flag("oauth2.oauth21")
+        || !crate::authorization_servers::fapi_profile(settings).is_empty()
+        || mode.enforces_oauth_security_bcp()
+}
+
+// `implicitWaived()`.
+fn waived(settings: &Settings) -> bool {
+    let flag = |key: &str| settings.value_of(key).as_bool();
+    flag("oauth2.allowImplicitTokenResponses")
+        && !flag("oauth2.oauth21")
+        && crate::authorization_servers::fapi_profile(settings).is_empty()
+}
+
+/// `tokenResponsesAllowed()`: whether the authorization endpoint may answer
+/// with an access token.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn token_responses_allowed(settings: &Settings, mode: &Mode) -> bool {
+    !bcp_on(settings, mode) || waived(settings)
+}
+
 impl Reports<'_> {
     fn flag(&self, key: &str) -> bool {
         self.settings.value_of(key).as_bool()
@@ -75,18 +99,12 @@ impl Reports<'_> {
     /// `bcp.enabled()`.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn bcp_enabled(&self) -> bool {
-        self.flag("oauth2.rfc9700")
-            || self.oauth21()
-            || !self.fapi().is_empty()
-            || self.mode.enforces_oauth_security_bcp()
+        bcp_on(self.settings, self.mode)
     }
 
     /// `implicitWaived()`.
-    // A hot path, three settings; no span.
     pub(crate) fn implicit_waived(&self) -> bool {
-        self.flag("oauth2.allowImplicitTokenResponses")
-            && !self.oauth21()
-            && self.fapi().is_empty()
+        waived(self.settings)
     }
 
     /// `fapi.forbidsRotation()`: FAPI 2.0.

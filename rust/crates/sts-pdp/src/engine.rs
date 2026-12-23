@@ -79,6 +79,11 @@ impl Engine {
         self.store.snapshot(realm)
     }
 
+    /// A stored document, parsed and validated.
+    pub fn parsed(&self, document: &str) -> Result<Arc<PolicyNode>, String> {
+        self.store.parsed(document)
+    }
+
     /// The name of the policy in force: the setting, or the template's.
     pub fn policy_name(&self, realm: &str, kind: BuiltIn) -> String {
         let set = self.environment.value(realm, kind.setting());

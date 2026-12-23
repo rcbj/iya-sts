@@ -5180,6 +5180,7 @@ dependencies = [
  "sts-core",
  "sts-crypto",
  "sts-directory",
+ "sts-guards",
  "sts-model",
  "sts-store",
  "tokio",
@@ -5205,6 +5206,7 @@ dependencies = [
  "sts-credentials",
  "sts-crypto",
  "sts-directory",
+ "sts-guards",
  "sts-http",
  "sts-mgmt-api",
  "sts-model",
@@ -5244,6 +5246,7 @@ dependencies = [
  "serde_json",
  "sts-core",
  "sts-crypto",
+ "sts-guards",
  "sts-store",
  "tokio",
  "tracing",
@@ -5880,6 +5883,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-pap"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "indexmap 2.14.2",
+ "serde_json",
+ "sts-core",
+ "sts-pdp",
+ "sts-xacml",
+ "tracing",
+]
+
+[[package]]
 name = "sts-pdp"
 version = "0.1.0"
 dependencies = [
@@ -5979,6 +5995,7 @@ dependencies = [
  "sts-enroll",
  "sts-federation",
  "sts-gnap",
+ "sts-guards",
  "sts-http",
  "sts-kdc",
  "sts-kerberos",
@@ -5989,6 +6006,7 @@ dependencies = [
  "sts-oauth",
  "sts-oid4vc",
  "sts-oidfed",
+ "sts-pap",
  "sts-pdp",
  "sts-pki",
  "sts-policy",
@@ -6108,6 +6126,7 @@ dependencies = [
  "sts-cluster",
  "sts-core",
  "sts-crypto",
+ "sts-guards",
  "thiserror",
  "tokio",
  "tokio-postgres",
@@ -6151,6 +6170,7 @@ dependencies = [
  "sts-cluster",
  "sts-core",
  "sts-crypto",
+ "sts-guards",
  "sts-http",
  "sts-store",
  "tokio",

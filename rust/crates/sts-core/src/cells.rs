@@ -12,6 +12,10 @@
 //!   and settles a base that moved as the store declared ([`Settle`]).
 //! * [`publish`] puts every settled row into the shared copy under one lock.
 //!
+//! * **A row the unit wrote is not all it sees of it** where the store says
+//!   so ([`Settle::shows_others`]): what another unit has committed of the
+//!   same row since is in what it reads, settled as its commit would.
+//!
 //! **A base is compared by IDENTITY, not by value.** A row is an `Arc`, a
 //! write makes a new one, and a held base keeps its allocation, so a row put
 //! back to an equal value is still seen as moved, and the values need no
@@ -227,6 +231,14 @@ pub trait Settle<V>: Send + Sync {
         mine: Option<&V>,
         theirs: Option<&V>,
     ) -> Settled<V>;
+
+    /// Whether a unit reading a row it wrote sees what others have committed
+    /// of it since, settled with its own. For a store whose rows are several
+    /// facts, of which a unit writes one and asks another: a person's entry
+    /// has the time of their sign-in and whether they may sign in at all.
+    fn shows_others(&self) -> bool {
+        false
+    }
 }
 
 /// The default of every store: the later unit is refused.
@@ -411,9 +423,7 @@ pub struct Opening<V> {
     pub place: Place,
     pub cells: Arc<Cells<V>>,
     pub settle: Arc<dyn Settle<V>>,
-    /// Told each key the unit wrote as it is published, under the lock of
-    /// the rows. Told too of one whose write came to nothing, where another
-    /// writer's stands: a reader may have been shown the unit's.
+    /// Told each key as it is published, under the lock of the rows.
     pub published: Published,
     pub journal: Journal,
     pub there: StillThere,
@@ -454,8 +464,58 @@ impl<V> Staged<V> {
     /// The row the unit sees, recording nothing: for a value read hundreds
     /// of times a request, whose store refuses nobody over it.
     pub fn peek(&self, key: &str) -> Row<V> {
-        let own = self.slots().rows.get(key).and_then(Slot::row);
+        let own = self.own(&mut self.slots(), key);
         own.unwrap_or_else(|| self.below(key))
+    }
+
+    /// The unit's own row for a key, `None` where it wrote none, with what
+    /// others have committed since in it where the store shows that. The
+    /// base moves with it: what the unit decides next, it decides on this.
+    fn own(&self, slots: &mut Slots<V>, key: &str) -> Option<Row<V>> {
+        let slot = slots.rows.get_mut(key)?;
+        let mine = slot.row()?;
+        // A unit that relied on the row, or replaces it, is told at its end.
+        if !self.settle.shows_others() || slot.relied || slot.overwrites {
+            return Some(mine);
+        }
+        let now = match &self.under {
+            None => self.cells.get(key),
+            Some(under) => {
+                // Changed by another part of the unit, and not by another
+                // unit: that is the end's to find.
+                let part =
+                    under.raw(key).is_some_and(|r| !same(&r, &slot.base));
+                if part {
+                    return Some(mine);
+                }
+                under.peek(key)
+            }
+        };
+        if same(&slot.base, &now) {
+            return Some(mine);
+        }
+        let (base, theirs) = (slot.base.as_deref(), now.as_deref());
+        match self.settle.settle(key, base, mine.as_deref(), theirs) {
+            // Refused at its end, whatever it reads meanwhile.
+            Settled::Refused => Some(mine),
+            // The slot stays as it is: a later write is still over the row
+            // that has gone.
+            Settled::Theirs => Some(now),
+            Settled::Mine => {
+                slot.base = now;
+                Some(mine)
+            }
+            Settled::Row(row) => {
+                slot.base = now;
+                slot.held = row.clone().map_or(Held::Gone, Held::Put);
+                Some(row)
+            }
+        }
+    }
+
+    // The row this level wrote, as it wrote it.
+    fn raw(&self, key: &str) -> Option<Row<V>> {
+        self.slots().rows.get(key).and_then(Slot::row)
     }
 
     /// The row the unit sees: its own write, else the shared copy as it is
@@ -463,7 +523,7 @@ impl<V> Staged<V> {
     /// older row and then writes the key is still refused.
     pub fn get(&self, key: &str) -> Row<V> {
         let mut slots = self.slots();
-        if let Some(row) = slots.rows.get(key).and_then(Slot::row) {
+        if let Some(row) = self.own(&mut slots, key) {
             return row;
         }
         let row = self.below(key);
@@ -611,8 +671,20 @@ impl<V> Staged<V> {
         key: &str,
         f: impl FnOnce(Option<&V>) -> Option<Row<V>>,
     ) {
+        self.decide_row(key, |seen| f(seen.as_deref()));
+    }
+
+    /// [`Staged::decide`] with the row itself. `f` works on what it is
+    /// GIVEN and does not ask again: another unit may commit in between,
+    /// which a second look would take into the unit's own row, and the
+    /// unit would be refused for a change nobody lost.
+    pub fn decide_row(
+        &self,
+        key: &str,
+        f: impl FnOnce(&Row<V>) -> Option<Row<V>>,
+    ) {
         let seen = self.get(key);
-        let Some(next) = f(seen.as_deref()) else {
+        let Some(next) = f(&seen) else {
             return;
         };
         let held = next.map_or(Held::Gone, Held::Put);
@@ -782,13 +854,9 @@ where
         let mut overtaken = Vec::new();
         for (key, slot) in &mut slots.rows {
             let Some((at, row)) = slot.checked.take() else {
-                if !matches!(slot.held, Held::Read) {
-                    (self.published)(key);
-                }
                 continue;
             };
             let mut late = false;
-            let mut told = false;
             self.cells.decide(
                 key,
                 |now| {
@@ -815,14 +883,8 @@ where
                         Settled::Row(merged) => Some(merged),
                     }
                 },
-                || {
-                    told = true;
-                    (self.published)(key);
-                },
+                || (self.published)(key),
             );
-            if !told {
-                (self.published)(key);
-            }
             if late {
                 overtaken.push(key.clone());
             }
@@ -884,6 +946,11 @@ pub struct Publication {
     lock: RwLock<()>,
 }
 
+thread_local! {
+    static VIEWING: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
+}
+
 impl Default for Publication {
     fn default() -> Self {
         Publication {
@@ -894,9 +961,21 @@ impl Default for Publication {
 
 impl Publication {
     /// Runs `f` while nothing is published, so several keys read in it are
-    /// of one moment. It may not be nested: a second read of the lock can
-    /// wait behind a writer that waits for the first.
+    /// of one moment.
+    // Hot path (every refill of a copy): no span.
     pub fn view<R>(&self, f: impl FnOnce() -> R) -> R {
+        // A view inside a view does not take the lock again: with a
+        // publisher waiting between the two, both would wait for ever.
+        if VIEWING.replace(true) {
+            return f();
+        }
+        struct Out;
+        impl Drop for Out {
+            fn drop(&mut self) {
+                VIEWING.set(false);
+            }
+        }
+        let _out = Out;
         let _whole = self.lock.read().unwrap_or_else(PoisonError::into_inner);
         f()
     }
