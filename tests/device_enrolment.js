@@ -53,6 +53,7 @@ const nodeCrypto = require('crypto');
 const asn1js = require('asn1js');
 const pkijs = require('pkijs');
 const config = require('../common/config');
+const HttpStatus = require('../common/http_status');
 const realms = require('../common/realms');
 const pki = require('../common/pki');
 const ldap = require('../ldap/ldap_server');
@@ -878,7 +879,9 @@ async function checkWebauthn(t) {
   const seen = [];
   Class.lostDeviceRefusal = function (key) {
     seen.push(key.credentialId);
-    return errorCodes.mark({ ok: false, status: 403, why: 'reported lost' },
+    return errorCodes.mark({ ok: false,
+                             status: HttpStatus.FORBIDDEN,
+                             why: 'reported lost' },
                            'STS-HWTOKEN-0018');
   };
   try {

@@ -33,6 +33,7 @@ delete process.env.CONFIG_FILE;
 const nodeCrypto = require('crypto');
 const openpgp = require('openpgp');
 const config = require('../common/config');
+const HttpStatus = require('../common/http_status');
 const realms = require('../common/realms');
 const pki = require('../common/pki');
 const ldap = require('../ldap/ldap_server');
@@ -396,7 +397,8 @@ async function checkOathPutBack(t, kind, number) {
   let refused = null;
   tokens.recordAttested = function () {
     during = held();
-    return errorCodes.mark({ ok: false, status: 403, why: 'lost',
+    return errorCodes.mark({ ok: false,
+                             status: HttpStatus.FORBIDDEN, why: 'lost',
                              errors: ['lost'] }, BLOCKED);
   };
   try {
@@ -414,7 +416,8 @@ async function checkOathPutBack(t, kind, number) {
   const set = kind === 'hotp' ? 'removeHotp' : 'removeTotp';
   tokens.recordAttested = function () {
     credentials[set](ANN);
-    return errorCodes.mark({ ok: false, status: 403, why: 'lost',
+    return errorCodes.mark({ ok: false,
+                             status: HttpStatus.FORBIDDEN, why: 'lost',
                              errors: ['lost'] }, BLOCKED);
   };
   try {
@@ -636,7 +639,9 @@ async function checkOldLoss(t, before) {
   // A question that cannot be answered, and a revocation that fails too.
   const revokes = revocation.revoke;
   const asksOf = piv.recordToken;
-  const unknown = errorCodes.mark({ ok: false, status: 503, why: 'unread',
+  const unknown = errorCodes.mark({ ok: false,
+                                    status: HttpStatus.SERVICE_UNAVAILABLE,
+                                    why: 'unread',
     errors: ['unread'] }, 'STS-HWTOKEN-0019');
   revocation.revoke = function () {
     return { ok: false, errors: ['the CA did not answer'] };

@@ -665,7 +665,8 @@ function childMain() {
     const register = require(ROOT + '/common/hardware_tokens');
     const noteFidoKey = register.noteFidoKey;
     register.noteFidoKey = function () {
-      return errorCodes.mark({ ok: false, status: 403, why: 'lost',
+      return errorCodes.mark({ ok: false,
+                               status: HttpStatus.FORBIDDEN, why: 'lost',
                                errors: ['lost'] }, 'STS-HWTOKEN-0018');
     };
     let backDone = null;

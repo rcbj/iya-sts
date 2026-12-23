@@ -97,6 +97,7 @@ import realms = require('./realms');
 import errorCodes = require('./error_codes');
 import cacheRegistry = require('./cache_registry');
 import stsCrypto = require('./crypto');
+import HttpStatus = require('./http_status');
 
 type Json = any;
 
@@ -340,7 +341,8 @@ class DeviceBlocks {
           'could not be checked when its certificate was issued. Ask an ' +
           'administrator to revoke that certificate, then enrol again.';
         log.debug("Leaving DeviceBlocks.refusalFor(). Unchecked.");
-        return codes.mark({ ok: false, status: 403, error: unsure,
+        return codes.mark({ ok: false,
+                            status: HttpStatus.FORBIDDEN, error: unsure,
                             why: unsure, reason: 'device-unknown',
                             errors: [unsure] }, 'STS-HWTOKEN-0019');
       }
@@ -351,7 +353,8 @@ class DeviceBlocks {
           ? 'If it was found, ask an administrator to unblock it.'
           : 'Use another key.');
       log.debug("Leaving DeviceBlocks.refusalFor(). Blocked.");
-      return codes.mark({ ok: false, status: 403, error: why, why: why,
+      return codes.mark({ ok: false,
+                          status: HttpStatus.FORBIDDEN, error: why, why: why,
                           reason: 'device-blocked', errors: [why] },
                         'STS-HWTOKEN-0018');
     } catch (e) {
@@ -359,7 +362,9 @@ class DeviceBlocks {
       const why = 'Whether this device was reported lost or stolen could ' +
         'not be checked just now. Try again.';
       log.debug("Leaving DeviceBlocks.refusalFor(). Unreadable.");
-      return codes.mark({ ok: false, status: 503, error: why, why: why,
+      return codes.mark({ ok: false,
+                          status: HttpStatus.SERVICE_UNAVAILABLE,
+                          error: why, why: why,
                           reason: 'device-unknown', errors: [why] },
                         'STS-HWTOKEN-0019');
     }
