@@ -5395,10 +5395,10 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0111` | A human token was refused at the tool (#3028). | — |
 | `STS-AGENT-0112` | OnBehalfOf was refused because the relationship does not include impersonation (#3028). | — |
 | `STS-AGENT-0113` | A workload grant was refused because the requested scope is outside the relationship (#3028). | — |
-| `STS-AGENT-0120` | An authorization was denied because a capability was treated as a grant. A capability is a description (#3028). | — |
+| `STS-AGENT-0120` *(retired)* | An authorization was denied because a capability was treated as a grant. A capability is a description (#3028). | — |
 | `STS-AGENT-0121` | An authorization was denied because the operation or the resource is not in the delegation (#3028). | — |
-| `STS-AGENT-0122` | An authorization was denied because an explicit deny wins over the delegation (#3028). | — |
-| `STS-AGENT-0123` | An authorization was denied because the subject, the operation, the resource, or the relationship was not named (#3028). | — |
+| `STS-AGENT-0122` | An authorization was denied because the realm's agent-authorization policy denied it (#3028). | — |
+| `STS-AGENT-0123` | An authorization was denied because a fact about the agent that every decision needs is not known (#3028). | — |
 | `STS-AGENT-0124` | An authorization was denied because there is no relationship (#3028). | — |
 | `STS-AGENT-0135` *(retired)* | An approval was refused because a required field was missing, the expiry is not an instant, the approval was already asked, the list is full, or no approval has that id (#3028). | — |
 | `STS-AGENT-0136` *(retired)* | A redeem was refused because the presented approval does not match the transaction. A missing field is not filled from the stored row (#3028). | — |
@@ -5540,6 +5540,24 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0414` | A person's agent delegation did not name an agent by its id (#3028). | — |
 | `STS-AGENT-0415` | A person already has as many live agent delegations as the portal grants (#3028). | — |
 | `STS-AGENT-0416` | A delegation names an audience or a resource its delegator may not use: the delegator holds none of the roles the application behind it requires, or in product mode no application registers it (#3028). | — |
+| `STS-AGENT-0430` | An agent was refused because the realm has no agent-authorization policy (#3028). | — |
+| `STS-AGENT-0431` | An agent was refused because the realm's agent-authorization policy is disabled (#3028). | — |
+| `STS-AGENT-0432` | An agent was refused because the realm's agent-authorization policy does not load (#3028). | — |
+| `STS-AGENT-0433` | An agent was refused because no rule of the realm's agent-authorization policy applies to the request (#3028). | — |
+| `STS-AGENT-0434` | An agent was refused because the realm's agent-authorization policy could not be evaluated, for one because a fact it requires is absent (#3028). | — |
+| `STS-AGENT-0435` | An agent was refused because the realm's agent-authorization policy permitted it with an obligation, which nothing here can carry out (#3028). | — |
+| `STS-AGENT-0436` | An agent was refused because its risk could not be read (#3028). | — |
+| `STS-AGENT-0438` | An agent was refused because more than one of its delegations covers the request and the request names neither a delegation nor a session (#3028). | — |
+| `STS-AGENT-0439` | An agent was refused because the delegation the request names is not a live delegation to it (#3028). | — |
+| `STS-AGENT-0440` | An agent was refused because the session the request names is not a live session of that agent on that delegation (#3028). | — |
+| `STS-AGENT-0441` | An agent was refused because it has no live execution session on the delegation (#3028). | — |
+| `STS-AGENT-0442` | An agent was refused because a register about it could not be read (#3028). | — |
+| `STS-AGENT-0443` | An agent was refused because its delegation asks for an approval and the transaction the request names has none (#3028). | — |
+| `STS-AGENT-0445` | The agent-authorization policy of a realm could not be written when its first agent was registered (#3028). | — |
+| `STS-AGENT-0446` | A subject was refused because it is named as an agent and is not one agent of this realm (#3028). | — |
+| `STS-AGENT-0447` | A decision about an agent could not be kept. A permit is then refused (#3028). | — |
+| `STS-AGENT-0448` | A read of the decisions about agents was refused because of its query (#3028). | — |
+| `STS-AGENT-0449` | A read of the decisions about agents named one the realm does not hold (#3028). | — |
 | `STS-AGENT-0490` | An agent's token request was refused because its delegation requires an approval and it named no complete transaction, or named one where none can be approved (#3028). | — |
 | `STS-AGENT-0491` | An agent's token request was refused because the payment it names was already asked about with another amount, payee, currency, session, scope or audience (#3028). | — |
 | `STS-AGENT-0492` | An agent's token request waits: nobody has answered the approval of its transaction yet (#3028). | — |

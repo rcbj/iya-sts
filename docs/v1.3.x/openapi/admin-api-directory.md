@@ -151,6 +151,101 @@ Scope: `admin:read`.
 | `status` | integer |  |  |
 | `why` | string |  |  |
 
+## GET /admin-api/agent-decisions
+
+`getAgentDecisions`
+
+**Why agents were permitted or refused (#3028)**
+
+The decisions this realm made about its agents, newest first. `id` is one decision, by the id the AuthZEN answer and the audit row carry. `agent` is one agent's, by its id. `session` is one execution session's. At most one of them is named, and with none the answer is the realm's. A decision is kept for 30 days, and a realm keeps the newest 10,000.
+
+**Mirrors** `GET /admin/agent-decisions` on the admin console.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `id` | query | string |  | One decision, by its id. |
+| `agent` | query | string |  | One agent's decisions, by the id this service assigned. |
+| `session` | query | string |  | One execution session's decisions. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: The decisions, or one.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `decision` | object |  |  |
+| `decision.agentId` | string |  |  |
+| `decision.approval` | string |  |  |
+| `decision.at` | string | yes |  |
+| `decision.decision` | one of `permit`, `deny` | yes | What the delegation and the agent authorization policy said. |
+| `decision.delegator` | string |  |  |
+| `decision.depth` | integer |  | How many delegations stand between that principal and the agent. |
+| `decision.hostIds` | list |  |  |
+| `decision.hostIds[]` | string |  |  |
+| `decision.id` | string | yes | The id the AuthZEN answer and the audit row carry. |
+| `decision.lifecycle` | string |  |  |
+| `decision.operation` | string |  |  |
+| `decision.outcome` | one of `permit`, `deny`, `error` | yes | What the enforcement point was told. The realm's own policy may refuse what the agent decision permitted. |
+| `decision.policy` | object |  | Absent when the request was refused before a policy was asked. |
+| `decision.policy.digest` | string | yes | The digest of the document's content, whatever its number. |
+| `decision.policy.id` | string | yes | The PolicyId of the document that decided. |
+| `decision.policy.name` | string | yes | The name of the policy in this realm's repository. |
+| `decision.policy.revision` | integer |  | The revision of that policy. Absent when the change had not been numbered yet. |
+| `decision.principal` | string |  | Whom the delegation chain begins with. |
+| `decision.relationshipId` | string |  |  |
+| `decision.requestId` | string |  |  |
+| `decision.resource` | string |  |  |
+| `decision.risk` | string |  |  |
+| `decision.sessionId` | string |  |  |
+| `decision.why` | string | yes |  |
+| `decisions` | list |  |  |
+| `decisions[].agentId` | string |  |  |
+| `decisions[].approval` | string |  |  |
+| `decisions[].at` | string | yes |  |
+| `decisions[].decision` | one of `permit`, `deny` | yes | What the delegation and the agent authorization policy said. |
+| `decisions[].delegator` | string |  |  |
+| `decisions[].depth` | integer |  | How many delegations stand between that principal and the agent. |
+| `decisions[].hostIds` | list |  |  |
+| `decisions[].hostIds[]` | string |  |  |
+| `decisions[].id` | string | yes | The id the AuthZEN answer and the audit row carry. |
+| `decisions[].lifecycle` | string |  |  |
+| `decisions[].operation` | string |  |  |
+| `decisions[].outcome` | one of `permit`, `deny`, `error` | yes | What the enforcement point was told. The realm's own policy may refuse what the agent decision permitted. |
+| `decisions[].policy` | object |  | Absent when the request was refused before a policy was asked. |
+| `decisions[].policy.digest` | string | yes | The digest of the document's content, whatever its number. |
+| `decisions[].policy.id` | string | yes | The PolicyId of the document that decided. |
+| `decisions[].policy.name` | string | yes | The name of the policy in this realm's repository. |
+| `decisions[].policy.revision` | integer |  | The revision of that policy. Absent when the change had not been numbered yet. |
+| `decisions[].principal` | string |  | Whom the delegation chain begins with. |
+| `decisions[].relationshipId` | string |  |  |
+| `decisions[].requestId` | string |  |  |
+| `decisions[].resource` | string |  |  |
+| `decisions[].risk` | string |  |  |
+| `decisions[].sessionId` | string |  |  |
+| `decisions[].why` | string | yes |  |
+| `ok` | boolean | yes |  |
+| `total` | integer |  | How many decisions the query matches. The list holds the newest 200. |
+
+**400**: The query was refused.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such decision.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
 ## GET /admin-api/agent-delegations
 
 `getAgentDelegation`
