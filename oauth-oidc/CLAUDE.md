@@ -6999,6 +6999,11 @@ the agent whose credential the client is counts as a party, so an assertion
 about a person is not that person's delegation. A new grant that names a
 person asks one of the two.
 
+**The transaction to approve is the request's `authorization_details`, never
+a claim** (`settleTokenExchangeApproval()`). The `agent_transaction` type is
+accepted at the token exchange alone, and `withoutStrayTransaction()` refuses
+one that no approval covered, because the token would carry it as if one had.
+
 **A person's own grant to an agent's client is an exchange in effect.** The
 code, device and CIBA grants, and `cibaPushTokens()`, ask
 `agentPersonGrant()` before they spend what they redeem; consent is not a

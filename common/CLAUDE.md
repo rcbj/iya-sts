@@ -91,6 +91,7 @@ more than one family needs it, not because it felt general.
 | `agent_store.ts` | **WHERE THE OTHER AGENT REGISTERS KEEP THEIR ROWS (#3028).** `agent_hosts.ts`, `agent_holds.ts` and `agent_evidence_mail.ts`, over `realms.map()`. Its section below. |
 | `agent_delegations.ts` | **DELEGATION RELATIONSHIPS (#3028).** One entry under `ou=delegations`. `live()` and `liveById()` answer what may be used now; `read()`, `directHop()` and the listings answer what is stored, and nothing may be issued or decided from those. |
 | `agent_sessions.ts`, `agent_projection.ts`, `agent_correlation.ts`, `agent_retention.ts` | **EXECUTION SESSIONS, WHAT A TOKEN IS BOUND TO, AND WHAT HAPPENED IN A SESSION (#3028)**, with the job that tidies them. *agent_store.ts* below. |
+| `agent_approvals.ts`, `agent_approvers.ts` | **ONE TRANSACTION, APPROVED BY A PERSON AND SPENT ONCE (#3028)**, and who that person is. *agent_approvals.ts* below. |
 | `agent_delegation_index.ts` | Who a relationship names, and finding it by that. The directory holds the index (`ldap/CLAUDE.md`). |
 | `delegator_authority.ts` | **WHAT A DELEGATOR HOLDS NOW (#3028)**, by kind, from the roles and the scope policy. Fails closed. |
 | `crypto_impl/` | The crypto engines `crypto.js` rests on; copies of the parent project's files until #1280, this service's own since — see `common/crypto_impl/CLAUDE.md`. |
@@ -20078,3 +20079,24 @@ suspended in between. `resolve()` is the one way a token gets its session,
 in RFC 8693, GNAP and WS-Trust. An exchange binding outlives its subject
 token and no longer, and its cap is per agent, so one agent cannot push out
 another's. The caps make room at the write; `agent_retention.ts` only tidies.
+
+**`agent_approvals.ts` has one entry for the token endpoint, `settle()`, and
+it asks or spends in the same call.** The row's key is the delegation and the
+`payment_id`, so the same payment with another amount finds the first request
+and is refused, rather than putting a second question to the person. Until
+#3028's section 12 the exchange asked and redeemed in one breath, from claims
+of the subject token, and nobody was ever asked. Three rules follow:
+
+* **The approval is the last thing an exchange decides.** Whatever else can
+  refuse is decided first, or a person's approval is spent on nothing. The
+  hold, the chain and the session are read once more after the claim, and a
+  refusal there releases it.
+* **A decision that issues nothing asks `isApproved()`**, with the hash of
+  the whole transaction. An operation and a resource do not name one.
+  `matches()` answers false until its last caller is gone.
+* **Two claims, not one**: the answer has its own, so two people cannot both
+  answer, and withdrawing an approval takes the SPEND's, so a payment is
+  withdrawn or spent and never both.
+
+`agent_approvers.ts` reads who may answer from the register and the directory,
+at the ask and again at the answer. A stored name is only who was told.
