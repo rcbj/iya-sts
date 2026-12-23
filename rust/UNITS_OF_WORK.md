@@ -440,6 +440,10 @@ operation as it is and every store writes at once, as before.
   kept) if somebody else committed the same entry meanwhile. With units off
   what it wrote is everybody's before the wait, as in Node. **Whoever waits
   holds no name, claim or lock that the next one in the turn may want.**
+  One such wait was the revocation cache's, where everybody who wants an answer
+  waits for whoever is fetching it: it is a wait outside too, or the fetcher
+  could not have its turn back. `unit_rules.rs` holds the door to the rule
+  (every way through it), and a family that talks over a connection of its own.
 * **What a copy's writer decided from other entries** is held in one of two
   ways, both in `MemoryDirectory::write_all_over()`: `/admin-api` merges its
   writes with what was written since; a family's act is refused where anybody
