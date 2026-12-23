@@ -155,10 +155,15 @@ class AgentReviews {
     return good ? out as Answered[] : null;
   }
 
-  // The ids of the agent's delegations that are not over.
-  private liveOf(id: string): string[] {
+  /**
+   * An agent's delegations that are not over, suspended ones among them.
+   *
+   * @param id - the agent
+   * @returns the delegations
+   */
+  live(id: string): Json[] {
     const { log } = this.deps;
-    log.debug("Entering AgentReviews.liveOf().");
+    log.debug("Entering AgentReviews.live().");
     const read = this.deps.delegations().delegatorsOf('urn:uuid:' + id);
     if (!read || read.ok !== true) {
       throw new Error('the delegations of the agent could not be read');
@@ -167,8 +172,10 @@ class AgentReviews {
     const out = read.relationships.filter(function (row: Json): boolean {
       return row.status !== 'revoked' &&
         !(Date.parse(row.expiresAt) <= now);
-    }).map((row: Json) => String(row.id));
-    log.debug("Leaving AgentReviews.liveOf(). " + out.length);
+    }).map((row: Json) => ({ id: String(row.id),
+      delegator: String(row.delegator || ''), status: String(row.status),
+      operations: row.operations || [], audiences: row.audiences || [] }));
+    log.debug("Leaving AgentReviews.live(). " + out.length);
     return out;
   }
 
@@ -251,7 +258,8 @@ class AgentReviews {
   private complete(held: Json, rows: Answered[]): boolean {
     const { log } = this.deps;
     log.debug("Entering AgentReviews.complete().");
-    const live = this.liveOf(held.identifier).sort().join('\n');
+    const live = this.live(held.identifier).map((one) => one.id).sort()
+      .join('\n');
     const yes = rows.map((one) => one.id).sort().join('\n') === live;
     log.debug("Leaving AgentReviews.complete(). " + yes);
     return yes;
@@ -323,5 +331,6 @@ const shared = new AgentReviews();
 export = {
   AgentReviews: AgentReviews,
   review: (held: Json, form: Json, caller: Json): Promise<Json> =>
-    shared.review(held, form, caller)
+    shared.review(held, form, caller),
+  live: (id: string): Json[] => shared.live(id)
 };

@@ -20,8 +20,9 @@
 // THE POLICY DECIDES (`xacml/agent_boundary.ts`, the action `continue`). This
 // file reads the facts: the risk, how often the agent was refused since its
 // state last changed (`agent_refusals.ts`, one count for each process), when
-// its review was due and when its last drill was. A rule that is met suspends the agent, or quarantines it,
-// and the rule's own words are the reason that is recorded. The quarantine
+// its review was due and when its last drill was. A rule that is met suspends
+// the agent, or quarantines it, and the rule's own words are the reason that
+// is recorded. The quarantine
 // rules are asked first, so the firmer consequence is not hidden by the
 // other.
 //

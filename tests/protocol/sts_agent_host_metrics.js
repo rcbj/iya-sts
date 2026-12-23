@@ -418,6 +418,7 @@ async function second() {
   const held = await asHost(world.second, '/agent-delegations/grant', {
     delegator: world.alice, delegate: agent, sponsor: world.bob,
     scopes: [SCOPE], heldScopes: [SCOPE], approval: 'none',
+    operations: ['read'],
     audiences: ['https://' + PLAIN + '.example.net'],
     expiresAt: '2099-01-01T00:00:00Z' });
   await asHost(world.second, '/agent-delegations/revoke',
@@ -450,6 +451,7 @@ async function acts() {
   const audience = 'https://' + PLAIN + '.example.net';
   const held = await kit.delegate(BASE, world.alice, agent, world.bob, {
     scopes: [SCOPE], heldScopes: [SCOPE], approval: 'none',
+    operations: ['read'],
     audiences: [audience] });
   // The enforcement point that asks, a client of its own.
   await kit.admin(BASE, '/permissions/grant-permission', { client: PLAIN,

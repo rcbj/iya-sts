@@ -53169,7 +53169,17 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `perPage`?: integer;
   `agentsPaging`?: AgentPaging;
   `found`?: boolean;
-  `agent`?: AgentView | null
+  `agent`?: AgentView | null;
+  @js(#{`description`:"With `agent`: the delegations a review of it answers for, or null when they could not be read."})
+  `liveDelegations`?: AgentLiveDelegation[] | null
+}
+
+@hoisted model AgentLiveDelegation {
+  `id`: string;
+  `delegator`: string;
+  `status`: string;
+  `operations`: string[];
+  `audiences`: string[]
 }
 
 @hoisted model AgentMissingBody {

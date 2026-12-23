@@ -285,7 +285,7 @@ not drawn.
 
 ### Agent approvals, notifications, delegations and hosts
 
-Four pages in **How I sign in**, beside sign-in requests and access
+Five pages in **How I sign in**, beside sign-in requests and access
 requests. An approval here is not a CIBA sign-in request, and it is
 not an AuthZEN access request.
 
@@ -332,6 +332,18 @@ history, and any delegation the agent has made from it. You can suspend it,
 resume what you suspended, or revoke it. Revoking ends everything the agent
 passed on as well, and cannot be undone. Somebody else's delegation is
 answered as one that does not exist.
+
+#### Agent sponsorships
+
+`/portal/agent-sponsorships` lists the agents somebody has asked you to
+[sponsor](agent-governance.md#when-a-sponsor-leaves), each with **Accept** and
+**Decline**, and the agents you are the deputy of, with whether their owner
+can act now. Accepting makes you the sponsor and resumes nothing.
+
+For the person a realm names as accountable, the page links to
+`/portal/agent-sponsorships/record`, the
+[accountability record](agent-governance.md#the-accountability-record), which
+they read and sign there.
 
 #### Agent hosts
 

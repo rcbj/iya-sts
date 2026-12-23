@@ -70,7 +70,14 @@ const AGENT = {
   credentials: [{ id: '1', kind: 'spiffe', ref: '2', status: 'active',
                   usable: true, authority: false, rotatedFrom: '3' }],
   attestations: [{ id: '1', credentialId: '2', digest: '3',
-                   presentedAt: '4', expiresAt: '5', fresh: true }]
+                   presentedAt: '4', expiresAt: '5', fresh: true }],
+  validFrom: '1', autonomyLevel: 'supervised', deputy: '2',
+  operators: ['3'], sponsorOffer: { state: 'open', to: '4', at: '5' },
+  forbiddenOperations: ['6'], forbiddenResources: ['7'],
+  operationClasses: ['8'], pauseConditions: ['9'], pauseRules: ['1'],
+  review: { everyDays: 2, due: '3', overdue: true,
+            last: { at: '4', by: '5', answer: 'confirm' } },
+  lastDrill: { state: 'restored', at: '6', by: '7', longestMs: 8 }
 };
 const DELEGATION = {
   id: '1', agent: '2', agentName: '3', status: 'active', scopes: ['4'],
@@ -144,13 +151,29 @@ const VIEWS = {
   }).concat([{ kind: 'accountability', record: null, check: null,
                rules: {}, rows: [] }]),
   '/admin/agents': [
-    { found: true, agent: AGENT },
+    { found: true, agent: AGENT, liveDelegations: [{ id: '1',
+      delegator: '2', status: 'active', operations: ['3'],
+      audiences: ['4'] }] },
     { found: true, agent: Object.assign({}, AGENT,
-      { credentials: [], attestations: [] }) },
+      { credentials: [], attestations: [], sponsorOffer: null,
+        lifecycle: 'quarantined', lastDrill: null, autonomyLevel: null,
+        review: { everyDays: 0, due: null, overdue: false,
+                  last: null } }) },
     { found: false },
     { agents: [AGENT], filter: { q: '1' }, perPage: 1,
       agentsPaging: PAGING },
-    { agents: [] }]
+    { agents: [] }],
+  '/admin/agent-accountability': [
+    { record: null, check: null, rows: [], paging: PAGING },
+    { record: { valid: true, signer: '1', signedAt: '2' },
+      check: { digest: '3', agents: 2, state: 'changed' }, paging: PAGING,
+      rows: [true, false].map(function (signed) {
+        return { id: '1', name: '2', state: 'active', owner: '3',
+          deputy: '4', sponsor: '5', never: ['6'], pauseConditions: ['7'],
+          pauseRules: ['8'], signed: signed,
+          reach: [{ operations: ['9'], approvers: ['1'] }] };
+      }) },
+    { record: { valid: false }, rows: [] }]
 };
 
 // Every message about agents: { tag, name, en, text }.

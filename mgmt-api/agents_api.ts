@@ -121,6 +121,41 @@ class AgentsApi {
   }
 
   /**
+   * A body whose lists hold no empty text. A form posts an empty box for a
+   * value nobody typed, and a list of only those is an empty list.
+   *
+   * @param body - the parsed body
+   * @returns the body, its lists copied
+   */
+  static withoutBlanks(body: Json): Json {
+    helpers.log.debug("Entering AgentsApi.withoutBlanks().");
+    const out: Json = Object.assign({}, body);
+    Object.keys(out).forEach(function (name) {
+      if (Array.isArray(out[name])) {
+        out[name] = out[name].filter((one: unknown) => one !== '');
+      }
+    });
+    helpers.log.debug("Leaving AgentsApi.withoutBlanks().");
+    return out;
+  }
+
+  // The delegations a review of an agent answers for, or null.
+  private live(id: string): Json[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentsApi.live().");
+    let out: Json[] | null = null;
+    try {
+      out = require('../common/agent_reviews').live(id);
+    } catch (e) {
+      // The page says so; a review is refused until they can be read.
+      log.warn('agents: the live delegations of ' + id + ' could not be ' +
+        'read: ' + ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentsApi.live().");
+    return out;
+  }
+
+  /**
    * Returns the dependencies built from this module's own imports.
    *
    * @returns the default dependency set
@@ -173,7 +208,7 @@ class AgentsApi {
 
   /**
    * The failure answer for a code. 0005 is 404, 0006, 0373 and 0727 are
-   * 503,   * and every other refusal is 400. The code stays on the response; the
+   * 503 and every other refusal is 400. The code stays on the response; the
    * JSON does not carry it.
    *
    * @param res - the response
@@ -302,7 +337,8 @@ class AgentsApi {
             if (view.kind === 'one') {
               self.sendJson(res, HttpStatus.OK, {
                 found: true,
-                agent: view.agent
+                agent: view.agent,
+                liveDelegations: self.live(String(view.agent.id))
               });
               log.debug("Leaving the management API agents endpoint. One.");
               return;
@@ -333,7 +369,7 @@ class AgentsApi {
         tag: 'Directory', mirrors: 'POST /admin/agents',
         handler: function (req, res): Promise<void> {
           log.debug("Entering the management API agents action.");
-          const body = parseBody(req) || {};
+          const body = AgentsApi.withoutBlanks(parseBody(req) || {});
           const action = String(req.params.action || '');
           // THE CALLER is the subject of the token the gate verified,
           // never the body's (#1579). The register asks the policy.

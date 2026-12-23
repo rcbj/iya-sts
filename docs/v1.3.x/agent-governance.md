@@ -1,0 +1,264 @@
+---
+title: "Governance of agents"
+---
+
+# Governance of agents
+
+Who answers for an [agent](agents.md), what it may never do, what it may do
+with nobody asked, how it is stopped, and what the realm can show afterwards.
+
+Every decision on this page is made by the realm's [XACML](xacml.md)
+policies. The service collects the facts and enforces the answer.
+
+## Where each part comes from
+
+| Part | Basis |
+|---|---|
+| Inventory, periodic review, assigned responsibility, a person who can stop the agent | The *Govern* and *Manage* functions of the NIST AI Risk Management Framework 1.0, and account management, separation of duties and audit retention in NIST SP 800-53 (AC-2, AC-5, AC-6, AU-11) |
+| [The audit trail export](#the-audit-trail) | An individual Internet-Draft, `draft-sharif-agent-audit-trail-12`. No working group has adopted it and it may change. Off by default, and the setting names the revision |
+| [Quarantine](#quarantine), [`validFrom`](#a-start-date) and [`autonomyLevel`](#the-autonomy-level) | The states and members of an individual Internet-Draft, `draft-kushwaha-scim-agent-governance-00`. On the agent's entry and in the management API they are this service's own |
+| Deputy, sponsorship by one person, operation classes, the never list, the shutdown drill, pause rules, the accountability record, the handover of a sponsorship | This service's own. No specification describes them |
+
+These are tools. Whether using them meets a law, a standard or a contract is
+for the people who are bound by it to decide.
+
+## Who answers for an agent
+
+| Role | Who | What it is for |
+|---|---|---|
+| Owner | A person, a group or an application | Administers the agent |
+| Deputy | One enabled person, not the owner | Has the owner's rights while the owner is disabled or gone. At other times the deputy is told what the owner is told, and has no rights |
+| Sponsor | One enabled person. Never a group, an application or an agent | Stands behind the agent and its delegations |
+| Operators | People and groups | Run the agent day to day. An operator changes none of the four roles |
+
+The sponsor of a delegation is one enabled person as well. A team is named
+among the operators.
+
+### When a sponsor leaves
+
+When a sponsor is disabled or deleted, every agent they sponsor and every
+delegation that names them is suspended. The person's `manager` in the
+directory is then asked to take over. Nothing moves until that person accepts
+on [Agent sponsorships](user-facing-pages.md#agent-sponsorships). Accepting
+makes them the sponsor and resumes nothing: whoever may resume the agent does
+that as an act of its own. One who declines changes nothing. Where there is no
+manager who is an enabled person, the administrators are told.
+
+The owner or an administrator can ask somebody else with
+`POST /admin-api/agents/askSponsor`. That replaces the open request. A request
+does not expire, and it is answered once.
+
+## Quarantine
+
+An agent in quarantine is refused at every door, as a suspended one is, and
+its entry is frozen. Its owner, deputy and operators can neither change it nor
+lift the state. An administrator lifts it with `releaseQuarantine`, and the
+agent is then **suspended**, so that starting it again is a second act.
+
+## A start date
+
+`validFrom` is the instant from which an agent may be used. Before it, a
+reader sees the agent as `pending` and every use is refused. The stored state
+does not change when the date is reached.
+
+## The autonomy level
+
+`autonomyLevel` is `autonomous`, `semiAutonomous` or `supervised`. It is a
+statement for reviews and reports. No policy is given it, and changing it
+changes no decision. What an agent does with nobody asked is decided by the
+classes below.
+
+## What an agent may do alone
+
+Every operation has a class:
+
+| Class | Meaning | By default |
+|---|---|---|
+| `read` | Changes nothing | Runs alone |
+| `reversible` | Can be undone | Runs alone, and is recorded |
+| `consequential` | Cannot be undone, spends money, or reaches somebody outside the organization | Needs a person's approval of that one action |
+| none | Nobody classified it | Needs a person's approval of that one action |
+
+`agents.operationClasses` lists the realm's classes, each as
+`operation=class`, such as `list=read, archive=reversible,
+sign=consequential`. **It is empty at first, so every operation needs an
+approval until it is classified.** An agent and a delegation can have lists of
+their own. They can only make an operation stricter.
+
+Which classes run alone is the parameter `runsAlone` of the
+[`agent-authorization`](agents.md#the-policy) policy. A policy stored before
+this release does not have the rule, and the built-in one is asked beside it.
+
+What follows from it at the doors:
+
+- A token exchange that names no transaction gets the operations of the
+  delegation that run alone. The others are left out of the token. When none
+  is left, the answer is the one for a transaction that is missing.
+- An operation that needs an approval is named as
+  [one transaction](agents.md#approving-one-transaction). One that runs alone
+  is not, and naming it that way is refused.
+- Where the delegation asks for an approval as well, the stricter of the two
+  counts.
+- A delegation that lists no operations gives no token.
+
+## What no agent may do
+
+`agents.neverOperations` and `agents.neverResources` are refused to every
+agent of the realm. `forbiddenOperations` and `forbiddenResources` on an agent
+add to them, for that agent and for every agent below it in a chain. **No
+delegation, no approval and no standing approval changes the answer**, and
+nobody is asked to approve such an action.
+
+An operation is compared without its case. A resource is refused when it is
+one on the list or begins with one. An entry with a comma cannot be written in
+the realm's setting; put it on the agent.
+
+A token names where it is good, which can be broader than one resource.
+Where a listed resource lies beneath an address the token is good for, the
+resource server has to [ask AuthZEN](agents.md#what-an-agent-may-do) for it to
+be refused.
+
+A list that is stored and cannot be read refuses the agent. It is never taken
+for an empty one.
+
+## What stops an agent
+
+A person can suspend, quarantine or revoke an agent at any time. Beside that,
+an agent can carry conditions of two kinds.
+
+**`pauseConditions`** are sentences for a person to read. The service checks
+none of them.
+
+**`pauseRules`** are checked every minute. A rule is what follows, a colon and
+a condition:
+
+| Rule | It is met when |
+|---|---|
+| `suspend:risk` | The agent's risk is HIGH |
+| `suspend:refusals=20/3600` | 20 of its requests were refused within 3600 seconds |
+| `suspend:review`, `suspend:review=14` | Its review is overdue, or overdue by 14 days |
+| `suspend:drill=90` | Its last finished shutdown drill was 90 days ago. Without one, the days count from when the agent was registered |
+
+`quarantine:` in place of `suspend:` puts the agent in quarantine. The rule
+that was met is the reason recorded with the change. Refusals are counted from
+the last change of the agent's state, so one that somebody resumed is not
+stopped again for the same ones.
+
+## Shutdown drill
+
+A drill shows that suspending an agent stops it, and how quickly.
+
+> **A drill stops a live agent while it runs.** Every request the agent makes
+> in that time is refused, and work in progress may fail. Its execution
+> sessions end.
+
+`POST /admin-api/agents/runDrill`, or **Shutdown drill** on the agent's
+console page, suspends the agent, asks each door until it refuses, keeps the
+agent suspended for `seconds` (5 unless you say, at most 30) and restores it.
+The doors are the token endpoint, introspection and AuthZEN. The record holds
+who ran it, when, the time to the first refusal at each door and the longest.
+The times are those of the node that ran the drill.
+
+One drill of an agent runs at a time, on any node. Only what the drill took is
+given back: an agent somebody stopped meanwhile stays stopped. **A drill that
+cannot restore the agent, or that is cut off, leaves it suspended**, and the
+agent's page says so.
+
+## Periodic review
+
+`agents.reviewIntervalDays` says how often each agent is reviewed. An
+administrator can give one agent an interval of its own. The people of an
+agent are reminded two weeks before, and they and the administrators are told
+once when it is overdue. An overdue review stops nothing by itself. A pause
+rule can.
+
+A review has one answer for the agent and one for **each live delegation**:
+
+| Answer | For the agent | For a delegation |
+|---|---|---|
+| `confirm` | Nothing changes, and nothing is resumed | Nothing changes |
+| `narrow` | It is restricted | It keeps part of what it lists |
+| `end` | It is revoked | It is revoked |
+
+A review that leaves a live delegation out is refused. The owner, the deputy
+and the operators cannot review the agent. A review gives no right: each act
+in it is allowed only to somebody who could make it alone.
+
+## What is kept, and for how long
+
+| Setting | Default | What it does |
+|---|---|---|
+| `agents.decisionRetentionDays` | 30 | How long each decision about an agent is kept. 184 covers any six months |
+| `agents.decisionsKept` | 10,000 | The most decisions a realm holds |
+| `audit.retentionDays` | 0 | How long every audit event is kept at least, in the database. 0 leaves it to `audit.maxEvents` |
+
+A decision keeps the period that was set when it was written. **What a count
+removes before its time is counted and reported**: in `droppedEarly` at
+`/admin-api/agent-decisions` and `/admin-api/audit`, and in the audit log.
+
+## The inventory
+
+The [reports](reporting.md#agents-and-their-delegations) have two sources:
+`agents`, one row for each agent, and `agentDelegations`, one for each live
+delegation. A report shows the agents its reader may read. A role on the
+reports application alone shows none.
+
+## The accountability record
+
+One row for each agent of the realm: its purpose, state, owner, deputy,
+sponsor and operators, the identity it runs as, what it reaches and who
+approves, what it never does, what stops it, its last drill and its last
+review.
+
+`agents.accountablePerson` names the one person who signs it. They read it at
+`/portal/agent-sponsorships/record` and sign what they were shown, with a
+passkey or a security key used within `agents.approvalAuthenticationAgeS`. The
+setting gives no right over any agent.
+
+The signature is made with a key of the realm, over a statement of who signed,
+when, and the digests of the rows. **A row that changes afterwards shows as
+not signed**, and so does an agent that was added. A drill or a review is a
+change of the row. A change of the realm's lists or of the policy makes the
+whole record unsigned.
+
+Administrators read the record on **Directory → Agents → Agent
+accountability** and at `GET /admin-api/agent-accountability`. `check=true`
+compares every row with what was signed.
+
+## The audit trail
+
+With `agents.auditTrailExport` on,
+`GET /admin-api/agent-audit-trail?agent=<id>` exports the decisions,
+delegations, approvals and lifecycle changes of one agent as JSON Lines, in
+the record format of `draft-sharif-agent-audit-trail-12`. `session=` exports
+one execution session, and `from=` and `to=` bound the time.
+
+The service writes the records, never the agent. They hold identifiers and
+digests: a person is their subject, a resource is a digest, and the reason of
+a decision is read by its id at `/admin-api/agent-decisions`.
+
+**Checking a file.** Each record holds `prev_hash`, the SHA-256 digest of the
+record before it, signatures included, in canonical JSON form (RFC 8785). Each
+is signed with a key the realm publishes in its [JWK Set](endpoints.md). The
+signature is over the record without `signature` and `signature_classical`:
+
+| Signature | What it is computed over |
+|---|---|
+| ML-DSA-65 | The 32 bytes of the SHA-256 digest of the canonical record |
+| ES256 | The canonical record |
+
+Where the realm signs with both, `signature` is ML-DSA-65 and
+`signature_classical` is ES256. The last record holds the number of records
+and a digest of the whole file.
+
+**What a file proves.** The chain is made when it is exported, and its first
+record says so. It shows that nothing was changed, removed or put in another
+order after that. It does not show that nothing had been removed before. The
+last record says how many decisions of the realm went before their time.
+
+A record has trust level L2 only where the delegation it stands on is recorded
+earlier in the same file, and otherwise L1. The draft asks for the version of
+the agent's software, which the service does not hold: `agent_version` is
+`0.0.0`, and the first record says that it is not known.
+
+More than 5,000 events are refused, not cut. Name a shorter time.

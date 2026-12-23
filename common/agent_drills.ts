@@ -13,8 +13,8 @@
 // The agent stays suspended for the seconds the caller asked for, five where
 // they said nothing, and the doors go on being asked: one that answers again
 // has not refused. In that time every other node hears of the suspension,
-// and whoever runs the drill can try the agent itself. After that the agent, the delegations and the credentials that were active
-// are active again.
+// and whoever runs the drill can try the agent itself. After that the agent,
+// the delegations and the credentials that were active are active again.
 //
 // THE DOORS ARE ASKED FROM INSIDE, with the functions they ask themselves:
 // the client's block at the token endpoint, the policy's answer for a token
