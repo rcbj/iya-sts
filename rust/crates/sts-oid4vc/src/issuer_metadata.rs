@@ -11,8 +11,8 @@ use sts_crypto::algorithms::{Registry, SignaturePolicy, Surface};
 
 use crate::algorithms::Algorithms;
 use crate::configs::{
-    holder_binding, signing_algs, Format, HolderBinding, CONFIGS,
-    DID_BINDING_METHODS, JWT_TYPES, VCT,
+    holder_binding, signing_algs, CredentialConfig, Format, HolderBinding,
+    CONFIGS, DID_BINDING_METHODS, JWT_TYPES, VCT,
 };
 use crate::credential_request::{enc_values, KemRecipients, EC_ALG, RSA_ALG};
 use crate::mdoc_issue::{name_of, post_quantum_algs, MdocIssuer};
@@ -133,6 +133,25 @@ pub fn metadata(rules: &IssuerRules, facts: &IssuerFacts) -> Json {
     out
 }
 
+/// The name a configuration is offered under, by a wallet and to a person.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn title_of(config: &CredentialConfig) -> String {
+    let title = match config.format {
+        Format::SdJwtVc | Format::MsoMdoc => "Identity Credential",
+        Format::JwtVcJson => {
+            "Identity Credential (JWT VC, no selective disclosure)"
+        }
+        Format::LdpVc => {
+            "Identity Credential (ldp_vc, BBS selective disclosure)"
+        }
+    };
+    if config.based_on.is_some() {
+        format!("{title} — issuer named by DID")
+    } else {
+        title.to_string()
+    }
+}
+
 /// One credential configuration.
 fn entry(rules: &IssuerRules, facts: &IssuerFacts, id: &str) -> Json {
     let algorithms = rules.algorithms;
@@ -142,14 +161,13 @@ fn entry(rules: &IssuerRules, facts: &IssuerFacts, id: &str) -> Json {
     };
     let signing = signing_algs(algorithms, id);
     let every = algorithms.offered(&Registry::get().asymmetric_jose_names());
-    let (mut out, proofs, title, color) = match config.format {
+    let (mut out, proofs, color) = match config.format {
         Format::SdJwtVc => (
             json!({
                 "vct": VCT,
                 "cryptographic_binding_methods_supported": ["jwk"],
             }),
             every,
-            "Identity Credential",
             "#12107c",
         ),
         Format::JwtVcJson => (
@@ -158,7 +176,6 @@ fn entry(rules: &IssuerRules, facts: &IssuerFacts, id: &str) -> Json {
                 "cryptographic_binding_methods_supported": ["jwk"],
             }),
             every,
-            "Identity Credential (JWT VC, no selective disclosure)",
             "#0b6b4f",
         ),
         Format::LdpVc => (
@@ -169,7 +186,6 @@ fn entry(rules: &IssuerRules, facts: &IssuerFacts, id: &str) -> Json {
                 "cryptographic_binding_methods_supported": ["did:jwk"],
             }),
             LDP_HOLDER_ALGS.map(String::from).to_vec(),
-            "Identity Credential (ldp_vc, BBS selective disclosure)",
             "#4a148c",
         ),
         Format::MsoMdoc => (
@@ -178,15 +194,10 @@ fn entry(rules: &IssuerRules, facts: &IssuerFacts, id: &str) -> Json {
                 "cryptographic_binding_methods_supported": ["cose_key"],
             }),
             mdoc_proof_algs(&signing),
-            "Identity Credential",
             "#12107c",
         ),
     };
-    let title = if config.based_on.is_some() {
-        format!("{} — issuer named by DID", title)
-    } else {
-        title.to_string()
-    };
+    let title = title_of(config);
     let (claims, signs) = match config.format {
         Format::MsoMdoc => (
             rules.mdoc.claim_paths(),

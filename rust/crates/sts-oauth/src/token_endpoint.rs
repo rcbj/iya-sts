@@ -45,7 +45,7 @@ use sts_threads::crypto::{CryptoPool, PoolError};
 use crate::answer::Answer;
 use crate::assertion_grant::Profile;
 use crate::authorization_details::{
-    narrowed, with_identifiers, Place, RichAuthorization,
+    narrowed, with_identifiers, RichAuthorization,
 };
 use crate::authorize::IssuanceSubject;
 use crate::bcp::{self, BcpMode, Question};
@@ -172,8 +172,8 @@ pub trait IdTokens: Send + Sync {
 /// audiences and the scope claim (RFC 9068 section 3, through
 /// `audiencePlan()`), a scope naming a delegated permission or an
 /// application read as an audience, and an audience naming nothing
-/// registered refused (`STS-OAUTH-0986`). RFC 9396 details are a later
-/// slice's.
+/// registered refused (`STS-OAUTH-0986`). The details of RFC 9396 add the
+/// resource server their types belong to.
 #[tracing::instrument(level = "debug", skip(clients, settings, policy))]
 #[allow(clippy::too_many_arguments)]
 pub fn plan_for(
@@ -223,7 +223,9 @@ pub fn plan_for(
         let others: Vec<String> = plan
             .audiences
             .iter()
-            .filter(|a| !own.contains(a))
+            // An audience that the resource declaring a detail's type
+            // answers to is held by that application's own object.
+            .filter(|a| !own.contains(a) && !details.identifiers.contains(a))
             .cloned()
             .collect();
         let targets = crate::scopes::RegisteredTargets { clients, settings };
@@ -312,6 +314,8 @@ pub struct TokenEndpoint {
     /// fills in after this endpoint exists. Empty, the pre-authorized code
     /// grant is neither advertised nor answered.
     pub offers: Arc<pre_authorized::OffersSlot>,
+    /// Where the clients seen here are written; empty, nowhere.
+    pub sightings: crate::sightings::SightingsSlot,
 }
 
 /// `credentials.verifyAsync()` and `mechanismsFor()` for the password
@@ -839,6 +843,18 @@ impl TokenEndpoint {
             return self.with_basic_challenge(a, client.basic);
         }
         let scope = s(body.get("scope"));
+        // NOT counted: the authorization endpoint counted it, or nobody
+        // signed in. The grant is what it used, never what it may use.
+        let mut seen = json!({
+            "kind": "oauth2-client", "counts": false,
+            "note": "presented a Token Request",
+            "fields": { "oauthGrantTypeObserved": grant },
+        });
+        if !scope.trim().is_empty() {
+            seen["fields"]["oauthScope"] =
+                json!(scope.split_whitespace().collect::<Vec<_>>());
+        }
+        self.saw(&client.client_id, seen).await;
         let resources = match crate::scopes::parse_resource_indicators(
             &values_of(body.get("resource")),
         ) {
@@ -918,11 +934,10 @@ impl TokenEndpoint {
         let details = if grant == pre_authorized::GRANT {
             None
         } else {
-            match self.rich().parse(
-                body.get("authorization_details"),
-                &client.client_id,
-                Place::Token,
-            ) {
+            match self
+                .rich()
+                .parse(body.get("authorization_details"), &client.client_id)
+            {
                 Ok(details) => details,
                 Err((code, why)) => return self.details_refused(code, &why),
             }
@@ -1268,6 +1283,17 @@ impl TokenEndpoint {
             if let Some(r) = plan.refusal {
                 return Err(self.refusal(r.code, 400, r.error, &r.description));
             }
+            // The front channel proves no key, so what it carries is a
+            // bearer token.
+            let most_s = self
+                .rich()
+                .token_rules(
+                    &f.details,
+                    false,
+                    &json!({ "acr": f.acr, "amr": f.amr }),
+                )
+                .map_err(|(code, why)| self.details_refused(code, &why))?;
+            let opts = Mint { most_s, ..opts };
             let under = IssuedUnder {
                 grant: f.grant.clone(),
                 session_id: f.session_id.clone(),

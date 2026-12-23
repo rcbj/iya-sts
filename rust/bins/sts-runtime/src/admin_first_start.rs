@@ -7,34 +7,47 @@
 //! A realm the store holds no entry of is built, as one that is created is
 //! ([`RealmBuilder`]): its containers, this service's own applications and
 //! the native roles, and the demonstration people where the mode seeds
-//! them. A realm the store does hold is left as it was stored: an entry
-//! somebody deleted does not come back. Then every realm's bootstrap
-//! administrator, and in product mode, where nobody in the realm holds a
-//! password, the one that opens it.
+//! them. A realm the store does hold keeps what it was stored with: a person
+//! somebody deleted does not come back, and an application somebody edited
+//! stays as edited. What Node puts back at every start is put back
+//! (`service_state.ts`'s `reseedAfterRestore()`): this service's own
+//! applications and the native roles where they are missing, and what this
+//! release added to them. Then every realm's bootstrap administrator, and
+//! in product mode, where nobody in the realm holds a password, the one that
+//! opens it.
 //!
 //! **ONE NODE DOES IT.** Every seeded client has random values of its own
 //! and every generated password is one, so nodes that start together on an
 //! empty store must not each make them: a realm's step runs under one claim
 //! (`ops.bootstrap`), after this node has read what others stored, and as
-//! one unit of work. A node that finds the claim held seeds nothing and
-//! goes on, as in Node, and every request reads the directory anew, so the
-//! winner's entries are served as they arrive. Where the winner dies first,
-//! the next start of any node does the step.
+//! one unit of work.
+//!
+//! **A NODE THAT FINDS THE CLAIM HELD** seeds nothing. Where the store gave
+//! it the realm it goes on, as in Node, and every request reads the directory
+//! anew, so what the winner puts back is served as it arrives. Where it was
+//! given NO realm, or a part of one, it waits for the claim: a Node process
+//! has seeded a directory of its own by then and serves that, and this one
+//! would serve a realm with no console and nobody in it. A winner that dies
+//! gives the claim up when it expires, and a waiting node does the step.
 //!
 //! A store that cannot say who holds the claim runs nothing
 //! (`STS-AUTHN-0185`): a password another node may be replacing is not
 //! printed.
 //!
+//! **NO RANDOM VALUE, NO START.** An application's secret, the
+//! administrator's name and its password are never made of nothing.
+//!
+//! The step seals and hashes, so it runs on a crypto thread.
+//!
 //! NOT PORTED: a realm homed in another cell (`bootstrapHomedElsewhere()`),
-//! the remote PEPs made service accounts, the database login's own rotation
-//! (`common/database_login.ts`), and what later releases add to
-//! applications a store already holds (`fillApiPermissions()` and the
-//! others beside it).
+//! the remote PEPs made service accounts, and the database login's own
+//! rotation (`common/database_login.ts`).
 
 use std::io::Write as _;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{json, Value as Json};
 use sts_cluster::scheduler::{ClaimRefused, Claims};
@@ -44,23 +57,29 @@ use sts_core::realm::{self, Realm};
 use sts_core::unit::{Ended, Units};
 use sts_directory::EntryExt;
 use sts_store::persistence::Persistence;
+use sts_threads::crypto::CryptoPool;
 
-use super::bootstrap::{bootstrap_name, Seeder};
+use super::bootstrap::{bootstrap_name, known_name, Seeder};
 use super::realm_seed::RealmBuilder;
 use super::LiveDir;
 
 /// `BOOTSTRAP_CLAIM_TTL_MS`.
 const CLAIM_TTL_MS: f64 = 300_000.0;
 
+/// How often a node with nothing of the realm asks for the claim again.
+const ASK_AGAIN: Duration = Duration::from_millis(250);
+
 /// How often a step the store would not take is tried.
 const ATTEMPTS: usize = 3;
 
 /// What a start finds missing, made.
+#[derive(Clone)]
 pub struct FirstStart {
     pub builder: Arc<RealmBuilder>,
     pub seeder: Arc<Seeder>,
     pub claims: Arc<dyn Claims>,
     pub persistence: Arc<Persistence>,
+    pub crypto: Arc<CryptoPool>,
 }
 
 /// What a realm's step answered: the password file it wrote, taken away
@@ -86,11 +105,34 @@ impl FirstStart {
         })
     }
 
-    /// This node's directory with what the others stored.
-    async fn catch_up(&self) {
-        // Nothing to do where this process does not coordinate.
-        self.persistence.sync_now().await;
+    /// Whether the store gave this node a realm somebody can run: the last
+    /// things a step writes are there, and not only its first. They may be
+    /// stored one after another.
+    fn is_whole(&self, id: &str) -> bool {
+        let seeder = &self.seeder;
+        self.is_built(id)
+            && !seeder.administered_by(id, "").is_empty()
+            && (seeder.mode.current() != "product" || self.is_entered(id))
+    }
+
+    /// Whether anybody in the realm holds a password.
+    fn is_entered(&self, id: &str) -> bool {
+        self.builder.dir.with(|t| {
+            LiveDir::realm_index(t, id).is_some_and(|r| {
+                t.realms()[r].entries.values().any(|e| {
+                    e.values("userpassword").iter().any(|v| !v.is_empty())
+                })
+            })
+        })
+    }
+
+    /// This node's directory with what the others stored; false where not
+    /// all of it could be had.
+    async fn catch_up(&self) -> bool {
+        // None where this process does not coordinate: it has everything.
+        let synced = self.persistence.sync_now().await;
         self.builder.dir.reload();
+        synced.is_none_or(|s| s.caught_up)
     }
 
     async fn in_realm(
@@ -99,6 +141,11 @@ impl FirstStart {
         units: &Arc<Units>,
     ) -> Result<(), String> {
         let mut failed = 0;
+        let mut waiting = false;
+        // Asked of what this start restored, and not again: the realm
+        // arriving piece by piece is not one this node has.
+        self.builder.dir.reload();
+        let whole = self.is_whole(&one.id);
         loop {
             let claimed = self
                 .claims
@@ -107,16 +154,29 @@ impl FirstStart {
             let claim = match claimed {
                 Ok(claim) => claim,
                 Err(ClaimRefused::Held) => {
-                    tracing::info!(
-                        "credentials: another node holds the bootstrap for \
-                         the \"{}\" realm. This node seeds nothing and \
-                         generates no password; if one is generated it is \
-                         in THAT node's log. What that node stores is \
-                         served here as it arrives.",
-                        one.id
-                    );
-                    self.catch_up().await;
-                    return Ok(());
+                    if whole {
+                        tracing::info!(
+                            "credentials: another node holds the bootstrap \
+                             for the \"{}\" realm. This node seeds nothing \
+                             and generates no password; if one is generated \
+                             it is in THAT node's log.",
+                            one.id
+                        );
+                        self.catch_up().await;
+                        return Ok(());
+                    }
+                    if !waiting {
+                        waiting = true;
+                        tracing::info!(
+                            "credentials: another node holds the bootstrap \
+                             for the \"{}\" realm, and this node does not \
+                             have that realm yet. It serves nothing until that \
+                             node has finished.",
+                            one.id
+                        );
+                    }
+                    tokio::time::sleep(ASK_AGAIN).await;
+                    continue;
                 }
                 Err(ClaimRefused::Store(why)) => {
                     tracing::error!(
@@ -130,18 +190,60 @@ impl FirstStart {
                     return Ok(());
                 }
             };
-            self.catch_up().await;
+            if !self.catch_up().await {
+                tracing::warn!(
+                    "credentials: catching up before the bootstrap of the \
+                     \"{}\" realm did not finish.",
+                    one.id
+                );
+                if !whole {
+                    // Another node may have built it.
+                    self.claims.release(&claim.handle).await;
+                    failed += 1;
+                    if failed == ATTEMPTS {
+                        return Err(format!(
+                            "{}the \"{}\" realm's bootstrap: what other \
+                             nodes stored could not be read.",
+                            tag(codes::STS_AUTHN_0064),
+                            one.id
+                        ));
+                    }
+                    continue;
+                }
+            }
+            let (this, realm_of) = (self.clone(), one.clone());
+            let step = self.crypto.run(move || this.step(&realm_of));
             let ended = units
-                .run("the bootstrap", async { self.step(one) }, |_| true)
+                .run("the bootstrap", step, |out| matches!(out, Ok(Ok(_))))
                 .await;
             let stored = match ended {
-                Ended::Committed(done) | Ended::RolledBack(done) => {
+                Ended::Committed(Ok(Ok(done))) => {
                     // What is nobody's unit is stored before the next node
                     // may ask.
                     let flushed = self.persistence.flush().await;
                     flushed.map(|_| ()).map_err(|e| (e, done))
                 }
-                Ended::Refused(done, why) => Err((why.to_string(), done)),
+                Ended::Refused(Ok(Ok(done)), why) => {
+                    Err((why.to_string(), done))
+                }
+                // It could not be worked out, and would not be a second
+                // time.
+                Ended::Committed(Ok(Err(why)))
+                | Ended::RolledBack(Ok(Err(why)))
+                | Ended::Refused(Ok(Err(why)), _) => {
+                    self.claims.release(&claim.handle).await;
+                    return Err(format!(
+                        "{}the \"{}\" realm's bootstrap: {why}",
+                        tag(codes::STS_AUTHN_0064),
+                        one.id
+                    ));
+                }
+                Ended::Committed(Err(e))
+                | Ended::RolledBack(Err(e))
+                | Ended::Refused(Err(e), _) => Err((e.to_string(), None)),
+                Ended::RolledBack(Ok(Ok(done))) => {
+                    Err(("it was put back".to_string(), done))
+                }
             };
             if let Err((_, Some(file))) = &stored {
                 // Its password opens nothing.
@@ -165,42 +267,41 @@ impl FirstStart {
         }
     }
 
-    /// The step itself, in the realm.
-    fn step(&self, one: &Realm) -> Done {
-        if !self.is_built(&one.id) {
-            self.builder.build(&one.id);
-            self.builder.dir.write_back();
+    /// The step itself, in the realm. `Err` where no random value could be
+    /// made, before anything that needed one is written.
+    fn step(&self, one: &Realm) -> Result<Done, String> {
+        let seeder = &self.seeder;
+        self.builder.dir.reload();
+        bootstrap_name(&seeder.settings, &seeder.mode, &seeder.secrets)?;
+        if self.is_built(&one.id) {
+            self.builder.reseed(&one.id)?;
+        } else {
+            self.builder.build(&one.id)?;
         }
-        self.seeder.seed_account(&one.id);
-        let done = self.password(&one.id);
-        self.seeder.report_closed_console(&one.id);
-        done
+        self.builder.dir.write_back();
+        seeder.seed_account(&one.id);
+        let done = self.password(&one.id)?;
+        seeder.report_closed_console(&one.id);
+        Ok(done)
     }
 
     /// `bootstrap()`: the password a product realm is entered with, where
     /// nobody in it holds one. A person holding one means the service is
     /// reachable, whatever the administrator there is called.
-    fn password(&self, id: &str) -> Done {
+    fn password(&self, id: &str) -> Result<Done, String> {
         let seeder = &self.seeder;
         if seeder.mode.current() != "product" {
-            return None;
+            return Ok(None);
         }
         self.builder.dir.reload();
-        let anybody = self.builder.dir.with(|t| {
-            LiveDir::realm_index(t, id).is_some_and(|r| {
-                t.realms()[r].entries.values().any(|e| {
-                    e.values("userpassword").iter().any(|v| !v.is_empty())
-                })
-            })
-        });
-        if anybody {
+        if self.is_entered(id) {
             self.remove_leftover_file(id);
-            return None;
+            return Ok(None);
         }
         let name =
-            bootstrap_name(&seeder.settings, &seeder.mode, &seeder.secrets);
+            bootstrap_name(&seeder.settings, &seeder.mode, &seeder.secrets)?;
         if name.is_empty() {
-            return None;
+            return Ok(None);
         }
         let supplied = seeder
             .settings
@@ -208,36 +309,33 @@ impl FirstStart {
             .as_str()
             .to_string();
         let given = !supplied.is_empty();
-        let made = if given {
-            Ok(supplied)
+        let password = if given {
+            supplied
         } else {
-            seeder.credentials.generate_password(&name)
+            seeder.credentials.generate_password(&name)?
         };
-        let set = made.and_then(|password| {
-            seeder.give_password(id, &name, &password, given)?;
-            Ok(password)
-        });
-        let password = match set {
-            Ok(password) => password,
-            Err(why) => {
-                tracing::error!(
-                    "{}credentials: PRODUCT MODE AND NOBODY CAN SIGN IN to the \
-                     \"{id}\" realm. {} {why}",
-                    tag(if given {
-                        codes::STS_AUTHN_0205
-                    } else {
-                        codes::STS_AUTHN_0064
-                    }),
-                    if given {
-                        "The password given in admin.bootstrapPassword was \
-                         refused, and was NOT replaced with a generated one:"
-                    } else {
-                        "The bootstrap account could not be given a password:"
-                    }
-                );
-                return None;
-            }
-        };
+        if password.is_empty() {
+            return Err("the generated password was empty".to_string());
+        }
+        let set = seeder.give_password(id, &name, &password, given)?;
+        if let Err(why) = set {
+            tracing::error!(
+                "{}credentials: PRODUCT MODE AND NOBODY CAN SIGN IN to the \
+                 \"{id}\" realm. {} {why}",
+                tag(if given {
+                    codes::STS_AUTHN_0205
+                } else {
+                    codes::STS_AUTHN_0064
+                }),
+                if given {
+                    "The password given in admin.bootstrapPassword was \
+                     refused, and was NOT replaced with a generated one:"
+                } else {
+                    "The bootstrap account could not be given a password:"
+                }
+            );
+            return Ok(None);
+        }
         if given {
             tracing::warn!(
                 "PRODUCT MODE BOOTSTRAP: \"{name}\" in the \"{id}\" realm \
@@ -245,7 +343,7 @@ impl FirstStart {
                  is not printed. Nobody in this realm held one. CHANGE IT: \
                  sign in at /admin."
             );
-            return None;
+            return Ok(None);
         }
         let file = self.write_file(id, &name, &password);
         match &file {
@@ -264,7 +362,7 @@ impl FirstStart {
                  Nobody in this realm held one. CHANGE IT: sign in at /admin."
             ),
         }
-        file
+        Ok(file)
     }
 
     /// `bootstrapPasswordFile()`: one a realm (#1969), whose id cannot
@@ -366,7 +464,9 @@ impl FirstStart {
 impl Seeder {
     /// A password for the bootstrap administrator: `given` by the operator
     /// (as itself, held to the policy, or as a hash, stored as it stands)
-    /// or generated. Whether it must be changed is as it was.
+    /// or generated. Whether it must be changed is as it was. The inner
+    /// answer is a password that was refused; the outer `Err` is one that
+    /// could not be worked on at all, where Node's throws.
     #[tracing::instrument(level = "debug", skip(self, password))]
     pub(super) fn give_password(
         &self,
@@ -374,16 +474,16 @@ impl Seeder {
         name: &str,
         password: &str,
         given: bool,
-    ) -> Result<(), String> {
+    ) -> Result<Result<(), String>, String> {
         if given && sts_crypto::secrets::is_hashed_secret(password) {
             let wrote = self
                 .credentials
                 .directory()
                 .map(|d| d.write_password(name, password, Some(&[])));
             return match wrote {
-                Some(Ok(true)) => Ok(()),
+                Some(Ok(true)) => Ok(Ok(())),
                 Some(Err(e)) => Err(e.to_string()),
-                _ => Err(format!("The hash was not stored for {name}.")),
+                _ => Ok(Err(format!("The hash was not stored for {name}."))),
             };
         }
         let reset = self.dir.with(|t| {
@@ -398,12 +498,12 @@ impl Seeder {
             &json!({ "generated": !given }),
         )?;
         if set.value["ok"] != Json::Bool(true) {
-            return Err(set.value["errors"].to_string());
+            return Ok(Err(set.value["errors"].to_string()));
         }
         if reset {
             self.write_flag(id, name, "pwdReset", "TRUE");
         }
-        Ok(())
+        Ok(Ok(()))
     }
 
     /// `reportClosedConsole()`: a console nobody can enter, said once at the
@@ -413,7 +513,7 @@ impl Seeder {
         if self.mode.predicate("opensConsoleToAnyone").unwrap_or(false) {
             return;
         }
-        let name = bootstrap_name(&self.settings, &self.mode, &self.secrets);
+        let name = known_name(&self.settings, &self.mode, &self.secrets);
         let seeded = self.flags(id, &name).is_some_and(|f| f.1);
         if seeded || !self.administered_by(id, "").is_empty() {
             return;
@@ -432,3 +532,7 @@ impl Seeder {
 #[cfg(test)]
 #[path = "admin_first_start_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "admin_restart_tests.rs"]
+mod restart_tests;

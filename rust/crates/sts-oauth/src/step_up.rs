@@ -44,20 +44,55 @@ pub const MAX_AGE_LIMIT: i64 = 315_360_000;
 pub struct Requirement {
     pub acr_values: Vec<String>,
     pub max_age: Option<i64>,
+    /// The `acr` each type of the request's `authorization_details` needs:
+    /// EVERY one, where `acr_values` asks for any.
+    pub required: Vec<String>,
     pub present: bool,
+}
+
+impl Requirement {
+    /// The requirement with what the details' types need beside it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn with_required(mut self, required: Vec<String>) -> Requirement {
+        self.present = self.present || !required.is_empty();
+        self.required = required;
+        self
+    }
+
+    /// `screenDemandWith()`: `(force_mfa, force_key)`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn screen_demand(&self) -> (bool, bool) {
+        self.required
+            .iter()
+            .map(|one| screen_demand_for(std::slice::from_ref(one)))
+            .fold(screen_demand_for(&self.acr_values), |all, one| {
+                (all.0 || one.0, all.1 || one.1)
+            })
+    }
+
+    /// `phishingClassFor(acrValues, required)`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn phishing_class(&self) -> String {
+        if self.required.iter().any(|one| one == PHRH) {
+            return PHRH.to_string();
+        }
+        phishing_class_for(&self.acr_values)
+    }
 }
 
 /// What a session was found to be (`assessSession()`'s answer).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Assessed {
     pub met: bool,
-    /// `acr` or `max_age` where unmet.
+    /// `acr`, `max_age` or `required_acr` where unmet.
     pub reason: String,
     pub retry: bool,
     pub acr: Option<String>,
     pub elapsed: f64,
     pub earned: String,
     pub hardware_shortfall: String,
+    /// The required values not met.
+    pub missing: Vec<String>,
 }
 
 fn s(v: Option<&Json>) -> String {
@@ -170,6 +205,7 @@ pub fn requirement_of(q: &Map<String, Json>, registered: &Json) -> Requirement {
         present: !values.is_empty() || max_age.is_some(),
         acr_values: values,
         max_age,
+        required: Vec::new(),
     }
 }
 
@@ -283,6 +319,22 @@ pub fn assess_session(
     };
     let acr = satisfied_acr(&need.acr_values, session);
     let acr_met = need.acr_values.is_empty() || acr.is_some();
+    let missing: Vec<String> = need
+        .required
+        .iter()
+        .filter(|one| !meets(one, session))
+        .cloned()
+        .collect();
+    if age_met && acr_met && !missing.is_empty() {
+        return Assessed {
+            reason: "required_acr".into(),
+            retry: !honoured,
+            acr,
+            elapsed,
+            missing,
+            ..Assessed::default()
+        };
+    }
     if age_met && acr_met {
         return Assessed {
             met: true,
@@ -304,6 +356,7 @@ pub fn assess_session(
         } else {
             PhishingResistance::hardware_shortfall_of(session)
         },
+        missing: Vec::new(),
     }
 }
 
@@ -353,6 +406,20 @@ pub fn unmet_refusal(
                         joined
                     )
                 }
+            ),
+        );
+    }
+    if said.reason == "required_acr" {
+        return (
+            codes::STS_OAUTH_0936,
+            "unmet_authentication_requirements",
+            format!(
+                "RFC 9470 section 5: the authorization_details carry types \
+                 whose resource servers require authentication level {} \
+                 (every one, not any of them), and the authentication \
+                 performed does not meet it. The person was asked to sign in \
+                 again once.",
+                said.missing.join(" ")
             ),
         );
     }

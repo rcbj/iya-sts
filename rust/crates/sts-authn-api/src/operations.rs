@@ -641,6 +641,19 @@ pub fn matching(
     None
 }
 
+/// The methods the operations of this path have: what a method none of them
+/// has is answered 405 with, and a path with none is Express's 404.
+#[tracing::instrument(level = "debug")]
+pub fn methods_at(path: &str) -> Vec<&'static str> {
+    OPERATIONS
+        .iter()
+        .map(|op| (op.method, op.path))
+        .chain(NOT_YET_PORTED.iter().map(|op| (op.method, op.path)))
+        .filter(|(_, at)| sts_http::surfaces::express_match(at, path).is_some())
+        .map(|(method, _)| method)
+        .collect()
+}
+
 /// An operation of the model whose logic is not ported here yet: its
 /// method, its Express path and its name.
 #[derive(Debug, Clone, Copy)]
@@ -676,3 +689,16 @@ pub static NOT_YET_PORTED: &[Unported] = &[
     not_ported("POST", "/authn/register/verify", "postAuthnRegisterVerify"),
     not_ported("POST", "/authn-api/register/resend", "postAuthnRegisterResend"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_lists_the_methods_of_every_operation_it_has() {
+        assert_eq!(methods_at("/authn-api/PENDING/abc/"), ["GET"]);
+        // One not ported is still a path somebody routed.
+        assert_eq!(methods_at("/authn-api/transactions"), ["POST"]);
+        assert!(methods_at("/authn-api/no-such-thing").is_empty());
+    }
+}

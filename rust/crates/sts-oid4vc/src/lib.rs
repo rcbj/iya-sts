@@ -65,6 +65,7 @@ pub mod dcql;
 pub mod did;
 pub mod did_resolver;
 pub mod error;
+pub mod history;
 pub mod issued;
 pub mod issuer_metadata;
 pub mod jose_cose;
