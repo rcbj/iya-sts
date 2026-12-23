@@ -39,6 +39,7 @@ use super::{
 };
 use crate::browser_sso::Visit;
 use crate::family_oid4vc::{answer, now_ms};
+use crate::saml_claims::{About, SamlClaims};
 
 const CLAIM_NS: &str = "http://schemas.xmlsoap.org/ws/2005/05/identity/claims";
 
@@ -479,16 +480,22 @@ impl Saml {
             })
     }
 
-    /// `buildSamlAssertion()`. What a realm's claim sets add
-    /// (`stats.samlAttributes()`) has no resolver in this runtime yet, and
-    /// is not in it.
+    /// `buildSamlAssertion()`, with what the realm's claim sets and the
+    /// service provider's own add.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn assertion(
         &self,
         subject: &str,
         sp: &str,
-        options: AssertionOptions,
+        mut options: AssertionOptions,
     ) -> Result<String, SigningFailure> {
+        let claims = SamlClaims(&self.deps().oauth.tokens.custom);
+        options.custom = claims.saml2(About {
+            subject,
+            audience: sp,
+            session_id: &options.session_index,
+            application: "",
+        });
         let lifetime = js::number(
             &self.apps().setting_for(sp, "saml2.assertionLifetimeMin"),
         );

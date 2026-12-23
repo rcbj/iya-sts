@@ -199,6 +199,15 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::SetClaimAttributes
         | Operation::SelectAllClaimAttributes
         | Operation::ClearClaimAttributes
+        | Operation::GetSamlAttributes
+        | Operation::AddSamlAttribute
+        | Operation::AddSamlDirectoryAttributeClaim
+        | Operation::RemoveSamlAttribute
+        | Operation::ClearSamlAttributes
+        | Operation::ReplaceSamlAttributes
+        | Operation::SetSamlDirectoryAttributes
+        | Operation::SelectAllSamlDirectoryAttributes
+        | Operation::ClearSamlDirectoryAttributes
         | Operation::GetUserInfoClaims
         | Operation::AddUserInfoClaim
         | Operation::AddUserInfoAttributeClaim
@@ -403,6 +412,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/policies/:action"
         | "/admin-api/sessions/:action"
         | "/admin-api/logout/:action"
+        | "/admin-api/saml-attributes/:action"
         | "/admin-api/userinfo-claims/:action" => Some(Handler::View),
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"

@@ -98,6 +98,7 @@ mod oauth;
 mod outbound;
 mod pki;
 mod saml;
+mod saml_claims;
 mod sightings;
 #[cfg(test)]
 mod signature_policy_tests;

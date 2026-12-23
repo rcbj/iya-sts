@@ -56,6 +56,7 @@ use crate::family::Family;
 use crate::family_oid4vc::{answer, now_ms, plain};
 use crate::family_saml::issue::no_store;
 use crate::family_saml::{at, Saml, Served};
+use crate::saml_claims::{About, SamlClaims};
 
 mod metadata_upload;
 
@@ -521,9 +522,25 @@ impl WsFederation {
                 .get("samlEncryptionCertificate"),
         );
         let deps = saml.deps();
-        // What a realm's claim sets add has no resolver in this runtime
-        // yet, and is not in it.
-        let custom = CustomAttributes::default();
+        let claims = SamlClaims(&deps.oauth.tokens.custom);
+        let about = About {
+            subject: &person.username,
+            audience: &issue.realm,
+            session_id: &session.id,
+            application: "",
+        };
+        let custom = if issue.token_type == saml2_token_type() {
+            CustomAttributes {
+                saml2: claims.saml2(about),
+                ..CustomAttributes::default()
+            }
+        } else {
+            CustomAttributes {
+                // Node names no session to the SAML 1.1 builder.
+                saml11: claims.saml11(About { session_id: "", ..about }),
+                ..CustomAttributes::default()
+            }
+        };
         let prepared = response::prepare(
             issue,
             session,
