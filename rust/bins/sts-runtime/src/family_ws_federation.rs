@@ -30,7 +30,7 @@ use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::setup::Answered;
 use sts_oauth::signin::Begin;
 use sts_pdp::answer::Answer;
-use sts_pdp::issuance::kind;
+use sts_pdp::issuance::Kind;
 use sts_registers::applications::write::observed_return_addresses;
 use sts_saml::authn_context::SessionFacts;
 use sts_saml::sp_metadata::values_of;
@@ -480,18 +480,20 @@ impl WsFederation {
         session: &Session,
         issue: &Issue,
     ) -> Response {
-        let gate = self.saml.shared.issuance.check(&json!({
-            "application": issue.realm,
-            "kind": kind::WSFED_TOKEN,
-            "subject": {
-                "kind": "user",
-                "name": session.username,
-                "authenticated": session.facts.authenticated,
-            },
-            "claims": null,
-            "session": session.record,
-            "caStepUp": may_step_up_for_access(issue, session),
-        }));
+        let gate = self.saml.shared.issuance.check(
+            Kind::WsFedToken,
+            &json!({
+                "application": issue.realm,
+                "subject": {
+                    "kind": "user",
+                    "name": session.username,
+                    "authenticated": session.facts.authenticated,
+                },
+                "claims": null,
+                "session": session.record,
+                "caStepUp": may_step_up_for_access(issue, session),
+            }),
+        );
         match after_gate(&gate_answer(&gate), issue, session) {
             GateStep::Again(code, asked) => {
                 sts_http::mark(self.to_sign_in(call, &asked), code)

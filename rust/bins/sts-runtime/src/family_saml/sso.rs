@@ -18,7 +18,7 @@ use sts_credentials::js;
 use sts_credentials::phishing::PhishingResistance;
 use sts_oauth::signin::Begin;
 use sts_pdp::answer::Answer;
-use sts_pdp::issuance::kind;
+use sts_pdp::issuance::Kind;
 use sts_saml::binding::{self as wire, encode_uri_component};
 use sts_saml::request::{read_authn_request, AuthnRequest};
 use sts_ws_federation::return_address::is_http_url;
@@ -1200,19 +1200,21 @@ impl Saml {
         session: &Json,
         browser: bool,
     ) -> Answer {
-        self.shared.issuance.check(&json!({
-            "application": sp,
-            "kind": kind::SAML_ASSERTION,
-            "protocolFamilies": [family],
-            "subject": {
-                "kind": "user",
-                "name": username(session),
-                "authenticated": session["authenticated"] != json!(false),
-            },
-            "claims": null,
-            "session": session,
-            "browser": browser,
-        }))
+        self.shared.issuance.check(
+            Kind::SamlAssertion,
+            &json!({
+                "application": sp,
+                "protocolFamilies": [family],
+                "subject": {
+                    "kind": "user",
+                    "name": username(session),
+                    "authenticated": session["authenticated"] != json!(false),
+                },
+                "claims": null,
+                "session": session,
+                "browser": browser,
+            }),
+        )
     }
 
     /// `unsolicitedSignOn()`: `/saml2/unsolicited?providerId=…`.

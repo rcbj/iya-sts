@@ -17,7 +17,7 @@ use sts_core::errors::codes;
 use sts_pdp::ca::service::{CaService, Outcome};
 use sts_pdp::ca::store::CaStore;
 use sts_pdp::engine::Engine;
-use sts_pdp::issuance::{IssuanceGate, Known};
+use sts_pdp::issuance::{IssuanceGate, Kind, Known};
 use sts_pdp::js::Object;
 use sts_pdp::ports::{Asked, Fault, PolicyDirectory, StoredPolicy};
 use sts_pdp::revisions::{Claimed, Numbers, Recorded, Revisions, Stamps};
@@ -228,14 +228,14 @@ fn a_repository_that_cannot_be_read_refuses() {
         Some(Arc::new(pep)),
         None,
     );
-    assert!(gate.check(REALM, &question()).allowed);
+    assert!(gate.check(REALM, Kind::AccessToken, &question()).allowed);
     shelf.is_broken.store(true, Ordering::SeqCst);
-    let answer = gate.check(REALM, &question());
+    let answer = gate.check(REALM, Kind::AccessToken, &question());
     assert!(!answer.allowed);
     assert_eq!(answer.code, Some(codes::STS_XACML_0183));
     // And nothing was remembered of the failure.
     shelf.is_broken.store(false, Ordering::SeqCst);
-    assert!(gate.check(REALM, &question()).allowed);
+    assert!(gate.check(REALM, Kind::AccessToken, &question()).allowed);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
@@ -411,20 +411,20 @@ fn the_gate_refuses_what_conditional_access_refuses() {
         Some(Arc::new(pep)),
         Some(service.clone()),
     );
-    assert!(gate.check(REALM, &question()).allowed);
+    assert!(gate.check(REALM, Kind::Session, &question()).allowed);
     // Nobody assessed a risk, so whether it is high is not known.
     let doc = risky("risky", "enforce");
     assert!(is_done(&service.save(REALM, Some(&doc), "root")));
-    let answer = gate.check(REALM, &question());
+    let answer = gate.check(REALM, Kind::Session, &question());
     assert!(!answer.allowed);
     assert_eq!(answer.code, Some(codes::STS_CA_0007));
     // A document that only reports refuses nothing.
     let doc = risky("risky", "report-only");
     assert!(is_done(&service.save(REALM, Some(&doc), "root")));
-    assert!(gate.check(REALM, &question()).allowed);
+    assert!(gate.check(REALM, Kind::Session, &question()).allowed);
     // Documents that cannot be read do.
     town.state.lock().unwrap().broken = vec!["policies".to_string()];
-    let answer = gate.check(REALM, &question());
+    let answer = gate.check(REALM, Kind::Session, &question());
     assert!(!answer.allowed);
     assert_eq!(answer.code, Some(codes::STS_CA_0002));
 }
@@ -602,4 +602,13 @@ async fn a_counter_that_is_gone_settles_nothing_new() {
     shelf.put(one("Permit"));
     let settled = process.settle(REALM, None).await.unwrap();
     assert_eq!((settled.revision, settled.is_settled), (1, false));
+}
+
+#[test]
+fn a_kind_is_named_one_way_only() {
+    for kind in Kind::ALL {
+        assert_eq!(Kind::named(kind.name()), Some(kind));
+    }
+    assert_eq!(Kind::named("saml-assertion"), None);
+    assert_eq!(Kind::named(""), None);
 }

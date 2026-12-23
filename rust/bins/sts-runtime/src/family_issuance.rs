@@ -33,8 +33,8 @@ use sts_directory::{AccountLock, EntryExt};
 use sts_pdp::answer::Answer;
 use sts_pdp::eligibility::{self, EligibleRoles, RoleEligibility, RoleRow};
 use sts_pdp::issuance::{
-    Condition, ConditionalAccess, HeldToken, IssuanceFacts, IssuanceGate,
-    Known, SignIn, KINDS,
+    Condition, ConditionalAccess, HeldToken, IssuanceFacts, IssuanceGate, Kind,
+    Known, SignIn,
 };
 use sts_pdp::ports::{Asked, Fault, SignInFacts};
 use sts_pdp::role_pep::RolePep;
@@ -514,16 +514,14 @@ impl Issuance {
         ))
     }
 
-    /// `gate.check(asked)`, `asked` as Node's callers write it.
+    /// `gate.check(asked)`, `asked` as Node's callers write it but for its
+    /// `kind`.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn check(&self, asked: &Json) -> Answer {
-        if let Some(refused) = refused_kind(asked) {
-            return refused;
-        }
+    pub fn check(&self, kind: Kind, asked: &Json) -> Answer {
         if let Some(refused) = self.refused_on_risk(asked) {
             return refused;
         }
-        self.gate.check(&realm::current_id(), asked)
+        self.gate.check(&realm::current_id(), kind, asked)
     }
 
     /// `authn.roleChoiceOwed(session, application)`, of this realm.
@@ -533,25 +531,20 @@ impl Issuance {
     }
 }
 
-// A question about nothing the gate knows. How a person signed in is asked
-// only about the kinds a browser is given, so a name no rule is written for
-// would pass every one of those rules.
-fn refused_kind(asked: &Json) -> Option<Answer> {
-    let kind = text(&asked["kind"]);
-    if KINDS.contains(&kind) {
-        return None;
-    }
+// A question that names nothing the gate knows, refused.
+fn unknown_kind(asked: &Json) -> Answer {
     tracing::error!(
-        "{}issuance: \"{kind}\" is nothing the issuance gate knows, so it is \
+        "{}issuance: \"{}\" is nothing the issuance gate knows, so it is \
          refused for \"{}\".",
         tag(codes::STS_XACML_0183),
+        text(&asked["kind"]),
         text(&asked["application"]),
     );
-    Some(Answer::refused(
+    Answer::refused(
         "Indeterminate",
         Sentence::say("refusals.policy.noIssuanceDecision"),
         Some(codes::STS_XACML_0183),
-    ))
+    )
 }
 
 /// `authn.roleChoiceOwed(session, application)`: whether the person has
@@ -769,7 +762,10 @@ impl sts_authn::ports::Gate for SignInGateSlot {
             ));
         };
         let gate = &shared.issuance.gate;
-        answered(&gate.check(&realm::current_id(), ask))
+        answered(&match Kind::named(text(&ask["kind"])) {
+            Some(kind) => gate.check(&realm::current_id(), kind, ask),
+            None => unknown_kind(ask),
+        })
     }
 
     // With nobody to ask, no sign-in goes on as if nothing were required.

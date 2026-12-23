@@ -162,15 +162,19 @@ async fn a_session_that_exists_is_asked_about_again() {
     tokio::task::spawn_blocking(move || {
         let asked = |who: &str| {
             json!({
-                "application": APP, "kind": "issue-authorization-code",
+                "application": APP,
                 "subject": { "kind": "user", "name": who,
                              "authenticated": true },
                 "claims": null, "session": { "user": { "username": who } },
             })
         };
         let realm = realm::current_id();
-        assert!(!work.policies.issuance(&realm, &asked("bob")).allowed);
-        assert!(work.policies.issuance(&realm, &asked("ann")).allowed);
+        let may = |who: &str| {
+            let kind = Kind::AuthorizationCode;
+            work.policies.issuance(&realm, kind, &asked(who)).allowed
+        };
+        assert!(!may("bob"));
+        assert!(may("ann"));
     })
     .await
     .unwrap();
@@ -332,17 +336,4 @@ fn a_slot_nobody_filled_lets_nobody_in() {
     let slot = SignInGateSlot::default();
     let answer = slot.check(&json!({ "application": APP }));
     assert_eq!(answer["allowed"], false);
-}
-
-#[test]
-fn a_question_about_nothing_the_gate_knows_is_refused() {
-    for kind in ["saml-assertion", ""] {
-        let asked = json!({ "application": APP, "kind": kind });
-        let refused = refused_kind(&asked).expect("refused");
-        assert!(!refused.allowed);
-        assert_eq!(refused.code, Some(codes::STS_XACML_0183));
-    }
-    for kind in KINDS {
-        assert!(refused_kind(&json!({ "kind": kind })).is_none());
-    }
 }

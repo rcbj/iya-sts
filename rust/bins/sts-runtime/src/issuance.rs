@@ -15,6 +15,7 @@ use std::sync::Arc;
 use serde_json::{json, Value as Json};
 use sts_core::realm;
 use sts_oauth::issuance::{IssuanceGate, Question, Refused};
+use sts_pdp::issuance::Kind;
 
 use crate::family_kerberos::policy::Policies;
 
@@ -28,7 +29,6 @@ impl IssuanceGate for TokenIssuance {
         let subject = question.subject;
         let mut asked = json!({
             "application": question.application,
-            "kind": question.kind,
             "subject": {
                 "kind": if subject.application { "application" }
                         else { "user" },
@@ -51,7 +51,13 @@ impl IssuanceGate for TokenIssuance {
         {
             asked["session"] = held;
         }
-        let answer = self.policies.issuance(&realm::current_id(), &asked);
+        let Some(kind) = Kind::named(question.kind) else {
+            return Err(Refused::policy(format!(
+                "\"{}\" is nothing the issuance gate knows.",
+                question.kind
+            )));
+        };
+        let answer = self.policies.issuance(&realm::current_id(), kind, &asked);
         if answer.allowed {
             return Ok(());
         }
@@ -99,7 +105,6 @@ impl sts_enroll::ports::IssuanceGate for CertificateIssuance {
     fn certificate_allowed(&self, application: &str, family: &str) -> bool {
         let asked = json!({
             "application": application,
-            "kind": "issue-certificate",
             "protocolFamilies": [family],
             "rolesWaived": true,
             "deviceDeferred": true,
@@ -109,6 +114,8 @@ impl sts_enroll::ports::IssuanceGate for CertificateIssuance {
             },
             "claims": null,
         });
-        self.policies.issuance(&realm::current_id(), &asked).allowed
+        self.policies
+            .issuance(&realm::current_id(), Kind::Certificate, &asked)
+            .allowed
     }
 }
