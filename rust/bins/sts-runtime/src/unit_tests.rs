@@ -60,9 +60,10 @@ async fn stack(atomic: bool) -> (Arc<Stack>, Arc<Failing>) {
 
 async fn stack_with(atomic: bool, threads: Json) -> (Arc<Stack>, Arc<Failing>) {
     let settings = Settings::new(
-        // The sweep of sessions is a test's to run, not the schedule's.
+        // The sweep of sessions is a test's to run, not the schedule's, whose
+        // first run is at the start however long its interval is.
         json!({ "persistence": { "mode": "memory", "atomicUnits": atomic },
-                "authn": { "sessionSweepS": 3600 },
+                "authn": { "sessionSweepS": 0 },
                 "threads": threads }),
         HashMap::new(),
     );
