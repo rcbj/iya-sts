@@ -95,7 +95,8 @@ pub fn family_of(path: &str) -> &'static str {
     match under {
         "users/answer-ciba-request"
         | "users/begin-passkey-enrolment"
-        | "users/finish-passkey-enrolment" => return "person-doors",
+        | "users/finish-passkey-enrolment"
+        | "users/import-u2f-key" => return "person-doors",
         "applications/issue-software-statement"
         | "applications/revoke-registration" => return "registrations",
         "users/issue-signing-certificate"
@@ -168,6 +169,7 @@ pub fn family_of(path: &str) -> &'static str {
         "scim" => "scim",
         "gnap" => "gnap",
         "uma" => "uma",
+        "conditional-access" => "conditional-access",
         "xacml" | "pep-audit" => "xacml",
         // One family with four `:action` routes, told apart after the slash.
         "verifier-request" => "oid4vc/verifier-request",

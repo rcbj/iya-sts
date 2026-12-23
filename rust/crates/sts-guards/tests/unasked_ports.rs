@@ -77,6 +77,11 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "A photo and custom attributes, drawn as none.",
     ),
     (
+        "bins/sts-runtime/src/conditional_access.rs|Rows for Rows",
+        "new_key",
+        "Draws the key of a new row, which depends on nothing it is given.",
+    ),
+    (
         "bins/sts-runtime/src/family_issuance.rs|IssuanceFacts for Facts",
         "kerberos_service_of",
         "UNTIL FILLED: no application is a Kerberos service's.",
@@ -364,8 +369,8 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-credentials/src/webauthn/policy.rs|trait PolicySource",
-        "person_attribute_values client_rule_for",
-        "a default: no rule matches; `Source` answers the attributes.",
+        "person_attribute_values",
+        "a default: `Source` answers the attributes.",
     ),
     (
         "crates/sts-credentials/src/webauthn/trust.rs|trait AttestationPorts",
@@ -795,6 +800,10 @@ const UNFILLED: &[(&str, &str)] = &[
     (
         "bins/sts-runtime/src/family_issuance.rs|bootstrap_name",
         "nobody is left out of the administrators' second factor",
+    ),
+    (
+        "bins/sts-runtime/src/family_issuance.rs|check_passkey",
+        "the passkey is refused, and says so in the log",
     ),
     (
         "bins/sts-runtime/src/family_issuance.rs|console_roles_of",

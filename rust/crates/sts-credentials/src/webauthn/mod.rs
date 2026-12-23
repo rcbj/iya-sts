@@ -20,3 +20,4 @@ pub mod enrolment;
 pub mod metadata;
 pub mod policy;
 pub mod trust;
+pub mod write_rules;

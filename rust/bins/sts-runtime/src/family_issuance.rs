@@ -7,9 +7,8 @@
 //! SAML 2.0, SAML 1.1, WS-Trust and WS-Federation ask through it.
 //!
 //! WHAT IS NOT BUILT YET REFUSES, where something would have been decided on
-//! it. Conditional access that is turned on is answered by nobody; and no risk
-//! is assessed, so where its engines are enforced a person is refused
-//! unless the session carries an assessment a Node service made.
+//! it. No risk is assessed, so where its engines are enforced a person is
+//! refused unless the session carries an assessment a Node service made.
 //!
 //! [`SignInGateSlot`] is the same gate as the central sign-in asks it, where
 //! a session starts.
@@ -31,10 +30,7 @@ use sts_credentials::phishing::PhishingResistance;
 use sts_directory::{AccountLock, EntryExt};
 use sts_pdp::answer::Answer;
 use sts_pdp::eligibility::{self, EligibleRoles, RoleEligibility, RoleRow};
-use sts_pdp::issuance::{
-    Condition, ConditionalAccess, HeldToken, IssuanceFacts, IssuanceGate, Kind,
-    Known, SignIn,
-};
+use sts_pdp::issuance::{HeldToken, IssuanceFacts, IssuanceGate, Kind, SignIn};
 use sts_pdp::ports::{Asked, Fault, SignInFacts};
 use sts_pdp::role_pep::RolePep;
 use sts_pdp::say::Sentence;
@@ -289,24 +285,6 @@ impl SignInFacts for Facts {
     }
 }
 
-/// Conditional access: whether it is on is known, what it says is not.
-struct Conditional(Arc<Settings>);
-
-impl ConditionalAccess for Conditional {
-    fn enabled(&self, _: &str) -> Asked<bool> {
-        Ok(self.0.value_of("conditionalAccess.enabled").as_bool())
-    }
-    fn decide(
-        &self,
-        _: &str,
-        _: &Json,
-        _: &Answer,
-        _: &Known,
-    ) -> Asked<Option<Condition>> {
-        missing("conditional access")
-    }
-}
-
 fn role_row(row: sts_registers::roles::RoleRow) -> RoleRow {
     RoleRow {
         is_dynamic: row.is_dynamic(),
@@ -479,7 +457,7 @@ impl Issuance {
                 facts.engines.environment.clone(),
                 facts.clone(),
                 Some(pep),
-                Some(Arc::new(Conditional(deps.settings.clone()))),
+                Some(deps.conditional.clone()),
             ),
             eligibility: RoleEligibility::new(
                 engines.engine.clone(),
@@ -826,6 +804,21 @@ impl sts_authn::ports::Gate for SignInGateSlot {
 }
 
 impl SignInGate for SignInGateSlot {
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn check_passkey(&self, question: &Json) -> Json {
+        let Some(shared) = self.asked() else {
+            tracing::error!(
+                "{}issuance: a passkey was asked about and nothing here can \
+                 answer; it is refused.",
+                tag(codes::STS_XACML_0052)
+            );
+            return json!({ "verdict": "refuse", "reason": "",
+                           "code": codes::STS_XACML_0052.as_str() });
+        };
+        let gate = &shared.issuance.gate;
+        gate.check_passkey(&realm::current_id(), question)
+    }
+
     #[tracing::instrument(level = "debug", skip(self))]
     fn role_box_offered(&self, application: &str) -> bool {
         self.asked()

@@ -36,6 +36,20 @@ function clone(value) {
   return value === undefined ? null : JSON.parse(JSON.stringify(value));
 }
 
+// The clock a step is recorded with. Rust replays the step at this one moment,
+// and Node reads its clock again while it works: a step begun at .963 was
+// issued in the next second, and a chain of refreshes was one second off. So
+// no step begins late in a second.
+async function calmNow() {
+  const past = Date.now() % 1000;
+  if (past > 600) {
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 1005 - past);
+    });
+  }
+  return Date.now();
+}
+
 function b64u(value) {
   return Buffer.from(typeof value === 'string' ? value
     : JSON.stringify(value)).toString('base64url');
@@ -342,7 +356,7 @@ async function clientAuthVectors(mods) {
                                  'type:jwt-bearer')) : undefined,
         audiences: audiences, strictAudience: c.strictAudience || '',
         issuer: BASE, registered: c.registered };
-      const nowMs = Date.now();
+      const nowMs = await calmNow();
       const observed = await bcp.observeClientAuthentication(Object.assign(
         { request: requestWith(c.headers) }, fields));
       const checked = await bcp.checkClientAuthentication(Object.assign(
@@ -540,7 +554,7 @@ async function tokenVectors(ROOT, port, mods) {
     ];
     for (const c of CASES) {
       const form = typeof c.form === 'function' ? c.form() : c.form;
-      const nowMs = Date.now();
+      const nowMs = await calmNow();
       const r = await post(port, P + '/oauth2/token', form, c.headers);
       let body = r.text;
       try {
@@ -792,7 +806,7 @@ async function codeVectors(ROOT, port, mods) {
     ];
     const codes = {};
     for (const c of CASES) {
-      const nowMs = Date.now();
+      const nowMs = await calmNow();
       const sent = c.cookie === undefined ? cookie : c.cookie;
       const r = await getWith(port, authorize(c.query),
         Object.assign({ accept: 'application/json',
@@ -830,7 +844,7 @@ async function codeVectors(ROOT, port, mods) {
     const pair = nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
     const htu = BASE + '/oauth2/token';
     const token = async function (name, form, headers, more) {
-      const nowMs = Date.now();
+      const nowMs = await calmNow();
       const r = await post(port, P + '/oauth2/token', form, headers);
       let body = r.text;
       try {

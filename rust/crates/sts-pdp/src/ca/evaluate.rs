@@ -101,6 +101,22 @@ pub struct Restrictions {
 }
 
 impl Restrictions {
+    /// What [`Restrictions::to_json`] wrote, `None` for no restrictions.
+    /// A hot path, so it carries no span (the logging rule's exemption).
+    pub fn of_json(held: &Value) -> Option<Restrictions> {
+        let held = held.as_object()?;
+        let seconds = |name: &str| held.get(name).and_then(Value::as_f64);
+        let scopes = held.get("scopes").and_then(Value::as_array);
+        Some(Restrictions {
+            max_lifetime_seconds: seconds("maxLifetimeSeconds"),
+            max_age_seconds: seconds("maxAgeSeconds"),
+            scopes: scopes.map(|all| {
+                let names = all.iter().filter_map(Value::as_str);
+                names.map(String::from).collect()
+            }),
+        })
+    }
+
     /// A hot path, so it carries no span (the logging rule's exemption).
     pub fn to_json(&self) -> Value {
         json!({

@@ -549,8 +549,8 @@ impl sts_oauth::issuance::IssuanceGate for Issues {
     fn check(
         &self,
         _: &sts_oauth::issuance::Question<'_>,
-    ) -> Result<(), sts_oauth::issuance::Refused> {
-        Ok(())
+    ) -> Result<sts_oauth::issuance::Caps, sts_oauth::issuance::Refused> {
+        Ok(None)
     }
     fn role_to_choose(
         &self,

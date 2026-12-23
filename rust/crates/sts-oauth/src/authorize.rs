@@ -552,6 +552,49 @@ fn s(v: Option<&Json>) -> String {
     crate::js::string_of(v)
 }
 
+/// What the sign-in and consent screens say is being asked, with
+/// `requestObjectDetail()`: how much the request itself has been vetted
+/// (RFC 9101 section 11.1). Nothing more of a plain request.
+fn asked_for(
+    ask: &AuthorizeAsk,
+    q: &Map<String, Json>,
+    client_id: &str,
+    scope: &str,
+) -> Vec<Json> {
+    let mut out = vec![
+        json!({ "label": "client_id", "value": client_id }),
+        json!({ "label": "scope", "value": scope }),
+        json!({ "label": "redirect_uri", "value": s(q.get("redirect_uri")) }),
+    ];
+    let Some(jar) = &ask.jar else {
+        return out;
+    };
+    let signed = !jar.alg.is_empty() && jar.alg != "none";
+    let how = match jar.source.as_str() {
+        "request_uri" => ", fetched from its registered request_uri",
+        "par" => ", pushed",
+        _ => "",
+    };
+    let (value, note) = if jar.source == "par" && jar.alg.is_empty() {
+        (
+            "pushed over the back channel (RFC 9126)".to_string(),
+            "sent by the client directly to this server",
+        )
+    } else if signed {
+        (
+            format!("a signed request object ({}){how}", jar.alg),
+            "verified with this application's registered key (RFC 9101)",
+        )
+    } else {
+        (
+            format!("an UNSIGNED request object{how}"),
+            "NOT verified: anybody could have written these parameters",
+        )
+    };
+    out.push(json!({ "label": "request", "value": value, "note": note }));
+    out
+}
+
 fn words(text: &str) -> Vec<String> {
     text.split_whitespace().map(str::to_string).collect()
 }
@@ -622,9 +665,7 @@ fn query_string(q: &Map<String, Json>, omit: &[&str]) -> String {
 
 impl AuthorizationEndpoint {
     fn bcp_enabled(&self) -> bool {
-        self.settings.value_of("oauth2.rfc9700").as_bool()
-            || self.settings.value_of("oauth2.oauth21").as_bool()
-            || self.mode.enforces_oauth_security_bcp()
+        crate::bcp::enabled(&self.settings, &self.mode)
     }
 
     fn capability(&self, base: &str, member: &str) -> Option<Vec<String>> {
@@ -925,6 +966,7 @@ impl AuthorizationEndpoint {
         ask: &AuthorizeAsk,
         input: &Map<String, Json>,
         relaxed: bool,
+        pushed: bool,
     ) -> Result<Accepted, Box<Refused>> {
         let refuse = |code, error, description: String| {
             Box::new((
@@ -1138,8 +1180,8 @@ impl AuthorizationEndpoint {
             });
             if !offered {
                 return Err(redirectable(&q, codes::STS_OAUTH_0163, "unsupported_response_type", format!(
-                    "The \"default\" authorization server advertises response_types_supported {} and this request asks for \"{}\". What its metadata says is what it does — the document is this authorization server rather than a description of one.",
-                    json!(advertised), types.join(" "))));
+                    "The \"{}\" authorization server advertises response_types_supported {} and this request asks for \"{}\". What its metadata says is what it does — the document is this authorization server rather than a description of one.",
+                    crate::authorization_servers::current(), json!(advertised), types.join(" "))));
             }
         }
         if !response_mode.is_empty() {
@@ -1148,8 +1190,8 @@ impl AuthorizationEndpoint {
             {
                 if !modes.contains(&response_mode) {
                     return Err(redirectable(&q, codes::STS_OAUTH_0164, "invalid_request", format!(
-                        "The \"default\" authorization server advertises response_modes_supported {} and this request asks for \"{}\". It is refused rather than answered with a redirect, because a client that asked for a mode this server does not perform would otherwise wait for a response that never arrives — which is a failure with nothing at this end to point at.{}",
-                        json!(modes), response_mode,
+                        "The \"{}\" authorization server advertises response_modes_supported {} and this request asks for \"{}\". It is refused rather than answered with a redirect, because a client that asked for a mode this server does not perform would otherwise wait for a response that never arrives — which is a failure with nothing at this end to point at.{}",
+                        crate::authorization_servers::current(), json!(modes), response_mode,
                         if response_mode == "web_message" { " `web_message` in particular is postMessage-based, and this service has no browser messaging of any kind: no page here posts a message, receives one, or frames anything." } else { "" })));
                 }
             }
@@ -1182,6 +1224,28 @@ impl AuthorizationEndpoint {
                 return Err(redirectable(&q, codes::STS_OAUTH_0705, "invalid_request", "The bound_key scope is honoured with response_type=code only: an ID Token from the authorization endpoint carries no DPoP proof to bind it to (OpenID Connect Key Binding section 3).".into()));
             }
         }
+        // `jarm.modeProblem()`, JARM section 2.3.1: `query.jwt` carries no
+        // token in clear, and a JWT that is only signed is clear.
+        if response_mode == "query.jwt"
+            && types.iter().any(|t| t == "token" || t == "id_token")
+        {
+            let client_id = s(q.get("client_id"));
+            let registered = self.clients.client_config_of(&client_id);
+            if s(registered.get(crate::jarm::ENC_MEMBER)).trim().is_empty() {
+                return Err(redirectable(
+                    &q,
+                    codes::STS_OAUTH_0587,
+                    "invalid_request",
+                    format!(
+                        "response_mode=query.jwt may not carry a response \
+                         type with token or id_token unless the response is \
+                         encrypted (JARM section 2.3.1), and this client \
+                         registered no {}.",
+                        crate::jarm::ENC_MEMBER
+                    ),
+                ));
+            }
+        }
         let method = s(q.get("code_challenge_method"));
         if !method.is_empty() {
             if let Some(pkce) =
@@ -1189,10 +1253,34 @@ impl AuthorizationEndpoint {
             {
                 if !pkce.contains(&method) {
                     return Err(redirectable(&q, codes::STS_OAUTH_0165, "invalid_request", format!(
-                        "The \"default\" authorization server advertises code_challenge_methods_supported {} and this request asks for \"{}\".",
-                        json!(pkce), method)));
+                        "The \"{}\" authorization server advertises code_challenge_methods_supported {} and this request asks for \"{}\".",
+                        crate::authorization_servers::current(), json!(pkce), method)));
                 }
             }
+        }
+        // RFC 9470: a value that cannot be one is refused by name rather
+        // than dropped, since a request asking for less than it wrote would
+        // be met by an authentication it never asked for.
+        let acr_values = s(q.get("acr_values"));
+        let unusable = crate::step_up::unusable_acr_values(&acr_values);
+        if !unusable.is_empty() {
+            let shown: Vec<String> = unusable
+                .iter()
+                .map(|one| {
+                    let start: String = one.chars().take(60).collect();
+                    json!(start).to_string()
+                })
+                .collect();
+            return Err(redirectable(
+                &q,
+                codes::STS_OAUTH_0509,
+                "invalid_request",
+                format!(
+                    "acr_values: {} cannot be an acr value — a value is \
+                     printable ASCII with no double quote or backslash.",
+                    shown.join(", ")
+                ),
+            ));
         }
         let id_token_asked = types.iter().any(|t| t == "id_token");
         if id_token_asked && !words(&scope).iter().any(|w| w == "openid") {
@@ -1263,6 +1351,20 @@ impl AuthorizationEndpoint {
             self.check_authorization_request(&q, &types, &client)
         {
             return Err(redirectable(&q, code, error, description));
+        }
+        // FAPI (#138): the profile's own rules beyond RFC 9700 mode. A
+        // redirect_uri it refuses is not an address to answer at.
+        let asked = crate::fapi::Asked {
+            params: &Json::Object(q.clone()),
+            pushed,
+        };
+        let fapi = crate::fapi::Fapi::of(&self.settings);
+        if let Some(no) = fapi.authorization_refusal(asked) {
+            return Err(if no.code == codes::STS_OAUTH_0574 {
+                refuse(no.code, no.error, no.description)
+            } else {
+                redirectable(&q, no.code, no.error, no.description)
+            });
         }
         // RFC 8707's registered targets.
         let resources = values(q.get("resource"));
@@ -1460,7 +1562,11 @@ impl AuthorizationEndpoint {
                 a.set("Cache-Control", "no-store");
                 return a;
             }
-            Some(objects) if secured || objects.signed_required(&client) => {
+            Some(objects)
+                if secured
+                    || objects
+                        .signed_required(&client, &client_id, &ask.base) =>
+            {
                 let issuer = crate::jwt_access_token::JwtAccessTokens::new(
                     self.settings.clone(),
                 )
@@ -1533,6 +1639,10 @@ impl AuthorizationEndpoint {
                 client_id
             ));
         }
+        // FAPI 2.0 section 5.3.2.2 item 3 (#140).
+        if crate::fapi::Fapi::of(&self.settings).second() {
+            required_by.push("the FAPI 2.0 Security Profile".into());
+        }
         if !pushed && !required_by.is_empty() {
             return self.refuse_on(ask, &input, codes::STS_OAUTH_0419, 400, "invalid_request", &format!(
                 "this authorization request was not pushed, and {} says pushed authorization requests are the only means of sending one here (RFC 9126 section 4). POST the parameters to {}/oauth2/par first and send the request_uri it answers with.",
@@ -1559,15 +1669,14 @@ impl AuthorizationEndpoint {
             .jar
             .as_ref()
             .is_some_and(|j| j.source == "par" && j.alg.is_empty())
-            && self
-                .request_objects
-                .as_ref()
-                .is_some_and(|o| o.signed_required(&client))
+            && self.request_objects.as_ref().is_some_and(|o| {
+                o.signed_required(&client, &client_id, &ask.base)
+            })
         {
             return self.refuse_on(ask, &input, codes::STS_OAUTH_0426, 400, "invalid_request", "this request_uri was pushed as plain parameters, and a signed request object is required here now (RFC 9101 section 10.5, RFC 9126 sections 2.3 and 7.4). Push the request again as a signed `request`.", None);
         }
         let relaxed = self.pushed_redirect_relaxed(ask);
-        let (q, types, client) = match self.vet(ask, &input, relaxed) {
+        let (q, types, client) = match self.vet(ask, &input, relaxed, pushed) {
             Ok(v) => v,
             Err(e) if e.0.is_none() || !e.1.redirect => {
                 let v = e.1;
@@ -2025,6 +2134,16 @@ impl AuthorizationEndpoint {
             ));
         };
         let registered = self.clients.client_config_of(client_id);
+        let fapi = crate::fapi::Fapi::of(&self.settings);
+        if let Some(why) = fapi.response_protection_refusal(&registered) {
+            return Err((
+                codes::STS_OAUTH_0588,
+                format!(
+                    "This client's JWT-secured authorization response cannot \
+                     be made: {why}"
+                ),
+            ));
+        }
         let jwt = crate::jarm::respond(
             signer.as_ref(),
             fields,
@@ -2036,7 +2155,7 @@ impl AuthorizationEndpoint {
             self.settings
                 .value_of("oauth2.jarmResponseLifetimeS")
                 .as_int(),
-            self.mode.allows_cbc_jwe(),
+            crate::jwe_policy::of(&self.mode),
         )
         .await?;
         let transport = crate::jarm::transport_of(mode, types);
@@ -2451,15 +2570,25 @@ impl AuthorizationEndpoint {
             sc if sc.is_empty() => "(none requested)".to_string(),
             sc => sc,
         };
-        let details = json!([
-            { "label": "client_id", "value": client_id },
-            { "label": "scope", "value": shown_scope },
-            { "label": "redirect_uri", "value": s(q.get("redirect_uri")) },
-        ]);
+        let mut details = asked_for(ask, &q, &client_id, &shown_scope);
+        let issuer_state = s(q.get("issuer_state"));
+        if !issuer_state.is_empty() {
+            details.push(
+                json!({ "label": "issuer_state", "value": issuer_state }),
+            );
+        }
+        // The person a verified id_token_hint names, where the request
+        // hints at nobody itself.
+        let hint = match (&self.consent, login_hint.is_empty()) {
+            (Some(screen), true) if !local_sub.is_empty() => {
+                screen.register.name_of(&local_sub)
+            }
+            _ => login_hint,
+        };
         let begin = Begin {
             return_to,
-            details,
-            hint: login_hint,
+            details: Json::Array(details),
+            hint,
             account_choice: if prompt.iter().any(|p| p == "login") {
                 "never".into()
             } else if prompt.iter().any(|p| p == "select_account") {
@@ -2667,12 +2796,7 @@ impl AuthorizationEndpoint {
                 "already": already,
                 "protocol": "OAuth 2.0 / OIDC",
                 "uiLocales": s(q.get("ui_locales")),
-                "details": [
-                    { "label": "client_id", "value": client_id },
-                    { "label": "scope", "value": shown_scope },
-                    { "label": "redirect_uri",
-                      "value": s(q.get("redirect_uri")) },
-                ],
+                "details": asked_for(ask, q, &client_id, &shown_scope),
             });
             if let Some(tokens) = &self.tokens {
                 // Not counted: nobody has agreed to anything yet. The
@@ -2983,6 +3107,16 @@ impl AuthorizationEndpoint {
             session.get("authenticated") != Some(&Json::Bool(false));
         let view = sts_authn::record::view(session.as_object());
         let session_id = view.id.clone();
+        // RFC 9470 section 5: a request that named classes is answered with
+        // the one it is met by, and any other with the authentication's own.
+        let asked = crate::step_up::requirement_of(
+            q,
+            &self.clients.client_config_of(&client_id),
+        );
+        let acr = Some(&asked.acr_values)
+            .filter(|asked| !asked.is_empty())
+            .and_then(|asked| crate::step_up::satisfied_acr(asked, session))
+            .or_else(|| view.assurance_level.clone());
         let mut scope = s(q.get("scope"));
         // offlineAccessScope(): kept only with a code and consent to it.
         if words(&scope).iter().any(|w| w == "offline_access") {
@@ -3094,7 +3228,7 @@ impl AuthorizationEndpoint {
         // session whose sign-in mechanism the application does not allow is
         // refused here; Node sends the person to sign in again, on a screen
         // that offers what is allowed, which this one does not yet do.
-        if let Err(refused) = self.issuance.check(&crate::issuance::Question {
+        let caps = match self.issuance.check(&crate::issuance::Question {
             kind: crate::issuance::kind::AUTHORIZATION_CODE,
             application: &client_id,
             subject: &IssuanceSubject {
@@ -3108,13 +3242,16 @@ impl AuthorizationEndpoint {
             session_id: &session_id,
             device: &Json::Null,
         }) {
-            return back(
-                refused.authorization_code,
-                "access_denied",
-                &refused.why,
-            )
-            .await;
-        }
+            Ok(caps) => caps,
+            Err(refused) => {
+                return back(
+                    refused.authorization_code,
+                    "access_denied",
+                    &refused.why,
+                )
+                .await
+            }
+        };
         let audience = self.audience_of(&details);
         let split = !types.iter().any(|t| t == "token");
         let plan =
@@ -3225,7 +3362,7 @@ impl AuthorizationEndpoint {
                 "user": user,
                 "auth_time": view.auth_time,
                 "amr": view.methods,
-                "acr": view.assurance_level,
+                "acr": acr,
                 "session_id": session_id,
                 "session_authenticated": signed_in,
                 "authorization_server": crate::authorization_servers::current(),
@@ -3273,7 +3410,7 @@ impl AuthorizationEndpoint {
                         session_authenticated: signed_in,
                         auth_time: crate::js::to_number(&json!(view.auth_time)),
                         amr: json!(view.methods),
-                        acr: json!(view.assurance_level),
+                        acr: json!(acr),
                         nonce: s(q.get("nonce")),
                         grant: if code.is_empty() {
                             "implicit".into()
@@ -3286,6 +3423,9 @@ impl AuthorizationEndpoint {
                         with_id: types.iter().any(|t| t == "id_token"),
                         scope_claims: types.len() == 1,
                         claims: claims_request.clone(),
+                        // Asked of the code; what is minted here is held to
+                        // the same.
+                        caps,
                     },
                 )
                 .await;
@@ -3691,7 +3831,7 @@ impl AuthorizationEndpoint {
                 }
             }
         } else {
-            if objects.signed_required(&registered) {
+            if objects.signed_required(&registered, &client_id, &ask.base) {
                 return refuse(400, "invalid_request", "This push carries plain parameters, and a signed request object is required here (RFC 9101 section 10.5 — oauth2.requireSignedRequestObject, this client's require_signed_request_object or this authorization server's metadata). RFC 9126 section 2.3: such a client \"MUST\" push a `request` object.", codes::STS_OAUTH_0415);
             }
             for (name, value) in &body {
@@ -3717,7 +3857,7 @@ impl AuthorizationEndpoint {
         }
         let relax =
             authenticated && self.on("oauth2.parAllowUnregisteredRedirectUris");
-        let q = match self.vet(ask, &params, relax) {
+        let q = match self.vet(ask, &params, relax, true) {
             Ok((q, _, _)) => q,
             Err(e) => {
                 let v = e.1;

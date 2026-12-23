@@ -3260,6 +3260,12 @@ const JOBS = [
   // (uma_grant F, I, X2, R1, N4).
   { file: 'sts_uma_layers.js', browser: false, local: true,
     optIn: '444' },
+  // D12 (#444): conditional access over the wire — its operations and their
+  // refusals, a document refusing one application and no other, a report-only
+  // one, the switch, and a restriction holding what is issued
+  // (conditional_access, conditional_access_doors).
+  { file: 'sts_conditional_access_wire.js', browser: false, local: true,
+    optIn: '444' },
   // #293 WP1 (2026-10-13): clients an administrator created through
   // /admin-api, in a development and a product realm — the device grant
   // for a client declaring it (and refused one that does not), PAR required

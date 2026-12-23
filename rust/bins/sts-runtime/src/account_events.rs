@@ -54,6 +54,14 @@ pub(crate) enum Change {
         scope: String,
         audience: String,
     },
+    /// `pepPoliciesChanged()`: what a remote enforcement point inside an
+    /// application pulls moved.
+    PoliciesOfPoint {
+        application: String,
+        pep: String,
+        changed: Vec<String>,
+        sync_token: String,
+    },
     /// `claimsChanged()` of a person's identity verifications: what a token
     /// could carry of them now, null for nothing.
     Verified { username: String, claims: Json },

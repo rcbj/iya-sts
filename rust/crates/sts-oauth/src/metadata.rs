@@ -374,9 +374,7 @@ pub fn as_metadata(inputs: &MetadataInputs<'_>) -> Json {
     let mode = inputs.mode;
     let at = inputs.base;
     let product = mode.current() == "product";
-    let bcp = settings.value_of("oauth2.rfc9700").as_bool()
-        || settings.value_of("oauth2.oauth21").as_bool()
-        || mode.enforces_oauth_security_bcp();
+    let bcp = crate::bcp::enabled(settings, mode);
     let issuer =
         crate::jwt_access_token::JwtAccessTokens::new(settings.clone())
             .issuer_for(at);
@@ -720,7 +718,10 @@ pub fn as_metadata(inputs: &MetadataInputs<'_>) -> Json {
             json!(format!("{}/oauth2/grants", at)),
         );
     }
-    Json::Object(m)
+    // FAPI (#138): what the profile in force narrows.
+    let mut doc = Json::Object(m);
+    crate::fapi::Fapi::of(settings).apply_to_metadata(&mut doc);
+    doc
 }
 
 /// `USERINFO_SIGNING_ALGS`: the RSA, curve, post-quantum and HMAC tables,
@@ -887,10 +888,8 @@ fn trust_frameworks(settings: &Settings) -> Vec<String> {
 /// already there keeps its place — and the issuer of the path-appended
 /// form where one is given and `oauth2.issuer` is not pinned.
 ///
-/// WHAT IS NOT HERE: the
-/// FAPI profile's narrowing (FAPI's slice), and the OP iframe's member
-/// (`oauth2.sessionManagement`, off by default) — each absent, as Node's
-/// document is with its feature off.
+/// THE FAPI PROFILE IS APPLIED TWICE (#139, #142): the RFC 8414 document has
+/// been narrowed already, and the members added here are not.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn oidc_metadata(
     inputs: &MetadataInputs<'_>,
@@ -1036,6 +1035,7 @@ pub fn oidc_metadata(
     );
     m.insert("attachments_supported".into(), json!([]));
     m.insert("native_sso_supported".into(), json!(true));
+    crate::fapi::Fapi::of(settings).apply_to_metadata(&mut doc);
     doc
 }
 

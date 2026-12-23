@@ -1346,6 +1346,34 @@ impl OAuthStack {
             client_display: parts.client_display.clone(),
             random_id: Arc::new(random_id),
         });
+        // `capabilityFor(req, member)`: the document this request's
+        // authorization server publishes, its profile applied.
+        let capabilities: Arc<dyn Fn(&str) -> Json + Send + Sync> =
+            Arc::new(move |base: &str| {
+                let (settings, mode, catalogs, servers, tokens) = &for_caps;
+                let id = named::current();
+                let own = named::path_of(&id);
+                let realm_base =
+                    base.strip_suffix(own.as_str()).unwrap_or(base);
+                servers.capabilities_of(
+                    &id,
+                    sts_oauth::metadata::as_metadata(
+                        &sts_oauth::metadata::MetadataInputs {
+                            settings,
+                            mode,
+                            base,
+                            ui_locales: offered(catalogs),
+                            grant_types: tokens.grant_types_supported(),
+                            details_types: tokens.rich().types_supported(),
+                            mtls_available: settings
+                                .value_of("global.https")
+                                .as_bool(),
+                            realm_base,
+                        },
+                    ),
+                    "oauth",
+                )
+            });
         let authorize = Arc::new(AuthorizationEndpoint {
             settings: settings.clone(),
             mode: mode.clone(),
@@ -1376,6 +1404,7 @@ impl OAuthStack {
                     )),
                     settings: settings.clone(),
                     mode: mode.clone(),
+                    published: capabilities.clone(),
                     pushed: sts_oauth::par::PushedRequests::declare(
                         &parts.lifecycle,
                         &parts.handles,
@@ -1395,33 +1424,7 @@ impl OAuthStack {
                 incident: Arc::new(sts_http::call_log::reserve_incident),
             }),
             signer: Some(signer.clone()),
-            // `capabilityFor(req, member)`: the document this request's
-            // authorization server publishes, its profile applied.
-            capabilities: Arc::new(move |base: &str| {
-                let (settings, mode, catalogs, servers, tokens) = &for_caps;
-                let id = named::current();
-                let own = named::path_of(&id);
-                let realm_base =
-                    base.strip_suffix(own.as_str()).unwrap_or(base);
-                servers.capabilities_of(
-                    &id,
-                    sts_oauth::metadata::as_metadata(
-                        &sts_oauth::metadata::MetadataInputs {
-                            settings,
-                            mode,
-                            base,
-                            ui_locales: offered(catalogs),
-                            grant_types: tokens.grant_types_supported(),
-                            details_types: tokens.rich().types_supported(),
-                            mtls_available: settings
-                                .value_of("global.https")
-                                .as_bool(),
-                            realm_base,
-                        },
-                    ),
-                    "oauth",
-                )
-            }),
+            capabilities,
             now_ms: Arc::new(sts_core::time::now_ms_f64),
             random_id: Arc::new(random_id),
         });
@@ -1647,7 +1650,8 @@ impl OAuthStack {
             })
             .fallback(unrouted),
         );
-        // The two mode reports (`GET /oauth2/rfc9700`, `/oauth2/oauth21`).
+        // The three mode reports (`GET /oauth2/rfc9700`, `/oauth2/oauth21`,
+        // `/oauth2/fapi`).
         let routes = routes.route(
             "/oauth2/rfc9700",
             axum::routing::get({
@@ -1666,6 +1670,17 @@ impl OAuthStack {
                 move || {
                     let me = me.clone();
                     async move { me.report(false) }
+                }
+            })
+            .fallback(unrouted),
+        );
+        let routes = routes.route(
+            "/oauth2/fapi",
+            axum::routing::get({
+                let me = me.clone();
+                move || {
+                    let me = me.clone();
+                    async move { me.fapi_report() }
                 }
             })
             .fallback(unrouted),
@@ -1848,6 +1863,39 @@ impl OAuthStack {
                     async move {
                         let inner = me.clone();
                         me.for_profile(server, move || inner.token(h, r)).await
+                    }
+                }
+            })
+            .fallback(unrouted),
+        );
+        let userinfo = {
+            let (me, h) = (me.clone(), h.clone());
+            move |Path(server): Path<String>, r: AxumRequest| {
+                let (me, h) = (me.clone(), h.clone());
+                async move {
+                    let inner = me.clone();
+                    let told =
+                        move || async move { inner.userinfo(h, r).await };
+                    me.for_profile(server, told).await
+                }
+            }
+        };
+        let routes = routes.route(
+            "/{as}/oauth2/userinfo",
+            axum::routing::get(userinfo.clone())
+                .post(userinfo)
+                .fallback(unrouted),
+        );
+        let routes = routes.route(
+            "/{as}/oauth2/fapi",
+            axum::routing::get({
+                let me = me.clone();
+                move |Path(server): Path<String>| {
+                    let me = me.clone();
+                    async move {
+                        let inner = me.clone();
+                        let told = move || async move { inner.fapi_report() };
+                        me.for_profile(server, told).await
                     }
                 }
             })
@@ -2221,6 +2269,15 @@ impl OAuthStack {
         sts_oauth::reports::answer(&state).into_response()
     }
 
+    /// `fapiReport()`: the profile of the authorization server asked, named
+    /// or default.
+    fn fapi_report(&self) -> Response {
+        let own = self.servers.fapi_of(&named::current());
+        let alg = self.tokens.algorithms().access();
+        let fapi = sts_oauth::fapi::Fapi::of(&self.settings);
+        sts_oauth::reports::answer(&fapi.report(&own, &alg)).into_response()
+    }
+
     /// `userinfoResponse()`: the base is `baseUrlOf(req)` — the realm's,
     /// never a named server's, since UserInfo is the realm's resource.
     async fn userinfo(
@@ -2406,8 +2463,24 @@ impl OAuthStack {
     /// `sendAsMetadata()` and `sendOidcMetadata()`: the document of the
     /// request's authorization server, its profile applied (twice for the
     /// OpenID one, as Node applies it: the OpenID members are merged after
-    /// `asMetadata()` ran), signed.
+    /// `asMetadata()` ran), signed. Built inside that server's own FAPI
+    /// profile, whichever address it was asked at: the endpoints under its
+    /// name put the profile in force themselves, and these addresses are
+    /// not under it.
     async fn metadata(
+        self: Arc<Self>,
+        http: Arc<sts_http::HttpLayer>,
+        request: AxumRequest,
+        oidc: bool,
+        issuer: Option<String>,
+    ) -> Response {
+        let own = self.servers.fapi_of(&named::current());
+        let made = Box::pin(self.document(http, request, oidc, issuer));
+        named::with_fapi(own, made).await
+    }
+
+    /// The document itself, the server and its profile in force.
+    async fn document(
         self: Arc<Self>,
         http: Arc<sts_http::HttpLayer>,
         request: AxumRequest,

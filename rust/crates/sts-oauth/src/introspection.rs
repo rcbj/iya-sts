@@ -84,6 +84,9 @@ pub(crate) type Refuse = dyn Fn(
 pub(crate) struct Caller {
     pub(crate) client_id: String,
     pub(crate) identified: bool,
+    /// The method it authenticated with, and the assertion it did it with.
+    pub(crate) method: String,
+    pub(crate) assertion: String,
 }
 
 /// `acceptRanges()` and `qualityOf()`, as `wantsJwt()` reads them.
@@ -244,6 +247,8 @@ impl TokenEndpoint {
                 return Ok(Caller {
                     client_id: client.client_id.clone(),
                     identified: true,
+                    method: observed.method.clone(),
+                    assertion: client.assertion.clone(),
                 });
             }
             if lenient
@@ -258,6 +263,8 @@ impl TokenEndpoint {
                 return Ok(Caller {
                     client_id: String::new(),
                     identified: false,
+                    method: String::new(),
+                    assertion: String::new(),
                 });
             }
             if let (Some(l), Some((what, id))) = (&self.limits, &secret_key) {
@@ -307,6 +314,8 @@ impl TokenEndpoint {
         Ok(Caller {
             client_id: client.client_id,
             identified: true,
+            method: observed.method,
+            assertion: client.assertion,
         })
     }
 
@@ -372,6 +381,7 @@ impl TokenEndpoint {
             match crate::refresh_crypto::open(
                 token,
                 &self.signer.refresh_keys(),
+                crate::jwe_policy::of(&self.mode),
             ) {
                 Ok(j) => j,
                 Err(_) => return inactive,
@@ -696,6 +706,7 @@ impl TokenEndpoint {
                 typ: Some(TYP),
                 cty: Some("JWT"),
                 jwk: Some(&jwk),
+                policy: crate::jwe_policy::of(&self.mode),
                 ..sts_crypto::jwe::EncryptOptions::default()
             },
         )
@@ -758,6 +769,8 @@ impl TokenEndpoint {
         let mut caller = Caller {
             client_id: String::new(),
             identified: false,
+            method: String::new(),
+            assertion: String::new(),
         };
         if !opens || presented_credential {
             let refuse = move |code: Option<sts_core::errors::ErrorCode>,
@@ -828,8 +841,12 @@ impl TokenEndpoint {
         }
         let sealed = token.split('.').count() == 5;
         let jws = if sealed {
-            crate::refresh_crypto::open(&token, &self.signer.refresh_keys())
-                .ok()
+            crate::refresh_crypto::open(
+                &token,
+                &self.signer.refresh_keys(),
+                crate::jwe_policy::of(&self.mode),
+            )
+            .ok()
         } else {
             Some(token.clone())
         };
