@@ -11196,11 +11196,20 @@ What is not frozen at the full handshake: the leaf's fields, its window included
 are asked on every connection, and revocation by the request's own verdict (on
 LDAPS and the debugger, by the hold's) as before #1360. The cell channel needs
 none of this: it requires the issuer on the connection and asks the rules itself.
-**The chain guards' verdict rides on the same row, in a field of its own
-(#3082):** `guards`, written by `tls_server.js`'s `holdChainGuardVerdict()`,
-and in product a resumed session with none here waits for it the same way
-outside paranoid mode too. It is not `held`, so it can never stand in for the
-path rules' verdict; `tls/CLAUDE.md` argues it.
+**The chain guards' and the path rules' verdicts are NOT on that row (#3082,
+#3105; rcbj's design of 2026-12-21, "record only the tickets of handshakes
+that verified").** A full handshake whose chain passed every check its
+listener asked records its session TICKETS in `tls.verifiedTickets`, a
+per-realm `realms.map()` keyed by a digest of the listener and of the
+ticket's own digest (the TLS 1.3 ticket's session id, the TLS 1.2 session's
+master secret; neither is held), written once with the kinds it passed and
+an expiry one listener session lifetime away, and never for a refusal. A
+resumed session is verified only by its own ticket's row; a missing row is
+a read barrier away on a listener sharing the cluster's ticket key, and
+otherwise demotes, which is all a lost row can do. Paranoid mode's `held` is
+never read in its place. The store and its concurrency argument are above
+`recordVerifiedTicket()` in `revocation_status.js`; `tls/CLAUDE.md` argues
+the rest.
 
 **A HANDSHAKE'S HOLD READS THE DEFAULT REALM'S ROWS**: a handshake has no realm in it
 (the root file's *Trust realms*, item 5), so on the main port, custom listeners, LDAPS
