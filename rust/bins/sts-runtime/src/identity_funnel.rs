@@ -33,7 +33,7 @@
 
 use std::sync::Arc;
 
-use serde_json::Value as Json;
+use serde_json::{json, Map, Value as Json};
 use sts_authn::ports::{Records, Request};
 use sts_core::errors::codes;
 use sts_core::log::tag;
@@ -43,6 +43,7 @@ use sts_core::settings::Settings;
 use sts_directory::funnel::{self, NotAPerson};
 use sts_directory::{Directory, Field, LiveIndex};
 use sts_federation::person;
+use sts_policy::kinds::attributes::AttributePolicy;
 use sts_store::model::StoredEntry;
 use sts_store::persistence::{MemoryDirectory, Persistence};
 use sts_store::shadow::EntryLookup;
@@ -397,6 +398,7 @@ impl IdentityFunnel {
         funnel::apply_authentication_factors(&mut created, &amr, &acr, &stamp);
         if let Some(federation) = federation {
             person::apply(&mut created, federation, true, &stamp);
+            name_of_the_names(&mut created);
         }
         let created = self.write(realm_id, None, created)?;
         tracing::info!(
@@ -412,6 +414,22 @@ impl IdentityFunnel {
             }
         );
         Some(created)
+    }
+}
+
+// `deriveCommonName()`: whoever a partner brought and nothing named is called
+// by the names it gave.
+// No span: a step of the one above.
+fn name_of_the_names(entry: &mut StoredEntry) {
+    let mut held: Map<String, Json> = Map::new();
+    for name in ["cn", "givenname", "sn"] {
+        if let Some(values) = entry.attributes.get(name) {
+            held.insert(name.to_string(), json!(values));
+        }
+    }
+    if AttributePolicy::derive_common_name(&mut held) {
+        let made = sts_registers::js::strings(held.get("cn"));
+        entry.attributes.insert("cn".into(), made);
     }
 }
 

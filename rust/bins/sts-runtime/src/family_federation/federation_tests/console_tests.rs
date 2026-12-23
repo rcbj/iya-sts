@@ -124,3 +124,40 @@ async fn the_relationships_are_read_and_changed_by_an_administrator() {
 async fn the_relationships_are_read_and_changed_in_units() {
     is_read_and_changed(true).await;
 }
+
+/// `GET /admin-api/console/federation/map`: the data with its picture, the
+/// picture alone, and each realm's own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_realms_relationships_are_drawn() {
+    let more = json!({ "adminApi": { "authRequired": false } });
+    let run = Run::start(false, more).await;
+    run.relationship("default", json!({ "fedName": "A <b> & \"c\"" }));
+    let at = "/admin-api/console/federation/map";
+    let (status, all) = run.asked("GET", at, json!({})).await;
+    assert_eq!(status, 200, "{all}");
+    assert_eq!(all["counts"]["relationships"], 1, "{all}");
+    assert_eq!(all["edges"][0]["relationship"], FED);
+    let svg = all["svg"].as_str().unwrap();
+    assert!(svg.contains("/admin/federation?relationship="), "{svg}");
+    assert!(!svg.contains("<b>"), "{svg}");
+
+    let to = format!("{at}?format=svg");
+    let alone = Browser::default().ask(&run, "GET", &to).await;
+    assert_eq!(alone.status, 200, "{}", alone.text);
+    let head = alone.head.to_lowercase();
+    assert!(head.contains("content-type: image/svg+xml"), "{head}");
+    assert!(head.contains("cache-control: no-store"), "{head}");
+    assert!(alone.text.starts_with("<svg"), "{}", alone.text);
+    assert!(!alone.text.contains("href="), "{}", alone.text);
+
+    // Narrowed to nothing is not a realm with nothing in it.
+    let none = format!("{at}?q=nobody");
+    let (_, none) = run.asked("GET", &none, json!({})).await;
+    assert_eq!(none["counts"]["relationships"], 0, "{none}");
+    let said = (&none["empty"], &none["filtered"]);
+    assert_eq!(said, (&json!(false), &json!(true)));
+    let theirs = format!("/realm/acme{at}");
+    let (status, theirs) = run.asked("GET", &theirs, json!({})).await;
+    assert_eq!((status, &theirs["empty"]), (200, &json!(true)), "{theirs}");
+    run.stop().await;
+}

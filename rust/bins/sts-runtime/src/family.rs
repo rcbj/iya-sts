@@ -417,6 +417,9 @@ pub struct Shared {
     /// A partner's Shared Signals, for its relationship's page and acts.
     /// Unset until that family is declared.
     pub(crate) partner_signals: OnceLock<Weak<crate::family_ssf::Ssf>>,
+    /// The partners a person may connect, for the portal's own page. Unset
+    /// until that family is declared.
+    pub(crate) federation: OnceLock<Weak<crate::family_federation::Federation>>,
 }
 
 impl Shared {
@@ -469,6 +472,7 @@ impl Shared {
         let shared = Arc::new(Shared {
             intents,
             partner_signals: OnceLock::new(),
+            federation: OnceLock::new(),
             deps,
             door,
             registers,

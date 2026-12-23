@@ -7,8 +7,6 @@
 //! register's to say, through [`HomeRealms`]; here is what a browser is
 //! shown of them.
 
-use sts_authn::home_realms::HomeRealms as _;
-
 use super::*;
 
 /// The calling protocol's own rows.
@@ -97,8 +95,14 @@ impl SignIn {
     pub fn refresh_partners(&self, record: &mut Json) -> usize {
         if record["mechanismSource"] != "relationship" {
             let application = text(record.get("application"));
-            let fresh = self.homes.partners_of(&application);
-            let fresh = fresh.unwrap_or(Json::Null);
+            let fresh = match self.homes.partners_of(&application) {
+                Ok(fresh) => fresh.unwrap_or(Json::Null),
+                Err(why) => {
+                    // Those the sign-in was begun with stay.
+                    tracing::warn!("authn: {why}");
+                    return usable(record).len();
+                }
+            };
             if record["federation"] != fresh {
                 let id = text(record.get("id"));
                 // This member alone: another request may have written one.

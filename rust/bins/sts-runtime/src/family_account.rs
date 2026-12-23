@@ -16,6 +16,7 @@
 mod activation;
 mod certificates;
 mod claim_locales;
+mod connected;
 mod devices;
 mod factors;
 mod gnap;
@@ -660,6 +661,8 @@ impl AccountPorts for Account {
             "getSignInRequests" => self.sign_in_requests(asked),
             "getCertificates" => return self.certificates(asked),
             "changeCertificates" => return self.change_certificates(asked),
+            "getConnectedAccounts" => self.connected_accounts(asked),
+            "connectAccount" => self.change_connected(asked),
             "getMfa" => self.mfa(asked),
             "changeMfa" => return self.change_mfa(asked),
             "getKeys" => self.keys(asked),
