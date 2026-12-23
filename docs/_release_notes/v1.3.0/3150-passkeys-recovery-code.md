@@ -1,6 +1,6 @@
 ---
 title: "Docs: a recovery code can sign in a person who has no password"
-kind: documentation
+kind: fixed
 issue: 3150
 pr: 3151
 ---
