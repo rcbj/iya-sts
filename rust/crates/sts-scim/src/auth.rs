@@ -2003,7 +2003,7 @@ impl Turnstile<'_> {
                 derived_name: false,
             };
             let dn = entry.dn.clone();
-            match directory.write_person(&entry, &held, writing) {
+            match directory.write_person(&entry, &held, writing, &|| true) {
                 Ok(()) => return Ok(self.registered(name, kid, dn, replaced)),
                 Err(WriteRefused::Changed) => {
                     entry = directory.person(&dn).ok_or_else(unread)?;
