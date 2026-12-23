@@ -389,5 +389,7 @@ const authority = new DelegatorAuthority(DelegatorAuthority.defaultDeps());
 export = {
   DelegatorAuthority: DelegatorAuthority,
   holding: authority.holding.bind(authority) as
-    DelegatorAuthority['holding']
+    DelegatorAuthority['holding'],
+  standing: authority.standing.bind(authority) as
+    DelegatorAuthority['standing']
 };
