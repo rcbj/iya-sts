@@ -428,8 +428,7 @@ impl JsonLd {
                 Json::Object(_) => out.push(Some(one)),
                 Json::String(url) => {
                     let url = prepend_base(self.base.as_deref(), url);
-                    // jsonld.js asks its cache of this operation first, so
-                    // naming a context twice is no cycle. Which contexts
+                    // Naming a context twice is no cycle: which contexts
                     // the held ones name is fixed, and none names itself.
                     if !cycles.contains(&url) {
                         if cycles.len() > MAX_CONTEXT_URLS {

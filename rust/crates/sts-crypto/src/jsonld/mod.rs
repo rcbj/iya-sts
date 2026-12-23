@@ -9,10 +9,9 @@
 //! ships ([`contexts`]) and refuses every other, so a document cannot make
 //! this service dial an address or sign over a context somebody changed.
 //!
-//! **SAFE MODE, ALWAYS.** What a JSON-LD processor would drop — a member no
-//! context defines, a relative identifier, a malformed language — is
-//! refused here: a member dropped before signing is one the signature does
-//! not cover and the reader still sees.
+//! **SAFE MODE, ALWAYS.** A member no context defines, a relative
+//! identifier and a malformed language are each refused, so the signature
+//! covers everything the reader sees.
 //!
 //! A port of jsonld.js rather than a crate, for two reasons. The bytes that
 //! are signed have to be the ones Node signs, down to how a number is
@@ -46,9 +45,6 @@ const WORK_LIMIT: u64 = 60_000_000;
 /// What is left of the work one document may cost, counted where the
 /// algorithms are worse than linear: a context copied, a prefix written out,
 /// values compared, a blank node hashed. About one unit a byte or a step.
-///
-/// `rdf-canonize` bounds only the last, and only by the number of calls;
-/// Node runs the rest on its one thread for as long as they take.
 #[derive(Debug)]
 pub struct Work {
     left: Cell<u64>,
@@ -112,8 +108,8 @@ pub struct JsonLd {
     work: Work,
 }
 
-/// "Safe mode validation error.", jsonld.js's one sentence for whatever it
-/// would have dropped.
+/// "Safe mode validation error.", the one sentence for whatever safe mode
+/// refuses.
 // A hot path: no span.
 fn unsafe_input(code: &str) -> CryptoError {
     tracing::debug!(code, "JSON-LD safe mode refused the document");

@@ -6,10 +6,10 @@
 //! with SHA-256.
 //!
 //! **ITS WORK IS BOUNDED THREE WAYS**, because a small dataset can be built
-//! that takes the algorithm longer than anybody has: the count of
-//! N-degree hashes Node allows (as many as there are nodes the first pass
-//! could not tell apart, and its sentence), how deep they may nest — each
-//! is a stack frame here — and the document's [`Work`].
+//! that takes the algorithm longer than anybody has: the count of N-degree
+//! hashes (as many as there are nodes the first pass could not tell apart),
+//! how deep they may nest — each is a stack frame here — and the document's
+//! [`Work`].
 //!
 //! THE FUNCTIONS OF A TERM OR A LINE ARE A HOT PATH and carry no span.
 
@@ -598,8 +598,8 @@ impl Canonizer<'_> {
         for quad in self.quads {
             self.work.spend(quad.size())?;
             lines.push(line(quad, |label| {
-                // A label that is already in the canonical form is left as
-                // it is, as rdf-canonize leaves it.
+                // A label that is already in the canonical form stays as
+                // it is.
                 if label.starts_with(self.canonical.prefix) {
                     label.to_string()
                 } else {

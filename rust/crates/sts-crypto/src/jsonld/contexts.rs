@@ -104,8 +104,7 @@ impl Loader {
                 url,
                 names.join(", ")
             ),
-            // bbs2023.js passes jsonld.js's own error on, whose message
-            // does not carry the loader's.
+            // The pre-1.1 format's refusal says no more than this.
             Loader::Legacy => String::new(),
         };
         Err(CryptoError::new(format!(

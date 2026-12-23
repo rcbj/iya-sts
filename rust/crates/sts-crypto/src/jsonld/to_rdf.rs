@@ -259,7 +259,7 @@ impl NodeMap<'_> {
                     .get("@id")
                     .is_some_and(|id| id.is_null() || id.as_str() == Some(""))
                 {
-                    // jsonld.js leaves such a node out without a word.
+                    // A node with no identifier is refused.
                     return Err(unsafe_input("node with no identifier"));
                 }
                 let id = self.name_of(&object)?;

@@ -501,7 +501,7 @@ fn decode_base64(b64: &[u8]) -> Sf<Vec<u8>> {
             body.len()
         ));
     }
-    // The bits past the last whole octet are dropped, as Node drops them.
+    // The bits past the last whole octet are not part of the value.
     LENIENT
         .decode(body)
         .or_else(|e| fail(format!("a Byte Sequence is not base64: {e}.")))

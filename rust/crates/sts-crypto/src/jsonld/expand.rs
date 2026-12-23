@@ -587,7 +587,7 @@ impl JsonLd {
             result = Json::Array(graphs);
         }
         if term.mappings.get(key).is_some_and(|term| term.reverse) {
-            // Node adds item by item here, so none leaves the map empty.
+            // No items leave the map empty.
             if matches!(&result, Json::Array(l) if l.is_empty()) {
                 out.entry("@reverse")
                     .or_insert_with(|| Json::Object(Object::new()));

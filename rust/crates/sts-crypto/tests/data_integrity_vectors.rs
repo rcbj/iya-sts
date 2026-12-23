@@ -60,8 +60,8 @@ fn texts(value: &Json) -> Vec<String> {
         .collect()
 }
 
-/// Whether Node's refusal is the engine's, or one its cache of contexts
-/// makes depend on what ran before.
+/// Whether a recorded answer is left out of the comparison: its words are
+/// not a cryptosuite's or JSON-LD's.
 fn accidental(error: &str) -> bool {
     error.starts_with("Cannot read properties")
         || error.contains("is not a function")
@@ -94,8 +94,8 @@ fn documents_are_nodes() {
     for row in rows(documents) {
         let document = read(&row["document"]);
         let expanded = JsonLd::new().expand(&document);
-        // A node or a typed value whose identifier comes to nothing has no
-        // statement: it is refused here rather than left out.
+        // A node or a typed value whose identifier comes to nothing is
+        // refused.
         let nameless = row["expand"]["ok"].as_str().is_some_and(|text| {
             text.contains(r#""@id":"""#) || text.contains(r#""@id":null"#)
         });
@@ -164,7 +164,7 @@ fn same_verdict(row: &Json, ok: bool, detail: &str) -> Option<String> {
         return Some(format!("{}: {} {}", row["what"], ok, detail));
     }
     let want = row["detail"].as_str().unwrap();
-    // A map that names too few nodes is said here before the signatures are
+    // A map that names too few nodes is refused before the signatures are
     // counted.
     if detail.contains("label map does not name every blank node") {
         return None;

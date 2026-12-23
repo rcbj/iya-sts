@@ -238,8 +238,8 @@ fn parse_pointer(pointer: &str) -> CryptoResult<Vec<String>> {
             out + rest
         })
         .collect();
-    // Node looks at the path once the escapes are read, so a path that
-    // holds a `~` is refused too unless a 0 or a 1 follows it.
+    // Looked at once the escapes are read, so a path that holds a `~` is
+    // refused too unless a 0 or a 1 follows it.
     let stray = |path: &String| {
         path.split('~')
             .skip(1)
