@@ -199,7 +199,12 @@ impl Writing<'_> {
     }
 
     fn credentials(&mut self) -> Result<(), Coded> {
-        let document = Value::Object(self.meta.clone()).to_string();
+        // The secret has an attribute of its own, which a reading puts back
+        // (`registration_of()` here and `registrationOf()` in Node), so the
+        // document is not a second place that holds it.
+        let mut document = self.meta.clone();
+        document.shift_remove("client_secret");
+        let document = Value::Object(document).to_string();
         self.set("appRegistrationJson", &Value::from(document))?;
         self.keep("appRegistrationAccessToken", "registration_access_token")?;
         let id = Value::from(self.record.identifier.clone());

@@ -1363,6 +1363,15 @@ impl TokenEndpoint {
             certificate_self_issued: peer.as_ref().map(|p| p.self_issued),
             ..MethodHints::default()
         };
+        // As at the token endpoint, the hosted public clients excepted.
+        let method = ClientAuth::method_for(&registered, &hints);
+        if !crate::fapi::public_client_exempt(&client.client_id, &method) {
+            let member = "token_endpoint_auth_methods_supported";
+            if let Some(why) = self.method_not_offered(base, member, &method) {
+                let code = codes::STS_OAUTH_0421;
+                return Err(self.refusal(code, 400, "invalid_client", &why));
+            }
+        }
         let q = Question {
             presented: &presented,
             hints: &hints,
