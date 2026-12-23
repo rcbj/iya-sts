@@ -36,6 +36,8 @@
 //! compile error for a schema that is not a JSON Schema is the
 //! `jsonschema` crate's here, after Node's own prefix.
 
+pub mod registration;
+
 use regex::Regex;
 use serde_json::{Map, Value};
 use sts_core::errors::{codes, ErrorCode};

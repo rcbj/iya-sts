@@ -46,6 +46,7 @@
 pub mod actions;
 pub mod checks;
 pub mod env;
+pub mod federated;
 pub mod read;
 pub mod record;
 pub mod secrets;

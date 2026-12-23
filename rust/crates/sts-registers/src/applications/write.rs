@@ -316,7 +316,8 @@ pub fn observed_return_addresses(fields: &Fields) -> Vec<ObservedRow> {
 }
 
 // `clearObservedMark(record, attribute, value)`.
-fn clear_observed_mark(
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn clear_observed_mark(
     record: &mut Record,
     attribute: &str,
     value: &str,
