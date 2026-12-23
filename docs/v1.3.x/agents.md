@@ -73,6 +73,30 @@ An agent that authenticates as its own OAuth client needs a live delegation
 whatever `actor_token` it sends. An `actor_token` that names anyone but that
 agent is refused.
 
+**A delegation passes on what its delegator holds, and no more.** This
+service reads that from its own records when the delegation is granted and
+again each time it is used:
+
+| The delegator | What it holds |
+|---|---|
+| A person | A permission that needs a role, while one of their roles authorizes it. A permission an application defines without a role gate, and an OpenID Connect scope. In development mode, also a scope nobody defines. |
+| An application | A scope its client may be issued, less what its roles do not authorize. |
+| An agent | What was delegated to it, and what is left of that. |
+| A group | No scope. A delegation from a group that names one is refused. |
+
+One of this service's own protected scopes that no role authorizes, such as
+`scim:write`, is an application's to declare and never a person's to
+delegate. A person who is disabled, or a delegator that is not in the realm,
+delegates nothing. When a role is taken away, the scope stops being passed on
+at the next use, down the whole chain, and it is passed on again when the
+role is given back. The stored delegation does not change. An operation
+spelled as a permission that needs a role follows the same rule. `heldScopes`
+in a grant can only take away from this answer.
+
+Revoking a delegation revokes every delegation granted under it. Every limit
+on a child is checked again at use against the parent as it is now. A chain
+is at most 64 delegations long.
+
 Revoke and terminate keep the entry. They do not delete it.
 
 Suspending the agent suspends each credential that is active. Expiring

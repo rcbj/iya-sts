@@ -37,3 +37,9 @@ Only an active or restricted agent is issued a token, and the same is asked
 of every agent above it on its delegation chain. An agent that authenticates
 as its own OAuth client needs a live delegation whatever `actor_token` it
 sends.
+
+A delegation passes on only what its delegator holds, read from this
+service's own records at the grant and at every use. A role taken from a
+person stops what they delegated with it, down the whole chain. A grant,
+a suspension or a revocation is seen by every process at once, and only in
+its own realm.
