@@ -477,8 +477,8 @@ federated subject, what a caller compared), refuses, and only then writes; it
 runs again where another door wrote. Writes that stand or fall together are
 one `unit::savepoint_blocking()`. A delete or a rename (`Directory::perform()`)
 is made in `Registers::act()`, inside the `Door::act()`. A port nothing
-implements refuses. Its console operations move to `Handler::Family`,
-and its sentences are exported from Node (`tests/tools/export-scim-surface.js`).
+implements refuses. Its console operations move to `Handler::Family`, and its
+sentences are exported from Node (`tests/tools/export-scim-surface.js`).
 
 ### 4.4b Certificate trust, and the one way out
 
@@ -528,6 +528,13 @@ since the request a refusal is counted in is the one undone, and
 `tls.presentedChains`, since what a handshake presented is a fact. A row of the
 second completes the chain of a resumed session or lowers it to unverified; it
 never verifies one.
+
+**What a listener verifies a client with** is what the `tls-client` use case was
+assigned, or else the client truststore, this service's Root and every realm's
+Intermediate and client Issuing CAs, so that a client holding only its leaf
+verifies. The certificate authority says when one of its rows is written
+(`Trust::authorities_changed()`), and the listeners are given a new context when
+what they would name has changed.
 
 ### 4.5 Code style in Rust
 

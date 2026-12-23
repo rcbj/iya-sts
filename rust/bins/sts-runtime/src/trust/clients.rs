@@ -35,6 +35,7 @@ use sts_tls::ConnectionFacts;
 use sts_trust::checks::Ask;
 use sts_trust::door::Material;
 use sts_trust::names;
+use sts_trust::ports::OwnAuthorities;
 use sts_trust::revocation::presented::Handshake;
 use sts_trust::revocation::{Options, Presented};
 
@@ -43,6 +44,8 @@ use super::Trust;
 const TLS_CLIENT: &str = "tls-client";
 /// `IDENTITY_USE_CASES`: whose leaves are client identities.
 const IDENTITY_USE_CASES: [&str; 4] = [TLS_CLIENT, "acme", "est", "scep"];
+/// `CLIENT_ISSUER_USE_CASES`: whose leaves a client may hold.
+const CLIENT_ISSUERS: [&str; 5] = [TLS_CLIENT, "est", "acme", "scep", "spiffe"];
 const CLIENT_AUTH: &str = "1.3.6.1.5.5.7.3.2";
 const PERSON: [&str; 2] = ["urn:sts:person:", "urn:sts:sa:"];
 const APPLICATION: &str = "urn:sts:application:";
@@ -105,6 +108,90 @@ fn holders_of(cert: &Certificate) -> Vec<(&'static str, String)> {
 }
 
 impl Trust {
+    /// What tells of a change to this service's authorities.
+    // Hot path: an accessor.
+    pub fn authorities_changed(&self) -> Arc<tokio::sync::Notify> {
+        self.authorities.clone()
+    }
+
+    /// `trustAnchorPem()` and `issuerPems()`: the Root, then every realm's
+    /// Intermediate and client Issuing CAs. That trusts nothing the Root
+    /// does not, and a client holding only its leaf is named its issuer and
+    /// verifies. Empty until there is a Root.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn client_issuers(&self) -> Vec<String> {
+        let Some(own) = self.authority.0.get() else {
+            return Vec::new();
+        };
+        let Some(root) = own.root_pem().filter(|pem| !pem.is_empty()) else {
+            return Vec::new();
+        };
+        let mut out = vec![root];
+        let mut add = |tier: Option<&Json>| {
+            if let Some(pem) = tier
+                .and_then(|t| t.get("certificatePem"))
+                .and_then(Json::as_str)
+                .filter(|pem| !pem.is_empty())
+            {
+                if !out.iter().any(|held| held == pem) {
+                    out.push(pem.to_string());
+                }
+            }
+        };
+        for realm in self.registry.list() {
+            let Some(row) = own.raw_row_for(&realm.id) else {
+                continue;
+            };
+            if !row.get("intermediate").is_some_and(Json::is_object) {
+                continue;
+            }
+            add(row.get("intermediate"));
+            for one in CLIENT_ISSUERS {
+                add(row.get("issuing").and_then(|i| i.get(one)));
+            }
+        }
+        out
+    }
+
+    /// `assignedClientCa()`: what an administrator assigned the `tls-client`
+    /// use case (#2118), in place of the client truststore and the Root;
+    /// `None` where nothing is. An assignment that cannot be read leaves a
+    /// listener the truststore it has, wherever an unknown is refused.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn assigned_client_ca(&self) -> Result<Option<Vec<String>>, String> {
+        let read = || -> Result<Option<Vec<String>>, sts_trust::Fault> {
+            if !self.truststores.names_for(TLS_CLIENT, None)?.assigned {
+                return Ok(None);
+            }
+            let mut got = self.truststores.resolve(
+                TLS_CLIENT,
+                &sts_trust::truststores::Ask {
+                    expand_system: true,
+                    ..Default::default()
+                },
+            )?;
+            got.anchors.append(&mut got.intermediates);
+            Ok(Some(got.anchors))
+        };
+        match read() {
+            Ok(found) => Ok(found),
+            Err(fault) if self.mode.refuses_unknown_revocation_status() => {
+                Err(format!(
+                    "what the tls-client use case trusts could not be read: \
+                     {fault}"
+                ))
+            }
+            Err(fault) => {
+                tracing::warn!(
+                    "tls: what the tls-client use case trusts could not be \
+                     read, so the listeners trust the client truststore: \
+                     {fault}"
+                );
+                Ok(None)
+            }
+        }
+    }
+
     /// The enrollment records, once the enrollment core is made. Until then
     /// no enrolled certificate is held by anybody.
     #[tracing::instrument(level = "debug", skip_all)]

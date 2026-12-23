@@ -1176,6 +1176,7 @@ impl Stack {
                 .filter(|r| !r.domain.is_empty())
                 .map(|r| (r.id.clone(), r.domain.clone()))
                 .collect(),
+            self.trust.authorities_changed(),
         );
         let realm_ids: Vec<String> =
             realms.iter().map(|r| r.id.clone()).collect();

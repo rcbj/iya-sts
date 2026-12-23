@@ -307,7 +307,7 @@ impl Acme {
         let enroll = n("STS-ENROLL-");
         let (kind, status) = match enroll {
             Some(50..=56) => ("rejectedIdentifier", 400),
-            Some(31) | Some(32) => ("badPublicKey", 400),
+            Some(31) | Some(32) | Some(99) => ("badPublicKey", 400),
             Some(30..=39) => ("badCSR", 400),
             Some(1..=3) => ("invalidProfile", 400),
             Some(61) => {
