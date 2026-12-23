@@ -165,6 +165,8 @@ function denyOn(k, category, id, type, value) {
   const built = k.templates.build(NAME, { refuseRisk: 'none',
     deniedOperations: 'x' }, { name: NAME });
   const rule = built.policy.rules[0];
+  // Beside "and the question is not whether a session goes on".
+  rule.condition = (rule.condition.args || rule.condition.arguments)[1];
   const integer = type.indexOf('integer') > 0;
   rule.condition.functionId = rule.condition.functionId.replace(
     'string-', integer ? 'integer-' : 'string-');

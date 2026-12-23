@@ -27,6 +27,8 @@ the service is another's.
   password, disable or delete them, clear a second factor, or issue a
   certificate in their name. Without this, somebody with Admin Write could
   reset a Security Administrator's password and sign in as them.
+* **Say what an [AI agent](agents.md#agent-risk) nobody has scored counts as**:
+  `agents.unassessedRisk`, and one agent's own with `setUnassessedRisk`.
 
 XACML policies, fine-grained authorization, AuthZEN and delegation policy are
 not on this list. They stay with Admin Write.

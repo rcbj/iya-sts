@@ -61,6 +61,7 @@ interface ExplanationRow {
   hostIds: string[];
   lifecycle: string;
   risk: string;
+  assessmentId: string;
   approval: string;
   policyName: string;
   policyId: string;
@@ -177,6 +178,7 @@ class AgentExplanations {
       sessionId: text(known.sessionId),
       hostIds: [].concat(known.hostIds || []).map(text),
       lifecycle: text(known.lifecycle), risk: text(known.risk),
+      assessmentId: text(known.assessmentId),
       approval: text(known.approval),
       policyName: text(verdict.policy.name),
       policyId: text(verdict.policy.id),
@@ -220,7 +222,7 @@ class AgentExplanations {
     const held = row as Json;
     ['agentId', 'operation', 'resource', 'relationshipId', 'delegator',
       'principal', 'depth', 'sessionId', 'hostIds', 'lifecycle', 'risk',
-      'approval', 'requestId'].forEach(function (name): void {
+      'assessmentId', 'approval', 'requestId'].forEach(function (name): void {
       if (Array.isArray(held[name]) ? held[name].length : held[name]) {
         out[name] = held[name];
       }

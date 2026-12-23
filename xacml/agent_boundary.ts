@@ -128,7 +128,10 @@ const ACTION = Object.freeze({
   ISSUE: 'issue',
   RENEW: 'renew',
   USE: 'use',
-  ACT: 'act'
+  ACT: 'act',
+  // Whether a live execution session goes on, when the risk of its agent was
+  // assessed. The realm's policy alone is asked, and a Deny ends the session.
+  CONTINUE: 'continue'
 });
 
 const HOSTED: string[] = [ACTION.OPEN_SESSION, ACTION.ISSUE, ACTION.RENEW,
@@ -373,6 +376,10 @@ class AgentBoundary {
       ['compromised', 'The agent is not marked as compromised.', when(
         HOSTED.concat([ACTION.USE]),
         A.one(FACT.COMPROMISED, TYPE.BOOLEAN, 'boolean'))],
+      ['unassessed', 'Somebody assessed the risk of the agent, where one ' +
+        'nobody assessed is refused.', when(HOSTED.concat([ACTION.USE]),
+        same(A.one(AGENT.RISK, TYPE.STRING, 'string'),
+             B.value(TYPE.STRING, 'REFUSE')))],
       // Neither is ever empty: an absent one is what refuses.
       ['answerable', 'An agent that acts has an owner and a sponsor.', when(
         [ACTION.ACT], A.any([AGENT.OWNER, AGENT.SPONSOR].map((one) => same(

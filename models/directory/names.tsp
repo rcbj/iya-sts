@@ -600,7 +600,7 @@ namespace IyaSts.Directory;
   "stsAgent", "stsAgentSponsor", "stsAgentLifecycle",
   "stsAgentLifecycleChange", "stsAgentDisplayName", "stsAgentPurpose",
   "stsAgentCreatedBy", "stsAgentExpiresAt", "stsAgentCapability",
-  "stsAgentOperator", "stsAgentApprovalPolicy",
+  "stsAgentOperator", "stsAgentApprovalPolicy", "stsAgentUnassessedRisk",
   "stsAgentCredential", "stsAgentCounted",
 
   // AND ONE DELEGATION RELATIONSHIP (#3028): who delegated, to whom,

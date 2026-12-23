@@ -26772,6 +26772,41 @@ const CODES = [
       'the agent\'s owner, an operator of it or an administrator of the ' +
       'realm (#3028).',
       spec: '' },
+  { code: 'STS-AGENT-0533',
+    summary: 'The risk assessment of an agent could not be stored (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0534',
+    summary: 'A report about the risk of an agent named no known level ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0535',
+    summary: 'A compromise mark was to be taken off an agent that has none ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0536',
+    summary: 'Something that follows from the risk assessment of an agent ' +
+      'failed: its sessions, the audit row or the Shared Signals event. The ' +
+      'assessment stands (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0537',
+    summary: 'An agent nobody assessed was refused, because the realm or ' +
+      'the agent says that one is (agents.unassessedRisk) (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0538',
+    summary: 'The level given for an agent nobody assessed is not LOW, ' +
+      'MEDIUM, HIGH or refuse (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0539',
+    summary: 'The risk of an agent was asked for or assessed, and there is ' +
+      'no such agent (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0540',
+    summary: 'An agent tried to assess the risk of an agent, or to change ' +
+      'its compromise mark (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0541',
+    summary: 'What a door saw of an agent could not be scored (#3028).',
+    spec: '' },
   { code: 'STS-AGENT-0580',
     summary: 'An agent host names an OAuth client another host already ' +
       'has (#3028).',

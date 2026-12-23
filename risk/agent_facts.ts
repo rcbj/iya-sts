@@ -5,453 +5,690 @@
 //
 // File: agent_facts.ts
 //
-// ---------------------------------------------------------------------------
-// AGENT RISK FACTS (#3028, section 15).
+// ===========================================================================
+// THE RISK OF AN AI AGENT, AS RECORDED (#3028, section 15).
 //
-// Risk is an input. This module stores facts and derives a level. It
-// does not call the XACML PDP, end a session, or permit an action. A
-// later policy reads the level. A low score is not a permit here,
-// because nothing here permits.
+// AN ASSESSMENT IS A ROW OF ITS OWN: a score, who said so, the signals and
+// when. Its key is random and it is never changed, so two requests that
+// record at once share no row. The key is the ASSESSMENT ID that a decision,
+// an audit row and an execution session refer to.
 //
-// THE LEVEL IS DERIVED. HIGH when the score is at or above the line
-// this instance was built with (`highScore`, 10 by default, the same
-// line as `risk.highScorePercent` 1000). A `level` on the body is
-// ignored. When that word is the only signal — the score is missing —
-// the fact is refused. Below the line the level is LOW. The caller
-// does not choose either word, and a `highScore` on the body is not
-// the line.
+// THE LEVEL IS DERIVED FROM THE SCORE, at every read, by the realm's
+// `risk.mediumScorePercent` and `risk.highScorePercent`, as a person's is. No
+// caller says a level.
 //
-// THE ORDER IS A SEQUENCE ON THE STORE, not `Date.now()` and not a
-// caller's `at`. `newest` is the highest sequence for that subject in
-// that realm. A fact recorded later is newer even when its `at` is in
-// the past, and an earlier fact does not become newer by naming a
-// future `at`. The counter lives on the store, so a second instance
-// given that object continues it. `evaluate`'s `now` is the server
-// clock. A caller's `now` is not read.
+// WHICH ROWS COUNT: the newest of each source, and the highest of those. One
+// source's low score does not take back what another reported. AN
+// ADMINISTRATOR'S ASSESSMENT IS THE EXCEPTION: it stands in place of all that
+// was recorded before it, by anybody. An assessment does not lapse, because
+// silence is not evidence that a risk has gone.
 //
-// THE STORE IS PER REALM. One subject's facts in realm A are not realm
-// B's. Each subject keeps 128 facts. The 129th evicts the oldest and
-// still moves `newest`. The cap is never a refusal. A `bound` on the
-// body does not change it. The shape is `{ sequence, facts,
-// compromised }`, keyed by realm and subject.
+// THE ORDER IS THIS SERVICE'S: the clock of the process that writes, and
+// always after the newest row it has seen, so a clock set back does not hide
+// a new row. Two processes that write in one millisecond tie, and the higher
+// score of a tie counts.
 //
-// A COMPROMISE MARK is a row on that same object. `compromised` is
-// true on every instance given it, and false on an instance whose
-// store is its own. No timer runs, and the scheduler is not asked.
-// The default store is created for the instance.
+// AN AGENT NOBODY ASSESSED has the level its own entry names, or the realm's
+// `agents.unassessedRisk`: LOW, MEDIUM, HIGH or `refuse`. That is not the
+// answer for records that cannot be read, which throw, and every door refuses.
 //
-// A library. It registers no route. Another instance is
-// `new agentFacts.constructor(options)`.
-// ---------------------------------------------------------------------------
+// A COMPROMISE MARK is one row for each agent. It is not a level and no score
+// lifts it: `clearCompromise()` does. `compromise()` only marks; suspending
+// the agent is `common/agents.ts`'s, and it calls this and never the reverse.
+//
+// THIS FILE DECIDES NOTHING. The policies do (`xacml/agent_verdicts.ts`), and
+// `agent_risk_response.ts` carries out what they say when a level moves.
+//
+// The realm is always the ambient one. A library: no route.
+// ===========================================================================
 
-import bunyan = require('bunyan');
+import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
-
-const log = bunyan.createLogger({
-  name: 'sts-agent-facts',
-  level: process.env.LOG_LEVEL || process.env.STS_LOG_LEVEL || 'info'
-});
+import stsCrypto = require('../common/crypto');
+import AgentStore = require('../common/agent_store');
+import RiskProperties = require('./properties');
 
 type Json = any;
 
-interface Fact {
+/** One assessment, as stored. */
+interface AssessmentRow {
+  id: string;
+  agent: string;
   score: number;
-  level: string;
+  source: string;
+  signals: string[];
+  reason: string;
+  // Who recorded it, where that is a person or a client.
+  by: string;
+  sessionId: string;
+  // Stands in place of every earlier row, whoever wrote it.
+  settles: boolean;
+  // Milliseconds, and later than every row its writer had seen.
   sequence: number;
+  at: number;
 }
+
+/** The compromise mark of one agent, set or cleared. */
+interface MarkRow {
+  id: string;
+  marked: boolean;
+  source: string;
+  reason: string;
+  by: string;
+  at: number;
+  rev: number;
+}
+
+/** How an agent stands. */
+interface Standing {
+  // LOW, MEDIUM or HIGH, or REFUSE for an agent nobody assessed where the
+  // realm refuses one.
+  level: string;
+  compromised: boolean;
+  // The assessment that gives the level, or ''.
+  assessmentId: string;
+  score: number | null;
+  sequence: number | null;
+  // When that assessment was made, ISO 8601, or ''.
+  at: string;
+  signals: string[];
+  sources: string[];
+  unassessed: boolean;
+}
+
+interface FactsDeps {
+  log: typeof helpers.log;
+  errorCodes: typeof errorCodes;
+  store: AgentStore<AssessmentRow>;
+  marks: AgentStore<MarkRow>;
+  now(): number;
+  // A `risk.*ScorePercent` or `agents.unassessedRisk`, in the ambient realm.
+  setting(key: string): unknown;
+  agents(): Json;
+  metrics(): Json;
+  response(): Json;
+}
+
+const CAP = RiskProperties.AGENT_ASSESSMENTS_KEPT;
+const TEXT = RiskProperties.AGENT_TEXT_MAX;
+const SETTLED_MS = RiskProperties.AGENT_SETTLED_MS;
+const RETAIN_MS = RiskProperties.AGENT_RETAIN_MS;
+
+const LEVELS = Object.freeze(['LOW', 'MEDIUM', 'HIGH']);
+const REFUSE = 'REFUSE';
+
+/** Who an administrator's assessment is by. */
+const ADMINISTRATOR = 'administrator';
 
 const NO_SUBJECT = 'Name the subject.';
 const NO_LEVEL = 'A caller cannot supply a risk level. It is derived ' +
   'from the score.';
+const BAD_SCORE = 'A score is a number from 0 to 1000000.';
 const NO_RELATIONSHIP = 'Name the delegation relationship.';
 const NO_SESSION = 'Name the execution session.';
 const NO_MARK = 'The compromise mark could not be stored.';
+const NOT_STORED = 'The assessment could not be stored.';
+const NOT_MARKED = 'That agent is not marked as compromised.';
+
+const ASSESSMENTS = {
+  persist: 'risk.agentAssessments',
+  // The key is random, so a deleted row is never written again.
+  tombstone: true,
+  indexBy: function (row: AssessmentRow): string[] {
+    return ['agent:' + row.agent];
+  },
+  // Written once and never changed.
+  mergeRow: function (mine: AssessmentRow, _theirs: AssessmentRow):
+      AssessmentRow {
+    return mine;
+  }
+};
+
+const MARKS = {
+  persist: 'risk.agentCompromises',
+  // Of two processes that wrote at once, the one that marked: an agent is
+  // not cleared by losing a race.
+  mergeRow: function (mine: MarkRow, theirs: MarkRow): MarkRow {
+    if (mine.rev === theirs.rev && mine.marked !== theirs.marked) {
+      return mine.marked ? mine : theirs;
+    }
+    return AgentStore.later({ rev: mine.rev, value: mine },
+                            { rev: theirs.rev, value: theirs }).value;
+  }
+};
+
+const sharedAssessments = AgentStore.shared<AssessmentRow>(ASSESSMENTS);
+const sharedMarks = AgentStore.shared<MarkRow>(MARKS);
 
 /**
- * Facts about a subject's risk, and the level derived from the score.
- *
- * The instance decides nothing. A shared store object is how a second
- * instance sees the same facts and the same compromise mark.
+ * What is known of the risk of a realm's agents (#3028).
  */
 class AgentFacts {
-  /** Facts kept per subject per realm. The 129th evicts the oldest. */
-  static readonly FACT_CAP = 128;
-  /** HIGH starts here when the constructor is not given a line. */
-  static readonly DEFAULT_HIGH_SCORE = 10;
+  /** Assessments one agent keeps. */
+  static readonly FACT_CAP = CAP;
 
-  private log: Json;
-  private highScore: number;
-  private store: Json;
+  static readonly ADMINISTRATOR = ADMINISTRATOR;
+
+  private readonly deps: FactsDeps;
 
   /**
-   * Builds a store. `highScore` defaults to 10. `store` is the object
-   * facts and compromise marks are written on; omitted, the instance
-   * keeps its own.
-   *
-   * @param options - `highScore`, `store`, and an optional logger
+   * @param deps - what a test replaces; the rest is the real thing
    */
-  constructor(options?: Json) {
-    log.debug("Entering AgentFacts.constructor().");
-    const given = options || {};
-    this.log = given.log || log;
-    const asked = given.highScore;
-    if (typeof asked === 'number' && Number.isFinite(asked)) {
-      this.highScore = asked;
-    } else {
-      this.highScore = AgentFacts.DEFAULT_HIGH_SCORE;
-    }
-    this.store = this.prepare(given.store);
-    log.debug("Leaving AgentFacts.constructor().");
+  constructor(deps?: Partial<FactsDeps>) {
+    this.deps = Object.assign(AgentFacts.defaultDeps(), deps || {});
+    this.deps.log.debug("Entering AgentFacts.constructor().");
+    this.deps.log.debug("Leaving AgentFacts.constructor().");
   }
 
   /**
-   * Appends one fact. The level is derived from `score`. A `level` on
-   * the body is ignored, and is refused when the score is missing.
+   * The shared rows, the settings and the registers, each of these required
+   * when it is asked.
    *
-   * @param body - `subject`, `score`, `realm`; `level`, `at`, `now`,
-   *   `bound` and `highScore` are not the record
-   * @returns `{ ok: true, level, sequence, score }`, or a refusal
+   * @returns the default dependency set
+   */
+  static defaultDeps(): FactsDeps {
+    helpers.log.debug("Entering AgentFacts.defaultDeps().");
+    helpers.log.debug("Leaving AgentFacts.defaultDeps().");
+    return {
+      log: helpers.log,
+      errorCodes: errorCodes,
+      store: sharedAssessments,
+      marks: sharedMarks,
+      now: Date.now,
+      setting: function (key: string): unknown {
+        return require('../common/config').value(key);
+      },
+      agents: function (): Json {
+        return require('../common/agents');
+      },
+      metrics: function (): Json {
+        return require('../common/agent_metrics');
+      },
+      response: function (): Json {
+        return require('./agent_risk_response');
+      }
+    };
+  }
+
+  /**
+   * Rows no other instance sees, for a test. Two instances given the same
+   * ones see the same rows, as two processes do.
+   *
+   * @returns `{ store, marks }`
+   */
+  static localStores(): Pick<FactsDeps, 'store' | 'marks'> {
+    helpers.log.debug("Entering AgentFacts.localStores().");
+    helpers.log.debug("Leaving AgentFacts.localStores().");
+    return { store: AgentStore.local<AssessmentRow>(ASSESSMENTS),
+             marks: AgentStore.local<MarkRow>(MARKS) };
+  }
+
+  // `keyOf()`, `levelOf()`, `text()` and `current()` run at every use of an
+  // agent's token: no Entering/Leaving pair, which would drown the log.
+
+  // An agent in one spelling, whether it is named by its id, its `urn:uuid:`
+  // or its DN.
+  private static keyOf(subject: unknown): string {
+    const text = AgentFacts.text(subject).toLowerCase();
+    const named = /^urn:uuid:(.+)$/.exec(text) ||
+      /^cn=([^,]+),ou=agents(?:,|$)/.exec(text);
+    return named ? named[1] : text;
+  }
+
+  private static text(value: unknown): string {
+    return typeof value === 'string' ? value.trim().slice(0, TEXT) : '';
+  }
+
+  /**
+   * The level of a score, by the realm's two lines.
+   *
+   * @param score - the score
+   * @returns `LOW`, `MEDIUM` or `HIGH`
+   */
+  private levelOf(score: number): string {
+    const { setting } = this.deps;
+    const percent = score * 100;
+    if (percent >= Number(setting('risk.highScorePercent'))) {
+      return 'HIGH';
+    }
+    return percent >= Number(setting('risk.mediumScorePercent')) ? 'MEDIUM'
+      : 'LOW';
+  }
+
+  /**
+   * An agent's rows, newest first, and of a tie the higher score first.
+   *
+   * @param key - the agent's key
+   * @returns the rows
+   * @throws where a row is not one this file wrote
+   */
+  private rowsOf(key: string): AssessmentRow[] {
+    const { store } = this.deps;
+    const rows = store.keys('agent:' + key).map(function (id) {
+      return store.get(id);
+    }).filter(Boolean) as AssessmentRow[];
+    rows.forEach(function (row) {
+      if (!Number.isFinite(row.score) || !Number.isFinite(row.sequence) ||
+          !row.source) {
+        throw new Error('a stored assessment of the agent cannot be read');
+      }
+    });
+    return rows.sort(function (a, b): number {
+      return b.sequence - a.sequence || b.score - a.score ||
+        (a.id < b.id ? 1 : -1);
+    });
+  }
+
+  /**
+   * The rows that count: the newest of each source, back to the last one
+   * that settles the earlier ones.
+   *
+   * @param rows - from `rowsOf()`
+   * @returns them, the highest score first
+   */
+  private static current(rows: AssessmentRow[]): AssessmentRow[] {
+    const last = rows.find((row) => row.settles);
+    const seen = new Set<string>();
+    return rows.filter(function (row): boolean {
+      if ((last && row.sequence < last.sequence) || seen.has(row.source)) {
+        return false;
+      }
+      seen.add(row.source);
+      return true;
+    }).sort((a, b) => b.score - a.score || b.sequence - a.sequence);
+  }
+
+  /**
+   * What an agent nobody has assessed counts as.
+   *
+   * @param own - what the agent's entry says, `''` where it says nothing
+   * @returns a level, or `REFUSE`, which is also the answer for a word this
+   *   service does not know
+   */
+  private unassessed(own: string): string {
+    const said = String(own || this.deps.setting('agents.unassessedRisk') ||
+      '').toUpperCase();
+    return LEVELS.indexOf(said) >= 0 ? said : REFUSE;
+  }
+
+  /**
+   * How an agent stands. One indexed read of its assessments and one of its
+   * mark.
+   *
+   * @param subject - the agent, by its id, its `urn:uuid:` or its DN
+   * @param own - what its entry says of an agent nobody assessed, where the
+   *   caller has read it; the entry is read otherwise, if it is needed
+   * @returns how it stands
+   * @throws where the records cannot be read
+   */
+  standing(subject: unknown, own?: string): Standing {
+    const { log } = this.deps;
+    log.debug("Entering AgentFacts.standing().");
+    const key = AgentFacts.keyOf(subject);
+    if (!key) {
+      log.debug("Leaving AgentFacts.standing(). Nobody.");
+      throw new Error('no agent was named');
+    }
+    const current = AgentFacts.current(this.rowsOf(key));
+    const top = current[0] || null;
+    let level = top ? this.levelOf(top.score) : '';
+    if (!top) {
+      const held = own === undefined ? this.deps.agents().one(key) : null;
+      level = this.unassessed(own === undefined
+        ? String((held && held.unassessedRisk) || '') : own);
+    }
+    const mark = this.deps.marks.get(key);
+    log.debug("Leaving AgentFacts.standing(). " + level);
+    return { level: level, compromised: !!mark && mark.marked !== false,
+      assessmentId: top ? top.id : '', score: top ? top.score : null,
+      sequence: top ? top.sequence : null,
+      at: top ? new Date(top.at).toISOString() : '',
+      signals: top ? top.signals.slice() : [],
+      sources: current.map((row) => row.source), unassessed: !top };
+  }
+
+  /**
+   * Records one assessment. The level is derived from `score`; a `level` in
+   * the body is not read, and neither is a time.
+   *
+   * What follows from it is asked at once (`agent_risk_response.ts`).
+   *
+   * @param body - `subject` and `score`; and `source`, `signals`, `reason`,
+   *   `by`, `sessionId`. `settles` puts it in place of every earlier one
+   * @returns `{ ok: true, level, score, sequence, assessmentId }`, the level
+   *   being the assessment's own, or a refusal
    */
   record(body: Json): Json {
-    this.log.debug("Entering AgentFacts.record().");
-    const subject = this.text(body && body.subject);
-    if (!subject) {
-      const refused = this.refuse('STS-AGENT-0150', NO_SUBJECT);
-      this.log.debug("Leaving AgentFacts.record().");
-      return refused;
+    const { log, store, now } = this.deps;
+    log.debug("Entering AgentFacts.record().");
+    const given = body || {};
+    const key = AgentFacts.keyOf(given.subject);
+    const score = given.score;
+    if (!key) {
+      log.debug("Leaving AgentFacts.record(). Nobody.");
+      return this.refuse('STS-AGENT-0150', NO_SUBJECT);
     }
-    const score = body && body.score;
-    const numeric = typeof score === 'number' && Number.isFinite(score);
-    if (!numeric) {
-      const refused = this.refuse('STS-AGENT-0151', NO_LEVEL);
-      this.log.debug("Leaving AgentFacts.record().");
-      return refused;
+    if (typeof score !== 'number' || !(score >= 0) || score > 1000000) {
+      log.debug("Leaving AgentFacts.record(). No score.");
+      return this.refuse('STS-AGENT-0151', score === undefined ? NO_LEVEL
+        : BAD_SCORE);
     }
-    const realm = this.text(body && body.realm);
-    const sequence = this.nextSequence();
-    const level = this.levelFor(score);
-    const list = this.list(realm, subject, true);
-    list.push({ score: score, level: level, sequence: sequence });
-    while (list.length > AgentFacts.FACT_CAP) {
-      list.shift();
-    }
-    const out = {
-      ok: true,
-      level: level,
-      sequence: sequence,
-      score: score
-    };
-    require('../common/agent_metrics').record('riskDecisions', subject);
-    this.log.debug("Leaving AgentFacts.record().");
-    return out;
-  }
-
-  /**
-   * The highest sequence stored for the subject in the realm, or null
-   * when nothing is stored. A missing subject is a refusal.
-   *
-   * @param subject - whose facts
-   * @param realm - which realm's copy; the default realm is `''`
-   * @returns the sequence, null, or a refusal
-   */
-  newest(subject: string, realm: string): Json {
-    this.log.debug("Entering AgentFacts.newest().");
-    const name = this.text(subject);
-    if (!name) {
-      const refused = this.refuse('STS-AGENT-0150', NO_SUBJECT);
-      this.log.debug("Leaving AgentFacts.newest().");
-      return refused;
-    }
-    const fact = this.highest(this.list(this.text(realm), name, false));
-    const sequence = fact ? fact.sequence : null;
-    this.log.debug("Leaving AgentFacts.newest().");
-    return sequence;
-  }
-
-  /**
-   * The newest fact's level and sequence. The relationship and the
-   * session must be named; they are not a key, and a missing one is
-   * not "no risk". `now` is the server clock.
-   *
-   * @param body - `subject`, `relationshipId`, `sessionId`, `realm`
-   * @returns `{ ok: true, level, sequence, now }`, or a refusal
-   */
-  evaluate(body: Json): Json {
-    this.log.debug("Entering AgentFacts.evaluate().");
-    const subject = this.text(body && body.subject);
-    if (!subject) {
-      const refused = this.refuse('STS-AGENT-0150', NO_SUBJECT);
-      this.log.debug("Leaving AgentFacts.evaluate().");
-      return refused;
-    }
-    const relationship = this.text(body && body.relationshipId);
-    if (!relationship) {
-      const refused = this.refuse('STS-AGENT-0152', NO_RELATIONSHIP);
-      this.log.debug("Leaving AgentFacts.evaluate().");
-      return refused;
-    }
-    const session = this.text(body && body.sessionId);
-    if (!session) {
-      const refused = this.refuse('STS-AGENT-0153', NO_SESSION);
-      this.log.debug("Leaving AgentFacts.evaluate().");
-      return refused;
-    }
-    const realm = this.text(body && body.realm);
-    const fact = this.highest(this.list(realm, subject, false));
-    const now = Date.now();
-    const out = {
-      ok: true,
-      level: fact ? fact.level : 'LOW',
-      sequence: fact ? fact.sequence : null,
-      now: now
-    };
-    this.log.debug("Leaving AgentFacts.evaluate().");
-    return out;
-  }
-
-  /**
-   * Persists a compromise mark for the subject in the realm.
-   *
-   * @param body - `subject` and `realm`
-   * @returns `{ ok: true }`, or a refusal
-   */
-  compromise(body: Json): Json {
-    this.log.debug("Entering AgentFacts.compromise().");
-    const subject = this.text(body && body.subject);
-    if (!subject) {
-      const refused = this.refuse('STS-AGENT-0150', NO_SUBJECT);
-      this.log.debug("Leaving AgentFacts.compromise().");
-      return refused;
-    }
-    const realm = this.text(body && body.realm);
-    const key = this.key(realm, subject);
+    let row: AssessmentRow;
+    let before: Standing | null = null;
     try {
-      const marks = this.marks();
-      marks[key] = true;
-    } catch (e: any) {
-      this.log.debug("Caught in AgentFacts.compromise(): " +
-        ((e && e.message) || e));
-      const refused = this.refuse('STS-AGENT-0154', NO_MARK);
-      this.log.debug("Leaving AgentFacts.compromise().");
-      return refused;
+      before = this.standing(key);
+      const rows = this.rowsOf(key);
+      const at = now();
+      row = { id: String(stsCrypto.randomUuid()), agent: key, score: score,
+        source: AgentFacts.text(given.source) || 'unnamed',
+        signals: [].concat(given.signals || []).map(AgentFacts.text)
+          .filter(Boolean).slice(0, 32),
+        reason: AgentFacts.text(given.reason), by: AgentFacts.text(given.by),
+        sessionId: AgentFacts.text(given.sessionId),
+        settles: given.settles === true,
+        sequence: Math.max(at, rows.length ? rows[0].sequence + 1 : 0),
+        at: at };
+      this.makeRoom(rows, at);
+      store.put(row.id, row);
+    } catch (e) {
+      log.debug("Caught in AgentFacts.record(): " +
+        ((e && (e as Error).message) || e));
+      log.debug("Leaving AgentFacts.record(). Not stored.");
+      return this.refuse('STS-AGENT-0533', NOT_STORED,
+        String((e && (e as Error).message) || e));
     }
-    this.log.debug("Leaving AgentFacts.compromise().");
-    return { ok: true };
+    this.deps.metrics().record('riskDecisions', given.subject);
+    this.deps.response().assessed(key, before, this.standing(key), row);
+    log.debug("Leaving AgentFacts.record().");
+    return { ok: true, level: this.levelOf(score), score: score,
+             sequence: row.sequence, assessmentId: row.id };
   }
 
   /**
-   * Whether a compromise mark is stored for the subject in the realm.
-   * A missing subject is not marked. Throws when the marks cannot be read.
+   * Room for one more row of an agent at its cap. What no longer counts goes
+   * first, oldest first; then the lowest scores. A row a request may still be
+   * committing is left, up to twice the cap.
    *
-   * @param subject - whose mark
-   * @param realm - which realm's copy
-   * @returns true when the mark is stored
+   * @param rows - the agent's rows, newest first
+   * @param at - now
    */
-  compromised(subject: string, realm: string): boolean {
-    this.log.debug("Entering AgentFacts.compromised().");
-    const name = this.text(subject);
-    if (!name) {
-      this.log.debug("Leaving AgentFacts.compromised().");
-      return false;
+  private makeRoom(rows: AssessmentRow[], at: number): void {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentFacts.makeRoom(). " + rows.length);
+    const over = rows.length + 1 - CAP;
+    if (over > 0) {
+      const counts = new Set(AgentFacts.current(rows).map((row) => row.id));
+      rows.filter((row) => rows.length >= 2 * CAP || row.at + SETTLED_MS < at)
+        .sort(function (a, b): number {
+          const kept = Number(counts.has(a.id)) - Number(counts.has(b.id));
+          return kept || (counts.has(a.id) ? a.score - b.score : 0) ||
+            a.sequence - b.sequence;
+        }).slice(0, over).forEach(function (row): void {
+          store.remove(row.id);
+        });
     }
-    const key = this.key(this.text(realm), name);
-    // One that cannot be read throws: "not compromised" would let a token out.
-    const marked = this.marks()[key] === true;
-    this.log.debug("Leaving AgentFacts.compromised().");
-    return marked;
+    log.debug("Leaving AgentFacts.makeRoom().");
   }
 
   /**
-   * A refusal. The code is marked on the result and written to the
-   * log. It is never put in the result's JSON.
+   * What another service says of an agent's risk. ITS LEVEL IS EVIDENCE: it
+   * is scored at the realm's own line for that level, as one source among the
+   * others, and only after the caller has established who sent it.
    *
-   * @param code - the error code
-   * @param sentence - what the caller is told
-   * @returns `{ ok: false, errors }`
+   * @param body - `subject`, `level`, `source` and `reason`
+   * @returns as `record()`
    */
-  private refuse(code: string, sentence: string): Json {
-    this.log.debug("Entering AgentFacts.refuse().");
-    const out = { ok: false, errors: [sentence] };
-    errorCodes.mark(out, code);
-    const line = errorCodes.tag(code) + 'agent facts: ' + sentence;
-    if (code === 'STS-AGENT-0154') {
-      this.log.error(line);
-    } else {
-      this.log.warn(line);
-    }
-    this.log.debug("Leaving AgentFacts.refuse().");
+  reported(body: Json): Json {
+    const { log, setting } = this.deps;
+    log.debug("Entering AgentFacts.reported().");
+    const given = body || {};
+    const level = LEVELS.indexOf(String(given.level || ''));
+    const scores = [1, Number(setting('risk.mediumScorePercent')) / 100,
+                    Number(setting('risk.highScorePercent')) / 100];
+    const out = level < 0 ? this.refuse('STS-AGENT-0534',
+      'That is not a level of risk.')
+      : this.record({ subject: given.subject, source: given.source,
+                      reason: given.reason, signals: ['reported'],
+                      score: scores[level] });
+    log.debug("Leaving AgentFacts.reported(). " + out.ok);
     return out;
   }
 
   /**
-   * The store the caller handed in, or a fresh one, with the three
-   * fields this module writes. An existing sequence is kept.
+   * The sequence of the newest assessment, whatever its source.
    *
-   * @param given - the caller's store, or missing
-   * @returns the store object
+   * @param subject - the agent
+   * @returns the sequence, null where there is none, or a refusal
    */
-  private prepare(given: Json): Json {
-    this.log.debug("Entering AgentFacts.prepare().");
-    let held: Json = {};
-    if (given && typeof given === 'object' && !Array.isArray(given)) {
-      held = given;
+  newest(subject: unknown): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentFacts.newest().");
+    const key = AgentFacts.keyOf(subject);
+    if (!key) {
+      log.debug("Leaving AgentFacts.newest(). Nobody.");
+      return this.refuse('STS-AGENT-0150', NO_SUBJECT);
     }
-    if (typeof held.sequence !== 'number' ||
-        !Number.isFinite(held.sequence)) {
-      held.sequence = 0;
-    }
-    if (!held.facts || typeof held.facts !== 'object' ||
-        Array.isArray(held.facts)) {
-      held.facts = {};
-    }
-    if (!held.compromised || typeof held.compromised !== 'object' ||
-        Array.isArray(held.compromised)) {
-      held.compromised = {};
-    }
-    this.log.debug("Leaving AgentFacts.prepare().");
-    return held;
+    const rows = this.rowsOf(key);
+    log.debug("Leaving AgentFacts.newest().");
+    return rows.length ? rows[0].sequence : null;
   }
 
   /**
-   * A trimmed string, or `''` when the value is not one.
+   * The newest assessment one source made.
    *
-   * @param value - the candidate
-   * @returns the trimmed text, or `''`
+   * @param subject - the agent
+   * @param source - the source
+   * @returns the row, or null
+   * @throws where the records cannot be read
    */
-  private text(value: unknown): string {
-    this.log.debug("Entering AgentFacts.text().");
-    let out = '';
-    if (typeof value === 'string') {
-      out = value.trim();
-    }
-    this.log.debug("Leaving AgentFacts.text().");
-    return out;
-  }
-
-  /**
-   * The key of one subject in one realm. The two are not concatenated
-   * raw: a subject must not be able to name another realm's row.
-   *
-   * @param realm - the realm, `''` for the default
-   * @param subject - the subject
-   * @returns the store key
-   */
-  private key(realm: string, subject: string): string {
-    this.log.debug("Entering AgentFacts.key().");
-    const key = JSON.stringify([realm, subject]);
-    this.log.debug("Leaving AgentFacts.key().");
-    return key;
-  }
-
-  /**
-   * The fact list for one subject in one realm. Created only when
-   * `create` is set, so a read does not invent an empty row.
-   *
-   * @param realm - the realm
-   * @param subject - the subject
-   * @param create - whether to add the list
-   * @returns the list, or a fresh empty array when none is stored
-   */
-  private list(realm: string, subject: string, create: boolean): Fact[] {
-    this.log.debug("Entering AgentFacts.list().");
-    const facts = this.bucket();
-    const id = this.key(realm, subject);
-    let found = facts[id];
-    if (!Array.isArray(found)) {
-      if (!create) {
-        this.log.debug("Leaving AgentFacts.list(). None.");
-        return [];
-      }
-      found = [];
-      facts[id] = found;
-    }
-    this.log.debug("Leaving AgentFacts.list().");
+  latestFrom(subject: unknown, source: string): AssessmentRow | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentFacts.latestFrom().");
+    const found = this.rowsOf(AgentFacts.keyOf(subject)).find(
+      (row) => row.source === source) || null;
+    log.debug("Leaving AgentFacts.latestFrom(). " + !!found);
     return found;
   }
 
   /**
-   * The fact map, created when the store does not have one.
+   * An agent's assessments, newest first, for an administrator.
    *
-   * @returns the map
+   * @param subject - the agent
+   * @returns each with its level now and whether it counts
    */
-  private bucket(): Json {
-    this.log.debug("Entering AgentFacts.bucket().");
-    if (!this.store.facts || typeof this.store.facts !== 'object' ||
-        Array.isArray(this.store.facts)) {
-      this.store.facts = {};
-    }
-    this.log.debug("Leaving AgentFacts.bucket().");
-    return this.store.facts;
+  history(subject: unknown): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentFacts.history().");
+    const rows = this.rowsOf(AgentFacts.keyOf(subject));
+    const counts = new Set(AgentFacts.current(rows).map((row) => row.id));
+    const out = rows.map((row) => ({ id: row.id,
+      at: new Date(row.at).toISOString(), score: row.score,
+      level: this.levelOf(row.score), source: row.source,
+      signals: row.signals.slice(), reason: row.reason, by: row.by,
+      sessionId: row.sessionId, counts: counts.has(row.id) }));
+    log.debug("Leaving AgentFacts.history(). " + out.length);
+    return out;
   }
 
   /**
-   * The compromise map, created when the store does not have one.
+   * The risk an agent's request is decided with. The delegation and the
+   * session must be named: a question about neither is not one this answers
+   * "no risk" to. `now` is the server's clock, whatever the body says.
    *
-   * @returns the map
+   * @param body - `subject`, `relationshipId`, `sessionId`, and `own`, what
+   *   the agent's entry says of an agent nobody assessed
+   * @returns `{ ok: true, level, sequence, assessmentId, compromised, now }`,
+   *   or a refusal
+   * @throws where the records cannot be read
    */
-  private marks(): Json {
-    this.log.debug("Entering AgentFacts.marks().");
-    if (!this.store.compromised ||
-        typeof this.store.compromised !== 'object' ||
-        Array.isArray(this.store.compromised)) {
-      this.store.compromised = {};
+  evaluate(body: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentFacts.evaluate().");
+    const given = body || {};
+    const missing = !AgentFacts.keyOf(given.subject)
+      ? ['STS-AGENT-0150', NO_SUBJECT]
+      : (!AgentFacts.text(given.relationshipId)
+        ? ['STS-AGENT-0152', NO_RELATIONSHIP]
+        : (!AgentFacts.text(given.sessionId)
+          ? ['STS-AGENT-0153', NO_SESSION] : null));
+    if (missing) {
+      log.debug("Leaving AgentFacts.evaluate(). Not named.");
+      return this.refuse(missing[0], missing[1]);
     }
-    this.log.debug("Leaving AgentFacts.marks().");
-    return this.store.compromised;
+    const held = this.standing(given.subject, given.own);
+    log.debug("Leaving AgentFacts.evaluate(). " + held.level);
+    return { ok: true, level: held.level, sequence: held.sequence,
+             assessmentId: held.assessmentId, compromised: held.compromised,
+             now: this.deps.now() };
   }
 
   /**
-   * The fact with the highest sequence, or null. Order is the
-   * sequence, never a clock and never the caller's `at`.
+   * Marks an agent as compromised. It calls nothing back: what else has to
+   * happen to such an agent is `Agents.compromised()`'s, which calls this.
    *
-   * @param facts - the subject's list
-   * @returns that fact, or null
+   * @param body - `subject`, `source`, `reason` and `by`
+   * @returns `{ ok: true, marked }`, false where it was marked already, or a
+   *   refusal
    */
-  private highest(facts: Fact[]): Fact | null {
-    this.log.debug("Entering AgentFacts.highest().");
-    let best: Fact | null = null;
-    for (let i = 0; i < facts.length; i++) {
-      const fact = facts[i];
-      if (!best || fact.sequence > best.sequence) {
-        best = fact;
+  compromise(body: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentFacts.compromise().");
+    const out = this.mark(body || {}, true);
+    log.debug("Leaving AgentFacts.compromise(). " + out.ok);
+    return out.ok ? { ok: true, marked: out.changed } : out;
+  }
+
+  /**
+   * Takes a compromise mark off, after somebody has looked.
+   *
+   * @param body - `subject`, `reason` and `by`
+   * @returns `{ ok: true }`, or a refusal
+   */
+  clearCompromise(body: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentFacts.clearCompromise().");
+    const out = this.mark(body || {}, false);
+    const done = !out.ok || out.changed;
+    log.debug("Leaving AgentFacts.clearCompromise(). " + (out.ok && done));
+    return !done ? this.refuse('STS-AGENT-0535', NOT_MARKED)
+      : (out.ok ? { ok: true } : out);
+  }
+
+  private mark(given: Json, marked: boolean): Json {
+    const { log, marks, now } = this.deps;
+    log.debug("Entering AgentFacts.mark(). " + marked);
+    const key = AgentFacts.keyOf(given.subject);
+    if (!key) {
+      log.debug("Leaving AgentFacts.mark(). Nobody.");
+      return this.refuse('STS-AGENT-0150', NO_SUBJECT);
+    }
+    let changed = false;
+    try {
+      const held = marks.get(key);
+      changed = marked !== (!!held && held.marked !== false);
+      if (changed) {
+        marks.put(key, { id: key, marked: marked,
+          source: AgentFacts.text(given.source),
+          reason: AgentFacts.text(given.reason),
+          by: AgentFacts.text(given.by), at: now(),
+          rev: ((held && held.rev) || 0) + 1 });
       }
+    } catch (e) {
+      log.debug("Caught in AgentFacts.mark(): " +
+        ((e && (e as Error).message) || e));
+      log.debug("Leaving AgentFacts.mark(). Not stored.");
+      return this.refuse('STS-AGENT-0154', NO_MARK,
+        String((e && (e as Error).message) || e));
     }
-    this.log.debug("Leaving AgentFacts.highest().");
-    return best;
+    if (changed) {
+      this.deps.response().marked(key, marked, given);
+    }
+    log.debug("Leaving AgentFacts.mark(). " + changed);
+    return { ok: true, changed: changed };
   }
 
   /**
-   * The next sequence on this store. It only moves forward.
+   * Whether an agent is marked as compromised.
    *
-   * @returns the sequence just assigned
+   * @param subject - the agent; nobody is not marked
+   * @returns true when it is
+   * @throws where the marks cannot be read: "no" would let a token out
    */
-  private nextSequence(): number {
-    this.log.debug("Entering AgentFacts.nextSequence().");
-    const current = this.store.sequence;
-    const base = (typeof current === 'number' && Number.isFinite(current)) ?
-      Math.floor(current) : 0;
-    const next = base + 1;
-    this.store.sequence = next;
-    this.log.debug("Leaving AgentFacts.nextSequence().");
-    return next;
+  compromised(subject: unknown): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentFacts.compromised().");
+    const key = AgentFacts.keyOf(subject);
+    const held = key ? this.deps.marks.get(key) : null;
+    log.debug("Leaving AgentFacts.compromised().");
+    return !!held && held.marked !== false;
   }
 
   /**
-   * HIGH at or above the instance's line, LOW below it.
+   * Deletes, for the scheduler, what no longer counts and is past its
+   * retention, and everything about an agent that is no longer registered.
+   * No answer depends on it.
    *
-   * @param score - the recorded number
-   * @returns `HIGH` or `LOW`
+   * @returns how many rows were deleted
    */
-  private levelFor(score: number): string {
-    this.log.debug("Entering AgentFacts.levelFor().");
-    let level = 'LOW';
-    if (score >= this.highScore) {
-      level = 'HIGH';
-    }
-    this.log.debug("Leaving AgentFacts.levelFor().");
-    return level;
+  sweep(): number {
+    const { log, store, marks, now } = this.deps;
+    log.debug("Entering AgentFacts.sweep().");
+    const before = now() - RETAIN_MS;
+    const agents = this.deps.agents();
+    let removed = 0;
+    const gone = new Map<string, boolean>();
+    const left = function (key: string): boolean {
+      if (!gone.has(key)) {
+        gone.set(key, agents.lifecycleOf('urn:uuid:' + key) === 'missing');
+      }
+      return gone.get(key) === true;
+    };
+    const byAgent = new Map<string, AssessmentRow[]>();
+    store.all().forEach(function (row): void {
+      byAgent.set(row.agent, (byAgent.get(row.agent) || []).concat(row));
+    });
+    byAgent.forEach((_some, key): void => {
+      const rows = this.rowsOf(key);
+      const counts = new Set(AgentFacts.current(rows).map((row) => row.id));
+      rows.filter((row) => row.at <= before &&
+        (!counts.has(row.id) || left(key))).forEach(function (row): void {
+          store.remove(row.id);
+          removed += 1;
+        });
+    });
+    marks.all().filter((row) => row.at <= before &&
+      (row.marked === false || left(row.id))).forEach(function (row): void {
+        marks.remove(row.id);
+        removed += 1;
+      });
+    log.debug("Leaving AgentFacts.sweep(). " + removed);
+    return removed;
+  }
+
+  /**
+   * A refusal, marked with its code, which is logged and never sent.
+   *
+   * @param code - the error code
+   * @param sentence - what the caller is told
+   * @param why - what the log says besides
+   * @returns `{ ok: false, errors }`
+   */
+  private refuse(code: string, sentence: string, why?: string): Json {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering AgentFacts.refuse(). " + code);
+    const out = { ok: false, errors: [sentence] };
+    codes.mark(out, code);
+    log.warn(codes.tag(code) + 'agent risk: ' + sentence +
+      (why ? ' ' + why : ''));
+    log.debug("Leaving AgentFacts.refuse().");
+    return out;
   }
 }
 
+/**
+ * The risk of a realm's agents (#3028).
+ *
+ * @namespace
+ */
 const agentFacts = new AgentFacts();
 export = agentFacts;

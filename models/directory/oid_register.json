@@ -895,7 +895,8 @@
   "stsAgentApprovalMaxRuns": 1736,
   "stsAgentApprovalEndOnNewError": 1737,
   "stsAgentApprovalEndAtRisk": 1738,
-  "stsAgentCounted": 1740
+  "stsAgentCounted": 1740,
+  "stsAgentUnassessedRisk": 1760
  },
  "classes": {
   "spiffeAgent": 1,

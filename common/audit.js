@@ -1062,6 +1062,8 @@ const ACTIONS = [
   // THE PASSWORD AND SECOND-FACTOR CONTROLS ON A PERSON'S PAGE (2026-09-13),
   // each one ACT with who performed it. The sessions a reset's sign-out ends
   // write their own `session.end` rows, so these do not count them again.
+  { action: 'admin.security.setting', category: 'admin',
+    label: 'A setting only a Security Administrator changes was changed' },
   { action: 'admin.password.reset', category: 'admin',
     label: 'An operator reset somebody\'s password' },
   { action: 'admin.password.reset-link', category: 'admin',
@@ -1275,6 +1277,12 @@ const ACTIONS = [
            'changed' },
   { action: 'agent.attestation', category: 'admin',
     label: 'A workload attestation was recorded for an AI agent' },
+  { action: 'agent.risk.assessed', category: 'admin',
+    label: 'The risk of an AI agent was assessed' },
+  { action: 'agent.risk.compromised', category: 'admin',
+    label: 'An AI agent was marked as compromised' },
+  { action: 'agent.risk.cleared', category: 'admin',
+    label: 'The compromise mark of an AI agent was taken off' },
   { action: 'agent.evidence.offered', category: 'admin',
     label: 'A workload-evidence link was mailed to a person' },
   { action: 'agent.delegation.cascaded', category: 'admin',

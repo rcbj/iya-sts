@@ -516,7 +516,9 @@ class AuthzenSurface {
       (context.policy ? ', policy ' + context.policy + ' revision ' +
         (context.policy_revision || 'not yet numbered') : '') +
       (context.delegation ? ', delegation ' + context.delegation : '') +
-      (context.session ? ', session ' + context.session : '');
+      (context.session ? ', session ' + context.session : '') +
+      (gate.answer.facts.assessmentId ? ', risk assessment ' +
+        gate.answer.facts.assessmentId : '');
     log.debug("Leaving AuthzenSurface.agentText().");
     return out;
   }

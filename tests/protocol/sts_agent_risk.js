@@ -1,0 +1,384 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: sts_agent_risk.js
+//
+// ===========================================================================
+// THE RISK OF AN AGENT DECIDES WHAT IT GETS NEXT (#3028, section 15), OVER
+// HTTP. Everything is done through the service's own doors: the scores by
+// /admin-api and by the token endpoint's own refusals, the questions by an
+// exchange and by introspection.
+//
+// 1. An administrator gives a score and never a level.
+// 2. HIGH denies the next exchange and the token the agent holds; LOW again,
+//    both work. Only the policy changes, and MEDIUM is denied too.
+// 3. A low score beside a Deny is a Deny, and beside no delegation it is
+//    still a refusal.
+// 4. HIGH ends the execution session only where the policy says so, and what
+//    was issued in it stays refused.
+// 5. The assessment is on the audit row and in the record of the session.
+// 6. An agent nobody assessed: the realm's setting, and one agent's own.
+// 7. A compromised agent is refused at any score, until the mark is off.
+// 8. After more assessments than are kept the risk still moves.
+// 9. Refused credentials raise it to MEDIUM, by this service, and no
+//    further.
+// 10. What is not an agent, and what is no score, is refused.
+//
+// `local: true`. The realm is left standing; its agents are terminated.
+// ===========================================================================
+
+const assert = require('assert');
+const HttpStatus = require('../../common/http_status');
+const kit = require('./agent_job_kit.js');
+const worlds = require('./agent_exchange_kit.js');
+const chain = require('./token_exchange_chain_kit.js');
+
+let appconfig;
+let appconfigProblem = null;
+try {
+  appconfig = require(process.env.CONFIG_FILE);
+} catch (e) {
+  // The launchers always set CONFIG_FILE; a hand run without one still loads.
+  appconfigProblem = e;
+  appconfig = {};
+}
+
+const log = require('bunyan').createLogger({ name: 'sts_agent_risk',
+  level: (appconfig && appconfig.LOG_LEVEL) || 'info' });
+if (appconfigProblem) {
+  log.debug('CONFIG_FILE could not be read, so the configuration is ' +
+    'empty: ' + appconfigProblem.message);
+}
+
+const ROOT = chain.serviceBase();
+const REALM = ('agr' + kit.stamp()).replace(/[^a-z0-9]/g, '').slice(0, 30);
+const BASE = ROOT + '/realm/' + REALM;
+const POLICY = 'agent-authorization';
+const DENIED = 'STS-AGENT-0122';
+const UNASSESSED = 'STS-AGENT-0537';
+const SETTING = 'agents.unassessedRisk';
+// More than an agent keeps.
+const MANY = 130;
+
+const job = kit.counter(log);
+
+function policy(params) {
+  log.debug('Entering policy().');
+  const body = { template: POLICY, name: POLICY };
+  Object.keys(params || {}).forEach(function (name) {
+    body['p_' + name] = params[name];
+  });
+  log.debug('Leaving policy().');
+  return kit.admin(BASE, '/xacml/create-from-template', body);
+}
+
+async function risk(id) {
+  log.debug('Entering risk().');
+  const r = await kit.call('GET', BASE + '/admin-api/agent-risk?agent=' +
+    encodeURIComponent(id));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  log.debug('Leaving risk().');
+  return r.json.risk;
+}
+
+async function assess(id, score) {
+  log.debug('Entering assess(). ' + score);
+  const made = await kit.admin(BASE, '/agent-risk/assess',
+    { agent: id, score: score, reason: 'a test' });
+  log.debug('Leaving assess().');
+  return made.risk;
+}
+
+async function active(token) {
+  log.debug('Entering active().');
+  const r = await kit.call('POST', BASE + '/oauth2/introspect',
+    new URLSearchParams({ token: token }));
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  log.debug('Leaving active(). ' + r.json.active);
+  return r.json.active === true;
+}
+
+async function gets(w, agent, what) {
+  log.debug('Entering gets().');
+  const r = await w.exchange(agent.client, await w.signIn());
+  job.check(what, function () {
+    assert.ok(worlds.issued(r), r.text.slice(0, 400));
+  });
+  log.debug('Leaving gets().');
+  return r.json.access_token;
+}
+
+async function denied(w, agent, code, what) {
+  log.debug('Entering denied(). ' + code);
+  await kit.refusedAs(BASE, code, async function () {
+    return w.exchange(agent.client, await w.signIn());
+  }, function (r) {
+    return !worlds.issued(r);
+  });
+  job.check(what, function () {});
+  log.debug('Leaving denied().');
+}
+
+function claims(token) {
+  log.debug('Entering claims().');
+  log.debug('Leaving claims().');
+  return JSON.parse(Buffer.from(token.split('.')[1], 'base64url')
+    .toString('utf8'));
+}
+
+async function decides(w, agent) {
+  log.debug('Entering decides().');
+  const token = await gets(w, agent, '2. an agent nobody assessed has its ' +
+    'token');
+  const said = await kit.call('POST', BASE + '/admin-api/agent-risk/assess',
+    { agent: agent.id, score: 10, level: 'LOW' });
+  const still = await risk(agent.id);
+  job.check('1. a level beside a score is refused, and nothing is recorded',
+    function () {
+      assert.strictEqual(said.status, HttpStatus.BAD_REQUEST, said.text);
+      assert.strictEqual(still.unassessed, true);
+    });
+  const high = await assess(agent.id, 10);
+  job.check('1. a score of 10 is HIGH, given by a named administrator',
+    function () {
+      assert.strictEqual(high.level, 'HIGH');
+      assert.strictEqual(high.assessments[0].source, 'administrator');
+      assert.ok(high.assessments[0].by, 'nobody gave it');
+    });
+  await denied(w, agent, DENIED, '2. HIGH denies the next exchange');
+  const used = await active(token);
+  const row = await kit.call('GET', BASE + '/admin-api/audit?per=50&q=' +
+    encodeURIComponent('agent.risk.assessed'));
+  job.check('2. and the use of the token it holds', function () {
+    assert.strictEqual(used, false);
+  });
+  job.check('5. the audit row names the assessment', function () {
+    assert.ok(row.text.indexOf(high.assessmentId) >= 0,
+              row.text.slice(0, 500));
+  });
+  await assess(agent.id, 1);
+  const again = await active(token);
+  job.check('2. LOW again, that token is good', function () {
+    assert.strictEqual(again, true);
+  });
+  const medium = await assess(agent.id, 3);
+  const next = await gets(w, agent, '2. MEDIUM is permitted as shipped');
+  const session = await kit.session(BASE, claims(next).sessionId);
+  job.check('5. and the session\'s record names the assessment', function () {
+    assert.ok(JSON.stringify(session).indexOf('MEDIUM ' +
+      medium.assessmentId) >= 0, JSON.stringify(session).slice(0, 600));
+  });
+  await policy({ refuseRisk: 'MEDIUM,HIGH' });
+  await denied(w, agent, DENIED, '2. and denied where the policy names it');
+  await policy();
+  log.debug('Leaving decides().');
+}
+
+async function permitsNothing(w, agent) {
+  log.debug('Entering permitsNothing().');
+  await assess(agent.id, 0);
+  await policy({ deniedOperations: 'read' });
+  const kept = await w.exchange(agent.client, await w.signIn());
+  await policy({ refuseRisk: 'LOW' });
+  await denied(w, agent, DENIED, '3. a score of 0 beside a Deny is a Deny');
+  await policy();
+  job.check('3. nor does it bring back an operation the policy denies',
+    function () {
+      const left = worlds.issued(kept)
+        ? [].concat(claims(kept.json.access_token).operations || []) : [];
+      assert.ok(left.indexOf('read') < 0, kept.text.slice(0, 300));
+    });
+  const alone = await w.agent('alone', true);
+  await assess(alone.id, 0);
+  const none = await w.exchange(alone.client, await w.signIn());
+  job.check('3. and beside no delegation it is still a refusal', function () {
+    assert.ok(!worlds.issued(none), none.text.slice(0, 300));
+  });
+  log.debug('Leaving permitsNothing().');
+  return alone;
+}
+
+async function sessions(w, agent) {
+  log.debug('Entering sessions().');
+  await assess(agent.id, 1);
+  const token = await gets(w, agent, '4. (a session to end)');
+  const id = claims(token).sessionId;
+  await assess(agent.id, 10);
+  const kept = (await kit.session(BASE, id)).session;
+  await assess(agent.id, 1);
+  await policy({ endSessionRisk: 'HIGH' });
+  await assess(agent.id, 10);
+  const ended = (await kit.session(BASE, id)).session;
+  await policy();
+  await assess(agent.id, 1);
+  const used = await active(token);
+  job.check('4. as shipped HIGH ends no session', function () {
+    assert.strictEqual(kept.live, true, JSON.stringify(kept));
+  });
+  job.check('4. where the policy says so it does', function () {
+    assert.strictEqual(ended.live, false, JSON.stringify(ended));
+    assert.strictEqual(ended.endReason, 'risk');
+  });
+  job.check('4. and its token stays refused once the risk is LOW again',
+    function () {
+      assert.strictEqual(used, false);
+    });
+  await gets(w, agent, '4. though the agent has a new one in a new session');
+  log.debug('Leaving sessions().');
+}
+
+async function nobody(w) {
+  log.debug('Entering nobody().');
+  const one = await w.agent('fresh');
+  const set = (value) => kit.admin(BASE, '/config/set',
+    { key: SETTING, value: value });
+  const own = (value) => kit.admin(BASE, '/agents/setUnassessedRisk',
+    { id: one.id, risk: value });
+  await set('refuse');
+  try {
+    await denied(w, one, UNASSESSED, '6. refuse refuses an agent nobody ' +
+      'assessed');
+    await set('HIGH');
+    await denied(w, one, DENIED, '6. and HIGH is put to the policy');
+    await own('LOW');
+    await gets(w, one, '6. one agent\'s own takes its place');
+  } finally {
+    await kit.admin(BASE, '/config/reset', { key: SETTING });
+  }
+  await own('refuse');
+  await denied(w, one, UNASSESSED, '6. and can be the stricter of the two');
+  await assess(one.id, 1);
+  await gets(w, one, '6. which ends once somebody assessed the agent');
+  const rows = await kit.call('GET', BASE + '/admin-api/audit?per=200&q=' +
+    encodeURIComponent('unassessedRisk'));
+  const said = (rows.json.rows || rows.json.events || []).map((row) =>
+    [row.action, row.target].join(' '));
+  job.check('6. both changes are on the audit log', function () {
+    ['agent.update ' + one.id, 'admin.security.setting ' + SETTING].forEach(
+      (want) => assert.ok(said.some((row) => row.indexOf(want) >= 0),
+                          want + ' is not in ' + said.join('; ')));
+  });
+  log.debug('Leaving nobody().');
+  return one;
+}
+
+async function compromised(w, agent) {
+  log.debug('Entering compromised().');
+  const token = await gets(w, agent, '7. (a token to refuse)');
+  await kit.admin(BASE, '/agent-risk/compromise', { agent: agent.id,
+    reason: 'a test' });
+  await assess(agent.id, 0);
+  const asked = await w.exchange(agent.client, await w.signIn());
+  const used = await active(token);
+  const shown = await risk(agent.id);
+  job.check('7. a compromised agent is refused at a score of 0', function () {
+    assert.ok(!worlds.issued(asked), asked.text.slice(0, 300));
+    assert.strictEqual(used, false);
+    assert.strictEqual(shown.compromised, true);
+  });
+  await kit.admin(BASE, '/agent-risk/clearCompromise', { agent: agent.id });
+  const after = await risk(agent.id);
+  job.check('7. the mark comes off by an act', function () {
+    assert.strictEqual(after.compromised, false);
+  });
+  log.debug('Leaving compromised().');
+}
+
+async function many(agent) {
+  log.debug('Entering many().');
+  for (let i = 0; i < MANY; i += 1) {
+    await assess(agent.id, 1);
+  }
+  const high = await assess(agent.id, 10);
+  const low = await assess(agent.id, 1);
+  job.check('8. after ' + MANY + ' assessments the risk still moves',
+    function () {
+      assert.strictEqual(high.level, 'HIGH');
+      assert.strictEqual(low.level, 'LOW');
+      assert.ok(low.assessments.length <= 256, low.assessments.length);
+    });
+  log.debug('Leaving many().');
+}
+
+async function refusals(w) {
+  log.debug('Entering refusals().');
+  const one = await w.agent('guessed');
+  // Development checks no client's secret, and RFC 9700 mode does.
+  await kit.admin(BASE, '/config/set', { key: 'oauth2.rfc9700',
+                                         value: 'true' });
+  for (let i = 0; i < 12; i += 1) {
+    const r = await w.token(one.client, { grant_type: 'client_credentials',
+      client_secret: 'not-' + kit.stamp() });
+    assert.strictEqual(r.status, HttpStatus.UNAUTHORIZED,
+                       r.text.slice(0, 300));
+  }
+  await kit.admin(BASE, '/config/reset', { key: 'oauth2.rfc9700' });
+  let now = await risk(one.id);
+  for (let i = 0; i < 40 && now.unassessed; i += 1) {
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 250);
+    });
+    now = await risk(one.id);
+  }
+  job.check('9. refused credentials are scored by this service', function () {
+    assert.strictEqual(now.level, 'MEDIUM', JSON.stringify(now));
+    assert.strictEqual(now.assessments[0].source, 'service');
+    assert.deepStrictEqual(now.assessments[0].signals, ['account-failures']);
+  });
+  await gets(w, one, '9. and do not stop the agent whose client was named');
+  log.debug('Leaving refusals().');
+  return one;
+}
+
+async function refused(agent) {
+  log.debug('Entering refused().');
+  const post = (act, body) => kit.call('POST', BASE +
+    '/admin-api/agent-risk/' + act, body);
+  const cases = [
+    ['assess', { agent: 'nobody', score: 1 }, HttpStatus.NOT_FOUND],
+    ['assess', { agent: agent.id }, HttpStatus.BAD_REQUEST],
+    ['assess', { agent: agent.id, score: -1 }, HttpStatus.BAD_REQUEST],
+    ['compromise', { agent: 'nobody' }, HttpStatus.NOT_FOUND],
+    ['clearCompromise', { agent: agent.id }, HttpStatus.BAD_REQUEST]];
+  for (const row of cases) {
+    const r = await post(row[0], row[1]);
+    job.check('10. ' + row[0] + ' of ' + Object.keys(row[1]).join(', ') +
+      ' is refused with ' + row[2], function () {
+      assert.strictEqual(r.status, row[2], r.text.slice(0, 300));
+      assert.ok(r.json.errors.length === 1 && r.text.indexOf('STS-') < 0,
+                r.text.slice(0, 300));
+    });
+  }
+  log.debug('Leaving refused().');
+}
+
+async function test() {
+  log.debug('Entering test().');
+  await kit.admin(ROOT, '/realms/create', { id: REALM,
+    domain: REALM + '.example.net', name: 'agent risk (#3028)',
+    overrides: { 'global.mode': 'development', 'mail.transport': 'off' } });
+  const w = await worlds.world(BASE);
+  const agent = await w.agent('one');
+  const made = [agent];
+  await decides(w, agent);
+  made.push(await permitsNothing(w, agent));
+  await sessions(w, agent);
+  made.push(await nobody(w));
+  await compromised(w, agent);
+  await many(agent);
+  made.push(await refusals(w));
+  await refused(agent);
+  for (const one of made) {
+    await kit.admin(BASE, '/agents/terminate', { id: one.id });
+  }
+  assert.ok(job.checks >= 30, 'only ' + job.checks + ' checks ran');
+  log.info(job.checks + ' checks passed. Test completed successfully.');
+  log.debug('Leaving test().');
+}
+
+test().catch(function (e) {
+  log.error('Test failed: ' + ((e && e.stack) || e));
+  process.exitCode = 1;
+});

@@ -604,7 +604,8 @@ function install(calls) {
     return answerFor();
   };
   facts.evaluate = function () {
-    return { ok: true, level: 'LOW', sequence: null, now: 1 };
+    return { ok: true, level: 'LOW', sequence: null, assessmentId: '',
+             compromised: false, now: 1 };
   };
   facts.record = function () {
     calls.record += 1;

@@ -4470,8 +4470,15 @@ const TEMPLATES: TemplateRow[] = [
               'restricted is refused whatever this says.' },
       { name: 'refuseRisk', label: 'Risk levels refused', dflt: 'HIGH',
         type: 'string',
-        help: 'Comma separated: LOW, HIGH. An agent with no risk recorded ' +
-              'is LOW. "none" builds no such rule.' },
+        help: 'Comma separated: LOW, MEDIUM, HIGH. What an agent nobody ' +
+              'assessed counts as is agents.unassessedRisk. "none" builds ' +
+              'no such rule.' },
+      { name: 'endSessionRisk', label: 'Risk levels that end a session',
+        dflt: 'none', type: 'string',
+        help: 'Comma separated: LOW, MEDIUM, HIGH. When the risk of an ' +
+              'agent is assessed at one of these, its execution sessions ' +
+              'end, with every token issued in them, and it is refused as ' +
+              'above. "none" ends no session.' },
       { name: 'maximumDepth', label: 'Most delegations in a chain',
         dflt: '', type: 'string',
         help: 'A whole number. 1 permits only an agent the person ' +
@@ -4511,20 +4518,44 @@ const TEMPLATES: TemplateRow[] = [
             return B.value(TYPE.STRING, one);
           }))]);
       };
+      // `continue` asks whether a live session goes on. A rule that refuses
+      // what an agent asks for is not one that ends what it is doing, so
+      // only the rule that names sessions answers it. An older question
+      // names no action, and is not that one.
+      const asking = function (condition: any): any {
+        log.debug("Entering asking().");
+        log.debug("Leaving asking().");
+        return B.apply(F1 + 'and', [
+          B.apply(F1 + 'not', [B.apply(
+            F1 + 'string-at-least-one-member-of', [
+              B.designator(model.CATEGORY.ACTION, AGENT_ATTRIBUTE.ACTION,
+                           TYPE.STRING),
+              B.apply(F1 + 'string-bag',
+                      [B.value(TYPE.STRING, 'continue')])])]), condition]);
+      };
       const denied = listed('deniedOperations', '');
       if (denied.length) {
         rule('denied-operation', model.EFFECT.DENY, 'No agent may do ' +
-             denied.join(', ') + '.',
-             oneOf(model.CATEGORY.ACTION, model.ATTRIBUTE.ACTION_ID, denied));
+             denied.join(', ') + '.', asking(
+          oneOf(model.CATEGORY.ACTION, model.ATTRIBUTE.ACTION_ID, denied)));
       }
       // The word, because an empty answer is the default (`build()`).
-      const risks = listed('refuseRisk', 'HIGH').filter(function (one) {
-        return one !== 'none';
-      });
+      const levels = function (name: string, dflt: string): string[] {
+        log.debug("Entering levels(). " + name);
+        log.debug("Leaving levels().");
+        return listed(name, dflt).filter((one) => one !== 'none');
+      };
+      const ending = levels('endSessionRisk', 'none');
+      if (ending.length) {
+        rule('end-session', model.EFFECT.DENY, 'End the sessions of an ' +
+             'agent whose risk is ' + ending.join(' or ') + ', and refuse ' +
+             'it.', oneOf(env, AGENT_ATTRIBUTE.RISK, ending));
+      }
+      const risks = levels('refuseRisk', 'HIGH');
       if (risks.length) {
         rule('risk', model.EFFECT.DENY, 'Refuse an agent whose risk is ' +
-             risks.join(' or ') + '.', oneOf(env, AGENT_ATTRIBUTE.RISK,
-                                              risks));
+             risks.join(' or ') + '.', asking(
+          oneOf(env, AGENT_ATTRIBUTE.RISK, risks)));
       }
       const depth = String(given.maximumDepth === undefined ? ''
         : given.maximumDepth).trim();
@@ -4532,12 +4563,12 @@ const TEMPLATES: TemplateRow[] = [
         // Not a number: the engine cannot read the literal, so every
         // question is an Indeterminate and is refused.
         rule('depth', model.EFFECT.DENY, 'Refuse a chain of more than ' +
-             depth + ' delegation(s).',
-             B.apply(F1 + 'integer-greater-than', [
-               B.apply(F1 + 'integer-one-and-only', [
-                 B.requiredDesignator(env, AGENT_ATTRIBUTE.DEPTH,
-                                      TYPE.INTEGER)]),
-               B.value(TYPE.INTEGER, depth)]));
+             depth + ' delegation(s).', asking(
+          B.apply(F1 + 'integer-greater-than', [
+            B.apply(F1 + 'integer-one-and-only', [
+              B.requiredDesignator(env, AGENT_ATTRIBUTE.DEPTH,
+                                   TYPE.INTEGER)]),
+            B.value(TYPE.INTEGER, depth)])));
       }
       const states = listed('lifecycles', 'active, restricted');
       rule('delegated', model.EFFECT.PERMIT, 'Permit what the delegation ' +

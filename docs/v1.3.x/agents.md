@@ -400,8 +400,8 @@ approval.
 
 `agent-authorization` is an [XACML](xacml.md) policy in the realm's
 repository, written when the realm's first agent is registered. It permits an
-active or restricted agent, and denies one whose risk is HIGH. An agent with
-no risk recorded is LOW. Edit it on the console like any other policy, or
+active or restricted agent, and denies one whose [risk](#agent-risk) is HIGH.
+Edit it on the console like any other policy, or
 build it again from the template *Agent authorization (AI agents)*, which can
 also bound the depth of a delegation and name operations no agent may do. An
 edit decides the next question. **With the policy deleted, disabled or
@@ -421,7 +421,7 @@ standard `action-id` and `resource-id`, both strings.
 | `urn:sts:xacml:agent:principal` | environment | Who the chain of delegations begins with |
 | `urn:sts:xacml:agent:delegation-depth` | environment | How many delegations the chain has, an integer |
 | `urn:sts:xacml:agent:host` | environment | The ids of the hosts the agent runs on |
-| `urn:sts:xacml:agent:risk-level` | environment | `LOW` or `HIGH` |
+| `urn:sts:xacml:agent:risk-level` | environment | `LOW`, `MEDIUM` or `HIGH` |
 | `urn:sts:xacml:agent:approval` | environment | `not-required` or `approved` |
 
 For example, in ALFA, a policy that keeps agents out of one API:
@@ -509,6 +509,70 @@ exchanges other people's tokens works in the session it used last.
 `end-session` ends one, and revokes the refresh token and the access tokens
 it rests on. A host has at most 1000 live sessions: one more ends the one
 used longest ago. The last 5000 are kept, and `unique` counts them all.
+
+## Agent risk
+
+Every decision about an agent reads its risk level: when a token is issued,
+renewed or used, and at an AuthZEN evaluation. The level comes from scores this
+service holds. **A request cannot state one.** A score of 3 is MEDIUM and one
+of 10 is HIGH, by the same two settings as a person's
+(`risk.mediumScorePercent`, `risk.highScorePercent`).
+
+| Who scores | When |
+|---|---|
+| This service (`service`) | A credential of the agent is refused, or an execution session opens. It uses the realm's risk factors: the lists the agent's address is on, five refusals of the agent in an hour, and refused passwords from its network. Seeing nothing is not a score. `risk.assessSignIns` turns it off |
+| An administrator (`administrator`) | `POST /admin-api/agent-risk/assess`, `{"agent": "…", "score": 10, "reason": "…"}` |
+
+Refused credentials alone make an agent MEDIUM and never HIGH with the shipped
+factors. Anybody who knows a client id can cause them.
+
+The newest score of each source counts, and the highest of these is the level.
+A score by an administrator replaces everything before it, and later ones count
+again. A score does not lapse. An agent keeps about 128.
+
+`GET /admin-api/agent-risk?agent=` shows the level, the mark below and the
+scores. Each has an id, which is also on the audit row of the decision, in
+`GET /admin-api/agent-decisions`, and in the record of the session.
+
+### What a level does
+
+The policy `agent-authorization` says. Its template has two fields:
+
+| Field | What it does | Default |
+|---|---|---|
+| `refuseRisk` | The levels at which the agent is refused | `HIGH` |
+| `endSessionRisk` | The levels at which its execution sessions end | `none` |
+
+An agent that is refused can go on with the same token once its level is lower.
+A session that has ended does not come back, and every token issued in it stays
+refused. Sessions are ended when a score is recorded, not when the policy is
+edited. A low level never permits what a policy or a missing delegation
+refuses.
+
+### An agent nobody has scored
+
+`agents.unassessedRisk` says what it counts as: `LOW`, which is the default,
+`MEDIUM`, `HIGH` or `refuse`. With `refuse` the agent is refused until somebody
+has scored it. One agent can have its own:
+
+```
+POST /admin-api/agents/setUnassessedRisk
+{"id": "…", "risk": "MEDIUM"}
+```
+
+An empty `risk` or `default` gives it back to the realm. Only a Security
+Administrator changes the setting or an agent's own, and both changes are
+audited. Neither applies when the records cannot be read: the agent is then
+refused.
+
+### A compromised agent
+
+`POST /admin-api/agent-risk/compromise` marks an agent as compromised. It is
+issued nothing, and none of its tokens is accepted, whatever its score and
+whatever the realm's policy says. **Resuming the agent does not take the mark
+off**, and neither does a low score. `POST
+/admin-api/agent-risk/clearCompromise` does, and changes nothing else: an agent
+that is suspended stays suspended.
 
 ## Agent metrics
 

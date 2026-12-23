@@ -77,6 +77,9 @@ const SECURITY_GROUP_SETTING = 'admin.securityGroup';
 // The setting that makes an agent's use need a current attestation (#3028).
 const ATTESTATION_SETTING = 'agents.requireAttestation';
 
+// The setting that says what an agent nobody assessed counts as (#3028).
+const UNASSESSED_SETTING = 'agents.unassessedRisk';
+
 // The console pages a security change can be a write of — every `case` of
 // `classify()`. A caller may skip reading a body for any other page.
 const PATHS = Object.freeze(['/admin/policies', '/admin/config',
@@ -132,7 +135,7 @@ interface SecurityHooks {
  */
 interface SecurityChange {
   kind: 'policy' | 'reference' | 'role' | 'holder' |
-    'attestation';
+    'attestation' | 'risk';
   detail: string;
 }
 
@@ -145,7 +148,17 @@ class SecurityOperations {
    * The act by which an agent names its approval policy.
    */
   static readonly AGENT_POLICY_ACT = 'setApprovalPolicy';
+  /**
+   * The act that says what one agent nobody assessed counts as.
+   */
+  static readonly AGENT_RISK_ACT = 'setUnassessedRisk';
   static readonly ATTESTATION_SETTING = ATTESTATION_SETTING;
+  static readonly UNASSESSED_SETTING = UNASSESSED_SETTING;
+  /**
+   * The settings of agents that only a Security Administrator changes.
+   */
+  static readonly AGENT_SETTINGS = Object.freeze([ATTESTATION_SETTING,
+                                                  UNASSESSED_SETTING]);
   static readonly PATHS = PATHS;
   static readonly ROSTER_ROLE = ROSTER_ROLE;
   static readonly REGISTER_ROLE = REGISTER_ROLE;
@@ -377,7 +390,10 @@ class SecurityOperations {
       case '/admin/agents':
         answer = action === SecurityOperations.AGENT_POLICY_ACT
           ? { kind: 'reference', detail: 'it names an agent\'s approval ' +
-              'policy' } : null;
+              'policy' }
+          : (action === SecurityOperations.AGENT_RISK_ACT
+            ? { kind: 'risk', detail: 'it says what an agent nobody ' +
+                'assessed counts as' } : null);
         break;
       case '/admin/groups':
         answer = SecurityOperations.groupChange(action, body, hooks);
@@ -457,6 +473,9 @@ class SecurityOperations {
       answer = { kind: 'attestation', detail: ATTESTATION_SETTING +
                  ' decides whether an agent needs current workload ' +
                  'evidence' };
+    } else if (names(UNASSESSED_SETTING)) {
+      answer = { kind: 'risk', detail: UNASSESSED_SETTING + ' says what an ' +
+                 'agent nobody assessed counts as' };
     }
     log.debug("Leaving SecurityOperations.settingChange(). " +
               (answer ? answer.kind : 'neither'));

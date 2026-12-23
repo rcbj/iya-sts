@@ -29,11 +29,10 @@
 //  10. an administrator shortens it and cannot lengthen it;
 //  11. nobody else revokes it; the person does, and the next run asks;
 //  12. withdrawing the approval that started one ends it;
-//  13. the policy made off asks the person at the next run.
+//  13. a HIGH risk ends one, and it does not come back with a LOW risk;
+//  14. the policy made off asks the person at the next run.
 //
-// The risk level that ends one is held in process (`agent_standing_settle`):
-// nothing over HTTP raises an agent's risk yet. `local: true`: the
-// operations are ours. The realm is removed.
+// `local: true`: the operations are ours. The realm is removed.
 // ===========================================================================
 
 const assert = require('assert');
@@ -425,6 +424,31 @@ async function heldAndFailed(w, alice, agent) {
   log.debug('Leaving heldAndFailed().');
 }
 
+async function risen(w, alice) {
+  log.debug('Entering risen().');
+  const agent = await agentFor(w, 'risen', true);
+  await started(alice, agent);
+  const assess = (score) => kit.admin(BASE, '/agent-risk/assess',
+    { agent: agent.id, score: score });
+  await assess(3);
+  runs(await agent.act(), '13. a MEDIUM risk ends nothing');
+  // Only the agent's own policy is asked otherwise, and it refuses HIGH.
+  const agents = (level) => kit.admin(BASE, '/xacml/create-from-template',
+    { template: 'agent-authorization', name: 'agent-authorization',
+      p_refuseRisk: level });
+  await agents('none');
+  await assess(10);
+  asks(await agent.act(), '13. at a HIGH one the next run asks her');
+  await assess(1);
+  await agents('HIGH');
+  const row = (await rowsOf(agent))[0];
+  job.check('13. and it has ended', function () {
+    assert.deepStrictEqual([row.state, row.reason], ['ended', 'risk']);
+  });
+  asks(await agent.act(), '13. so at a LOW risk the next run asks her');
+  log.debug('Leaving risen().');
+}
+
 async function ended(w, alice, bob, agent) {
   log.debug('Entering ended().');
   const inside = { details: { reason: 'expired', megabytes: '3' } };
@@ -482,9 +506,10 @@ async function ended(w, alice, bob, agent) {
   asks(await second.act(), '12. so the next one asks her');
   const third = await agentFor(w, 'third', true);
   await started(alice, third);
-  runs(await third.act(), '13. one more runs');
+  runs(await third.act(), '14. one more runs');
+  await risen(w, alice);
   await policy({ standing: false });
-  asks(await third.act(), '13. until the policy no longer allows it');
+  asks(await third.act(), '14. until the policy no longer allows it');
   log.debug('Leaving ended().');
 }
 

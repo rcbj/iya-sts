@@ -162,6 +162,7 @@ const CODES: Record<string, Record<string, string>> = Object.freeze({
                      renew: 'STS-AGENT-0352' },
   'no-session': { default: 'STS-AGENT-0441' },
   'compromised': { default: 'STS-AGENT-0417', use: 'STS-AGENT-0417' },
+  'unassessed': { default: 'STS-AGENT-0537', use: 'STS-AGENT-0537' },
   'answerable': { default: UNKNOWN },
   'unknown': { default: UNKNOWN, use: UNKNOWN },
   'approval': { default: 'STS-AGENT-0443', issue: 'STS-AGENT-0353',
@@ -353,6 +354,7 @@ class AgentVerdicts {
     env(FACT.ATTESTATION_REQUIRED, one(facts.attestationRequired),
         TYPE.BOOLEAN);
     env(FACT.COMPROMISED, one(facts.compromised), TYPE.BOOLEAN);
+    env(AGENT.RISK, one(facts.risk));
     env(AGENT.APPROVAL, one(facts.approval));
     env(AGENT.APPROVAL_KIND, one(facts.approvalKind));
     env(FACT.APPROVED_FOR, facts.approvedFor ? AgentVerdicts.acting(
@@ -588,6 +590,32 @@ class AgentVerdicts {
   }
 
   /**
+   * Whether the realm's policy ends a live execution session, now that the
+   * risk of its agent was assessed: only where it answers Deny. The boundary
+   * is not asked, because what it refuses it refuses at the next use.
+   *
+   * @param about - what `agent_question.ts` gathered about the session
+   * @returns true when the session has to end
+   */
+  endsSession(about: Gathered): boolean {
+    const { log, policy } = this.deps;
+    log.debug("Entering AgentVerdicts.endsSession().");
+    let ends = false;
+    if (about.ok === true) {
+      const facts = about.facts;
+      const said = policy.judgeWith(policy.load(policy.POLICY_NAME),
+        Object.assign({}, facts, { action: ACTION.CONTINUE,
+          operation: ACTION.CONTINUE, scope: '', audience: facts.audience,
+          resource: facts.audience || facts.agentId }));
+      ends = said.permit !== true && said.code === DENIED;
+    } else {
+      log.info('agents: a session was not put to the policy: ' + about.why);
+    }
+    log.debug("Leaving AgentVerdicts.endsSession(). " + ends);
+    return ends;
+  }
+
+  /**
    * What the boundary leaves. It is asked about everything at once. Where
    * its answer names the values that nothing covers, the questions they are
    * of are dropped and it is asked again about the rest; any other answer is
@@ -708,6 +736,7 @@ const api = {
   codeOf: AgentVerdicts.codeOf,
   ask: (asked: Parameters<AgentVerdicts['ask']>[0]): Verdict =>
     shared.ask(asked),
+  endsSession: (about: Gathered): boolean => shared.endsSession(about),
   refusal: (verdict: Verdict, sentence?: string): Json =>
     shared.refusal(verdict, sentence)
 };

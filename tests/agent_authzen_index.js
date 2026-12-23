@@ -109,19 +109,24 @@ function unreadable(t, k, w) {
       return null;
     } }, 'STS-AGENT-0436', 'one that says nothing'],
     ['risk', { evaluate: function () {
-      return { ok: true, sequence: 4, level: '' };
-    } }, 'STS-AGENT-0436', 'one that knows no level']];
+      return { ok: true, sequence: 4, level: '', compromised: false };
+    } }, 'STS-AGENT-0436', 'one that knows no level'],
+    ['risk', { evaluate: function () {
+      return { ok: true, sequence: 4, level: 'LOW' };
+    } }, 'STS-AGENT-0436', 'one that does not say whether it is marked']];
   cases.forEach(function (row) {
     const got = without(row[0], row[1]);
     t.check(got && got.permit === false && got.code === row[2],
       '2. ' + row[3] + ' (' + row[2] + ')', JSON.stringify(got));
   });
   const unreported = without('risk', { evaluate: function () {
-    return { ok: true, sequence: null, level: 'HIGH' };
+    return { ok: true, sequence: null, level: 'MEDIUM', assessmentId: '',
+             compromised: false };
   } });
   t.check(unreported && unreported.permit === true &&
-    unreported.facts.risk === 'LOW',
-  '2. an agent nobody reported on is LOW', JSON.stringify(unreported));
+    unreported.facts.risk === 'MEDIUM',
+  '2. an agent nobody assessed has the level the risk store says',
+  JSON.stringify(unreported));
   log.debug('Leaving unreadable().');
 }
 

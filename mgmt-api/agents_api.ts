@@ -77,9 +77,10 @@ const WRITE_CODE = 'STS-AGENT-0071';
 const NOT_THIS_ACTOR = Object.freeze(['STS-AGENT-0004', 'STS-AGENT-0064',
   'STS-AGENT-0370', 'STS-AGENT-0371', 'STS-AGENT-0514']);
 
-// The one act that is a security administrator's (`security_operations.ts`),
+// The acts that are a security administrator's (`security_operations.ts`),
 // with the scope the gate asks for it. No owner and no operator has it.
-const POLICY_ACT = 'setApprovalPolicy';
+const SECURITY_ACTS = Object.freeze(['setApprovalPolicy',
+  'setUnassessedRisk']);
 const POLICY_SCOPE = 'admin:security';
 const NEEDS_SECURITY = 'This operation needs admin:security.';
 
@@ -105,7 +106,8 @@ const OPERATION: Record<string, string> = {
   revokeCredential: 'revokeAgentCredential',
   attestWorkload: 'attestWorkload',
   resolveCredential: 'resolveCredential',
-  setApprovalPolicy: 'setAgentApprovalPolicy'
+  setApprovalPolicy: 'setAgentApprovalPolicy',
+  setUnassessedRisk: 'setAgentUnassessedRisk'
 };
 
 /**
@@ -248,7 +250,7 @@ class AgentsApi {
   refuseWrite(res: Json, action: string, actor: string): void {
     const { log, errorCodes: codes } = this.deps;
     log.debug("Entering AgentsApi.refuseWrite().");
-    const policy = action === POLICY_ACT;
+    const policy = SECURITY_ACTS.indexOf(action) >= 0;
     const code = policy ? 'STS-AGENT-0514' : WRITE_CODE;
     const sentence = policy ? NEEDS_SECURITY : NEEDS_WRITE;
     this.note(actor, action, code, sentence);
@@ -385,7 +387,7 @@ class AgentsApi {
     log.debug("Entering AgentsApi.writeAdmitted().");
     const caller = res.locals && res.locals.apiCaller;
     const asked = String(action || '');
-    const policy = asked === POLICY_ACT;
+    const policy = SECURITY_ACTS.indexOf(asked) >= 0;
     const wanted = policy ? POLICY_SCOPE : 'admin:write';
     if (caller && Array.isArray(caller.scopes)) {
       if (caller.scopes.indexOf(wanted) >= 0) {

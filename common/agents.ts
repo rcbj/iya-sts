@@ -110,6 +110,9 @@ interface Held {
   capabilities: string[];
   operators: string[];
   approvalPolicy: string;
+  // What this agent counts as while nobody has assessed its risk, in place
+  // of the realm's `agents.unassessedRisk`, or ''.
+  unassessedRisk: string;
 }
 
 interface TextOk {
@@ -221,13 +224,16 @@ interface CascadeNo {
   result: Json;
 }
 
+// What an agent nobody assessed may count as (`agents.unassessedRisk`).
+const UNASSESSED = Object.freeze(['LOW', 'MEDIUM', 'HIGH', 'refuse']);
+
 const CREDENTIAL_ACTS = ['issueCredential', 'rotateCredential',
   'activateCredential', 'suspendCredential', 'revokeCredential',
   'attestWorkload', 'resolveCredential'];
 
 const ACTIONS = ['create', 'update', 'activate', 'suspend', 'resume',
   'restrict', 'expire', 'revoke', 'terminate',
-  'setApprovalPolicy'].concat(CREDENTIAL_ACTS);
+  'setApprovalPolicy', 'setUnassessedRisk'].concat(CREDENTIAL_ACTS);
 
 const KINDS = ['oauth-client', 'certificate', 'spiffe', 'workload'];
 // A credential whose subject means something only under its issuer.
@@ -704,6 +710,9 @@ class Agents {
     }
     if (held.approvalPolicy) {
       attributes.stsAgentApprovalPolicy = [held.approvalPolicy];
+    }
+    if (held.unassessedRisk) {
+      attributes.stsAgentUnassessedRisk = [held.unassessedRisk];
     }
     helpers.log.debug("Leaving Agents.attributesOf().");
     return attributes;
@@ -1673,7 +1682,8 @@ class Agents {
         concept.capabilities.slice() : [],
       operators: Array.isArray(concept.operators) ?
         concept.operators.slice() : [],
-      approvalPolicy: String(concept.approvalPolicy || '')
+      approvalPolicy: String(concept.approvalPolicy || ''),
+      unassessedRisk: String(concept.unassessedRisk || '')
     };
     log.debug("Leaving Agents.heldOf(). " + held.identifier);
     return held;
@@ -1708,7 +1718,8 @@ class Agents {
       attestations: this.attestationViews(held),
       capabilities: held.capabilities.slice(),
       operators: held.operators.slice(),
-      approvalPolicy: held.approvalPolicy || null
+      approvalPolicy: held.approvalPolicy || null,
+      unassessedRisk: held.unassessedRisk || null
     };
     log.debug("Leaving Agents.viewOf().");
     return out;
@@ -2060,6 +2071,11 @@ class Agents {
       log.debug("Leaving Agents.perform(). Approval policy.");
       return named;
     }
+    if (asked === 'setUnassessedRisk') {
+      const said = this.sayUnassessedRisk(held, form, actor);
+      log.debug("Leaving Agents.perform(). Risk of one nobody assessed.");
+      return said;
+    }
     const moved = this.move(held, asked, form, actor);
     log.debug("Leaving Agents.perform().");
     return moved;
@@ -2114,6 +2130,54 @@ class Agents {
         (name || 'default') + '.',
       agent: this.viewOf(this.one(held.identifier) || held)
     };
+  }
+
+  /**
+   * Says what this agent counts as while nobody has assessed its risk. Only a
+   * security administrator is admitted, as by `namePolicy()`.
+   *
+   * @param held - the agent
+   * @param form - the body: `risk`, empty or `default` for the realm's
+   * @param actor - the token's subject
+   * @returns the result
+   */
+  private sayUnassessedRisk(held: Held, form: Json, actor: Actor): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.sayUnassessedRisk().");
+    const asked = String(form.risk == null ? '' : form.risk).trim();
+    const risk = asked === 'default' ? '' : asked;
+    let refused: Json = null;
+    if (actor.steward === true || this.actorIsAgent(actor)) {
+      refused = this.refuse('STS-AGENT-0514',
+        'Only a security administrator says what an agent nobody assessed ' +
+        'counts as.');
+    } else if (UPDATABLE.indexOf(held.lifecycle) < 0) {
+      refused = this.refuse('STS-AGENT-0008',
+        'The agent is in a terminal state, so it cannot be changed ' +
+        'that way.');
+    } else if (risk && UNASSESSED.indexOf(risk) < 0) {
+      refused = this.refuse('STS-AGENT-0538',
+        'That is not LOW, MEDIUM, HIGH, refuse or default.');
+    } else if (!this.write(Object.assign({}, held,
+      { unassessedRisk: risk }))) {
+      refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+    }
+    if (refused) {
+      log.debug("Leaving Agents.sayUnassessedRisk(). Refused.");
+      return refused;
+    }
+    if (risk !== held.unassessedRisk) {
+      this.recorded('agent.update', held.identifier, actor.name,
+        'changed unassessedRisk', { changed: ['unassessedRisk'],
+          previous: held.unassessedRisk || 'default',
+          next: risk || 'default' });
+    }
+    log.debug("Leaving Agents.sayUnassessedRisk().");
+    return { ok: true,
+      message: 'The agent ' + held.identifier + ' counts as ' +
+        (risk || 'the realm says') + ' while nobody has assessed it.',
+      agent: this.viewOf(this.one(held.identifier) || held) };
   }
 
   /**
@@ -2257,9 +2321,11 @@ class Agents {
       records: '',
       capabilities: caps.value.slice(),
       operators: operators.value.slice(),
-      approvalPolicy: ''
+      approvalPolicy: '',
+      unassessedRisk: ''
     };
-    if (Agents.present(form, 'approvalPolicy')) {
+    if (Agents.present(form, 'approvalPolicy') ||
+        Agents.present(form, 'unassessedRisk')) {
       const refused = this.refuse('STS-AGENT-0007',
         'That policy name was rejected.');
       log.debug("Leaving Agents.create(). Policy.");
@@ -2415,7 +2481,8 @@ class Agents {
       log.debug("Leaving Agents.update(). Owner inactive.");
       return refused;
     }
-    if (Agents.present(form, 'approvalPolicy')) {
+    if (Agents.present(form, 'approvalPolicy') ||
+        Agents.present(form, 'unassessedRisk')) {
       const refused = this.refuse('STS-AGENT-0007',
         'That policy name was rejected.');
       log.debug("Leaving Agents.update(). Policy.");
@@ -2449,7 +2516,8 @@ class Agents {
       records: held.records,
       capabilities: caps.value.slice(),
       operators: operators.value.slice(),
-      approvalPolicy: held.approvalPolicy
+      approvalPolicy: held.approvalPolicy,
+      unassessedRisk: held.unassessedRisk
     };
     if (owner.dn !== held.owner) {
       next.lifecycleChange = Agents.appendHistory(
@@ -2609,7 +2677,8 @@ class Agents {
       records: cascaded.records,
       capabilities: held.capabilities.slice(),
       operators: held.operators.slice(),
-      approvalPolicy: held.approvalPolicy
+      approvalPolicy: held.approvalPolicy,
+      unassessedRisk: held.unassessedRisk
     };
     if (!this.write(next)) {
       const refused = this.refuse('STS-AGENT-0006',

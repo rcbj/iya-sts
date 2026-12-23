@@ -21,8 +21,8 @@
 // 3. An edit of the policy turns the same question to a denial at once, in
 //    every process that answers, and an edit back turns it again.
 // 4. That denial is a Deny rule beside a Permit rule that applies: another
-//    operation of the same agent is still permitted. (No door records a risk
-//    yet; `tests/agent_tool_policy.js` holds that a HIGH one is denied.)
+//    operation of the same agent is still permitted. (`sts_agent_risk.js`
+//    holds the same of a HIGH risk.)
 // 5. No policy, a disabled one and one that cannot be evaluated each refuse.
 // 6. Two people delegate to one agent. A question that names neither is
 //    refused; one that names a session is decided by that session's
