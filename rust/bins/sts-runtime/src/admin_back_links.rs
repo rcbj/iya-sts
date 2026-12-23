@@ -11,6 +11,14 @@
 //! walks the realm in one turn: the directory is one lock, and a sign-in
 //! waits for a page and never for a realm. The realm is marked repaired
 //! only once every page is stored, so a run that stops is made again whole.
+//!
+//! WHAT A PAGE DROPPED IS STORED WITH THE PAGE ([`HANDLE`]) until the audit
+//! log has it. An audit row is nobody's unit, so it can neither be put back
+//! with a page that was refused nor be stored by the page's commit, and a
+//! process that stopped between the two would leave values gone and named
+//! nowhere. The next run records what it finds there first. One that stops
+//! between the audit row and the end of this one records it twice, which
+//! loses nothing.
 
 use std::sync::Arc;
 
@@ -18,7 +26,10 @@ use serde_json::json;
 use sts_cluster::schedule::{JobSpec, Schedule, Scope};
 use sts_core::errors::codes;
 use sts_core::log::tag;
+use sts_core::realm_lifecycle::RealmLifecycle;
+use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
 use sts_core::unit::{Ended, Units};
+use sts_store::persistence::Persistence;
 
 use super::AdminStack;
 
@@ -26,15 +37,42 @@ use super::AdminStack;
 const EVERY_MS: f64 = 86_400_000.0;
 /// The entries of one page.
 const PAGE: usize = 500;
+/// Where a realm's last page keeps what it dropped and has not recorded.
+pub(super) const HANDLE: &str = "ldap.droppedLinks";
+/// Its one row: a page is recorded before the next is begun.
+const ROW: &str = "page";
 
 /// What the job works with.
 pub struct BackLinkRepair {
-    pub admin: Arc<AdminStack>,
-    pub audit: Arc<sts_audit::AuditLog>,
-    pub units: Arc<Units>,
+    admin: Arc<AdminStack>,
+    audit: Arc<sts_audit::AuditLog>,
+    units: Arc<Units>,
+    persistence: Arc<Persistence>,
+    // The entry and the group of each value.
+    unrecorded: RealmMap<Vec<(String, String)>>,
 }
 
 impl BackLinkRepair {
+    /// Declares its store, so it is made before the store opens.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn declare(
+        admin: Arc<AdminStack>,
+        audit: Arc<sts_audit::AuditLog>,
+        units: Arc<Units>,
+        persistence: Arc<Persistence>,
+        lifecycle: &Arc<RealmLifecycle>,
+        handles: &Arc<StoreHandles>,
+    ) -> Arc<BackLinkRepair> {
+        let spec = StoreSpec::persisted(HANDLE);
+        Arc::new(BackLinkRepair {
+            admin,
+            audit,
+            units,
+            persistence,
+            unrecorded: RealmMap::new(lifecycle, handles, spec),
+        })
+    }
+
     /// The scheduler's job.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn job(self: Arc<Self>) -> JobSpec {
@@ -82,29 +120,32 @@ impl BackLinkRepair {
             self.admin.dir.with(|t| t.links_to_upgrade(realm))
         };
         let upgrade = upgrade.ok_or_else(gone)?;
-        let (mut after, mut changed, mut dropped) = (None, 0, 0);
+        let owned = || {
+            still_owner()
+                .then_some(())
+                .ok_or_else(|| "this node no longer owns the run".to_string())
+        };
+        owned()?;
+        // What a run that stopped had dropped and not recorded.
+        let mut dropped = self.record(realm).await?;
+        let (mut after, mut changed) = (None, 0);
         loop {
-            if !still_owner() {
-                return Err("this node no longer owns the run".to_string());
-            }
+            owned()?;
             let page = self
-                .step(|tree| tree.repair_links(realm, after, PAGE, upgrade))
+                .step(|tree| {
+                    let page = tree.repair_links(realm, after, PAGE, upgrade);
+                    if !page.dropped.is_empty() {
+                        self.unrecorded
+                            .in_realm(realm)
+                            .set(ROW, page.dropped.clone());
+                    }
+                    page
+                })
                 .await?;
-            // Once the values are gone, so a row never names one still
-            // there.
-            for (entry, group) in &page.dropped {
-                self.audit.record_directory(&json!({
-                    "action": "directory.memberof-dropped",
-                    "actor": "directory", "target": entry, "protocol": "",
-                    "channel": "internal",
-                    "summary": format!(
-                        "{entry} named {group} in its own memberOf and the \
-                         group did not list it; the value was dropped \
-                         (#1622)"),
-                    "detail": { "entry": entry, "group": group } }));
-            }
+            // Whoever owns the run now records them.
+            owned()?;
             changed += page.changed;
-            dropped += page.dropped.len();
+            dropped += self.record(realm).await?;
             after = page.next;
             if after.is_none() {
                 break;
@@ -130,6 +171,30 @@ impl BackLinkRepair {
             "dropped": dropped, "entriesChanged": changed, "version": "1" }))
     }
 
+    /// Records what the realm's last page dropped, and forgets it once the
+    /// audit log has it stored. After the page, so a row never names a value
+    /// still there. Answers how many there were.
+    async fn record(&self, realm: &str) -> Result<usize, String> {
+        let kept = self.unrecorded.in_realm(realm);
+        let Some(dropped) = kept.get(ROW) else {
+            return Ok(0);
+        };
+        for (entry, group) in &dropped {
+            self.audit.record_directory(&json!({
+                "action": "directory.memberof-dropped",
+                "actor": "directory", "target": entry, "protocol": "",
+                "channel": "internal",
+                "summary": format!(
+                    "{entry} named {group} in its own memberOf and the \
+                     group did not list it; the value was dropped \
+                     (#1622)"),
+                "detail": { "entry": entry, "group": group } }));
+        }
+        self.persistence.settle_writes().await?;
+        self.stored(async { kept.delete(ROW) }).await?;
+        Ok(dropped.len())
+    }
+
     /// One change of the directory, stored or not made.
     async fn step<R>(
         &self,
@@ -137,13 +202,21 @@ impl BackLinkRepair {
     ) -> Result<R, String> {
         let _one = self.admin.serial.lock().await;
         self.admin.dir.reload();
-        let work = async { self.admin.act(work) };
+        self.stored(async { self.admin.act(work) }).await
+    }
+
+    /// A unit of work of the job's own, which is stored or is an error.
+    async fn stored<R>(
+        &self,
+        work: impl std::future::Future<Output = R>,
+    ) -> Result<R, String> {
         match self
             .units
             .run("ldap.back-link-repair", work, |_| true)
             .await
         {
-            Ended::Committed(out) | Ended::RolledBack(out) => Ok(out),
+            Ended::Committed(out) => Ok(out),
+            Ended::RolledBack(_) => Err("the page was put back".to_string()),
             Ended::Refused(_, why) => Err(why.to_string()),
         }
     }

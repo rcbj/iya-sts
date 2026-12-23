@@ -466,11 +466,7 @@ async fn the_first_repair_drops_and_records_a_self_written_membership() {
     let version = root.attributes.shift_remove("stsbacklinkversion");
     assert_eq!(version, Some(vec!["1".to_string()]));
     stack.directory.put("default", root);
-    let repair = back_links::BackLinkRepair {
-        admin: stack.admin.clone(),
-        audit: stack.audit.clone(),
-        units: stack.units.clone(),
-    };
+    let repair = stack.back_links.clone();
     let rows = || {
         let dropped =
             |r: &sts_audit::AuditRow| r.action == "directory.memberof-dropped";
@@ -478,14 +474,26 @@ async fn the_first_repair_drops_and_records_a_self_written_membership() {
     };
     let lost = repair.run("default", &|| false).await;
     assert!(lost.is_err(), "a run that lost its claim: {lost:?}");
+    let held = || {
+        stack.admin.dir.reload();
+        stack.admin.dir.with(|t| {
+            let e = t.existing_user_entry(0, "kept").unwrap();
+            e.values("memberof").to_vec()
+        })
+    };
+    let unrecorded = || {
+        let store = stack.handles.handle_for(back_links::HANDLE).unwrap();
+        store.access.dump("default").len()
+    };
+    // One that ends once the page that drops it is stored, and before its
+    // row: the value is gone, and what it was is kept with the page.
+    let stops = repair.run("default", &|| held().len() == 1).await;
+    assert!(stops.is_err(), "{stops:?}");
+    assert_eq!((held().len(), rows(), unrecorded()), (0, 0, 1));
+    // The next run finds no such value in the directory, and names it.
     let first = repair.run("default", &|| true).await.unwrap();
     assert_eq!((&first["dropped"], rows()), (&json!(1), 1), "{first}");
-    stack.admin.dir.reload();
-    let held = stack.admin.dir.with(|t| {
-        let e = t.existing_user_entry(0, "kept").unwrap();
-        e.values("memberof").to_vec()
-    });
-    assert_eq!(held, Vec::<String>::new());
+    assert_eq!((held().len(), unrecorded()), (0, 0));
     let second = repair.run("default", &|| true).await.unwrap();
     assert_eq!(second["entriesChanged"], json!(0), "{second}");
     assert_eq!(rows(), 1);

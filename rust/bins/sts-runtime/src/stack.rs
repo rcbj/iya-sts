@@ -107,6 +107,8 @@ pub struct Stack {
     pub pki: OnceLock<Arc<sts_pki::authority::Authority>>,
     /// `/admin-api` and `/account-api` (#444 phase 5's `apis` slice).
     pub admin: Arc<crate::admin_api::AdminStack>,
+    /// The directory's back-link repair, which a test runs by itself.
+    pub back_links: Arc<crate::admin_api::back_links::BackLinkRepair>,
     /// `tls.listenerKeys` (#162, #264): each node's own listener key, kept
     /// where minted state persists, keyed `<unit>@<node>`.
     pub listener_keys: SharedMap<Json>,
@@ -1036,14 +1038,15 @@ impl Stack {
         let admin_stack = admin;
         // The directory's daily repair of the links its groups and roles
         // left on their members (`ldap.back-link-repair`, #1622).
-        scheduler.register(
-            Arc::new(crate::admin_api::back_links::BackLinkRepair {
-                admin: admin_stack.clone(),
-                audit: audit.clone(),
-                units: units.clone(),
-            })
-            .job(),
-        )?;
+        let back_links = crate::admin_api::back_links::BackLinkRepair::declare(
+            admin_stack.clone(),
+            audit.clone(),
+            units.clone(),
+            persistence.clone(),
+            &lifecycle,
+            &handles,
+        );
+        scheduler.register(back_links.clone().job())?;
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
@@ -1127,6 +1130,7 @@ impl Stack {
             claims: enroll_claims,
             pki: OnceLock::new(),
             admin: admin_stack,
+            back_links,
             listener_keys,
             node_name,
             saml,
