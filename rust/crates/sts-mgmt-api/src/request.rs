@@ -570,7 +570,8 @@ fn compiled(row: &'static OperationRow) -> Option<std::sync::Arc<Compiled>> {
         Json::Object(m) => m.clone(),
         _ => Map::new(),
     };
-    root.insert("components".into(), (*components).clone());
+    let reached = sts_core::model_schema::reached(&schema, &components);
+    root.insert("components".into(), reached);
     let root = Json::Object(root);
     // Draft 7, as ajv's default class; a schema that does not compile is
     // a maintainer's mistake and leaves the operation unvalidated
