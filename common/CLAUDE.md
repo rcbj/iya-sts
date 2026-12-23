@@ -14923,9 +14923,19 @@ this directory has to know beside it:
   The entries job finishes such a loss after `LOSS_SETTLE_MS`, in the
   report's own scope (`lost.reportedFor`); a second report retires them at
   once, and tries again what failed. `STS-HWTOKEN-0006` is the answer only
-  when nothing is left to do. A device registered again keeps them on its
-  record. `mergeRecord()` unites `lost.retired` of one report, or two nodes'
-  outcomes would undo each other.
+  when nothing is left to do. `mergeRecord()` unites `lost.retired` of one
+  report, or two nodes' outcomes would undo each other.
+* **A device registered again keeps what its loss did not retire, as evidence
+  of nothing (#3146).** `sinceLoss` on a credential names the loss the record
+  had come back from when it was added, and `owed()` is one that names
+  another. NEVER DECIDE THIS BY COMPARING TIMES: they are two nodes' clocks,
+  and a legitimate new key from the slower one would be retired. The job
+  retires an owed credential with no outcome; one that failed waits for the
+  next report. **The job never reports a loss**: it reads the row again and
+  acts only on the loss it saw (`how.finishing`, its instant). The first
+  version re-read a row registered again in between, took it for one not yet
+  reported, and retired the new holder's credentials. In the merge the later
+  life goes before `rev`, which counts within one life only.
 * **The store** is `hardware_tokens.register`, cell tier, on demand with an
   index by holder (`h:`) and by credential (`c:<kind>:<ref>`). No table, so
   no schema version or upgrade script; development does not keep it across
