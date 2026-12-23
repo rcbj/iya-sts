@@ -59,7 +59,11 @@ fn unevaluated(
 ) -> Response {
     Response {
         decision,
-        status: Status { code, message },
+        status: Status {
+            code,
+            message,
+            missing: None,
+        },
         obligations: Vec::new(),
         advice: Vec::new(),
         policy_identifiers: Vec::new(),

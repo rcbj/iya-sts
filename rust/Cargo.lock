@@ -6068,6 +6068,7 @@ dependencies = [
  "sts-tls",
  "sts-transactions",
  "sts-trust",
+ "sts-uma",
  "sts-ws-federation",
  "sts-ws-trust",
  "sts-xacml",
@@ -6244,6 +6245,19 @@ dependencies = [
  "tokio",
  "tracing",
  "unicode-normalization",
+ "url",
+]
+
+[[package]]
+name = "sts-uma"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde_json",
+ "sts-core",
+ "sts-pap",
+ "sts-xacml",
+ "tracing",
  "url",
 ]
 

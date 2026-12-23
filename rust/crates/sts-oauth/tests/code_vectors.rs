@@ -802,6 +802,7 @@ async fn the_code_flow() {
             ciba: None,
             consents: None,
             offers: none_offered(),
+            uma: Default::default(),
             fine: Arc::default(),
             servers: None,
             sightings: Default::default(),

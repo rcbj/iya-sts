@@ -154,7 +154,7 @@ impl Service {
     /// every job once soon after a start, and that run would be beside this
     /// one, which no claim keeps apart.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(super) async fn run_job(&self, name: &str) -> Json {
+    pub(crate) async fn run_job(&self, name: &str) -> Json {
         self.stack.scheduler.stop();
         let ssf = self.stack.families.jobs();
         let job = ssf.into_iter().find(|job| job.id == name).unwrap();

@@ -44,7 +44,7 @@ mod wire;
 pub(crate) use changes::names_in;
 
 #[cfg(test)]
-mod ssf_tests;
+pub(crate) mod ssf_tests;
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};

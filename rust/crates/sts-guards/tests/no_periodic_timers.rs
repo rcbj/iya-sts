@@ -66,6 +66,12 @@ const ALLOWED: &[(&str, &str)] = &[
         "bins/sts-runtime/src/admin_first_start.rs|in_realm|loop",
         "a start's wait for the realm another node is building",
     ),
+    // One request's wait for another node to be done with the same resource
+    // owner: twenty tries, a tenth of a second apart, and then it refuses.
+    (
+        "bins/sts-runtime/src/family_uma/turn.rs|of|loop",
+        "a request's bounded wait for a claim another node holds",
+    ),
 ];
 
 fn skipped(rel: &str) -> bool {

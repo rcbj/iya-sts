@@ -175,17 +175,6 @@ macro_rules! not_yet_ported {
         | Operation::DenyAuthzenAccessRequest
         | Operation::RevokeAuthzenAccessRequest
         | Operation::CancelAuthzenAccessRequest
-        | Operation::GetUma
-        | Operation::GetUmaMonitor
-        | Operation::EnableUmaResourceServer
-        | Operation::DisableUmaResourceServer
-        | Operation::SetUmaOwnsResources
-        | Operation::DeleteUmaResource
-        | Operation::RevokeUmaRpt
-        | Operation::ShareUmaResource
-        | Operation::UnshareUmaResource
-        | Operation::ApproveUmaRequest
-        | Operation::RefuseUmaRequest
         | Operation::GetPasskeyReport
         | Operation::ExportPasskeyReport
         | Operation::ExportPasskeyAttestationEvidence

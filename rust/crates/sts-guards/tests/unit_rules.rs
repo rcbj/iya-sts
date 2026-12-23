@@ -248,6 +248,11 @@ const JOBS: &[(&str, &str)] = &[
         "crates/sts-trust/src/pins.rs|job",
         "one row for a realm, replaced whole",
     ),
+    (
+        "bins/sts-runtime/src/family_uma.rs|sweep_job",
+        "each row past its life removed by itself: a read asks its life, and \
+         the next run takes what this one left",
+    ),
 ];
 
 /// `file|function`, once for each connection made outwards, and why it may

@@ -3413,6 +3413,7 @@ impl AdminStack {
                     audit: parts.audit.clone(),
                     persistence: parts.persistence.clone(),
                     gnap: parts.oauth.gnap.clone(),
+                    uma: parts.oauth.uma.clone(),
                 }),
                 persistence: parts.persistence.clone(),
                 apps,
