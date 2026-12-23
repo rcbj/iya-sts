@@ -77,7 +77,10 @@ A delegation passes on only what its delegator holds, read from this
 service's own records at the grant and at every use. A role taken from a
 person stops what they delegated with it, down the whole chain. A grant,
 a suspension or a revocation is seen by every process at once, and only in
-its own realm.
+its own realm. Two acts on one agent in different processes at once lose
+nothing either of them stored, and the more severe one stands. SCIM refuses
+a token an agent acts with, as `/admin-api` does, on an entry of the agent
+register.
 
 An audience and a resource follow the same rule: a delegator passes on only
 one whose application they may use themselves, and in product mode only one
@@ -112,6 +115,8 @@ the approval from this service's own records. An edit of the policy decides
 the next question, and a realm with none refuses its agents. Each decision is
 kept with its reason and the policy's revision, and read at
 `GET /admin-api/agent-decisions`.
+A remote PEP's edge PDP never decides an agent: it sends the question to the
+service, and refuses when the service cannot answer.
 
 **The same policy decides an agent's tokens**, with one built into the service
 that holds an agent to its delegation: every issue, renewal and use, in every

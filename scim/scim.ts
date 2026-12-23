@@ -1125,12 +1125,10 @@ class Scim {
   // later `ou=agents` are not that RDN. A child of `ou=agents,ou=spiffe`
   // has it, and is the same question.
   //
-  // THE CALLER is resolved the way the register resolves one. A stored
-  // OAuth client id, `urn:uuid:` of an agent id, and a stored SPIFFE ID
-  // are an agent. So is a distinguished name whose immediate parent RDN
-  // is exactly `ou=agents`. A bare username is not. A client id is not
-  // looked up as an agent id, and an application is not an agent because
-  // its kind is application. Identity is not authority. A credential
+  // THE CALLER is judged by the register itself, `Agents.actorIsAgent()`,
+  // the function `/admin-api/agents` asks. It was a copy here until it
+  // missed the agent a delegated token acts for. An application is not an
+  // agent because its kind is application. Identity is not authority. A credential
   // confers none: this refusal issues nothing. The code is marked on the
   // error and is not in the JSON.
   // ---------------------------------------------------------------------------
@@ -1197,12 +1195,12 @@ class Scim {
   }
 
   /**
-   * Whether this caller is an agent.
+   * Whether this caller is an agent, or speaks for one: `/admin-api`'s own
+   * question, `Agents.actorIsAgent()`, asked of what this door verified.
    *
-   * A stored OAuth client id, `urn:uuid:` of an agent id, a stored
-   * SPIFFE ID, or a DN whose immediate parent RDN is exactly
-   * `ou=agents`. A bare username is not. A client id is not an agent
-   * id. An empty caller is nobody.
+   * That includes the agent a delegated token was issued to act as and
+   * every actor in its `act` chain, each outside issuer's subject as the
+   * pair. An empty caller is nobody.
    *
    * @param req - the request
    * @returns true when the caller resolves to an agent
@@ -1215,56 +1213,21 @@ class Scim {
       log.debug("Leaving Scim.callerIsAgent(). Nobody.");
       return false;
     }
-    const principal = String(decision.principal || '').trim();
-    const sub = String(decision.sub || '').trim();
-    const clientId = String(decision.clientId || '').trim();
-    const register = this.agentRegister();
-    let yes = this.agentEntryDn(principal) || this.agentEntryDn(sub);
-    const prefix = 'urn:uuid:';
-    if (!yes && principal.indexOf(prefix) === 0 &&
-        register.one(principal.slice(prefix.length))) {
-      yes = true;
-    }
-    if (!yes && sub.indexOf(prefix) === 0 &&
-        register.one(sub.slice(prefix.length))) {
-      yes = true;
-    }
-    // A client id matches a stored credential only. It is never passed
-    // to one(), and a bare username is not either.
-    const oauth = decision.isClient ? (clientId || principal) : clientId;
-    if (!yes && oauth &&
-        register.credentialHeld('oauth-client', oauth)) {
-      yes = true;
-    }
-    const actor = {
-      name: principal,
-      sub: sub,
-      kind: '',
-      clientId: ''
-    };
-    const spiffe = yes ? '' : register.spiffeSubject(actor);
-    if (!yes && spiffe && register.credentialHeld('spiffe', spiffe)) {
-      yes = true;
-    }
-    log.debug("Leaving Scim.callerIsAgent(). " + yes);
-    return yes;
-  }
-
-  /**
-   * A register instance. It reads the directory the module's own
-   * instance writes; this one holds nothing.
-   *
-   * @returns the register
-   */
-  private agentRegister(): any {
-    const { log } = this.deps;
-    log.debug("Entering Scim.agentRegister().");
     // Loaded at the call. agents.ts registers nothing, and requiring
     // it from the top of this file is not what the write is asking.
-    const loaded = require('../common/agents');
-    const register = new loaded.Agents(loaded.Agents.defaultDeps());
-    log.debug("Leaving Scim.agentRegister().");
-    return register;
+    const agents = require('../common/agents');
+    const principal = String(decision.principal || '').trim();
+    const clientId = String(decision.clientId || '').trim();
+    const yes = agents.actorIsAgent({
+      name: principal,
+      kind: decision.isClient ? 'application' : 'person',
+      sub: String(decision.sub || '').trim(),
+      // A credential other than a token names its client as the principal.
+      clientId: clientId || (decision.isClient ? principal : ''),
+      parties: agents.Agents.partiesOf(decision.claims)
+    });
+    log.debug("Leaving Scim.callerIsAgent(). " + yes);
+    return yes;
   }
 
   /**

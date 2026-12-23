@@ -1348,6 +1348,17 @@ measures the next request.
 A REVOKE IS NEVER MERGED AWAY: `directory_merge.js` keeps a stored `revoked`
 over a suspend or a resume that raced it, with its history.
 
+**AN AGENT CHANGED BY TWO PROCESSES AT ONCE** is merged by `mergeAgent()` in
+the same file, not compared and refused: every agent act stays one synchronous
+read and write, and the more severe act stands as if it had come second. A
+lifecycle and the record of its act move together; every credential and
+attestation either side holds is kept, by id; and an agent that ended up
+suspended or ended keeps no active credential. A new act that takes a severity
+away, or removes a credential, owes that function its case. What it does not
+decide is two agents given one reference at once: both keep it, and
+`agentForOauthClient()` and `workload()` then name neither.
+`tests/agent_register_races.js`.
+
 **Which agent holds a credential is an index, never a listing.** Every token
 request asks it. `agentEntriesBySlot()` keeps, per realm, reference to entry,
 and `touchDirectory()` marks the entry a write named, so a local write and one
