@@ -239,10 +239,29 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         Operation::BuildPkiChain
         | Operation::IssuePkiKeyPair
         | Operation::RevokePkiKeyPair
+        | Operation::UploadPkiCertificate
+        | Operation::GetTruststores
+        | Operation::ShowTruststore
+        | Operation::CreateTruststore
+        | Operation::DeleteTruststore
+        | Operation::AddTruststoreCertificates
+        | Operation::RemoveTruststoreCertificate
+        | Operation::AssignTruststores
+        | Operation::UnassignTruststores
+        | Operation::SetTruststoreKeys
         | Operation::IssueUserSigningCertificate
         | Operation::RevokeUserSigningCertificate
         | Operation::IssueApplicationSigningCertificate
         | Operation::RevokeApplicationSigningCertificate
+        | Operation::GetUserCertificates
+        | Operation::AddUserCertificate
+        | Operation::RemoveUserCertificate
+        | Operation::AddApplicationCertificate
+        | Operation::RemoveApplicationCertificate
+        | Operation::IssueUserTlsClientCertificate
+        | Operation::RevokeUserTlsClientCertificate
+        | Operation::IssueApplicationTlsClientCertificate
+        | Operation::RevokeApplicationTlsClientCertificate
         | Operation::RevokePkiCertificate
         | Operation::ReleasePkiCertificateHold
         | Operation::CreateAcmeEab
@@ -395,6 +414,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/caep/:action"
         | "/admin-api/risc/:action"
         | "/admin-api/signals/:action"
+        | "/admin-api/truststores/:action"
         | "/admin-api/spiffe/:action"
         | "/admin-api/spiffe/entries/:action"
         | "/admin-api/spiffe/brokers/:action"

@@ -367,6 +367,8 @@ pub struct Shared {
     /// through it (`federation.signalBlocks`): that family's store, which
     /// federation reads. Unset until the family declares it.
     pub partner_blocks: OnceLock<RealmMap<Json>>,
+    /// Filled by OpenID4VC, for the portal's own wallet page.
+    pub(crate) wallet: OnceLock<crate::family_oid4vc::wallet::Wallet>,
 }
 
 impl Shared {
@@ -396,7 +398,7 @@ impl Shared {
         let access = crate::family_gate::Access::new(&engines);
         let issuance =
             crate::family_issuance::Issuance::new(&deps, &registers, engines);
-        Arc::new(Shared {
+        let shared = Arc::new(Shared {
             deps,
             door,
             registers,
@@ -404,7 +406,14 @@ impl Shared {
             issuance,
             names: Names::default(),
             partner_blocks: OnceLock::new(),
-        })
+            wallet: OnceLock::new(),
+        });
+        let seen =
+            Arc::new(crate::sightings::ApplicationSightings(shared.clone()));
+        if shared.deps.oauth.tokens.sightings.set(seen).is_err() {
+            tracing::debug!("the token endpoint writes its clients already");
+        }
+        shared
     }
 
     /// Runs a request's work on the blocking pool, where it may wait: for

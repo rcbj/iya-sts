@@ -69,7 +69,6 @@ macro_rules! not_yet_ported {
         | Operation::RotateSigningKeysEmergency
         | Operation::GetMetrics
         | Operation::GetUserAppPasswords
-        | Operation::GetUserCertificates
         | Operation::GetUserDevices
         | Operation::GetUserSelfIssuedSubjects
         | Operation::GetUserPublishedDids
@@ -96,8 +95,6 @@ macro_rules! not_yet_ported {
         | Operation::SetUserDelegationSemantics
         | Operation::AnswerUserCibaRequest
         | Operation::RemoveUserDevice
-        | Operation::AddUserCertificate
-        | Operation::RemoveUserCertificate
         | Operation::ExportUserLdif
         | Operation::ImportUserLdif
         | Operation::EnrolUserSelfIssuedSubject
@@ -186,10 +183,6 @@ macro_rules! not_yet_ported {
         | Operation::DisableApplicationFga
         | Operation::CreateApplicationFgaPolicy
         | Operation::ResetApplicationFgaPolicy
-        | Operation::IssueApplicationTlsClientCertificate
-        | Operation::RevokeApplicationTlsClientCertificate
-        | Operation::AddApplicationCertificate
-        | Operation::RemoveApplicationCertificate
         | Operation::IssueApplicationSoftwareStatement
         | Operation::RevokeApplicationRegistration
         | Operation::RefreshApplicationMetadata
@@ -253,7 +246,6 @@ macro_rules! not_yet_ported {
         | Operation::RemoveSignerTrustAnchor
         | Operation::RecheckPinnedCertificates
         | Operation::SetParanoidPkiRow
-        | Operation::UploadPkiCertificate
         | Operation::ClearPkiChain
         | Operation::IssuePkiCertificate
         | Operation::RemovePkiObject
@@ -426,8 +418,6 @@ macro_rules! not_yet_ported {
         | Operation::ReportPepDecisions
         | Operation::SetUserLocalizedClaims
         | Operation::DeleteUser
-        | Operation::IssueUserTlsClientCertificate
-        | Operation::RevokeUserTlsClientCertificate
         | Operation::ImportUserU2fKey
         | Operation::GetNewGroupForm
         | Operation::GetApprovals
@@ -473,15 +463,6 @@ macro_rules! not_yet_ported {
         | Operation::GenerateXacmlPepClusterRoutePolicy
         | Operation::SetXacmlPepClusterListener
         | Operation::RemoveXacmlPepClusterListener
-        | Operation::GetTruststores
-        | Operation::ShowTruststore
-        | Operation::CreateTruststore
-        | Operation::DeleteTruststore
-        | Operation::AddTruststoreCertificates
-        | Operation::RemoveTruststoreCertificate
-        | Operation::AssignTruststores
-        | Operation::UnassignTruststores
-        | Operation::SetTruststoreKeys
         | Operation::RekeyPkiCaIntoHsm
         | Operation::GetTlsKeyExchange
         | Operation::GetNewPolicyForm

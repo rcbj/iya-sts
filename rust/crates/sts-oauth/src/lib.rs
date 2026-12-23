@@ -110,6 +110,7 @@ pub mod saml_assertion;
 pub mod scopes;
 pub mod secret_limit;
 pub mod sender_constraints;
+pub mod sightings;
 pub mod signin;
 pub mod step_up;
 pub mod token_endpoint;

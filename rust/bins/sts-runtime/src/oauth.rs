@@ -1161,6 +1161,7 @@ impl OAuthStack {
             )),
             consents: Some(consents.clone()),
             offers: Default::default(),
+            sightings: Default::default(),
         });
         let servers = AuthorizationServers::declare(
             &parts.lifecycle,
