@@ -136,7 +136,9 @@ assigns an imported one-time code token, or its holder claims it, the
 service records the token by the serial the file's `DeviceInfo` names, with
 evidence `pskc-import`. See [One-time code tokens](one-time-code-tokens.md).
 A YubiKey PIV key attestation records a smart-card certificate the same way,
-with evidence `piv-attestation`.
+with evidence `piv-attestation`, and an attested
+[OpenPGP key](openpgp.md#which-device-holds-the-key) with evidence
+`openpgp-attestation`.
 
 **A token's holder is whoever registered it first.** A second person who
 registers a credential on the same physical key is recorded as that
@@ -157,6 +159,7 @@ under that serial.
 |---|---|
 | `fido-enterprise-attestation` | A passkey registration whose trusted enterprise attestation names a serial |
 | `piv-attestation` | A certificate issued from a verified YubiKey PIV key attestation |
+| `openpgp-attestation` | An OpenPGP key registered with a verified YubiKey attestation of it |
 | `pskc-import` | The serial a vendor's PSKC seed file names, recorded when that token is assigned or claimed |
 | `yubiotp-import` | The serial an administrator's YubiKey OTP CSV names, recorded when that token is assigned or claimed |
 | `ssh-security-key-attestation` | The device serial a trusted OpenSSH security-key attestation names when an SSH user certificate is issued for that key. An attestation that names no device serial records no token: the evidence stays on the issued certificate |
@@ -694,6 +697,7 @@ rather than with code of its own. What it establishes:
 | `piv.externalIssuers` | empty | The outside PIV and CAC issuing CAs mapped by card UUID |
 | `piv.externalPolicyOids` | the two PIV Authentication policies | The policies an outside card must assert |
 | `roles.pivKeyRecoveryGroup` | `piv-key-recovery` | The group whose members hold PIV_KEY_RECOVERY |
+| `pki.paranoidOpenpgpAttestation` | on | The OpenPGP attestation's row under paranoid PKI mode |
 | `pki.paranoidPivAttestation`, `pki.paranoidPivCard` | on | The two use cases' rows under paranoid PKI mode |
 | `hardwareTokens.offered` | on | Whether the user portal offers the Hardware tokens tab to a person who holds none. On by default. A token already on the entry stays. |
 | `hardwareTokens.hardwareClaims` | `inference` | Whether a PKINIT inference, and a passkey without trusted attestation, still earns `hwk` |

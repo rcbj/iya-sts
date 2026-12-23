@@ -176,7 +176,8 @@ const CREDENTIAL_KINDS = ['fido', 'x509', 'hotp', 'totp', 'yubico-otp',
  */
 const EVIDENCE_SOURCES = ['fido-enterprise-attestation', 'piv-attestation',
                           'vendor-import', 'pskc-import', 'yubiotp-import',
-                          'ssh-security-key-attestation'];
+                          'ssh-security-key-attestation',
+                          'openpgp-attestation'];
 
 /** A token's status: `active` or `lost`. */
 const STATUSES = ['active', 'lost'];

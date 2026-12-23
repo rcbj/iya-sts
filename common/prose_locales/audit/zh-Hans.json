@@ -675,6 +675,10 @@
     "en": "f1e7e3c6808ba33b",
     "text": "OpenPGP 密钥未被注册"
   },
+  "audit.actions.openpgp.key-attested.label": {
+    "en": "ccb6cf8e9eeaa464",
+    "text": "已记录设备对 OpenPGP 密钥的证明"
+  },
   "audit.actions.openpgp.key-removed.label": {
     "en": "89a284fa6508eae4",
     "text": "已删除 OpenPGP 密钥"

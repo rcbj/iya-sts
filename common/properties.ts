@@ -315,6 +315,9 @@ class CommonProperties {
   static readonly MIN_MAKER_LENGTH = 6;
   // How long a loss report has before the entries job finishes it.
   static readonly LOSS_SETTLE_MS = 120000;
+  // common/openpgp_attestation.ts: a device has three attested slots.
+  static readonly MAX_OPENPGP_STATEMENTS = 3;
+  static readonly MAX_OPENPGP_ATTESTATION_CERTS = 8;
   // common/healthcheck_probe.js
   static readonly TIMEOUT_MS = 4000;
   // common/helpers.js

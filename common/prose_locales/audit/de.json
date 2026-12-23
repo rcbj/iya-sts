@@ -675,6 +675,10 @@
     "en": "f1e7e3c6808ba33b",
     "text": "Ein OpenPGP-Schlüssel wurde nicht registriert"
   },
+  "audit.actions.openpgp.key-attested.label": {
+    "en": "ccb6cf8e9eeaa464",
+    "text": "Die Bestätigung eines OpenPGP-Schlüssels durch ein Gerät wurde erfasst"
+  },
   "audit.actions.openpgp.key-removed.label": {
     "en": "89a284fa6508eae4",
     "text": "Ein OpenPGP-Schlüssel wurde entfernt"
