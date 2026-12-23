@@ -139,8 +139,11 @@ the approval from this service's own records. An edit of the policy decides
 the next question, and a realm with none refuses its agents. Each decision is
 kept with its reason and the policy's revision, and read at
 `GET /admin-api/agent-decisions`.
-A remote PEP's edge PDP never decides an agent: it sends the question to the
-service, and refuses when the service cannot answer.
+A remote PEP never decides an agent, at its AuthZEN endpoints, at `/protected`
+or in its reverse proxy: it sends the question to the service, and refuses when
+the service cannot answer. **A route of the reverse proxy that agents use now
+needs the PEP in `AUTHZEN_PEPS` with the application in its scope, and a
+delegation that lists the route's resource and action.**
 
 A **Security Administrator** can register an outside agent platform: its
 issuer, its keys, who answers for it, and the most its agents may be given.

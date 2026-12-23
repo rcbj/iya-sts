@@ -142,6 +142,9 @@ interface Asking {
   // already found for it.
   clientIds?: string[];
   hostIds?: unknown[];
+  // Clients whose hosts are asked for holds and count as nobody's host: a
+  // name a door was told and did not authenticate can only refuse more.
+  holdClientIds?: string[];
   // Asks whether the client's own credential may still be used.
   credentials?: boolean;
   door?: string;
@@ -447,7 +450,8 @@ class AgentQuestion {
     // A door that names the host has said which of them the client is on. An
     // empty list names none: the client may be on two.
     const every = refs.concat(ids(asking.hostIds || []).length ? [] :
-      asking.clientIds || []).map((one): string[] => hosts.hostsOfClient(one));
+      asking.clientIds || [], asking.holdClientIds || []).map(
+      (one): string[] => hosts.hostsOfClient(one));
     const from = given ? ids(given) : own;
     facts.hostIds = ids(from.concat(own, ...every));
     facts.hostCount = from.length;
