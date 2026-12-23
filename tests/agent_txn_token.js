@@ -166,10 +166,19 @@ async function standing(t, k) {
     ['a terminated session', ['0092', '0352'], function (w) {
       k.sessions.terminate(w.session);
     }],
-    ['a suspended agent', ['0302', '0302'], function (w) {
+    ['a suspended agent', ['0072', '0072'], function (w) {
       world.must(k.agents.act('suspend', { id: w.agent.id }, 'the-admin'),
                  'suspend');
     }],
+    ['a suspended agent whose delegation still says active',
+      ['0302', '0302'], function (w) {
+        const row = credentials.delegationStore('readDelegationEntry',
+          [w.relationship]).attributes;
+        world.must(k.agents.act('suspend', { id: w.agent.id }, 'the-admin'),
+                   'suspend');
+        world.must({ ok: credentials.delegationStore('writeDelegationEntry',
+          [w.relationship, row]) }, 'the delegation as it was');
+      }],
     ['a hold', ['0223', '0223'], function (w) {
       world.must(k.holds.place({ userId: w.owner.dn, hostId: w.agent.host,
         hosts: [{ id: w.agent.host }] },
@@ -243,7 +252,7 @@ function unlisted(id) {
 async function operations(t, k) {
   log.debug('Entering operations().');
   const w = setting(k);
-  const above = w.agent;
+  const above = world.agent(k, w.owner);
   const below = world.agent(k, w.owner);
   const top = world.grant(k, w.owner.dn, above.urn, { depth: 2,
     scopes: ['openid', 'profile'], delegates: [below.urn] });

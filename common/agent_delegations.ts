@@ -98,7 +98,7 @@
 // here.
 // ---------------------------------------------------------------------------
 
-import nodeCrypto = require('crypto');
+import stsCrypto = require('./crypto');
 import helpers = require('./helpers');
 import realms = require('./realms');
 import AgentDelegationIndex = require('./agent_delegation_index');
@@ -1494,8 +1494,10 @@ class AgentDelegations {
   private refusedAs(refused: Json): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.refusedAs().");
-    const out = this.refuse(refused.code, SENTENCES[refused.code] ||
-      DIRECTION);
+    // Two rules share a code. One a caller has in the wrong direction is not
+    // told that there is a delegation the other way.
+    const out = this.refuse(refused.code, refused.reason === 'direction'
+      ? DIRECTION : SENTENCES[refused.code] || DIRECTION);
     log.debug("Leaving AgentDelegations.refusedAs().");
     return out;
   }
@@ -1820,7 +1822,7 @@ class AgentDelegations {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.save().");
     this.seq += 1;
-    const id = nodeCrypto.randomUUID();
+    const id = stsCrypto.randomUuid();
     const row = this.rowOf(who, shaped, parent, id);
     this.pushHistory(row, 'grant', '', 'active', by);
     this.makeRoom(id);

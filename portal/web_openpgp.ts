@@ -54,9 +54,10 @@ class OpenPgpPages {
    *
    * @param v - the view
    * @param t - the translator
+   * @param enrol - whether an attestation may be added; omitted draws it
    * @returns the HTML
    */
-  static keyCard(v: Json, t: Json): string {
+  static keyCard(v: Json, t: Json, enrol?: boolean): string {
     const k = v.key;
     if (!k) {
       return '<div class="card"><h2>' + t.html('portalOpenpgp.key.heading') +
@@ -80,10 +81,63 @@ class OpenPgpPages {
       '<tr><th>' + t.html('portalOpenpgp.key.expires') + '</th><td>' +
       (k.expiresAt ? t.date(k.expiresAt)
                    : t.html('portalOpenpgp.key.never')) + '</td></tr>' +
-      '</table>' + OpenPgpPages.aeadNote(k, t) + '<p class="note">' +
-      t.html('portalOpenpgp.key.notHardware') +
-      '</p>' + OpenPgpPages.form('remove', '',
-        t.html('portalOpenpgp.key.remove'), true) + '</div>';
+      '</table>' + OpenPgpPages.aeadNote(k, t) + 
+      OpenPgpPages.deviceNote(k, t) + OpenPgpPages.form('remove', '',
+        t.html('portalOpenpgp.key.remove'), true) +
+      (enrol === false || (k.attested && k.attested.whole) ? ''
+        : '<details class="piv-howto" id="openpgp-attest"><summary>' +
+          t.html('portalOpenpgp.attest.submit') + '</summary>' +
+          OpenPgpPages.attestHowTo(t) +
+          OpenPgpPages.form('attest',
+            OpenPgpPages.attestField('openpgp-attest-box', t),
+            t.html('portalOpenpgp.attest.submit')) + '</details>') +
+      '</div>';
+  }
+
+  /**
+   * Which device holds the key, as its attestation said (#3148), or that
+   * nothing did.
+   *
+   * @param k - the view's key
+   * @param t - the translator
+   * @returns the HTML
+   */
+  static deviceNote(k: Json, t: Json): string {
+    const a = k.attested;
+    return '<p class="note" id="openpgp-device">' + (!a
+      ? t.html('portalOpenpgp.key.notHardware')
+      : t.html(a.whole ? 'portalOpenpgp.key.attested'
+                       : 'portalOpenpgp.key.attestedPart',
+               { serial: a.serial, missing: (a.missing || []).join(', ') })) +
+      '</p>';
+  }
+
+  /**
+   * How to get the attestation, with the device tool's own commands.
+   *
+   * @param t - the translator
+   * @returns the HTML
+   */
+  static attestHowTo(t: Json): string {
+    return '<p>' + t.html('portalOpenpgp.attest.intro') + '</p>' +
+      '<details class="piv-howto"><summary>' +
+      t.html('portalOpenpgp.attest.howTo') + '</summary><pre>' +
+      'ykman openpgp keys attest sig sig.pem\n' +
+      'ykman openpgp keys attest dec dec.pem\n' +
+      'ykman openpgp certificates export att att.pem</pre></details>';
+  }
+
+  /**
+   * The box the attestation certificates go in.
+   *
+   * @param box - the box's id
+   * @param t - the translator
+   * @returns the HTML
+   */
+  static attestField(box: string, t: Json): string {
+    return TokensPages.pemField(box, 'attestation', 'certificates',
+                                t.html('portalOpenpgp.attest.field'), t,
+                                { rows: 6 });
   }
 
   /**
@@ -151,7 +205,8 @@ class OpenPgpPages {
                              { rows: 8 }) +
         TokensPages.pemField('openpgp-signed', 'signed', 'openpgp-signed',
                              t.html('portalOpenpgp.register.signed'), t,
-                             { rows: 8 }),
+                             { rows: 8 }) + OpenPgpPages.attestHowTo(t) +
+        OpenPgpPages.attestField('openpgp-attestation', t),
         t.html('portalOpenpgp.register.submit')) +
       OpenPgpPages.form('challenge', '',
                         t.html('portalOpenpgp.register.again')) + '</div>';
@@ -326,7 +381,7 @@ class OpenPgpPages {
     const enrol = OpenPgpPages.enrolOn(ctx);
     return (v.smimeKemIssued
       ? OpenPgpPages.kemIssuedCard(v.smimeKemIssued, t) : '') +
-      OpenPgpPages.keyCard(v, t) +
+      OpenPgpPages.keyCard(v, t, OpenPgpPages.enrolOn(ctx)) +
       (enrol ? OpenPgpPages.registerCard(v, t) : '') +
       OpenPgpPages.wkdCard(v, t, enrol) + OpenPgpPages.mailCard(v, t);
   }

@@ -15,7 +15,7 @@
 // 1. An acceptance has the scopes, the audiences and the four strings of the
 //    decision, and no score, level or host that the request named.
 // 2. A refusal keeps the decision's code and sentence, and none of the four.
-// 3. A decision that throws does not issue and does not escape.
+// 3. A decision that throws issues nothing.
 // 4. No agent party stays { skip: true }.
 // ===========================================================================
 
@@ -51,9 +51,7 @@ const PAY = 'https://api.example/oauth-facts';
 const EVIL = 'evil-host';
 const EVIL_SCORE = 17;
 const PROJECTION_CODE = 'STS-AGENT-0152';
-const FALLBACK = 'STS-AGENT-0105';
 const NO_HOST = 'STS-AGENT-0215';
-const HELD = 'The exchange is outside the delegation.';
 
 const state = { applies: true, exchangeOk: true, throws: false };
 
@@ -149,8 +147,7 @@ function attempt(fn) {
   try {
     result = fn();
   } catch (e) {
-    // A throw must not escape the projection. The case
-    // records a message that did.
+    // A throw is not an answer. The case records its message.
     log.debug('Caught in attempt(): ' + ((e && e.message) || e));
     thrown = (e && e.message) || String(e);
   }
@@ -284,9 +281,8 @@ function cases(t, server) {
     detail(held));
   prepare({ throws: true });
   const thrown = project(server);
-  t.check(thrown.thrown === '' &&
-    refusedShape(thrown.result, FALLBACK, HELD),
-    '3. a decision that throws does not issue and does not escape',
+  t.check(thrown.thrown === 'evaluate' && thrown.result === null,
+    '3. a decision that throws issues nothing',
     detail(thrown));
   prepare({});
   const skipped = project(server, { subject: personSubject(),

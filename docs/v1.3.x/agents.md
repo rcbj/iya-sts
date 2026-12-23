@@ -364,7 +364,9 @@ edit of `agent-authorization` that denies an agent stops the tokens it already
 holds, and they are good again if the edit is undone before they expire. This
 covers token exchange, a person's sign-in to the agent, assertion grants, the
 agent's own client credentials, GNAP and WS-Trust. A client that is not an
-agent's is not asked about.
+agent's is not asked about. An agent that asks for its own token acts for
+nobody, so it needs no delegation and no host. Its lifecycle, its workload
+evidence, its risk and a hold at any host it has still decide.
 
 The realm reads the rest from its own records: the owner, the sponsor, the
 lifecycle, the depth of the delegation, the host and its holds, the execution

@@ -144,19 +144,21 @@ async function refusedEverywhere(t, w, code, what) {
 async function sponsor(t, k) {
   log.debug('Entering sponsor().');
   t.log.info('=== 5. a sponsor who left, and a cascade that failed ===');
-  const real = k.agents.sponsorWent;
+  const real = k.delegations.suspend;
   const keeper = world.person(k, 'keeper-' + Math.random().toString(36)
     .slice(2, 8));
   const w = world.ready(k, { sponsor: keeper.dn });
   await refusedEverywhere(t, w, '', '5. a sponsor who stands');
-  k.agents.sponsorWent = function () {
-    log.debug('Entering sponsorWent(). It does nothing here.');
+  k.delegations.suspend = function () {
+    log.debug('Entering suspend(). It fails here.');
+    log.debug('Leaving suspend().');
+    return { ok: false, errors: ['the cascade is down'] };
   };
   try {
     require('../common/account_state').setDisabled(keeper.name, true,
       { by: 'the-admin' });
   } finally {
-    k.agents.sponsorWent = real;
+    k.delegations.suspend = real;
   }
   t.equal(k.delegations.read(w.relationship).relationship.status, 'active',
     '5. fixture: nothing suspended the delegation');
@@ -183,11 +185,11 @@ function linked(k, parent, child) {
   const second = world.agent(k, owner);
   const above = world.grant(k, owner.dn, first.urn, { depth: 2,
     delegates: [second.urn], operations: parent });
-  const below = world.must(k.delegations.redelegate({ parent: above.id,
+  const below = world.must(k.delegations.grant({ parent: above.id,
     delegator: first.urn, delegate: second.urn, sponsor: owner.dn,
     scopes: ['openid'], audiences: [world.RESOURCE],
     resources: [world.RESOURCE], operations: child, approval: 'none',
-    expiresAt: above.expiresAt, depth: 1 }), 'redelegate').relationship;
+    expiresAt: above.expiresAt, depth: 1 }), 'the child').relationship;
   log.debug('Leaving linked().');
   return { owner: owner, agent: second, relationship: below.id,
            session: '' };

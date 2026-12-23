@@ -181,7 +181,13 @@ async function certificate(o) {
           new pkijs.GeneralName({ type: 6, value: o.crl })] })] })
         .toSchema().toBER(false)));
   }
-  await cert.subjectPublicKeyInfo.importKey(o.publicKey);
+  if (o.spki) {
+    // A key pkijs does not import (Ed25519, X25519), as its DER.
+    cert.subjectPublicKeyInfo = new pkijs.PublicKeyInfo({
+      schema: asn1js.fromBER(new Uint8Array(o.spki).buffer).result });
+  } else {
+    await cert.subjectPublicKeyInfo.importKey(o.publicKey);
+  }
   await cert.sign(o.issuer ? o.issuer.signingKey : o.signingKey, 'SHA-256');
   const der = Buffer.from(cert.toSchema(true).toBER(false));
   log.debug("Leaving certificate().");

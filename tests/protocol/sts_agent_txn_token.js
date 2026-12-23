@@ -446,7 +446,8 @@ async function ended(w, gateway) {
       return kit.admin(BASE, '/agent-delegations/revoke',
                        { id: one.delegation });
     }],
-    'a suspended agent': ['0302', '0302', function (one) {
+    // Its delegations are suspended with it, and are read first.
+    'a suspended agent': ['0072', '0072', function (one) {
       return kit.admin(BASE, '/agents/suspend', { id: one.id });
     }],
     'a revoked access token': ['0646', '0646', async function (one) {

@@ -2509,7 +2509,18 @@ model XacmlPepListenerTuningFields {
   @js(#{`description`:"When it was registered, ISO 8601."}) `registeredAt`: string;
   @js(#{`description`:"Where: `portal` or `api`."}) `registeredVia`: string;
   @js(#{`description`:"The public key, ASCII-armored."}) `armored`: string;
-  @js(#{`description`:"Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it."}) `aead`: boolean
+  @js(#{`description`:"Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it."}) `aead`: boolean;
+  @js(#{`description`:"The device that holds the key, as its attestation said (#3148); null when no device attested it."}) `attested`: OpenPgpAttestedView | null
+}
+
+@js(#{`description`:"What a YubiKey's verified attestation said of an OpenPGP key (#3148)."}) @hoisted model OpenPgpAttestedView {
+  @js(#{`description`:"The device's serial number, as in the hardware token register."}) `serial`: string;
+  @js(#{`description`:"Its firmware version; empty when not stated."}) `firmware`: string;
+  @js(#{`description`:"Its form factor; empty when not stated."}) `formFactor`: string;
+  @js(#{`description`:"Whether every key of it that signs or is encrypted to was attested."}) `whole`: boolean;
+  @js(#{`description`:"The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`)."}) `keys`: { `fingerprint`: string; `slot`: string; `touchPolicy`: string }[];
+  @js(#{`description`:"The fingerprints of the keys that sign or are encrypted to and were not attested."}) `missing`: string[];
+  @js(#{`description`:"When it was verified, ISO 8601."}) `verifiedAt`: string
 }
 
 @js(#{`description`:"The person's outstanding registration challenge (#1955): the text to sign with `gpg --clearsign`."}) @hoisted model OpenPgpChallengeView {

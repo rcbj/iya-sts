@@ -922,24 +922,6 @@ class AgentExchange {
   }
 
   /**
-   * Appends the strings of `extra` that `into` does not already hold.
-   *
-   * @param into - the list being built
-   * @param extra - the new strings
-   */
-  private addAll(into: string[], extra: string[]): void {
-    log.debug("Entering AgentExchange.addAll().");
-    let i = 0;
-    while (i < extra.length) {
-      if (into.indexOf(extra[i]) < 0) {
-        into.push(extra[i]);
-      }
-      i += 1;
-    }
-    log.debug("Leaving AgentExchange.addAll().");
-  }
-
-  /**
    * A scope list. An array is its strings. A string is the
    * whitespace-separated scopes, which is how a grant names one
    * scope or several.

@@ -793,7 +793,9 @@ class TransactionToken {
                    certificateHeader: 'access-token' });
     const about = payload.tctx;
     this.deps.audit().record({
-      category: 'authentication', action: 'agent.transaction-token.' + act,
+      category: 'authentication',
+      action: act === 'issued' ? 'agent.transaction-token.issued'
+        : 'agent.transaction-token.replaced',
       actor: asked.clientId, target: payload.sub, outcome: 'success',
       summary: act === 'issued' ? 'A Transaction Token was issued.'
         : 'A Transaction Token was replaced.',

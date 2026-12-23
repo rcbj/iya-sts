@@ -71,7 +71,8 @@ class TransactionTokenContext {
       value = JSON.parse(text);
     } catch (e) {
       // Not the parser's message: it quotes the text.
-      log.debug("Caught in TransactionTokenContext.read(): not JSON.");
+      log.debug("Caught in TransactionTokenContext.read(): " +
+        (e as Error).name);
     }
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
       out.error = name + ' must be a JSON object.';

@@ -1836,55 +1836,70 @@ Scope: `admin:write`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
-## POST /admin-api/agent-standing/enable
+## GET /admin-api/agent-standing
 
-`setAgentStandingEnabled`
+`getAgentStanding`
 
-**Turn standing approval on or off (#3028)**
+**Standing approvals of this realm (#3028)**
 
-Turns standing approval on or off for this realm. `enabled` has to be a boolean. The caller has to be a security administrator. A realm administrator is refused, including a presented token whose only authority is admin:write. A role, a chosenBy or an enabled flag is not taken from the body as the caller. No token and no stated role is development's open management API, which may turn the policy on.
+What people let agents repeat, newest first, 50 a page. One that ended stays in the list until a day after its last date.
 
-**Mirrors** `POST /admin/agent-standing/enable` on the admin console.
+**Mirrors** `GET /admin/agent-standing` on the admin console.
 
-Scope: `admin:security`.
+Scope: `admin:read`.
 
 **Parameters**
 
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
+| `page` | query | integer |  | The page, from 1. A page past the last is the last. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
 | `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
 
-**Request body**
+**200**: One page of the list.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `enabled` | boolean |  | True turns standing approval on. False turns it off. A string is not true. The body's role is not the caller. |
-
-**200**: The flag is now the boolean that was sent.
-
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `enabled` | boolean | yes |  |
 | `ok` | boolean | yes |  |
+| `paging` | object | yes |  |
+| `paging.page` | integer | yes |  |
+| `paging.pages` | integer | yes |  |
+| `paging.per` | integer | yes |  |
+| `paging.total` | integer | yes |  |
+| `standing` | list | yes |  |
+| `standing[].activityHash` | string | yes | The digest of what every run must have the same. |
+| `standing[].agentId` | string | yes |  |
+| `standing[].approvalId` | string | yes | The approval of one transaction it came from. |
+| `standing[].at` | string | yes |  |
+| `standing[].audiences` | list | yes |  |
+| `standing[].audiences[]` | string |  |  |
+| `standing[].chosenBy` | string | yes | The person whose approval it came from. |
+| `standing[].endsAt` | string | yes |  |
+| `standing[].id` | string | yes |  |
+| `standing[].limits` | list | yes | What each detail of a run may say. A payment's payee, amount and currency are among them. |
+| `standing[].limits[].limit` | one of `exact`, `up-to`, `any` | yes | The same as `value`, a number no larger than it, or anything. |
+| `standing[].limits[].name` | string | yes |  |
+| `standing[].limits[].value` | string | yes | What the approved transaction said. |
+| `standing[].maxRuns` | integer | yes |  |
+| `standing[].operation` | string | yes | What the agent may do again. |
+| `standing[].reason` | one of empty, `date`, `runs`, `error`, `risk` | yes | Why it ended: its date, its runs, a new kind of error or the risk level. Empty otherwise. |
+| `standing[].relationshipId` | string | yes |  |
+| `standing[].resource` | string | yes | What it may do it to. |
+| `standing[].runs` | integer | yes | The runs taken. The approved transaction itself is the first. |
+| `standing[].scopes` | list | yes |  |
+| `standing[].scopes[]` | string |  |  |
+| `standing[].state` | one of `active`, `ended`, `revoked` | yes | Whether it may still be used. |
+| `standing[].subject` | string | yes | Whom the agent acts for. |
 
-**400**: The operation was refused; `errors` says why and the flag is unchanged. A realm administrator is refused here.
+## POST /admin-api/agent-standing/restore
 
-| Member | Type | Required | What it is |
-|---|---|---|---|
-| `errors` | list | yes |  |
-| `errors[]` | string |  |  |
-| `ok` | boolean | yes |  |
+`restoreAgentStanding`
 
-## POST /admin-api/agent-standing/grant
+**Restore a standing approval after a review (#3028)**
 
-`grantAgentStanding`
+Puts back one that ended on a new kind of error or on risk, with the runs it had left. That kind of error does not end it again. One that was revoked, or whose date or runs are over, is refused.
 
-**Record a standing approval (#3028)**
-
-Records one standing approval of a recurring activity. The hash is the agent, the relationship, the operation, the resource and the limits. A session and a transaction are not part of it. chosenBy is the caller, not a field of the body. An omitted end is 90 days and an omitted run limit is 100. A limit cannot be turned off or raised. The approval is not spent by a matching run.
-
-**Mirrors** `POST /admin/agent-standing/grant` on the admin console.
+**Mirrors** `POST /admin/agent-standing/restore` on the admin console.
 
 Scope: `admin:write`.
 
@@ -1899,31 +1914,39 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `agentId` | string |  | The agent. The id this service assigned, not a client id. |
-| `approvalId` | string |  | The approval id this operation stores. The caller does not choose it by a client id. |
-| `endOnHighRisk` | boolean |  | Present only as true. Any other value is an attempt to turn the HIGH-risk end off, and is refused. Omitted leaves that end on. |
-| `endOnNewErrorClass` | boolean |  | Present only as true. Any other value is an attempt to turn the new-error end off, and is refused. Omitted leaves that end on. |
-| `endsAt` | string |  | When the approval ends, as an ISO-8601 instant in UTC (`YYYY-MM-DDThh:mm:ssZ`). Omitted is 90 days from the server clock. A later end is refused. This is not the milliseconds the answer returns. |
-| `maxAmount` | string, or number, or null |  | An amount ceiling. A finite number or its text, zero or more. Omitted, or null, stores no ceiling. A body cannot turn a ceiling off later. |
-| `maxRuns` | integer |  | How many matching runs this approval counts. Omitted is 100. Past 100, or turning the limit off, is refused. |
-| `operation` | string |  | The operation this approval covers. A later run has to name the same one. |
-| `payee` | string, or null |  | The payee a run must name. Omitted, or null, does not fix one. |
-| `relationshipId` | string |  | The delegation relationship this approval is bound to. |
-| `resource` | string |  | The resource this approval covers. A later run has to name the same one. |
+| `id` | string | yes | The standing approval's id, as the list gives it. |
 
-**200**: The approval was recorded. `endsAt` is milliseconds since the epoch.
+**200**: It may be used again.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalId` | string | yes |  |
-| `chosenBy` | string | yes |  |
-| `endsAt` | number | yes |  |
-| `hash` | string | yes |  |
-| `maxRuns` | integer | yes |  |
 | `ok` | boolean | yes |  |
-| `realm` | string | yes |  |
+| `standing` | object | yes |  |
+| `standing.activityHash` | string | yes | The digest of what every run must have the same. |
+| `standing.agentId` | string | yes |  |
+| `standing.approvalId` | string | yes | The approval of one transaction it came from. |
+| `standing.at` | string | yes |  |
+| `standing.audiences` | list | yes |  |
+| `standing.audiences[]` | string |  |  |
+| `standing.chosenBy` | string | yes | The person whose approval it came from. |
+| `standing.endsAt` | string | yes |  |
+| `standing.id` | string | yes |  |
+| `standing.limits` | list | yes | What each detail of a run may say. A payment's payee, amount and currency are among them. |
+| `standing.limits[].limit` | one of `exact`, `up-to`, `any` | yes | The same as `value`, a number no larger than it, or anything. |
+| `standing.limits[].name` | string | yes |  |
+| `standing.limits[].value` | string | yes | What the approved transaction said. |
+| `standing.maxRuns` | integer | yes |  |
+| `standing.operation` | string | yes | What the agent may do again. |
+| `standing.reason` | one of empty, `date`, `runs`, `error`, `risk` | yes | Why it ended: its date, its runs, a new kind of error or the risk level. Empty otherwise. |
+| `standing.relationshipId` | string | yes |  |
+| `standing.resource` | string | yes | What it may do it to. |
+| `standing.runs` | integer | yes | The runs taken. The approved transaction itself is the first. |
+| `standing.scopes` | list | yes |  |
+| `standing.scopes[]` | string |  |  |
+| `standing.state` | one of `active`, `ended`, `revoked` | yes | Whether it may still be used. |
+| `standing.subject` | string | yes | Whom the agent acts for. |
 
-**400**: The operation was refused; `errors` says why and nothing was recorded.
+**400**: The operation was refused; `errors` says why and nothing changed.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -1931,18 +1954,13 @@ Scope: `admin:write`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
-**403**: The caller does not hold admin:write.
+**404**: No such standing approval.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `error` | string |  |  |
-| `error_description` | string |  |  |
-| `errors` | list |  |  |
+| `errors` | list | yes |  |
 | `errors[]` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean |  |  |
-| `status` | integer |  |  |
-| `why` | string |  |  |
+| `ok` | boolean | yes |  |
 
 ## POST /admin-api/agent-standing/revoke
 
@@ -1950,7 +1968,7 @@ Scope: `admin:write`.
 
 **Revoke a standing approval (#3028)**
 
-Revokes the standing approval named by `approvalId`, or by `id` when that is empty. A session id is not that id. The next matching run is refused. The actor is the caller, not a name on the body.
+Ends it for good. The agent's next request asks the person. A token already issued stays good until it expires.
 
 **Mirrors** `POST /admin/agent-standing/revoke` on the admin console.
 
@@ -1967,14 +1985,37 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalId` | string |  | The approval id. `id` is read when this is empty. A session id is not this id. |
-| `id` | string |  | The approval id, when `approvalId` is empty. |
+| `id` | string | yes | The standing approval's id, as the list gives it. |
 
-**200**: The approval is revoked.
+**200**: It is revoked.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `ok` | boolean | yes |  |
+| `standing` | object | yes |  |
+| `standing.activityHash` | string | yes | The digest of what every run must have the same. |
+| `standing.agentId` | string | yes |  |
+| `standing.approvalId` | string | yes | The approval of one transaction it came from. |
+| `standing.at` | string | yes |  |
+| `standing.audiences` | list | yes |  |
+| `standing.audiences[]` | string |  |  |
+| `standing.chosenBy` | string | yes | The person whose approval it came from. |
+| `standing.endsAt` | string | yes |  |
+| `standing.id` | string | yes |  |
+| `standing.limits` | list | yes | What each detail of a run may say. A payment's payee, amount and currency are among them. |
+| `standing.limits[].limit` | one of `exact`, `up-to`, `any` | yes | The same as `value`, a number no larger than it, or anything. |
+| `standing.limits[].name` | string | yes |  |
+| `standing.limits[].value` | string | yes | What the approved transaction said. |
+| `standing.maxRuns` | integer | yes |  |
+| `standing.operation` | string | yes | What the agent may do again. |
+| `standing.reason` | one of empty, `date`, `runs`, `error`, `risk` | yes | Why it ended: its date, its runs, a new kind of error or the risk level. Empty otherwise. |
+| `standing.relationshipId` | string | yes |  |
+| `standing.resource` | string | yes | What it may do it to. |
+| `standing.runs` | integer | yes | The runs taken. The approved transaction itself is the first. |
+| `standing.scopes` | list | yes |  |
+| `standing.scopes[]` | string |  |  |
+| `standing.state` | one of `active`, `ended`, `revoked` | yes | Whether it may still be used. |
+| `standing.subject` | string | yes | Whom the agent acts for. |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
 
@@ -1984,28 +2025,23 @@ Scope: `admin:write`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
-**403**: The caller does not hold admin:write.
+**404**: No such standing approval.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `error` | string |  |  |
-| `error_description` | string |  |  |
-| `errors` | list |  |  |
+| `errors` | list | yes |  |
 | `errors[]` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean |  |  |
-| `status` | integer |  |  |
-| `why` | string |  |  |
+| `ok` | boolean | yes |  |
 
-## POST /admin-api/agent-standing/run
+## POST /admin-api/agent-standing/schedule
 
-`runAgentStanding`
+`scheduleAgentStanding`
 
-**Count one standing-approval run (#3028)**
+**Shorten a standing approval (#3028)**
 
-Counts one matching run. The run has to name the stored agent, relationship, operation and resource. Limit fields on the body do not change the stored limits. `amount` and `payee` are this run's, and a run outside a stored ceiling or payee is refused. Past the run limit the run is refused and a one-transaction approval is required. This does not spend the standing approval.
+Gives it fewer days or fewer runs, both counted from the approval. Refused unless the agent approval policy lets an administrator choose the schedule. Nothing makes one longer than the person approved.
 
-**Mirrors** `POST /admin/agent-standing/run` on the admin console.
+**Mirrors** `POST /admin/agent-standing/schedule` on the admin console.
 
 Scope: `admin:write`.
 
@@ -2020,22 +2056,41 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `agentId` | string |  | The agent, which has to be the one stored on the approval. |
-| `amount` | string, or number |  | This run's amount. A finite number or its text. A stored ceiling refuses a run outside it. A limit field is not read as a new ceiling. |
-| `approvalId` | string |  | The standing approval. A session id is not this id. |
-| `operation` | string |  | The operation, which has to be the one stored on the approval. |
-| `payee` | string |  | This run's payee. It has to equal a stored payee. A limit field is not read as a new payee. |
-| `relationshipId` | string |  | The relationship, which has to be the one stored on the approval. |
-| `resource` | string |  | The resource, which has to be the one stored on the approval. |
+| `days` | integer |  | How many days from the approval it lasts. |
+| `id` | string | yes | The standing approval's id, as the list gives it. |
+| `runs` | integer |  | How many runs it has, the approved transaction included. |
 
-**200**: The run number that was counted.
+**200**: Its new schedule applies from the next run.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `ok` | boolean | yes |  |
-| `run` | integer | yes |  |
+| `standing` | object | yes |  |
+| `standing.activityHash` | string | yes | The digest of what every run must have the same. |
+| `standing.agentId` | string | yes |  |
+| `standing.approvalId` | string | yes | The approval of one transaction it came from. |
+| `standing.at` | string | yes |  |
+| `standing.audiences` | list | yes |  |
+| `standing.audiences[]` | string |  |  |
+| `standing.chosenBy` | string | yes | The person whose approval it came from. |
+| `standing.endsAt` | string | yes |  |
+| `standing.id` | string | yes |  |
+| `standing.limits` | list | yes | What each detail of a run may say. A payment's payee, amount and currency are among them. |
+| `standing.limits[].limit` | one of `exact`, `up-to`, `any` | yes | The same as `value`, a number no larger than it, or anything. |
+| `standing.limits[].name` | string | yes |  |
+| `standing.limits[].value` | string | yes | What the approved transaction said. |
+| `standing.maxRuns` | integer | yes |  |
+| `standing.operation` | string | yes | What the agent may do again. |
+| `standing.reason` | one of empty, `date`, `runs`, `error`, `risk` | yes | Why it ended: its date, its runs, a new kind of error or the risk level. Empty otherwise. |
+| `standing.relationshipId` | string | yes |  |
+| `standing.resource` | string | yes | What it may do it to. |
+| `standing.runs` | integer | yes | The runs taken. The approved transaction itself is the first. |
+| `standing.scopes` | list | yes |  |
+| `standing.scopes[]` | string |  |  |
+| `standing.state` | one of `active`, `ended`, `revoked` | yes | Whether it may still be used. |
+| `standing.subject` | string | yes | Whom the agent acts for. |
 
-**400**: The operation was refused; `errors` says why and the run was not counted.
+**400**: The operation was refused; `errors` says why and nothing changed.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -2043,18 +2098,13 @@ Scope: `admin:write`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
-**403**: The caller does not hold admin:write.
+**404**: No such standing approval.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `error` | string |  |  |
-| `error_description` | string |  |  |
-| `errors` | list |  |  |
+| `errors` | list | yes |  |
 | `errors[]` | string |  |  |
-| `message` | string |  |  |
-| `ok` | boolean |  |  |
-| `status` | integer |  |  |
-| `why` | string |  |  |
+| `ok` | boolean | yes |  |
 
 ## GET /admin-api/agents
 
@@ -2285,7 +2335,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -2406,7 +2455,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -2527,7 +2575,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -2648,7 +2695,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -2769,7 +2815,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -2890,7 +2935,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -3011,7 +3055,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -3132,7 +3175,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -3253,7 +3295,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -3374,7 +3415,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -3495,7 +3535,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -3616,7 +3655,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -3637,6 +3675,110 @@ Scope: `admin:write`.
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
 
 **200**: The new credential replaced the old one.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.id` | string | yes |  |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/setApprovalPolicy
+
+`setAgentApprovalPolicy`
+
+**Name an agent's approval policy (#3028)**
+
+Names the policy that says whether a person who approves this agent's transaction may let the agent repeat it. A security administrator's act, so the token needs `admin:security`: neither the agent's owner nor its operators have it. A name the realm holds no policy of is refused. The name confers no authority.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string | yes | The agent. |
+| `policy` | string | yes | The name of an agent approval policy this realm holds. Empty or `default` is the realm's default. |
+
+**200**: The agent names it.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -3737,7 +3879,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -3858,7 +3999,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -3979,7 +4119,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -4100,7 +4239,6 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `approvalPolicy` | string |  | The name of the standing-approval policy that applies to this agent. Empty clears it. Omitted on update keeps the stored name. A security administrator sets it. The name confers no authority. |
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
@@ -5217,7 +5355,7 @@ Scope: `admin:read`.
 | `tokens[].credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `tokens[].credentials[].smartCard` | boolean | yes | Whether the evidence says its key is on a smart card. |
 | `tokens[].credentials[].source` | string | yes | The evidence source it was recorded from. |
-| `tokens[].evidenceSources` | list | yes | Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`. |
+| `tokens[].evidenceSources` | list | yes | Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `openpgp-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`. |
 | `tokens[].evidenceSources[]` | string |  |  |
 | `tokens[].firmware` | string | yes |  |
 | `tokens[].formFactor` | string | yes |  |
@@ -5895,7 +6033,7 @@ Scope: `admin:write`.
 | `token.credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `token.credentials[].smartCard` | boolean | yes | Whether the evidence says its key is on a smart card. |
 | `token.credentials[].source` | string | yes | The evidence source it was recorded from. |
-| `token.evidenceSources` | list | yes | Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`. |
+| `token.evidenceSources` | list | yes | Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `openpgp-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`. |
 | `token.evidenceSources[]` | string |  |  |
 | `token.firmware` | string | yes |  |
 | `token.formFactor` | string | yes |  |
@@ -6500,7 +6638,7 @@ Scope: `admin:write`.
 | `token.credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `token.credentials[].smartCard` | boolean | yes | Whether the evidence says its key is on a smart card. |
 | `token.credentials[].source` | string | yes | The evidence source it was recorded from. |
-| `token.evidenceSources` | list | yes | Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`. |
+| `token.evidenceSources` | list | yes | Where its serial came from: `fido-enterprise-attestation`, `piv-attestation`, `openpgp-attestation`, `vendor-import`, `pskc-import`, `yubiotp-import`, `ssh-security-key-attestation`. |
 | `token.evidenceSources[]` | string |  |  |
 | `token.firmware` | string | yes |  |
 | `token.formFactor` | string | yes |  |
@@ -6757,6 +6895,18 @@ Scope: `admin:read`.
 | `person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `person.key.armored` | string | yes | The public key, ASCII-armored. |
+| `person.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `person.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `person.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `person.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `person.key.attested.keys[].fingerprint` | object | yes | Nested deeper than this page draws. |
+| `person.key.attested.keys[].slot` | object | yes | Nested deeper than this page draws. |
+| `person.key.attested.keys[].touchPolicy` | object | yes | Nested deeper than this page draws. |
+| `person.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `person.key.attested.missing[]` | string |  |  |
+| `person.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `person.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `person.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `person.key.created` | string | yes | When the key was made, ISO 8601. |
 | `person.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `person.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -6789,6 +6939,148 @@ Scope: `admin:read`.
 | `wkd.domains` | list | yes |  |
 | `wkd.domains[]` | string |  |  |
 | `wkd.enabled` | boolean | yes |  |
+
+## POST /admin-api/openpgp/attest
+
+`attestOpenPgpKey`
+
+**Record the device that holds a person's OpenPGP key (#3148)**
+
+Verifies `attestation`, a YubiKey's attestation of the key registered for `user`, and records that device as the one that holds it, so reporting the device lost removes the key. Each certificate must be of a key of that OpenPGP key, chain to the realm's OpenPGP attestation roots (`openpgp.attestationAnchors`), and say the key was generated on the device. No new challenge is asked: the key was proved when it was registered.
+
+**Mirrors** `POST /admin/openpgp` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string | yes | A YubiKey's attestation of the key (#3148), as PEM: the certificate `ykman openpgp keys attest` writes for each key of it, and the device's own (`ykman openpgp certificates export att`). |
+| `user` | string | yes | The person, by username. |
+
+**200**: Done: the sentence, and the person as they now are.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `challenge` | object, or null | yes | The person's outstanding registration challenge (#1955): the text to sign with `gpg --clearsign`. |
+| `challenge.expiresAt` | string | yes | When it lapses, ISO 8601. |
+| `challenge.text` | string | yes |  |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+| `view` | object | yes |  |
+| `view.found` | boolean | yes | Whether `user` names a person of this realm. |
+| `view.person` | object, or null | yes |  |
+| `view.person.challenge` | object, or null | yes | The person's outstanding registration challenge (#1955): the text to sign with `gpg --clearsign`. |
+| `view.person.challenge.expiresAt` | string | yes | When it lapses, ISO 8601. |
+| `view.person.challenge.text` | string | yes |  |
+| `view.person.key` | object, or null | yes | The person's registered OpenPGP public key (#1955). |
+| `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
+| `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
+| `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.person.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.person.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.person.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.person.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.person.key.attested.keys[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.person.key.attested.missing[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.person.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.person.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
+| `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
+| `view.person.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
+| `view.person.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
+| `view.person.key.fingerprint` | string | yes | The fingerprint, lower-case hex: 40 characters for a v4 key, 64 for a v6 one. |
+| `view.person.key.registeredAt` | string | yes | When it was registered, ISO 8601. |
+| `view.person.key.registeredVia` | string | yes | Where: `portal` or `api`. |
+| `view.person.key.userIds` | list | yes | The user ids that carried the entry's address when it was registered. |
+| `view.person.key.userIds[]` | string |  |  |
+| `view.person.key.version` | integer | yes | The key version, 4 or 6. |
+| `view.person.mail` | string | yes | The address on the person's entry. |
+| `view.person.mailEncryption` | object | yes | How mail to the person is encrypted (#1955). |
+| `view.person.mailEncryption.choice` | string | yes | `none`, `openpgp` or `smime`. |
+| `view.person.mailEncryption.openpgpUsable` | boolean | yes | Whether the registered OpenPGP key has an encryption key valid now. |
+| `view.person.mailEncryption.smimeCertificate` | object, or null | yes |  |
+| `view.person.mailEncryption.smimeCertificate.pem` | string |  |  |
+| `view.person.mailEncryption.smimeCertificate.serial` | string | yes |  |
+| `view.person.mailEncryption.smimeCertificate.subject` | string | yes |  |
+| `view.person.mailEncryption.smimeProblem` | string | yes | Why no S/MIME certificate on the entry can receive, in English; empty otherwise. |
+| `view.person.mailEncryption.smimeUsable` | boolean | yes | Whether the person's userSMIMECertificate holds a certificate that can receive now. |
+| `view.person.username` | string | yes |  |
+| `view.person.wkd` | object | yes | The person's Web Key Directory publication (#1955). |
+| `view.person.wkd.domainServed` | boolean | yes | Whether the domain of the person's address is one the realm's directory serves. |
+| `view.person.wkd.enabled` | boolean | yes | Whether the realm answers the Web Key Directory (`openpgp.wkd`). |
+| `view.person.wkd.hash` | string | yes | The hashed local part of the person's address, z-base-32. |
+| `view.person.wkd.optedIn` | boolean | yes | Whether the person chose to publish their key. |
+| `view.person.wkd.published` | boolean | yes | Whether it is answered now: a key, the choice, the realm's switch and a domain the realm serves. |
+| `view.person.wkd.url` | string | yes | The advanced method's URL for the address; empty without one. |
+| `view.user` | string | yes | The person asked about; empty for none. |
+| `view.wkd` | object | yes | The realm's Web Key Directory: its switch and the domains it serves. |
+| `view.wkd.domains` | list | yes |  |
+| `view.wkd.domains[]` | string |  |  |
+| `view.wkd.enabled` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**404**: No such person in this realm.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
+
+**500**: The act verified but could not be written, or threw.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `messages` | list |  | One entry per sentence of `errors`, null where a sentence has no catalog message (#2006). |
+| `messages[]` | object, or null |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, a parameter that is words carried the same way. The page draws it in its own language and falls back to the English in `errors`. |
+| `messages[].key` | string | yes |  |
+| `messages[].params` | map |  |  |
+| `messages[].params.{key}` | object, or string, or number |  | A refusal's sentence as a catalog message (#2006): its key in the `refusals` catalogs and its parameters, drawn by the page in its own language. |
+| `messages[].params.{key}.key` | string | yes |  |
+| `messages[].params.{key}.params` | map |  |  |
+| `messages[].params.{key}.params.{key}` | string, or number |  |  |
+| `ok` | boolean |  |  |
 
 ## POST /admin-api/openpgp/challenge
 
@@ -6834,6 +7126,16 @@ Scope: `admin:write`.
 | `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.person.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.person.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.person.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.person.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.person.key.attested.keys[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.person.key.attested.missing[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.person.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.person.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.person.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.person.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -6966,6 +7268,16 @@ Scope: `admin:write`.
 | `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.person.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.person.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.person.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.person.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.person.key.attested.keys[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.person.key.attested.missing[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.person.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.person.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.person.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.person.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -7097,6 +7409,16 @@ Scope: `admin:write`.
 | `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.person.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.person.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.person.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.person.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.person.key.attested.keys[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.person.key.attested.missing[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.person.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.person.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.person.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.person.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -7190,7 +7512,7 @@ Scope: `admin:write`.
 
 **Register a person's OpenPGP key on their proof (#1955)**
 
-`publicKey` (one armored public key) and `signed` (the person's outstanding challenge signed with `gpg --clearsign`): the key must be neither revoked nor expired, use an algorithm `openpgp.algorithms` names (RFC 9980 composites ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ML-KEM-768+X25519 and ML-KEM-1024+X448, then Ed25519, Ed448, ECDSA and ECDH on P-256 to P-521, X25519, X448, and RSA of `openpgp.minRsaBits`), carry a valid user id with the entry's address, and have signed exactly the challenge since it was issued. `openpgp.pqcOnly` narrows a new registration to the composites. It replaces any key the person had.
+`publicKey` (one armored public key) and `signed` (the person's outstanding challenge signed with `gpg --clearsign`): the key must be neither revoked nor expired, use an algorithm `openpgp.algorithms` names (RFC 9980 composites ML-DSA-65+Ed25519, ML-DSA-87+Ed448, ML-KEM-768+X25519 and ML-KEM-1024+X448, then Ed25519, Ed448, ECDSA and ECDH on P-256 to P-521, X25519, X448, and RSA of `openpgp.minRsaBits`), carry a valid user id with the entry's address, and have signed exactly the challenge since it was issued. `openpgp.pqcOnly` narrows a new registration to the composites. It replaces any key the person had. With `attestation`, the device that generated the key is recorded with it, and reporting that device lost removes the key; an attestation that does not verify refuses the registration, and `openpgp.requireAttestation` refuses a key without one.
 
 **Mirrors** `POST /admin/openpgp` on the admin console.
 
@@ -7207,6 +7529,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
+| `attestation` | string |  | A YubiKey's attestation of the key (#3148), as PEM: the certificate `ykman openpgp keys attest` writes for each key of it, and the device's own (`ykman openpgp certificates export att`). |
 | `publicKey` | string | yes | The armored OpenPGP public key. |
 | `signed` | string | yes | The person's challenge, signed with gpg --clearsign. |
 | `user` | string | yes | The person, by username. |
@@ -7230,6 +7553,16 @@ Scope: `admin:write`.
 | `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.person.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.person.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.person.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.person.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.person.key.attested.keys[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.person.key.attested.missing[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.person.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.person.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.person.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.person.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -7361,6 +7694,16 @@ Scope: `admin:write`.
 | `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.person.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.person.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.person.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.person.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.person.key.attested.keys[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.person.key.attested.missing[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.person.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.person.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.person.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.person.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -7493,6 +7836,16 @@ Scope: `admin:write`.
 | `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.person.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.person.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.person.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.person.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.person.key.attested.keys[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.person.key.attested.missing[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.person.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.person.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.person.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.person.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
@@ -7624,6 +7977,16 @@ Scope: `admin:write`.
 | `view.person.key.aead` | boolean | yes | Whether mail encrypted to this key is AEAD-protected (ASVS 5.0.0 11.3.5): true when this service writes a version 2 SEIPD packet to it (RFC 9580), which a key that advertises SEIPD version 2 in its self-signature's Features, and every post-quantum (RFC 9980) key, gets; false for a key that does not advertise it, which gets a version 1 SEIPD (CFB with a modification detection code). A newer OpenPGP key can enable it. |
 | `view.person.key.algorithm` | string | yes | The primary key's algorithm, as openpgp.js names it (`ed25519`, `eddsaLegacy ed25519Legacy`, `ecdsa nistP256`, `rsaEncryptSign 4096`). |
 | `view.person.key.armored` | string | yes | The public key, ASCII-armored. |
+| `view.person.key.attested` | object, or null | yes | What a YubiKey's verified attestation said of an OpenPGP key (#3148). |
+| `view.person.key.attested.firmware` | string | yes | Its firmware version; empty when not stated. |
+| `view.person.key.attested.formFactor` | string | yes | Its form factor; empty when not stated. |
+| `view.person.key.attested.keys` | list | yes | The attested keys: the fingerprint, the device's slot (`SIG`, `DEC` or `AUT`) and its touch policy (`never`, `cached` or `always`). |
+| `view.person.key.attested.keys[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.missing` | list | yes | The fingerprints of the keys that sign or are encrypted to and were not attested. |
+| `view.person.key.attested.missing[]` | object |  | Nested deeper than this page draws. |
+| `view.person.key.attested.serial` | string | yes | The device's serial number, as in the hardware token register. |
+| `view.person.key.attested.verifiedAt` | string | yes | When it was verified, ISO 8601. |
+| `view.person.key.attested.whole` | boolean | yes | Whether every key of it that signs or is encrypted to was attested. |
 | `view.person.key.created` | string | yes | When the key was made, ISO 8601. |
 | `view.person.key.encryption` | string | yes | The encryption key's algorithm; empty for a key with none valid when registered. |
 | `view.person.key.expiresAt` | string | yes | When it expires, ISO 8601; empty for never. |
