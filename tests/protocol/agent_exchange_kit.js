@@ -76,6 +76,17 @@ async function world(base) {
         client_secret: secrets[identifier] }, form)));
   }
 
+  // What the API the tokens are for is told of one.
+  async function introspect(value) {
+    log.debug('Entering introspect().');
+    const r = await kit.call('POST', base + '/oauth2/introspect',
+      new URLSearchParams({ token: value, client_id: tool,
+        client_secret: secrets[tool] }));
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+    log.debug('Leaving introspect().');
+    return r.json;
+  }
+
   // A new token of the person's: one an agent exchanged is refused to
   // another.
   async function signIn() {
@@ -131,6 +142,7 @@ async function world(base) {
   return { base: base, username: username, password: password, dn: dn,
     audience: audience, stamp: stamp, client: client, token: token,
     signIn: signIn, exchange: exchange, agent: agent,
+    introspect: introspect,
     delegation: delegation };
 }
 
