@@ -52978,7 +52978,13 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   @js(#{`description`:"The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name."})
   `deputy`: string | null;
   @js(#{`description`:"The last request to take over from a sponsor who left, or null."})
-  `sponsorOffer`: AgentSponsorOffer | null
+  `sponsorOffer`: AgentSponsorOffer | null;
+  @js(#{`description`:"Operations this agent may never do, beside the realm's own list."})
+  `forbiddenOperations`: string[];
+  @js(#{`description`:"Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too."})
+  `forbiddenResources`: string[];
+  @js(#{`description`:"What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does."})
+  `operationClasses`: string[]
 }
 
 @hoisted model AgentSponsorOffer {
@@ -53079,7 +53085,13 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   @js(#{`description`:"`autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision.",`maxLength`:32})
   `autonomyLevel`?: string;
   @js(#{`description`:"One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it.",`maxLength`:1024})
-  `deputy`?: string
+  `deputy`?: string;
+  @js(#{`description`:"Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it."})
+  `forbiddenOperations`?: string[];
+  @js(#{`description`:"Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it."})
+  `forbiddenResources`?: string[];
+  @js(#{`description`:"What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it."})
+  `operationClasses`?: string[]
 }
 
 @hoisted model AgentApprovalPolicyBody {
@@ -53672,6 +53684,8 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `approval`: string;
   @js(#{`description`:"The group asked to approve when the first approver is not available or has not answered in half of the time. The first delegation of a chain says, and this is null on one that was passed on."})
   `backupApproverGroup`: string | null;
+  @js(#{`description`:"What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does."})
+  `operationClasses`: string[];
   `notBefore`: string | null
 }
 
@@ -53715,7 +53729,7 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `resources`?: string[];
   @js(#{`description`:"Operations the relationship allows, at least one: a relationship that lists none is refused. Omitted on a child copies the parent. A child cannot add one."})
   `operations`?: string[];
-  @js(#{`description`:"Downstream parties a child may name. A child cannot add one."})
+  @js(#{`description`:"Agents a child may name. One may be named here before it is registered; a grant to anything that is not an agent of this realm is refused. A child cannot add one."})
   `delegates`?: string[];
   @js(#{`description`:"How many hops this relationship may still cover, including itself. Omitted is 1 when the parent has a hop left. A child cannot take more."})
   `depth`?: integer;
@@ -53723,6 +53737,8 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `approval`?: string;
   @js(#{`description`:"One group of this realm, by name or distinguished name. Its members with an email address are asked to approve when the first approver is not available, or has not answered in half of the time. Omitted, nobody else is asked. A child cannot name one: the first delegation of the chain says.",`maxLength`:1024})
   `backupApproverGroup`?: string;
+  @js(#{`description`:"What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class, the agent's and the parents', and can only make an operation stricter. At most 64."})
+  `operationClasses`?: string[];
   @js(#{`description`:"The parent relationship's id. An agent delegator with none is refused."})
   `parent`?: string;
   @js(#{`description`:"When the relationship may first be used, as an ISO-8601 instant. A child cannot start earlier than the parent."})

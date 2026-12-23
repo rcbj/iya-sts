@@ -152,6 +152,8 @@ interface Asked extends Bound {
   risk: string;
   /** Where the agent runs, which a standing approval remembers. */
   hostId?: string;
+  /** Says why nobody may be asked for this, or null. */
+  mayAsk?(): Json;
   /** Says why the agent may not act now, or null. Read, never awaited. */
   refusal(): Json;
 }
@@ -643,6 +645,11 @@ class AgentApprovals {
       return this.refuse(AgentApprovals.CODE_OUTSIDE, OUTSIDE,
                          'invalid_authorization_details');
     }
+    const forbidden = asked.mayAsk ? asked.mayAsk() : null;
+    if (forbidden) {
+      log.debug("Leaving AgentApprovals.settle(). Nobody may approve it.");
+      return forbidden;
+    }
     const key = stsCrypto.digest('sha256', JSON.stringify(
       [asked.relationshipId, asked.transaction.transaction_id]), 'base64url');
     const row = store.get(key);
@@ -668,7 +675,8 @@ class AgentApprovals {
    * asks the same.
    *
    * @param issue - `agentId`, the live `relationship`, `sessionId`,
-   *   `scopes`, `audiences`, `transaction`, `risk`, `hostId`, `door` and
+   *   `actions`, which of the scopes are operations, `scopes`,
+   *   `audiences`, `transaction`, `risk`, `hostId`, `door` and
    *   `grant`; and `lastRefusal`, whatever else can still refuse the token,
    *   asked before the approval is spent
    * @returns a promise of `{ ok: true }`, or `{ ok: false, code, error,
@@ -681,29 +689,38 @@ class AgentApprovals {
     const relationshipId = String(issue.relationship.id);
     const hostId = String(issue.hostId || '');
     let settled: Json = null;
+    const named = issue.transaction ? {
+      operation: issue.transaction.actions[0],
+      resource: issue.transaction.identifier } : null;
+    const wanted = {
+      agentId: issue.agentId, relationshipId: relationshipId,
+      sessionId: issue.sessionId, audience: issue.audiences[0],
+      // A GNAP location is on either list of a delegation.
+      [issue.door === 'gnap' ? 'targets' : 'audiences']: issue.audiences,
+      scopes: issue.scopes, actions: issue.actions || [],
+      hostIds: hostId ? [hostId] : [], door: issue.door,
+      grant: issue.grant };
     try {
       settled = await this.settle({
         agentId: issue.agentId, relationshipId: relationshipId,
         sessionId: issue.sessionId, audiences: issue.audiences,
         scopes: issue.scopes, transaction: issue.transaction,
-        approval: issue.relationship.approval,
+        // The class of an operation can ask where the delegation does not.
+        approval: this.requiresApproval(issue.relationship)
+          ? issue.relationship.approval : 'ciba',
         subject: renewal.root(relationshipId),
         risk: String(issue.risk || ''), hostId: hostId,
+        mayAsk: function (): Json {
+          return require('./agent_issuance').mayAsk(
+            Object.assign({ transaction: named }, wanted));
+        },
         // Asked again at the spend. The person can take an hour, and a
         // delegation, an agent or a session can end, or be held, meanwhile.
         // Whether this was approved is the row's to say, and it is read
         // beside this: what the policy is told is what would be spent.
         refusal: function (): Json {
-          return require('./agent_issuance').mayIssue({
-            agentId: issue.agentId, relationshipId: relationshipId,
-            sessionId: issue.sessionId, audience: issue.audiences[0],
-            // A GNAP location is on either list of a delegation.
-            [issue.door === 'gnap' ? 'targets' : 'audiences']:
-              issue.audiences, scopes: issue.scopes,
-            hostIds: hostId ? [hostId] : [], door: issue.door,
-            grant: issue.grant, approval: issue.transaction && {
-              operation: issue.transaction.actions[0],
-              resource: issue.transaction.identifier } }) ||
+          return require('./agent_issuance').mayIssue(
+            Object.assign({ approval: named }, wanted)) ||
             (issue.lastRefusal ? issue.lastRefusal() : null);
         }
       });

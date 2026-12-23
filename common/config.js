@@ -878,6 +878,25 @@ const TYPES = {
           return patterns;
         }
       }
+      // A ROW THAT DECLARES `csvClasses` (#3028) is a list of `name=class`,
+      // each class one of those. A stored one is not checked: its reader
+      // refuses a list it does not understand.
+      const classes = setting && setting.csvClasses &&
+        !(opts && opts.stored) ? setting.csvClasses : null;
+      const unread = classes && (Array.isArray(raw) ? raw :
+        String(raw === undefined || raw === null ? '' : raw).split(','))
+        .map(function (part) {
+          return String(part).trim();
+        }).filter(function (part) {
+          const cut = part.lastIndexOf('=');
+          return part.length > 0 && (!part.slice(0, Math.max(cut, 0)).trim() ||
+            classes.indexOf(part.slice(cut + 1).trim().toLowerCase()) < 0);
+        })[0];
+      if (unread) {
+        log.debug("Leaving check(). Not a class: " + unread);
+        return 'must be a list of operation=class, each class one of ' +
+               classes.join(', ') + ', got "' + unread + '"';
+      }
       const allowed = setting && Array.isArray(setting.csvValues)
         ? setting.csvValues : null;
       if (!allowed) {
@@ -26635,6 +26654,36 @@ const SETTINGS = [
                  'that has any still needs a current one. A read that ' +
                  'fails refuses. Only a Security Administrator may ' +
                  'change it.' },
+  { key: 'agents.operationClasses', group: 'Agents',
+    label: 'Classes of operations',
+    env: 'STS_AGENTS_OPERATION_CLASSES', type: 'csv', dflt: '',
+    csvClasses: ['read', 'reversible', 'consequential'], runtime: true,
+    description: 'What an operation does, as operation=class: read, ' +
+                 'reversible or consequential. The access-control policy ' +
+                 'about AI agents (agent-authorization) says which classes ' +
+                 'an agent runs alone, read and reversible unless it is ' +
+                 'changed. An operation of any other class needs a person\'s ' +
+                 'approval of that one action, and so does one that is not ' +
+                 'listed here. Empty, the default, every operation does. ' +
+                 'An agent or a delegation may only make an operation ' +
+                 'stricter. Only a Security Administrator may change it.' },
+  { key: 'agents.neverOperations', group: 'Agents',
+    label: 'Operations no agent may do',
+    env: 'STS_AGENTS_NEVER_OPERATIONS', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'Refused to every agent of the realm, whatever its ' +
+                 'delegation allows and whoever approves. Compared without ' +
+                 'the case. A scope of the same name is refused too. Only a ' +
+                 'Security Administrator may change it.' },
+  { key: 'agents.neverResources', group: 'Agents',
+    label: 'Resources no agent may use',
+    env: 'STS_AGENTS_NEVER_RESOURCES', type: 'csv', dflt: '',
+    runtime: true,
+    description: 'Refused to every agent of the realm, whatever its ' +
+                 'delegation allows and whoever approves: an audience or a ' +
+                 'resource that is one of these, or begins with one. One ' +
+                 'with a comma in it cannot be written here; put it on the ' +
+                 'agent. Only a Security Administrator may change it.' },
   { key: 'agents.approvalLifetimeS', group: 'Agents',
     label: 'Approval request lifetime (seconds)',
     env: 'STS_AGENTS_APPROVAL_LIFETIME_S', type: 'int',

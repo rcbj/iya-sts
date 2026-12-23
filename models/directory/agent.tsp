@@ -150,6 +150,24 @@ model Agent {
   stsAgentSponsorOffer?: DirectoryJson;
 
   @attr(#{
+    kind: "multi",
+    what: "An operation this agent may never do, whatever its delegation allows and whoever approves. It counts beside the realm's list and never takes from it."
+  })
+  stsAgentForbiddenOperation?: string[];
+
+  @attr(#{
+    kind: "multi",
+    what: "A resource or an audience this agent may never use, or the start of one. It counts beside the realm's list and never takes from it."
+  })
+  stsAgentForbiddenResource?: string[];
+
+  @attr(#{
+    kind: "multi",
+    what: "What one operation does when this agent asks for it, as operation=class: read, reversible or consequential. It counts beside the realm's class, so it can only make an operation stricter."
+  })
+  stsAgentOperationClass?: string[];
+
+  @attr(#{
     kind: "single",
     what: "The credentials and the workload attestations, as one JSON value. A credential is a reference: an OAuth client id, a certificate fingerprint, a SPIFFE ID, or an outside workload's issuer and subject, with its status and its history. An attestation is a digest, the credential it names, and when it expires. Never a secret, and never the attestation bytes. Absent when the agent has none."
   })

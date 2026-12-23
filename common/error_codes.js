@@ -26820,6 +26820,17 @@ const CODES = [
       'there already, or another request listed them first. A stored list ' +
       'is never changed: end the delegation and make another (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0710',
+    summary: 'An agent asked for an operation or a resource that the realm, ' +
+      'the agent or an agent above it may never use. No delegation and no ' +
+      'approval changes that (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0711',
+    summary: 'An agent asked to do alone what a person has to approve: the ' +
+      'operation\'s class is not one the agent-authorization policy lets ' +
+      'an agent run alone, or agents.operationClasses gives it none ' +
+      '(#3028).',
+    spec: '' },
   { code: 'STS-AGENT-0717',
     summary: 'A delegation was asked for whose delegate is not an agent ' +
       'registered in the realm: a person, a group, an application or an ' +

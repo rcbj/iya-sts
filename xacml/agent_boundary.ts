@@ -106,7 +106,11 @@ const FACT = Object.freeze({
   // "<operation or resource> <value>": of the approval, and of everything
   // that is asked at once, whichever value one question is about.
   APPROVED_FOR: NS + 'approved-for',
-  ACTING: NS + 'acting'
+  ACTING: NS + 'acting',
+  // "<operation or resource> <value>" with an end mark, and for a resource
+  // what is beneath it: the never lists, and what this question is about.
+  FORBIDDEN: NS + 'forbidden',
+  WANTED: NS + 'wanted'
 });
 
 /** What a question is about. */
@@ -303,6 +307,13 @@ class AgentBoundary {
         A.not(B.apply(F3 + 'string-starts-with', [
           B.value(TYPE.STRING, 'person:'),
           A.one(FACT.DELEGATOR, TYPE.STRING, 'string')]))])))],
+      // Before everything a delegation or an approval could say, and on the
+      // lists of every agent above this one.
+      ['never', 'Nothing asked for is on the never list of the realm or of ' +
+        'an agent of the chain.', when(
+        HOSTED.concat([ACTION.USE]), B.apply(F3 + 'any-of-any', [
+          A.fn(F3 + 'string-starts-with'), A.bag(FACT.FORBIDDEN),
+          A.bag(FACT.WANTED)]))],
       ['not-delegate', 'The agent is the one the delegation names.', when(
         RUNS, chain(A.not(same(A.one(FACT.ACTOR, TYPE.STRING, 'string'),
                                A.one(FACT.DELEGATE, TYPE.STRING, 'string')))))],

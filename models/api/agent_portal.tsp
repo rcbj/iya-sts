@@ -191,6 +191,8 @@ model AgentPortalDelegation {
   `approval`: "none" | "ciba" | "webauthn";
   @js(#{`description`:"The group asked to approve when you cannot or do not answer in time, by distinguished name, or empty."})
   `backupApproverGroup`: string;
+  @js(#{`description`:"What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does."})
+  `operationClasses`: string[];
   `expiresAt`: string;
   @js(#{`description`:"When it may first be used, or empty."})
   `notBefore`: string;
@@ -818,9 +820,9 @@ op grantOwnAgentDelegation(
     `audiences`: AgentPortalDelegationWord[];
     @js(#{`description`:"The resources it may name. Left out or empty, the audiences.",`maxItems`:64})
     `resources`?: AgentPortalDelegationWord[];
-    @js(#{`description`:"The operations it may ask for.",`maxItems`:64})
+    @js(#{`description`:"The operations it may ask for, at least one.",`maxItems`:64})
     `operations`?: AgentPortalDelegationWord[];
-    @js(#{`description`:"Agents it may pass this to, by id, one hop. Left out or empty, nobody.",`maxItems`:64})
+    @js(#{`description`:"Agents it may pass this to, by id, one hop. One may be named before it is registered, and nothing can be passed to it until it is. Left out or empty, nobody.",`maxItems`:64})
     `delegates`?: AgentPortalDelegationWord[];
     @js(#{`description`:"Days until it expires. A delegation always expires."})
     `expiresInDays`: AgentPortalDelegationDays;
@@ -828,6 +830,8 @@ op grantOwnAgentDelegation(
     `approval`?: "none" | "ciba" | "webauthn";
     @js(#{`description`:"A group whose members with an email address are asked when you are not available, or have not answered in half of the time. A name or a distinguished name. Left out, nobody else is asked.",`maxLength`:1024})
     `backupApproverGroup`?: string;
+    @js(#{`description`:"What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does.",`maxItems`:64})
+    `operationClasses`?: AgentPortalDelegationWord[];
   },
   `responses/200/content/application~1json/schema`: AgentPortalDelegationGranted,
   @js(#{

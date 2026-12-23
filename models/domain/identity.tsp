@@ -603,6 +603,15 @@ model Agent {
   @fromAttr(#{attr: "stsAgentSponsorOffer", transform: "first"})
   sponsorOffer?: string;
 
+  @fromAttr(#{attr: "stsAgentForbiddenOperation"})
+  forbiddenOperations?: string[];
+
+  @fromAttr(#{attr: "stsAgentForbiddenResource"})
+  forbiddenResources?: string[];
+
+  @fromAttr(#{attr: "stsAgentOperationClass"})
+  operationClasses?: string[];
+
   @fromAttr(#{attr: "stsAgentCredential"})
   records?: string;
 
@@ -663,6 +672,9 @@ model AgentDelegation {
 
   @fromAttr(#{attr: "stsDelegationBackupApproverGroup"})
   backupApproverGroup?: string;
+
+  @fromAttr(#{attr: "stsDelegationOperationClass"})
+  operationClasses?: string[];
 
   @fromAttr(#{attr: "stsDelegationNotBefore"})
   notBefore?: string;

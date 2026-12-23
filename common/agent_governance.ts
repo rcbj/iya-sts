@@ -30,6 +30,7 @@
 // ---------------------------------------------------------------------------
 
 import helpers = require('./helpers');
+import operations = require('./agent_operations');
 
 type Json = any;
 
@@ -41,6 +42,11 @@ interface Governance {
   deputy: string;
   /** The offer as stored, or ''. */
   sponsorOffer: string;
+  /** What this agent may never do, beside the realm's list. */
+  forbiddenOperations: string[];
+  forbiddenResources: string[];
+  /** `operation=class`, which only makes an operation stricter. */
+  operationClasses: string[];
 }
 
 /** An offer to take over from a sponsor who left. */
@@ -96,6 +102,19 @@ const LEVEL = 'The autonomy level is autonomous, semiAutonomous or ' +
 const DEPUTY = 'The deputy is one enabled person in this realm, and not ' +
   'the owner.';
 
+const NEVER_LIST = 'What an agent may never do is a list of at most 64 ' +
+  'operations or resources, each at most 1024 characters.';
+
+const CLASS_LIST = 'The classes are a list of at most 64 entries, each ' +
+  'operation=class. A class is read, reversible or consequential.';
+
+/** The lists of the entry, which `agent_operations.ts` reads. */
+const LISTS: readonly { name: 'forbiddenOperations' | 'forbiddenResources' |
+  'operationClasses', attribute: string }[] = Object.freeze([
+    { name: 'forbiddenOperations', attribute: 'stsAgentForbiddenOperation' },
+    { name: 'forbiddenResources', attribute: 'stsAgentForbiddenResource' },
+    { name: 'operationClasses', attribute: 'stsAgentOperationClass' }]);
+
 /**
  * The part of an agent's entry that is about its governance (#3028).
  */
@@ -138,7 +157,8 @@ class AgentGovernance {
     log.debug("Entering AgentGovernance.none().");
     log.debug("Leaving AgentGovernance.none().");
     return { validFrom: '', autonomyLevel: '', deputy: '',
-             sponsorOffer: '' };
+             sponsorOffer: '', forbiddenOperations: [],
+             forbiddenResources: [], operationClasses: [] };
   }
 
   /**
@@ -158,7 +178,10 @@ class AgentGovernance {
       validFrom: text(concept.validFrom),
       autonomyLevel: text(concept.autonomyLevel),
       deputy: text(concept.deputy),
-      sponsorOffer: text(concept.sponsorOffer)
+      sponsorOffer: text(concept.sponsorOffer),
+      forbiddenOperations: concept.forbiddenOperations || [],
+      forbiddenResources: concept.forbiddenResources || [],
+      operationClasses: concept.operationClasses || []
     };
   }
 
@@ -182,6 +205,11 @@ class AgentGovernance {
     put('stsAgentAutonomyLevel', held.autonomyLevel);
     put('stsAgentDeputy', held.deputy);
     put('stsAgentSponsorOffer', held.sponsorOffer);
+    LISTS.forEach(function (one): void {
+      if (held[one.name].length) {
+        out[one.attribute] = held[one.name].slice();
+      }
+    });
     log.debug("Leaving AgentGovernance.attributesOf().");
     return out;
   }
@@ -203,7 +231,10 @@ class AgentGovernance {
       deputy: held.deputy || null,
       sponsorOffer: offer && offer.state !== 'withdrawn' ? {
         id: offer.id, from: offer.from, to: offer.to, at: offer.at,
-        state: offer.state, answeredAt: offer.answeredAt || null } : null
+        state: offer.state, answeredAt: offer.answeredAt || null } : null,
+      forbiddenOperations: held.forbiddenOperations,
+      forbiddenResources: held.forbiddenResources,
+      operationClasses: held.operationClasses
     };
   }
 
@@ -289,6 +320,17 @@ class AgentGovernance {
     if (value.deputy && this.same(value.deputy, owner)) {
       no(DEPUTY, true);
     }
+    LISTS.forEach(function (one): void {
+      if (sent(one.name)) {
+        const list = operations.take(form[one.name],
+                                     one.name === 'operationClasses');
+        if (list) {
+          value[one.name] = list;
+        } else {
+          no(one.name === 'operationClasses' ? CLASS_LIST : NEVER_LIST);
+        }
+      }
+    });
     log.debug("Leaving AgentGovernance.take(). " + out.ok);
     return out;
   }

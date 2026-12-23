@@ -249,6 +249,8 @@ interface Row {
   approval: string;
   /** The DN of the group asked after the first approver, or ''. */
   backupApproverGroup: string;
+  /** `operation=class`, which only makes an operation stricter. */
+  operationClasses: string[];
   notBefore: string;
   seq: number;
 }
@@ -559,6 +561,7 @@ class DirectoryStore {
       delegates: DirectoryStore.texts(concept.delegates),
       approval: String(concept.approval || ''),
       backupApproverGroup: String(concept.backupApproverGroup || ''),
+      operationClasses: DirectoryStore.texts(concept.operationClasses),
       notBefore: String(concept.notBefore || ''),
       seq: 0
     };
@@ -609,6 +612,9 @@ class DirectoryStore {
     if (row.backupApproverGroup) {
       attributes.stsDelegationBackupApproverGroup =
         [row.backupApproverGroup];
+    }
+    if (row.operationClasses.length > 0) {
+      attributes.stsDelegationOperationClass = row.operationClasses.slice();
     }
     if (row.notBefore) {
       attributes.stsDelegationNotBefore = [row.notBefore];
@@ -1089,6 +1095,7 @@ class AgentDelegations {
       delegates: (row.delegates || []).slice(),
       approval: row.approval,
       backupApproverGroup: row.backupApproverGroup || null,
+      operationClasses: (row.operationClasses || []).slice(),
       notBefore: row.notBefore || null
     };
     log.debug("Leaving AgentDelegations.view().");
@@ -1160,6 +1167,8 @@ class AgentDelegations {
         limits: 'depth ' + row.depth + ', approval ' + row.approval +
           (row.backupApproverGroup ? ', then ' + row.backupApproverGroup :
             '') +
+          (row.operationClasses.length ?
+            ', classes ' + row.operationClasses.join(' ') : '') +
           (row.notBefore ? ', from ' + row.notBefore : '') +
           ', until ' + row.expiresAt,
         scopes: row.scopes, audiences: row.audiences,
@@ -1231,6 +1240,7 @@ class AgentDelegations {
       delegates: copy.delegates,
       approval: row.approval,
       backupApproverGroup: row.backupApproverGroup || '',
+      operationClasses: copy.operationClasses,
       notBefore: row.notBefore || '',
       seq: row.seq
     };
@@ -1669,6 +1679,14 @@ class AgentDelegations {
       log.debug("Leaving AgentDelegations.limitsOf(). Approver group.");
       return group;
     }
+    // Its own only: the classes of every delegation above it count beside
+    // them (`agent_question.ts`), so none is copied and none can be undone.
+    const classes = require('./agent_operations').take(form.operationClasses,
+                                                       true);
+    if (!classes) {
+      log.debug("Leaving AgentDelegations.limitsOf(). Classes.");
+      return this.refuse(WIDEN_CODE, REJECTED);
+    }
     const time = this.timeOf(form, parent, expiry);
     if (time.ok !== true) {
       log.debug("Leaving AgentDelegations.limitsOf(). Time.");
@@ -1685,6 +1703,7 @@ class AgentDelegations {
       delegates: downstream.value,
       approval: approval.value,
       backupApproverGroup: group.value,
+      operationClasses: classes,
       expiresAt: time.expiresAt,
       notBefore: time.notBefore
     };
@@ -1870,6 +1889,7 @@ class AgentDelegations {
       delegates: shaped.delegates,
       approval: shaped.approval,
       backupApproverGroup: shaped.backupApproverGroup,
+      operationClasses: shaped.operationClasses,
       notBefore: shaped.notBefore || '',
       seq: this.seq
     };

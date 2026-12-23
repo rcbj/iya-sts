@@ -39,6 +39,7 @@ import templates = require('./xacml_templates');
 import boundary = require('./agent_boundary');
 import toolPolicy = require('./agent_tool_policy');
 import agentQuestion = require('../common/agent_question');
+import operations = require('../common/agent_operations');
 
 type Json = any;
 type Gathered = ReturnType<typeof agentQuestion.gather>;
@@ -53,6 +54,8 @@ interface Question {
   operation?: string;
   // An address, whichever of the two lists of a delegation has it.
   target?: string;
+  // The operation a scope is: an action of a GNAP right. It has a class.
+  acts?: string;
 }
 
 interface Refused {
@@ -110,6 +113,7 @@ const UNKNOWN = 'STS-AGENT-0123';
  */
 const CODES: Record<string, Record<string, string>> = Object.freeze({
   'undelegated': { default: 'STS-AGENT-0398' },
+  'never': { default: 'STS-AGENT-0710', use: 'STS-AGENT-0710' },
   'direction': { default: 'STS-AGENT-0072',
     act: 'STS-AGENT-0439' },
   'cycle': { default: 'STS-AGENT-0075',
@@ -263,6 +267,43 @@ class AgentVerdicts {
     });
   }
 
+  // What some questions want, as the never list is compared. An action of a
+  // GNAP right is a scope here, so a scope is an operation as well; every
+  // kind of address is a resource.
+  private static wanted(questions: Question[]): string[] {
+    const out: string[] = [];
+    questions.forEach(function (question) {
+      AgentVerdicts.values(question).forEach(function (one) {
+        const kind = one[0] === 'operation' || one[0] === 'scope'
+          ? 'operation' : 'resource';
+        operations.spellings(one[1]).forEach(function (text) {
+          out.push(kind + ' ' + text + END);
+        });
+      });
+    });
+    return out;
+  }
+
+  // The never list, as it is compared.
+  private static forbidden(facts: Facts): string[] {
+    const out: string[] = [];
+    facts.forbidden.operations.forEach(function (one) {
+      operations.spellings(one).forEach(function (text) {
+        out.push('operation ' + text + END);
+      });
+    });
+    facts.forbidden.resources.forEach(function (one) {
+      operations.spellings(one).forEach(function (text) {
+        const said = 'resource ' + text;
+        out.push(said + END);
+        ['/', '?', '#'].forEach(function (mark) {
+          out.push(said.replace(/\/$/, '') + mark);
+        });
+      });
+    });
+    return out;
+  }
+
   // The operations and the resources of some questions.
   private static acting(questions: Question[]): string[] {
     const out: string[] = [];
@@ -337,6 +378,8 @@ class AgentVerdicts {
       [{ operation: facts.approvedFor.operation,
          resource: facts.approvedFor.resource }]) : []);
     env(FACT.ACTING, acting);
+    env(FACT.FORBIDDEN, AgentVerdicts.forbidden(facts));
+    env(FACT.WANTED, AgentVerdicts.wanted(questions));
     const session = facts.session;
     if (session) {
       const named = function (kind: string, value: string): string {
@@ -594,15 +637,25 @@ class AgentVerdicts {
         out.policy = loaded.ref;
       }
       kept = kept.filter(function (one) {
+        const acts = one.operation === undefined ? one.acts : one.operation;
         const said = policy.judgeWith(loaded, Object.assign({}, facts, {
           action: action, operation: one.operation || action,
           scope: one.scope || '',
           audience: one.audience || facts.audience,
           resource: one.resource || one.target || one.audience ||
             facts.audience || one.scope || facts.relationshipId ||
-            facts.agentId }));
+            facts.agentId,
+          operationClasses: acts === undefined ? []
+            : operations.wordsFor(facts.classes, acts),
+          asksFor: acts === undefined ? []
+            : AgentVerdicts.acting([{ operation: acts,
+              ...(one.resource === undefined ? {}
+                : { resource: one.resource }) }]),
+          approvedFor: facts.approvedFor ? AgentVerdicts.acting(
+            [{ operation: facts.approvedFor.operation,
+               resource: facts.approvedFor.resource }]) : [] }));
         if (!said.permit) {
-          out.dropped.push({ question: one, reason: 'policy',
+          out.dropped.push({ question: one, reason: said.reason,
                              code: said.code, why: said.why });
         }
         return said.permit;
@@ -642,6 +695,8 @@ const SENTENCES: Record<string, string> = Object.freeze({
   'not-delegate': 'That agent is not the delegate.',
   'semantics': 'The delegation does not allow impersonation.',
   'no-host': 'Name the agent host.',
+  'never': 'No agent may do that.',
+  'class-approval': 'That operation needs a person\'s approval.',
   'session-other': 'That session is not for this agent, delegation and ' +
     'audience.',
   'session-ended': 'That session is not live.',

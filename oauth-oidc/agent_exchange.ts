@@ -95,6 +95,8 @@ interface Answer {
   actor?: ActNode | null;
   relationshipId?: string | null;
   sessionId?: string | null;
+  // Whether a person is asked before the token is issued.
+  asks?: boolean;
 }
 
 interface Named {
@@ -122,6 +124,8 @@ interface Norm {
   door: string;
   grant: string;
   fakeAgent: boolean;
+  actions: string[];
+  transaction: unknown;
 }
 
 /**
@@ -350,6 +354,7 @@ class AgentExchange {
           hostIds: host ? [host] : [],
           // An RST has no transaction to approve.
           settles: norm.door !== 'ws-trust',
+          actions: norm.actions, transaction: norm.transaction || null,
           semantics: norm.onBehalfOf ? ['impersonation'] : [],
           scopes: list(asked.scopes),
           resources: list(asked.resources) },
@@ -596,6 +601,8 @@ class AgentExchange {
         body.semantics === 'impersonation',
       door: DOORS[protocol] || protocol,
       grant: this.text(body.grant_type),
+      actions: protocol === 'gnap' ? this.gnapAccess(body).actions : [],
+      transaction: this.record(body.transaction),
       fakeAgent: agentId !== '' &&
         (agentId === clientId || !this.isAgent(agentId))
     };
@@ -905,7 +912,7 @@ class AgentExchange {
    * @returns the actions and reference strings, and the locations
    */
   private gnapAccess(body: Record<string, unknown>):
-      { scopes: string[]; audiences: string[] } {
+      { scopes: string[]; audiences: string[]; actions: string[] } {
     log.debug("Entering AgentExchange.gnapAccess().");
     let list: unknown[] = [];
     if (Array.isArray(body.access)) {
@@ -918,7 +925,8 @@ class AgentExchange {
     }
     const rights = require('./agent_renewal').rights(list);
     log.debug("Leaving AgentExchange.gnapAccess().");
-    return { scopes: rights.scopes, audiences: rights.targets };
+    return { scopes: rights.scopes, audiences: rights.targets,
+             actions: rights.actions };
   }
 
   /**

@@ -137,7 +137,7 @@ model AgentDelegation {
   // OID 1729.
   @attr(#{
     kind: "multi",
-    what: "An agent a further delegation may name. A child cannot add one, and cannot name a delegate that is not here."
+    what: "An agent a further delegation may name. It may be named before it is registered; a delegation to it is refused until it is. A child cannot add one, and cannot name a delegate that is not here."
   })
   stsDelegationDownstream?: string[];
 
@@ -155,6 +155,13 @@ model AgentDelegation {
   })
   @link(#{to: "group", cardinality: "single", owns: false, what: "The backup approvers of what the agent asks for."})
   stsDelegationBackupApproverGroup?: string;
+
+  // OID 1808.
+  @attr(#{
+    kind: "multi",
+    what: "What one operation does under this relationship, as operation=class: read, reversible or consequential. It counts beside the realm's class, the agents' and those of the relationships above it, so it can only make an operation stricter."
+  })
+  stsDelegationOperationClass?: string[];
 
   // OID 1731.
   @attr(#{

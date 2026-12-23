@@ -2758,7 +2758,7 @@ class GnapGrants {
       ? require('../common/agent_issuance').issueItself({
         agentId: caller.agentId, clientIds: this.clientNames(grant, app),
         door: 'gnap', grant: 'client_credentials', scopes: rights.scopes,
-        targets: rights.targets }) : null;
+        actions: rights.actions, targets: rights.targets }) : null;
     if (!granted || granted.ok !== true) {
       log.debug("Leaving GnapGrants.agentItself(). Refused.");
       return { refused: this.refusal(
@@ -2791,7 +2791,7 @@ class GnapGrants {
     log.debug("Entering GnapGrants.strayTransaction().");
     log.debug("Leaving GnapGrants.strayTransaction().");
     return this.refusal('STS-AGENT-0490', 'An agent_transaction right is ' +
-      'only for an agent whose delegation requires an approval.',
+      'only for an action of an agent that needs an approval.',
       'invalid_request');
   }
 
@@ -2836,7 +2836,8 @@ class GnapGrants {
     const settled = await approvals.settleIssuance({
       agentId: approval.agentId, relationship: approval.relationship,
       sessionId: grant.agentClaims.sessionId,
-      scopes: carried.scopes, audiences: carried.targets,
+      scopes: carried.scopes, actions: carried.actions,
+      audiences: carried.targets,
       transaction: transaction, risk: approval.risk,
       hostId: approval.hostId, door: 'gnap', grant: 'gnap'
     });
@@ -3457,8 +3458,11 @@ class GnapGrants {
       }
       agentId = holder;
     }
+    const named = grant.request && grant.request.transaction;
     const input: Record<string, any> = {
       protocol: 'gnap',
+      transaction: named ? { operation: named.actions[0],
+                             resource: named.identifier } : null,
       client: { instance_id: instanceId },
       access: this.flatAccess(tokens),
       sessionId: String(agentSession || ''),
@@ -3540,9 +3544,9 @@ class GnapGrants {
       applies: applies, ok: ok, code: code, why: why, kept: kept
     };
     // The approval comes last, in `settleTransaction()`: what it is of.
-    if (applies && ok && relationship &&
+    if (applies && ok && relationship && (projected.asks === true ||
         require('../common/agent_approvals').requiresApproval(
-          relationship)) {
+          relationship))) {
       answer.approval = { relationship: relationship, agentId: agentId,
         hostId: hostId, risk: String(projected.risk || '') };
     }
@@ -3738,7 +3742,7 @@ class GnapGrants {
       const own = require('../common/agent_issuance').issueItself({
         agentId: bound.sts_agent, clientIds: names, door: 'gnap',
         grant: 'client_credentials', scopes: rights.scopes,
-        targets: rights.targets });
+        actions: rights.actions, targets: rights.targets });
       refused = own.ok === true ? null : {
         code: String(errorCodes.codeOf(own)),
         sentence: String(own.errors[0]) };

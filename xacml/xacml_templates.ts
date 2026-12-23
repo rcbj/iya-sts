@@ -87,6 +87,7 @@ import InstanceSlot = require('../common/instance_slot');
 import model = require('./xacml_model');
 // The access-control rules about AI agents (#3028), a leaf over the model.
 import AgentAdminRules = require('./agent_admin_rules');
+import AgentClassRule = require('./agent_class_rule');
 // THE SHARED VOCABULARY (#306): the identifiers a remote PEP must spell the
 // same way live with the one request builder, which that container copies;
 // the ones below that it needs are taken from there.
@@ -1128,7 +1129,13 @@ const AGENT_ATTRIBUTE = {
   // What the principal is (`person`, `application`, `group`, `agent`), and
   // the approval the delegation asks for: `none`, `ciba` or `webauthn`.
   PRINCIPAL_KIND: 'urn:sts:xacml:agent:principal-kind',
-  APPROVAL_KIND: 'urn:sts:xacml:agent:approval-kind'
+  APPROVAL_KIND: 'urn:sts:xacml:agent:approval-kind',
+  // The classes of the operation asked about, `unclassified` where the realm
+  // gave it none; and what is asked for beside what a person approved, each
+  // "operation <name>" or "resource <value>".
+  OPERATION_CLASS: AgentClassRule.ATTRIBUTE.CLASS,
+  ASKS_FOR: AgentClassRule.ATTRIBUTE.ASKS_FOR,
+  APPROVED_FOR: AgentClassRule.ATTRIBUTE.APPROVED
 };
 
 // ---------------------------------------------------------------------------
@@ -4482,7 +4489,8 @@ const TEMPLATES: TemplateRow[] = [
       { name: 'deniedOperations', label: 'Operations no agent may do',
         dflt: '', type: 'string',
         help: 'Comma separated operation names, as a delegation spells ' +
-              'them. Empty builds no such rule.' }
+              'them. Empty builds no such rule.' },
+      AgentClassRule.PARAMETER
     ],
     build: function (answers, options) {
       log.debug('Entering buildAgentAuthorization().');
@@ -4541,6 +4549,9 @@ const TEMPLATES: TemplateRow[] = [
                                       TYPE.INTEGER)]),
                B.value(TYPE.INTEGER, depth)]));
       }
+      rules.push(AgentClassRule.rule(B, listed(
+        AgentClassRule.PARAMETER.name, AgentClassRule.PARAMETER.dflt),
+      options.idBase));
       const states = listed('lifecycles', 'active, restricted');
       rule('delegated', model.EFFECT.PERMIT, 'Permit what the delegation ' +
            'covers to an agent that is ' + states.join(' or ') + '.',

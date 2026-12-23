@@ -247,6 +247,7 @@ class PortalAgentDelegations {
       depth: row.depth,
       approval: row.approval,
       backupApproverGroup: row.backupApproverGroup || '',
+      operationClasses: row.operationClasses || [],
       expiresAt: row.expiresAt,
       notBefore: row.notBefore || '',
       mayResume: status === 'suspended' &&
@@ -427,6 +428,7 @@ class PortalAgentDelegations {
       depth: onward.length ? 2 : 1,
       approval: body.approval || 'none',
       backupApproverGroup: String(body.backupApproverGroup || '').trim(),
+      operationClasses: this.words(body.operationClasses),
       expiresAt: new Date(Date.now() + body.expiresInDays * DAY_MS)
         .toISOString()
     }, { actor: me.username, through: 'portal' });

@@ -320,7 +320,8 @@ const NOT_ADMIN = 'An agent does not administer the register.';
 const NOT_OWNER = 'The agent\'s owner is not an active person.';
 
 const OPERATOR = 'An operator cannot change the owner, the deputy, the ' +
-  'sponsor, or the operators.';
+  'sponsor, the operators, or what the agent may never or only with an ' +
+  'approval do.';
 
 const NOT_SPONSORED = 'The sponsor is not an enabled person in this realm.';
 
@@ -2533,7 +2534,10 @@ class Agents {
         held.operators.join('\n');
       if (owner.dn !== held.owner || sponsor.dn !== held.sponsor ||
           operatorsChanged ||
-          governed.value.deputy !== held.governance.deputy) {
+          ['deputy', 'forbiddenOperations', 'forbiddenResources',
+           'operationClasses'].some((one) =>
+            String((governed.value as Json)[one]) !==
+              String((held.governance as Json)[one]))) {
         const refused = this.refuse('STS-AGENT-0064', OPERATOR);
         log.debug("Leaving Agents.update(). Operator.");
         return refused;
@@ -2611,9 +2615,10 @@ class Agents {
       'capabilities'].filter(function (field): boolean {
         return String((next as Json)[field]) !==
           String((held as Json)[field]);
-      }).concat(['validFrom', 'autonomyLevel'].filter(function (field) {
-        return (next.governance as Json)[field] !==
-          (held.governance as Json)[field];
+      }).concat(['validFrom', 'autonomyLevel', 'forbiddenOperations',
+        'forbiddenResources', 'operationClasses'].filter(function (field) {
+        return String((next.governance as Json)[field]) !==
+          String((held.governance as Json)[field]);
       }));
     if (changed.length) {
       this.recorded('agent.update', held.identifier, actor.name,

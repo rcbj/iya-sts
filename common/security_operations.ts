@@ -77,6 +77,10 @@ const SECURITY_GROUP_SETTING = 'admin.securityGroup';
 // The setting that makes an agent's use need a current attestation (#3028).
 const ATTESTATION_SETTING = 'agents.requireAttestation';
 
+// The settings that say what no agent does, and what one does alone (#3028).
+const OPERATION_SETTINGS = ['agents.operationClasses',
+  'agents.neverOperations', 'agents.neverResources'];
+
 // The console pages a security change can be a write of — every `case` of
 // `classify()`. A caller may skip reading a body for any other page.
 const PATHS = Object.freeze(['/admin/policies', '/admin/config',
@@ -132,7 +136,7 @@ interface SecurityHooks {
  */
 interface SecurityChange {
   kind: 'policy' | 'reference' | 'role' | 'holder' |
-    'attestation';
+    'attestation' | 'agent-operations';
   detail: string;
 }
 
@@ -457,6 +461,10 @@ class SecurityOperations {
       answer = { kind: 'attestation', detail: ATTESTATION_SETTING +
                  ' decides whether an agent needs current workload ' +
                  'evidence' };
+    } else if (OPERATION_SETTINGS.some(names)) {
+      answer = { kind: 'agent-operations', detail:
+                 OPERATION_SETTINGS.filter(names)[0] + ' decides what an ' +
+                 'agent may do, and what it may do with nobody asked' };
     }
     log.debug("Leaving SecurityOperations.settingChange(). " +
               (answer ? answer.kind : 'neither'));

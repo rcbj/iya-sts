@@ -91,12 +91,13 @@ const ADMIN_ACTION = 'urn:sts:xacml:admin-action';
 
 /** What a list of this policy's parameters is when nobody changed it. */
 const DEFAULTS = {
-  agent: 'read, runDrill, update, activate, suspend, resume, restrict, expire, ' +
-    'revoke, terminate, issueCredential, rotateCredential, ' +
+  agent: 'read, runDrill, update, activate, suspend, resume, restrict, ' +
+    'expire, revoke, terminate, issueCredential, rotateCredential, ' +
     'activateCredential, suspendCredential, revokeCredential, ' +
     'attestWorkload, quarantine, askSponsor',
   host: 'read, place, restore, update',
-  operator: 'owner, deputy, sponsor, operators, owners'
+  operator: 'owner, deputy, sponsor, operators, owners, ' +
+    'forbiddenOperations, forbiddenResources, operationClasses'
 };
 
 /** The template's parameters these rules read. */
@@ -113,9 +114,10 @@ const PARAMETERS = [
   { name: 'operatorProtectedAttributes',
     label: 'What an operator may not change',
     dflt: DEFAULTS.operator, type: 'list',
-    help: 'Comma- or newline-separated: `owner`, `deputy`, `sponsor` and ' +
-          '`operators` of an agent, `owners` and `operators` of an agent ' +
-          'host. An operator is a person listed as one who is neither its ' +
+    help: 'Comma- or newline-separated: `owner`, `deputy`, `sponsor`, ' +
+          '`operators`, `forbiddenOperations`, `forbiddenResources` and ' +
+          '`operationClasses` of an agent, `owners` and `operators` of an ' +
+          'agent host. An operator is a person listed as one who is neither its ' +
           'owner nor an administrator.' },
   { name: 'forbidLiftingOwnHold',
     label: 'Refuse a person who lifts the hold on themselves',
@@ -334,6 +336,10 @@ class AgentAdminRules {
           act('askSponsor')))],
       ['operator-operators', 'An operator does not change the operators.',
         and(operatorOnly, guards('operators'))],
+      ['operator-limits', 'An operator does not change what the agent may ' +
+        'never do, or only with an approval.',
+        and(operatorOnly, guards('forbiddenOperations', 'forbiddenResources',
+                                 'operationClasses'))],
       ['owner-only', 'An operator does not run a shutdown drill.',
         and(operatorOnly, act('runDrill'))],
       ['last-owner', 'The last owner is not taken off.',
