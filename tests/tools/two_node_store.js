@@ -89,7 +89,8 @@ async function open(dir) {
     dump: function () {
       const out = new Map();
       db.log.filter(function (one) {
-        return one.kind === 'minted';
+        // A counter's row is each process's own, and logged as such.
+        return one.kind === 'minted' || one.kind === 'minted-own';
       }).forEach(function (one) {
         const at = one.key.indexOf('.');
         const handle = plain(one.key.slice(0, at));
@@ -101,6 +102,7 @@ async function open(dir) {
         if (row) {
           out.set([handle, one.realm, name].join('\n'), {
             handle: handle, realm: one.realm, name: name, origin: one.origin,
+            kind: one.kind,
             body: keystore.open(row.body, 'minted-rows') });
         }
       });
@@ -115,7 +117,8 @@ async function open(dir) {
           handle: one.handle, realm: one.realm, key: column,
           body: keystore.seal(one.body, 'minted-rows') });
         await minted.applyChange({ realm: one.realm, origin: one.origin,
-          kind: 'minted', key: Buffer.from(one.handle).toString('base64url') +
+          kind: one.kind,
+          key: Buffer.from(one.handle).toString('base64url') +
             '.' + Buffer.from(one.name).toString('base64url') });
       }
     },

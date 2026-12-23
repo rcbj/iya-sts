@@ -40,6 +40,7 @@ const ACTS = 200;
 function metricsOf(present) {
   log.debug("Entering metricsOf().");
   const Metrics = require('../common/agent_metrics').constructor;
+  require('../common/agent_hosts');
   const request = { stsAgentHostSession: 'hs-one' };
   const metrics = new Metrics({
     request: function () {
@@ -91,8 +92,8 @@ async function first(t, node, handed) {
 
 async function second(t, node, handed) {
   log.debug("Entering second().");
-  await node.take(handed.shared);
   const metrics = metricsOf(3);
+  await node.take(handed.shared);
   metrics.registered('agent-3');
   for (let i = 0; i < ACTS; i += 1) {
     metrics.record('tokensIssued', i % 2 ? 'agent-1' : 'agent-3');
@@ -126,9 +127,11 @@ async function second(t, node, handed) {
 
 async function third(t, node, handed) {
   log.debug("Entering third().");
+  // The stores are declared before anything arrives, as in the service.
+  const metrics = metricsOf(3);
   await node.take(handed.second);
   await node.take(handed.first);
-  const after = metricsOf(3).report();
+  const after = metrics.report();
   t.check(JSON.stringify(after) === JSON.stringify(handed.figures),
           '3. a process started later answers the same figures',
           JSON.stringify([after, handed.figures]));

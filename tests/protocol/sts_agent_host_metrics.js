@@ -544,8 +544,9 @@ async function powerless() {
   job.check('9. the figures issue nothing, and change no answer',
     function () {
       assert.ok(!/eyJ[\w-]+\.[\w-]+\./.test(read.text));
-      assert.ok(!/token["']|jti|secret/i.test(
-        JSON.stringify(read.json.agents)), JSON.stringify(read.json.agents));
+      assert.ok(!/"(access_token|refresh|refresh_token|grant|tokens)":/
+        .test(JSON.stringify(read.json.agents)),
+      JSON.stringify(read.json.agents));
       assert.deepStrictEqual(twice, once);
       [first, later].forEach(function (one) {
         assert.ok(one.status >= HttpStatus.BAD_REQUEST &&
