@@ -77,6 +77,16 @@ impl FrontChannel {
             .as_bool()
     }
 
+    /// `contentSecurityPolicyFor()`: a page that frames these, and no other
+    /// address.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn content_security_policy_for(&self, rows: &[Value]) -> String {
+        let origins = self.frame_origins_of(rows).join(" ");
+        let framed = [("frame-src", Some(origins.as_str()))];
+        let relaxed = if origins.is_empty() { &[][..] } else { &framed };
+        sts_http::csp::content_security_policy(relaxed)
+    }
+
     fn row(&self, client_id: &str, was: &Value, sid: &str, at: &str) -> Value {
         let client = self.clients.client_config_of(client_id);
         let stored = or_empty(client.get("frontchannel_logout_uri"));

@@ -69,6 +69,7 @@ use sts_scim::store::{
 };
 use tokio::runtime::Handle;
 
+use crate::admin_api::remote_peps::Designator;
 use crate::admin_api::{groups, LiveDir, PersonWriter};
 use crate::family::{prefers_json, Door, Family, Shared};
 use crate::family_policy::PersonAttributes;
@@ -255,6 +256,20 @@ impl People {
             self.shared.deps.audit.audit(&row);
         }
         Ok(stored)
+    }
+
+    // Who makes a member of the remote PEPs' group a service account.
+    fn remote_peps(&self) -> Designator {
+        let deps = &self.shared.deps;
+        Designator {
+            dir: self.shared.door.dir().clone(),
+            settings: deps.settings.clone(),
+            mode: deps.mode.clone(),
+            secrets: deps.persistence.cluster_secrets(),
+            credentials: deps.credentials.clone(),
+            logout: deps.logout.clone(),
+            audit: deps.audit.clone(),
+        }
     }
 
     // `accountState.endEverything()`: what somebody holds, ended.
@@ -924,6 +939,8 @@ impl Directory for People {
         by: &Caller,
         still: Still<'_>,
     ) -> Result<bool, WriteRefused> {
+        let peps = self.remote_peps();
+        let designated = RefCell::new(Vec::new());
         let write = |claimed: &str| {
             self.door().act(
                 |dir| {
@@ -947,6 +964,7 @@ impl Directory for People {
                     let _who = ProtectedFields::enter(principal);
                     let _claim = (!claimed.is_empty())
                         .then(|| RosterClaim::hold(claimed));
+                    let before = peps.before(&tree, r, dn);
                     groups::write_group(
                         &self.shared.deps.settings,
                         &mut tree,
@@ -955,8 +973,10 @@ impl Directory for People {
                         pairs_of(attributes),
                         "scim",
                     )
-                    .map(|_| made)
-                    .map_err(group_refusal)
+                    .map_err(group_refusal)?;
+                    *designated.borrow_mut() =
+                        peps.joined(&mut tree, r, dn, &before);
+                    Ok(made)
                 },
                 || NotWritten::Refused(WriteRefused::Changed),
             )
@@ -977,7 +997,10 @@ impl Directory for People {
             Outcome::ok(answer)
         });
         match last.into_inner() {
-            Some(Ok(made)) => Ok(made),
+            Some(Ok(made)) => {
+                peps.told(designated.into_inner());
+                Ok(made)
+            }
             Some(Err(NotWritten::Refused(why))) => Err(why),
             Some(Err(NotWritten::NeedsClaim(_))) | None => {
                 Err(WriteRefused::Roster(Reason {
@@ -1717,16 +1740,7 @@ impl Sessions for Credentials {
 impl Access for Credentials {
     // `scopePolicy.declares()`.
     fn declares(&self, application: &str, scope: &str) -> bool {
-        let scopes = &self.shared.registers.scopes;
-        if !scopes.delegated_permission_api_of(scope).is_empty() {
-            return scopes
-                .delegated_permission_scopes(application)
-                .iter()
-                .any(|s| s == scope);
-        }
-        scopes
-            .declared_scopes(application)
-            .is_some_and(|held| held.iter().any(|s| s == scope))
+        self.shared.declares(application, scope)
     }
     fn console_groups(&self, name: &str) -> Vec<String> {
         self.people.rbac().roles_of(name)["groups"]

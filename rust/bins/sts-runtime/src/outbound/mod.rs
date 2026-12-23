@@ -37,7 +37,7 @@ mod tls;
 use std::collections::HashMap;
 use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
-use std::pin::{pin, Pin};
+use std::pin::pin;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -186,6 +186,19 @@ pub struct Tls {
     /// included. The fetches that ANSWER that question turn it off, or one
     /// would wait for itself.
     pub assess: bool,
+    /// One authority alone, of those one root signed.
+    pub pin: Option<Pin>,
+}
+
+/// A server that chains to `root` is accepted only where `issuing` signed
+/// its certificate; one of another root is not asked about. Both are the
+/// SHA-256 of the certificate in hex, and `code` and `why` say a refusal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pin {
+    pub root: String,
+    pub issuing: String,
+    pub code: ErrorCode,
+    pub why: &'static str,
 }
 
 /// An answer, whatever its status.
@@ -284,6 +297,7 @@ struct Server {
     only: Option<Anchors>,
     /// Its chain and not its name.
     any_name: bool,
+    pin: Option<Pin>,
 }
 
 /// Connections open and being opened, by destination.
@@ -388,46 +402,46 @@ pub struct Connection {
 
 impl AsyncRead for Connection {
     fn poll_read(
-        mut self: Pin<&mut Self>,
+        mut self: std::pin::Pin<&mut Self>,
         cx: &mut Context<'_>,
         into: &mut ReadBuf<'_>,
     ) -> Poll<std::io::Result<()>> {
         match &mut self.socket {
-            Socket::Plain(s) => Pin::new(s).poll_read(cx, into),
-            Socket::Tls(s) => Pin::new(s).poll_read(cx, into),
+            Socket::Plain(s) => std::pin::Pin::new(s).poll_read(cx, into),
+            Socket::Tls(s) => std::pin::Pin::new(s).poll_read(cx, into),
         }
     }
 }
 
 impl AsyncWrite for Connection {
     fn poll_write(
-        mut self: Pin<&mut Self>,
+        mut self: std::pin::Pin<&mut Self>,
         cx: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<std::io::Result<usize>> {
         match &mut self.socket {
-            Socket::Plain(s) => Pin::new(s).poll_write(cx, bytes),
-            Socket::Tls(s) => Pin::new(s).poll_write(cx, bytes),
+            Socket::Plain(s) => std::pin::Pin::new(s).poll_write(cx, bytes),
+            Socket::Tls(s) => std::pin::Pin::new(s).poll_write(cx, bytes),
         }
     }
 
     fn poll_flush(
-        mut self: Pin<&mut Self>,
+        mut self: std::pin::Pin<&mut Self>,
         cx: &mut Context<'_>,
     ) -> Poll<std::io::Result<()>> {
         match &mut self.socket {
-            Socket::Plain(s) => Pin::new(s).poll_flush(cx),
-            Socket::Tls(s) => Pin::new(s).poll_flush(cx),
+            Socket::Plain(s) => std::pin::Pin::new(s).poll_flush(cx),
+            Socket::Tls(s) => std::pin::Pin::new(s).poll_flush(cx),
         }
     }
 
     fn poll_shutdown(
-        mut self: Pin<&mut Self>,
+        mut self: std::pin::Pin<&mut Self>,
         cx: &mut Context<'_>,
     ) -> Poll<std::io::Result<()>> {
         match &mut self.socket {
-            Socket::Plain(s) => Pin::new(s).poll_shutdown(cx),
-            Socket::Tls(s) => Pin::new(s).poll_shutdown(cx),
+            Socket::Plain(s) => std::pin::Pin::new(s).poll_shutdown(cx),
+            Socket::Tls(s) => std::pin::Pin::new(s).poll_shutdown(cx),
         }
     }
 }
@@ -525,6 +539,28 @@ impl OutboundDoor {
                 pems,
             }),
             any_name: false,
+            pin: None,
+        };
+        self.ask(ask, server).await
+    }
+
+    /// The same, the server held to `pin` besides. By the family's anchors
+    /// where no certificate is given.
+    #[tracing::instrument(level = "debug", skip_all, fields(what = ask.family.what))]
+    pub async fn send_pinned(
+        &self,
+        ask: Ask<'_>,
+        pems: Vec<String>,
+        pin: Option<Pin>,
+    ) -> Result<Answer, Unanswered> {
+        let only = (!pems.is_empty()).then_some(Anchors {
+            system: false,
+            pems,
+        });
+        let server = Server {
+            only,
+            any_name: false,
+            pin,
         };
         self.ask(ask, server).await
     }
@@ -546,8 +582,15 @@ impl OutboundDoor {
         let server = Server {
             only,
             any_name: true,
+            pin: None,
         };
         self.ask(ask, server).await
+    }
+
+    /// Which hosts may be dialled.
+    // Hot path: an accessor.
+    pub fn hosts(&self) -> &Hosts {
+        &self.parts.hosts
     }
 
     /// The policy of every family's requests.
@@ -644,6 +687,7 @@ impl OutboundDoor {
                 verify,
                 identity: ask.identity,
                 assess: true,
+                pin: server.pin,
             })
         } else {
             None
@@ -971,6 +1015,7 @@ fn trusting(trust: ports::TlsTrust) -> Tls {
         }),
         identity: None,
         assess: false,
+        pin: None,
     }
 }
 

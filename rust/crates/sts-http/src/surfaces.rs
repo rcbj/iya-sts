@@ -724,8 +724,8 @@ const DESCRIPTION: &str = "/description.js";
 
 /// The families whose description page loads `<family>/description.js`.
 // `/xacml/description.js` is not here: everything under `/xacml` is behind
-// the XACML family's client-certificate gate, which that family's phase
-// ports with the route.
+// the XACML family's client-certificate gate, so that family serves it
+// ([`SurfaceHost::description_script`]).
 const DESCRIBED: &[&str] = &["saml2", "saml11", "ssf", "scim", "spiffe"];
 
 /// The surfaces' stylesheets, held to Node's bytes by the harness.
@@ -827,6 +827,7 @@ impl SurfaceHost {
         // one bundle.
         let described: Vec<String> = DESCRIBED
             .iter()
+            .chain(&["xacml"])
             .map(|family| format!("/{}/description.js", family))
             .collect();
         let served = bundles
@@ -915,6 +916,14 @@ impl SurfaceHost {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn shells(&self) -> &Shells {
         &self.shells
+    }
+
+    /// `DescriptionPages.script()`: the description pages' script, for a
+    /// family that serves it behind a gate of its own.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn description_script(&self, request: &HeaderMap) -> Option<Response> {
+        let file = self.bundles.built(DESCRIPTION)?;
+        Some(files::send_file(request, &file, "application/javascript"))
     }
 
     fn gates(&self) -> Arc<dyn SurfaceGates> {

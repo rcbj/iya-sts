@@ -111,6 +111,13 @@ pub(crate) struct Holder<'a> {
     pub mail: &'a str,
 }
 
+/// Who keeps rows of its own in step with the directory's entries. It is
+/// told inside the writer's unit, so what it writes stands or falls with
+/// the entry.
+pub(crate) trait Follower: Send + Sync {
+    fn wrote(&self, realm: &str, writes: &[EntryWrite]);
+}
+
 // A hot path (asked of every entry written), so it carries no span.
 /// The address an entry had, and the one it has now, where they differ. An
 /// entry that is gone, or had none, has nobody to tell.
@@ -132,6 +139,8 @@ struct Heard {
     /// The mail channel, which tells the person: of the entries written,
     /// only those whose address moved.
     mail: OnceLock<Arc<dyn Hears>>,
+    /// Those that keep rows of their own.
+    follower: OnceLock<Arc<dyn Follower>>,
 }
 
 /// The one place every register and the directory say it.
@@ -152,6 +161,14 @@ impl Signals {
     pub(crate) fn mailed_by(&self, listener: Arc<dyn Hears>) {
         if self.0.mail.set(listener).is_err() {
             tracing::warn!("the account signals have their channel already");
+        }
+    }
+
+    /// Installs the follower of the entries, at start; the first one stays.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn followed_by(&self, follower: Arc<dyn Follower>) {
+        if self.0.follower.set(follower).is_err() {
+            tracing::warn!("the entries have their follower already");
         }
     }
 
@@ -253,6 +270,9 @@ pub(crate) fn because<R>(reason: &str, work: impl FnOnce() -> R) -> R {
 
 impl WriteObserver for Signals {
     fn wrote(&self, realm: &str, writes: Vec<EntryWrite>) {
+        if let Some(follower) = self.0.follower.get() {
+            follower.wrote(realm, &writes);
+        }
         self.say(Change::Entries {
             realm: realm.to_string(),
             writes,

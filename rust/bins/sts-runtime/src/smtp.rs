@@ -302,6 +302,7 @@ impl Relay {
             verify: Verify::Against(anchors),
             identity,
             assess: true,
+            pin: None,
         })
     }
 

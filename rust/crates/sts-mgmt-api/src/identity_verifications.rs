@@ -21,7 +21,7 @@ use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_oauth::identity_assurance::{
-    canonical, DEMO_FRAMEWORK, VERIFIABLE_CLAIMS,
+    canonical, parse_ms, DEMO_FRAMEWORK, VERIFIABLE_CLAIMS,
 };
 use sts_registers::js::{len_utf16, slice_utf16, string, trim};
 
@@ -600,11 +600,23 @@ pub fn record(
              have verified."
         ));
     }
+    added("admin", by, &verification, &current.values, held, now_ms)
+}
+
+// `add()`: one record in front of those held.
+fn added(
+    source: &str,
+    by: &str,
+    verification: &Json,
+    claims: &Map<String, Json>,
+    held: &[Json],
+    now_ms: i64,
+) -> Result<(Json, Vec<Json>), String> {
     let id = sts_crypto::random::or_stop(sts_crypto::random::random_uuid());
     let one = json!({
         "id": id, "recorded": iso(now_ms, "%Y-%m-%dT%H:%M:%S%.3fZ"),
-        "source": "admin", "by": by, "verification": verification,
-        "claims": current.values,
+        "source": source, "by": by, "verification": verification,
+        "claims": claims,
     });
     if one.to_string().len() > MAX_RECORD_BYTES {
         return Err(format!(
@@ -615,6 +627,158 @@ pub fn record(
     all.extend_from_slice(held);
     all.truncate(MAX_RECORDS);
     Ok((one, all))
+}
+
+/// What a sign-in verified (`recordAutomatic()`'s `facts`).
+#[derive(Clone, Debug)]
+pub enum Verified<'a> {
+    /// A credential from a wallet, and its format or ''.
+    Wallet { format: &'a str },
+    /// A client certificate; `not_before` as a date-time, or null.
+    Certificate {
+        issuer: &'a str,
+        serial: &'a str,
+        not_before: &'a Json,
+    },
+}
+
+const WALLET_RECORD_TYPE: &str = "urn:sts:verifiable-credential";
+const CERTIFICATE_SIGNATURE_TYPE: &str = "urn:sts:x509-client-certificate";
+
+/// `recordAutomatic()`: this service's own verification after a sign-in,
+/// of the claims `presented` that the entry agrees with, under the first
+/// framework. It takes the place of the sign-in's earlier one. `Err` says
+/// why nothing is recorded.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn automatic(
+    by: &Verified<'_>,
+    presented: &Map<String, Json>,
+    framework: Option<&str>,
+    held: &[Json],
+    now_ms: i64,
+    current: impl FnOnce(&[String]) -> Current,
+) -> Result<(Json, Vec<Json>), String> {
+    let framework = framework.ok_or("no trust framework is configured")?;
+    let names: Vec<String> = presented
+        .keys()
+        .filter(|name| VERIFIABLE_CLAIMS.contains(&name.as_str()))
+        .cloned()
+        .collect();
+    let now_held = if names.is_empty() {
+        Map::new()
+    } else {
+        current(&names).values
+    };
+    let agreed: Map<String, Json> = now_held
+        .into_iter()
+        .filter(|(name, value)| {
+            canonical(Some(value)) == canonical(presented.get(name))
+        })
+        .collect();
+    if agreed.is_empty() {
+        return Err("the sign-in verified no claim the entry holds".into());
+    }
+    let now = iso(now_ms, "%Y-%m-%dT%H:%M:%SZ");
+    let named = |text: &str| match slice_utf16(text, 512) {
+        text if text.is_empty() => "unknown".to_string(),
+        text => text,
+    };
+    let (source, evidence) = match by {
+        Verified::Wallet { format } => {
+            let mut record = json!({
+                "type": WALLET_RECORD_TYPE,
+                "source": { "name": "this service's credential issuer" },
+            });
+            if !format.is_empty() {
+                record["format"] = json!(format);
+            }
+            let one = json!({
+                "type": "electronic_record",
+                "check_details": [{ "check_method": "vcrypt" }],
+                "time": now, "record": record,
+            });
+            ("wallet", one)
+        }
+        Verified::Certificate {
+            issuer,
+            serial,
+            not_before,
+        } => {
+            let mut one = json!({
+                "type": "electronic_signature",
+                "signature_type": CERTIFICATE_SIGNATURE_TYPE,
+                "issuer": named(issuer), "serial_number": named(serial),
+            });
+            if is_date_time(not_before) {
+                one["created_at"] = (*not_before).clone();
+            }
+            ("certificate", one)
+        }
+    };
+    let verification = json!({
+        "trust_framework": framework, "time": now, "evidence": [evidence],
+    });
+    let others: Vec<Json> = held
+        .iter()
+        .filter(|one| one["source"] != source)
+        .cloned()
+        .collect();
+    let by = "the sign-in";
+    added(source, by, &verification, &agreed, &others, now_ms)
+}
+
+/// `verifiedAt()`: when a record was verified, else recorded; 0 when
+/// neither reads.
+// A hot path (every record of a person), so it carries no span.
+pub fn verified_at(record: &Json) -> i64 {
+    let at =
+        |value: &Json| value.as_str().and_then(parse_ms).filter(|at| *at > 0);
+    at(&record["verification"]["time"])
+        .or_else(|| at(&record["recorded"]))
+        .unwrap_or(0)
+}
+
+/// `holdsEvidence()`.
+// A hot path (every record of a person), so it carries no span.
+pub fn holds_evidence(record: &Json) -> bool {
+    let evidence = record["verification"]["evidence"].as_array();
+    evidence.is_some_and(|all| !all.is_empty())
+}
+
+/// `oldestEvidence()`: when the oldest record that still holds evidence was
+/// verified; `None` when none holds any. A time that does not read is 1.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn oldest_evidence(records: &[Json]) -> Option<i64> {
+    let holding = records.iter().filter(|one| holds_evidence(one));
+    holding.map(|one| verified_at(one).max(1)).min()
+}
+
+/// `expireEvidence()`: the evidence off every record verified at or before
+/// `cutoff_ms`. What a released claim stands on stays, and the record says
+/// when its evidence went. The ids of the records it left, and the list.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn without_evidence(
+    records: &[Json],
+    cutoff_ms: i64,
+    now_ms: i64,
+) -> (Vec<String>, Vec<Json>) {
+    let mut removed = Vec::new();
+    let stamp = iso(now_ms, "%Y-%m-%dT%H:%M:%SZ");
+    let after = records.iter().map(|one| {
+        let at = verified_at(one);
+        let mut one = one.clone();
+        if !holds_evidence(&one) || at <= 0 || at > cutoff_ms {
+            return one;
+        }
+        if let Some(kept) = one["verification"].as_object_mut() {
+            kept.remove("evidence");
+        }
+        one["evidenceRemoved"] = json!(stamp);
+        removed.push(one["id"].as_str().unwrap_or("").to_string());
+        one
+    });
+    let after = after.collect();
+    (removed, after)
 }
 
 /// `assuranceOf()`: a person's identity assurance level.

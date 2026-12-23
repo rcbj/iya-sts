@@ -1750,7 +1750,8 @@ impl KeySet {
     /// Not here yet: the signer groups' keys (#68) and the pinned keys
     /// (#263), which no set this runtime makes holds; a Node set holding
     /// them verifies here only what its per-algorithm keys signed.
-    fn own_candidates_for(
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn own_candidates_for(
         &self,
         alg: &str,
         eddsa_curve: &str,

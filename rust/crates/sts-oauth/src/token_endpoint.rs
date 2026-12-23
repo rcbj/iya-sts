@@ -65,7 +65,9 @@ pub mod ciba_grant;
 pub mod device;
 pub mod exchange;
 mod exchange_assertion;
+mod native_sso;
 pub mod pre_authorized;
+pub mod proxied;
 
 /// What a token request is.
 #[derive(Debug, Clone, Default)]
@@ -321,6 +323,9 @@ pub struct TokenEndpoint {
     pub servers:
         Option<Arc<crate::authorization_servers::AuthorizationServers>>,
     pub sightings: crate::sightings::SightingsSlot,
+    /// The register of devices; `None` recognises none, and Native SSO is
+    /// then refused.
+    pub registered: Option<Arc<crate::registered_devices::RegisteredDevices>>,
 }
 
 /// `credentials.verifyAsync()` and `mechanismsFor()` for the password
@@ -1361,6 +1366,13 @@ impl TokenEndpoint {
                     "set_id": set_id, "access_token": out.access_token,
                     "code": f.code, "scope": f.scope,
                     "session_authenticated": f.session_authenticated,
+                    "device_id": self.device_claim(&Mint {
+                        client_id: f.client_id.clone(),
+                        username: s(f.user.get("username")),
+                        session_id: f.session_id.clone(),
+                        grant: f.grant.clone(),
+                        ..Mint::default()
+                    }),
                 });
                 if let Some(state) = &f.state {
                     facts["state"] = json!(state);
@@ -2851,6 +2863,7 @@ impl TokenEndpoint {
         // Before the policy is asked: a role may be held by an
         // authenticated application alone.
         opts.client_authenticated = issuing.observed_authenticated;
+        opts.device = self.device_of(issuing, &opts, "");
         let subject = opts.issuance_subject();
         if let Err(refused) = crate::issuance::check_tokens(
             self.issuance.as_ref(),
@@ -2866,6 +2879,7 @@ impl TokenEndpoint {
                 } else {
                     &opts.decided_on_session
                 },
+                device: &opts.device,
             },
             opts.with_refresh,
         ) {
@@ -3152,6 +3166,14 @@ impl TokenEndpoint {
                 .await?;
             body.insert("refresh_token".into(), json!(refresh));
         }
+        let (secret, device) = self.device_secret_for(opts, issuing).await;
+        if !secret.is_empty() {
+            body.insert("device_secret".into(), json!(secret));
+        }
+        let opts = &Mint {
+            device,
+            ..opts.clone()
+        };
         let exchange_without_openid = opts.id_token_follows_issued
             && !plan.scope.split_whitespace().any(|w| w == "openid");
         if scope.split_whitespace().any(|w| w == "openid")
@@ -3181,6 +3203,8 @@ impl TokenEndpoint {
                     "requested_claims": self.id_token_requested(opts),
                     "ciba_auth_req_id": opts.ciba_auth_req_id,
                     "refresh_token": body.get("refresh_token"),
+                    "device_secret": secret,
+                    "device_id": self.device_claim(opts),
                 });
                 if let Some(id) = ids.id_token(base, &issuing_facts).await {
                     body.insert("id_token".into(), json!(id));
@@ -3526,6 +3550,10 @@ impl TokenEndpoint {
         if !opts.act.is_null() {
             payload.insert("act".into(), opts.act.clone());
         }
+        let device = self.device_claim(opts);
+        if !device.is_empty() {
+            payload.insert("device_id".into(), json!(device));
+        }
         // RFC 8693 SECTION 4.4's `may_act` (#108; #186): the one party the
         // subject named as authorized to act for them — by the `urn:uuid:`
         // subject where the token has one, by the client for a
@@ -3821,6 +3849,10 @@ struct Mint {
     grant_details: Json,
     /// The longest its details let the access token live, in seconds.
     most_s: Option<f64>,
+    /// The registered device the request proved, `Null` for none.
+    device: Json,
+    /// Native SSO's secret: the one the second application exchanged.
+    device_secret: String,
 }
 
 impl Mint {

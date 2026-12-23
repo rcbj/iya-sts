@@ -44,10 +44,13 @@ use crate::admin_api::LiveDir;
 use crate::family::Shared;
 use crate::family_kerberos::basics::setting_json;
 
+mod authorization;
+mod cached;
 mod certification;
 pub(crate) mod enrolment;
 mod one_key;
 
+pub(crate) use authorization::Authorizing;
 pub(crate) use certification::Certifier;
 use one_key::{InAct, Keys};
 
@@ -85,6 +88,7 @@ pub(crate) struct Register {
     authority: OnceLock<Arc<Authority>>,
     /// `devices.challenges`, which EST declares: its nonces are rows of it.
     challenges: OnceLock<RealmMap<Json>>,
+    counters: OnceLock<cached::Counters>,
 }
 
 /// An act on the register, over a copy of the directory.
@@ -114,6 +118,7 @@ impl Register {
             shared: OnceLock::new(),
             authority: OnceLock::new(),
             challenges: OnceLock::new(),
+            counters: OnceLock::new(),
         })
     }
 
@@ -381,6 +386,7 @@ impl Register {
         let most = self.settings.value_of("devices.eventsKept").as_int();
         let most = usize::try_from(most).unwrap_or(1).max(1);
         let events = self.events.clone();
+        let counters = self.counters.get().cloned();
         unit::after_commit(move || {
             let events = events.in_realm(&realm::current_id());
             if events.len() <= most {
@@ -391,8 +397,12 @@ impl Register {
                 let at = |row: &Json| row["at"].as_f64().unwrap_or(0.0);
                 at(a).total_cmp(&at(b))
             });
-            for (key, _) in all.iter().take(all.len() - most) {
+            let over = all.len() - most;
+            for (key, _) in all.iter().take(over) {
                 events.delete(key);
+            }
+            if let Some(counters) = counters {
+                counters.events.evicted(over);
             }
         });
     }
@@ -730,4 +740,24 @@ pub(crate) fn people_gone(
         })
         .map(|was| was.dn.clone())
         .collect()
+}
+
+/// The lifecycle of no realm but the default one, for a test's store.
+#[cfg(test)]
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn tests_lifecycle() -> Arc<sts_core::realm_lifecycle::RealmLifecycle>
+{
+    let settings =
+        Arc::new(Settings::new(serde_json::json!({}), Default::default()));
+    let mode = Mode::shared(settings.clone());
+    sts_core::realm_lifecycle::RealmLifecycle::new(
+        Arc::new(RealmRegistry::new(Arc::new(
+            sts_core::realm::SettingsEnvironment::new(
+                settings.clone(),
+                Vec::new(),
+            ),
+        ))),
+        settings,
+        mode,
+    )
 }

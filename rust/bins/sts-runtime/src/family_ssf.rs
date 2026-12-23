@@ -63,7 +63,8 @@ use sts_ssf::receivers::{ArrivalRefusal, SURFACES};
 use sts_ssf::streams::{self, StreamStore as _};
 use tokio::runtime::Handle;
 
-use crate::family::{Family, Shared};
+use crate::family::{Family, Opened, Shared};
+use crate::family_oid4vc::keys::Keys;
 use dial::{Door, Partners};
 use here::Here;
 use own::Pushed;
@@ -74,6 +75,8 @@ use wire::{broken, document, empty, Arrived};
 /// Shared Signals.
 pub struct Ssf {
     shared: Arc<Shared>,
+    /// The realm's signing keys and their certificates.
+    keys: Arc<Keys>,
     stores: Arc<Stores>,
     pushes: Arc<Pushes>,
     partners: Arc<Partners>,
@@ -93,6 +96,7 @@ impl Ssf {
         let stores = Stores::declare(&shared.deps);
         shared.partner_blocks.get_or_init(|| stores.blocks.clone());
         let ssf = Arc::new(Ssf {
+            keys: Keys::over(&shared.deps),
             stores,
             pushes: Arc::new(Pushes::through(Arc::new(Door(
                 shared.deps.trust.outbound.clone(),
@@ -126,6 +130,7 @@ impl Ssf {
     fn here(&self, channel: &'static str) -> Here {
         Here {
             shared: self.shared.clone(),
+            keys: self.keys.clone(),
             stores: self.stores.clone(),
             pushes: self.pushes.clone(),
             partners: self.partners.clone(),
@@ -391,6 +396,10 @@ impl Here {
 impl Family for Ssf {
     fn name(&self) -> &'static str {
         "ssf"
+    }
+
+    fn opened(&self, services: &Opened) {
+        self.keys.opened(services);
     }
 
     fn administers(&self, name: &str) -> bool {

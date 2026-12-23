@@ -92,6 +92,7 @@ fn build(version: &str) -> Built {
         attested: Arc::new(sts_authn_api::passkey_wiring::NoMetadata),
         backchannel: None,
         devices: None,
+        binding: None,
         gate: Arc::new(gate::Gate::Everybody),
         transactions: sts_transactions::Transactions::new(
             sts_transactions::Parts::alone(settings.clone()),

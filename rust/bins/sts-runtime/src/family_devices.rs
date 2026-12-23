@@ -62,6 +62,7 @@ fn no(of: &Refused, page: bool) -> Answered {
 impl Devices {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn family(shared: Arc<Shared>) -> Arc<dyn Family> {
+        shared.deps.devices.cached_in(&shared.deps.caches);
         Arc::new(Devices { shared })
     }
 

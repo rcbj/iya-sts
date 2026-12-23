@@ -739,6 +739,7 @@ async fn the_code_flow() {
                 clock.clone(),
             )),
             register: register.clone(),
+            registered: None,
             status: Arc::new(
                 sts_oauth::token_endpoint::LocalStatusList::default(),
             ),

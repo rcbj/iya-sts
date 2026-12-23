@@ -45,9 +45,6 @@ impl LogoutChannels for Channels {
 
     /// The service's policy, with `frame-src` for the frames drawn.
     fn content_security_policy_for(&self, rows: &[Value]) -> String {
-        let origins = self.front.frame_origins_of(rows).join(" ");
-        let framed = [("frame-src", Some(origins.as_str()))];
-        let relaxed = if origins.is_empty() { &[][..] } else { &framed };
-        sts_http::csp::content_security_policy(relaxed)
+        self.front.content_security_policy_for(rows)
     }
 }

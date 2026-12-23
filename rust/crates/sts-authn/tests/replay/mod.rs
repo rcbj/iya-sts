@@ -438,19 +438,25 @@ impl SessionObserver for Replay {
 }
 
 impl DeviceBinding for Replay {
-    fn offer(&self, _response: &mut Response, session: &Value) {
+    fn offer(&self, session: &Value) -> Option<Value> {
         self.answer("deviceBound", "offer", json!(["[response]", session]));
+        None
     }
     fn honours(&self, session: &Value, request: Option<&Request>) -> bool {
         self.answer("deviceBound", "honours", json!([session, req(request)]))
             == json!(true)
     }
-    fn note_skipped(&self, session: &Value, request: Option<&Request>) {
+    fn note_skipped(
+        &self,
+        session: &Value,
+        request: Option<&Request>,
+    ) -> Option<Value> {
         self.answer(
             "deviceBound",
             "noteSkipped",
             json!([session, req(request)]),
         );
+        None
     }
     fn binding_of(&self, session: &Value) -> Value {
         self.answer("deviceBound", "bindingOf", json!([session]))

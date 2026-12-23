@@ -209,6 +209,8 @@ pub struct Judged {
     pub kept: Vec<String>,
     pub protected_refused: Vec<String>,
     pub undeclared_refused: Vec<String>,
+    /// `device_sso`, for a client not enabled for Native SSO.
+    pub native_sso_refused: Vec<String>,
     pub declared: Option<Vec<String>>,
 }
 
@@ -320,9 +322,9 @@ impl ScopePolicy {
             || self.clients.is_client_id(scope)
     }
 
-    /// `judge(scope, clientId)` under the default issuance policy. A
-    /// `device_sso` (Native SSO, #130) is refused to every client here, as
-    /// to one whose Native SSO is not enabled, until Native SSO is ported.
+    /// `judge(scope, clientId)` under the default issuance policy.
+    /// `device_sso` (Native SSO, #130) is refused in every mode to a client
+    /// that is not enabled for it.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn judge(&self, scope: &str, client_id: &str) -> Judged {
         let asked = split(scope);
@@ -341,6 +343,14 @@ impl ScopePolicy {
         let delegated = self.delegated_permission_scopes(client_id);
         let product = self.mode.current() == "product";
         for one in asked {
+            if one == "device_sso" {
+                if self.clients.native_sso_group(client_id).is_empty() {
+                    out.native_sso_refused.push(one);
+                } else {
+                    out.kept.push(one);
+                }
+                continue;
+            }
             let is_protected = protected.contains(&one);
             let is_declared =
                 if !self.delegated_permission_api_of(&one).is_empty() {
@@ -357,7 +367,6 @@ impl ScopePolicy {
             }
             let undeclared = product
                 && !is_protected
-                && one != "device_sso"
                 && !self.names_another_party(&one)
                 && !is_declared
                 && !(declared.is_none() && defaults.contains(&one));
@@ -402,6 +411,18 @@ impl ScopePolicy {
                 ),
             });
         }
+        if !judged.native_sso_refused.is_empty() {
+            return Some(ScopeRefusal {
+                code: codes::STS_OAUTH_0624,
+                description: format!(
+                    "\"device_sso\" (OpenID Connect Native SSO) is issued \
+                     in every mode only to a client an administrator has \
+                     enabled for it — oauthNativeSso TRUE and an \
+                     oauthNativeSsoGroup on its entry in ou=applications — \
+                     and {client} is not."
+                ),
+            });
+        }
         if !judged.undeclared_refused.is_empty() {
             return Some(ScopeRefusal {
                 code: codes::STS_OAUTH_0578,
@@ -432,6 +453,7 @@ impl ScopePolicy {
         let judged = self.judge(scope, client_id);
         let mut removed = judged.protected_refused.clone();
         removed.extend(judged.undeclared_refused.iter().cloned());
+        removed.extend(judged.native_sso_refused.iter().cloned());
         if removed.is_empty() {
             return scope.to_string();
         }

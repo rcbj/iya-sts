@@ -350,6 +350,25 @@ impl Sessions {
         cookie::cookie_line(name, value, &domain, self.https())
     }
 
+    /// The offer of a binding to a session whose cookie an answer sets.
+    fn offer_binding(&self, session: &mut Object) {
+        let offered = self.deps.binding.offer(&Value::Object(session.clone()));
+        if let Some(binding) = offered {
+            session.insert("dbsc".into(), binding.clone());
+            self.keep_binding(&js::or_empty(session.get("id")), binding);
+        }
+    }
+
+    fn keep_binding(&self, id: &str, binding: Value) {
+        let kept = self.note_session_changed(id, |row| {
+            // A key that arrived meanwhile stands.
+            if !js::truthy(row.get("dbsc").and_then(|b| b.get("jkt"))) {
+                row.insert("dbsc".into(), binding);
+            }
+        });
+        tracing::debug!("authn: a binding's state was kept: {kept}");
+    }
+
     /// `cookieSession(req, cookieName)`: the session a cookie names IF it
     /// carries that session's current handle, in the ambient realm. It
     /// expires nothing.
@@ -1920,9 +1939,7 @@ impl Sessions {
         }
         if detail.get("cookie") != Some(&json!(false)) {
             response.set_cookie(self.cookie_line(SESSION_COOKIE, &value));
-            self.deps
-                .binding
-                .offer(response, &Value::Object(session.clone()));
+            self.offer_binding(&mut session);
         }
         // INTO THE BROWSER'S ACCOUNT SET (#561), after the session cookie:
         // that one is written by replacing, the set's is appended.
@@ -2181,7 +2198,7 @@ impl Sessions {
         self.here().set(&id, Value::Object(s.clone()));
         if detail.get("cookie") != Some(&json!(false)) {
             response.set_cookie(self.cookie_line(SESSION_COOKIE, &value));
-            self.deps.binding.offer(response, &Value::Object(s.clone()));
+            self.offer_binding(&mut s);
         }
         let protocol = js::string_of(event.get("via"));
         let method = record::method_phrase_for(amr);
@@ -2575,7 +2592,7 @@ impl Sessions {
         &self,
         request: &Request,
         id: &str,
-        session: Value,
+        mut session: Value,
         ignore_binding: bool,
         to_end: bool,
     ) -> Option<Value> {
@@ -2619,7 +2636,11 @@ impl Sessions {
         if !to_end {
             self.act_while_live(id);
         }
-        self.deps.binding.note_skipped(&session, Some(request));
+        let skipped = self.deps.binding.note_skipped(&session, Some(request));
+        if let Some(binding) = skipped {
+            session["dbsc"] = binding.clone();
+            self.keep_binding(id, binding);
+        }
         if !ignore_binding
             && !self.deps.binding.honours(&session, Some(request))
         {

@@ -177,6 +177,7 @@ impl SignOutDoor {
             request: sts_authn::ports::Request {
                 cookie: header_of(headers, "cookie"),
                 user_agent: header_of(headers, "user-agent"),
+                skipped: header_of(headers, "secure-session-skipped"),
                 address: self.http.client_address_of(headers, peer.as_ref()),
                 url: if query.is_empty() {
                     path

@@ -182,6 +182,8 @@ pub struct OAuthParts {
     /// The realm's claim sets, as a token is issued from them.
     pub custom: Arc<crate::claim_sets::Issuing>,
     pub gnap: crate::family_gnap::Seam,
+    /// The register of devices, for the one a token request proves.
+    pub devices: Arc<crate::devices::Register>,
 }
 
 #[path = "ciba_delivery.rs"]
@@ -1240,6 +1242,15 @@ impl OAuthStack {
                 )),
             ),
             register: register.clone(),
+            registered: Some(Arc::new(
+                sts_oauth::registered_devices::RegisteredDevices {
+                    register: Arc::new(crate::devices::Authorizing {
+                        register: parts.devices.clone(),
+                        sessions: parts.sessions.clone(),
+                    }),
+                    pairwise: pairwise.clone(),
+                },
+            )),
             status: Arc::new(
                 sts_oauth::token_endpoint::LocalStatusList::default(),
             ),
@@ -1981,6 +1992,7 @@ impl OAuthStack {
         let mut session_request = sts_authn::ports::Request {
             cookie: header_of(&headers, "cookie"),
             user_agent: header_of(&headers, "user-agent"),
+            skipped: header_of(&headers, "secure-session-skipped"),
             address,
             url,
             ..sts_authn::ports::Request::default()
@@ -2081,6 +2093,7 @@ impl OAuthStack {
         let mut session_request = sts_authn::ports::Request {
             cookie: header_of(&headers, "cookie"),
             user_agent: header_of(&headers, "user-agent"),
+            skipped: header_of(&headers, "secure-session-skipped"),
             address,
             url,
             ..sts_authn::ports::Request::default()
@@ -2841,6 +2854,7 @@ impl OAuthStack {
         let session_request = sts_authn::ports::Request {
             cookie: header_of(&headers, "cookie"),
             user_agent: header_of(&headers, "user-agent"),
+            skipped: header_of(&headers, "secure-session-skipped"),
             address,
             url: request.uri().to_string(),
             ..sts_authn::ports::Request::default()

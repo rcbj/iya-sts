@@ -433,6 +433,15 @@ impl OutboundDoor {
         if named {
             names_host(leaf, host).map_err(refuse)?;
         }
+        if let Some(pin) = &tls.pin {
+            let seen: Vec<String> = chain
+                .iter()
+                .map(|der| sts_crypto::content_hash::sha256_hex(der))
+                .collect();
+            if seen.contains(&pin.root) && seen.get(1) != Some(&pin.issuing) {
+                return Err(Unanswered::coded(How::Peer, pin.code, pin.why));
+            }
+        }
         let accepted = self.parts.policy.accepted_algorithms();
         if let Some(problem) = chain_rule_problem_under(&chain, &accepted) {
             return Err(Unanswered::coded(

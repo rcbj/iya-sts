@@ -2,16 +2,14 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! THE REGISTERS AS THE DIRECTORY HOLDS THEM: `GET /admin-api/ldap/`
-//! `applications`, `roles`, `policies` and `peps`
-//! (`ldap_server.js`'s `ldapApplicationsView()` and its three siblings).
+//! `applications`, `roles` and `policies` (`ldap_server.js`'s
+//! `ldapApplicationsView()` and its siblings; `peps`, which shows what each
+//! point said last, is `admin_xacml.rs`'s).
 //!
 //! Each is one container read through the directory's index of it, a page
 //! of its entries with every stored credential masked, and what the
 //! register says about itself, which is Node's own words
 //! (`tables/admin_api.json`, `directoryPages`).
-//!
-//! NOT PORTED: the liveness a remote PEP last reported to this process,
-//! laid over its entry: the PEP register is not in this runtime.
 
 use serde_json::{json, Map, Value as Json};
 use sts_core::realm;
@@ -21,7 +19,7 @@ use sts_registers::applications::store::StoredApplication;
 
 use super::views::{text_of, Views, MASK};
 
-/// What differs between the four.
+/// What differs between the three.
 struct Register {
     name: &'static str,
     ceiling: &'static str,
@@ -33,7 +31,6 @@ fn register(name: &str) -> Option<Register> {
         "applications" => ("applications", "applications.max", None),
         "roles" => ("roles", "roles.maxRoles", None),
         "policies" => ("policies", "xacml.maxPolicies", Some("xacmlEnabled")),
-        "peps" => ("peps", "xacml.maxPeps", Some("xacmlPepEnabled")),
         _ => return None,
     };
     Some(Register {

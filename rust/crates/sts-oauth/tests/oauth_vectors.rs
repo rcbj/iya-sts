@@ -526,6 +526,7 @@ async fn token_endpoint() {
                 clients: clients.clone(),
                 auth,
                 register: register.clone(),
+                registered: None,
                 status: Arc::new(
                     sts_oauth::token_endpoint::LocalStatusList::default(),
                 ),

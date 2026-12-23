@@ -23,6 +23,8 @@ use serde_json::Value as Json;
 use sts_oauth::js::{string_of, to_number};
 use sts_store::side::IndexHooks;
 
+use crate::family_verifications::retention;
+
 /// `CARRIED_MAX` (`common/properties.ts`).
 const CARRIED_MAX: usize = 64;
 
@@ -39,6 +41,7 @@ pub const FILED: &[(&str, By, Option<Sort>)] = &[
     ("oauth2_bcp.grantTokens", family, None),
     ("ssf_streams.queued", stream, None),
     ("ssf_receivers.inbox", surface, None),
+    (retention::HANDLE, retention::filed_under, None),
     (
         "ssh_user_ca.issued",
         ssh_certificate,
