@@ -39,6 +39,13 @@
 //      delivered, one POST for each, its bearer signed for the endpoint; a
 //      refused bulk callback (0160), and one for a bundle once its last item
 //      has ended; a standing subscription, one POST;
+//   S. THE REALM'S NUMBERS: how long to wait, how long an emergency lasts,
+//      how many denials are recorded, how often a callback is tried;
+//   R. BY AN ACTOR: the owner of the application a verified chain names
+//      decides once `authzen.accessRequestActorRouting` is on, and an
+//      issuer's assertion proves a chain once, by a key set assigned to it
+//      (0154, 0166, 0167);
+//   G. SHARED SIGNALS: off, no event; on, one to the application's stream;
 //   L. A request nobody decided expires, and an approval is no longer than
 //      `authzen.accessRequestMaxApprovalS`.
 //
@@ -47,12 +54,14 @@
 // ===========================================================================
 
 const assert = require("assert");
+const nodeCrypto = require("crypto");
 const https = require("https");
 const K = require("./oauth_wire_kit.js").kit(
   "sts_authzen_access_request_rules");
 const credentials = require("../tools/pep-credential.js");
 const serviceTrust = require("../tools/service_trust.js");
 const portalSignin = require("./portal_signin.js");
+const ssfRoles = require("./ssf_roles.js");
 const testCa = require("./outbound_test_ca.js");
 const HttpStatus = require('../../common/http_status');
 
@@ -60,6 +69,7 @@ const log = K.log;
 const check = K.check;
 const ADVICE = "urn:sts:xacml:advice:access-request";
 const AR = "/access/v1/access-requests";
+const SECRET = "arr-" + K.STAMP + "-secret";
 const PASSWORD = "Arr-" + K.STAMP + "-Pass-9!";
 const POLICY = [
   'namespace arr {',
@@ -100,6 +110,15 @@ const POLICY = [
   '                    "' + ADVICE + ':entitlement-owner" = "writer|Team"',
   '                    "' + ADVICE + ':entitlement-scope" = ' +
   '"reader|eu|Europe"',
+  '                }',
+  '            }',
+  '        }',
+  '        rule requestableByActor {',
+  '            deny',
+  '            target clause act == "invoke"',
+  '            on deny {',
+  '                advice "' + ADVICE + '" {',
+  '                    "' + ADVICE + ':approver-actor-owners" = "true"',
   '                }',
   '            }',
   '        }',
@@ -164,7 +183,8 @@ function pep(cred, method, path, payload, headers) {
           body = null;
         }
         log.debug("Leaving pep(). " + response.statusCode);
-        resolve({ status: response.statusCode, json: body, text: text });
+        resolve({ status: response.statusCode, json: body, text: text,
+                  headers: response.headers });
       });
     });
     request.on("error", reject);
@@ -296,8 +316,11 @@ async function setUp() {
   stored.push(await credentials.storeOnEntry(io, K.base, PREFIX, "arrother",
                                              creds.other.leaf.pem));
   const made = await K.ok(api("/applications/create"), {
-    identifier: "arrapp", protocols: ["oauth2"],
-    fields: { oauthClientId: "arrapp" } }, "created arrapp");
+    identifier: "arrapp", protocols: ["oauth2", "ssf"],
+    fields: { oauthClientId: "arrapp", oauthClientSecret: SECRET,
+              oauthTokenEndpointAuthMethod: "client_secret_post",
+              oauthAllowedScope: ["ssf.read", "ssf.manage"],
+              oauthGrantType: ["client_credentials"] } }, "created arrapp");
   appDn = (made.application || {}).dn;
   await K.ok(api("/applications/add-certificate"), { application: "arrapp",
     certificate: creds.app.leaf.pem }, "arrapp's certificate");
@@ -792,7 +815,9 @@ async function callbacks() {
   log.debug("Entering callbacks().");
   log.info("=== K. callbacks, and L. a request nobody decides ===");
   const listener = await listening({ "/flaky": [503, 204], "/bulk": [204],
-                                     "/standing": [204], "/no": [400] });
+                                     "/standing": [204], "/no": [400],
+                                     "/once": [503, 204],
+                                     "/later": [503, 204] });
   const url = function (path) {
     return listener.origin + path;
   };
@@ -800,6 +825,7 @@ async function callbacks() {
     await K.set(realm, "federation.outboundSkipTlsVerification", true);
     await K.ok(api("/xacml/authzen/set-callbacks"), { caller: "arrapp",
       callbacks: [url("/flaky"), url("/no"), url("/bulk"),
+                  url("/once"), url("/later"),
                   url("/standing") + " subscribe"].join("\n") },
       "registered the callbacks");
     // The one nobody decides is made first, and both are waited for at once.
@@ -835,6 +861,23 @@ async function callbacks() {
                 JSON.stringify(first.body).indexOf("apr_") < 0,
                 "the approval itself is not sent");
     });
+
+    // One that is tried once at most, and one that waits an hour first.
+    const tried = async function (path, setting, value) {
+      await K.set(realm, setting, value);
+      const task = await submitted(await denied(question("k" + path),
+                                                creds.app),
+        { callback: { endpoint: url(path) } }, creds.app);
+      await decide("approve", task.id);
+      await until(function () {
+        return listener.at(path).length;
+      }, 20);
+      await K.sleep(1000);
+      await K.unset(realm, setting);
+      return task;
+    };
+    const once = await tried("/once", "authzen.callbackAttempts", 1);
+    const later = await tried("/later", "authzen.callbackBackoffS", 3600);
 
     await K.set(realm, "authzen.accessRequestBulk", true);
     const body = await bundleOf(creds.app, ["k-b1", "k-b2"],
@@ -912,6 +955,17 @@ async function callbacks() {
       assert.strictEqual(failed.callbackDelivery.state, "failed",
                          JSON.stringify(failed.callbackDelivery));
     });
+    const spent = await rowOf(once.id);
+    const slow = await rowOf(later.id);
+    check("K7. nor is one tried as often as the realm lets it, or one whose " +
+          "wait is an hour", function () {
+      assert.strictEqual(listener.at("/once").length, 1);
+      assert.strictEqual(spent.callbackDelivery.state, "failed",
+                         JSON.stringify(spent.callbackDelivery));
+      assert.strictEqual(listener.at("/later").length, 1);
+      assert.strictEqual(slow.callbackDelivery.state, "pending",
+                         JSON.stringify(slow.callbackDelivery));
+    });
     const over = await statusOf(left.id, creds.app);
     const late = await decide("approve", left.id);
     check("L1. a request nobody decided in its time is expired, and is not " +
@@ -939,6 +993,227 @@ async function callbacks() {
   log.debug("Leaving callbacks().");
 }
 
+// How long an approval lasts, in seconds from when it was given.
+function lasts(answer) {
+  log.debug("Entering lasts().");
+  const approval = answer.json.result.approval;
+  log.debug("Leaving lasts().");
+  return (Date.parse(approval.approved_until) -
+          Date.parse(approval.approved_at)) / 1000;
+}
+
+async function numbers() {
+  log.debug("Entering numbers().");
+  log.info("=== S. the realm's numbers ===");
+  await K.set(realm, "authzen.accessRequestRetryAfterS", 7);
+  const waits = await submitted(await denied(question("s-1")));
+  const pending = await statusOf(waits.id);
+  await K.unset(realm, "authzen.accessRequestRetryAfterS");
+  check("S1. a caller is told how long to wait", function () {
+    assert.strictEqual(pending.headers["retry-after"], "7");
+  });
+  await K.set(realm, "authzen.accessRequestEmergencyS", 90);
+  const now = await pep(creds.pep, "POST", AR, submission(
+    await denied(question("s-2")), {
+      requested_access: { emergency: true, justification: "on call" },
+      context: { application: "todo-app",
+                 business_justification: "on call" } }));
+  await K.unset(realm, "authzen.accessRequestEmergencyS");
+  check("S2. an emergency lasts as long as the realm says", function () {
+    assert.strictEqual(now.status, HttpStatus.CREATED, now.text);
+    assert.strictEqual(lasts(now), 90, now.text);
+  });
+  // The realm holds more than one already.
+  await K.set(realm, "authzen.accessRequestMaxDenials", 1);
+  const full = await denied(question("s-3"));
+  await K.unset(realm, "authzen.accessRequestMaxDenials");
+  await coded("STS-AUTHZEN-0073", "S3. a denial there was no room for is " +
+              "not found by its id", function () {
+    return pep(creds.pep, "POST", AR, Object.assign({}, full.asked, {
+      denial: { evaluation_id: full.evaluationId || "eval_none",
+                expires_at: full.request.expires_at } }));
+  }, refused(HttpStatus.BAD_REQUEST));
+  const held = await pep(creds.pep, "POST", AR, submission(full));
+  check("S4. and is requested by its token", function () {
+    assert.strictEqual(held.status, HttpStatus.ACCEPTED, held.text);
+  });
+  log.debug("Leaving numbers().");
+}
+
+const AGENTS = "https://agents.example.com";
+
+// What an issuer of agents says of a chain, for this realm.
+function assertion(key, claims) {
+  log.debug("Entering assertion().");
+  const now = Math.floor(Date.now() / 1000);
+  const part = function (value) {
+    return Buffer.from(JSON.stringify(value)).toString("base64url");
+  };
+  const input = part({ alg: "ES256", kid: "agents-1", typ: "JWT" }) + "." +
+    part(Object.assign({ iss: AGENTS, sub: "agent-7",
+      aud: K.rb(realm) + AR, azp: appDn, iat: now, exp: now + 300,
+      jti: "jti-" + nodeCrypto.randomBytes(8).toString("hex"),
+      act: { sub: "orchestrator-1" } }, claims || {}));
+  const signature = nodeCrypto.sign("sha256", Buffer.from(input),
+    { key: key, dsaEncoding: "ieee-p1363" });
+  log.debug("Leaving assertion().");
+  return input + "." + signature.toString("base64url");
+}
+
+async function byActor() {
+  log.debug("Entering byActor().");
+  log.info("=== R. by an actor ===");
+  await K.ok(api("/applications/add-owner"), { application: "arrapp",
+    owner: "arrcarol" }, "arrcarol owns arrapp");
+  const carol = await portal("arrcarol");
+  const PAGE = "/portal/access-requests";
+  await K.set(realm, "authzen.accessRequestActor", true);
+  const invoke = question("r-1", { action: { name: "invoke" } });
+  const task = await submitted(await denied(invoke, creds.app),
+    { client: { actor: { id: appDn, type: "service" } } }, creds.app);
+  await coded("STS-AUTHZEN-0088", "R1. the owner of the actor is nobody " +
+              "while routing is off", function () {
+    return carol.act(PAGE, { request: task.id, action: "approve" });
+  }, refused(HttpStatus.BAD_REQUEST));
+  await K.set(realm, "authzen.accessRequestActorRouting", true);
+  const done = await carol.act(PAGE, { request: task.id, action: "approve" });
+  await K.unset(realm, "authzen.accessRequestActorRouting");
+  check("R2. on, they approve it", function () {
+    assert.strictEqual(done.status, HttpStatus.OK, done.text);
+  });
+
+  const pair = nodeCrypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const asserted = async function (jwt) {
+    return pep(creds.app, "POST", AR, submission(
+      await denied(question("r-2"), creds.app), { client: { actor: {
+        id: "agent-7", type: "ai_agent", act: { sub: "orchestrator-1" },
+        assertion: jwt } } }));
+  };
+  const by = function (claims) {
+    return function () {
+      return asserted(assertion(pair.privateKey, claims));
+    };
+  };
+  await coded("STS-AUTHZEN-0154", "R3. an assertion is not read while that " +
+              "is off", by(), refused(HttpStatus.BAD_REQUEST));
+  await K.set(realm, "authzen.accessRequestActorAssertions", true);
+  await coded("STS-AUTHZEN-0166", "R4. nor is one believed whose issuer has " +
+              "no keys here", by(), refused(HttpStatus.BAD_REQUEST));
+  await K.ok(api("/truststores/create"), { name: "arr-agents", kind: "jwks",
+    party: "actor-issuer:" + AGENTS, jwks: { keys: [Object.assign(
+      { kid: "agents-1", alg: "ES256" },
+      pair.publicKey.export({ format: "jwk" }))] } }, "the issuer's keys");
+  await K.ok(api("/truststores/assign"), {
+    useCase: "authzen-actor-assertion", truststores: ["arr-agents"] },
+    "assigned");
+  const good = assertion(pair.privateKey);
+  const both = await Promise.all([asserted(good), asserted(good)]);
+  const taken = both.filter(function (r) {
+    return r.status === HttpStatus.ACCEPTED;
+  });
+  const row = taken.length ? await rowOf(taken[0].json.task.id) : {};
+  check("R5. one presented twice at once is believed once, and each link is " +
+        "its issuer's", function () {
+    assert.strictEqual(taken.length, 1, both[0].text + both[1].text);
+    assert.strictEqual(row.actor.assertedBy, AGENTS, JSON.stringify(row));
+    assert.deepStrictEqual(row.actor.chain.map(function (link) {
+      return [link.id, link.issuer];
+    }), [["agent-7", AGENTS], ["orchestrator-1", AGENTS]]);
+  });
+  await coded("STS-AUTHZEN-0167", "R6. nor again", function () {
+    return asserted(good);
+  }, refused(HttpStatus.BAD_REQUEST));
+  const later = Math.floor(Date.now() / 1000) + 3600;
+  for (const one of [["another audience", { aud: "https://else.example" }],
+                     ["another caller", { azp: "somebody" }],
+                     ["an hour", { exp: later }]]) {
+    await coded("STS-AUTHZEN-0166", "R7. one for " + one[0] + " is refused",
+                by(one[1]), refused(HttpStatus.BAD_REQUEST));
+  }
+  await coded("STS-AUTHZEN-0154", "R8. and one of another chain",
+              by({ act: { sub: "someone-else" } }),
+              refused(HttpStatus.BAD_REQUEST));
+  await K.unset(realm, "authzen.accessRequestActorAssertions");
+  await K.unset(realm, "authzen.accessRequestActor");
+  log.debug("Leaving byActor().");
+}
+
+async function signals() {
+  log.debug("Entering signals().");
+  log.info("=== G. Shared Signals ===");
+  const TYPE = "urn:iya:sts:secevent:event-type:access-request-finished";
+  await ssfRoles.mapApplication(function (url, body) {
+    return K.send(url, { json: body });
+  }, api(""), "arrapp", "ssf.read ssf.manage");
+  const got = await fetch(K.rb(realm) + "/oauth2/token", { method: "POST",
+    body: new URLSearchParams({ grant_type: "client_credentials",
+      client_id: "arrapp", client_secret: SECRET,
+      scope: "ssf.read ssf.manage" }) });
+  const token = (await got.json()).access_token;
+  assert.ok(token, "arrapp's token");
+  const ssf = async function (path, body) {
+    const r = await fetch(K.rb(realm) + "/ssf/" + path, { method: "POST",
+      headers: { "Content-Type": "application/json",
+                 Authorization: "Bearer " + token },
+      body: JSON.stringify(body) });
+    return { status: r.status, json: await r.json() };
+  };
+  const stream = await ssf("stream", { events_requested: [TYPE],
+    delivery: { method: "urn:ietf:rfc:8936" } });
+  assert.strictEqual(stream.status, HttpStatus.CREATED,
+                     JSON.stringify(stream.json));
+  const heard = [];
+  const listen = async function () {
+    const r = await ssf("poll", { stream_id: stream.json.stream_id,
+      returnImmediately: true, maxEvents: 100 });
+    const sets = r.json.sets || {};
+    Object.keys(sets).forEach(function (jti) {
+      const claims = JSON.parse(Buffer.from(sets[jti].split(".")[1],
+                                            "base64url").toString());
+      heard.push(claims);
+    });
+    await ssf("poll", { stream_id: stream.json.stream_id,
+      ack: Object.keys(sets), returnImmediately: true, maxEvents: 0 });
+    return heard.length;
+  };
+  const quiet = await submitted(await denied(question("g-off"), creds.app),
+                                {}, creds.app);
+  await decide("deny", quiet.id);
+  await K.sleep(1500);
+  await listen();
+  check("G1. nothing is told while it is off", function () {
+    assert.deepStrictEqual(heard, []);
+  });
+  await K.set(realm, "authzen.accessRequestSignals", true);
+  const person = await submitted(await denied(question("g-person")));
+  await decide("deny", person.id);
+  const said = await submitted(await denied(question("g-on"), creds.app),
+                               {}, creds.app);
+  await decide("deny", said.id);
+  for (let i = 0; i < 40; i += 1) {
+    if (await listen()) {
+      break;
+    }
+    await K.sleep(500);
+  }
+  await K.sleep(1500);
+  await listen();
+  await K.unset(realm, "authzen.accessRequestSignals");
+  const mine = heard.filter(function (one) {
+    return one.events[TYPE] && one.events[TYPE].task_id === said.id;
+  });
+  check("G2. on, the application is told once of its own, and nobody of a " +
+        "person's", function () {
+    assert.strictEqual(mine.length, 1, JSON.stringify(heard));
+    assert.strictEqual(mine[0].events[TYPE].status, "denied");
+    assert.strictEqual(mine[0].sub_id.application.id, "arrapp");
+    assert.ok(!heard.some(function (one) {
+      return JSON.stringify(one).indexOf(person.id) >= 0;
+    }), JSON.stringify(heard));
+  });
+  log.debug("Leaving signals().");
+}
+
 async function test() {
   log.debug("Entering test().");
   try {
@@ -948,6 +1223,9 @@ async function test() {
     await approver();
     await catalogs();
     await actor();
+    await numbers();
+    await byActor();
+    await signals();
     await bulk();
     await callbacks();
   } finally {
@@ -957,4 +1235,4 @@ async function test() {
   log.debug("Leaving test().");
 }
 
-K.main(test, 48);
+K.main(test, 69);
