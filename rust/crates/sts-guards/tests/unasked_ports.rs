@@ -608,6 +608,12 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "a default: nothing to read ahead.",
     ),
     (
+        "crates/sts-store/src/sealed_mariadb.rs|SealedEngine for MariadbDriver",
+        "unindexed",
+        "There is none: MariaDB's schema began with the index of the data \
+         keys.",
+    ),
+    (
         "crates/sts-transactions/src/lib.rs|TokenSessions for NoSessions",
         "session_of",
         "Lets nothing through: a token without a session is given no \

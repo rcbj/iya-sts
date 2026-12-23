@@ -760,6 +760,30 @@ here, in the same change. One nothing is taken under needs neither. No lock of
 the list is held over an `.await`: the guard does not leave its thread, so the
 compiler refuses that in a task that moves.
 
+### 4.6.3 What a data key seals: counted, and sealed anew
+
+`sts-store/src/sealed_rows.rs` is the store's part of data-key rotation
+(`Persistence::sealed_rows()`), on both databases. The keystore's part, with
+the jobs and the operations, calls it and never a driver.
+
+* **A key is destroyed on a count of zero, so a count is never a guess.** A
+  table that cannot be read is an error, and so is a directory in which an
+  entry does not say yet what it is sealed under (STS-STORE-0080). The entries
+  are counted by the index kept beside them, everything else by one pass over
+  each table, whatever the number of keys.
+* **`COLUMNS` is the list of what holds sealed values.** A new column that does
+  gets its row there in the same change; a test compares the list with Node's.
+* **A page is a transaction of its own**, not a part of a request's unit. Every
+  value is compared with what was read as it is replaced: a write that came in
+  between stands, and is counted as lost to this run. No place is stored: what
+  is done names the old key no more. Rows that open for nobody are passed over
+  by the key of the last row read, where Node reads the same ones again.
+* **The process that seals anew reads its own copy again** before a count is
+  given, since the change log tells the others only. An entry left as it was in
+  memory would be written back under the old key.
+* The audit log is counted and never sealed anew. The realms' key sets are
+  counted here and sealed anew by the keystore.
+
 ### 4.7 Phase 3 end-to-end: Rust opens a store Node wrote (2026-11-14)
 
 `tests/tools/rust-store-e2e.sh <postgres|mariadb> <node image> <rust image>

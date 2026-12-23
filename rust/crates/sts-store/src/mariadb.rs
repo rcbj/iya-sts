@@ -114,6 +114,9 @@ use crate::schema::MARIADB;
 use crate::shadow::{AppconfigDelta, RealmsDelta};
 use crate::side::{filed, IndexRow, SessionIndex, SESSIONS_HANDLE};
 
+#[path = "sealed_mariadb.rs"]
+mod sealed;
+
 /// The schema this driver speaks: `mariadb/schema.sql`'s, from the model.
 pub const SCHEMA_VERSION: i32 = MARIADB.version;
 
@@ -706,7 +709,12 @@ impl Tally {
                     .or_default() += sign;
             }
         }
-        if let Some(Json::Object(deks)) = &state.dek_keys {
+        self.contribute_deks(state.dek_keys.as_ref(), sign);
+    }
+
+    // The values under each data key, added or taken away.
+    fn contribute_deks(&mut self, dek_keys: Option<&Json>, sign: i64) {
+        if let Some(Json::Object(deks)) = dek_keys {
             for (id, n) in deks {
                 let n = n.as_f64().map_or(0, |f| f.floor() as i64);
                 if !id.is_empty() && n != 0 {
@@ -1752,6 +1760,10 @@ const WRITTEN_MS: &str =
     "CAST(ROUND(UNIX_TIMESTAMP(written_at) * 1000) AS SIGNED) AS written_ms";
 
 impl Driver for MariadbDriver {
+    fn sealed_engine(&self) -> Option<&dyn crate::sealed_rows::SealedEngine> {
+        Some(self)
+    }
+
     fn name(&self) -> &'static str {
         "mariadb"
     }

@@ -49,7 +49,7 @@ use tokio::time::{Duration, Instant};
 
 use crate::batch::{Atom, Dropped, FlushBatch, OverridesPart, RealmsPart};
 use crate::committer::{Committer, Fate, Poison};
-use crate::driver::{Driver, StoreError, StoreResult};
+use crate::driver::{Driver, StoreError, StoreFuture, StoreResult};
 use crate::model::{DirectoryChange, StoredEntry};
 use crate::sealed_settings::SealedSettings;
 use crate::shadow::{EntryLookup, Looked, Shadow, Snapshot, Walk};
@@ -323,6 +323,8 @@ pub struct Persistence {
     shadow: Mutex<Shadow>,
     /// The values the store can never hold, and which value each was.
     unstorable: Mutex<Vec<(Dropped, String)>>,
+    /// The entries sealed anew in the store and not read again yet.
+    resealed: Arc<crate::sealed_rows::Owed>,
     /// Where the writes were ([`Persistence::write_position`]) when a flush
     /// was taken that left something out, and when that was.
     losses: Mutex<VecDeque<(u64, Instant)>>,
@@ -344,6 +346,76 @@ pub struct Persistence {
     /// shared through this store once [`Persistence::share_secrets`] ran.
     cluster_secrets: Arc<crate::cluster_secrets::ClusterSecrets>,
     me: Weak<Persistence>,
+}
+
+/// What the store holds under its data keys, and this process's own copy of
+/// it. The change log tells the other processes and never the one that
+/// wrote; an entry left as it was here would name the old key at its next
+/// write, and nobody could open that value once the key is destroyed.
+struct HeldSeals {
+    me: Arc<Persistence>,
+    stored: crate::sealed_rows::StoredSeals,
+}
+
+impl HeldSeals {
+    // Reads again what was sealed anew. A run that was let go of, or whose
+    // reading failed, owes it to the next: no count is given before.
+    async fn read_again(&self) -> StoreResult<()> {
+        let owed = || {
+            let owed = self.me.resealed.lock();
+            owed.unwrap_or_else(PoisonError::into_inner)
+        };
+        let Some(driver) = self.me.driver.clone() else {
+            return Ok(());
+        };
+        loop {
+            let next = owed().first().cloned();
+            let Some(next) = next else {
+                return Ok(());
+            };
+            let (realm, dn) = &next;
+            let read = self.me.apply_directory_change(&*driver, realm, dn);
+            read.await?;
+            owed().remove(&next);
+        }
+    }
+}
+
+impl crate::sealed_rows::SealedRows for HeldSeals {
+    fn count_sealed<'a>(
+        &'a self,
+        ids: &'a [String],
+    ) -> StoreFuture<'a, crate::sealed_rows::Counts> {
+        Box::pin(async move {
+            self.read_again().await?;
+            self.stored.count_sealed(ids).await
+        })
+    }
+
+    fn count_all_sealed(&self) -> StoreFuture<'_, crate::sealed_rows::Counts> {
+        self.stored.count_all_sealed()
+    }
+
+    fn index_sealed(
+        &self,
+        budget: Duration,
+    ) -> StoreFuture<'_, crate::sealed_rows::IndexedSealed> {
+        self.stored.index_sealed(budget)
+    }
+
+    fn reseal_sealed<'a>(
+        &'a self,
+        ids: &'a [String],
+        reseal: crate::sealed_rows::Reseal,
+        limit: usize,
+    ) -> StoreFuture<'a, crate::sealed_rows::Resealed> {
+        Box::pin(async move {
+            self.read_again().await?;
+            let done = self.stored.reseal_sealed(ids, reseal, limit).await;
+            self.read_again().await?;
+            done
+        })
+    }
 }
 
 // What a stop waits for, by name and no longer than `limit`.
@@ -381,6 +453,7 @@ impl Persistence {
             state: Mutex::new(State::default()),
             shadow: Mutex::new(Shadow::new()),
             unstorable: Mutex::new(Vec::new()),
+            resealed: Arc::default(),
             losses: Mutex::new(VecDeque::new()),
             flush_lock: crate::flush_turn::FlushTurn::new(),
             replication: Mutex::new(None),
@@ -1433,6 +1506,19 @@ impl Persistence {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn driver(&self) -> Option<Arc<dyn Driver>> {
         self.driver.clone()
+    }
+
+    /// What the store holds under each data key (`sealed_rows.rs`), with
+    /// this process's own copy of an entry read again once its values are
+    /// sealed anew; `None` where the store is no database.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn sealed_rows(
+        &self,
+    ) -> Option<Arc<dyn crate::sealed_rows::SealedRows>> {
+        let (driver, me) = (self.driver.clone()?, self.me.upgrade()?);
+        let owed = self.resealed.clone();
+        let stored = crate::sealed_rows::StoredSeals::over(driver, owed)?;
+        Some(Arc::new(HeldSeals { me, stored }))
     }
 
     /// The secrets every node agrees on: per process until
