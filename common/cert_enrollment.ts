@@ -3252,12 +3252,33 @@ class CertEnrollment {
     // PIV profile for an application; a non-PIV profile's attestation is
     // still the person's key).
     if (piv.facts && kind === 'person') {
-      pivAttestation.recordToken({ username: resolved.entry.id,
+      const noted = pivAttestation.recordToken({
+        username: resolved.entry.id,
         serialHex: record.serialHex, thumbprint: record.thumbprint,
         family: family,
         profile: record.profile, facts: piv.facts,
         actor: asked.principal ? String(asked.principal.id) : '',
         via: record.via });
+      // REPORTED LOST SINCE THE CHECK ABOVE (#3147), or before the block
+      // register existed: the certificate is taken back and the request
+      // refused.
+      const since = blocks.DeviceBlocks.isRefusal(noted) ? noted
+        : blocks.refusalFor({ vendor: 'yubico',
+                              serial: String(piv.facts.serial || '') });
+      if (since) {
+        const undone = await self.revokeEnrolled(record.serialHex,
+          'keyCompromise', asked.principal ? String(asked.principal.id) : '',
+          { quiet: true });
+        if (!undone || !undone.ok) {
+          log.error(errorCodes.tag('STS-HWTOKEN-0023') + 'cert_enrollment: ' +
+                    'the certificate ' + record.serialHex + ' is on a ' +
+                    'device reported lost or stolen while it was being ' +
+                    'issued, and could NOT be revoked (' +
+                    String((undone && undone.why) || 'no answer') + ').');
+        }
+        log.debug("Leaving CertEnrollment.issue(). Blocked since.");
+        return auditRefusal(since);
+      }
     }
     // A PERSON's certificate is one of their credentials, and CAEP says so
     // with its issuer and serial (#145); an APPLICATION's is one of its own,

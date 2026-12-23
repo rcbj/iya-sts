@@ -1903,8 +1903,10 @@ class HardwareTokens {
    *
    * @param spec - `{ username, credentialId, reason?, actor, via,
    *   initiatingEntity, onlyHolder? }`
-   * @returns what `markLost()` answers, with `token` null for a device
-   *   that is not in the register
+   * @returns what `markLost()` answers; for a device that is not in the
+   *   register, `token` is a row of the same shape whose `key`, `vendor`
+   *   and `serial` are empty. It is never null: `/admin-api` has published
+   *   an object there since 1.2.0
    */
   async markPasskeyLost(spec: Json): Promise<Json> {
     const { log } = this.deps;
@@ -1954,7 +1956,14 @@ class HardwareTokens {
         retired: row.ok ? [row] : [], notRetired: row.ok ? [] : [row],
         recoveryNoted: recoveries, errorCode: row.errorCode || undefined });
     log.debug("Leaving HardwareTokens.markPasskeyLost(). " + row.ok);
-    return { ok: true, token: null, retired: row.ok ? [row] : [],
+    const now = this.nowIso();
+    return { ok: true, token: this.view('', { holder: holder,
+      status: 'lost', lost: { at: now, by: actor, reason: reason },
+      updatedAt: now, credentials: [Object.assign({}, credential, {
+        label: row.label, retired: { ok: row.ok } })] },
+                                        String(s.onlyHolder || '')
+                                          ? holder : undefined),
+             retired: row.ok ? [row] : [],
              notRetired: row.ok ? [] : [row], recoveryNoted: recoveries };
   }
 
@@ -2026,6 +2035,15 @@ class HardwareTokens {
       return await this.rowAsync(k) || of;
     };
     record = await finished(key, record);
+    // THE BLOCK MUST BE READABLE TO BE RELEASED: asked before the record says
+    // it is, or a store that failed between the two would leave a device
+    // that is refused and that nobody can unblock.
+    const asked = this.deps.loadBlocks().refusalFor({
+      vendor: String(record.vendor), serial: String(record.serial) });
+    if (errorCodes.codeOf(asked) === 'STS-HWTOKEN-0019') {
+      log.debug("Leaving HardwareTokens.unblock(). The block was not read.");
+      return asked;
+    }
     const now = this.nowIso();
     const actor = String(s.actor || '');
     const next = JSON.parse(JSON.stringify(record));
@@ -2037,7 +2055,7 @@ class HardwareTokens {
     // refused, never released with nobody's name on it.
     this.put(key, next, record);
     this.deps.loadBlocks().release(String(record.vendor),
-                                   String(record.serial));
+      String(record.serial), String((record.lost || {}).at || ''));
     // And every other record of the device (#3146), or one of them would go
     // on refusing it.
     for (const other of await this.siblingsOf(key, record)) {
@@ -2050,7 +2068,7 @@ class HardwareTokens {
         freed.updatedAt = now;
         this.put(other, freed, held);
         this.deps.loadBlocks().release(String(held.vendor),
-                                       String(held.serial));
+          String(held.serial), String((held.lost || {}).at || ''));
       }
     }
     this.recordAudit('hardware-token.unblock', actor,
@@ -2189,6 +2207,10 @@ class HardwareTokens {
       log.debug("Entering blockAll().");
       this.deps.loadBlocks().block({ vendor: of.vendor,
         serial: freed ? '' : of.serial, reason: reason,
+        // THE LOSS THIS IS (`device_blocks.ts`'s merge): the new one's, or
+        // the one being finished.
+        at: again || finishing !== undefined
+          ? String((loss || {}).at || now) : now,
         aaguids: (of.evidence || []).map(function (e: Json) {
           return String((e && e.aaguid) || '');
         }).filter(function (one: string, i: number, all: string[]) {

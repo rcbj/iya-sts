@@ -573,6 +573,18 @@ class YubiOtpStore {
       evidence: { source: 'yubiotp-import',
                   detail: 'imported ' + String(row.importedAt || '') },
       actor: s.actor || username, via: s.via || '' });
+    const blocks = this.deps.loadDeviceBlocks();
+    const since = blocks.DeviceBlocks.isRefusal(recorded) ? recorded
+      : blocks.refusalFor({ vendor: 'yubico', serial: serial });
+    if (since) {
+      // REPORTED LOST WHILE IT WAS BEING ASSIGNED (#3147), or before the
+      // block register existed: taken back off the person, and the row left
+      // unassigned for when the token is unblocked.
+      this.deps.loadCredentials().removeYubiOtp(username,
+                                                { onlySerial: serial });
+      log.debug("Leaving YubiOtpStore.assign(). Blocked since.");
+      return since;
+    }
     if (!recorded || !recorded.ok) {
       log.warn('yubiotp: token ' + serial + ' was assigned to ' + username +
                ' and the hardware token register did not record it.');

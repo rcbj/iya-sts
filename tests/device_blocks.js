@@ -51,6 +51,8 @@ const piv = require('../common/piv_attestation');
 const authnPolicy = require('../common/authn_policy');
 const errorCodes = require('../common/error_codes');
 const counters = require('../cluster/cluster_counters');
+const tlsServer = require('../tls/tls_server');
+const Krb5Pkinit = require('../kerberos/krb5_pkinit');
 const fidoKit = require('./webauthn_attestation_kit');
 const pivKit = require('./piv_attestation_kit');
 
@@ -226,6 +228,14 @@ async function checkPiv(t) {
   }), '2d. reported lost, the certificate is revoked',
           JSON.stringify(done.notRetired));
   t.equal(code(refusal()), BLOCKED, '2e. and refused at a sign-in by its key');
+  const atTls = tlsServer.cardAuthRefusalOf({ raw: der,
+    serialNumber: issued.record.serialHex,
+    fingerprint256: issued.record.thumbprint });
+  const atPkinit = Krb5Pkinit.defaultDeps().hardwareEvidence(der, ANN);
+  t.check(atTls && atTls.code === BLOCKED &&
+          atPkinit.cardAuthCode === BLOCKED && atPkinit.cardAuth,
+          '2e-ii. both certificate sign-ins record it under the device\'s ' +
+          'code', JSON.stringify([atTls, atPkinit]));
   t.equal(code(await issue(BEN, first)), BLOCKED,
           '2f. the same key is issued no certificate');
   const second = await pivKit.slotKey(dev, { inRequest: true,
@@ -512,6 +522,109 @@ async function checkOpenPgp(t) {
   log.debug("Leaving checkOpenPgp().");
 }
 
+// A YubiKey lost before the block register: its PIV slot and its Yubico OTP.
+async function checkOldLoss(t, before) {
+  log.debug("Entering checkOldLoss().");
+  const dev = await pivKit.device({});
+  config.setOverride('piv.attestationAnchors', dev.rootPem);
+  const serial = 70000000 + nodeCrypto.randomInt(9000000);
+  const issue = async function (name) {
+    log.debug("Entering issue().");
+    const slotKey = await pivKit.slotKey(dev, { inRequest: true,
+                                                serial: serial });
+    const csr = await enrollment.parseCsr(slotKey.csrDer, {});
+    log.debug("Leaving issue().");
+    return enrollment.issue({ family: 'est', profile: 'piv-auth',
+      principal: { kind: 'person', id: name, admin: false, hasEntry: true,
+                   via: 'test' },
+      target: { kind: 'person', id: name }, publicKeyPem: csr.publicKeyPem,
+      requested: csr.requested, keySource: 'client', keyAlg: csr.keyAlg,
+      attestations: csr.attestations, via: 'test' });
+  };
+  const first = await issue(ANN);
+  const key = 'yubico/' + serial;
+  t.check(first.ok && tokens.byKey(key),
+          '8f-iii. precondition: a card is enrolled',
+          JSON.stringify(first.errors || key));
+  await before.markLost({ key: key, actor: ADMIN, via: 'api' });
+  const live = function () {
+    log.debug("Entering live().");
+    log.debug("Leaving live().");
+    return enrollment.enrolledOf({ kind: 'person', id: BEN })
+      .filter(function (one) {
+        return one.status === 'valid';
+      }).length;
+  };
+  const had = live();
+  t.check(code(await issue(BEN)) === BLOCKED && live() === had,
+          '8f-iv. a new certificate on it is refused, and none is left valid');
+  const secret = { publicId: 'cccccc' + nodeCrypto.randomBytes(3)
+    .toString('hex').replace(/./g, function (c) {
+      return 'cbdefghijklnrtuv'.charAt(parseInt(c, 16));
+    }), p: nodeCrypto.randomBytes(6).toString('hex'),
+                   k: nodeCrypto.randomBytes(16).toString('hex') };
+  await yubiStore.importCsv({ csv: 'serial,public id,private id,aes key\n' +
+    [serial, secret.publicId, secret.p, secret.k].join(','),
+    actor: ADMIN, via: 'test' });
+  t.check(code(await yubiStore.assign({ serial: String(serial), username: BEN,
+    otp: yubiotp.otpFor(secret, 1, 1), actor: ADMIN, via: 'api' })) ===
+          BLOCKED && !credentials.mechanismsFor(BEN).yubi,
+          '8f-v. and its Yubico OTP is given to nobody');
+  log.debug("Leaving checkOldLoss().");
+}
+
+// THE STORE'S MERGE of two nodes' writes of one device.
+function checkMerge(t) {
+  log.debug("Entering checkMerge().");
+  const Blocks = blocks.DeviceBlocks;
+  const row = function (status, at, more) {
+    log.debug("Entering row().");
+    log.debug("Leaving row().");
+    return Object.assign({ vendor: 'v', serial: 's', aaguids: [],
+                           reason: 'lost', status: status,
+                           at: '2026-12-22T' + at + ':00:00.000Z' }, more);
+  };
+  const both = function (a, b) {
+    log.debug("Entering both().");
+    const one = Blocks.mergeRow(a, b);
+    const other = Blocks.mergeRow(b, a);
+    log.debug("Leaving both().");
+    return JSON.stringify(one) === JSON.stringify(other) &&
+           JSON.stringify(Blocks.mergeRow(one, a)) === JSON.stringify(one)
+      ? one.status + ' ' + one.at.slice(11, 13) + ' ' + one.aaguids.join()
+      : 'not the same both ways';
+  };
+  const freed = row('released', '10', { releasedAt: '2026-12-22T11' });
+  t.equal(both(row('blocked', '10', { aaguids: ['a'] }), freed),
+          'released 10 a', '9a. a release ends the loss it is about');
+  t.equal(both(row('blocked', '12'), freed), 'blocked 12 ',
+          '9b. A LATER REPORT STANDS OVER THE RELEASE of an earlier loss');
+  t.equal(both(row('blocked', '10', { aaguids: ['b'] }),
+               row('blocked', '12', { aaguids: ['a'] })), 'blocked 12 a,b',
+          '9c. two reports keep both models');
+  // The same through the acts: one late node finishing an old loss.
+  const serial = 'M' + RUN;
+  const at = new Date(Date.now() - 60000).toISOString();
+  const ask = function () {
+    log.debug("Entering ask().");
+    log.debug("Leaving ask().");
+    return code(blocks.refusalFor({ vendor: 'merge-co', serial: serial }));
+  };
+  blocks.block({ vendor: 'merge-co', serial: serial, reason: 'lost', at: at });
+  const first = ask();
+  blocks.release('merge-co', serial, at);
+  blocks.block({ vendor: 'merge-co', serial: serial, reason: 'lost', at: at });
+  const late = ask();
+  blocks.block({ vendor: 'merge-co', serial: serial, reason: 'stolen' });
+  const again = ask();
+  blocks.release('merge-co', serial, at);
+  t.equal([first, late, again, ask()].join(' '),
+          [BLOCKED, '', BLOCKED, BLOCKED].join(' '),
+          '9d. a node still finishing the old loss does not block it again, ' +
+          'and a release of the old loss does not undo a new report');
+  log.debug("Leaving checkMerge().");
+}
+
 async function checkAcross(t) {
   log.debug("Entering checkAcross().");
   t.log.info('=== 8. what crosses applications ===');
@@ -543,7 +656,10 @@ async function checkAcross(t) {
   const gone = await tokens.markPasskeyLost({ username: ANN,
     credentialId: retail.credentialId, reason: 'stolen', actor: ANN,
     onlyHolder: ANN });
-  t.check(gone.ok && gone.token === null &&
+  t.check(gone.ok && gone.token && gone.token.key === '' &&
+          gone.token.serial === '' && gone.token.blocked === true &&
+          gone.token.lossReason === 'stolen' &&
+          gone.token.credentials.length === 1 &&
           !holdsPasskey(ANN, retail.credentialId) &&
           code(credentials.addKey(BEN, retail)) === BLOCKED,
           '8d. A PASSKEY WHOSE DEVICE GAVE NO SERIAL is reported by itself: ' +
@@ -571,6 +687,11 @@ async function checkAcross(t) {
   t.check(code(tokens.noteFidoKey(ANN, racing)) === BLOCKED,
           '8f. a device reported lost before the block register existed is ' +
           'refused by its own record');
+  const through = credentials.addKey(ANN, racing);
+  t.check(code(through) === BLOCKED && !holdsPasskey(ANN, racing.credentialId),
+          '8f-ii. AND AT THE DOOR: the passkey is refused and is not on the ' +
+          'entry', JSON.stringify(through));
+  await checkOldLoss(t, before);
   t.check((await unblock(oldToken)).ok, '8g. and can be unblocked');
   // The race: a report and a registration on the device, started together.
   const raced = 'R' + RUN;
@@ -604,7 +725,8 @@ async function checkAcross(t) {
   } finally {
     realms.remove(other);
   }
-  // A register that cannot be read.
+  // A register that cannot be read (through the store:
+  // `device_blocks_store.js`), at a door that writes and at the unblock.
   const Blocks = blocks.DeviceBlocks;
   const broken = new Blocks(Object.assign(Blocks.defaultDeps(), {
     makerOf: function () {
@@ -613,6 +735,20 @@ async function checkAcross(t) {
   t.equal(code(broken.refusalFor({ vendor: MAKER, serial: 'any' })),
           'STS-HWTOKEN-0019',
           '8l. A REGISTER THAT CANNOT BE READ REFUSES');
+  const stolen = (await tokens.tokensOf(ANN)).concat(
+    await tokens.tokensOf(BEN)).filter(function (r) {
+    return r.blocked;
+  })[0];
+  const unread = new Cls(Object.assign(Cls.defaultDeps(), {
+    loadBlocks: function () {
+      return Object.assign({}, blocks, {
+        refusalFor: broken.refusalFor.bind(broken) });
+    } }));
+  t.check(stolen && code(await unread.unblock({ key: stolen.key,
+    reason: 'found', actor: ADMIN })) === 'STS-HWTOKEN-0019' &&
+          tokens.byKey(stolen.key).blocked,
+          '8m. AN UNBLOCK THAT CANNOT READ THE BLOCK is not made, and can ' +
+          'be made later', JSON.stringify(stolen && stolen.key));
   log.debug("Leaving checkAcross().");
 }
 
@@ -643,6 +779,7 @@ async function run(t) {
     await checkYubiOtp(t);
     await checkOpenPgp(t);
     await checkAcross(t);
+    checkMerge(t);
   } finally {
     OVERRIDDEN.forEach(function (k) {
       config.clearOverride(k);

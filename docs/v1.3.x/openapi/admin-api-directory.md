@@ -1831,7 +1831,7 @@ Scope: `admin:write`.
 | `retired[].ref` | string | yes |  |
 | `retired[].sessionsEnded` | integer |  |  |
 | `retired[].why` | string | yes | Why it was not retired, in English; empty where it was. |
-| `token` | object, or null | yes |  |
+| `token` | object | yes | The token as it now is. For a passkey whose device gave no serial, the same members with `key`, `vendor` and `serial` empty: the passkey is refused, and a new one made on that device cannot be recognized (#3147). |
 | `token.attested` | boolean | yes |  |
 | `token.blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
 | `token.credentials` | list | yes |  |

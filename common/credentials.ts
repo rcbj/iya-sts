@@ -4612,13 +4612,18 @@ class Credentials {
     // use (it reaches this file lazily the other way); a failure there
     // never undoes the key.
     try {
-      require('./hardware_tokens').noteFidoKey(name, record, {
+      const noted = require('./hardware_tokens').noteFidoKey(name, record, {
         actor: enrolledBy ? enrolledBy.username : name,
         via: enrolledBy ? 'admin' : 'webauthn' });
       // REPORTED LOST BETWEEN THE CHECK ABOVE AND THE WRITE (#3147): the
       // report blocks the device first and then retires what it finds, so
-      // asked again here one of the two always sees the other.
-      const since = Credentials.lostDeviceRefusal(record);
+      // it is asked again here; and the token's own record may refuse it
+      // where the block register has no row. On another node, a report not
+      // yet committed when this asks is caught later instead: the two writes
+      // of the token's record are merged, and the entries job retires what
+      // the loss has not dealt with.
+      const since = require('./device_blocks').DeviceBlocks.isRefusal(noted)
+        ? noted : Credentials.lostDeviceRefusal(record);
       if (since) {
         this.removeKey(name, record.credentialId, { lost: true });
         log.debug("Leaving Credentials.addKey(). Blocked since.");
@@ -12709,6 +12714,15 @@ class Credentials {
       this.noteKeyCloned(name, key.credentialId, 'signature counter ' +
                          verdict.signCount + ', last recorded ' +
                          key.signCount + ' (a passkey upgrade)');
+    }
+    // A PASSKEY ON A DEVICE REPORTED LOST OR STOLEN (#3147) proves nothing
+    // about who has it, and an upgrade would replace it with one that is
+    // not refused.
+    const lost = verdict.ok ? Credentials.lostDeviceRefusal(key) : null;
+    if (lost) {
+      log.debug("Leaving Credentials.proveKeyUpgrade(). A lost device.");
+      return Promise.resolve(dropped(errorCodes.codeOf(lost),
+        lost.why + ' Nothing was changed.'));
     }
     if (!verdict.ok) {
       log.debug("Leaving Credentials.proveKeyUpgrade(). It did not verify.");

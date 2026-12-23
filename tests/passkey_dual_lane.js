@@ -218,7 +218,8 @@ function childMain() {
                 oauthRedirectUri: [REDIRECT],
                 oauthTokenEndpointAuthMethod: 'none',
                 oauthGrantType: ['authorization_code'] } });
-    ['pkl-alice', 'pkl-bob', 'pkl-legacy', 'pkl-upgrade', 'pkl-failure'].forEach(function (name) {
+    ['pkl-alice', 'pkl-bob', 'pkl-legacy', 'pkl-upgrade', 'pkl-failure',
+     'pkl-lost'].forEach(function (name) {
       ldap.createUser(name, { invent: false });
       credentials.setPassword(name, PASSWORD);
     });
@@ -632,6 +633,24 @@ function childMain() {
          'none of it (#1100), and the alongside write records both keys and ' +
          'upgrade history',
          JSON.stringify([beginUpgrade, proveUpgrade, sideDone, sideHistory]));
+    // A PASSKEY ON A DEVICE REPORTED LOST (#3147) proves no upgrade.
+    const lostOld = await makeAuthenticator(-7, RPID, ORIGIN);
+    await enrol('pkl-lost', { kind: 'passkey', lane: 'classical' },
+      function (b) { return lostOld.register(b.challenge, b.userHandle); });
+    const lostBegin = credentials.beginKeyUpgrade('pkl-lost',
+      lostOld.credentialId);
+    const deviceBlocks = require(ROOT + '/common/device_blocks');
+    deviceBlocks.block({ reason: 'lost',
+      keys: deviceBlocks.DeviceBlocks.fidoKeys(lostOld.credentialId) });
+    const lostProof = await credentials.proveKeyUpgrade('pkl-lost',
+      lostBegin.upgradeId, lostOld.assert(lostBegin.challenge),
+      { origin: ORIGIN, rpId: RPID });
+    note(lostBegin.ok && !lostProof.ok &&
+         require(ROOT + '/common/error_codes').codeOf(lostProof) ===
+           'STS-HWTOKEN-0018',
+         '13a-ii. a passkey on a device reported lost upgrades nothing',
+         JSON.stringify([lostBegin, lostProof]));
+
     const failOld = await makeAuthenticator(-7, RPID, ORIGIN);
     const failSeed = await enrol('pkl-failure',
       { kind: 'passkey', lane: 'classical' },

@@ -50,7 +50,15 @@
 // minted store, development mode does not keep it across a restart.
 //
 // **A STORE THAT CANNOT BE READ REFUSES** (STS-HWTOKEN-0019): not knowing
-// whether a device was stolen is not knowing that it was not.
+// whether a device was stolen is not knowing that it was not. The store is
+// STRICT for it (`realms.map()`): an on-demand store otherwise answers a read
+// that failed as "absent", which here would let the device in, and remembers
+// an absence, which would hide a report another node just committed.
+//
+// **TWO NODES' WRITES OF ONE DEVICE ARE MERGED** (`mergeRow`), by the loss
+// they are about: `at` is the instant of the loss on the token's record, so
+// a release ends the loss it names and never a later one, and a node still
+// finishing an old loss does not block again a device released since.
 //
 // A LIBRARY (rule 3): no route. The token register is reached lazily, since
 // it requires this file.
@@ -72,7 +80,12 @@ const REASONS = ['lost', 'stolen'];
 
 const blocks = realms.map({
   persist: 'hardware_tokens.blocks',
-  onDemand: { maxEntries: HELD },
+  onDemand: { maxEntries: HELD, strict: true },
+  // Two nodes' writes of one device (header).
+  mergeRow: function (mine: Json, theirs: Json): Json {
+    return DeviceBlocks.mergeRow(mine, theirs);
+  },
+  mergeOnApply: true,
   // A hot path (every row a flush writes): no Entering/Leaving pair.
   indexBy: function (row: Json): string[] {
     return row && row.serial ? ['s:' + String(row.serial)] : [];
@@ -303,6 +316,21 @@ class DeviceBlocks {
     }
   }
 
+  /**
+   * Whether a refusal is this register's: the device or key is blocked, or
+   * whether it is could not be read. A door that has already written the
+   * credential takes it back for either.
+   *
+   * @param refusal - a refusal, or anything else
+   * @returns true for one of the two
+   */
+  static isRefusal(refusal: Json): boolean {
+    helpers.log.debug("Entering DeviceBlocks.isRefusal().");
+    const code = refusal ? String(errorCodes.codeOf(refusal) || '') : '';
+    helpers.log.debug("Leaving DeviceBlocks.isRefusal(). " + code);
+    return code === 'STS-HWTOKEN-0018' || code === 'STS-HWTOKEN-0019';
+  }
+
   // The blocked device this question names, by one indexed question.
   private deviceRow(q: BlockQuestion): Json {
     const { log } = this.deps;
@@ -336,18 +364,19 @@ class DeviceBlocks {
   /**
    * Blocks a device and the keys that were on it.
    *
-   * @param spec - `{ vendor?, serial?, aaguids?, keys?, reason }`; with no
-   *   serial only the keys are blocked
+   * @param spec - `{ vendor?, serial?, aaguids?, keys?, reason, at? }`; with
+   *   no serial only the keys are blocked; `at` is the instant of the loss,
+   *   now when it is not given
    */
   block(spec: Json): void {
     const { log } = this.deps;
     log.debug("Entering DeviceBlocks.block().");
     const s = spec || {};
-    const at = new Date(this.deps.now()).toISOString();
+    const at = String(s.at || '') || new Date(this.deps.now()).toISOString();
     const reason = REASONS.indexOf(String(s.reason)) >= 0
       ? String(s.reason) : 'lost';
     if (s.serial) {
-      blocks.set('d:' + s.vendor + '/' + s.serial, {
+      this.writeDevice(String(s.vendor || ''), String(s.serial), {
         vendor: String(s.vendor || ''), serial: String(s.serial),
         aaguids: (s.aaguids || []).map(function (one: unknown) {
           return String(one).toLowerCase();
@@ -360,14 +389,66 @@ class DeviceBlocks {
               " key(s).");
   }
 
+  // One device's row, merged with the one there. The index question reads the
+  // store's own row first; a store that cannot be read does not stop a
+  // REPORT, whose row is then merged where it is written.
+  private writeDevice(vendor: string, serial: string, row: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering DeviceBlocks.writeDevice().");
+    const key = 'd:' + vendor + '/' + serial;
+    let held: Json = null;
+    try {
+      blocks.lookup('s:' + serial);
+      held = blocks.get(key) || null;
+    } catch (e) {
+      log.debug("Caught in DeviceBlocks.writeDevice(): " +
+                ((e && e.message) || e));
+      held = blocks.peek(key) || null;
+    }
+    blocks.set(key, held ? DeviceBlocks.mergeRow(row, held) : row);
+    log.debug("Leaving DeviceBlocks.writeDevice().");
+  }
+
+  // HOT PATH: every row a flush writes, so no Entering/Leaving pair.
+  /**
+   * Merges two writes of one row (the store's `mergeRow`). The later loss
+   * stands; of one loss, its release does. Pure, and the same whichever side
+   * is `mine`.
+   *
+   * @param mine - one row
+   * @param theirs - the other
+   * @returns the row both become
+   */
+  static mergeRow(mine: Json, theirs: Json): Json {
+    if (!mine || !theirs) {
+      return mine || theirs;
+    }
+    const rank = function (row: Json): string {
+      return String(row.at || '') + (row.status === 'released' ? '1' : '0') +
+        String(row.releasedAt || '') + JSON.stringify([row.vendor || '',
+                                                       row.reason || '']);
+    };
+    const later = rank(mine) >= rank(theirs) ? mine : theirs;
+    const other = later === mine ? theirs : mine;
+    if (!later.serial) {
+      return later;
+    }
+    return Object.assign({}, later, {
+      aaguids: Array.from(new Set((later.aaguids || [])
+        .concat(other.aaguids || []))).sort() });
+  }
+
   /**
    * Releases a device, and none of the keys that were on it.
    *
    * @param vendor - the vendor it was blocked under
    * @param serial - its serial
+   * @param at - the instant of the loss being released: a row is written for
+   *   it even where the device has none, so a node still blocking for that
+   *   loss does not bring it back
    * @returns true when it was blocked
    */
-  release(vendor: string, serial: string): boolean {
+  release(vendor: string, serial: string, at?: string): boolean {
     const { log } = this.deps;
     log.debug("Entering DeviceBlocks.release().");
     // EVERY ROW THE REFUSAL WOULD MATCH, by the same rule (`deviceRow()`):
@@ -378,13 +459,20 @@ class DeviceBlocks {
     let released = 0;
     for (const key of blocks.lookup('s:' + serial)) {
       const row = blocks.get(key);
+      // Not one blocked for a LATER loss, which this release is not about.
       if (row && row.status === 'blocked' && String(row.serial) === serial &&
+          (!at || String(row.at || '') <= at) &&
           (row.vendor === vendor ||
            (maker && this.deps.makerOf(row.vendor) === maker))) {
         blocks.set(key, Object.assign({}, row, { status: 'released',
           releasedAt: new Date(this.deps.now()).toISOString() }));
         released += 1;
       }
+    }
+    if (at) {
+      this.writeDevice(vendor, serial, { vendor: vendor, serial: serial,
+        aaguids: [], reason: 'lost', status: 'released', at: at,
+        releasedAt: new Date(this.deps.now()).toISOString() });
     }
     log.debug("Leaving DeviceBlocks.release(). " + released);
     return released > 0;

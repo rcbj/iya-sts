@@ -48479,7 +48479,7 @@ op `reportHardwareTokenLost`(@js(#{`examples`:#[#{`key`:"yubico/12345678"}]}) `r
   `responses/200/content/application~1json/schema`: {
     `ok`: boolean;
     `message`: string;
-    `token`: HardwareTokenAdminRow | null;
+    @js(#{`description`:"The token as it now is. For a passkey whose device gave no serial, the same members with `key`, `vendor` and `serial` empty: the passkey is refused, and a new one made on that device cannot be recognized (#3147)."}) `token`: HardwareTokenAdminRow;
     `retired`: (HardwareTokenRetired)[];
     `notRetired`: (HardwareTokenRetired)[]
   },

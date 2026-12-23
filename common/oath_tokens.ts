@@ -667,8 +667,10 @@ class OathTokens {
       evidence: { source: 'pskc-import', keyId: row.keyId,
                   detail: 'imported ' + String(row.importedAt || '') },
       actor: s.actor || username, via: s.via || '' });
-    if (recorded && this.deps.errorCodes.codeOf(recorded) ===
-          'STS-HWTOKEN-0018') {
+    const blocks = this.deps.loadDeviceBlocks();
+    const since = blocks.DeviceBlocks.isRefusal(recorded) ? recorded
+      : blocks.refusalFor({ vendor: row.vendor, serial: row.serial });
+    if (since) {
       // REPORTED LOST WHILE IT WAS BEING ASSIGNED (#3147): taken back off
       // the person, and the row left unassigned for when it is unblocked.
       const credentials = this.deps.loadCredentials();
@@ -679,7 +681,7 @@ class OathTokens {
       }
       await this.deps.loadClaims().release(taken.handle);
       log.debug("Leaving OathTokens.assign(). Blocked since.");
-      return recorded;
+      return since;
     }
     if (!recorded || !recorded.ok) {
       // The credential stands, as a QR-enrolled one would: without the

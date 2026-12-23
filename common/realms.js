@@ -4136,6 +4136,17 @@ function map(options) {
   // is not walked for what it holds, and `lookup()` asks the index.
   // -------------------------------------------------------------------------
   const onDemand = !!(options && options.onDemand);
+  // -------------------------------------------------------------------------
+  // STRICT (#3147): `onDemand: { strict: true }`, for a store whose row is a
+  // REFUSAL, where "not there" lets something in. Every other on-demand
+  // store refuses what it does not find, so a read that fails answers
+  // absent; here it THROWS out of `get()`, `has()` and `lookup()`, and the
+  // caller says what not knowing means. Nor is an absence remembered, and an
+  // index question takes the store's row over the one held, so what another
+  // node committed a moment ago is seen by the next question: that costs one
+  // read of the store for each question answered "no".
+  // -------------------------------------------------------------------------
+  const strict = onDemand && options.onDemand.strict === true;
   const demandBound = onDemand && Number(options.onDemand.maxEntries) > 0
     ? Math.floor(Number(options.onDemand.maxEntries)) : 20000;
   function demandOn() {
@@ -4237,13 +4248,13 @@ function map(options) {
       if (digest && !residentPer().has(digest)) {
         return undefined;
       }
-    } else if (absentKnown(k)) {
+    } else if (!strict && absentKnown(k)) {
       return undefined;
     }
-    const found = onDemandReader.read(handleName, realmId, k);
+    const found = onDemandReader.read(handleName, realmId, k, strict);
     if (!found || !found.present) {
       // A FAILED read is not remembered: only the store's own "absent".
-      if (found && found.present === false) {
+      if (found && found.present === false && !strict) {
         if (digest) {
           residentPer().delete(digest);
         } else {
@@ -4317,7 +4328,7 @@ function map(options) {
       }
       const realmId = partitionId(currentId());
       const out = new Set(held);
-      (onDemandReader.byIndex(handleName, realmId, indexKey) || [])
+      (onDemandReader.byIndex(handleName, realmId, indexKey, strict) || [])
         .forEach(function (row) {
           // ANOTHER PROCESS'S ROW of a `merge: 'own'` store (#1001) is not
           // a key of this Map: it cannot be `get()`, and cached under the
@@ -4332,7 +4343,7 @@ function map(options) {
             }
             return;
           }
-          if (!target.has(row.key)) {
+          if (strict || !target.has(row.key)) {
             target.set(row.key, row.value);
           }
           out.add(row.key);

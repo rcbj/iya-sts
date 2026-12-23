@@ -1010,7 +1010,8 @@ class HardwareTokensApi {
             }
             self.sendJson(res, 200, {
               ok: true,
-              message: (result.token ? 'Hardware token ' + result.token.key
+              message: (result.token.key
+                ? 'Hardware token ' + result.token.key
                 : 'The passkey\'s device') + ' is reported ' +
                 String(body.reason || 'lost') + ' and blocked in this ' +
                 'realm: ' + result.retired.length + ' ' +

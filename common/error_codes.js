@@ -25756,7 +25756,8 @@ const CODES = [
   { code: 'STS-HWTOKEN-0005',
     summary: 'The lost-key act named a hardware token that is not in the ' +
       'realm\'s register, or (at the portal) not held by the caller ' +
-      '(#1955).',
+      '(#1955); or a report or an unblock named a passkey or a token ' +
+      'nobody there holds (#3147).',
     spec: 'HTTP 404 (the page with the sentence)' },
   { code: 'STS-HWTOKEN-0006',
     summary: 'The lost-key act named a hardware token already reported ' +
@@ -25795,7 +25796,7 @@ const CODES = [
       'the page\'s (#1955).',
     spec: 'HTTP 400 (the page with the sentence)' },
   { code: 'STS-HWTOKEN-0013',
-    summary: 'The hardware token list or the lost-key act failed with ' +
+    summary: 'The hardware token list, a report or an unblock failed with ' +
       'an unexpected error at /admin-api; the log line has the stack ' +
       '(#1955).',
     spec: 'HTTP 500' },
@@ -25833,7 +25834,7 @@ const CODES = [
   { code: 'STS-HWTOKEN-0019',
     summary: 'Whether a device or key was reported lost or stolen could ' +
       'not be read from the store, so the credential was refused rather ' +
-      'than taken unchecked (#3147).',
+      'than taken unchecked, or the unblock not made (#3147).',
     spec: 'HTTP 503 (or the door\'s own refusal)' },
   { code: 'STS-HWTOKEN-0020',
     summary: 'A report of a lost device gave a reason that is neither ' +
@@ -25847,6 +25848,12 @@ const CODES = [
     summary: 'An administrator asked to unblock a device that is not ' +
       'blocked (#3147).',
     spec: 'HTTP 409' },
+  { code: 'STS-HWTOKEN-0023',
+    summary: 'A certificate was issued on a device that was reported lost ' +
+      'or stolen while it was being issued. The request was refused, and ' +
+      'the certificate could not be revoked, so it is still valid: revoke ' +
+      'it (#3147).',
+    spec: '' },
   // ===== OATH ==============================================================
   { code: 'STS-OATH-0001',
     summary: 'An HOTP code (or a pair given to resynchronise) was not ' +
