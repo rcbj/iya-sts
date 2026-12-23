@@ -1519,6 +1519,22 @@
     "en": "f016ce1d11af0c30",
     "text": "Von jedem Knoten geteilt und repliziert: die Sitzungslebensdauer des Listeners (tls.sessionTimeoutS), so lang, wie ein Ticket lebt."
   },
+  "caches.store.tls.verified-tickets.title": {
+    "en": "9815e7a456ccf56e",
+    "text": "Verifizierte Client-Zertifikat-Tickets, für fortgesetzte Sitzungen"
+  },
+  "caches.store.tls.verified-tickets.description": {
+    "en": "3ededdc2d407e705",
+    "text": "Die Sitzungstickets, die von vollständigen TLS-Handshakes ausgestellt wurden, deren Client-Zertifikatskette die Kettenprüfungen und die Pfadregeln erfüllt hat, je Listener, jeweils mit den Arten von Prüfungen, die sie bestanden hat (#3105). Eine fortgesetzte Sitzung behält ihr Zertifikat nur dann als verifiziert, wenn ihr Ticket hier steht; für einen abgelehnten Handshake wird nichts geschrieben, daher kann eine verlorene Zeile nur herabstufen. Nur über Digests geschlüsselt: Weder eine Ticket-ID noch ein Sitzungsgeheimnis wird gespeichert."
+  },
+  "caches.store.tls.verified-tickets.bound": {
+    "en": "c4a73571436b9202",
+    "text": "Durchgesetzt: 262144 Zeilen je Realm, Zeilen anderer Knoten eingeschlossen; um Platz zu schaffen, wird hier die Zeile dieses Prozesses vergessen, die am frühesten abläuft, wodurch eine Fortsetzung daraus nur unverifiziert wird. Kann er nichts vergessen (jede Zeile wartet noch auf den Speicher), wird ein neues Ticket ohne Eintrag gesendet."
+  },
+  "caches.store.tls.verified-tickets.lifetime": {
+    "en": "e96dfb4404292717",
+    "text": "Einmal geschrieben und repliziert: die Sitzungsdauer des Listeners plus eine Minute ab dem vollständigen Handshake, also so lange, wie sein Ticket vorgelegt werden kann."
+  },
   "caches.store.vc-api.issued.title": {
     "en": "146ad69e9e6c821f",
     "text": "VC-API-Credentials mit einem Status"

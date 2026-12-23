@@ -148,13 +148,16 @@ function childMain() {
       'pki.pinned-verdicts',
       // The tickets a valid POST /xacml/pep/basic handed a remote PEP
       // (#1760), each until TICKET_LIFETIME_S has passed.
-      'xacml.pep-tickets'
+      'xacml.pep-tickets',
+      // The session tickets of full TLS handshakes that verified (#3105),
+      // each until its listener's session lifetime has passed.
+      'tls.verified-tickets'
     ].sort();
     const ejecting = registry.ejecting().filter(function (n) {
       return !/^test\./.test(n);
     });
     note(JSON.stringify(ejecting) === JSON.stringify(expected),
-         'B1. exactly the forty-six stores whose entries expire eject them',
+         'B1. exactly the forty-seven stores whose entries expire eject them',
          JSON.stringify({ missing: expected.filter(function (n) {
            return ejecting.indexOf(n) < 0;
          }), extra: ejecting.filter(function (n) {

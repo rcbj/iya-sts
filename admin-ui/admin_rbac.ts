@@ -159,6 +159,7 @@ import errorCodes = require('../common/error_codes');
 // asks the registry whether a realm exists and never enters one itself — the
 // directory slot's `forRealm()` does that.
 import realms = require('../common/realms');
+import SecurityOperations = require('../common/security_operations');
 import InstanceSlot = require('../common/instance_slot');
 
 // ---------------------------------------------------------------------------
@@ -1426,7 +1427,7 @@ class AdminRbac {
   /**
    * Reads one attribute of a group's entry in the bound realm.
    *
-   * @param group - the group's cn
+   * @param group - the group's cn or DN
    * @param attribute - the attribute, any case
    * @returns its values; [] for no such group or attribute
    */
@@ -1434,10 +1435,67 @@ class AdminRbac {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering AdminRbac.groupValues().");
-    const entry = directory && group
-      ? directory.readGroupEntry(directory.groupDnFor(String(group))) : null;
+    const entry = self.groupEntryNamed(group);
     log.debug("Leaving AdminRbac.groupValues().");
     return self.valuesOn(entry, attribute);
+  }
+
+  // A group's entry by its cn or its DN, resolved as the directory's group
+  // writers resolve one, so a check and the write it is about read the same
+  // entry.
+  private groupEntryNamed(group) {
+    const { log } = this.deps;
+    log.debug("Entering AdminRbac.groupEntryNamed().");
+    const name = String(group === undefined || group === null ? '' : group)
+      .trim();
+    const entry = directory && name
+      ? directory.readGroupEntry(/^[A-Za-z][A-Za-z0-9-]*=/.test(name)
+        ? name : directory.groupDnFor(name)) : null;
+    log.debug("Leaving AdminRbac.groupEntryNamed().");
+    return entry;
+  }
+
+  /**
+   * Lists the console roles a group, named by its cn or its DN, is the group
+   * of in the bound realm, as `rolesOf()` reads one: by its DN or its cn.
+   *
+   * @param group - the group's cn or DN
+   * @returns of `read`, `write` and `security`, each once
+   */
+  rolesOfGroupNamed(group) {
+    const { log } = this.deps;
+    const self = this;
+    log.debug("Entering AdminRbac.rolesOfGroupNamed().");
+    const entry = self.groupEntryNamed(group);
+    const out = [];
+    [String(group === undefined || group === null ? '' : group),
+     String((entry && entry.dn) || '')]
+      .concat(self.valuesOn(entry, 'cn'))
+      .concat(SecurityOperations.rdnNames(entry && entry.dn, 'cn'))
+      .concat(SecurityOperations.rdnNames(group, 'cn'))
+      .forEach(function (name) {
+        const role = self.roleOfGroup(name);
+        if (role && out.indexOf(role) < 0) {
+          out.push(role);
+        }
+      });
+    log.debug("Leaving AdminRbac.rolesOfGroupNamed(). " + out.join(', '));
+    return out;
+  }
+
+  /**
+   * Answers whether a group, named by its cn or its DN, confers the Security
+   * Administrator's role in the bound realm.
+   *
+   * @param group - the group's cn or DN
+   * @returns true when it does
+   */
+  isSecurityGroup(group) {
+    const { log } = this.deps;
+    log.debug("Entering AdminRbac.isSecurityGroup().");
+    const answer = this.rolesOfGroupNamed(group).indexOf('security') >= 0;
+    log.debug("Leaving AdminRbac.isSecurityGroup(). " + answer);
+    return answer;
   }
 
   // ---------------------------------------------------------------------------
@@ -2142,6 +2200,8 @@ class AdminRbac {
       administers: this.bound(this.administers, 1),
       personValues: this.bound(this.personValues, 2),
       groupValues: this.bound(this.groupValues, 2),
+      isSecurityGroup: this.bound(this.isSecurityGroup, 1),
+      rolesOfGroupNamed: this.bound(this.rolesOfGroupNamed, 1),
       grant: this.inContextRealm(this.grant),
       revoke: this.inContextRealm(this.revoke),
       candidates: this.bound(this.candidates, 1),
@@ -2238,6 +2298,8 @@ export = {
   administers: wrapped('administers'),
   personValues: wrapped('personValues'),
   groupValues: wrapped('groupValues'),
+  isSecurityGroup: wrapped('isSecurityGroup'),
+  rolesOfGroupNamed: wrapped('rolesOfGroupNamed'),
   grant: wrapped('grant'),
   revoke: wrapped('revoke'),
   candidates: wrapped('candidates'),
