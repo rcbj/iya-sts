@@ -281,12 +281,12 @@ function bodyHost(t, surface, urn, hostId, prior) {
   log.debug('Leaving bodyHost().');
 }
 
-function placeHold(agentId, userId, hostId) {
+async function placeHold(agentId, userId, hostId) {
   log.debug('Entering placeHold().');
   const listed = hosts.reports();
   const rows = listed && Array.isArray(listed.hosts) ?
     listed.hosts : [];
-  const placed = holds.place({
+  const placed = await holds.place({
     userId: userId,
     hostId: hostId,
     hosts: rows
@@ -302,7 +302,7 @@ function placeHold(agentId, userId, hostId) {
   return { rows: rows, placed: placed, direct: direct };
 }
 
-function held(t, surface, urn, userId, clientId, decoy) {
+async function held(t, surface, urn, userId, clientId, decoy) {
   log.debug('Entering held().');
   const created = hosts.create({
     administrator: true,
@@ -315,7 +315,7 @@ function held(t, surface, urn, userId, clientId, decoy) {
   const host = created && created.host;
   const hostId = host && host.id ? host.id : '';
   const bound = hostId ? hosts.hostForClient(clientId) : '';
-  const hold = hostId ? placeHold(urn, userId, hostId) : null;
+  const hold = hostId ? await placeHold(urn, userId, hostId) : null;
   const direct = hold && hold.direct;
   const said = sentence(direct);
   const caller = callerOf(clientId);
@@ -342,7 +342,7 @@ function held(t, surface, urn, userId, clientId, decoy) {
   log.debug('Leaving held().');
 }
 
-function run(t) {
+async function run(t) {
   log.debug('Entering run().');
   const stamp = nodeCrypto.randomBytes(3).toString('hex');
   const built = world(stamp);
@@ -365,7 +365,7 @@ function run(t) {
     built.owner.dn);
   const decoy = 'body-host-' + stamp;
   bodyHost(t, surface, built.urn, decoy, prior);
-  held(t, surface, built.urn, built.owner.dn,
+  await held(t, surface, built.urn, built.owner.dn,
     'pdp-client-' + stamp, decoy);
   log.debug('Leaving run().');
 }

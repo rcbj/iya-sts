@@ -147,9 +147,16 @@ interface HoldSignal {
   emit(body: HoldSignalBody): unknown;
 }
 
+interface HoldClaim {
+  ok: boolean;
+  reason?: string;
+  handle?: unknown;
+}
+
 interface HoldClaims {
   claim(opts: { scope: string; value: string; ttlMs: number;
-    realm: string }): Promise<{ ok: boolean; reason?: string }>;
+    realm: string }): Promise<HoldClaim>;
+  release(handle: unknown): Promise<boolean>;
 }
 
 interface HoldDeps {
@@ -373,6 +380,11 @@ class AgentHolds {
 
   static readonly CLAIM_SCOPE = 'agent-hold-restore';
 
+  static readonly PLACE_SCOPE = 'agent-hold-place';
+
+  /** Longer than a place takes to reach the other nodes. */
+  static readonly PLACE_CLAIM_MS = 60 * 1000;
+
   /** Longer than two restores of one hold can overlap. */
   static readonly CLAIM_MS = 10 * 60 * 1000;
 
@@ -539,13 +551,15 @@ class AgentHolds {
 
   /**
    * Holds every agent acting for the user on the host. The actor is
-   * the caller argument.
+   * the caller argument. Of several nodes that place it at once, one
+   * tells people.
    *
    * @param body - the user, the host id, and the server's host list
    * @param caller - the authenticated administrator or operator
    * @returns the hold, or one sentence
    */
-  place(body: unknown, caller: unknown): PlaceOk | Refusal {
+  async place(body: unknown, caller: unknown):
+      Promise<PlaceOk | Refusal> {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentHolds.place().");
     const ready = this.readPlace(body, caller);
@@ -575,8 +589,10 @@ class AgentHolds {
     }
     const self = this;
     let already = false;
+    let lifted = '';
     const row = holds.change(id, function (copy) {
       already = copy.places.length > 0;
+      lifted = copy.lifted.slice().sort().join(' ');
       copy.hostId = ready.hostId;
       if (copy.places.length < AgentHolds.PLACE_CAP) {
         copy.places.push(self.deps.id());
@@ -586,7 +602,7 @@ class AgentHolds {
     const out: PlaceOk = { ok: true, hold: this.copy(row) };
     // The row is stored. A signal or a hook that throws is not a
     // failed place, and the actor is the caller, not the body.
-    if (!already) {
+    if (!already && await this.firstToTell(id, lifted)) {
       this.announce('hold-placed', out.hold, ready.actor);
     }
     logger.debug("Leaving AgentHolds.place().");
@@ -642,10 +658,12 @@ class AgentHolds {
       return this.refuse(AgentHolds.CODE_CLEARED, NOT_HELD);
     }
     const seen = row.places.slice().sort().join(' ');
-    const taken = await this.claimRestore(holdId, seen);
-    if (taken) {
+    const claimed = await this.claimRestore(holdId, seen);
+    if (!claimed || claimed.ok !== true) {
       logger.debug("Leaving AgentHolds.restore(). Not claimed.");
-      return taken;
+      return claimed && claimed.reason === 'used'
+        ? this.refuse(AgentHolds.CODE_AGAIN, AGAIN)
+        : this.refuse(AgentHolds.CODE_UNCONFIRMED, UNCONFIRMED);
     }
     // The row as it is after the wait. One that was placed again is a
     // hold this caller has not reviewed.
@@ -655,11 +673,24 @@ class AgentHolds {
       return this.refuse(AgentHolds.CODE_AGAIN, AGAIN);
     }
     const self = this;
-    const written = this.deps.holds.change(holdId, function (copy) {
-      copy.lifted = copy.lifted.concat(copy.places).slice(-LIFTED_CAP);
-      copy.places = [];
-      self.touch(copy, 'restore', actor);
-    }) as HoldRow;
+    let written: HoldRow | null = null;
+    try {
+      written = this.deps.holds.change(holdId, function (copy) {
+        copy.lifted = copy.lifted.concat(copy.places).slice(-LIFTED_CAP);
+        copy.places = [];
+        self.touch(copy, 'restore', actor);
+      }) as HoldRow;
+    } catch (e) {
+      logger.debug("Caught in AgentHolds.restore(): " +
+        ((e && (e as Error).message) || e));
+    }
+    if (!written) {
+      // Nothing was restored, so the claim is given back: the next request
+      // may try at once.
+      await this.deps.claims.release(claimed.handle);
+      logger.debug("Leaving AgentHolds.restore(). Not written.");
+      return this.refuse(AgentHolds.CODE_UNCONFIRMED, UNCONFIRMED);
+    }
     const out: PlaceOk = { ok: true, hold: this.copy(written) };
     // The status read was the row's. A signal or a hook that throws does
     // not undo the restore.
@@ -674,13 +705,13 @@ class AgentHolds {
    *
    * @param holdId - the hold
    * @param places - the marks on it, in one order
-   * @returns null when it is this caller's, or a refusal
+   * @returns the claim, or null when nobody could be asked
    */
   private async claimRestore(holdId: string, places: string):
-      Promise<Refusal | null> {
+      Promise<HoldClaim | null> {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentHolds.claimRestore().");
-    let claimed: { ok: boolean; reason?: string } | null = null;
+    let claimed: HoldClaim | null = null;
     try {
       claimed = await this.deps.claims.claim({
         scope: AgentHolds.CLAIM_SCOPE,
@@ -693,14 +724,39 @@ class AgentHolds {
       logger.debug("Caught in AgentHolds.claimRestore(): " +
         ((e && (e as Error).message) || e));
     }
-    let out: Refusal | null = null;
-    if (!claimed || claimed.ok !== true) {
-      out = claimed && claimed.reason === 'used'
-        ? this.refuse(AgentHolds.CODE_AGAIN, AGAIN)
-        : this.refuse(AgentHolds.CODE_UNCONFIRMED, UNCONFIRMED);
+    logger.debug("Leaving AgentHolds.claimRestore(). " +
+      !!(claimed && claimed.ok));
+    return claimed;
+  }
+
+  /**
+   * Whether this place is the one that tells people. Two nodes that hold
+   * the same person at once each store a mark, and one of them tells.
+   * Where nobody can say, this one does: told twice is better than not.
+   *
+   * @param holdId - the hold
+   * @param lifted - the marks lifted before it, which the last restore set
+   * @returns whether to tell
+   */
+  private async firstToTell(holdId: string, lifted: string):
+      Promise<boolean> {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.firstToTell().");
+    let yes = true;
+    try {
+      const claimed = await this.deps.claims.claim({
+        scope: AgentHolds.PLACE_SCOPE,
+        value: holdId + ' ' + lifted,
+        ttlMs: AgentHolds.PLACE_CLAIM_MS,
+        realm: this.realmNow()
+      });
+      yes = claimed.ok === true || claimed.reason !== 'used';
+    } catch (e) {
+      logger.debug("Caught in AgentHolds.firstToTell(): " +
+        ((e && (e as Error).message) || e));
     }
-    logger.debug("Leaving AgentHolds.claimRestore(). " + !out);
-    return out;
+    logger.debug("Leaving AgentHolds.firstToTell(). " + yes);
+    return yes;
   }
 
   /**

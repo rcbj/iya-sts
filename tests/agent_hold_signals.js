@@ -90,7 +90,7 @@ async function run(t) {
     remember(seen, body);
   };
   try {
-    const placed = holds.place(placeBody(USER, AGENT), 'ada');
+    const placed = await holds.place(placeBody(USER, AGENT), 'ada');
     const hold = placed && placed.ok ? placed.hold : null;
     if (hold && hold.id) {
       holdId = hold.id;
@@ -128,7 +128,7 @@ async function run(t) {
     const before = seen.length;
     const Store = holds.constructor;
     const other = new Store({ holds: Store.localStore() });
-    const privatePlace = other.place(placeBody(PRIVATE_USER,
+    const privatePlace = await other.place(placeBody(PRIVATE_USER,
       PRIVATE_AGENT), 'ada');
     t.check(privatePlace && privatePlace.ok === true &&
       seen.length === before,

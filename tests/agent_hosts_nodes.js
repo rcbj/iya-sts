@@ -144,7 +144,7 @@ async function holdCases(t, node, hostId) {
     return holds.check({ agentId: 'agent-1', userId: ALICE, hostId: hostId,
                          hosts: list }).ok;
   };
-  const placed = mine.place(asked, 'root');
+  const placed = await mine.place(asked, 'root');
   await node.minted.flush();
   const id = placed.hold.id;
   t.check(node.stored(HOLDS, id).places.length === 1 && !passes(),
@@ -153,7 +153,7 @@ async function holdCases(t, node, hostId) {
   const rows = Holds.localStore();
   const other = new Holds(Object.assign({ holds: rows }, quiet));
   rows.put(id, node.stored(HOLDS, id));
-  const same = other.place(asked, 'root');
+  const same = await other.place(asked, 'root');
   const lone = rows.get(id);
   t.check(same.hold.id === id, 'D. the other node\'s hold on that user ' +
           'and host is the same row');
@@ -163,14 +163,14 @@ async function holdCases(t, node, hostId) {
   await node.arrives(HOLDS, id);
   t.check(passes(), 'D. restored at the other node, the agent proceeds here');
 
-  other.place(asked, 'root');
+  await other.place(asked, 'root');
   node.write(HOLDS, id, rows.get(id));
   t.check(passes(), 'D. (before it arrives, this node has not heard of it)');
   await node.arrives(HOLDS, id);
   t.check(!passes(), 'D. placed at the other node, the agent is stopped here');
 
   // Both at once: a restore here, and a place there it has not seen.
-  other.place(asked, 'root');
+  await other.place(asked, 'root');
   const late = rows.get(id);
   await mine.restore({ holdId: id, hosts: list }, 'root');
   const lifted = passes();

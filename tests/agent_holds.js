@@ -126,8 +126,8 @@ function fresh(realm) {
   return store;
 }
 
-function placeFor(store, user, agent, approvals, caller) {
-  log.debug('Entering placeFor().');
+async function placeFor(store, user, agent, approvals, caller) {
+  log.debug('Entering await placeFor().');
   const body = {
     userId: user,
     hostId: '  HOST-1 ',
@@ -141,17 +141,17 @@ function placeFor(store, user, agent, approvals, caller) {
   if (agent) {
     body.agentId = agent;
   }
-  const placed = store.place(body, caller || 'ada');
-  log.debug('Leaving placeFor().');
+  const placed = await store.place(body, caller || 'ada');
+  log.debug('Leaving await placeFor().');
   return placed;
 }
 
 async function run(t) {
   log.debug('Entering run().');
   t.log.info('=== 1. the host is an agent-host id ===');
-  hostId(t);
+  await hostId(t);
   t.log.info('=== 2. the actor is the caller ===');
-  actor(t);
+  await actor(t);
   t.log.info('=== 3. restore reads the row ===');
   await restored(t);
   await raced(t);
@@ -160,30 +160,30 @@ async function run(t) {
   t.log.info('=== 5. a full store still accepts a place ===');
   await capped(t);
   t.log.info('=== 6. another store and another realm ===');
-  separated(t);
+  await separated(t);
   t.log.info('=== 7. a signal and a notification follow the act ===');
   await signalled(t);
   log.debug('Leaving run().');
 }
 
-function hostId(t) {
+async function hostId(t) {
   log.debug('Entering hostId().');
   const store = fresh();
-  expect(t, store.place({ actor: 'ada' }), CODE_HOST, NAME_HOST,
+  expect(t, await store.place({ actor: 'ada' }), CODE_HOST, NAME_HOST,
     '1a. a missing host is refused, and the body actor is not enough');
-  expect(t, store.place({ hostId: '   ', hosts: hostList(),
+  expect(t, await store.place({ hostId: '   ', hosts: hostList(),
     userId: 'alice' }, 'ada'), CODE_HOST, NAME_HOST,
     '1b. a blank host is missing');
-  expect(t, store.place({ hostId: 'Host-1', userId: 'alice' }, 'ada'),
+  expect(t, await store.place({ hostId: 'Host-1', userId: 'alice' }, 'ada'),
     CODE_HOSTS, NAME_HOSTS,
     '1c. a missing host list is refused');
-  expect(t, store.place({ hostId: 'Host-1', hosts: ['Host-1'],
+  expect(t, await store.place({ hostId: 'Host-1', hosts: ['Host-1'],
     userId: 'alice' }, 'ada'), CODE_TEXT, NAME_TEXT,
     '1d. a list of free text is not a host list');
-  expect(t, store.place({ hostId: { id: 'Host-1' }, hosts: hostList(),
+  expect(t, await store.place({ hostId: { id: 'Host-1' }, hosts: hostList(),
     userId: 'alice' }, 'ada'), CODE_TEXT, NAME_TEXT,
     '1e. a host object is not a host id');
-  expect(t, store.place({ hostId: 'Host-9', hosts: hostList(),
+  expect(t, await store.place({ hostId: 'Host-9', hosts: hostList(),
     userId: 'alice' }, 'ada'), CODE_NOT_HOST, NOT_HOST,
     '1f. an id that is not in the list is refused');
   expect(t, store.check({ agentId: 'agent-1', hosts: hostList(),
@@ -207,16 +207,16 @@ function hostId(t) {
   log.debug('Leaving hostId().');
 }
 
-function actor(t) {
+async function actor(t) {
   log.debug('Entering actor().');
   const store = fresh();
-  expect(t, store.place({ hostId: 'Host-1', hosts: hostList(),
+  expect(t, await store.place({ hostId: 'Host-1', hosts: hostList(),
     userId: 'alice', actor: 'forged' }), CODE_CALLER, NAME_CALLER,
     '2a. a missing caller is refused, even when the body names one');
-  expect(t, store.place({ hostId: 'Host-1', hosts: hostList(),
+  expect(t, await store.place({ hostId: 'Host-1', hosts: hostList(),
     actor: 'ada' }, 'ada'), CODE_USER, NAME_USER,
     '2b. a missing user is refused');
-  const placed = placeFor(store, 'alice', 'agent-1',
+  const placed = await placeFor(store, 'alice', 'agent-1',
     ['keep-me', 'also'], { name: 'ada', sub: 'urn:uuid:other' });
   const hold = placed.ok ? placed.hold : null;
   const event = hold && hold.events && hold.events[0];
@@ -230,13 +230,13 @@ function actor(t) {
       JSON.stringify(['keep-me', 'also']),
     '2c. place records the caller, the list\'s host id, and the ' +
       'server clock', JSON.stringify(placed));
-  const forgedIds = placeFor(store, 'bob', 'agent-1', ['forged'], 'ada');
+  const forgedIds = await placeFor(store, 'bob', 'agent-1', ['forged'], 'ada');
   t.check(forgedIds.ok === true &&
     JSON.stringify(forgedIds.hold.standingApprovalIds) === '[]' &&
     !('agentIds' in forgedIds.hold),
   '2c-i. approvals on the body are not the hold\'s, and it lists no agent',
   JSON.stringify(forgedIds));
-  const bySub = placeFor(store, 'bob', 'agent-2', ['one'],
+  const bySub = await placeFor(store, 'bob', 'agent-2', ['one'],
     { sub: 'urn:uuid:op' });
   t.check(bySub.ok === true && bySub.hold.actor === 'urn:uuid:op',
     '2d. a caller with no name is recorded by sub',
@@ -247,7 +247,7 @@ function actor(t) {
 async function restored(t) {
   log.debug('Entering restored().');
   const store = fresh();
-  const placed = placeFor(store, 'alice', 'agent-1',
+  const placed = await placeFor(store, 'alice', 'agent-1',
     ['keep-me', 'also']);
   const id = placed.ok ? placed.hold.id : '';
   expect(t, await store.restore({ hosts: hostList() }, 'bea'), CODE_HOLD,
@@ -304,7 +304,7 @@ async function restored(t) {
     reread.hold.events.indexOf('extra') < 0,
     '3h. a returned hold is not the stored one',
     JSON.stringify(reread));
-  const replaced = store.place({
+  const replaced = await store.place({
     userId: 'alice',
     hostId: 'host-1',
     hosts: hostList(),
@@ -326,8 +326,9 @@ async function raced(t) {
   log.debug('Entering raced().');
   const Store = holds.constructor;
   const told = [];
-  const make = function (claims) {
+  const make = function (claims, rows) {
     const deps = baseDeps({ standing: standing,
+      holds: rows || Store.localStore(),
       signals: { emit: function (event) {
         told.push(event.type);
       } },
@@ -340,8 +341,8 @@ async function raced(t) {
     return new Store(deps);
   };
   const store = make();
-  const placed = placeFor(store, 'alice', '', []);
-  placeFor(store, 'alice', '', [], 'bea');
+  const placed = await placeFor(store, 'alice', '', []);
+  await placeFor(store, 'alice', '', [], 'bea');
   t.check(told.join() === 'hold-placed,ada',
     '3j. a place on a person already held tells nobody again', told.join());
   const asked = { holdId: placed.hold.id, hosts: hostList() };
@@ -362,13 +363,15 @@ async function raced(t) {
 
   // Placed again while the restore waits for its claim.
   let place = null;
-  const slow = make({ claim: function () {
-    place();
-    return Promise.resolve({ ok: true });
+  const slow = make({ claim: async function (asked) {
+    if (asked.scope === 'agent-hold-restore') {
+      await place();
+    }
+    return { ok: true };
   } });
-  const one = placeFor(slow, 'alice', '', []);
+  const one = await placeFor(slow, 'alice', '', []);
   place = function () {
-    placeFor(slow, 'alice', '', [], 'bea');
+    return placeFor(slow, 'alice', '', [], 'bea');
   };
   told.length = 0;
   expect(t, await slow.restore({ holdId: one.hold.id, hosts: hostList() },
@@ -383,7 +386,7 @@ async function raced(t) {
     return Promise.reject(new Error('store down'));
   }]) {
     const deaf = make({ claim: claim });
-    const held = placeFor(deaf, 'alice', '', []);
+    const held = await placeFor(deaf, 'alice', '', []);
     expect(t, await deaf.restore({ holdId: held.hold.id,
       hosts: hostList() }, 'ada'), CODE_UNCONFIRMED, UNCONFIRMED,
     '3m. a restore no store can confirm is refused');
@@ -391,11 +394,49 @@ async function raced(t) {
       '3m. and the hold stays');
   }
 
+  // A write that fails gives the claim back.
+  const rows = Store.localStore();
+  const broken = make(null, rows);
+  const stuck = await placeFor(broken, 'alice', '', []);
+  const change = rows.change;
+  rows.change = function () {
+    throw new Error('no room');
+  };
+  told.length = 0;
+  const again = { holdId: stuck.hold.id, hosts: hostList() };
+  expect(t, await broken.restore(again, 'ada'), CODE_UNCONFIRMED,
+    UNCONFIRMED, '3o. a restore that could not be written is refused');
+  rows.change = change;
+  t.check(!told.length && broken.get(stuck.hold.id).hold.status === 'held',
+    '3o. the hold stays, and nobody is told', told.join());
+  const retried = await broken.restore(again, 'ada');
+  t.check(retried.ok === true && told.length === 2,
+    '3o. and the same restore succeeds at once', JSON.stringify(retried));
+
+  // Two nodes that have not heard of each other, sharing the claims.
+  told.length = 0;
+  const pair = await Promise.all([placeFor(make(), 'bob', '', []),
+    placeFor(make(), 'bob', '', [], 'bea')]);
+  t.check(pair[0].ok && pair[1].ok && pair[0].hold.id === pair[1].hold.id &&
+    told.length === 2,
+  '3p. two nodes that hold one person at once tell people once',
+  told.join());
+  for (const claim of [function () {
+    return Promise.resolve({ ok: false, reason: 'store' });
+  }, function () {
+    return Promise.reject(new Error('store down'));
+  }]) {
+    told.length = 0;
+    await placeFor(make({ claim: claim }), 'carl', '', []);
+    t.check(told.length === 2,
+      '3p. where no store can say, people are told', told.join());
+  }
+
   const blind = new Store(baseDeps({ notify: function () {},
     standing: function () {
       throw new Error('no register');
     } }));
-  const unread = placeFor(blind, 'alice', '', ['forged']);
+  const unread = await placeFor(blind, 'alice', '', ['forged']);
   t.check(unread.ok === true && unread.hold.standingApprovalIds === null,
     '3n. approvals that cannot be read are null, and the hold is placed',
     JSON.stringify(unread));
@@ -405,7 +446,7 @@ async function raced(t) {
 async function checked(t) {
   log.debug('Entering checked().');
   const store = fresh();
-  const placed = placeFor(store, 'alice', 'agent-1',
+  const placed = await placeFor(store, 'alice', 'agent-1',
     ['keep-me', 'also']);
   const id = placed.ok ? placed.hold.id : '';
   expect(t, store.check({
@@ -484,7 +525,7 @@ async function checked(t) {
     '4i. a cleared hold is not a hold',
     JSON.stringify(seen));
   const wide = fresh();
-  wide.place({
+  await wide.place({
     userId: 'alice',
     hostId: 'Host-1',
     hosts: hostList()
@@ -512,7 +553,7 @@ async function capped(t) {
   log.debug('Entering capped().');
   const store = fresh();
   const hosts = [{ id: 'Host-1' }];
-  const first = store.place({
+  const first = await store.place({
     userId: 'user-0',
     hostId: 'Host-1',
     hosts: hosts,
@@ -523,7 +564,7 @@ async function capped(t) {
     failed = first;
   }
   for (let i = 1; i < HOLD_CAP && !failed; i += 1) {
-    const placed = store.place({
+    const placed = await store.place({
       userId: 'user-' + i,
       hostId: 'Host-1',
       hosts: hosts,
@@ -543,12 +584,12 @@ async function capped(t) {
       agentId: 'agent-extra'
     }, 'admin');
   };
-  expect(t, placeExtra(), CODE_FULL, FULL,
+  expect(t, await placeExtra(), CODE_FULL, FULL,
     '5a. a realm full of holds refuses one more, and lifts none');
   const oldest = first.ok ? store.get(first.hold.id) : null;
   t.check(oldest && oldest.ok === true && oldest.hold.status === 'held',
     '5a-i. the oldest hold is still held', JSON.stringify(oldest));
-  const revived = store.place({
+  const revived = await store.place({
     userId: 'user-0',
     hostId: 'host-1',
     hosts: hosts,
@@ -561,7 +602,7 @@ async function capped(t) {
     '5b. placing that user again keeps the hold',
     JSON.stringify(revived));
   // A cleared row is what makes room, and no held one does.
-  const spare = store.place({
+  const spare = await store.place({
     userId: 'user-1',
     hostId: 'Host-1',
     hosts: hosts
@@ -570,7 +611,7 @@ async function capped(t) {
     holdId: spare.ok ? spare.hold.id : '',
     hosts: hosts
   }, 'admin');
-  const extra = placeExtra();
+  const extra = await placeExtra();
   const gone = spare.ok ? store.get(spare.hold.id) : null;
   const kept = store.get(first.hold.id);
   t.check(lifted.ok === true && extra.ok === true &&
@@ -589,11 +630,11 @@ async function capped(t) {
   log.debug('Leaving capped().');
 }
 
-function separated(t) {
+async function separated(t) {
   log.debug('Entering separated().');
   const one = fresh();
   const two = fresh();
-  const placed = placeFor(one, 'alice', 'agent-1', ['keep-me']);
+  const placed = await placeFor(one, 'alice', 'agent-1', ['keep-me']);
   const other = two.check({
     agentId: 'agent-1',
     hostId: 'Host-1',
@@ -621,7 +662,7 @@ function separated(t) {
       return NOW;
     }
   });
-  const local = placeFor(store, 'alice', 'agent-1', ['keep-me']);
+  const local = await placeFor(store, 'alice', 'agent-1', ['keep-me']);
   state.id = 'realm-b';
   const abroad = store.check({
     agentId: 'agent-1',
@@ -643,7 +684,7 @@ function separated(t) {
     codeOf(home) === CODE_HELD,
     '6b. a hold in realm A is not a pass, or a hold, in realm B',
     JSON.stringify([abroad, gone, home]));
-  const viaModule = holds.place({
+  const viaModule = await holds.place({
     userId: 'module-user',
     hostId: 'Host-1',
     hosts: hostList(),
@@ -713,7 +754,7 @@ async function signalled(t) {
       });
     }
   }));
-  const placed = placeFor(store, 'alice', 'agent-1', ['keep-me'],
+  const placed = await placeFor(store, 'alice', 'agent-1', ['keep-me'],
     'ada');
   const hold = placed.ok ? placed.hold : null;
   const sent = emitted[0] || {};
@@ -762,7 +803,7 @@ async function signalled(t) {
       boomNoted.push(notice.actor);
     }
   }));
-  const still = placeFor(boom, 'alice', 'agent-1', ['keep-me'], 'ada');
+  const still = await placeFor(boom, 'alice', 'agent-1', ['keep-me'], 'ada');
   const read = still.ok ? boom.get(still.hold.id) : null;
   t.check(still.ok === true && read && read.ok === true &&
     read.hold.status === 'held' && read.hold.actor === 'ada' &&
@@ -781,7 +822,7 @@ async function signalled(t) {
       throw new Error('notify down');
     }
   }));
-  const anyway = placeFor(loud, 'alice', 'agent-1', ['keep-me'],
+  const anyway = await placeFor(loud, 'alice', 'agent-1', ['keep-me'],
     'ada');
   const kept = anyway.ok ? loud.get(anyway.hold.id) : null;
   t.check(anyway.ok === true && kept && kept.ok === true &&
@@ -789,7 +830,7 @@ async function signalled(t) {
     '7d. a throwing notify does not fail place',
     JSON.stringify(anyway));
   const plain = new Store(baseDeps());
-  const quiet = placeFor(plain, 'alice', 'agent-1', ['keep-me'],
+  const quiet = await placeFor(plain, 'alice', 'agent-1', ['keep-me'],
     'ada');
   t.check(quiet.ok === true && quiet.hold.actor === 'ada' &&
     quiet.hold.status === 'held',

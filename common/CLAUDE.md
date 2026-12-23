@@ -20068,8 +20068,9 @@ and a restore lifts the marks it saw, so a restore on one node cannot lift a
 hold another node was placing. **At its cap a realm refuses a hold rather
 than lift one**; only cleared holds make room. **A restore is claimed** on the
 hold's id and the marks it saw, so of several at once, on any nodes, one is
-made and one is told of; one whose claim no store can confirm is refused and
-the hold stays. The standing approvals under a hold are read from their own
+made and one is told of; one whose claim no store can confirm, or whose write
+fails, is refused, the hold stays, and a claim taken is given back. Of several
+places at once one tells people, by a claim on the marks lifted before it. The standing approvals under a hold are read from their own
 register at the answer (`STS-AGENT-0469` and `null` when they cannot be), and
 never kept on the hold.
 
