@@ -40,8 +40,8 @@ fn refused(
     })
 }
 
-// A member's array as strings, and nothing where it is not an array. A hot
-// path (every check of a registration): no span.
+// A member's array as strings, and nothing where it is not an array.
+// A hot path, asked by every check of a registration: no span.
 pub(crate) fn strings(meta: &Meta, name: &str) -> Vec<String> {
     let held = meta.get(name).and_then(Json::as_array);
     held.into_iter()

@@ -1239,7 +1239,7 @@ On the cutover release's list (D21) as well.
   own in Rust and is tried again on a conflict; RFC 7644 section 3.12 gives an
   operation no status for "try later".
 
-### 11.7 A deliberate difference in a refused TLS client certificate
+### 11.7 Deliberate differences on the wire of a listener
 
 On the cutover release's list (D21) as well.
 
@@ -1247,3 +1247,7 @@ On the cutover release's list (D21) as well.
   the `certificate_required` alert** (RFC 8446 section 6.2), so a client learns
   why. Node closes the connection without one. The connection is refused by
   both; `tests/tools/service_trust.js` takes either for the refusal.
+* **An HTTP/1.0 request is answered with an HTTP/1.0 status line**, as hyper
+  does it. Node writes HTTP/1.1, which RFC 9110 section 2.5 prefers; both are
+  complete answers to such a client, and `sts_listener_tls_policy.js` takes
+  either.

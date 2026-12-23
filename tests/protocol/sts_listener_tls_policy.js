@@ -625,7 +625,8 @@ function sClient(o) {
     }, 20000);
     proc.on("close", function () {
       clearTimeout(timer);
-      resolve({ text: text, accepted: /HTTP\/1\.1 200/.test(text),
+      // A 1.0 request may be answered as either version.
+      resolve({ text: text, accepted: /HTTP\/1\.[01] 200/.test(text),
                 reused: /^Reused,/m.test(text) });
     });
     // A TLS 1.3 ticket arrives after the handshake: give it a moment
