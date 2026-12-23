@@ -48,6 +48,22 @@ pub trait ConsolePorts: Send + Sync {
         let _ = username;
         String::new()
     }
+    /// `DualControl.approversOf(authority, '')`: how many people could
+    /// decide an act that needs `ADMIN_WRITE` or `SECURITY_ADMIN`.
+    fn approvers(&self, authority: &str) -> usize {
+        let _ = authority;
+        0
+    }
+    /// `persistence.databaseCredential()` (#2254): whether a database is in
+    /// use, and what its connection proves itself with.
+    fn database_credential(&self) -> Json {
+        json!({ "database": false, "certificate": false, "password": false })
+    }
+    /// `SensitiveValues.customMasked()`: the ambient realm's own attributes
+    /// whose definition says they are drawn masked, lower-cased.
+    fn masked_attributes(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// `AdminConsole.runtimeFacts()`.
     fn runtime_facts(&self) -> Json {
         json!({})
@@ -168,6 +184,85 @@ pub fn visible_sections(authority: Option<&str>) -> Json {
     )
 }
 
+/// `SensitiveValues.policy()` (ASVS 5.0.0 14.2.6): whether the ambient realm
+/// draws personal values masked, and which, answered even when it does not.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn masking(services: &Services) -> Json {
+    let standard = &sts_directory::DirectoryModel::get().names.masked;
+    let all: std::collections::BTreeSet<String> = standard
+        .iter()
+        .map(|n| n.to_lowercase())
+        .chain(services.console.masked_attributes())
+        .filter(|n| !n.is_empty())
+        .collect();
+    let on = services
+        .settings
+        .value_of("security.maskSensitiveValues")
+        .as_bool();
+    json!({ "on": on, "attributes": all })
+}
+
+/// `DualControl.state()` (#2166), for `/admin-api/mode`. NOTHING HERE HOLDS
+/// AN ACT YET (`admin-core/dual_control.ts` is not ported), and the answer
+/// says so where a realm has turned two-person approval on: an
+/// administrator is never told a control is in force that is not.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn dual_control(services: &Services) -> Json {
+    let on = services.settings.value_of("admin.dualControl").as_bool();
+    let hours = services
+        .settings
+        .value_of("admin.dualControlLifetimeHours")
+        .as_int();
+    let authorities: Vec<Json> = ["ADMIN_WRITE", "SECURITY_ADMIN"]
+        .iter()
+        .map(|a| {
+            json!({ "authority": a,
+                    "holders": services.console.approvers(a),
+                    "inForce": false })
+        })
+        .collect();
+    let why = if on {
+        "On, but not in force: this runtime does not hold an act for a \
+         second administrator, so every act runs when its administrator \
+         asks."
+    } else {
+        "Off: every act runs when its administrator asks."
+    };
+    json!({ "on": on, "lifetimeHours": hours, "authorities": authorities,
+            "inForce": false, "why": why, "pending": 0 })
+}
+
+/// `heldAdminRoles()` (#2168): what this token carries, and the roles its
+/// person holds now whose permission its client may still be issued. The
+/// console draws a form for whoever a write token would be issued to; the
+/// gate decides by what is carried, as before.
+fn held_admin_roles(
+    services: &Services,
+    caller: Option<&Caller>,
+) -> Vec<String> {
+    let Some(caller) = caller else {
+        return Vec::new();
+    };
+    let mut all = caller.roles.clone();
+    if caller.kind != "person" {
+        return all;
+    }
+    let ports = services.gate_ports.as_ref();
+    let client = &caller.client_id;
+    let asked: Vec<String> = ["admin:read", "admin:write", "admin:security"]
+        .iter()
+        .filter(|s| ports.declares(&caller.realm, client, s))
+        .map(|s| s.to_string())
+        .collect();
+    let held = ports.effective_roles(&caller.realm, &caller.claims, &asked);
+    for role in held.roles {
+        if !all.contains(&role) {
+            all.push(role);
+        }
+    }
+    all
+}
+
 /// `AdminApi.meJson()`.
 #[tracing::instrument(level = "debug", skip(services, caller))]
 pub fn me_json(services: &Services, caller: Option<&Caller>) -> Json {
@@ -255,6 +350,7 @@ pub fn me_json(services: &Services, caller: Option<&Caller>) -> Json {
         "security".into(),
         Json::Bool(!required || has("SECURITY_ADMIN")),
     );
+    out.insert("holds".into(), json!(held_admin_roles(services, caller)));
     out.insert(
         "expiresAt".into(),
         caller
@@ -281,6 +377,7 @@ pub fn me_json(services: &Services, caller: Option<&Caller>) -> Json {
     );
     out.insert("console".into(), Json::Object(console));
     out.insert("pages".into(), Json::Array(pages));
+    out.insert("masking".into(), masking(services));
     Json::Object(out)
 }
 

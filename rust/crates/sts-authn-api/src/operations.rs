@@ -56,6 +56,7 @@ impl Access {
 pub enum Handler {
     Index,
     OpenApi,
+    NoStep,
     Screen,
     Partners,
     Act,
@@ -133,6 +134,16 @@ pub static OPERATIONS: &[Operation] = &[
         A::Public,
         None,
         H::OpenApi,
+        None,
+    ),
+    // Before `/:id`, which would take "pending" for one.
+    op(
+        "GET",
+        "/authn-api/pending",
+        "getNoStep",
+        A::Public,
+        None,
+        H::NoStep,
         None,
     ),
     op(
@@ -607,7 +618,6 @@ const fn not_ported(
 /// here, and one that is both, so porting one is moving its row up.
 #[rustfmt::skip]
 pub static NOT_YET_PORTED: &[Unported] = &[
-    not_ported("GET", "/authn-api/pending", "getNoStep"),
     not_ported("POST", "/authn-api/mfa/:id/post-login/mail", "answerPostLoginMail"),
     not_ported("POST", "/authn-api/mfa/:id/post-login/piv", "answerPostLoginPiv"),
     not_ported("POST", "/authn-api/mfa/:id/roles", "chooseRoles"),

@@ -20,6 +20,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
 use sts_core::errors::codes;
+use sts_core::sentence::Sentence;
 
 use crate::families::{self, Family, FAMILIES};
 use crate::js::{self, concat, num, number_or_zero, or_empty, text, truthy};
@@ -103,23 +104,31 @@ pub struct TerminateOptions {
 /// One family's `terminate()` answer.
 struct Outcome {
     ok: bool,
-    message: String,
+    message: Sentence,
     pending: bool,
 }
 
 fn ok(message: String) -> Outcome {
     Outcome {
         ok: true,
-        message,
+        message: Sentence::plain(message),
         pending: false,
     }
 }
 
-fn no(message: impl Into<String>) -> Outcome {
+fn no(message: impl Into<Sentence>) -> Outcome {
     Outcome {
         ok: false,
         message: message.into(),
         pending: false,
+    }
+}
+
+/// A row's message as the browser draws it in its language (#2006).
+fn put_said(row: &mut Value, message: &Sentence) {
+    let said = message.message();
+    if !said.is_null() {
+        row["said"] = said;
     }
 }
 
@@ -637,13 +646,15 @@ impl Logout {
         let mut rows = Vec::new();
         for session in &ctx.sessions {
             let sid = string_of(session.get("id"));
-            for target in self.deps.saml2.logout_targets_for(session) {
+            // THE ADDRESSES ONLY: a row says whether a LogoutRequest has
+            // somewhere to go, which needs nothing signed.
+            for target in self.deps.saml2.logout_addresses_for(session) {
                 let entity = concat(target.get("entityId"));
                 let mut d = Object::new();
                 put(&mut d, "label", target.get("entityId").cloned());
                 d.insert(
                     "detail".into(),
-                    json!(if truthy(target.get("url")) {
+                    json!(if truthy(target.get("destination")) {
                         format!(
                             "a LogoutRequest is ready for {}",
                             concat(target.get("from"))
@@ -1450,10 +1461,9 @@ impl Logout {
                 Ok(if ended {
                     ok(format!("the sign-on session {} was ended", handle))
                 } else {
-                    no(format!(
-                        "there was no session {} to end; it had already \
-                         expired or already been signed out",
-                        handle
+                    no(Sentence::say(
+                        "refusals.logout.row.noSession",
+                        &[("handle", handle.as_str().into())],
                     ))
                 })
             }
@@ -1472,9 +1482,9 @@ impl Logout {
                     .federation_slo
                     .partner_logout_for(&session, &ctx.base);
                 if !truthy(built.get("ok")) {
-                    return Ok(no(format!(
-                        "the partner cannot be told: {}",
-                        concat(built.get("why"))
+                    return Ok(no(Sentence::say(
+                        "refusals.logout.row.partnerCannotBeTold",
+                        &[("why", concat(built.get("why")).into())],
                     )));
                 }
                 let target = at(&built, "target").clone();
@@ -1696,7 +1706,8 @@ impl Logout {
                             handle,
                             concat(first.get("dn")),
                             node
-                        ),
+                        )
+                        .into(),
                     });
                 }
                 Ok(ok(match dropped.first() {
@@ -2156,6 +2167,7 @@ impl Logout {
         list.iter()
             .map(|(key, selection)| {
                 self.terminate_in(key, selection, opts, Some(&index))
+                    .map(Logout::without_said)
             })
             .collect()
     }
@@ -2177,7 +2189,40 @@ impl Logout {
         selection: &[String],
         opts: &TerminateOptions,
     ) -> Result<Value, String> {
+        self.terminate_said(key, selection, opts)
+            .map(Logout::without_said)
+    }
+
+    /// [`Logout::terminate`], its rows carrying their messages' keys as
+    /// `said`, for the result this service draws itself
+    /// ([`Logout::result_view`]). What leaves by any other way goes through
+    /// [`Logout::without_said`], as a sentence in JSON is its English.
+    #[tracing::instrument(level = "debug", skip(self, opts))]
+    pub(crate) fn terminate_said(
+        &self,
+        key: &str,
+        selection: &[String],
+        opts: &TerminateOptions,
+    ) -> Result<Value, String> {
         self.terminate_in(key, selection, opts, None)
+    }
+
+    /// A result with its sentences in English alone.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn without_said(mut result: Value) -> Value {
+        for list in ["terminated", "skipped"] {
+            for row in result
+                .get_mut(list)
+                .and_then(Value::as_array_mut)
+                .into_iter()
+                .flatten()
+            {
+                if let Some(row) = row.as_object_mut() {
+                    row.remove("said");
+                }
+            }
+        }
+        result
     }
 
     fn terminate_in(
@@ -2283,15 +2328,17 @@ impl Logout {
                 }
                 if !truthy(r.get("terminable")) {
                     let why = or_empty(r.get("why"));
-                    skipped.push(json!({
+                    let why = if why.is_empty() {
+                        Sentence::from("this cannot be ended")
+                    } else {
+                        Sentence::plain(why)
+                    };
+                    let mut entry = json!({
                         "id": rid, "family": family.id, "kind": kind,
-                        "label": label,
-                        "message": if why.is_empty() {
-                            "this cannot be ended".to_string()
-                        } else {
-                            why
-                        },
-                    }));
+                        "label": label, "message": why,
+                    });
+                    put_said(&mut entry, &why);
+                    skipped.push(entry);
                     continue;
                 }
                 let outcome = match self.end_row(family.id, &r, &mut ctx) {
@@ -2315,13 +2362,17 @@ impl Logout {
                                     "kind": or_empty(r.get("kind")),
                                     "why": e }),
                         );
-                        no(format!("ending this failed: {}", e))
+                        no(Sentence::say(
+                            "refusals.logout.row.endingFailed",
+                            &[("error", e.into())],
+                        ))
                     }
                 };
                 let mut entry = json!({
                     "id": rid, "family": family.id, "kind": kind,
                     "label": label, "message": outcome.message,
                 });
+                put_said(&mut entry, &outcome.message);
                 if outcome.pending {
                     entry["pending"] = json!(true);
                 }

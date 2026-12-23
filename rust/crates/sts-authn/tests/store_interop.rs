@@ -167,7 +167,13 @@ impl SignInPolicy for Plain {
     fn mfa_allowed(&self, _a: &str, _u: &str) -> Vec<String> {
         Vec::new()
     }
-    fn post_login_due(&self, _u: &str, _a: &str) -> Option<Value> {
+    fn post_login_next(
+        &self,
+        _u: &str,
+        _a: &str,
+        _d: &[String],
+        _s: bool,
+    ) -> Option<Value> {
         None
     }
     fn select_passkey_policy(&self, _u: &str, _a: &Value) {}

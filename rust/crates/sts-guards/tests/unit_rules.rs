@@ -108,6 +108,10 @@ const SPAWNS: &[&str] = &[
 /// `file|function`, once for each job, and how it writes.
 const JOBS: &[(&str, &str)] = &[
     (
+        "bins/sts-runtime/src/admin_back_links.rs|job",
+        "a page of entries at a time, each a unit of its own",
+    ),
+    (
         "bins/sts-runtime/src/family_kerberos.rs|grace_job",
         "one row for a realm, written once under a claim",
     ),

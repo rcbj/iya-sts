@@ -265,8 +265,10 @@ impl ApplicationRegistry {
             .collect()
     }
 
-    // `defaultClientSecretExpiry(nowS)`.
-    fn default_client_secret_expiry(&self, now_s: i64) -> i64 {
+    /// `defaultClientSecretExpiry(nowS)`: when a secret made then expires,
+    /// in seconds, and 0 where it never does.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn default_client_secret_expiry(&self, now_s: i64) -> i64 {
         let days = self
             .env
             .setting("oauth2.clientSecretLifetimeDays")

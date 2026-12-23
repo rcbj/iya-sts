@@ -17,6 +17,13 @@
 //!   its sign-out, and `relyingParties` and `events`. An OIDC client both
 //!   copies hold keeps the later answer's `iss` and `sub`, and an empty one
 //!   never wipes a recorded one (run 27, 2026-11-14).
+//! * **What a person said not to ask about again** (`leavingRemembered`,
+//!   #2982) is a union, the oldest dropped past a cap.
+//! * **The held presentation** goes to the copy whose flag changed last
+//!   (`presentationHeldAt`), and a tie is spent.
+//! * **A launch** (`launches`, `launchesTaken`, #426) keeps the later of
+//!   each per client, and one no later than its take is spent: a stale copy
+//!   can neither lose a launch nor bring a spent one back.
 //!
 //! It is the `merge_row` of the session store's declaration ([`spec`]), the
 //! rule `persistence_minted.js` applies under the row's lock.
@@ -169,6 +176,51 @@ fn merge_binding(base: &Object, other: &Object) -> Option<Value> {
     None
 }
 
+/// The most origins a session remembers (`LEAVING_REMEMBER_CAP`).
+const REMEMBER_CAP: usize = 32;
+
+/// `RedirectNotice.cleanRemembered()`: the http(s) origins of a list, each
+/// once, the newest last, at most the cap.
+fn remembered(list: Option<&Value>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for one in js::strings(list) {
+        let origin = url::Url::parse(&one)
+            .ok()
+            .filter(|u| matches!(u.scheme(), "http" | "https"))
+            .map(|u| u.origin().ascii_serialization());
+        if origin.as_deref() == Some(one.as_str()) && !out.contains(&one) {
+            out.push(one);
+        }
+    }
+    out.split_off(out.len().saturating_sub(REMEMBER_CAP))
+}
+
+/// The OpenID Connect launches of both copies, per client.
+fn merge_launches(mine: &Object, theirs: &Object, out: &mut Object) {
+    let any = |o: &Object| {
+        js::truthy(o.get("launches")) || js::truthy(o.get("launchesTaken"))
+    };
+    if !any(mine) && !any(theirs) {
+        return;
+    }
+    let latest = |field: &str| {
+        let mut both = js::object_of(mine.get(field));
+        for (client, at) in js::object_of(theirs.get(field)) {
+            let later = js::number_or_zero(both.get(&client))
+                .max(js::number_or_zero(Some(&at)));
+            both.insert(client, js::num(later));
+        }
+        both
+    };
+    let taken = latest("launchesTaken");
+    let mut launches = latest("launches");
+    launches.retain(|client, at| {
+        js::number(Some(at)) > js::number_or_zero(taken.get(client))
+    });
+    out.insert("launches".into(), Value::Object(launches));
+    out.insert("launchesTaken".into(), Value::Object(taken));
+}
+
 /// `mergeSessionRows(mine, theirs)`. `now_ms` is `Date.now()`, which an OIDC
 /// client neither copy saw first is stamped with.
 #[tracing::instrument(level = "debug", skip_all)]
@@ -239,6 +291,14 @@ pub fn merge_session_rows(mine: &Value, theirs: &Value, now_ms: f64) -> Value {
         }
         out.insert("oidcClients".into(), Value::Object(merged));
     }
+    let listed =
+        |o: &Object| o.get("leavingRemembered").is_some_and(Value::is_array);
+    if listed(base) || listed(other) {
+        let mut both = remembered(base.get("leavingRemembered"));
+        both.extend(remembered(other.get("leavingRemembered")));
+        let both = remembered(Some(&json!(both)));
+        out.insert("leavingRemembered".into(), json!(both));
+    }
     if let Some(binding) = merge_binding(base, other) {
         out.insert("dbsc".into(), binding);
     }
@@ -273,6 +333,25 @@ pub fn merge_session_rows(mine: &Value, theirs: &Value, now_ms: f64) -> Value {
             other.get("accountSetId").cloned().unwrap_or(Value::Null),
         );
     }
+    let held_at = |o: &Object| js::number_or_zero(o.get("presentationHeldAt"));
+    let (my_stamp, their_stamp) = (held_at(m), held_at(t));
+    if my_stamp != 0.0 || their_stamp != 0.0 {
+        let held =
+            |o: &Object| js::truthy(o.get("firstPresentationIsTheSignIn"));
+        let held = if my_stamp == their_stamp {
+            held(m) && held(t)
+        } else if my_stamp > their_stamp {
+            held(m)
+        } else {
+            held(t)
+        };
+        out.insert("firstPresentationIsTheSignIn".into(), json!(held));
+        out.insert(
+            "presentationHeldAt".into(),
+            js::num(my_stamp.max(their_stamp)),
+        );
+    }
+    merge_launches(m, t, &mut out);
     Value::Object(out)
 }
 

@@ -841,6 +841,7 @@ impl AccountApi {
             "expiresAt": caller.expires_at,
             "mode": self.services.mode.current(),
             "locale": self.ports.locale(headers, &caller.username),
+            "masking": crate::console::masking(&self.services),
             "version": { "version": v.version,
                          "buildInfo": crate::console::build_info(v) },
         })

@@ -30,13 +30,20 @@
 //     (`setting`), so a realm overriding it gets its own name.
 //   * `applications`: `internalApplications()` in a non-default realm,
 //     filtered to `realmScope: 'every'`, with the realm's base URL written
-//     as `@@BASE@@`, `client_id_issued_at` as `@@ISSUED@@` and every
+//     as `@@BASE@@`, `client_id_issued_at` as `@@ISSUED@@`,
+//     `client_secret_expires_at` as `@@EXPIRES@@` and every
 //     `randomId(24)` as `@@RANDOM@@`. `internalApplications()` is not
 //     exported, so this process appends an export to the module's source
 //     as node compiles it — nothing else about the module changes.
+//   * `default`: what only the DEFAULT realm is seeded with, `seed` the
+//     entries (the TLS trust anchors' container) and `applications` the
+//     specs of `realmScope: 'default'` (the protocol debugger, its own
+//     listener's base written as `@@DEBUGGER@@`). The development trust
+//     under `ou=kerberosTrusts` is left out: its keys are sealed under this
+//     process's own key-encryption key, so the row would open nowhere.
 //
 // It loads the whole stack, so it runs where TypeScript is compiled: the
-// tests image, with `global.publicBaseUrl` set (the base it reads).
+// tests image.
 //
 //   node tests/tools/export-realm-seed.js [--out FILE]   write the file
 //   node tests/tools/export-realm-seed.js --check        exit 1 when stale
@@ -54,6 +61,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const FILE = path.join(ROOT, 'rust', 'bins', 'sts-runtime', 'tables',
                        'realm_seed.json');
 const BASE_URL = 'https://realm-seed.invalid';
+const DEBUGGER_URL = 'https://debugger-seed.invalid';
 
 // The settings whose value names a group `seed()` makes.
 const ROLE_GROUP_SETTINGS = ['roles.remotePepGroup', 'roles.xacmlUserGroup',
@@ -164,6 +172,9 @@ function specOf(value, names, key) {
   if (key === 'client_id_issued_at') {
     return '@@ISSUED@@';
   }
+  if (key === 'client_secret_expires_at') {
+    return '@@EXPIRES@@';
+  }
   if ((key === 'registration_access_token' || key === 'client_secret') &&
       typeof value === 'string') {
     return '@@RANDOM@@';
@@ -175,12 +186,55 @@ function specOf(value, names, key) {
 }
 
 /**
+ * What the default realm is seeded with and no other realm is.
+ *
+ * @param {any} ldap - the directory module
+ * @param {any} applications - the application registry
+ * @param {any} config - the settings
+ * @param {any} everywhere - the rows of every realm, by mode
+ * @returns {any} `{ seed, applications }`
+ */
+function defaultRealm(ldap, applications, config, everywhere) {
+  log.debug("Entering defaultRealm().");
+  const domain = String(config.value('global.domain'));
+  const names = { domain: domain, url: BASE_URL,
+                  base: domain.split('.').map(function (label) {
+                    return 'dc=' + label;
+                  }).join(',') };
+  const known = everywhere.development.map(function (row) {
+    return row.dn.toLowerCase();
+  });
+  const seed = [];
+  ldap.entries.forEach(function (stored) {
+    const row = stored.origin === 'seed' ? seedRow(stored, names, {}) : null;
+    if (row && known.indexOf(row.dn.toLowerCase()) < 0 &&
+        !/,ou=kerberosTrusts,/i.test(row.dn) &&
+        !/^cn=(ssf-read|ssf-manage|report-users|report-admins),/
+          .test(row.dn)) {
+      seed.push(row);
+    }
+  });
+  const own = applications.__internalApplications().filter(function (s) {
+    return s.realmScope === 'default';
+  }).map(function (s) {
+    return specOf(JSON.parse(JSON.stringify(s).split(DEBUGGER_URL)
+      .join('@@DEBUGGER@@')), names, '');
+  });
+  log.debug("Leaving defaultRealm().");
+  return { seed: seed, applications: own };
+}
+
+/**
  * The export.
  *
  * @returns {Promise<any>} the tables
  */
 async function tables() {
   log.debug("Entering tables().");
+  // Read once, as config.js loads. Without the first, every address is
+  // this process's own and no marker is written.
+  process.env.STS_PUBLIC_BASE_URL = BASE_URL;
+  process.env.STS_DEBUGGER_PUBLIC_BASE_URL = DEBUGGER_URL;
   exposeInternalApplications();
   require(path.join(ROOT, 'common', 'protocol_stack'));
   const realms = require(path.join(ROOT, 'common', 'realms'));
@@ -188,7 +242,7 @@ async function tables() {
   const ldap = require(path.join(ROOT, 'ldap', 'ldap_server'));
   const applications = require(path.join(ROOT, 'common', 'applications'));
   const firsts = {};
-  const out = { seed: {}, applications: [] };
+  const out = { seed: {}, applications: [], default: {} };
   const made = {
     development: { id: 'seedx', overrides: {} },
     product: { id: 'seedp', overrides: { 'global.mode': 'product' } }
@@ -243,6 +297,7 @@ async function tables() {
         .test(row.dn);
     });
   });
+  out.default = defaultRealm(ldap, applications, config, out.seed);
   out.roleGroupSettings = ROLE_GROUP_SETTINGS.slice();
   log.debug("Leaving tables().");
   return out;

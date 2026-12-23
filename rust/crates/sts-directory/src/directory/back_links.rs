@@ -10,10 +10,11 @@
 //! Each write of a group or a role edits its members' links in the same
 //! call, so they are in the same unit of work as the membership.
 //!
-//! NOT PORTED: `repair()` and its scheduler job (`ldap.back-link-repair`),
-//! which also drops the self-written `memberOf` values of a directory older
-//! than #1622. Neither decides anything: no lookup reads a link as a
-//! membership ([`Directory::groups_of_person`]).
+//! `repair()` is [`Directory::repair_links`], which the scheduler job
+//! `ldap.back-link-repair` walks a realm with, a page of entries at a time:
+//! it sets each entry's links to what the groups and roles say, and drops
+//! the self-written `memberOf` values of a directory older than #1622. No
+//! lookup reads a link as a membership ([`Directory::groups_of_person`]).
 
 use std::collections::HashSet;
 
@@ -32,6 +33,8 @@ pub const GROUP_LINK: &str = "memberof";
 pub const ROLE_LINK: &str = "stsmemberofrole";
 /// On a realm's base entry: the back-link scheme it was brought to.
 pub const VERSION_ATTRIBUTE: &str = "stsbacklinkversion";
+/// The scheme this service writes.
+const VERSION: &str = "1";
 /// What no client writes and an overwrite carries.
 pub const MAINTAINED: [&str; 3] = [GROUP_LINK, ROLE_LINK, VERSION_ATTRIBUTE];
 
@@ -100,7 +103,87 @@ pub(super) fn names_moved(before: &Attributes, after: &Attributes) -> bool {
         })
 }
 
+/// What one page of a realm's repair did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LinksRepaired {
+    /// Entries whose links were not what the groups and roles say.
+    pub changed: usize,
+    /// On the upgrade, each `memberOf` value no group's list backed: the
+    /// entry and the group it named.
+    pub dropped: Vec<(String, String)>,
+    /// Where the next page starts; `None` once the realm is walked.
+    pub next: Option<u64>,
+}
+
 impl Directory {
+    /// Whether a realm's directory is still to be brought to this scheme:
+    /// its first repair, which records what it drops. `None` for a realm
+    /// this directory does not hold.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn links_to_upgrade(&self, realm: &str) -> Option<bool> {
+        let base = &self.tree(realm)?.base;
+        let r = self.realms.iter().position(|t| t.id == realm)?;
+        let at = self.get(r, base).and_then(|e| e.first(VERSION_ATTRIBUTE));
+        Some(at != Some(VERSION))
+    }
+
+    /// `repair()`, for up to `count` entries after a place: each set to
+    /// exactly the links its groups and roles give it. A page at a time,
+    /// because the directory is locked while one is worked on.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn repair_links(
+        &mut self,
+        realm: &str,
+        after: Option<u64>,
+        count: usize,
+        upgrade: bool,
+    ) -> LinksRepaired {
+        let mut done = LinksRepaired::default();
+        let Some(r) = self.realms.iter().position(|t| t.id == realm) else {
+            return done;
+        };
+        let (keys, next) = self.realms[r].entries.page(after, count);
+        done.next = next;
+        for key in keys {
+            let links = |d: &Directory| -> Option<(String, [Vec<String>; 2])> {
+                let e = d.realms[r].entries.get(&key)?;
+                let held = [GROUP_LINK, ROLE_LINK];
+                Some((e.dn.clone(), held.map(|a| e.values(a).to_vec())))
+            };
+            let before = links(self);
+            self.refresh_links(r, &key);
+            let after = links(self);
+            if before == after {
+                continue;
+            }
+            done.changed += 1;
+            let (Some((dn, was)), Some((_, now)), true) =
+                (before, after, upgrade)
+            else {
+                continue;
+            };
+            let backed: HashSet<String> =
+                now[0].iter().map(|v| norm(v)).collect();
+            done.dropped.extend(
+                was[0]
+                    .iter()
+                    .filter(|v| !backed.contains(&norm(v)))
+                    .map(|v| (dn.clone(), v.clone())),
+            );
+        }
+        done
+    }
+
+    /// The realm is at this scheme: its first repair is over.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn links_upgraded(&mut self, realm: &str) {
+        let Some(r) = self.realms.iter().position(|t| t.id == realm) else {
+            return;
+        };
+        let key = norm(&self.realms[r].base);
+        self.write_link(r, &key, VERSION_ATTRIBUTE, vec![VERSION.to_string()]);
+    }
+
     /// A write of `key` told to the journal.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn touched(&mut self, r: usize, key: &str) {
@@ -331,11 +414,12 @@ impl Directory {
             let named = Some(norm(&dn))
                 .filter(|key| entries.contains_key(key))
                 .or_else(|| {
-                    let held = entries.iter().find(|(_, e)| {
+                    let named = entries.holding(Field::Application, id);
+                    let held = named.into_iter().find(|(_, e)| {
                         e.first("appidentifier") == Some(id)
                             && is_under(Some(&e.dn), Some(&applications))
                     });
-                    held.map(|(key, _)| key.clone())
+                    held.map(|(key, _)| key.to_string())
                 });
             if let Some(key) = named {
                 add(key);
@@ -344,21 +428,25 @@ impl Directory {
         let groups: HashSet<String> = trimmed(attributes, "rolemembergroup")
             .map(str::to_lowercase)
             .collect();
-        if !groups.is_empty() {
-            for (key, e) in self.realms[r].entries.iter() {
-                if !self.group_rule(r, &e.dn, &e.attributes).is_empty()
-                    && groups.contains(&Self::group_name(e))
-                {
-                    add(key.clone());
-                }
-            }
+        let entries = &self.realms[r].entries;
+        let mut found: Vec<(&str, &Entry)> = groups
+            .iter()
+            .flat_map(|cn| entries.holding(Field::CommonName, cn))
+            .filter(|(_, e)| {
+                !self.group_rule(r, &e.dn, &e.attributes).is_empty()
+            })
+            .collect();
+        found.sort_by_key(|(key, _)| entries.place(key));
+        for (key, _) in found {
+            add(key.to_string());
         }
         out
     }
 
     // The `cn` the group index files a group under, else its DN's,
-    // lower-cased.
-    fn group_name(e: &Entry) -> String {
+    // lower-cased. A hot path (the index asks it of every group written),
+    // so it carries no span.
+    pub(crate) fn group_name(e: &Entry) -> String {
         let cn = match e.first("cn").filter(|v| !v.is_empty()) {
             Some(cn) => cn.to_string(),
             None => split_rdns(Some(&e.dn))
