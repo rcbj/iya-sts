@@ -241,6 +241,7 @@ refuses it. Approved, it then runs as the first administrator's act.
 | Revoking Admin Write or Security Administrator from one of its last two holders | when it would leave fewer than two |
 | Re-keying the Root, an Intermediate's branch or an Issuing CA | always |
 | Revoking a CA certificate (a serial on the Root's or an Intermediate's list) | always |
+| Revoking the certificate of a key the realm signs with now or next, or of a retired one as `keyCompromise` | always, for those certificates |
 | Importing a CA, and adding or removing a client-certificate or signer trust anchor | always |
 | Rotating signing keys on demand or as compromised, importing (pinning) a signing key, retiring (unpinning) one | always |
 | Rotating the key-encryption key | always |

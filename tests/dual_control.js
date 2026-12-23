@@ -38,6 +38,9 @@
 //      operation they name (#2671): the views this test made meet
 //      `DualControlRequest`, `DualControlHeld` and `DualControlDecision`,
 //      and a body or an answer another operation's model refuses does not
+//   L. Run now of a job a held act queues is held as that act is (#3174);
+//      `dual_control_scheduler_jobs.js` asks it of every job there is
+//   M. revoking the certificate of a key the realm signs with is held
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -147,6 +150,11 @@ function modelProblem(name, value) {
     .file('openapi.management.json');
   const ajv = new Ajv({ strict: false, allErrors: true });
   addFormats(ajv);
+  // As `common/response_models.ts` holds an answer to it.
+  ajv.addKeyword({ keyword: 'x-extensible-enum', schemaType: 'array',
+                   validate: function (known, data) {
+                     return known.indexOf(data) >= 0;
+                   } });
   const validate = ajv.compile({
     allOf: [{ $ref: '#/components/schemas/' + name }],
     components: doc.components });
@@ -377,7 +385,8 @@ async function run(t) {
             'operation\'s answers do not have');
     const modelled = (require('../common/model_tables')
       .file('openapi.management.json').components.schemas
-      .DualControlRequest.properties.operationId.enum || []).slice().sort();
+      .DualControlRequest.properties.operationId['x-extensible-enum'] ||
+      []).slice().sort();
     const table = dualControl.HELD.map(function (one) {
       return one.operationId;
     }).sort();
@@ -499,7 +508,7 @@ async function run(t) {
       return { answered: answered, got: parsed(built.captured) };
     };
     ['signing.rotate-now', ' keys.kek-rotate-now '].forEach(function (job) {
-      const one = pressed({ job: job, params: { emergency: true } });
+      const one = pressed({ job: job });
       t.check(one.answered && one.got.status === HttpStatus.ACCEPTED &&
               one.got.body.pending === true && !one.got.body.runId &&
               modelProblem('DualControlHeld', one.got.body) === '',
@@ -522,32 +531,53 @@ async function run(t) {
               { job: 'signing.rotate-now', realm: 'dc-third' }),
             'L3. a run in another realm is held by that realm\'s setting',
             JSON.stringify(seenIn));
-    // Every job only a person starts is decided about here, so a new one
-    // that does what a held act does is not missed.
-    const scheduler = require('../cluster/scheduler');
-    require('../common/signing_rotation');
-    require('../common/data_key_rotation');
-    require('../common/service_account_rotation');
-    require('../common/token_entries').installScheduler();
-    require('../kerberos/krb5_krbtgt_rotation');
-    require('../oidfed/federation_keys');
-    const manual = scheduler.jobIds().filter(function (id) {
-      const job = scheduler.job(id);
-      return job.manualOnly && !job.askedAt;
-    }).sort();
-    const HELD = ['keys.kek-rotate-now', 'signing.rotate-now'];
-    const NOT_HELD = [
-      // Their own operations are not held either.
-      'keys.data-key-rotate-now', 'krb5.krbtgt-rotate-now',
-      'oidfed.key-rotate-now', 'service-accounts.rotate-now',
-      // They change no key.
-      'hardware-tokens.rebuild-index',
-      'hardware-tokens.block-old-losses-again'];
-    t.check(HELD.every(function (id) { return manual.indexOf(id) >= 0; }) &&
-            manual.every(function (id) {
-              return HELD.concat(NOT_HELD).indexOf(id) >= 0;
-            }), 'L4. every on-demand job is held, or decided not to be',
-            JSON.stringify(manual));
+    const service = new dualControl.DualControl(Object.assign(
+      dualControl.DualControl.defaultDeps(), { requests: memoryStore() }));
+    service.on = function (realmId) {
+      return realmId === 'default';
+    };
+    t.check(service.heldRowFor('rotateKek', {}) &&
+            service.heldRowFor('runSchedulerJob',
+              { job: 'keys.kek-rotate-now', realm: 'dc-third' }) &&
+            !service.heldRowFor('runSchedulerJob',
+              { job: 'signing.rotate-now', realm: 'dc-third' }),
+            'L3b. the one key-encryption key is held by the service\'s own ' +
+            'setting, at whichever realm\'s address it is asked');
+
+    // M. REVOKING THE CERTIFICATE OF A KEY THE REALM SIGNS WITH takes the
+    // key out of use, so it is held as a rotation is.
+    config.setOverride('admin.dualControl', true);
+    const signs = new dualControl.DualControl(Object.assign(
+      dualControl.DualControl.defaultDeps(), { requests: memoryStore(),
+        loadSigningRotation: function () {
+          return { signingSlotForSerial: function (scope, serial) {
+            if (serial === 'bad') {
+              throw new Error('unreadable');
+            }
+            return { c: { role: 'current' }, n: { role: 'next' },
+                     r: { role: 'retired' }, p: { role: 'pinned' }
+            }[scope === 'default' ? serial : ''] || null;
+          } };
+        } }));
+    const revokes = function (body) {
+      return !!signs.heldRowFor('revokePkiCertificate',
+                                Object.assign({ ca: 'jose' }, body));
+    };
+    const cases = [
+      [{ serialHex: 'c' }, true], [{ serialHex: 'n' }, true],
+      [{ serialHex: 'p' }, true],
+      [{ serialHex: 'c', scope: 'default' }, true],
+      [{ serialHex: 'r' }, false],
+      [{ serialHex: 'r', reason: 'keyCompromise' }, true],
+      [{ serialHex: 'x', reason: 'keyCompromise' }, false],
+      [{ serialHex: 'bad' }, true], [{ ca: 'root' }, true]];
+    t.check(cases.every(function (one) {
+      return revokes(one[0]) === one[1];
+    }), 'M1. a revocation that ends a signing key is held; another ' +
+        'certificate\'s is not; one that cannot be looked up is',
+            JSON.stringify(cases.map(function (one) {
+              return [one[0], revokes(one[0])];
+            })));
   } finally {
     config.setOverride('admin.dualControl', before === true);
     dualControl.resetForTests();

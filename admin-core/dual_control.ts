@@ -208,6 +208,9 @@ interface RowContext {
   holders(rosterRole: string): string[];
   // Whether a group, by its cn or its DN, is a console role's group.
   isConsoleGroup(group: string): boolean;
+  // Whether revoking this certificate takes a signing key of the realm out of
+  // use: one that signs now or next, or a retired one revoked as compromised.
+  endsSigningKey(body: Json): boolean;
 }
 
 // One held act.
@@ -222,6 +225,8 @@ interface HeldRow {
   // holds it (a realm removed, or a realm's own settings written from
   // outside it).
   alsoIn?: (body: Json) => string;
+  // The scheduler's job the act queues, whose Run now is then held too.
+  job?: string;
 }
 
 // The setting `admin.dualControl` being turned off, or its lifetime changed,
@@ -243,13 +248,22 @@ function readsOn(value: unknown): boolean {
   return v === 'true' || v === '1' || v === 'on' || v === 'yes';
 }
 
-// THE SCHEDULER'S JOBS THAT DO WHAT A HELD ACT DOES (#3174). The held act only
-// queues a run of its job, so an administrator's Run now of the job is the
-// same act through another door, and is held with it. A held act that comes
-// to queue another job owes it here; `tests/dual_control.js` fails on an
-// on-demand job nobody has decided about.
-const HELD_JOBS: ReadonlyArray<string> = Object.freeze([
-  'signing.rotate-now', 'keys.kek-rotate-now']);
+// The job that rotates the key-encryption key.
+const KEK_JOB = 'keys.kek-rotate-now';
+
+// THE SCHEDULER'S JOBS THAT DO WHAT A HELD ACT DOES (#3174). A held act that
+// only queues a run of a job names that job in its row, and an administrator's
+// Run now of it is the same act, held with it. `tests/dual_control.js` fails
+// on a job started by hand that nobody has decided about.
+function heldJob(id: unknown): boolean {
+  log.debug("Entering heldJob().");
+  const asked = String(id || '').trim();
+  const held = !!asked && HELD.some(function (one: HeldRow): boolean {
+    return one.job === asked;
+  });
+  log.debug("Leaving heldJob(). " + held);
+  return held;
+}
 
 // A setting write that would leave the control off or change its lifetime.
 function settingWrite(body: Json): boolean {
@@ -316,12 +330,15 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
   { operationId: 'reissuePkiUseCase', what: 'Re-key an Issuing CA' },
   { operationId: 'rekeyPkiCaIntoHsm', what: 'Re-key a CA into the HSM' },
   // Revoking an issuing CA: a serial on the Root's or an Intermediate's list
-  // is a CA certificate, since those two issue nothing else.
+  // is a CA certificate, since those two issue nothing else. Revoking the
+  // certificate of a key the realm signs with rotates that key, which is
+  // `rotateSigningKeys`' act (#3174).
   { operationId: 'revokePkiCertificate',
-    what: 'Revoke a CA certificate',
-    when: function (body: Json): boolean {
+    what: 'Revoke a CA or signing certificate',
+    when: function (body: Json, ctx: RowContext): boolean {
       const ca = String((body || {}).ca || '').trim();
-      return ca === 'root' || ca === 'intermediate';
+      return ca === 'root' || ca === 'intermediate' ||
+             ctx.endsSigningKey(body);
     } },
   // Replacing a trust anchor: an imported CA, the client-certificate
   // truststore, the signer truststore.
@@ -337,22 +354,30 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
   // THE SIGNING KEYS: rotate on demand, import an operator's key, and retire
   // (destroy) an imported one — unpinning is the one act that retires an
   // operator-supplied signing key.
-  { operationId: 'rotateSigningKeys', what: 'Rotate signing keys on demand' },
+  { operationId: 'rotateSigningKeys', what: 'Rotate signing keys on demand',
+    job: 'signing.rotate-now' },
   { operationId: 'rotateSigningKeysEmergency',
-    what: 'Rotate signing keys as compromised' },
+    what: 'Rotate signing keys as compromised', job: 'signing.rotate-now' },
   { operationId: 'pinPkiKeyPair', what: 'Import a signing key' },
   { operationId: 'unpinPkiKeyPair', what: 'Retire an imported signing key' },
   // THE KEY-ENCRYPTION KEY.
-  { operationId: 'rotateKek', what: 'Rotate the key-encryption key' },
-  // THE SAME TWO ACTS AT THE SCHEDULER. The run may name another realm than
+  // One key seals every realm's, so the service's own setting holds it
+  // whichever realm's address the request came to.
+  { operationId: 'rotateKek', what: 'Rotate the key-encryption key',
+    job: KEK_JOB,
+    alsoIn: function (): string {
+      return realms.DEFAULT_ID;
+    } },
+  // THE SAME ACTS AT THE SCHEDULER. The run may name another realm than
   // the one the request is in, whose own setting then holds it too.
   { operationId: 'runSchedulerJob',
     what: 'Rotate keys by running their scheduler job',
     when: function (body: Json): boolean {
-      return HELD_JOBS.indexOf(String((body || {}).job || '').trim()) >= 0;
+      return heldJob((body || {}).job);
     },
     alsoIn: function (body: Json): string {
-      return String((body || {}).realm || '').trim();
+      return String((body || {}).job || '').trim() === KEK_JOB
+        ? realms.DEFAULT_ID : String((body || {}).realm || '').trim();
     } },
   // THE CONTROL'S OWN OFF SWITCH, at every door that writes a setting.
   { operationId: 'setSetting',
@@ -411,6 +436,7 @@ interface DualControlDeps {
   loadMode(): any;
   loadClaims(): any;
   loadPersistence(): any;
+  loadSigningRotation(): any;
   // Whether the node running an approved act is alive (`cluster.js`).
   runnerAlive(runner: Json): boolean | null;
   // This node and start, recorded on an approved row.
@@ -469,6 +495,8 @@ class DualControl {
       loadMode: lazy('loadMode', '../common/mode'),
       loadClaims: lazy('loadClaims', '../cluster/cluster_claims'),
       loadPersistence: lazy('loadPersistence', '../persistence/persistence'),
+      loadSigningRotation: lazy('loadSigningRotation',
+                                '../common/signing_rotation'),
       runnerAlive: function (runner: Json): boolean | null {
         return require('../cluster/cluster').runnerAlive(runner);
       },
@@ -612,6 +640,21 @@ class DualControl {
         }) || self.deps.loadRbac().rolesOfGroupNamed(group).length > 0;
         log.debug("Leaving isConsoleGroup(). " + answer);
         return answer;
+      },
+      // The realm is read as `PkiAdmin.scopeFrom()` reads it.
+      endsSigningKey: function (body: Json): boolean {
+        log.debug("Entering endsSigningKey().");
+        const b = body || {};
+        const asked = String(b.scope || '').trim();
+        const scope = asked && asked !== 'default' ? asked
+          : String(self.deps.realms.currentId() || self.deps.realms
+            .DEFAULT_ID);
+        const slotOf = self.deps.loadSigningRotation()
+          .signingSlotForSerial(scope, String(b.serialHex || '').trim());
+        const ends = !!slotOf && (slotOf.role !== 'retired' ||
+          String(b.reason || '').trim() === 'keyCompromise');
+        log.debug("Leaving endsSigningKey(). " + ends);
+        return ends;
       }
     };
   }

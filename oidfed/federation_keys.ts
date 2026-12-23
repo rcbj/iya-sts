@@ -800,6 +800,7 @@ class FederationKeys {
                 'compromised and replaces them.',
       owner: 'oidfed/federation_keys.ts',
       kind: 'cluster', scope: 'realm', manualOnly: true, manual: true,
+      runParams: ['emergency', 'confirm'],
       // What `rotate-key` asks of an emergency, asked of Run now (#3174).
       unconfirmed: function (params: Json): Json | null {
         return params.emergency && String(params.confirm || '') !==

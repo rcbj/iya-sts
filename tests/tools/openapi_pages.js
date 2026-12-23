@@ -150,6 +150,10 @@ function typeWords(schema) {
   if (schema.enum) {
     said = 'one of ' + schema.enum.map(literal).join(', ');
   }
+  if (schema['x-extensible-enum']) {
+    said = 'one of ' + schema['x-extensible-enum'].map(literal).join(', ') +
+      '; a later release may add more';
+  }
   if (schema.const !== undefined) {
     said = literal(schema.const);
   }

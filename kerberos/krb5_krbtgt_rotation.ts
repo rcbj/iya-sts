@@ -506,8 +506,7 @@ class KrbtgtRotation {
     }
     const answer = scheduler().requestRun(ROTATE_NOW_JOB, {
       realm: id,
-      params: { invalidate: invalidate, actor: String(o.requestedBy || ''),
-                via: String(o.via || 'console') },
+      params: { invalidate: invalidate },
       requestedBy: String(o.requestedBy || ''), via: String(o.via || ''),
       channel: String(o.channel || 'console') });
     if (!answer.ok) {
@@ -865,6 +864,7 @@ class KrbtgtRotation {
                 'and a Shared Signals event says so.',
       owner: 'kerberos/krb5_krbtgt_rotation.ts',
       kind: 'cluster', scope: 'realm', manualOnly: true, manual: true,
+      runParams: ['invalidate', 'confirm'],
       unconfirmed: function (params: Json): Json | null {
         return self.unconfirmed(params);
       },
@@ -873,7 +873,8 @@ class KrbtgtRotation {
         return self.rotate(ctx.realm, {
           invalidate: !!p.invalidate,
           reason: p.invalidate ? 'invalidated' : 'requested',
-          actor: String(p.actor || ''), via: String(p.via || 'console')
+          actor: String(ctx.requestedBy || ''),
+          via: String(ctx.requestedVia || 'console')
         }).then(function (done: Json): Json {
           if (!done || !done.ok) {
             throw new Error('the krbtgt rotation was refused: ' +

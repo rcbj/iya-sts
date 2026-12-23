@@ -2357,6 +2357,18 @@ class AdminApi {
       log.debug("Leaving AdminApi.holdForSecondAdministrator(). Not held.");
       return false;
     }
+    // A RUN NOW THAT COULD NOT RUN AS ASKED IS REFUSED NOW (#3174), as its
+    // handler would refuse it, rather than after somebody has approved it.
+    const refusal = operationId === 'runSchedulerJob'
+      ? schedulerAdmin.readRun(req, body).refusal : null;
+    if (refusal) {
+      errorCodes.mark(res, refusal.errorCode || 'STS-ADMIN-0012');
+      this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false, errors: refusal
+        .errors });
+      log.debug("Leaving AdminApi.holdForSecondAdministrator(). Refused, " +
+                "not held.");
+      return true;
+    }
     // THE AUTHORITY THE ACT NEEDED, which the approver must hold too: a
     // security change (#645) needs SECURITY_ADMIN, every other write here
     // Admin Write.

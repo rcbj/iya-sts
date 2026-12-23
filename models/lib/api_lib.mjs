@@ -684,6 +684,10 @@ function withIntegerBounds(paths, schemas) {
 // operation's request body (its examples dropped) or any of its answers but
 // the held one (202). A top-level key is narrowed to the list, so an
 // operation the list does not name fails rather than passing unchecked.
+// THE LIST IS AN `x-extensible-enum` AND NO `enum` (#3174): an act the table
+// comes to hold adds a value, which a client is told to expect, where a value
+// added to an `enum` of an answer is a breaking change. This service still
+// answers no value outside it (`common/response_models.ts`).
 //
 // `if`/`then` and not a `oneOf` of branches: a branch is a schema with
 // `properties` and no `additionalProperties: false` (it cannot have one, it
@@ -871,7 +875,8 @@ function withOperationKeyed(paths, schemas) {
     if (key.length === 1 && schema.properties &&
         schema.properties[key[0]]) {
       schema.properties[key[0]] = Object.assign({},
-        schema.properties[key[0]], { enum: spec.operations.slice() });
+        schema.properties[key[0]],
+        { 'x-extensible-enum': spec.operations.slice() });
     }
     schema.allOf = (schema.allOf || []).concat(branches);
   });
@@ -1011,8 +1016,10 @@ function typeOf(schema) {
   if (schema.const !== undefined) {
     return JSON.stringify(schema.const);
   }
-  if (schema.enum) {
-    return schema.enum.map(function (one) {
+  // This service's own types name the values it knows.
+  const listed = schema.enum || schema['x-extensible-enum'];
+  if (listed) {
+    return listed.map(function (one) {
       return JSON.stringify(one);
     }).join(' | ');
   }

@@ -399,6 +399,16 @@ class ResponseModels {
         return true;
       }
     });
+    // `x-extensible-enum`: a list a later release may add to, so the document
+    // does not promise it as an `enum`. This release answers nothing else.
+    ajv.addKeyword({
+      keyword: 'x-extensible-enum',
+      schemaType: 'array',
+      // A hot path (every answer that has one): no Entering/Leaving pair.
+      validate: function (known: Json, data: Json): boolean {
+        return known.indexOf(data) >= 0;
+      }
+    });
     this.deps.log.debug("Leaving ResponseModels.freshAjv().");
     return ajv;
   }

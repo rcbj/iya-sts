@@ -2038,6 +2038,9 @@ class SigningRotation {
       owner: 'common/signing_rotation.ts',
       kind: 'cluster', scope: 'realm', exclusiveGroup: SIGNING_KEYS_GROUP,
       manualOnly: true, manual: true,
+      // `kid`, `revokedRole`, `retireReason`, `crlReason` and `reason` are
+      // `requestRotation()`'s, for a certificate revoked on /admin/pki.
+      runParams: ['units', 'emergency', 'confirm'],
       unconfirmed: function (params: Json): Json | null {
         return self.unconfirmed(params);
       },
