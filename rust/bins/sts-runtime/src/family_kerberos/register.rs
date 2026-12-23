@@ -125,6 +125,11 @@ impl Register {
             env,
             effects,
         ));
+        apps.set_value_sources(Arc::new(crate::value_sources::Sources {
+            tree: tree.clone(),
+            settings: settings.clone(),
+            mode: mode.clone(),
+        }));
         let roles = Arc::new(Roles::new(
             Some(Arc::new(RoleEntries(tree.clone()))),
             Arc::new(Settled(settings.clone())),

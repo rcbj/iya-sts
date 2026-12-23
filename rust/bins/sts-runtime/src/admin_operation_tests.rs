@@ -45,6 +45,7 @@ fn users(stack: &Stack, body: Json) -> (Json, Option<ErrorCode>) {
 }
 
 /// One operation; `action` is `family/action` where the family answers it.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn view(
     stack: &Stack,
     id: &str,
