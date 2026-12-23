@@ -935,8 +935,6 @@ Scope: `admin:read`.
 |---|---|---|---|
 | `holds` | list | yes |  |
 | `holds[].actor` | string | yes |  |
-| `holds[].agentIds` | list | yes |  |
-| `holds[].agentIds[]` | string |  |  |
 | `holds[].events` | list | yes |  |
 | `holds[].events[].action` | string | yes |  |
 | `holds[].events[].actor` | string | yes |  |
@@ -945,7 +943,7 @@ Scope: `admin:read`.
 | `holds[].hostId` | string | yes |  |
 | `holds[].id` | string | yes |  |
 | `holds[].realm` | string | yes |  |
-| `holds[].standingApprovalIds` | list | yes |  |
+| `holds[].standingApprovalIds` | list, or null | yes |  |
 | `holds[].standingApprovalIds[]` | string |  |  |
 | `holds[].status` | string | yes |  |
 | `holds[].userId` | string | yes |  |
@@ -978,7 +976,7 @@ Scope: `admin:write`.
 | `agentId` | string |  | The agent that wants to proceed. A client id is not this id. |
 | `holdId` | string |  | A hold id. An unknown id is a refusal, not a pass. Omitted checks the user and host. |
 | `hostId` | string |  | The agent-host id. It has to be a host in this realm's register. A missing host is a refusal, not a pass. |
-| `userId` | string |  | The user, when the check names one. Omitted asks about the holds that name this agent and the ones that cover every agent on the host. |
+| `userId` | string |  | The user, when the check names one. Omitted, any hold on the host is a refusal. |
 
 **200**: The agent is not held. A held agent is not this answer.
 
@@ -988,8 +986,6 @@ Scope: `admin:write`.
 | `held` | boolean | yes |  |
 | `holdId` | string, or null | yes |  |
 | `ok` | boolean | yes |  |
-| `standingApprovalIds` | list | yes |  |
-| `standingApprovalIds[]` | string |  |  |
 | `status` | string | yes |  |
 
 **400**: The check was refused; `errors` says why. A missing host is this refusal.
@@ -1019,7 +1015,7 @@ Scope: `admin:write`.
 
 **Hold agents for one user on one host (#3028)**
 
-Holds every agent acting for `userId` on one agent host, or the agents named by `agentId` and `agentIds` when those are set. `hostId` has to be a host in this realm's register, and `userId` a person in its directory. A missing host is a refusal, not a pass. The actor is the caller. A name on the body, including actor, is not recorded. Standing-approval ids already stored stay. This is not the per-agent restricted lifecycle, and it does not delete a standing approval.
+Holds every agent acting for `userId` on one agent host. `hostId` has to be a host in this realm's register, and `userId` a person in its directory. A missing host is a refusal, not a pass. The actor is the caller. A name on the body, including actor, is not recorded. The person and every administrator of the realm are told, by mail and on the portal; placing a hold that is already in place tells nobody again. An owner or an operator of the host may do this with `owner:write`. An agent may not. This is not the per-agent restricted lifecycle, and it does not delete a standing approval.
 
 **Mirrors** `POST /admin/agent-holds/place` on the admin console.
 
@@ -1036,12 +1032,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `agentId` | string |  | One agent this hold names. Omitted, with no `agentIds`, holds every agent acting for the user on the host. |
-| `agentIds` | list |  | Agents this hold names. Omitted does not narrow a hold that already covers every agent, and does not widen one that listed agents. |
-| `agentIds[]` | string |  |  |
 | `hostId` | string |  | The agent-host id to hold. It has to be a host in this realm's register. A missing host is a refusal, not a pass. |
-| `standingApprovalIds` | list |  | Standing-approval ids to keep on the hold. Ids already stored stay. This does not delete one. |
-| `standingApprovalIds[]` | string |  |  |
 | `userId` | string |  | The person this hold covers, a username or a distinguished name. They have to be in this realm's directory. The actor is not this field. |
 
 **200**: The hold is stored. `actor` is the caller.
@@ -1050,8 +1041,6 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `hold` | object | yes |  |
 | `hold.actor` | string | yes |  |
-| `hold.agentIds` | list | yes |  |
-| `hold.agentIds[]` | string |  |  |
 | `hold.events` | list | yes |  |
 | `hold.events[].action` | string | yes |  |
 | `hold.events[].actor` | string | yes |  |
@@ -1060,7 +1049,7 @@ Scope: `admin:write`.
 | `hold.hostId` | string | yes |  |
 | `hold.id` | string | yes |  |
 | `hold.realm` | string | yes |  |
-| `hold.standingApprovalIds` | list | yes |  |
+| `hold.standingApprovalIds` | list, or null | yes |  |
 | `hold.standingApprovalIds[]` | string |  |  |
 | `hold.status` | string | yes |  |
 | `hold.userId` | string | yes |  |
@@ -1074,7 +1063,7 @@ Scope: `admin:write`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
-**403**: The caller does not hold admin:write.
+**403**: The caller is neither an administrator nor an owner or operator of the host, or is an agent.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -1093,7 +1082,7 @@ Scope: `admin:write`.
 
 **Clear a restriction hold after review (#3028)**
 
-Clears the hold named by `holdId`. The status read is the row's. A status on the body is not applied, and no field is an instruction to delete standing approvals. The answer returns the ids the row still holds. The hold's host has to be in this realm's register still. A cleared hold stays cleared. The actor is the caller.
+Clears the hold named by `holdId`. A hold that is already restored is refused, and of several restores at once one succeeds. Standing approvals are kept. The hold's host has to be in this realm's register still. The person and every administrator of the realm are told. An owner or an operator of the host may do this with `owner:write`, except for a hold on themselves. An agent may not. The actor is the caller.
 
 **Mirrors** `POST /admin/agent-holds/restore` on the admin console.
 
@@ -1112,14 +1101,12 @@ Scope: `admin:write`.
 |---|---|---|---|
 | `holdId` | string |  | The hold id. A status on the body is not this id and is not applied. |
 
-**200**: The hold is cleared, or was already cleared. Standing-approval ids are unchanged.
+**200**: The hold is cleared. Standing approvals are unchanged.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `hold` | object | yes |  |
 | `hold.actor` | string | yes |  |
-| `hold.agentIds` | list | yes |  |
-| `hold.agentIds[]` | string |  |  |
 | `hold.events` | list | yes |  |
 | `hold.events[].action` | string | yes |  |
 | `hold.events[].actor` | string | yes |  |
@@ -1128,7 +1115,7 @@ Scope: `admin:write`.
 | `hold.hostId` | string | yes |  |
 | `hold.id` | string | yes |  |
 | `hold.realm` | string | yes |  |
-| `hold.standingApprovalIds` | list | yes |  |
+| `hold.standingApprovalIds` | list, or null | yes |  |
 | `hold.standingApprovalIds[]` | string |  |  |
 | `hold.status` | string | yes |  |
 | `hold.userId` | string | yes |  |
@@ -1142,7 +1129,7 @@ Scope: `admin:write`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
-**403**: The caller does not hold admin:write.
+**403**: The caller is neither an administrator nor an owner or operator of the host, or is an agent.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -1154,6 +1141,14 @@ Scope: `admin:write`.
 | `ok` | boolean |  |  |
 | `status` | integer |  |  |
 | `why` | string |  |  |
+
+**503**: Whether this was the first restore could not be confirmed; the hold stays.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
 
 ## GET /admin-api/agent-hosts
 

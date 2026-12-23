@@ -2826,7 +2826,7 @@ Scope: `account:manage`.
 
 **Notifications for you**
 
-One page (`paging`, moved by `page`) of the notifications for the access token's subject. Twenty rows, the same size as Resources I own. The query does not name a person.
+One page (`paging`, moved by `page`) of what the access token's subject was told about their agents, the newest first. A person keeps the newest 200, for 90 days. Twenty rows, the same size as Resources I own. The query does not name a person.
 
 The door of the portal's `GET /portal/agent-notifications`.
 
@@ -2844,17 +2844,19 @@ Scope: `account:manage`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `kind` | one of `notices` |  |  |
-| `paging` | object |  | One page of a portal list. |
+| `kind` | one of `notices` | yes |  |
+| `paging` | object | yes | One page of a portal list. |
 | `paging.page` | integer |  |  |
 | `paging.pages` | integer |  |  |
 | `paging.per` | integer |  |  |
 | `paging.total` | integer |  |  |
-| `rows` | list |  |  |
-| `rows[]` | object |  | One approval task or notification. |
-| `rows[].at` | string |  |  |
-| `rows[].id` | string |  |  |
-| `rows[].summary` | string |  |  |
+| `rows` | list | yes |  |
+| `rows[]` | object |  | One thing the person was told about an agent. |
+| `rows[].at` | string | yes |  |
+| `rows[].id` | string | yes |  |
+| `rows[].kind` | one of `hold-placed`, `hold-restored` | yes | What happened. |
+| `rows[].ref` | string | yes | What it is about: for a hold, the hold's id. |
+| `rows[].summary` | string | yes | The notice, in the person's language. |
 
 **400**: The request did not validate, or was refused: `{ ok: false, errors: [...] }`.
 

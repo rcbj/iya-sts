@@ -65,11 +65,11 @@ function noHost(t, k) {
   log.debug('Leaving noHost().');
 }
 
-function run(t) {
+async function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
   log.debug('Leaving run().');
-  return world.inRealm(k, 'aar', function () {
+  return world.inRealm(k, 'aar', async function () {
     noHost(t, k);
     t.log.info('=== 3, 4. the hold ===');
     const w = world.ready(k);
@@ -84,7 +84,7 @@ function run(t) {
     says(t, held, 'STS-AGENT-0223', '3. held');
     says(t, world.ask(k, urn, { named: { delegation: theirs.id } }), '',
       '4. for somebody else at that host, it is not');
-    world.must(k.holds.restore({ holdId: id,
+    world.must(await k.holds.restore({ holdId: id,
       hosts: [{ id: w.agent.host }] }, ADMIN), 'restore');
     says(t, world.ask(k, urn, mine), '', '3. lifted');
     t.log.info('=== 5. through a chain ===');
