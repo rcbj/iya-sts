@@ -848,18 +848,72 @@ async function checkOldLossJob(t, realmId, realm) {
       return asked(which);
     });
   };
+  const again = jobs['hardware-tokens.block-old-losses-again'];
+  const before = job.off(realmId);
   file(serial);
   const ran = await job.run({ realm: realmId, trigger: 'schedule' });
   t.check(ran.ok && ran.done && ran.blocked === 1 &&
           there(serial) === BLOCKED && asked(serial) === '',
           '8k-i. THE JOB BLOCKS A DEVICE LOST BEFORE THIS RELEASE in the ' +
           'realm it runs in, and in no other', JSON.stringify(ran));
+  t.equal([before, !!job.off(realmId), job.off('')].join('|'), '|true|',
+          '8k-ii. and is then OFF in that realm, and in no other');
   file(serial + 'b');
   await job.run({ realm: realmId, trigger: 'schedule' });
   const scheduled = there(serial + 'b');
-  await job.run({ realm: realmId, trigger: 'manual' });
+  t.check(again.manualOnly && !again.off &&
+          again.exclusiveGroup === job.exclusiveGroup,
+          '8k-iii. the job that makes the pass again is run by hand only, ' +
+          'is never off, and never runs beside the other');
+  await again.run({ realm: realmId, trigger: 'manual' });
   t.equal(scheduled + '|' + there(serial + 'b'), '|' + BLOCKED,
-          '8k-ii. once done it reads nothing, until it is run by hand');
+          '8k-iv. a pass that is made reads nothing, until it is made again');
+  // Filed twice by an earlier release, lost as one and registered again as
+  // the other (#3146).
+  const split = async function (which, registeredAt, addedAt) {
+    log.debug("Entering split().");
+    const row = function (key, over) {
+      log.debug("Entering row().");
+      realms.handleFor('hardware_tokens.register').restore(realmId,
+        key + '/' + which, Object.assign({ vendor: key, serial: which,
+          holder: 'nobody', evidence: [] }, over));
+      log.debug("Leaving row().");
+    };
+    const cred = function (ref, at) {
+      log.debug("Entering cred().");
+      log.debug("Leaving cred().");
+      return { kind: 'fido', ref: which + ref, holder: 'nobody',
+               addedAt: at };
+    };
+    const early = '2026-10-01T10:00:00.000Z';
+    row('example-keys', { status: 'lost', registeredAt: early,
+      credentials: [cred('old', early), cred('both', early)],
+      lost: { at: '2026-11-01T10:00:00.000Z', by: ADMIN, via: 'console',
+              retired: [] } });
+    row('example-keys-ab', { status: 'active', registeredAt: registeredAt,
+      credentials: [cred('new', addedAt), cred('both', addedAt)] });
+    await again.run({ realm: realmId, trigger: 'manual' });
+    const out = realms.run(realm, function () {
+      return [code(blocks.refusalFor({ vendor: 'example-keys-ab',
+                                       serial: which }))].concat(
+        ['old', 'new', 'both'].map(function (ref) {
+          return code(blocks.refusalFor({
+            keys: blocks.DeviceBlocks.fidoKeys(which + ref) }));
+        })).join('|');
+    });
+    log.debug("Leaving split().");
+    return out;
+  };
+  const early = '2026-10-02T10:00:00.000Z';
+  const late = '2026-11-02T10:00:00.000Z';
+  t.equal([await split(serial + 'c', late, late),
+           await split(serial + 'd', early, late),
+           await split(serial + 'e', early, early)].join(' '),
+          ['|' + BLOCKED + '||', '|' + BLOCKED + '||',
+           BLOCKED + '|' + BLOCKED + '||' + BLOCKED].join(' '),
+          '8k-v. A DEVICE REGISTERED AGAIN UNDER ANOTHER SPELLING OF ITS ' +
+          'MAKER IS NOT BLOCKED, nor a key in use on it, and its old key ' +
+          'is; one only ever registered before the loss is');
   log.debug("Leaving checkOldLossJob().");
 }
 
@@ -1005,6 +1059,12 @@ async function checkAcross(t) {
     behind: function () {
       return true;
     } }));
+  const unasked = new Blocks(Object.assign(Blocks.defaultDeps(), {
+    behind: function () {
+      throw new Error('asked in development');
+    } }));
+  t.equal(code(unasked.refusalFor({ keys: ['fido:nobody'] })), '',
+          '8l-0. development does not ask whether it has heard the others');
   const developing = [code(deaf.refusalFor({ keys: ['fido:nobody'] })),
                       code(broken.refusalFor({ vendor: MAKER,
                                                serial: 'any' }))];

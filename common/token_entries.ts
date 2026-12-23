@@ -111,6 +111,7 @@ const ATTRIBUTE_NAMES = [ATTRIBUTES.hardware, ATTRIBUTES.oath,
 const ENTRIES_JOB = 'hardware-tokens.entries';
 const REBUILD_JOB = 'hardware-tokens.rebuild-index';
 const OLD_LOSSES_JOB = 'hardware-tokens.block-old-losses';
+const OLD_LOSSES_AGAIN_JOB = 'hardware-tokens.block-old-losses-again';
 const ENTRIES_EVERY_MS = 10 * 60 * 1000;
 // The value field each attribute's values are keyed by.
 const KEY_FIELD: Record<string, string> = {
@@ -575,7 +576,7 @@ class TokenEntries {
   }
 
   /**
-   * Registers the two jobs (header), and the one that blocks the devices
+   * Registers the two jobs (header), and the two that block the devices
    * reported lost before 1.3.0 (`hardware_tokens.blockOldLosses()`).
    *
    * @param schedulerInstance - the cluster scheduler
@@ -615,27 +616,59 @@ class TokenEntries {
         return slot.get().rebuildIndexes(String((ctx && ctx.realm) || ''));
       }
     });
+    // TWO JOBS FOR ONE PASS: the scheduled one is off once a realm's pass is
+    // made, or it would claim and write a run every ten minutes for good, and
+    // a job that is off cannot be run by hand either (STS-SCHED-0006). One
+    // `exclusiveGroup`, so the two never read a realm at once; a pass by
+    // hand that outlasts its time is finished by the scheduled one.
+    const inRealm = function (realmId: unknown, fn: () => Json): Json {
+      helpers.log.debug("Entering inRealm().");
+      const id = String(realmId || '');
+      helpers.log.debug("Leaving inRealm().");
+      return id === String(realms.currentId() || '') ? fn()
+        : realms.run(id, fn);
+    };
+    const pass = function (ctx: Json, again: boolean): Promise<Json> {
+      helpers.log.debug("Entering pass().");
+      helpers.log.debug("Leaving pass().");
+      return inRealm(ctx && ctx.realm, function (): Promise<Json> {
+        return require('./hardware_tokens').blockOldLosses({ again: again,
+          stillOwner: ctx && ctx.stillOwner });
+      });
+    };
     scheduler.register({
       id: OLD_LOSSES_JOB, title: 'Devices reported lost before 1.3.0',
       describe: 'Blocks the devices reported lost before 1.3.0, and the ' +
         'keys that were on them, as a report made now does. It reads the ' +
-        'hardware token register once, a page at a time, and then has ' +
-        'nothing to do. Run it by hand to read the register again, once ' +
-        'every node is upgraded.',
+        'hardware token register once, a page at a time, and is then off.',
       owner: 'common/token_entries.ts', kind: 'cluster', scope: 'realm',
+      exclusiveGroup: OLD_LOSSES_JOB,
       everyMs: function (): number {
         return ENTRIES_EVERY_MS;
       },
+      off: function (realmId: string): string {
+        return inRealm(realmId, function (): string {
+          return require('./hardware_tokens').oldLossesDone()
+            ? 'this realm\'s devices reported lost before 1.3.0 are blocked'
+            : '';
+        });
+      },
       manual: true, timeoutS: 300,
-      run: async function (ctx: Json): Promise<Json> {
-        const c = ctx || {};
-        const id = String(c.realm || '');
-        const run = function (): Promise<Json> {
-          return require('./hardware_tokens').blockOldLosses({
-            again: c.trigger === 'manual', stillOwner: c.stillOwner });
-        };
-        return id === String(realms.currentId() || '') ? run()
-          : realms.run(id, run);
+      run: function (ctx: Json): Promise<Json> {
+        return pass(ctx, false);
+      }
+    });
+    scheduler.register({
+      id: OLD_LOSSES_AGAIN_JOB,
+      title: 'Devices reported lost during the upgrade to 1.3.0',
+      describe: 'Reads the hardware token register from the start again ' +
+        'and blocks the devices reported lost at a node that was still on ' +
+        'an earlier release. Run it by hand once every node is upgraded.',
+      owner: 'common/token_entries.ts', kind: 'cluster', scope: 'realm',
+      exclusiveGroup: OLD_LOSSES_JOB,
+      manualOnly: true, manual: true, timeoutS: 300,
+      run: function (ctx: Json): Promise<Json> {
+        return pass(ctx, true);
       }
     });
     helpers.log.debug("Leaving TokenEntries.installScheduler().");

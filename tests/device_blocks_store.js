@@ -283,18 +283,27 @@ function child() {
     const keyOf = function (i) {
       return askKey('cred-' + nameOf(i));
     };
+    // A run's answer, or what it threw.
+    const runOf = async function (one, opts) {
+      try {
+        return await one.blockOldLosses(opts);
+      } catch (e) {
+        return e;
+      }
+    };
     const cursorNow = function () {
       const row = progress.partition('default').get('progress') || {};
       return row.done ? 'done' : String(row.cursor || '');
     };
     const none0 = lostOnes.map(deviceOf).join('');
-    const first = await job.blockOldLosses();
+    const first = await runOf(job);
     const stoppedAt = cursorNow();
-    note(none0 === '' && code(first) === 'STS-HWTOKEN-0025' &&
+    note(none0 === '' && first instanceof Error &&
+         code(first) === 'STS-HWTOKEN-0025' &&
          stoppedAt === 'example-keys/' + nameOf(per - 1) &&
          deviceOf(0) === BLOCKED && deviceOf(total - 1) === '',
-         'S8a. A COMMIT THAT FAILS LEAVES THE CURSOR at the last page ' +
-         'finished', code(first) + ' ' + stoppedAt);
+         'S8a. A COMMIT THAT FAILS FAILS THE RUN and leaves the cursor at ' +
+         'the last page finished', code(first) + ' ' + stoppedAt);
     failAt = 0;
     const second = await job.blockOldLosses();
     note(second.ok && second.done && second.read === total - per &&
@@ -342,7 +351,7 @@ function child() {
     persistence.commitThrough = async function () {
       return [null, { error: 'the save failed' }];
     };
-    const unsaved = await real.blockOldLosses();
+    const unsaved = await runOf(real);
     const stayed = cursorNow();
     persistence.commitThrough = async function () {
       return [null, null];

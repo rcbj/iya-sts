@@ -3004,16 +3004,33 @@ class HardwareTokens {
   // by it (`DeviceBlocks.mergeRow()`), so a device an administrator has
   // unblocked since is not blocked again.
   //
-  // Run by hand once done, it makes the pass again: for the losses a node
+  // `again` starts the pass over, finished or not: for the losses a node
   // still on the older release recorded while the nodes were upgraded.
+  //
+  // A FAILURE IS THROWN, so the scheduler's row of the run says failed.
   // -------------------------------------------------------------------------
+  /**
+   * Whether the ambient realm's one pass is made, so the scheduled job has
+   * nothing left to do in it.
+   *
+   * @returns true once it is
+   */
+  oldLossesDone(): boolean {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.oldLossesDone().");
+    const held: Json = oldLosses.get('progress');
+    log.debug("Leaving HardwareTokens.oldLossesDone().");
+    return !!(held && held.done);
+  }
+
   /**
    * One run of the job that blocks the devices reported lost before 1.3.0,
    * in the ambient realm.
    *
-   * @param opts - `{ again }` to start over a finished pass; `stillOwner`,
-   *   asked before each page
-   * @returns a promise of `{ ok, done, read, blocked }`
+   * @param opts - `{ again }` to start the pass over; `stillOwner`, asked
+   *   before each page
+   * @returns a promise of `{ ok, done, read, blocked }`; it rejects, marked
+   *   STS-HWTOKEN-0025, when a page could not be read or committed
    */
   async blockOldLosses(opts?: Json): Promise<Json> {
     const { log } = this.deps;
@@ -3025,7 +3042,7 @@ class HardwareTokens {
       return { ok: true, done: true, read: 0, blocked: 0 };
     }
     const started = this.deps.now();
-    let cursor = held.done ? '' : String(held.cursor || '');
+    let cursor = o.again ? '' : String(held.cursor || '');
     let done = false;
     let read = 0;
     let blocked = 0;
@@ -3035,10 +3052,10 @@ class HardwareTokens {
              (!o.stillOwner || o.stillOwner())) {
         const page: Json = register.pageFrom(cursor);
         let wrote = 0;
-        page.rows.forEach((row: Json) => {
+        for (const row of page.rows) {
           read += 1;
-          wrote += this.blockOldLoss(row.value) ? 1 : 0;
-        });
+          wrote += await this.blockOldLoss(String(row.key), row.value) ? 1 : 0;
+        }
         if (wrote) {
           await this.deps.committed();
         }
@@ -3059,8 +3076,9 @@ class HardwareTokens {
                 'were not all blocked in this run, and the next one goes on ' +
                 'from the last page finished: ' + why);
       log.debug("Leaving HardwareTokens.blockOldLosses(). Failed.");
-      return this.refuse('STS-HWTOKEN-0025', 'The devices reported lost ' +
-        'before 1.3.0 were not all blocked in this run.');
+      throw this.deps.errorCodes.mark(new Error('The devices reported lost ' +
+        'before 1.3.0 were not all blocked in this run: ' + why),
+        'STS-HWTOKEN-0025');
     }
     if (blocked) {
       log.info('hardware_tokens: ' + blocked + ' device(s) reported lost ' +
@@ -3071,8 +3089,12 @@ class HardwareTokens {
   }
 
   // One record's part: a lost device and the keys that were on it, or the
-  // keys alone where an administrator has unblocked the device.
-  private blockOldLoss(record: Json): boolean {
+  // keys alone where an administrator has unblocked the device, or where it
+  // was REGISTERED AGAIN SINCE UNDER ANOTHER SPELLING OF ITS MAKER, which an
+  // earlier release filed as a second record (#3146) and let happen. Its
+  // block would match both (`DeviceBlocks.deviceRow()`) and refuse the
+  // credentials in use on the second one; so would a key that is on it too.
+  private async blockOldLoss(key: string, record: Json): Promise<boolean> {
     const { log } = this.deps;
     log.debug("Entering HardwareTokens.blockOldLoss().");
     if (!record || record.status !== 'lost') {
@@ -3080,16 +3102,34 @@ class HardwareTokens {
       return false;
     }
     const loss = record.lost || {};
-    this.deps.loadBlocks().block({ vendor: record.vendor,
-      serial: loss.released ? '' : record.serial,
-      reason: this.reasonOf(loss.reason) || 'lost',
-      // Never the instant of this run, which would be a later loss.
-      at: String(loss.at || record.updatedAt || record.registeredAt ||
-                 new Date(0).toISOString()),
-      aaguids: HardwareTokens.modelsOf(record),
-      keys: [].concat.apply([], (record.credentials || []).map((c: Json) => {
+    // Never the instant of this run, which would be a later loss.
+    const at = String(loss.at || record.updatedAt || record.registeredAt ||
+                      new Date(0).toISOString());
+    const keysOf = (of: Json): string[] => {
+      log.debug("Entering keysOf().");
+      log.debug("Leaving keysOf().");
+      return [].concat.apply([], (of.credentials || []).map((c: Json) => {
         return this.identitiesOf(c);
-      })) });
+      }));
+    };
+    let inUse: string[] | null = null;
+    for (const other of await this.siblingsOf(key, record)) {
+      const of: Json = await this.rowAsync(other);
+      if (of && of.status === 'active' &&
+          (String(of.registeredAt || '') > at ||
+           (of.credentials || []).some(function (c: Json) {
+             return String((c && c.addedAt) || '') > at;
+           }))) {
+        inUse = (inUse || []).concat(keysOf(of));
+      }
+    }
+    this.deps.loadBlocks().block({ vendor: record.vendor,
+      serial: loss.released || inUse ? '' : record.serial,
+      reason: this.reasonOf(loss.reason) || 'lost', at: at,
+      aaguids: HardwareTokens.modelsOf(record),
+      keys: keysOf(record).filter(function (one) {
+        return !inUse || inUse.indexOf(one) < 0;
+      }) });
     log.debug("Leaving HardwareTokens.blockOldLoss(). Blocked.");
     return true;
   }
@@ -3280,6 +3320,7 @@ export = {
   entryValueOf: HardwareTokens.entryValueOf,
   syncEntries: slot.forward('syncEntries'),
   blockOldLosses: slot.forward('blockOldLosses'),
+  oldLossesDone: slot.forward('oldLossesDone'),
   rebuildFromEntries: slot.forward('rebuildFromEntries'),
   entryValueFor: slot.forward('entryValueFor'),
   entryRemoved: slot.forward('entryRemoved'),

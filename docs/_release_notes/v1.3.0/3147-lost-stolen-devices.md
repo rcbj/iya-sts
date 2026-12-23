@@ -21,8 +21,8 @@ Earlier releases let it be registered again without an administrator. After the
 upgrade, a scheduler job (`hardware-tokens.block-old-losses`) blocks each such
 device and the keys that were on it, once in each realm. An administrator
 unblocks one that was found, as for a new report. If a device is reported lost
-at a node still on the earlier release during the upgrade, run the job by hand
-once every node is upgraded.
+at a node still on the earlier release during the upgrade, run
+`hardware-tokens.block-old-losses-again` once every node is upgraded.
 
 **In product mode, a node that cannot hear the other nodes refuses these
 credentials.** A node that has read none of the others' changes for a minute

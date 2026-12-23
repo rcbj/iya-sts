@@ -335,8 +335,9 @@ class DeviceBlocks {
             Date.parse(row.until) <= this.deps.now());
       })[0] || null;
       if (!device && !key) {
-        if ((q.serial || (q.keys || []).length) && this.deps.behind() &&
-            this.deps.refusesUnheard()) {
+        // The mode first: development does not ask.
+        if ((q.serial || (q.keys || []).length) &&
+            this.deps.refusesUnheard() && this.deps.behind()) {
           throw new Error('this process has not heard what the others wrote ' +
                           'for too long');
         }

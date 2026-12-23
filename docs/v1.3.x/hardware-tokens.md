@@ -350,12 +350,13 @@ the device be registered again without one.
 
 The `hardware-tokens.block-old-losses` job does this after the upgrade. It
 reads each realm's tokens once, a page at a time, goes on from where it stopped
-if it is interrupted, and then has nothing left to do. A device you have
-unblocked is not blocked again.
+if it is interrupted, and is then off. A device you have unblocked is not
+blocked again, and neither is one that an earlier release registered again under
+another spelling of its maker's name: only its old keys are blocked.
 
 If a device was reported lost at a node still on the earlier release while the
-nodes were being upgraded, run the job by hand from **Monitoring → Scheduler**
-once every node is upgraded.
+nodes were being upgraded, run `hardware-tokens.block-old-losses-again` in that
+realm from **Monitoring → Scheduler** once every node is upgraded.
 
 ## What a sign-in claims
 

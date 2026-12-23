@@ -196,8 +196,16 @@
     "text": "Enheter som anmälts förlorade före 1.3.0"
   },
   "sched.jobs.hardware-tokens.block-old-losses.describe": {
-    "en": "f351549adb64f636",
-    "text": "Spärrar de enheter som anmälts förlorade före 1.3.0 och nycklarna som fanns på dem, så som en anmälan gör nu. Läser registret över hårdvarutoken en gång, en sida i taget, och har sedan inget att göra. Kör jobbet för hand för att läsa registret igen när alla noder är uppgraderade."
+    "en": "aafc541751e41951",
+    "text": "Spärrar de enheter som anmälts förlorade före 1.3.0 och nycklarna som fanns på dem, så som en anmälan gör nu. Läser registret över hårdvarutoken en gång, en sida i taget, och är sedan avstängt."
+  },
+  "sched.jobs.hardware-tokens.block-old-losses-again.title": {
+    "en": "75fc45720b1c7b91",
+    "text": "Enheter som anmälts förlorade under uppgraderingen till 1.3.0"
+  },
+  "sched.jobs.hardware-tokens.block-old-losses-again.describe": {
+    "en": "1507866cc0b93b04",
+    "text": "Läser registret över hårdvarutoken från början igen och spärrar de enheter som anmälts förlorade på en nod med en tidigare version. Kör det för hand när alla noder är uppgraderade."
   },
   "sched.jobs.hardware-tokens.entries.title": {
     "en": "9d8b09e882eac9f4",
