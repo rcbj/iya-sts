@@ -95,17 +95,20 @@ static ONE_AT_A_TIME: tokio::sync::Mutex<()> =
     tokio::sync::Mutex::const_new(());
 
 /// A database keeps what the test before left in it: no version of it is in
-/// use when the next one begins.
+/// use when the next one begins, or counts towards how many are kept.
 async fn emptied(of: Stand) -> Stand {
     let [node, _] = &of.nodes;
     let shown = node.registry("acme").await.unwrap();
     for row in shown["datasets"].as_array().unwrap() {
         let said = |key: &str| row[key].as_str().unwrap().to_string();
-        let active = said("activeVersion");
-        if !active.is_empty() {
-            let (realm, id) = (said("realm"), said("dataset"));
-            let gone = node.delete_version(&realm, &id, &active, "test").await;
-            assert!(gone.unwrap().unloaded);
+        let (realm, id) = (said("realm"), said("dataset"));
+        for of in row["versions"].as_array().unwrap() {
+            let state = of["state"].as_str().unwrap();
+            if ["active", "ready", "superseded"].contains(&state) {
+                let version = of["version"].as_str().unwrap();
+                let gone = node.delete_version(&realm, &id, version, "test");
+                assert_eq!(gone.await.unwrap().unloaded, state == "active");
+            }
         }
     }
     of

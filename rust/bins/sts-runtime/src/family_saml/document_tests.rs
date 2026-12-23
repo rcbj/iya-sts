@@ -5,7 +5,6 @@
 //! act that was asked, in that act's register, or not at all. Answered as
 //! consumed in another register it would be nowhere.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
@@ -60,7 +59,10 @@ async fn a_document_is_written_by_the_act_it_was_given_to() {
         let settings = json!({
             "persistence": { "mode": "memory", "atomicUnits": atomic },
         });
-        let settings = Arc::new(Settings::new(settings, HashMap::new()));
+        let settings = Arc::new(Settings::new(
+            settings,
+            crate::test_environment::dials_nobody(),
+        ));
         let stack = Stack::build(settings).unwrap();
         stack.start().await.unwrap();
         let held = ["2 - urn:oasis:names:tc:SAML:1.0:profiles:artifact-01 \

@@ -5,7 +5,7 @@
 
 //! The running KDC, asked over its own sockets by a client written here.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicI64, AtomicU16, Ordering};
 use std::sync::Arc;
@@ -80,7 +80,10 @@ async fn start_at(more: Json, port: u16) -> (Arc<Stack>, SocketAddr) {
             operator[group][name] = value.clone();
         }
     }
-    let settings = Arc::new(Settings::new(operator, HashMap::new()));
+    let settings = Arc::new(Settings::new(
+        operator,
+        crate::test_environment::dials_nobody(),
+    ));
     let stack = Stack::build(settings).unwrap();
     stack.start().await.unwrap();
     for listener in stack.families.listeners() {
@@ -544,7 +547,7 @@ async fn encryption_types_nobody_performs_stop_the_start() {
             "persistence": { "mode": "memory" },
             "krb5": { "enctypes": ["18", "3"] },
         }),
-        HashMap::new(),
+        crate::test_environment::dials_nobody(),
     );
     let why = Stack::build(Arc::new(settings)).err().unwrap();
     assert!(why.contains("NOT STARTING"), "{why}");

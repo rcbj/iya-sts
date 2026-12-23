@@ -57,7 +57,8 @@ fn declarations() -> Vec<String> {
 /// is written: each one this runtime writes has to file its rows.
 #[tokio::test]
 async fn every_store_node_looks_up_is_filed() {
-    let settings = Settings::new(json!({}), HashMap::new());
+    let settings =
+        Settings::new(json!({}), crate::test_environment::dials_nobody());
     let stack = crate::stack::Stack::build(Arc::new(settings)).unwrap();
     let ours: Vec<String> = stack
         .handles

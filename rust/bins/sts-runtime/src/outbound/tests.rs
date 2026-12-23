@@ -5,7 +5,6 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::extract::Request as Asked;
@@ -23,7 +22,7 @@ use crate::stack::Stack;
 fn door(settings: &[(&str, &str)]) -> (Stack, Arc<OutboundDoor>) {
     let own = Settings::new(
         json!({ "persistence": { "mode": "memory" } }),
-        HashMap::new(),
+        crate::test_environment::dials_nobody(),
     );
     for (key, value) in settings {
         own.set_override(key, json!(value)).unwrap();
@@ -127,7 +126,8 @@ async fn secure(
     certificate: &ListenerCertificate,
 ) -> (u16, Arc<AtomicUsize>, tokio::task::JoinSet<()>) {
     let (router, served) = router();
-    let settings = Settings::new(json!({}), HashMap::new());
+    let settings =
+        Settings::new(json!({}), crate::test_environment::dials_nobody());
     let policy = policy_for(&settings, &ListenerKind::Main);
     let applied = build_context(
         "t",

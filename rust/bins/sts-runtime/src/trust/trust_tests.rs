@@ -13,7 +13,7 @@ use crate::stack::Stack;
 fn stack() -> Stack {
     let settings = Settings::new(
         json!({ "persistence": { "mode": "memory" } }),
-        HashMap::new(),
+        crate::test_environment::dials_nobody(),
     );
     Stack::build(Arc::new(settings)).unwrap()
 }
@@ -343,7 +343,7 @@ async fn a_client_certificate_is_an_identity_only_where_it_was_made_one() {
 fn atomic_stack() -> Arc<Stack> {
     let settings = Settings::new(
         json!({ "persistence": { "mode": "memory", "atomicUnits": true } }),
-        HashMap::new(),
+        crate::test_environment::dials_nobody(),
     );
     Arc::new(Stack::build(Arc::new(settings)).unwrap())
 }

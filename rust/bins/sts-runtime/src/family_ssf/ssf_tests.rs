@@ -79,7 +79,10 @@ impl Service {
         for (key, value) in more.as_object().unwrap() {
             operator[key] = value.clone();
         }
-        let settings = Arc::new(Settings::new(operator, HashMap::new()));
+        let settings = Arc::new(Settings::new(
+            operator,
+            crate::test_environment::dials_nobody(),
+        ));
         let stack = Stack::build(settings).unwrap();
         stack.start().await.unwrap();
         // Another node may have made it.

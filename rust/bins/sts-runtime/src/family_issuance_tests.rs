@@ -5,7 +5,6 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use sts_authn::ports::{Gate as _, Response};
@@ -25,7 +24,10 @@ async fn started(mode: &str, units: bool) -> Arc<Stack> {
         "mode": mode,
         "persistence": { "mode": "memory", "atomicUnits": units },
     });
-    let settings = Arc::new(Settings::new(operator, HashMap::new()));
+    let settings = Arc::new(Settings::new(
+        operator,
+        crate::test_environment::dials_nobody(),
+    ));
     let stack = Arc::new(Stack::build(settings).unwrap());
     stack.start().await.unwrap();
     // The subject a session is given is the entry's.

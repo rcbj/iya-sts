@@ -138,6 +138,8 @@ mod stack_slots_tests;
 mod standing_tests;
 mod store;
 mod surface_callbacks;
+#[cfg(test)]
+mod test_environment;
 mod threads;
 mod transactions;
 #[cfg(test)]

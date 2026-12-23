@@ -429,7 +429,7 @@ async fn a_password_reset_is_a_link_or_a_password_shown_once() {
     stack.stop().await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn who_holds_a_factor_is_listed_and_an_administrator_takes_it_away() {
     let scratch = Scratch::new("factors");
     let stack = started(product(&scratch.0)).await;

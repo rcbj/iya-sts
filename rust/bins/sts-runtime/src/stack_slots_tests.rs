@@ -56,6 +56,9 @@ async fn a_deleted_person_is_forgotten_by_who_holds_their_approvals() {
         });
         admin.dir.reload();
     };
+    // In its turn, as a request writes: a job's reload between a write and its
+    // write-back would take it out again.
+    let turn = admin.serial.lock().await;
     // A group is nobody's approver.
     let group = format!("cn=keepers,ou=groups,{base}");
     make(&group, "cn", "keepers");
@@ -70,5 +73,6 @@ async fn a_deleted_person_is_forgotten_by_who_holds_their_approvals() {
         delete(&stack, &dn);
         assert_eq!(approvers.read("default", "app"), Some(left));
     }
+    drop(turn);
     stack.stop().await;
 }

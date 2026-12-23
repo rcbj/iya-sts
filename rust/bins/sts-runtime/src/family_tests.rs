@@ -7,7 +7,6 @@
 
 #![allow(clippy::unwrap_used)] // tests
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::json;
@@ -37,7 +36,7 @@ struct World {
 async fn world(atomic: bool) -> World {
     let settings = Settings::new(
         json!({ "persistence": { "mode": "memory", "atomicUnits": atomic } }),
-        HashMap::new(),
+        crate::test_environment::dials_nobody(),
     );
     let stack = Stack::build(Arc::new(settings)).unwrap();
     stack.start().await.unwrap();

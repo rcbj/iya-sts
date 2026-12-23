@@ -563,13 +563,15 @@ pub(crate) fn script(text: &'static str) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
 
     use super::*;
     use serde_json::json;
 
     fn signs(settings: serde_json::Value, surface: &str) -> String {
-        let settings = Arc::new(Settings::new(settings, HashMap::new()));
+        let settings = Arc::new(Settings::new(
+            settings,
+            crate::test_environment::dials_nobody(),
+        ));
         let stack = crate::stack::Stack::build(settings).unwrap();
         let saml = &stack.saml;
         let policy = xml_policy(&saml.settings, &saml.mode);
