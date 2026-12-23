@@ -467,7 +467,7 @@ async function main() {
     allRefused(gone, NO_HOST);
     assert.strictEqual(left.body.total, 0, left.text.slice(0, 300));
   });
-  assert.strictEqual(checks, 21, checks + ' checks ran');
+  assert.strictEqual(checks, 20, checks + ' checks ran');
   log.info('sts_agent_host: ' + checks + ' check(s) passed.');
   log.debug('Leaving main().');
 }

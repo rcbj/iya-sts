@@ -29,7 +29,6 @@ delete process.env.CONFIG_FILE;
 const nodeCrypto = require('crypto');
 const errorCodes = require('../common/error_codes');
 const agents = require('../common/agents');
-const links = require('../common/agent_evidence_mail');
 const api = require('../mgmt-api/agent_evidence_api');
 const portal = require('../portal/portal_agent_evidence');
 const page = require('../portal/web_agent_evidence');

@@ -345,8 +345,10 @@ async function option() {
   log.debug('Leaving option().');
 }
 
-// One message to an address that this run has not read yet, from the
-// catcher, or null. `wait` is how long to go on asking.
+// One message to an address that carries a link to the evidence page and that
+// this run has not read yet, from the catcher, or null. Another notice to the
+// same person (their password was set) is passed over. `wait` is how long to
+// go on asking.
 async function message(address, seen, wait) {
   log.debug('Entering message(). ' + address);
   const until = Date.now() + wait;
@@ -354,20 +356,21 @@ async function message(address, seen, wait) {
   do {
     const answer = await fetch(MAILPIT + '/api/v1/search?query=' +
       encodeURIComponent('to:' + address));
-    found = ((await answer.json()).messages || []).filter(function (one) {
-      return seen.indexOf(one.ID) < 0;
-    })[0] || null;
+    for (const one of (await answer.json()).messages || []) {
+      if (found || seen.indexOf(one.ID) >= 0) {
+        continue;
+      }
+      seen.push(one.ID);
+      const whole = await (await fetch(MAILPIT + '/api/v1/message/' +
+        one.ID)).json();
+      found = String(whole.Text).indexOf(PAGE) >= 0 ? whole : null;
+    }
     if (!found) {
       await new Promise(function (resolve) {
         setTimeout(resolve, 500);
       });
     }
   } while (!found && Date.now() < until);
-  if (found) {
-    seen.push(found.ID);
-    found = await (await fetch(MAILPIT + '/api/v1/message/' + found.ID))
-      .json();
-  }
   log.debug('Leaving message(). ' + !!found);
   return found;
 }
