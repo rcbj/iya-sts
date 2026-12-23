@@ -873,6 +873,17 @@ pub async fn outside<T>(call: impl Future<Output = T>) -> Result<T, Refusal> {
     Ok(SCOPE.scope(None, call).await)
 }
 
+/// [`outside`] for a call that waits on its own thread. As there, never on
+/// a crypto thread the operation itself is waiting for.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn outside_blocking<T>(
+    runtime: &tokio::runtime::Handle,
+    call: impl FnOnce() -> T,
+) -> Result<T, Refusal> {
+    runtime.block_on(outside(std::future::ready(())))?;
+    Ok(SCOPE.sync_scope(None, call))
+}
+
 /// Registers what undoes a step no write set holds (a realm's sockets, a
 /// claim taken in the database), run if the unit is rolled back, the last
 /// registered first and in the realm it was registered in. Outside a unit
