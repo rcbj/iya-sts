@@ -351,6 +351,22 @@
     "en": "1d89a0731fc525e7",
     "text": "una firma ya vista, por lo que la solicitud se rechazó"
   },
+  "caches.store.hardware_tokens.blocks.title": {
+    "en": "e663071d35938097",
+    "text": "Dispositivos y claves bloqueados"
+  },
+  "caches.store.hardware_tokens.blocks.description": {
+    "en": "65ecb8204330d2a2",
+    "text": "Los tokens de hardware notificados como perdidos o robados en este dominio y las claves que contenían, rechazados en cada registro e inicio de sesión. Una fila no nombra a nadie y no contiene ningún secreto."
+  },
+  "caches.store.hardware_tokens.blocks.bound": {
+    "en": "1b2409611ca2ae53",
+    "text": "Aplicado: las filas que guarda un proceso son una caché de 5.000 por dominio; las más antiguas se descartan y se vuelven a leer del almacén la próxima vez que se piden."
+  },
+  "caches.store.hardware_tokens.blocks.lifetime": {
+    "en": "0227c6e3f09eed8f",
+    "text": "Se conservan: un dispositivo hasta que un administrador lo desbloquea; una clave, de forma permanente."
+  },
   "caches.store.hardware_tokens.register.title": {
     "en": "f1c8d3f653154823",
     "text": "Registro de tokens de hardware"

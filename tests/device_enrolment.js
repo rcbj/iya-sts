@@ -53,6 +53,7 @@ const nodeCrypto = require('crypto');
 const asn1js = require('asn1js');
 const pkijs = require('pkijs');
 const config = require('../common/config');
+const HttpStatus = require('../common/http_status');
 const realms = require('../common/realms');
 const pki = require('../common/pki');
 const ldap = require('../ldap/ldap_server');
@@ -871,6 +872,31 @@ async function checkWebauthn(t) {
     origin: 'https://localhost:8081', rpId: 'localhost' })),
           'STS-DEVICE-0022', '5c. an assertion that does not verify is ' +
           'refused');
+  // A passkey on a device reported lost or stolen (#3147). The question is
+  // `device_blocks.js`'s; what is asked here is that this ceremony asks it.
+  const Class = credentials.Credentials;
+  const askedOf = Class.lostDeviceRefusal;
+  const seen = [];
+  Class.lostDeviceRefusal = function (key) {
+    seen.push(key.credentialId);
+    return errorCodes.mark({ ok: false,
+                             status: HttpStatus.FORBIDDEN,
+                             why: 'reported lost' },
+                           'STS-HWTOKEN-0018');
+  };
+  try {
+    const lost = enrolment.beginLink({ username: ALICE,
+      sessionId: 'sw-' + RUN, credentialId: credentialId, label: 'Lost' });
+    t.check(code(await enrolment.finishLink({ username: ALICE,
+      sessionId: 'sw-' + RUN, challenge: lost.challenge,
+      credential: assertion(lost.challenge),
+      origin: 'https://localhost:8081', rpId: 'localhost' })) ===
+            'STS-HWTOKEN-0018' && seen.join() === credentialId,
+            '5c-ii. nor is one by a passkey on a device reported lost',
+            seen.join());
+  } finally {
+    Class.lostDeviceRefusal = askedOf;
+  }
   const begun = enrolment.beginLink({ username: ALICE, sessionId: 'sw-' + RUN,
     credentialId: credentialId, label: 'Alice laptop', platform: 'macos' });
   const linked = await enrolment.finishLink({ username: ALICE,

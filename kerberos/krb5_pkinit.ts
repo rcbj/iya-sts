@@ -173,10 +173,12 @@ interface Krb5PkinitDeps {
   // cannot be asked.
   // Since the #1955 review: by the certificate itself (its thumbprint and
   // serial) and the person it would sign in, who must be its holder; and
-  // `cardAuth`, the PIV rule's refusal of a key that needs no PIN, or ''.
+  // `cardAuth`, the PIV rule's refusal of a key that needs no PIN, or of one
+  // on a device reported lost or stolen (#3147), or ''; `cardAuthCode`, its
+  // code.
   hardwareEvidence: (leaf: Buffer, username: string) => {
     hardware: boolean; smartCard: boolean; inferenceAllowed: boolean;
-    cardAuth: string };
+    cardAuth: string; cardAuthCode?: string };
 }
 
 // The KDC's key and certificate in this process, per trust realm.
@@ -288,16 +290,21 @@ class Krb5Pkinit {
       },
       hardwareEvidence: function (leaf: Buffer, username: string) {
         let cardAuth = '';
+        let cardAuthCode = '';
         try {
           const refusal = require('../common/piv_attestation').signInRefusal(
             pki.certificateSerialHex(leaf),
-            cryptoLib.digest('sha256', leaf, 'hex'));
+            cryptoLib.digest('sha256', leaf, 'hex'), leaf);
           cardAuth = refusal ? String(refusal.why || 'card-auth') : '';
+          cardAuthCode = refusal ? errorCodes.codeOf(refusal) : '';
         } catch (e) {
           helpers.log.debug('Caught in hardwareEvidence(): ' +
                             ((e && e.message) || e));
-          // Not enrolled here, or no register to ask: not this rule's.
-          cardAuth = '';
+          // Not asked is not "allowed": the same question holds a card
+          // reported lost or stolen (#3147), so a check that failed refuses.
+          cardAuth = 'whether this certificate may sign in could not be ' +
+                     'checked';
+          cardAuthCode = 'STS-HWTOKEN-0019';
         }
         try {
           const tokens = require('../common/hardware_tokens');
@@ -305,13 +312,14 @@ class Krb5Pkinit {
             serial: pki.certificateSerialHex(leaf), username: username });
           return { hardware: !!ev.hardware, smartCard: !!ev.smartCard,
                    inferenceAllowed: tokens.inferenceAllowed(),
-                   cardAuth: cardAuth };
+                   cardAuth: cardAuth, cardAuthCode: cardAuthCode };
         } catch (e) {
           helpers.log.debug('Caught in hardwareEvidence(): ' +
                             ((e && e.message) || e));
           // No register to ask: no evidence, and the inference as before.
           return { hardware: false, smartCard: false,
-                   inferenceAllowed: true, cardAuth: cardAuth };
+                   inferenceAllowed: true, cardAuth: cardAuth,
+                   cardAuthCode: cardAuthCode };
         }
       },
       nodeName: function () {
@@ -825,7 +833,8 @@ class Krb5Pkinit {
     // `pkinit-smartcard` claims, and the TLS door already refuses it.
     if (evidence.cardAuth) {
       log.debug('Leaving Krb5Pkinit.checkCertificate(). A card-auth key.');
-      return this.refuse(codec.ERROR.CLIENT_NOT_TRUSTED, 'STS-PIV-0013',
+      return this.refuse(codec.ERROR.CLIENT_NOT_TRUSTED,
+                         evidence.cardAuthCode || 'STS-PIV-0013',
                          evidence.cardAuth);
     }
     const inferred = facts.ekus.indexOf(SMARTCARD_LOGON_EKU) >= 0 &&

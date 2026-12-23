@@ -304,6 +304,7 @@ macOS apps.
 **Operating it** —
 [The compose stack](docker-compose.md) ·
 [Availability and resource limits](availability.md) ·
+[System sizing](sizing.md) ·
 [Dependencies, limits and timeouts](dependencies.md) ·
 [Persistence](persistence.md) ·
 [PostgreSQL schema](postgres-schema.md) ·

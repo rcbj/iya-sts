@@ -1,0 +1,209 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_approvers.ts
+//
+// ---------------------------------------------------------------------------
+// WHO IS ASKED TO APPROVE AN AGENT'S TRANSACTION (#3028, section 12).
+//
+// rcbj's rule of 2026-12-23, and every fact is read from the register and
+// the directory, never from the request:
+//
+//   1. The person who made the delegation. When its delegator is a group,
+//      an application or an agent, the person the chain begins with, and
+//      otherwise the sponsor, when that is a person.
+//   2. When that person is not available, every member with an address of
+//      the group the chain begins with, or of the sponsor when that is a
+//      group.
+//   3. Neither: nobody is asked, and the transaction is refused.
+//
+// AN AGENT IS NEVER ONE. Only an entry under `ou=users` is a person here.
+//
+// THE NUMBER ASKED IS BOUNDED (`ASK_CAP`), and so is what is read to find
+// them (`READ_CAP`). Who was asked is written on the request, so a member
+// past the bound was not asked and cannot answer.
+//
+// A library (rule 3). It registers no route and keeps nothing.
+// ---------------------------------------------------------------------------
+
+import helpers = require('./helpers');
+
+type Json = any;
+
+const { log } = helpers;
+
+/** Whom one relationship's transactions are put to. */
+interface Approvers {
+  /** The first approver's username, or ''. */
+  person: string;
+  /** The DN of the group that is asked after them, or ''. */
+  group: string;
+}
+
+/**
+ * Finds the people an agent's transaction is put to (#3028).
+ */
+class AgentApprovers {
+  /** The most members of a group that are asked. */
+  static readonly ASK_CAP = 100;
+
+  /** The most members of a group that are read to find them. */
+  static readonly READ_CAP = 1000;
+
+  /** The most links of a chain that are read. The register's own bound. */
+  static readonly CHAIN_MAX = 64;
+
+  /**
+   * The first approver and the group behind them.
+   *
+   * @param relationshipId - the relationship the agent acts on
+   * @returns the two names, each '' when there is none
+   */
+  static of(relationshipId: string): Approvers {
+    log.debug("Entering AgentApprovers.of().");
+    const chain = AgentApprovers.chain(relationshipId);
+    const out: Approvers = { person: '', group: '' };
+    if (chain.length) {
+      const own = chain[0];
+      const first = chain[chain.length - 1];
+      const inOrder = [own.delegator, first.delegator, own.sponsor,
+                       first.sponsor];
+      inOrder.forEach(function (name: Json): void {
+        out.person = out.person || AgentApprovers.personOf(name);
+      });
+      [first.delegator, own.sponsor, first.sponsor]
+        .forEach(function (name: Json): void {
+          out.group = out.group || AgentApprovers.groupOf(name);
+        });
+    }
+    log.debug("Leaving AgentApprovers.of(). " + !!out.person + " " +
+              !!out.group);
+    return out;
+  }
+
+  /**
+   * The links from this relationship up to the one the chain begins with.
+   *
+   * @param relationshipId - the relationship the agent acts on
+   * @returns the relationships, or [] when any link cannot be read
+   */
+  private static chain(relationshipId: string): Json[] {
+    log.debug("Entering AgentApprovers.chain().");
+    const delegations = require('./agent_delegations');
+    const live = delegations.liveById(relationshipId);
+    const out: Json[] = [];
+    let row = live && live.ok === true ? live.relationship : null;
+    while (row && out.length < AgentApprovers.CHAIN_MAX) {
+      out.push(row);
+      if (!row.parent) {
+        log.debug("Leaving AgentApprovers.chain(). " + out.length);
+        return out;
+      }
+      const above = delegations.read(row.parent);
+      row = above && above.ok === true ? above.relationship : null;
+    }
+    log.debug("Leaving AgentApprovers.chain(). It has no beginning.");
+    return [];
+  }
+
+  // The username of a person the register names, or ''. The directory's own
+  // entry has to be the one named.
+  private static personOf(name: Json): string {
+    log.debug("Entering AgentApprovers.personOf().");
+    const party = require('./agent_delegations').AgentDelegations.party;
+    const named = party(name);
+    let out = '';
+    if (named && named.kind === 'person') {
+      const facts = require('./credentials').delegationFactsFor(named.text);
+      const found = facts && facts.found && facts.person === true
+        ? party(facts.dn) : null;
+      out = found && found.identity === named.identity
+        ? String(facts.username || '') : '';
+    }
+    log.debug("Leaving AgentApprovers.personOf(). " + !!out);
+    return out;
+  }
+
+  // The DN of a group the register names, or ''.
+  private static groupOf(name: Json): string {
+    log.debug("Entering AgentApprovers.groupOf().");
+    const named = require('./agent_delegations').AgentDelegations
+      .party(name);
+    const entry = named && named.kind === 'group'
+      ? require('../ldap/ldap_server').readGroupEntry(named.text) : null;
+    log.debug("Leaving AgentApprovers.groupOf(). " + !!entry);
+    return entry ? String(entry.dn) : '';
+  }
+
+  /**
+   * Whether a person can answer now: they have an entry and their account
+   * is enabled. A state that cannot be read is not enabled.
+   *
+   * @param username - the person
+   * @returns true when they can
+   */
+  static available(username: string): boolean {
+    log.debug("Entering AgentApprovers.available().");
+    const facts = username
+      ? require('./credentials').delegationFactsFor(username) : null;
+    const yes = !!facts && facts.found === true && facts.person === true &&
+      require('./account_state').disabledState(username) === 'enabled';
+    log.debug("Leaving AgentApprovers.available(). " + yes);
+    return yes;
+  }
+
+  /**
+   * Whether a person is a member of a group now.
+   *
+   * @param username - the person
+   * @param group - the group's DN
+   * @returns true when the directory says so
+   */
+  static memberOf(username: string, group: string): boolean {
+    log.debug("Entering AgentApprovers.memberOf().");
+    const ldap = require('../ldap/ldap_server');
+    const wanted = ldap.normalizeDn(group);
+    const yes = !!wanted && (ldap.groupsOfUser(username).groups || [])
+      .some(function (one: Json): boolean {
+        return ldap.normalizeDn(one.dn) === wanted;
+      });
+    log.debug("Leaving AgentApprovers.memberOf(). " + yes);
+    return yes;
+  }
+
+  /**
+   * The members of a group who are asked: available, and with an address.
+   *
+   * @param group - the group's DN
+   * @returns a promise of the usernames, at most `ASK_CAP`
+   */
+  static async members(group: string): Promise<string[]> {
+    log.debug("Entering AgentApprovers.members().");
+    const ldap = require('../ldap/ldap_server');
+    const mail = require('./mail');
+    const out: string[] = [];
+    let after = '';
+    let done = !group;
+    for (let read = 0; !done && read < AgentApprovers.READ_CAP &&
+         out.length < AgentApprovers.ASK_CAP;
+         read += AgentApprovers.ASK_CAP) {
+      const page = await ldap.groupMembersAfterAsync(group, after,
+        AgentApprovers.ASK_CAP);
+      page.rows.forEach(function (row: Json): void {
+        const who = mail.recipient(row.id);
+        if (out.length < AgentApprovers.ASK_CAP && who && who.address &&
+            AgentApprovers.available(row.id)) {
+          out.push(String(row.id));
+        }
+      });
+      after = page.next;
+      done = page.done === true;
+    }
+    log.debug("Leaving AgentApprovers.members(). " + out.length);
+    return out;
+  }
+}
+
+export = AgentApprovers;

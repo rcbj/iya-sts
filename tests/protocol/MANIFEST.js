@@ -279,10 +279,12 @@ const JOBS = [
   // body states. `local: true`: the switch and the gate are ours. The
   // realm is removed.
   { file: 'sts_agent_standing.js',       browser: false, local: true },
-  // ONE TRANSACTION, SPENT ONCE (#3028). The caller is the
-  // relationship's delegator. An inactive relationship, a redeem
-  // field the body omitted, and the agent's own credential are
-  // refused. `local: true`: the register is ours. The realm is
+  // ONE TRANSACTION AN AGENT NAMES, APPROVED BY THE PERSON (#3028, section
+  // 12): asked at the token exchange, answered in the portal, spent once of
+  // eight at once. Each changed value, a replay, a denial, a withdrawal, a
+  // hold, an ended delegation and an expiry issue nothing. A passkey where
+  // the delegation says so, and the sponsoring group after half the time.
+  // It waits a minute. `local: true`: the register is ours. The realm is
   // removed.
   { file: 'sts_agent_approval.js',       browser: false, local: true },
   // A CREDENTIAL OF AN AGENT (#3028). An OAuth client, a certificate

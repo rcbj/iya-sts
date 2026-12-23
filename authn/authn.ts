@@ -8510,6 +8510,22 @@ class Authn {
       log.debug("Leaving Authn.attestationAtSignIn(). No key.");
       return null;
     }
+    // A PASSKEY ON A DEVICE REPORTED LOST OR STOLEN (#3147) that the report
+    // could not remove. It throws nothing: a register it cannot read refuses.
+    const lost = credentials.Credentials.lostDeviceRefusal(key);
+    if (lost) {
+      audit.audit({ action: 'session.refuse', actor: String(username || ''),
+        errorCode: errorCodes.codeOf(lost), protocol: 'WebAuthn',
+        channel: 'http', target: '',
+        summary: 'a passkey of ' + username + ' was refused at sign-in: ' +
+                 'its device was reported lost or stolen',
+        detail: Object.assign(this.attemptFacts(application, 'webauthn'), {
+          credential: 'webauthn',
+          credentialFingerprint: stsCrypto.credentialFingerprint(
+            String(key.credentialId || '')) }) });
+      log.debug("Leaving Authn.attestationAtSignIn(). A lost device.");
+      return lost;
+    }
     try {
       // ASKED WHETHER OR NOT THE PASSKEY POLICY HOLDS SIGN-INS TO THE RULES
       // (#536): the issuance policy decides, and a realm's own may refuse on

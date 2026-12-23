@@ -351,6 +351,22 @@
     "en": "1d89a0731fc525e7",
     "text": "已看過的簽章，因此請求被拒絕"
   },
+  "caches.store.hardware_tokens.blocks.title": {
+    "en": "e663071d35938097",
+    "text": "已封鎖的裝置與金鑰"
+  },
+  "caches.store.hardware_tokens.blocks.description": {
+    "en": "65ecb8204330d2a2",
+    "text": "本領域中回報遺失或遭竊的硬體權杖及其上的金鑰，在每次註冊和登入時都會被拒絕。每一列不指明任何人，也不包含機密。"
+  },
+  "caches.store.hardware_tokens.blocks.bound": {
+    "en": "1b2409611ca2ae53",
+    "text": "強制：程序持有的資料列是每個領域 5,000 筆的快取，最舊的會被捨棄，下次請求時再從儲存區讀取。"
+  },
+  "caches.store.hardware_tokens.blocks.lifetime": {
+    "en": "0227c6e3f09eed8f",
+    "text": "保留：裝置直到管理員解除封鎖，金鑰則永久保留。"
+  },
   "caches.store.hardware_tokens.register.title": {
     "en": "f1c8d3f653154823",
     "text": "硬體權杖登錄冊"
