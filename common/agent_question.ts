@@ -392,7 +392,7 @@ class AgentQuestion {
     this.sponsored([held.sponsor], facts);
     const evidence = agents.evidenceOf(held);
     if (!evidence) {
-      throw new Unanswered('unreadable',
+      throw new Unanswered('attestation',
         'the credentials of the agent could not be read');
     }
     Object.assign(facts, { owner: String(held.owner || ''),

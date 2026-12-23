@@ -217,7 +217,7 @@ function run(t) {
     };
     delegations.liveById = function (id) {
       const kept = state.rows.filter(function (one) {
-        return one.id === id;
+        return one.id === id && one.status === 'active';
       })[0];
       return kept ? { ok: true, authority: false, relationship: kept }
         : { ok: false, errors: ['none'] };

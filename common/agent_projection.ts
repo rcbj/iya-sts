@@ -307,31 +307,6 @@ class AgentProjection {
   }
 
   /**
-   * The string members of an array, trimmed, in order, without
-   * duplicates. Anything that is not an array is no members.
-   *
-   * @param value - the caller's list
-   * @returns the strings
-   */
-  private strings(value: unknown): string[] {
-    const { log } = this.deps;
-    log.debug("Entering AgentProjection.strings().");
-    const out: string[] = [];
-    if (Array.isArray(value)) {
-      let i = 0;
-      while (i < value.length) {
-        const item = this.text(value[i]);
-        if (item && out.indexOf(item) < 0) {
-          out.push(item);
-        }
-        i += 1;
-      }
-    }
-    log.debug("Leaving AgentProjection.strings(). " + out.length);
-    return out;
-  }
-
-  /**
    * Whether `expiresAt` is absent, unreadable, or an instant.
    *
    * A number at or above 1e12 is milliseconds. A smaller finite

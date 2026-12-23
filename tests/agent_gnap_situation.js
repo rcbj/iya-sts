@@ -46,9 +46,9 @@ const ROW_ID = 'rel-from-row';
 const SESSION = 'ses-gnap-situation';
 const OBJECT_MARK = 'actor-object';
 const PROJECTION_CODE = 'STS-AGENT-0105';
-const PASS_KEYS = 'actor,applies,code,ok,relationshipId,' +
-  'scopes,situation,subject,why';
-const BASE_KEYS = 'applies,code,ok,scopes,why';
+const PASS_KEYS = 'actor,applies,code,kept,ok,relationshipId,' +
+  'situation,subject,why';
+const BASE_KEYS = 'applies,code,kept,ok,why';
 
 const state = { mode: 'kept' };
 
@@ -231,7 +231,7 @@ function kept(t, grants) {
   state.mode = 'kept';
   const call = project(grants, AGENT_URN);
   const result = call.projected;
-  const scopes = result && result.scopes;
+  const scopes = result && result.kept && result.kept.scopes;
   t.check(!call.failed && result && result.applies === true &&
     result.ok === true && result.situation === SITUATION &&
     result.subject === SUBJECT && result.actor === ACTOR &&
@@ -279,7 +279,7 @@ function blanks(t, grants) {
   state.mode = 'blank';
   const call = project(grants, AGENT_URN);
   const result = call.projected;
-  const scopes = result && result.scopes;
+  const scopes = result && result.kept && result.kept.scopes;
   t.check(!call.failed && result && result.applies === true &&
     result.ok === true && absent(result) &&
     keyList(result) === BASE_KEYS &&

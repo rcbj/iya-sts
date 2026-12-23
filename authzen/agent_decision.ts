@@ -275,8 +275,14 @@ class AgentDecision {
     let found = '';
     (listed.relationships || []).forEach(function (row: Json): void {
       const id = String(row.id);
-      if (row.status !== 'active' || asks.ask({ action: asks.ACTION.STAND,
-        about: question.gather({ relationshipId: id, only: 'chain' }),
+      if (row.status !== 'active') {
+        return;
+      }
+      const about = question.gather({ relationshipId: id, only: 'chain' });
+      if (about.reason === 'unreadable') {
+        throw new Refusal('STS-AGENT-0442', String(about.why));
+      }
+      if (asks.ask({ action: asks.ACTION.STAND, about: about,
         questions: [{ operation: facts.operation,
                       resource: facts.resource }] }).ok !== true) {
         return;
@@ -386,7 +392,10 @@ class AgentDecision {
     const out = verdict.ok
       ? { permit: true, code: '', why: 'the policy permitted it',
           policy: verdict.policy }
-      : { permit: false, code: verdict.refused.code,
+      : { permit: false,
+          // The question named a session, so that is what is not the agent's.
+          code: verdict.refused.reason === 'not-delegate' && named.session &&
+            !named.delegation ? 'STS-AGENT-0440' : verdict.refused.code,
           why: verdict.refused.why, policy: verdict.policy };
     log.debug("Leaving AgentDecision.ask(). " + out.permit);
     return out;
