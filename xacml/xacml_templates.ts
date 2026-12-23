@@ -1128,7 +1128,29 @@ const AGENT_ATTRIBUTE = {
   // What the principal is (`person`, `application`, `group`, `agent`), and
   // the approval the delegation asks for: `none`, `ciba` or `webauthn`.
   PRINCIPAL_KIND: 'urn:sts:xacml:agent:principal-kind',
-  APPROVAL_KIND: 'urn:sts:xacml:agent:approval-kind'
+  APPROVAL_KIND: 'urn:sts:xacml:agent:approval-kind',
+  // OF A STANDING APPROVAL, for `let-repeat` and `repeat` only. The days and
+  // the runs a person asked for, or the day and the number of this run, each
+  // counted from 1; who chose them (`policy`, `person`, `administrator`);
+  // and whether the agent's last request failed in a way that is new.
+  REPEAT_DAYS: 'urn:sts:xacml:agent:repeat-days',
+  REPEAT_RUNS: 'urn:sts:xacml:agent:repeat-runs',
+  REPEAT_CHOSEN_BY: 'urn:sts:xacml:agent:repeat-chosen-by',
+  REPEAT_NEW_ERROR: 'urn:sts:xacml:agent:repeat-new-error'
+};
+
+/**
+ * What a policy says of a standing approval beside its decision, as advice:
+ * the most days and runs a person may be offered, with a Permit, and the
+ * reason it ends for good (`error`, `risk`), with a Deny. Advice, because an
+ * obligation this service cannot carry out refuses.
+ */
+const AGENT_REPEAT_ADVICE = {
+  LIMITS: 'urn:sts:xacml:advice:agent-repeat-limits',
+  ENDS: 'urn:sts:xacml:advice:agent-repeat-ends',
+  DAYS: 'urn:sts:xacml:agent:repeat-most-days',
+  RUNS: 'urn:sts:xacml:agent:repeat-most-runs',
+  REASON: 'urn:sts:xacml:agent:repeat-ends-by'
 };
 
 // ---------------------------------------------------------------------------

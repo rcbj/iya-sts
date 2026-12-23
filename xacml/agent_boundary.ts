@@ -115,12 +115,17 @@ const ACTION = Object.freeze({
   ISSUE: 'issue',
   RENEW: 'renew',
   USE: 'use',
-  ACT: 'act'
+  ACT: 'act',
+  // A standing approval's: may a person let this agent repeat an action, on
+  // this schedule, and may it repeat it now.
+  LET_REPEAT: 'let-repeat',
+  REPEAT: 'repeat'
 });
 
 const HOSTED: string[] = [ACTION.OPEN_SESSION, ACTION.ISSUE, ACTION.RENEW,
                           ACTION.ACT];
-const RUNS: string[] = HOSTED.concat([ACTION.RUN, ACTION.USE]);
+const RUNS: string[] = HOSTED.concat([ACTION.RUN, ACTION.USE,
+                                       ACTION.REPEAT]);
 const GRANTS: string[] = [ACTION.DELEGATE, ACTION.REDELEGATE];
 
 /** The obligation that carries the reason, and its one assignment. */
