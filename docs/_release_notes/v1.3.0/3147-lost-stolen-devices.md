@@ -16,5 +16,16 @@ An administrator can unblock a device that was found, with a reason that is
 kept on the audit log (`POST /admin-api/hardware-tokens/unblock`). The device
 can then be registered again. Its old credentials stay revoked.
 
-**A device reported lost before this release is refused too.** Earlier releases
-let it be registered again without an administrator.
+**Behavior change: a device reported lost before this release is blocked too.**
+Earlier releases let it be registered again without an administrator. After the
+upgrade, a scheduler job (`hardware-tokens.block-old-losses`) blocks each such
+device and the keys that were on it, once in each realm. An administrator
+unblocks one that was found, as for a new report. If a device is reported lost
+at a node still on the earlier release during the upgrade, run
+`hardware-tokens.block-old-losses-again` once every node is upgraded.
+
+**In product mode, a node that cannot hear the other nodes refuses these
+credentials.** A node that has read none of the others' changes for a minute
+cannot tell which devices were reported lost there, so it refuses sign-ins with
+passkeys, client certificates and imported code tokens until it can. The
+Hardware tokens page says when that is so. Development mode does not refuse.

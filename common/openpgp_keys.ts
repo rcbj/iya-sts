@@ -1331,12 +1331,15 @@ class OpenPgpKeys {
 
   // THE ENTRY AS IT WAS, `p` having been read before the key was written.
   // The former key is not put back when its own device was reported since:
-  // that report found another key here and had nothing to remove.
+  // that report found another key here and had nothing to remove. WHERE THAT
+  // CANNOT BE TOLD JUST NOW IT IS PUT BACK: a key dropped for an outage is
+  // gone for good.
   private putBack(p: Json): void {
     const { log, errorCodes: codes } = this.deps;
     log.debug("Entering OpenPgpKeys.putBack().");
-    const keep = !!p.key && !deviceBlocks.refusalFor({
-      keys: deviceBlocks.DeviceBlocks.openpgpKeys([p.fingerprint]) });
+    const keep = !!p.key && codes.codeOf(deviceBlocks.refusalFor({
+      keys: deviceBlocks.DeviceBlocks.openpgpKeys([p.fingerprint]) })) !==
+      'STS-HWTOKEN-0018';
     const done = this.write(p, ATTRIBUTES.key, keep ? [p.key] : []) &&
       this.write(p, ATTRIBUTES.fingerprint, keep ? [p.fingerprint] : []) &&
       this.write(p, ATTRIBUTES.info, keep ? [JSON.stringify(p.info)] : []);

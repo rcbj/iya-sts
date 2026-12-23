@@ -367,6 +367,30 @@ async function checkRace(t, dev) {
     [first.publicKey.getFingerprint()]))), 'STS-HWTOKEN-0018',
           '7d. the same, when the former key was on the device too');
   t.check(!(await keyOf(BEN)), '7e. leaves no key at all');
+  // The block register failing between the key's write and its record.
+  blocks.release('yubico', String(serial));
+  const former = await keyFor(BEN);
+  await register(BEN, former, '');
+  const asks = blocks.refusalFor;
+  const record2 = keys.OpenPgpKeys.prototype.recordDevice;
+  keys.OpenPgpKeys.prototype.recordDevice = function (...args) {
+    blocks.refusalFor = function () {
+      return errorCodes.mark({ ok: false, error: 'unread',
+                               errors: ['unread'] }, 'STS-HWTOKEN-0019');
+    };
+    return record2.apply(this, args);
+  };
+  let unread = null;
+  try {
+    unread = await register(BEN, made, pem);
+  } finally {
+    keys.OpenPgpKeys.prototype.recordDevice = record2;
+    blocks.refusalFor = asks;
+  }
+  t.equal(code(unread) + ' ' + ((await keyOf(BEN) || {}).fingerprint ===
+            former.publicKey.getFingerprint()), 'STS-HWTOKEN-0019 true',
+          '7f. A BLOCK THAT CANNOT BE READ refuses the new key, and does ' +
+          'not cost the person the one they had');
   log.debug("Leaving checkRace().");
 }
 

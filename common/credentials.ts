@@ -4612,15 +4612,39 @@ class Credentials {
     // use (it reaches this file lazily the other way); a failure there
     // never undoes the key.
     try {
-      require('./hardware_tokens').noteFidoKey(name, record, {
+      const noted = require('./hardware_tokens').noteFidoKey(name, record, {
         actor: enrolledBy ? enrolledBy.username : name,
         via: enrolledBy ? 'admin' : 'webauthn' });
       // REPORTED LOST BETWEEN THE CHECK ABOVE AND THE WRITE (#3147): the
       // report blocks the device first and then retires what it finds, so
-      // asked again here one of the two always sees the other.
-      const since = Credentials.lostDeviceRefusal(record);
+      // it is asked again here; and the token's own record may refuse it
+      // where the block register has no row. On another node, a report not
+      // yet committed when this asks is caught later instead: the two writes
+      // of the token's record are merged, and the entries job retires what
+      // the loss has not dealt with.
+      const since = require('./device_blocks').DeviceBlocks.isRefusal(noted)
+        ? noted : Credentials.lostDeviceRefusal(record);
       if (since) {
+        // Nobody is told of it: the notices are the doors', for a key that
+        // was added, and `removeKey()` sends none.
         this.removeKey(name, record.credentialId, { lost: true });
+        if (upgrading) {
+          // The passkey it was to replace, or that was marked as upgraded,
+          // is as it was.
+          const rest = this.keysOf(name).filter(function (one) {
+            return String(one.credentialId) !==
+                   String(upgrading.credentialId);
+          });
+          // In the same turn as the write above, so nothing came between.
+          if (!directory.replaceWebauthn(name, rest.concat([upgrading])
+            .map(function (one) {
+              return JSON.stringify(one);
+            }))) {
+            log.error(errorCodes.tag('STS-AUTHN-0068') + 'credentials: the ' +
+                      'passkey an upgrade was to replace could not be put ' +
+                      'back for ' + name + '.');
+          }
+        }
         log.debug("Leaving Credentials.addKey(). Blocked since.");
         return since;
       }
@@ -7284,6 +7308,60 @@ class Credentials {
 
   // Everything decided against the entry, before the store: totpPrepare()'s
   // shape.
+  // -------------------------------------------------------------------------
+  // THE CODE CREDENTIAL AN IMPORTED TOKEN IS ABOUT TO REPLACE (#3147). A
+  // person holds one of each kind, so an install writes over the one they
+  // had; an assignment refused after the install puts it back.
+  // -------------------------------------------------------------------------
+  /**
+   * Takes a copy of a person's one-time code credential of one kind.
+   *
+   * @param username - the person
+   * @param kind - `totp`, `hotp` or `yubico-otp`
+   * @param token - the token about to be installed, as its record names it
+   * @returns a function that puts it back as it was, or removes what is
+   *   there when there was none; it answers whether it could. It does
+   *   nothing once the token is no longer what is there: somebody has reset
+   *   or replaced it since, and that stands
+   */
+  codeCredentialCopy(username, kind, token) {
+    const { log } = this.deps;
+    const directory = this.directory;
+    log.debug("Entering Credentials.codeCredentialCopy(). " + kind);
+    const name = String(username || '').trim();
+    const doors = { totp: ['readTotp', 'writeTotp'],
+                    hotp: ['readHotp', 'writeHotp'],
+                    'yubico-otp': ['readYubi', 'writeYubi'] }[String(kind)];
+    // The stored value, sealed as it is: it is written back and never opened.
+    const raw = directory[doors[0]](name) || null;
+    const prior = kind === 'yubico-otp' ? this.yubiStatusOf(name) : null;
+    log.debug("Leaving Credentials.codeCredentialCopy().");
+    return () => {
+      const now = kind === 'yubico-otp' ? this.yubiStatusOf(name) : null;
+      try {
+        const there = JSON.parse(directory[doors[0]](name) || 'null');
+        if (!there || String(there.token || '') !== String(token)) {
+          return true;
+        }
+        if (!directory[doors[1]](name, raw)) {
+          return false;
+        }
+      } catch (e) {
+        log.debug("Caught in Credentials.codeCredentialCopy(): " +
+                  ((e && e.message) || e));
+        return false;
+      }
+      if (now && now.publicId) {
+        this.yubiStore().dropPublicId(now.publicId, now.id || '');
+      }
+      if (prior && prior.publicId) {
+        this.yubiStore().indexPublicId(prior.publicId, { username: name,
+          credentialId: prior.id || '', serial: prior.serial || '' });
+      }
+      return true;
+    };
+  }
+
   // WHY A CREDENTIAL ON A DEVICE REPORTED LOST OR STOLEN IS REFUSED (#3147),
   // or null: asked where one is registered and where one signs in, since a
   // report that could not retire a credential leaves it on the entry.
@@ -12710,6 +12788,15 @@ class Credentials {
                          verdict.signCount + ', last recorded ' +
                          key.signCount + ' (a passkey upgrade)');
     }
+    // A PASSKEY ON A DEVICE REPORTED LOST OR STOLEN (#3147) proves nothing
+    // about who has it, and an upgrade would replace it with one that is
+    // not refused.
+    const lost = verdict.ok ? Credentials.lostDeviceRefusal(key) : null;
+    if (lost) {
+      log.debug("Leaving Credentials.proveKeyUpgrade(). A lost device.");
+      return Promise.resolve(dropped(errorCodes.codeOf(lost),
+        lost.why + ' Nothing was changed.'));
+    }
     if (!verdict.ok) {
       log.debug("Leaving Credentials.proveKeyUpgrade(). It did not verify.");
       return Promise.resolve(dropped(webauthnPolicy.failureCodeFor(verdict),
@@ -15425,6 +15512,7 @@ export = {
   confirmYubiEnrolment: slot.forward('confirmYubiEnrolment'),
   installImportedYubi: slot.forward('installImportedYubi'),
   removeYubiOtp: slot.forward('removeYubiOtp'),
+  codeCredentialCopy: slot.forward('codeCredentialCopy'),
   verifyYubiOtpAsync: slot.forward('verifyYubiOtpAsync'),
   yubiPasswordSplit: slot.forward('yubiPasswordSplit'),
   spendAssertion: slot.forward('spendAssertion'),

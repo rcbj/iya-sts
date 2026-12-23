@@ -318,6 +318,9 @@ class CommonProperties {
   // common/openpgp_attestation.ts: a device has three attested slots.
   static readonly MAX_OPENPGP_STATEMENTS = 3;
   static readonly MAX_OPENPGP_ATTESTATION_CERTS = 8;
+  // common/hardware_tokens.ts: how long one run of the job that blocks the
+  // devices reported lost before 1.3.0 reads on (#3147)
+  static readonly OLD_LOSS_BUDGET_MS = 45000;
   // common/healthcheck_probe.js
   static readonly TIMEOUT_MS = 4000;
   // common/helpers.js
@@ -500,6 +503,10 @@ class CommonProperties {
   static readonly LISTING_SLICE = 50;
   // common/person_assertions.js
   static readonly LISTING_SLICES_PER_RUN = 20;
+  // common/hardware_tokens.ts: the passkeys with no device serial one
+  // person's reports may block in a year.
+  static readonly SERIALLESS_BLOCKS = 20;
+  static readonly SERIALLESS_BLOCKS_WINDOW_MS = 365 * 24 * 60 * 60 * 1000;
   // common/piv_attestation.ts
   static readonly MAX_CERTS = 8;
   // common/piv_enrolment.ts

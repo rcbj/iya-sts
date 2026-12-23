@@ -14885,8 +14885,34 @@ this directory has to know beside it:
   sign-ins, for a credential the report could not retire. **A new credential
   kind owes both questions and its key's identity.** The block is written
   BEFORE the credentials are read, and a registration asks again after its
-  write, so one of the two always sees the other. A register that cannot be
-  read refuses (STS-HWTOKEN-0019). A report retires EVERY holder's
+  write and takes the credential back for either code
+  (`DeviceBlocks.isRefusal()`). **Within one process one of the two always
+  sees the other. Between two nodes neither may**, while each write is still
+  uncommitted: there the two writes of the token's record are merged, and the
+  entries job retires what the loss has not dealt with, so the credential
+  lasts until that job's next run. **A register that cannot be read refuses
+  (STS-HWTOKEN-0019), which needs the store to be `strict`** (`realms.map()`'s
+  `onDemand.strict`): an ordinary on-demand store answers a failed read as
+  absent, and until #3161's review this one did, so a database stall let
+  every blocked device in (`tests/device_blocks_store.js`). **It is also
+  key-resident, so "not blocked", nearly every answer at a sign-in, reads
+  nothing**: a new question asked of it must be by key, never by an index.
+  Another node's report is known once its change is applied (the nudge, or one
+  poll), and a process that has heard nothing for a minute, or whose pull is
+  switched off, answers 0019 and says so on the hardware tokens page, **in
+  product mode only** (`mode.refusesWhileDeviceReportsUnheard()`, rcbj
+  2026-12-23); a register that cannot be read refuses in both. **The devices
+  reported lost before the block register are blocked by one paged pass**
+  (`blockOldLosses()`, the job `hardware-tokens.block-old-losses`): the cursor
+  moves only once a page's blocks are committed, since they are in the global
+  tier and it in the cell's, and each block carries its loss's own instant, so
+  a pass made again changes nothing an administrator has done since. A
+  person's reports block at most twenty passkeys with no serial a year
+  (`mayBlockSerialless()`), since anybody can make those in software; past
+  that the passkey is only removed.
+  Two nodes' writes of one device merge by
+  the instant of the loss (`at`), so a release ends that loss and no later
+  one. A report retires EVERY holder's
   credentials and names only the reporter's (0010 is no longer raised).
   **`unblock()` is an administrator's, with a reason**, and releases the
   device, never its keys: they stay refused and new ones are made. A HOTP,

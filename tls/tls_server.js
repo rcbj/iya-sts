@@ -7118,9 +7118,9 @@ function startCertificateSessionIn(req, res, mode, revocation, gated) {
   // and signs nobody in unless the realm says (`piv.cardAuthSignIn`).
   const cardAuth = cardAuthRefusalOf(cert);
   if (cardAuth) {
-    errorCodes.mark(res, 'STS-PIV-0013');
-    log.debug('Leaving startCertificateSessionIn(). A card-auth key.');
-    return { started: false, why: cardAuth };
+    errorCodes.mark(res, cardAuth.code);
+    log.debug('Leaving startCertificateSessionIn(). ' + cardAuth.code);
+    return { started: false, why: cardAuth.why };
   }
   // A PERSON AT A BROWSER OWES THE SECOND FACTOR THE SCREEN WOULD ASK FOR
   // (#1516), so product mode starts no one-factor
@@ -7287,10 +7287,15 @@ function cardAuthRefusalOf(cert) {
       (cert && cert.raw) || undefined);
   } catch (e) {
     log.debug('Caught in cardAuthRefusalOf(): ' + ((e && e.message) || e));
-    refusal = null;
+    // Not asked is not "allowed": the same question holds a card reported
+    // lost or stolen (#3147), so a check that failed refuses.
+    refusal = errorCodes.mark({ why: 'Whether this certificate may sign in ' +
+      'could not be checked. Try again.' }, 'STS-HWTOKEN-0019');
   }
   log.debug('Leaving cardAuthRefusalOf().');
-  return refusal ? String(refusal.why || '') : '';
+  return refusal ? { why: String(refusal.why || ''),
+                     code: errorCodes.codeOf(refusal) || 'STS-PIV-0013' }
+    : null;
 }
 
 // The RFC 8176 amr a client certificate's sign-in earns (#1955 P1): what
@@ -7551,10 +7556,10 @@ function screenCertificateHolder(req) {
     // `startCertificateSessionIn()`.
     const cardAuth = cardAuthRefusalOf(peer.cert);
     if (cardAuth) {
-      log.info('tls: the sign-in screen refused a PIV card authentication ' +
-               'certificate: ' + cardAuth);
-      log.debug('Leaving screenCertificateHolder(). A card-auth key.');
-      return { ok: false, code: 'STS-PIV-0013', why: cardAuth };
+      log.info(errorCodes.tag(cardAuth.code) + 'tls: the sign-in screen ' +
+               'refused a client certificate: ' + cardAuth.why);
+      log.debug('Leaving screenCertificateHolder(). ' + cardAuth.code);
+      return { ok: false, code: cardAuth.code, why: cardAuth.why };
     }
     const revocationSaid = revocation && revocation.checked
       ? 'its revocation was consulted (' + revocation.policy + '): ' +
@@ -9528,6 +9533,7 @@ module.exports = {
   releaseTicket: releaseTicket,
   // What a certificate sign-in puts on the session's credential (#3149).
   smartCardOf: smartCardOf,
+  cardAuthRefusalOf: cardAuthRefusalOf,
   certificateAmrOf: certificateAmrOf,
   // The RFC 4514 form of a subject. It now LIVES in common/helpers.js and is
   // re-exported here so that scim_auth.js and spiffe_auth.js — which require

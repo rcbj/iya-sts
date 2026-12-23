@@ -7774,7 +7774,9 @@ const CODES = [
     spec: 'action result with the reason' },
   { code: 'STS-AUTHN-0068',
     summary: 'Writing a security key to the credential store threw, or the ' +
-      'store refused to record a verified key.',
+      'store refused to record a verified key; or a passkey being upgraded ' +
+      'could not be put back after its replacement was refused, so its ' +
+      'holder has neither and registers one again.',
     spec: 'action result with the reason' },
   { code: 'STS-AUTHN-0069',
     summary: 'Removing a security key named a credential id that is not ' +
@@ -25756,7 +25758,8 @@ const CODES = [
   { code: 'STS-HWTOKEN-0005',
     summary: 'The lost-key act named a hardware token that is not in the ' +
       'realm\'s register, or (at the portal) not held by the caller ' +
-      '(#1955).',
+      '(#1955); or a report or an unblock named a passkey or a token ' +
+      'nobody there holds (#3147).',
     spec: 'HTTP 404 (the page with the sentence)' },
   { code: 'STS-HWTOKEN-0006',
     summary: 'The lost-key act named a hardware token already reported ' +
@@ -25795,7 +25798,7 @@ const CODES = [
       'the page\'s (#1955).',
     spec: 'HTTP 400 (the page with the sentence)' },
   { code: 'STS-HWTOKEN-0013',
-    summary: 'The hardware token list or the lost-key act failed with ' +
+    summary: 'The hardware token list, a report or an unblock failed with ' +
       'an unexpected error at /admin-api; the log line has the stack ' +
       '(#1955).',
     spec: 'HTTP 500' },
@@ -25833,7 +25836,12 @@ const CODES = [
   { code: 'STS-HWTOKEN-0019',
     summary: 'Whether a device or key was reported lost or stolen could ' +
       'not be read from the store, so the credential was refused rather ' +
-      'than taken unchecked (#3147).',
+      'than taken unchecked, or the unblock not made (#3147). Also: this ' +
+      'process has heard nothing of other processes\' reports for a ' +
+      'minute, or its change-log pull is switched off; the check at a ' +
+      'TLS or PKINIT certificate sign-in failed ' +
+      'unexpectedly; or a key\'s certificate was issued unchecked and is ' +
+      'not revoked yet.',
     spec: 'HTTP 503 (or the door\'s own refusal)' },
   { code: 'STS-HWTOKEN-0020',
     summary: 'A report of a lost device gave a reason that is neither ' +
@@ -25847,6 +25855,26 @@ const CODES = [
     summary: 'An administrator asked to unblock a device that is not ' +
       'blocked (#3147).',
     spec: 'HTTP 409' },
+  { code: 'STS-HWTOKEN-0023',
+    summary: 'A certificate was issued on a device that was reported lost ' +
+      'or stolen meanwhile, or for which that could no longer be checked. ' +
+      'The request was refused, and the certificate could not be revoked, ' +
+      'so it is still valid: revoke it. Its key is refused at a sign-in, ' +
+      'and where the device could not be checked, revoking it lifts that, ' +
+      'as its expiry does (#3147).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0024',
+    summary: 'A certificate was revoked, and the block on its key, made ' +
+      'only because its device could not be checked, could not be read or ' +
+      'lifted. The key stays refused until the certificate would have ' +
+      'expired; revoke the certificate again to retry (#3147).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0025',
+    summary: 'The hardware-tokens.block-old-losses job, which blocks the ' +
+      'devices reported lost before 1.3.0, could not read the register or ' +
+      'commit a page of blocks. Its next run goes on from the last page ' +
+      'finished (#3147).',
+    spec: '' },
   // ===== OATH ==============================================================
   { code: 'STS-OATH-0001',
     summary: 'An HOTP code (or a pair given to resynchronise) was not ' +
@@ -25897,7 +25925,8 @@ const CODES = [
     spec: '' },
   { code: 'STS-OATH-0011',
     summary: 'The credential store threw or refused while an HOTP ' +
-      'credential was read or written (#1955).',
+      'credential was read or written (#1955), or while an HOTP or TOTP ' +
+      'token refused after it was installed was taken back (#3147).',
     spec: '' },
   { code: 'STS-OATH-0012',
     summary: 'No credential store is installed, so an HOTP credential ' +

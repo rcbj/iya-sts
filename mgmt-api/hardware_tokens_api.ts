@@ -61,6 +61,7 @@ interface HardwareTokensApiDeps {
   adminViews: typeof adminViews;
   // The register, lazily: it is only asked inside a handler.
   loadTokens(): Json;
+  loadPersistence(): Json;
   // #1955 P4: the imported OATH token inventory, the same way.
   loadOath(): Json;
   // #1955 P5: the YubiKey OTP inventory and the YK-VAL clients.
@@ -110,6 +111,9 @@ class HardwareTokensApi {
     return {
       log: helpers.log, parseBody: helpers.parseBody,
       errorCodes: errorCodes, adminViews: adminViews,
+      loadPersistence: function (): Json {
+        return require('../persistence/persistence');
+      },
       loadTokens: function (): Json {
         return require('../common/hardware_tokens');
       },
@@ -244,7 +248,13 @@ class HardwareTokensApi {
                 'read: ' + ((e && e.message) || e));
       ssh = [];
     }
-    return { piv: this.pivRules(),
+    const heard = this.deps.loadPersistence().globalChangesHeard();
+    // Product mode refuses for it, and development does not.
+    const refusing = heard.behind &&
+      require('../common/mode').refusesWhileDeviceReportsUnheard();
+    return { blockCheck: { refusing: refusing, why: heard.why,
+                           lastHeardAt: heard.lastHeardAt },
+             piv: this.pivRules(),
              escrowed: q ? this.deps.loadPivEnrolment().escrowedOf(q) : [],
              sshCertificates: ssh,
              tokens: page.tokens,
@@ -1010,10 +1020,14 @@ class HardwareTokensApi {
             }
             self.sendJson(res, 200, {
               ok: true,
-              message: (result.token ? 'Hardware token ' + result.token.key
+              message: (result.token.key
+                ? 'Hardware token ' + result.token.key
                 : 'The passkey\'s device') + ' is reported ' +
-                String(body.reason || 'lost') + ' and blocked in this ' +
-                'realm: ' + result.retired.length + ' ' +
+                String(body.reason || 'lost') + (result.token.blocked
+                  ? ' and blocked in this realm: '
+                  : '. Its key is not blocked, because too many were ' +
+                    'reported for this person in a year: ') +
+                result.retired.length + ' ' +
                 'credential(s) retired, ' + result.notRetired.length +
                 ' not.' + ((result.recoveryNoted || []).length
                   ? ' A recovery is now pending for ' +

@@ -21,6 +21,8 @@
   "lostWhat": "Ang pag-uulat na nawala ang isang token ay agad itong minamarkahang nawala, saka inaalis ang bawat passkey dito, binabawi ang bawat sertipiko nito dahil sa key compromise, nagpapadala ng CAEP credential-change para sa bawat isa at isinasara ang mga session na binuksan ng mga ito. Ang credential na hindi maalis ay nakasaad sa sagot at sa audit row, at aktibo pa rin.",
   "stolen": "Ninakaw",
   "stolenOn": "Ninakaw {at} (iniulat ni {by})",
+  "refusingOff": "Tinatanggihan ng node na ito ang mga pag-sign in at pagpaparehistro gamit ang mga passkey, client certificate at na-import na code token, dahil naka-off ang pagkuha nito ng change log at hindi nito matukoy kung aling mga device ang iniulat na nawala sa ibang node. I-on muli ang job sa ilalim ng Scheduler. Ang product mode lamang ang tumatanggi dahil dito.",
+  "refusingBehind": "Tinatanggihan ng node na ito ang mga pag-sign in at pagpaparehistro gamit ang mga passkey, client certificate at na-import na code token, dahil isang minuto na itong walang nababasang pagbabago mula sa ibang mga node at hindi nito matukoy kung aling mga device ang iniulat na nawala roon. Titigil ito sa pagtanggi kapag nabasa na nito ang mga iyon. Ang product mode lamang ang tumatanggi dahil dito.",
   "reportStolen": "Iulat na ninakaw",
   "unblock": "I-unblock",
   "unblockReason": "Bakit ito ina-unblock",

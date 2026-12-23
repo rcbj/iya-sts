@@ -12960,6 +12960,7 @@ async function recertifyOrphanedSlots(scopeId, slots) {
   const id = String(scopeId);
   let done = 0;
   const failed = [];
+  let deferred = 0;
   for (let i = 0; i < (slots || []).length; i++) {
     const name = String(slots[i]);
     const row = rawRowFor(id) || {};
@@ -13008,10 +13009,24 @@ async function recertifyOrphanedSlots(scopeId, slots) {
       profile: (was.issuedAs && was.issuedAs.profile) || undefined,
       extensions: (was.issuedAs && was.issuedAs.extensions) || undefined,
       subject: (was.issuedAs && was.issuedAs.subject) || undefined,
-      holderSubject: was.holderSubject || undefined
+      holderSubject: was.holderSubject || undefined,
+      // NOT THE PROCESS BRANCH REBUILT HERE (#3102): a merge orphans a slot
+      // of the process row when another process's branch arrived over one
+      // this process wrote, and where this process still holds the Root that
+      // branch replaced, the branch does not chain to it. certify() would
+      // then rebuild the branch under the OLD Root, in a process that is not
+      // the one replacing it, and write it over the branch on its way — the
+      // race repairBranch: false closes for the listener (certify()'s block,
+      // 2026-09-13). The listener here never converged: it held the new Root
+      // with a branch it had built under the old one. So it waits, as
+      // certifyRegistered() does; the branch's arrival certifies the slot.
+      repairBranch: id !== PROCESS_SCOPE
     });
     if (made.ok) {
       done += 1;
+    } else if (made.deferred) {
+      // Not a failure: certify() has said why at info.
+      deferred += 1;
     } else {
       failed.push(name + ': ' + made.errors.join(' '));
     }
@@ -13026,8 +13041,10 @@ async function recertifyOrphanedSlots(scopeId, slots) {
              '" that a merge left under an Issuing CA it no longer holds ' +
              'were certified again from the live one.');
   }
-  log.debug('Leaving recertifyOrphanedSlots(). ' + done + ' re-minted.');
-  return { ok: !failed.length, recertified: done, failed: failed };
+  log.debug('Leaving recertifyOrphanedSlots(). ' + done + ' re-minted, ' +
+            deferred + ' waiting for the branch.');
+  return { ok: !failed.length, recertified: done, failed: failed,
+           deferred: deferred };
 }
 
 keystore.onOrphanedCertificates(function (scopeId, slots) {

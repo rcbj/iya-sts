@@ -48426,6 +48426,11 @@ op `getHardwareTokens`(@js(#{`maxLength`:256,`examples`:#["12345678"]}) `paramet
   @js(#{`minimum`:1,`examples`:#[1]}) `parameters/2/schema`: integer,
   @js(#{`minimum`:1,`maximum`:300,`examples`:#[50]}) `parameters/3/schema`: integer,
   `responses/200/content/application~1json/schema`: {
+    @js(#{`description`:"Whether the process that answered can tell which devices were reported lost or stolen on other nodes (#3147). `refusing` true: it cannot, and the realm is in product mode, so it refuses sign-ins and enrolments with a passkey, client certificate or imported code token. In development mode `refusing` is always false and `why` still says so. `why` is `switched-off` (its change-log pull is switched off in the scheduler), `behind` (no pull has completed for a minute) or empty. `lastHeardAt` is when it last read the others' changes, null where it does not coordinate."}) `blockCheck`: {
+      `refusing`: boolean;
+      `why`: "" | "switched-off" | "behind";
+      `lastHeardAt`: string | null
+    };
     @js(#{`description`:"What the PIV enrolment form may issue here (#1955 P2)."}) `piv`: PivAdminRules;
     @js(#{`description`:"The escrowed piv-key-management certificates of the person `q` names; empty for a serial, nobody, or no search."}) `escrowed`: (PivEscrowedAdminRow)[];
     @js(#{`description`:"The SSH user certificates of the person `q` names that have not expired, revoked ones marked; empty for a serial, nobody, or no search."}) `sshCertificates`: (SshCertificateAdminRow)[];
@@ -48479,7 +48484,7 @@ op `reportHardwareTokenLost`(@js(#{`examples`:#[#{`key`:"yubico/12345678"}]}) `r
   `responses/200/content/application~1json/schema`: {
     `ok`: boolean;
     `message`: string;
-    `token`: HardwareTokenAdminRow | null;
+    @js(#{`description`:"The token as it now is. For a passkey whose device gave no serial, the same members with `key`, `vendor` and `serial` empty: the passkey is refused while `blocked` is true, and a new one made on that device cannot be recognized. `blocked` is false where too many such passkeys of one person were reported in a year: the passkey is removed, and its key is not refused (#3147)."}) `token`: HardwareTokenAdminRow;
     `retired`: (HardwareTokenRetired)[];
     `notRetired`: (HardwareTokenRetired)[]
   },

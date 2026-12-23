@@ -557,6 +557,8 @@ class YubiOtpStore {
       log.debug("Leaving YubiOtpStore.assign(). OTP.");
       return opened;
     }
+    const putBack = this.deps.loadCredentials().codeCredentialCopy(
+      username, 'yubico-otp', 'yubi:' + serial);
     const installed = await this.deps.loadCredentials().installImportedYubi(
       username, {
         serial: serial, publicId: row.publicId, k: secret.k, p: secret.p,
@@ -573,6 +575,21 @@ class YubiOtpStore {
       evidence: { source: 'yubiotp-import',
                   detail: 'imported ' + String(row.importedAt || '') },
       actor: s.actor || username, via: s.via || '' });
+    const blocks = this.deps.loadDeviceBlocks();
+    const since = blocks.DeviceBlocks.isRefusal(recorded) ? recorded
+      : blocks.refusalFor({ vendor: 'yubico', serial: serial });
+    if (since) {
+      // REPORTED LOST WHILE IT WAS BEING ASSIGNED (#3147), or before the
+      // block register existed: taken back off the person, who has what they
+      // had before, and the row left unassigned for when it is unblocked.
+      if (!putBack()) {
+        log.error(this.deps.errorCodes.tag('STS-YUBIOTP-0010') + 'yubiotp: ' +
+                  'the refused token ' + serial + ' could not be taken back ' +
+                  'off ' + username + '. Its device refuses it at a sign-in.');
+      }
+      log.debug("Leaving YubiOtpStore.assign(). Blocked since.");
+      return since;
+    }
     if (!recorded || !recorded.ok) {
       log.warn('yubiotp: token ' + serial + ' was assigned to ' + username +
                ' and the hardware token register did not record it.');

@@ -600,7 +600,10 @@ class PivAttestation {
                 ((e && e.message) || e));
       out = null;
     }
-    if (!out || !out.ok) {
+    // A device reported lost or stolen (#3147) is the caller's to act on: it
+    // takes the certificate back.
+    if ((!out || !out.ok) &&
+        !deviceBlocks.DeviceBlocks.isRefusal(out)) {
       log.error(codes.tag('STS-PIV-0014') + 'piv_attestation: certificate ' +
                 String(s.serialHex || '') + ' was issued from a verified PIV ' +
                 'attestation, and its token could not be recorded (' +

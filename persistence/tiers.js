@@ -505,6 +505,9 @@ const CELL_MINTED = [
   // holder's — and is attested where their keys were registered, so it is
   // kept beside their entry in this cell.
   'hardware_tokens.register',
+  // How far the job that blocks the devices reported lost before 1.3.0 has
+  // read this cell's register (#3147).
+  'hardware_tokens.oldLosses',
   // The OATH token inventory (#1955 P4): an imported token becomes
   // somebody's, its secret on their entry in this cell, so the row that
   // described it (and, until it is assigned, held that secret sealed) stays
