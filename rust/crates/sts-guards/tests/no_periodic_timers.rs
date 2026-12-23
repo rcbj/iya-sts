@@ -45,6 +45,12 @@ const ALLOWED: &[(&str, &str)] = &[
         "bins/sts-runtime/src/family_gnap/stores.rs|answered|loop",
         "a bounded wait of one request",
     ),
+    // One sign-in's wait for the node that is making a partner's people,
+    // five seconds at most.
+    (
+        "bins/sts-runtime/src/family_federation/people.rs|alone|loop",
+        "a bounded wait of one request",
+    ),
     // Node's 'cluster/cluster.js|scheduleHeartbeat|timeout': the cluster
     // heartbeat. The scheduler's own leadership is a lease this renews, so
     // it cannot run on the scheduler.

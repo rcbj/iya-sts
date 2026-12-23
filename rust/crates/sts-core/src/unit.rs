@@ -9,7 +9,7 @@
 //!   by a commit or a rollback.
 //! * Inside, a store finds its own write set through [`staged`], and the
 //!   operation says the few things only it knows: [`savepoint`], [`step`],
-//!   [`compensate`], [`after_commit`], [`within`], [`outside`].
+//!   [`compensate`], [`after_commit`], [`within`], [`outside`], [`waiting`].
 //! * What a commit does is the [`Committer`]'s: the store's
 //!   (`sts-store/src/unit_commit.rs`), or [`InMemory`] where nothing is
 //!   written down.
@@ -31,16 +31,16 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use tokio::sync::oneshot;
 use tokio::task::{AbortHandle, JoinHandle};
 
 use crate::cells::{
-    check, publish, Conflict, Opening, Part, Publication, Staged,
+    check, publish, Conflict, Kind, Opening, Part, Place, Publication, Staged,
 };
 use crate::errors::{codes, ErrorCode};
 use crate::log::tag;
@@ -143,11 +143,42 @@ pub struct Steps {
     pub stopped: Option<Refusal>,
 }
 
+/// A row: the address of the rows it is among, and its key.
+pub type At = (usize, String);
+
+/// Whether what an operation was let act on still holds, of the committed
+/// rows. It waits for nothing.
+pub type Provided = Arc<dyn Fn() -> bool + Send + Sync>;
+
 /// A unit handed over to be committed.
 pub struct Work {
     pub name: String,
     pub parts: Vec<Arc<dyn Part>>,
     pub publication: Arc<Publication>,
+    /// What it was let act on ([`provided`]), and of which row each is.
+    pub provided: Vec<(At, Provided)>,
+}
+
+impl Work {
+    /// Step 1 of a commit: every write against what is committed by now
+    /// ([`check`]), and whether the operation may still act.
+    // Hot path (every commit): no span.
+    pub fn check(&self) -> Result<(), Refusal> {
+        check(&self.parts)?;
+        match self.provided.iter().find(|(_, holds)| !holds()) {
+            Some(((_, key), _)) => Err(Conflict {
+                place: Place {
+                    kind: Kind::Directory,
+                    store: "who may act".to_string(),
+                    realm: realm::current_id(),
+                },
+                key: key.clone(),
+                within: false,
+            }
+            .into()),
+            None => Ok(()),
+        }
+    }
 }
 
 /// Checks, stores and publishes a unit. `Err` means none of the three was
@@ -168,7 +199,7 @@ impl Committer for InMemory {
         let turn = self.turn.clone();
         Box::pin(async move {
             let _one = turn.lock().unwrap_or_else(PoisonError::into_inner);
-            check(&work.parts)?;
+            work.check()?;
             let late = publish(&work.publication, &work.parts);
             tell_overtaken(&work, &late);
             Ok(())
@@ -220,6 +251,8 @@ struct Unit {
     undo: Mutex<Vec<Undo>>,
     after: Mutex<Vec<Effect>>,
     members: Mutex<Vec<Member>>,
+    /// Why it may not commit, found before its end.
+    refused: Mutex<Option<Refusal>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -240,6 +273,7 @@ impl Unit {
             undo: Mutex::default(),
             after: Mutex::default(),
             members: Mutex::default(),
+            refused: Mutex::default(),
         })
     }
 
@@ -340,12 +374,20 @@ struct Kept {
     guards: Mutex<Vec<Box<dyn Send>>>,
     /// The ones [`hold_once`] took, by what each is of.
     once: Mutex<IndexMap<usize, Box<dyn Send>>>,
+    /// Its turns ([`hold_turn`]), by what each is at.
+    turns: Mutex<IndexMap<usize, Arc<dyn Turn>>>,
+    /// The scopes it won a claim of ([`won`]).
+    won: Mutex<IndexSet<String>>,
+    /// What it was let act on ([`provided`]), through all of its steps.
+    provided: Mutex<IndexMap<(At, String), Provided>>,
 }
 
 impl Kept {
     fn let_go(&self) {
         drop(take(&self.guards));
         drop(take(&self.once));
+        drop(take(&self.turns));
+        drop(take(&self.provided));
     }
 }
 
@@ -363,6 +405,54 @@ struct Scope {
 
 tokio::task_local! {
     static SCOPE: Option<Arc<Scope>>;
+    /// The turn of a request that is in no unit ([`in_turn`]).
+    static TURN: Arc<dyn Turn>;
+    /// Set while the operation waits for somebody outside ([`waiting`]):
+    /// it has no turn to give up a second time.
+    static AWAY: ();
+}
+
+/// A TURN AT SOMETHING ONE OPERATION AT A TIME WORKS ON, which it gives up
+/// while it waits for anybody outside this process ([`waiting`]): a slow
+/// peer is then waited for by whoever asked it, and by nobody else.
+pub trait Turn: Send + Sync {
+    /// What the operation did so far is its unit's, or everybody's where it
+    /// has none, and no longer only in what the turn is at.
+    fn settle(&self);
+    /// Lets the next one in.
+    fn give_up(&self);
+    /// Waits for a turn again. A refusal is the operation's: somebody else
+    /// changed, meanwhile, what it had written and not committed.
+    fn take_back(self: Arc<Self>) -> Later<Result<(), Refusal>>;
+}
+
+/// Which operation it is, for what shows each its own writes and nobody
+/// another's. Its savepoints and steps are the same one.
+#[derive(Clone)]
+pub struct Operation(Weak<Kept>);
+
+impl Operation {
+    /// Whether nobody can be working in it any more.
+    // Hot path (every read of a shared copy may ask): no span.
+    pub fn ended(&self) -> bool {
+        self.0.strong_count() == 0
+    }
+}
+
+impl PartialEq for Operation {
+    fn eq(&self, other: &Operation) -> bool {
+        // The address is nobody else's while a `Weak` of it lives.
+        self.0.ptr_eq(&other.0)
+    }
+}
+
+/// The caller's operation; `None` outside every unit.
+// Hot path (every read of a shared copy): no span.
+pub fn operation() -> Option<Operation> {
+    let of = |s: &Option<Arc<Scope>>| {
+        s.as_ref().map(|s| Operation(Arc::downgrade(&s.held)))
+    };
+    SCOPE.try_with(of).ok().flatten()
 }
 
 fn scope() -> Option<Arc<Scope>> {
@@ -439,13 +529,6 @@ pub struct Units {
     publication: Arc<Publication>,
 }
 
-thread_local! {
-    // A view inside a view must not take the publication lock again: with a
-    // publisher waiting between the two, both would wait for ever.
-    static VIEWING: std::cell::Cell<bool> =
-        const { std::cell::Cell::new(false) };
-}
-
 impl Units {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(settings: Arc<Settings>) -> Arc<Units> {
@@ -467,27 +550,27 @@ impl Units {
     /// every door is converted.
     // Hot path (every request asks): no span.
     pub fn on(&self) -> bool {
-        !matches!(
+        if matches!(
             self.settings.source_named(SWITCH),
             Source::Default | Source::Defaults
-        ) && self.settings.value_of(SWITCH).as_bool()
+        ) {
+            return cfg!(feature = "units-on");
+        }
+        self.settings.value_of(SWITCH).as_bool()
     }
 
     /// Several keys read as of one moment: nothing is published while `f`
     /// runs. It may not wait for anything.
     // Hot path: no span.
     pub fn view<R>(&self, f: impl FnOnce() -> R) -> R {
-        if VIEWING.replace(true) {
-            return f();
-        }
-        struct Out;
-        impl Drop for Out {
-            fn drop(&mut self) {
-                VIEWING.set(false);
-            }
-        }
-        let _out = Out;
         self.publication.view(f)
+    }
+
+    /// What the units are published through, for what copies rows of a
+    /// store and has to copy whole units.
+    // Hot path (asked once, by a store): no span.
+    pub fn publication(&self) -> Arc<Publication> {
+        self.publication.clone()
     }
 
     /// Runs an operation in a unit of its own and ends it: committed when
@@ -612,6 +695,9 @@ impl Units {
         let scope = scope.clone();
         finish(async move {
             let mut ended = unit.members_done().await;
+            if let Some(refused) = take(&unit.refused) {
+                ended = Err(refused);
+            }
             if ended.is_ok() {
                 ended = me.commit(&scope, &unit).await;
             }
@@ -661,11 +747,16 @@ impl Units {
         // store's realms side by side.
         parts.sort_by(|a, b| a.place().cmp(b.place()));
         let committer = lock(&self.committer).clone();
+        let provided = lock(&scope.held.provided)
+            .iter()
+            .map(|((at, _), holds)| (at.clone(), holds.clone()))
+            .collect();
         committer
             .commit(Work {
                 name: scope.name.clone(),
                 parts,
                 publication: self.publication.clone(),
+                provided,
             })
             .await
     }
@@ -801,7 +892,13 @@ async fn end_savepoint(
     let unit = inner.unit();
     if !keep {
         abandoned.0 = None;
+        let refused = take(&unit.refused);
         finish(async move { unit.roll_back().await }).await;
+        // It may have been an entry of the operation below that somebody
+        // else committed during a wait in here.
+        if let Some(refused) = refused {
+            lock(&below.refused).get_or_insert(refused);
+        }
         return;
     }
     // What it started belongs to the operation from here, and is waited for
@@ -815,6 +912,9 @@ async fn end_savepoint(
     *lock(&unit.phase) = Phase::Committed;
     lock(&below.undo).append(&mut lock(&unit.undo));
     lock(&below.after).append(&mut lock(&unit.after));
+    if let Some(refused) = take(&unit.refused) {
+        lock(&below.refused).get_or_insert(refused);
+    }
     if done.is_err() {
         // A part of it panicked: the whole operation is refused at its end.
         let (_gone, failed) = oneshot::channel::<()>();
@@ -849,6 +949,67 @@ pub async fn step() -> Result<(), Refusal> {
     units.end(&scope, unit).await
 }
 
+/// ONE ITEM OF A REQUEST'S BULK OPERATION, a step of its own (5.7) that is
+/// done again, `tries` times in all, where another operation changed one of
+/// its rows first: as a request with one item is sent again by its client,
+/// which cannot send one item of many. `work` reads what it needs itself, so
+/// that another try is over the rows as they are by then. A refusal is the
+/// item's own answer, and the items around it stand.
+///
+/// An item that committed on its way, before it asked another party
+/// ([`outside`]), is not done again: that party would be asked twice.
+///
+/// For the request's own task, as [`step`] is. Outside a unit `work` runs
+/// once.
+#[tracing::instrument(level = "debug", skip(work))]
+pub async fn item<T, F>(
+    tries: usize,
+    mut work: impl FnMut() -> F,
+) -> Result<T, Refusal>
+where
+    F: Future<Output = T>,
+{
+    // What the operation wrote before is not this item's to lose.
+    step().await?;
+    let mut left = tries;
+    loop {
+        left = left.saturating_sub(1);
+        let began = steps();
+        let out = work().await;
+        let Err(refusal) = step().await else {
+            return Ok(out);
+        };
+        let whole = steps() == began + 1;
+        if left == 0 || !whole || refusal.conflict.is_none() {
+            return Err(refusal);
+        }
+    }
+}
+
+/// THE OPERATION MAY ACT ONLY WHILE `holds` DOES: somebody was let in
+/// because nothing stopped them, and what stops them may be committed while
+/// the operation runs. It is asked again when the operation commits, of the
+/// rows as they are committed then, at every step of a bulk operation; where
+/// it no longer holds, nothing of it is kept and it is refused as one that
+/// somebody else was faster than. Sent again, it finds the refusal itself.
+///
+/// What the operation itself writes is not in what `holds` reads: somebody
+/// may lock their own account, and take their own role. `of` is the row it
+/// is about and `what` the question: the last one said of both stands. An operation that writes
+/// nothing is not asked: its answer was right when it was given. Outside a
+/// unit there is no end to ask at.
+// Hot path (every request that signed somebody in): no span.
+pub fn provided(
+    of: At,
+    what: &str,
+    holds: impl Fn() -> bool + Send + Sync + 'static,
+) {
+    if let Some(scope) = scope() {
+        let key = (of, what.to_string());
+        lock(&scope.held.provided).insert(key, Arc::new(holds));
+    }
+}
+
 /// How many steps the operation has committed or had refused.
 // Hot path: no span.
 pub fn steps() -> u64 {
@@ -857,9 +1018,13 @@ pub fn steps() -> u64 {
 
 /// Runs a call to another party with no unit open: what is written so far
 /// is committed first, and the operation goes on in a new unit. Refused, the
-/// call is not made (`STS-STORE-0210`).
+/// call is not made (`STS-STORE-0210`). Its turns are others' meanwhile
+/// ([`waiting`]).
 #[tracing::instrument(level = "debug", skip_all)]
 pub async fn outside<T>(call: impl Future<Output = T>) -> Result<T, Refusal> {
+    for turn in turns() {
+        turn.settle();
+    }
     if let Err(refusal) = step().await {
         return Err(Refusal {
             code: if refusal.code == codes::STS_STORE_0211 {
@@ -870,7 +1035,114 @@ pub async fn outside<T>(call: impl Future<Output = T>) -> Result<T, Refusal> {
             ..refusal
         });
     }
-    Ok(SCOPE.scope(None, call).await)
+    Ok(waiting(SCOPE.scope(None, call)).await)
+}
+
+/// The turns the caller has, in or out of a unit.
+fn turns() -> Vec<Arc<dyn Turn>> {
+    if AWAY.try_with(|()| ()).is_ok() {
+        return Vec::new();
+    }
+    let mut all: Vec<_> = TURN.try_with(Clone::clone).into_iter().collect();
+    if let Some(scope) = scope() {
+        all.extend(lock(&scope.held.turns).values().cloned());
+    }
+    all
+}
+
+/// WAITS FOR SOMEBODY OUTSIDE THIS PROCESS without keeping anybody waiting:
+/// the operation's turns ([`Turn`]) are given up for as long as `call`
+/// takes, and are its own again when this answers. Everything that may stand
+/// still for as long as a peer likes goes through here. Its unit stays
+/// open, so this is for a question; what changes something there goes
+/// through [`outside`].
+///
+/// What the operation read before is as old as the wait is long. What it
+/// wrote and has not committed is nobody else's to see; where somebody else
+/// changed the same thing meanwhile the operation is refused at its end,
+/// and nothing of it is kept.
+///
+/// **Not with a name, a claim or a lock in hand that a turn's holder may be
+/// waiting for**: each would wait for the other.
+// Hot path (every outbound connection): no span.
+pub async fn waiting<T>(call: impl Future<Output = T>) -> T {
+    // On the heap: what waits outside is made of large pieces, one in the
+    // other, and each would be on the stack once more here.
+    let call = Box::pin(call);
+    let turns = turns();
+    if turns.is_empty() {
+        return call.await;
+    }
+    for turn in &turns {
+        turn.settle();
+        turn.give_up();
+    }
+    let out = AWAY.scope((), call).await;
+    for turn in turns {
+        if let Err(refusal) = turn.take_back().await {
+            if let Some(scope) = scope() {
+                lock(&scope.unit().refused).get_or_insert(refusal);
+            }
+        }
+    }
+    out
+}
+
+/// Runs a request that is in no unit with its turn around it, for
+/// [`waiting`] to find.
+// Hot path (every request of the management API): no span.
+pub async fn in_turn<T>(
+    turn: Arc<dyn Turn>,
+    work: impl Future<Output = T>,
+) -> T {
+    TURN.scope(turn, work).await
+}
+
+/// Takes the operation's turn at `of`, an address, unless it has it: it has
+/// it to its end, however often it comes by, and only [`waiting`] gives it
+/// up in between. Outside a unit the turn is the caller's. `turn` may wait,
+/// so this is for a thread that may.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn hold_turn(
+    of: usize,
+    turn: impl FnOnce() -> Arc<dyn Turn>,
+) -> Option<Arc<dyn Turn>> {
+    let Some(scope) = scope() else {
+        return Some(turn());
+    };
+    // Kept locked while it waits: another part of the operation would wait
+    // for this one's.
+    lock(&scope.held.turns).entry(of).or_insert_with(turn);
+    None
+}
+
+/// The operation has won a claim of this scope: what the claim is of is its
+/// own to spend. Said by whoever answers claims.
+// Hot path (every single-use value): no span.
+pub fn won(scope_name: &str) {
+    if let Some(scope) = scope() {
+        lock(&scope.held.won).insert(scope_name.to_string());
+    }
+}
+
+/// CLAIM FIRST, AND ONLY THE WINNER DELETES. The operation spends a row of
+/// `store`, whose rows are spent by a claim of this scope: where it has won
+/// none it is refused at its end, whoever else is about, so that the wrong
+/// order is found by the first test that spends one and not by a race.
+// Hot path (every single-use value): no span.
+pub(crate) fn needs_won(scope_name: &str, store: &str) {
+    let Some(scope) = scope() else {
+        return;
+    };
+    if lock(&scope.held.won).contains(scope_name) {
+        return;
+    }
+    let refused = Refusal::permanent(format!(
+        "a row of \"{store}\" was deleted before its claim (\"{scope_name}\") \
+         was won; only the winner of the claim may take it out"
+    ));
+    tracing::error!("{}{refused}", tag(codes::STS_STORE_0183));
+    lock(&scope.unit().refused).get_or_insert(refused);
 }
 
 /// Registers what undoes a step no write set holds (a realm's sockets, a
@@ -984,20 +1256,37 @@ impl Drop for Told {
 /// THE OPERATION, TO BE PUT AROUND WORK ON ANOTHER THREAD: what is written
 /// there goes into the unit of the caller, and the unit waits for the work
 /// before it is committed or its compensations run, so a write made after
-/// the request had gone is not published. `None` outside every unit.
+/// the request had gone is not published. Its turn, or that it is waiting
+/// for somebody outside, goes along ([`waiting`]). `None` with neither.
 ///
 /// A panic is not this unit's to judge, unlike that of [`within`]: whoever
 /// handed the work over is told of it.
 // Hot path (every signature and every password): no span.
 pub fn carried() -> Option<Around> {
-    let scope = scope()?;
+    let around = with_turn();
+    let Some(scope) = scope() else {
+        return around;
+    };
     let (tx, done) = oneshot::channel();
     let told = Told(Some(tx));
     lock(&scope.unit().members).push(Member { stop: None, done });
     Some(Box::new(move |work| {
         let _told = told;
-        SCOPE.sync_scope(Some(scope), work);
+        SCOPE.sync_scope(Some(scope), || match around {
+            Some(around) => around(work),
+            None => work(),
+        });
     }))
+}
+
+/// The turn of a request in no unit, or that it is away, to be put around
+/// work on another thread the request waits for.
+fn with_turn() -> Option<Around> {
+    if AWAY.try_with(|()| ()).is_ok() {
+        return Some(Box::new(|work| AWAY.sync_scope((), work)));
+    }
+    let turn = TURN.try_with(Clone::clone).ok()?;
+    Some(Box::new(move |work| TURN.sync_scope(turn, work)))
 }
 
 /// Starts a task that is nobody's part: it writes for itself, whatever

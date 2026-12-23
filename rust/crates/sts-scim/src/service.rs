@@ -342,8 +342,7 @@ impl<'r> Work<'r> {
     }
 
     // Whether the caller's own account may still be used: it was when the
-    // credential was checked. Node does not ask again. An application's is
-    // no account.
+    // credential was checked. An application's is no account.
     fn may_act(&self) -> Result<(), ScimError> {
         let name = self.caller.principal();
         if self.caller.is_client()

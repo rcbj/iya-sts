@@ -121,6 +121,15 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::SetUserPassword
         | Operation::ResetUserPassword
         | Operation::IssuePasswordResetLink
+        | Operation::IssueActivationLink
+        | Operation::SetUserServiceAccount
+        | Operation::AddServiceAccountOwner
+        | Operation::RemoveServiceAccountOwner
+        | Operation::SetServiceAccountDestination
+        | Operation::SetUserAttribute
+        | Operation::AddUserAttributeValue
+        | Operation::RemoveUserAttributeValue
+        | Operation::UpdateUserFields
         | Operation::ClearUserAuthenticatorApp
         | Operation::ClearUserBackupCodes
         | Operation::ClearUserSecurityKey
@@ -185,6 +194,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetRoles
         | Operation::PreviewRoleIssuance
         | Operation::GetOwnership
+        | Operation::GetServiceAccounts
         | Operation::SetOwnerProtected
         | Operation::GetNewRoleForm
         | Operation::SetRoleMembershipMode
@@ -390,6 +400,8 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::DeleteSpiffeAgent
         | Operation::CreateSpiffeJoinToken
         | Operation::GetFederationRelationships
+        | Operation::LinkUserFederation
+        | Operation::UnlinkUserFederation
         | Operation::CreateFederationRelationship
         | Operation::SetFederationField
         | Operation::AddFederationValue

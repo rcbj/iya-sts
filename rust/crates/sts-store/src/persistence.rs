@@ -33,6 +33,7 @@
 
 use std::cell::Cell;
 use std::collections::HashSet;
+use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use indexmap::{IndexMap, IndexSet};
@@ -43,6 +44,7 @@ use sts_core::realm::DEFAULT_ID;
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::settings::Settings;
 use tokio::sync::oneshot;
+use tokio::time::Duration;
 
 use crate::batch::{Atom, Dropped, FlushBatch, OverridesPart, RealmsPart};
 use crate::committer::{Committer, Fate, Poison};
@@ -55,6 +57,10 @@ pub use crate::live_directory::{MemoryDirectory, WriteOver, WrittenOver};
 
 const RETRY_FIRST_MS: u64 = 1000;
 const RETRY_MAX_MS: u64 = 30_000;
+/// How long each of the last writes may take when the service stops, and how
+/// long what follows them may.
+const LAST_WRITE: Duration = Duration::from_secs(20);
+const LEAVING: Duration = Duration::from_secs(5);
 /// How often another node's entry is merged with a copy of the one held here
 /// before it is merged under the directory's lock.
 const MERGES_ON_A_COPY: usize = 3;
@@ -330,6 +336,18 @@ pub struct Persistence {
     /// shared through this store once [`Persistence::share_secrets`] ran.
     cluster_secrets: Arc<crate::cluster_secrets::ClusterSecrets>,
     me: Weak<Persistence>,
+}
+
+// What a stop waits for, by name and no longer than `limit`.
+async fn in_time<T>(
+    what: &str,
+    limit: Duration,
+    work: impl Future<Output = T>,
+) -> Result<T, String> {
+    let done = tokio::time::timeout(limit, work).await;
+    done.map_err(|_| {
+        format!("{what} had not ended after {} s", limit.as_secs())
+    })
 }
 
 impl Persistence {
@@ -788,8 +806,11 @@ impl Persistence {
         // and an entry too, which holds what its writer sealed. After the
         // whole flush was read, since another thread may have made a key and
         // sealed an entry with it meanwhile.
-        keys.settle().await;
-        let fate = match self.seal_settings(&mut batch).await {
+        let sealed = match keys.settle().await {
+            Ok(()) => self.seal_settings(&mut batch).await,
+            Err(why) => Err(why),
+        };
+        let fate = match sealed {
             Ok(()) => Committer::new(driver).commit(batch, Poison::Drop).await,
             Err(why) => Fate::NotStored(StoreError::new(why)),
         };
@@ -846,8 +867,7 @@ impl Persistence {
         }
         let keys = self.data_keys();
         SealedSettings::new(keys.clone()).seal_batch(batch)?;
-        keys.settle().await;
-        Ok(())
+        keys.settle().await
     }
 
     /// The marks of the directory, the realms and the settings, taken for
@@ -2222,10 +2242,20 @@ impl Persistence {
     }
 
     /// Writes what is pending and closes the store, for a clean shutdown.
+    /// NO STEP OF IT WAITS FOR EVER: a database that does not answer, or a
+    /// connection that nobody gives back, would keep the process until it is
+    /// killed, and nobody would learn at which.
     pub async fn stop(&self) -> Result<(), String> {
-        let flushed = self.flush().await;
+        let last = in_time("the last write", LAST_WRITE, self.flush());
+        let flushed = last.await.and_then(|flushed| flushed);
         if let Some(minted) = self.minted() {
-            if let Err(e) = minted.stop(&self.data_keys()).await {
+            let keys = self.data_keys();
+            let last = in_time(
+                "the last write of what was issued",
+                LAST_WRITE,
+                minted.stop(&keys),
+            );
+            if let Err(e) = last.await.and_then(|done| done) {
                 tracing::error!(
                     "persistence: the last minted flush failed: {}",
                     e
@@ -2236,7 +2266,8 @@ impl Persistence {
         // write made under them and before the pool closes (Node's
         // `stop()`): the composition root's step.
         if let Some(step) = self.hooks().before_close {
-            if let Err(e) = step().await {
+            let step = in_time("leaving the cluster", LEAVING, step());
+            if let Err(e) = step.await.and_then(|done| done) {
                 tracing::warn!(
                     "persistence: what was owed before the store closes did not finish: {}",
                     e
@@ -2245,7 +2276,12 @@ impl Persistence {
         }
         self.state().stopped = true;
         if let Some(driver) = &self.driver {
-            driver.close().await.map_err(|e| e.to_string())?;
+            let closed = in_time(
+                "closing the connections to the store",
+                LEAVING,
+                driver.close(),
+            );
+            closed.await?.map_err(|e| e.to_string())?;
         }
         flushed.map(|_| ())
     }
@@ -2374,6 +2410,33 @@ mod tests {
     use crate::merge::{entry_json, Outcome};
     use crate::model::DirectoryOutcome;
     use crate::shadow::{Diff, Upsert};
+
+    /// A step that never ends does not keep the process, and is named.
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_ends_though_what_it_waits_for_does_not() {
+        let settings = Arc::new(Settings::new(json!({}), HashMap::new()));
+        let registry = Arc::new(RealmRegistry::new(Arc::new(
+            SettingsEnvironment::new(settings.clone(), Vec::new()),
+        )));
+        let mode = Arc::new(Mode::new(settings.clone()));
+        let lifecycle = RealmLifecycle::new(registry, settings.clone(), mode);
+        let me = Persistence::new(
+            StoreMode::Memory,
+            None,
+            settings,
+            lifecycle,
+            Arc::new(MemoryDirectory::default()),
+        );
+        me.set_hooks(StoreHooks {
+            before_close: Some(Arc::new(|| Box::pin(std::future::pending()))),
+            ..StoreHooks::default()
+        });
+        let stopped = tokio::time::timeout(4 * LEAVING, me.stop()).await;
+        assert_eq!(stopped, Ok(Ok(())), "it waited for a step for ever");
+        let never = std::future::pending::<()>();
+        let said = in_time("a step", LEAVING, never).await;
+        assert_eq!(said, Err("a step had not ended after 5 s".into()));
+    }
 
     /// An entry deleted here while the flush that wrote it was out: the
     /// store's verdict does not put it back, and the deletion is owed.

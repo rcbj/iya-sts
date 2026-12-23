@@ -88,6 +88,7 @@ publish = false
 [workspace.dependencies]
 sts-cache = { path = "crates/sts-cache" }
 sts-core = { path = "crates/sts-core" }
+sts-guards = { path = "crates/sts-guards" }
 sts-crypto = { path = "crates/sts-crypto" }
 sts-pki = { path = "crates/sts-pki" }
 sts-store = { path = "crates/sts-store" }

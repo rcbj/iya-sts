@@ -22,6 +22,8 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# Where a test's database is (`sts_guards::databases`).
+sts-guards.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 # The two-node test runs two processes on one PostgreSQL store through the
 # store's own driver. A dev-dependency only: sts-store depends on this crate,

@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use sts_directory::directory::{Change, Operation, Request};
 use sts_directory::ports::{
-    DefaultPersonRules, DirectoryAuthority, FixedMode, PersonRules,
+    DefaultPersonRules, DirectoryAuthority, FixedMode, PersonRules, Place,
     PolicyRefusal, PreparedPassword, Roles,
 };
 use sts_directory::{Attributes, Directory, Entry, EntryExt};
@@ -70,32 +70,42 @@ impl PersonRules for Hashing {
             history: h,
         })
     }
-    fn population_language(&self, a: &str, d: &str) -> String {
-        DefaultPersonRules.population_language(a, d)
+    fn population_language(&self, p: Place<'_>, a: &str, d: &str) -> String {
+        DefaultPersonRules.population_language(p, a, d)
     }
     fn service_account_reference_refusal(
         &self,
+        p: Place<'_>,
         a: &Attributes,
     ) -> Option<PolicyRefusal> {
-        DefaultPersonRules.service_account_reference_refusal(a)
+        DefaultPersonRules.service_account_reference_refusal(p, a)
     }
-    fn service_account_requires_owner(&self, r: &str, u: &str) -> bool {
-        DefaultPersonRules.service_account_requires_owner(r, u)
+    fn service_account_requires_owner(
+        &self,
+        p: Place<'_>,
+        r: &str,
+        u: &str,
+    ) -> bool {
+        DefaultPersonRules.service_account_requires_owner(p, r, u)
     }
     fn attribute_create_refusal(
         &self,
+        p: Place<'_>,
+        u: &str,
         a: &Attributes,
         e: bool,
     ) -> Option<PolicyRefusal> {
-        DefaultPersonRules.attribute_create_refusal(a, e)
+        DefaultPersonRules.attribute_create_refusal(p, u, a, e)
     }
     fn attribute_edit_refusal(
         &self,
+        p: Place<'_>,
+        u: &str,
         b: &Attributes,
         a: &Attributes,
         e: bool,
     ) -> Option<PolicyRefusal> {
-        DefaultPersonRules.attribute_edit_refusal(b, a, e)
+        DefaultPersonRules.attribute_edit_refusal(p, u, b, a, e)
     }
 }
 

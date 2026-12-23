@@ -128,8 +128,8 @@ impl Turn<'_> {
                 format!(
                     "A SAMLRequest arrived at the assertion consumer service \
                      for \"{}\". A partner's <LogoutRequest> is consumed at \
-                     {slo} — this relationship's SingleLogoutService. \
-                     Configure that address at the partner.",
+                     {slo} — this relationship's SingleLogoutService, \
+                     published in its metadata. Configure that address at the partner.",
                     record.id()
                 ),
             );

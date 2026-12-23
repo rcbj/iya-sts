@@ -77,6 +77,9 @@ pub struct Flow {
     /// Who is linking or registering through the portal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub connect: Option<Json>,
+    /// The session a sign-out is about (`kind` is `wsfed-signout`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub session_id: String,
     // Of a held answer.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub username: String,

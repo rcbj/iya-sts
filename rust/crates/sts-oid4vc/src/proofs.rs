@@ -35,6 +35,10 @@ use crate::{VcError, VcResult};
 
 const DEFAULT_IAT_WINDOW_S: i64 = 600;
 
+/// The scope of the claim that spends a c_nonce: only who won it
+/// takes the row out (`StoreSpec::spent_by`).
+pub const NONCE_CLAIM: &str = "oid4vci.c_nonce";
+
 /// A refusal at the credential endpoint: OpenID4VCI's error, and the
 /// operator's code, which is recorded and never sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,7 +146,7 @@ impl Nonces<'_> {
         }
         for (nonce, ttl_ms) in lifetimes {
             let ttl_ms = ttl_ms + CLAIM_SKEW_MS;
-            match self.once.claim("oid4vci.c_nonce", nonce, ttl_ms).await {
+            match self.once.claim(NONCE_CLAIM, nonce, ttl_ms).await {
                 // Only the request that won it writes: a loser that took the
                 // row out would end first, and undo the one still signing.
                 Claimed::First => self.store.remove(&key_of(nonce)?),
@@ -162,7 +166,6 @@ impl Nonces<'_> {
                     ));
                 }
                 Claimed::Unavailable(why) => {
-                    self.store.remove(&key_of(nonce)?);
                     tracing::error!(
                         "{}vc_issuer: whether a c_nonce was already spent \
                          could not be asked of the claim store ({}). The \

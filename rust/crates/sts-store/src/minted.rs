@@ -453,7 +453,10 @@ impl Minted {
         };
         // The data keys first: nothing is stored before the keys it was
         // sealed under.
-        keys.settle().await;
+        if let Err(why) = keys.settle().await {
+            self.give_back(taken, &why);
+            return Err(why);
+        }
         let batch = FlushBatch {
             upserts: std::mem::take(&mut taken.upserts),
             deletes: std::mem::take(&mut taken.deletes),

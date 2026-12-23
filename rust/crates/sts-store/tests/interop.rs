@@ -42,13 +42,13 @@
 
 mod support;
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value as Json};
 use sts_core::realm_store::{RealmMap, StoreSpec};
 use sts_core::unit::Ended;
+use sts_guards::databases::interop;
 use sts_store::codec::EntryCodec;
 use sts_store::driver::MintedWrite;
 use sts_store::key_sets::KeySets;
@@ -107,12 +107,6 @@ impl Store {
             Store::Maria(d) => d.directory_count(realm, base).await.unwrap(),
         }
     }
-}
-
-fn setting() -> Option<(String, PathBuf)> {
-    let url = std::env::var("STS_TEST_DATABASE_URL").ok()?;
-    let dir = std::env::var("STS_INTEROP_DIR").ok()?;
-    Some((url, PathBuf::from(dir)))
 }
 
 /// The runtime's persistence over the store, as `STS_INTEROP_UNITS` asks,
@@ -841,8 +835,7 @@ fn index_differences(codec: &EntryCodec, row: &Json, out: &mut Vec<String>) {
 
 #[tokio::test]
 async fn rust_reads_what_node_wrote() {
-    let Some((url, dir)) = setting() else {
-        eprintln!("STS_TEST_DATABASE_URL or STS_INTEROP_DIR is not set: the store is not checked against Node");
+    let Some((url, dir)) = interop() else {
         return;
     };
     if std::env::var("STS_INTEROP_WRITE").is_ok() {
@@ -1024,7 +1017,7 @@ fn stored(
 
 #[tokio::test]
 async fn rust_writes_for_node() {
-    let Some((url, dir)) = setting() else {
+    let Some((url, dir)) = interop() else {
         return;
     };
     if std::env::var("STS_INTEROP_WRITE").is_err() {
@@ -1317,7 +1310,7 @@ async fn rust_writes_for_node() {
                     "cipher": keys.seal(&text, label, realm).unwrap() })
     })
     .collect();
-    keys.settle().await;
+    keys.settle().await.unwrap();
     let digests: Vec<Json> = ["directory-index", "cluster-fingerprint"]
         .iter()
         .map(|l| json!({ "label": l, "text": "name\ncarol", "digest": keys.keyed_digest(l, "name\ncarol") }))
@@ -1367,7 +1360,7 @@ async fn rust_writes_for_node() {
         );
         indexed.sort_at = hooks.sort_at(&minted["indexed"], "row-Rust");
         upserts.push(indexed);
-        keys.settle().await;
+        keys.settle().await.unwrap();
         driver.save_minted(upserts, Vec::new()).await.unwrap();
         let mut ended = write(SESSIONS, &minted["ended"]);
         ended.body = String::new();

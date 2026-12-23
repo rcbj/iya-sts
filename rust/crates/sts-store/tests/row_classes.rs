@@ -86,7 +86,7 @@ async fn a_new_realms_rows_are_read_as_what_they_were_sealed_as() {
         .unwrap();
     assert_eq!(sets.pki_row("acme"), Some(row.clone()));
     assert_eq!(sets.pki_row_exact("acme"), Some(row.clone()));
-    keys.settle().await;
+    keys.settle().await.unwrap();
     // As the next start reads them, and as another process adopts them.
     let next = KeySets::new(driver.clone(), keys.clone());
     assert_eq!(next.load().await, Ok(1));
@@ -116,7 +116,7 @@ async fn bound_rows(empty: impl AsyncFn() -> Arc<dyn Driver>) {
         let cipher = keys
             .seal_bound(&text, sealed_as, "acme", Some("a record"))
             .unwrap();
-        keys.settle().await;
+        keys.settle().await.unwrap();
         driver.save_keys(row, &cipher).await.unwrap();
         // The next start: its keys are read from the store again.
         let next = KeySets::new(driver.clone(), data_keys(&driver).await);

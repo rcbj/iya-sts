@@ -182,6 +182,12 @@ pub(crate) fn create_fields(object: &str) -> Json {
 }
 
 impl ConsoleRoles {
+    /// `applicationRolesState()`: what an application holds and requires.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn of_application(&self, id: &str, required: &[String]) -> Json {
+        self.roles.application_state(id, required)
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn new(
         settings: &Arc<Settings>,
