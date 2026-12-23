@@ -483,11 +483,15 @@ class ScimClients {
         return self.catchUp();
       },
       // THE CHANGES THIS SEND COVERS (#1906): those on the row before this
-      // process caught up, whose entry it can therefore read. A change that
-      // reached the row later, or a barrier that failed, is not covered, and
-      // is sent again rather than taken for sent.
-      onAttempt: function (_row: Json, seen: Json | null): Json {
-        return { covered: Object.assign({}, seen && seen.changes) };
+      // process caught up, whose entry it can therefore read, and every one
+      // this process queued itself, whose entry it holds. Another's change
+      // that reached the row later, or a barrier that failed, is not
+      // covered, and is sent again rather than taken for sent.
+      onAttempt: function (row: Json, seen: Json | null): Json {
+        const me = self.source();
+        const own = row.changes && row.changes[me];
+        return { covered: Object.assign({}, seen && seen.changes,
+                                        own ? { [me]: own } : {}) };
       },
       renew: function (row: Json): Json | null {
         return self.renew(row);
@@ -1985,10 +1989,17 @@ class ScimClients {
   // landed row (`renew()`), because the change may meet the outcome only in
   // the store. A mistake is always a send repeated, never a change dropped.
   // -------------------------------------------------------------------------
+  private source(): string {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.source().");
+    log.debug("Leaving ScimClients.source().");
+    return this.deps.source || outbound.HOLDER;
+  }
+
   private changesWith(held: Json | null, at: number): Json {
     const { log } = this.deps;
     log.debug("Entering ScimClients.changesWith().");
-    const me = this.deps.source || outbound.HOLDER;
+    const me = this.source();
     const changes = Object.assign({}, held && held.changes);
     changes[me] = Math.max(at, (Number(changes[me]) || 0) + 1);
     log.debug("Leaving ScimClients.changesWith().");

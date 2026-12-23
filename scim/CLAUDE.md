@@ -1179,8 +1179,9 @@ read. `owes()` asks whether any stamp is above the one covered, in
 `finished()` and, since the two copies may meet only in the store, of every
 landed row at every sweep (the queue's `renew` hook), before retention.
 **What an attempt covers is the row as it stood BEFORE the read barrier**
-(the queue's `onAttempt` hook and `attempt()`'s `seen`), and nothing where the
-barrier failed: a flush can merge another node's mark into the row here ahead
+(the queue's `onAttempt` hook and `attempt()`'s `seen`), with this process's
+own changes, whose entries it holds, and no other's where the barrier failed:
+a flush can merge another node's mark into the row here ahead
 of the entry it is for. Every doubt is a send repeated, never a change
 dropped. At most `CHANGE_SOURCES_MAX` processes are told apart, the oldest
 covered dropped first. While a cluster is being upgraded, a node of an older

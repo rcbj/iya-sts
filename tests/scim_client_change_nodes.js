@@ -22,7 +22,8 @@
 //   B  the change reaches the sender during the send: queued again at once
 //   C  the changing node's clock is an hour behind: the same
 //   D  an attempt covers only what was on the row before the read barrier,
-//      and nothing when the barrier fails
+//      and nothing when the barrier fails; but always what its own process
+//      queued
 //   E  an attempt taken over: what the first sender had covered is not taken
 //      for what the second one read
 //   F  a dead letter: a change queued at the other node shows as waiting, and
@@ -44,6 +45,7 @@ const log = require('bunyan').createLogger({ name: 'scim_client_change_nodes',
   level: process.env.LOG_LEVEL || 'info' });
 
 const realms = require('../common/realms');
+const HttpStatus = require('../common/http_status');
 const outbound = require('../oauth-oidc/outbound_delivery');
 const { ScimClients } = require('../scim/scim_client');
 
@@ -138,10 +140,11 @@ function node(w, name, skew) {
       await n.during(row);
     }
     if (n.fail) {
-      return { ok: false, status: 400, judgement: n.fail };
+      return { ok: false, status: HttpStatus.BAD_REQUEST,
+               judgement: n.fail };
     }
     w.sent.push({ node: name, uuid: row.uuid, value: read });
-    return { ok: true, status: 200, judgement: { ok: true } };
+    return { ok: true, status: HttpStatus.OK, judgement: { ok: true } };
   };
   log.debug("Leaving node().");
   return n;
@@ -301,6 +304,21 @@ async function sectionD(t) {
           'D2. a barrier that did not catch up covers nothing, so the row ' +
           'is sent again; a process that shares no store covers all',
           canon([failed, alone]));
+  change(b, 'd3', 1);
+  w.ms += 10;
+  b.barrier = function () {
+    b.barrier = null;
+    change(b, 'd3', 2);
+    return Promise.resolve({ caughtUp: true });
+  };
+  await b.clients.delivery.sweep();
+  const own = held(b, 'd3');
+  w.ms += 10;
+  await b.clients.delivery.sweep();
+  t.check(own.state === 'sent' && canon(valuesOf(w, 'd3')) === '[2]',
+          'D3. a change the sending process queued itself before the ' +
+          'attempt is covered by it, and not sent twice',
+          canon([own, valuesOf(w, 'd3')]));
   log.debug("Leaving sectionD().");
 }
 
