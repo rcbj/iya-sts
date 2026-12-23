@@ -7,6 +7,7 @@
 //! * `GET /favicon.ico` — the service's icon, kept a day.
 //! * `GET /web/card.css` — the card and the chooser's rules.
 //! * `GET /web/footer.css` — the page footer every shell draws.
+//! * `GET /web/browser-check.js` — the check every shell runs first (#2220).
 //! * `GET /web/locales/catalogs.json` — the catalog index.
 //! * `GET /web/locales/<ns>/<catalog>.json` — one namespace's messages in
 //!   one catalog, as the catalogs were loaded; `console-all` every console
@@ -67,8 +68,9 @@ fn single_value(query: &str, name: &str) -> Option<String> {
 pub struct PublicAssets {
     catalogs: Arc<Catalogs>,
     version: String,
-    build_id: String,
+    build_key: String,
     favicon: BuiltFile,
+    browser_check: BuiltFile,
 }
 
 impl PublicAssets {
@@ -82,15 +84,22 @@ impl PublicAssets {
         PublicAssets {
             catalogs,
             version: version.version.clone(),
-            build_id: crate::footer::build_id(version),
+            build_key: crate::footer::build_key(version),
             favicon: files::read_file(&root.join("common"), "favicon.ico", ""),
+            browser_check: files::read_file(
+                &root.join("common"),
+                "browser-check.js",
+                "// SPDX-FileCopyrightText: 2026 Iya CyberSecurity \
+                 Solutions, LLC\n// SPDX-License-Identifier: BUSL-1.1\n\
+                 // Not built: build-typescript.sh writes this file.\n",
+            ),
         }
     }
 
     /// `cachingFor()`: for good when the address names this build.
     fn caching_for(&self, query: &str) -> &'static str {
         match single_value(query, "v") {
-            Some(v) if !v.is_empty() && v == self.build_id => IMMUTABLE,
+            Some(v) if !v.is_empty() && v == self.build_key => IMMUTABLE,
             _ => "no-cache",
         }
     }
@@ -179,6 +188,18 @@ impl PublicAssets {
             self.favicon.raw.clone(),
             false,
         )
+    }
+
+    /// The bytes of `/web/browser-check.js`, for the shells' script tags.
+    // A hot path, as the shells are: no span.
+    pub fn browser_check_bytes(&self) -> Bytes {
+        self.browser_check.raw.clone()
+    }
+
+    /// `GET /web/browser-check.js`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn browser_check(&self, request: &HeaderMap) -> Response {
+        files::send_file(request, &self.browser_check, "application/javascript")
     }
 
     /// `GET /web/card.css`.

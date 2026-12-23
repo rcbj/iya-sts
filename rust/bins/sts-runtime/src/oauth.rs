@@ -1303,7 +1303,8 @@ impl OAuthStack {
 }
 
 /// A method nobody routed on these paths: Express's `Cannot <METHOD>`
-/// 404, as Node answers it (axum would say 405).
+/// 404, which the HTTP layer makes Node's 405 from the `Allow` axum puts
+/// on it (`sts_http::method_refusal`).
 #[tracing::instrument(level = "debug", skip_all)]
 pub(crate) async fn unrouted(request: AxumRequest) -> Response {
     let (parts, _) = request.into_parts();

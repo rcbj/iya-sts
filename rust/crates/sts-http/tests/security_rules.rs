@@ -191,14 +191,19 @@ async fn a_shells_script_is_named_by_hash_and_nonce() {
         ("/realm/acme/report", "/realm/acme/report/report.js"),
     ] {
         let shell = fetch(&app, path).await;
-        let tag = between(&shell.body, "<script src=\"", "</script>");
+        let mut tags = shell.body.split("<script src=\"").skip(1);
+        // The browser is checked before the surface's own script runs.
+        let check = tags.next().unwrap();
+        assert!(check.contains("/web/browser-check.js\""), "{}", check);
+        let checked = between(check, "integrity=\"", "\"");
+        let tag = tags.next().unwrap();
         assert!(tag.starts_with(script), "{}: {}", path, tag);
         let nonce = between(tag, "nonce=\"", "\"").to_string();
         let integrity = between(tag, "integrity=\"", "\"").to_string();
         let policy = shell.header("content-security-policy");
         assert_eq!(
             between(policy, "script-src ", ";"),
-            format!("'nonce-{}' '{}'", nonce, integrity),
+            format!("'nonce-{}' '{}' '{}'", nonce, checked, integrity),
             "{}",
             path
         );
