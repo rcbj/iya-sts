@@ -16,7 +16,10 @@
 #![allow(clippy::unwrap_used)] // tests
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::process::Stdio;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::Request;
@@ -26,8 +29,11 @@ use sts_core::settings::Settings;
 use sts_core::unit::Ended;
 use sts_crypto::jws::{sign_jws, SignOptions};
 use sts_directory::EntryExt;
+use sts_guards::databases::Database;
 use sts_store::shadow::EntryLookup;
 use sts_store::StoredEntry;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::Command;
 use tower::ServiceExt;
 
 use crate::stack::Stack;
@@ -52,44 +58,71 @@ struct Answer {
 }
 
 async fn world(atomic: bool) -> World {
-    let settings = Settings::new(
-        json!({ "persistence": { "mode": "memory", "atomicUnits": atomic },
-                "spiffe": { "enabled": false },
-                "admin": { "openWhenEmpty": false },
-                "global": { "publicBaseUrl": format!("https://{HOST}") } }),
-        HashMap::new(),
-    );
+    world_of(started(json!({ "mode": "memory", "atomicUnits": atomic })).await)
+}
+
+/// A service over a store of these `persistence` settings.
+async fn started(store: Json) -> Arc<Stack> {
+    let mut set = json!({
+        "persistence": store,
+        "spiffe": { "enabled": false },
+        "admin": { "openWhenEmpty": false },
+        "global": { "publicBaseUrl": format!("https://{HOST}") } });
+    if store["mode"] != "memory" {
+        set["cluster"] = json!({
+            "mode": "active-active",
+            "nodeName": format!("standing-{}", std::process::id()) });
+        set["keys"] = json!({ "source": "persisted", "kekProvider": "file",
+                              "kekFile": store["kekFile"] });
+        set["persistence"]
+            .as_object_mut()
+            .unwrap()
+            .remove("kekFile");
+    }
+    let settings = Settings::new(set, HashMap::new());
     let stack = Arc::new(Stack::build(Arc::new(settings)).unwrap());
     stack.start().await.unwrap();
+    stack
+}
+
+fn world_of(stack: Arc<Stack>) -> World {
     let base = stack.registry.base_dn_of(&stack.registry.default_realm());
     let world = World {
         router: stack.router(),
         stack,
         base,
     };
-    for name in ["ann", "bob"] {
+    world.everybody();
+    world
+}
+
+impl World {
+    /// The people and the group, as they are at the start.
+    fn everybody(&self) {
+        let world = self;
+        for name in ["ann", "bob"] {
+            world.put(
+                &format!("uid={name},ou=users"),
+                &[
+                    ("objectclass", "inetOrgPerson"),
+                    ("uid", name),
+                    ("cn", name),
+                    ("sn", name),
+                    ("entryuuid", &uuid_of(name)),
+                ],
+            );
+        }
+        let group = world.stack.settings.value_of("admin.writeGroup");
         world.put(
-            &format!("uid={name},ou=users"),
+            &format!("cn={},ou=groups", group.as_str()),
             &[
-                ("objectclass", "inetOrgPerson"),
-                ("uid", name),
-                ("cn", name),
-                ("sn", name),
-                ("entryuuid", &uuid_of(name)),
+                ("objectclass", "groupOfNames"),
+                ("cn", group.as_str()),
+                ("entryuuid", "of-the-group"),
+                ("member", &format!("uid=ann,ou=users,{}", world.base)),
             ],
         );
     }
-    let group = world.stack.settings.value_of("admin.writeGroup");
-    world.put(
-        &format!("cn={},ou=groups", group.as_str()),
-        &[
-            ("objectclass", "groupOfNames"),
-            ("cn", group.as_str()),
-            ("entryuuid", "of-the-group"),
-            ("member", &format!("uid=ann,ou=users,{}", world.base)),
-        ],
-    );
-    world
 }
 
 fn uuid_of(name: &str) -> String {
@@ -256,6 +289,34 @@ impl World {
         self.send(ask.body(Body::from(body)).unwrap()).await
     }
 
+    async fn through(&self, door: &str, bearer: &str) -> Answer {
+        match door {
+            "sign-in" => self.sign_in("ann").await,
+            "token" => self.token("ann").await,
+            "act" => self.act(bearer, "bob").await,
+            _ => self.scim("ann").await,
+        }
+    }
+
+    /// Whether what the caller did at a door is there.
+    fn is_kept(&self, door: &str, said: &Answer) -> bool {
+        match door {
+            "sign-in" => self.has_session(said),
+            "token" => self.has_token(said),
+            _ => locked(self, "bob"),
+        }
+    }
+
+    /// Whether the access token of an answer is on the register.
+    fn has_token(&self, said: &Answer) -> bool {
+        let token = said.body["access_token"].as_str().unwrap();
+        let part = token.split('.').nth(1).unwrap();
+        let part = sts_crypto::b64::decode_as_node(part);
+        let claims: Json = serde_json::from_slice(&part).unwrap();
+        let jti = claims["jti"].as_str().unwrap();
+        self.stack.oauth.tokens.register.get(REALM, jti).is_some()
+    }
+
     /// Whether the session a sign-in answered with is there.
     fn has_session(&self, said: &Answer) -> bool {
         let named =
@@ -270,20 +331,26 @@ impl World {
 
     /// `first`, then somebody else's change, then `second`, in one unit of
     /// work: whether it was kept, and what each answered.
-    async fn one<A, B, F, G>(
+    async fn one<A, B>(
         &self,
-        first: F,
+        first: impl Future<Output = A>,
         rdn: &str,
         change: fn(&mut StoredEntry),
-        second: G,
-    ) -> (bool, A, B)
-    where
-        F: std::future::Future<Output = A>,
-        G: std::future::Future<Output = B>,
-    {
+        second: impl Future<Output = B>,
+    ) -> (bool, A, B) {
+        self.around(first, self.change(rdn, change), second).await
+    }
+
+    /// The same, of whatever somebody else does in between.
+    async fn around<A, B>(
+        &self,
+        first: impl Future<Output = A>,
+        between: impl Future<Output = ()>,
+        second: impl Future<Output = B>,
+    ) -> (bool, A, B) {
         let work = async {
             let a = first.await;
-            self.change(rdn, change).await;
+            between.await;
             (a, second.await)
         };
         match self.stack.units.run("one", work, |_| true).await {
@@ -334,14 +401,7 @@ async fn a_lock_is_seen_over_what_the_operation_wrote_itself() {
                 mine.attributes.insert("authntimestamp".into(), when);
                 w.stack.directory.put(REALM, mine);
             };
-            let asked = async {
-                match door {
-                    "sign-in" => w.sign_in("ann").await,
-                    "token" => w.token("ann").await,
-                    "act" => w.act(&bearer, "bob").await,
-                    _ => w.scim("ann").await,
-                }
-            };
+            let asked = w.through(door, &bearer);
             let change = if stops { lock } else { no_lock };
             let (_, (), said) =
                 w.one(own, "uid=ann,ou=users", change, asked).await;
@@ -372,35 +432,14 @@ async fn nothing_is_kept_of_who_was_locked_before_the_end() {
         for door in DOORS {
             let w = world(atomic).await;
             let bearer = w.admin_token("ann").await;
-            let asked = async {
-                match door {
-                    "sign-in" => w.sign_in("ann").await,
-                    "token" => w.token("ann").await,
-                    "act" => w.act(&bearer, "bob").await,
-                    _ => w.scim("ann").await,
-                }
-            };
+            let asked = w.through(door, &bearer);
             let nothing = async {};
             let (kept, said, ()) =
                 w.one(asked, "uid=ann,ou=users", lock, nothing).await;
             assert_eq!(said.status, 200, "units {atomic}, {door}: {said:?}");
             assert_eq!(kept, !atomic, "units {atomic}, {door}");
             assert!(locked(&w, "ann"));
-            if ["act", "scim"].contains(&door) {
-                assert_eq!(locked(&w, "bob"), !atomic);
-            }
-            if door == "sign-in" {
-                assert_eq!(w.has_session(&said), !atomic);
-            }
-            if door == "token" {
-                let jti = said.body["access_token"].as_str().unwrap();
-                let part = jti.split('.').nth(1).unwrap();
-                let part = sts_crypto::b64::decode_as_node(part);
-                let claims: Json = serde_json::from_slice(&part).unwrap();
-                let jti = claims["jti"].as_str().unwrap();
-                let held = w.stack.oauth.tokens.register.get(REALM, jti);
-                assert_eq!(held.is_some(), !atomic, "{door}");
-            }
+            assert_eq!(w.is_kept(door, &said), !atomic, "{door}");
             w.stack.stop().await;
         }
     }
@@ -447,4 +486,148 @@ async fn an_operation_is_not_refused_over_anything_else() {
     assert_eq!((kept, said.status), (true, 200), "{said:?}");
     assert!(locked(&w, "ann"));
     w.stack.stop().await;
+}
+
+// ---------------------------------------------------------------------------
+// Two processes.
+// ---------------------------------------------------------------------------
+
+const CHILD: &str = "STANDING_STORE";
+
+fn store(database: Database, kek: &str) -> Option<Json> {
+    let mode = if database == Database::Mariadb {
+        "mariadb"
+    } else {
+        "postgres"
+    };
+    Some(json!({ "mode": mode, "databaseUrl": database.address()?,
+                 "databaseTlsRejectUnauthorized": false,
+                 // Nothing of the other node's arrives by itself in time.
+                 "pollInterval": 3_600_000,
+                 "atomicUnits": true, "kekFile": kek }))
+}
+
+/// THE OTHER NODE, run as its own process by the tests below: it locks ann
+/// each time it is told to, and says when that is committed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_other_node() {
+    let Ok(store) = std::env::var(CHILD) else {
+        return;
+    };
+    let stack = started(serde_json::from_str(&store).unwrap()).await;
+    println!("\nREADY");
+    let (tell, mut told) = tokio::sync::mpsc::unbounded_channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines() {
+            tell.send(line.unwrap()).unwrap();
+        }
+    });
+    while let Some(key) = told.recv().await {
+        let there = &stack.persistence;
+        there.pull_changes().await.unwrap();
+        let mut entry = stack.directory.entry_at(REALM, &key).unwrap();
+        lock(&mut entry);
+        let dn = entry.dn.clone();
+        stack.directory.put(REALM, entry);
+        there.directory_changed(Some(&dn));
+        there.flush().await.unwrap();
+        println!("\nLOCKED");
+    }
+}
+
+struct Other {
+    child: tokio::process::Child,
+    lines: tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+}
+
+impl Other {
+    async fn start(store: &Json) -> Other {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "standing_tests::the_other_node", "--nocapture"])
+            .env(CHILD, store.to_string())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let mut other = Other { child, lines };
+        other.says("READY").await;
+        other
+    }
+
+    async fn says(&mut self, what: &str) {
+        let wait = async {
+            while self.lines.next_line().await.unwrap().unwrap() != what {}
+        };
+        let done = tokio::time::timeout(Duration::from_secs(60), wait).await;
+        done.unwrap_or_else(|_| panic!("the other node never said {what}"));
+    }
+
+    async fn locks(&mut self, key: &str) {
+        let to = self.child.stdin.as_mut().unwrap();
+        to.write_all(format!("{key}\n").as_bytes()).await.unwrap();
+        self.says("LOCKED").await;
+    }
+}
+
+/// ANOTHER NODE COMMITS THE LOCK, before the caller asks at the door and
+/// after, over one database: nothing of the caller's is kept. The change log
+/// brings nothing here by itself, so it is the end that reads it.
+async fn another_node_locks_the_caller(database: Database) {
+    let kek =
+        std::env::temp_dir().join(format!("sts-standing-kek-{database:?}"));
+    // The same at every run: the store keeps what it sealed.
+    std::fs::write(&kek, "00".repeat(32)).unwrap();
+    let Some(store) = store(database, kek.to_str().unwrap()) else {
+        return;
+    };
+    let w = world_of(started(store.clone()).await);
+    let mut other = Other::start(&store).await;
+    let key = format!("uid=ann,ou=users,{}", w.base).to_lowercase();
+    let there = &w.stack.persistence;
+    for before in [false, true] {
+        for door in DOORS {
+            there.pull_changes().await.unwrap();
+            w.everybody();
+            there.directory_changed(None);
+            there.flush().await.unwrap();
+            let bearer = w.admin_token("ann").await;
+            assert!(!locked(&w, "ann") && !locked(&w, "bob"));
+            let asked = w.through(door, &bearer);
+            let locks = other.locks(&key);
+            let (kept, said) = if before {
+                let (kept, (), said) = w.around(async {}, locks, asked).await;
+                (kept, said)
+            } else {
+                let (kept, said, ()) = w.around(asked, locks, async {}).await;
+                (kept, said)
+            };
+            let what = format!("{database:?}, {door}, first {before}");
+            if before {
+                // The request's own read of the log brought the lock.
+                let refused = (400..500).contains(&said.status);
+                assert!(refused, "{what}: {said:?}");
+            } else {
+                assert_eq!(said.status, 200, "{what}: let in: {said:?}");
+                assert!(!w.is_kept(door, &said), "{what}");
+                assert!(!kept, "{what}");
+            }
+            assert!(locked(&w, "ann"), "{what}: the lock is here now");
+            let again = w.through(door, &bearer).await;
+            assert!((400..500).contains(&again.status), "{what}: {again:?}");
+        }
+    }
+    w.stack.stop().await;
+    std::fs::remove_file(kek).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn another_node_locks_the_caller_postgres() {
+    another_node_locks_the_caller(Database::Services).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn another_node_locks_the_caller_mariadb() {
+    another_node_locks_the_caller(Database::Mariadb).await;
 }

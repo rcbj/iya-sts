@@ -78,10 +78,21 @@ impl Committer for Commits {
         let me = self.0.clone();
         Box::pin(async move {
             let (tell, told) = oneshot::channel();
-            me.waiting().push(Waiting { work, tell });
             let Some(persistence) = me.persistence.upgrade() else {
                 return Err(Refusal::not_stored("the store has stopped"));
             };
+            // Whether somebody may still act is asked of what every node has
+            // committed, not of what has reached this one by its next pull.
+            // Before the turn, which applying a change takes.
+            if !work.provided.is_empty() {
+                let read = persistence.sync_now().await;
+                if read.is_some_and(|r| r.coordinating && !r.caught_up) {
+                    return Err(Refusal::not_stored(
+                        "what other nodes committed could not be read",
+                    ));
+                }
+            }
+            me.waiting().push(Waiting { work, tell });
             // Whoever has the turn first commits for everybody waiting; the
             // others find their answer there.
             {
