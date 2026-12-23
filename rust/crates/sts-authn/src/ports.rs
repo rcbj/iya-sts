@@ -34,12 +34,23 @@ pub struct Request {
     pub address: String,
     /// The sign-in form's `device_fp`, where it posted one (#62 P6).
     pub device_fp: String,
+    /// The client certificate of the connection, for the device it may be
+    /// a key of. One that is refused on revocation is not here.
+    pub certificate: Option<PresentedCertificate>,
     /// The address as express's `req.url` holds it once the realm prefix
     /// is off: the path and its query. What a selection ticket is bound to
     /// (#561) and taken off ([`crate::Sessions::spend_account_ticket`]).
     pub url: String,
     /// What the account set's doors leave on the request (#561).
     pub accounts: AccountMarks,
+}
+
+/// A client certificate the handshake proved the key of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PresentedCertificate {
+    pub der: std::sync::Arc<Vec<u8>>,
+    /// Whether its chain verified (`mtls.peerVerified()`).
+    pub verified: bool,
 }
 
 /// A protocol's hint about which account a request is for (#561,

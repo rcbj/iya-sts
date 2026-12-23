@@ -21,8 +21,8 @@
 //!   caller.
 //!
 //! `/nonce`'s rows are kept in `devices.challenges`, Node's store and
-//! shape, declared here until the device register is ported (it is the
-//! `csr-attestation` purpose of `device_enrolment.ts`'s challenges).
+//! shape, declared here (the `csr-attestation` purpose of
+//! `device_enrolment.ts`'s challenges); the register of devices spends them.
 
 pub mod codec;
 
@@ -77,6 +77,13 @@ impl EstStore {
         EstStore {
             challenges: RealmMap::new(lifecycle, handles, spec),
         }
+    }
+
+    /// The store itself, which the device register's own challenges are
+    /// rows of too.
+    // A hot path, a handle's copy: no span.
+    pub fn challenges(&self) -> RealmMap<Json> {
+        self.challenges.clone()
     }
 }
 
@@ -658,6 +665,8 @@ impl Est {
                 key_source: "client".into(),
                 key_alg: csr.key_alg.clone(),
                 via: "est:simpleenroll".into(),
+                attestations: csr.attestations.clone(),
+                attestation_session: Est::nonce_handle_of(req),
                 ..Default::default()
             })
             .await;

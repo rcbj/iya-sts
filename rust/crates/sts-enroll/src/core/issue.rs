@@ -41,6 +41,31 @@ pub struct IssueSpec {
     pub key_alg: String,
     pub via: String,
     pub replaces: String,
+    /// The request's id-aa-attestation values, a device's alone.
+    pub attestations: Vec<Vec<u8>>,
+    /// The handle in EST's nonce cookie.
+    pub attestation_session: String,
+}
+
+impl IssueSpec {
+    /// Who asks, by name.
+    // A hot path: every record names them; no span.
+    pub(super) fn actor(&self) -> String {
+        self.principal
+            .as_ref()
+            .map(|by| by.id.clone())
+            .unwrap_or_default()
+    }
+
+    /// The door it came in by.
+    // A hot path: as above; no span.
+    pub(super) fn door(&self) -> &str {
+        if self.via.is_empty() {
+            &self.family
+        } else {
+            &self.via
+        }
+    }
 }
 
 /// `issue()`'s answer: the PUBLIC record, the entry, and whether it was
@@ -136,7 +161,8 @@ pub fn subject_for(entry: &Entry, names: &[(String, String)]) -> Vec<Json> {
     }
 }
 
-fn clipped(text: &str, n: usize) -> String {
+// A hot path, a slice of a text: no span.
+pub(super) fn clipped(text: &str, n: usize) -> String {
     // `String(x).slice(0, n)`: UTF-16 units.
     let units: Vec<u16> = text.encode_utf16().take(n).collect();
     String::from_utf16_lossy(&units)
@@ -593,14 +619,7 @@ impl Core {
             return Err(retiring);
         }
         if asked.profile == DEVICE_PROFILE {
-            // `issueForDevice()` is not ported: there is no device register
-            // in this runtime to keep the certificate on.
-            return Err(Refusal::new(
-                codes::STS_ENROLL_0011,
-                503,
-                "No directory is loaded in this process, so there is no entry a certificate \
-                 could be issued for or kept on.",
-            ));
+            return self.issue_for_device(asked).await;
         }
         let asked_profile = if asked.profile_defaulted {
             self.default_profile(family, asked.target.as_ref())
@@ -953,7 +972,8 @@ impl Core {
 
     /// `rsaFloorRefusal()`: a key under the floor is refused rather than
     /// certified into a certificate this realm would refuse.
-    fn rsa_floor_refusal(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn rsa_floor_refusal(
         &self,
         profile: &str,
         key_alg: &str,
@@ -1318,7 +1338,8 @@ impl Core {
 }
 
 /// The family as the `'static` use case id the authority takes.
-fn family_static(family: &str) -> &'static str {
+// A hot path, a constant's reading: no span.
+pub(super) fn family_static(family: &str) -> &'static str {
     match family {
         "acme" => "acme",
         "est" => "est",

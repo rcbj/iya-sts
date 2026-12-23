@@ -1411,6 +1411,9 @@ pub struct RuntimeParts {
     /// The audit log the session core's and the ceremonies' rows land in
     /// (`common/audit.js`); `None` writes them to the log.
     pub audit: Option<Arc<sts_audit::AuditLog>>,
+    /// The register of devices, asked which one a sign-in comes from;
+    /// `None` recognises none.
+    pub devices: Option<Arc<dyn authn_ports::Devices>>,
     /// Who hears of a changed or compromised credential: every door of
     /// this surface says it here.
     pub signals: Arc<dyn cred_ports::AccountSignals>,
@@ -1505,7 +1508,10 @@ impl SignInStack {
                 policy: unconfigured.clone(),
                 gate: Arc::new(SessionGate(parts.gate)),
                 credentials: checks,
-                devices: unconfigured.clone(),
+                devices: match &parts.devices {
+                    Some(devices) => devices.clone(),
+                    None => unconfigured.clone(),
+                },
                 records: match &parts.records {
                     Some(r) => r.clone(),
                     None => unconfigured.clone(),

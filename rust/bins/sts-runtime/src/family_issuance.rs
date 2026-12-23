@@ -7,8 +7,7 @@
 //! SAML 2.0, SAML 1.1, WS-Trust and WS-Federation ask through it.
 //!
 //! WHAT IS NOT BUILT YET REFUSES, where something would have been decided on
-//! it. There is no device register here, so nobody has a compliant device;
-//! conditional access that is turned on is answered by nobody; and no risk
+//! it. Conditional access that is turned on is answered by nobody; and no risk
 //! is assessed, so where its engines are enforced a person is refused
 //! unless the session carries an assessment a Node service made.
 //!
@@ -89,6 +88,7 @@ fn satisfied(
 
 /// What the gate asks beside the policies, in the ambient realm.
 struct Facts {
+    devices: Arc<crate::devices::Register>,
     engines: Arc<Engines>,
     apps: Arc<sts_registers::applications::ApplicationRegistry>,
     roles: Arc<sts_registers::roles::Roles>,
@@ -196,25 +196,24 @@ impl IssuanceFacts for Facts {
     fn risk(&self, _: &str, asked: &Json) -> Asked<Option<Json>> {
         Ok(self.risk_of_session(&asked["session"]))
     }
-    fn current_device(&self, _: &str, _: &Json) -> Asked<Option<Json>> {
-        Ok(None)
+    fn current_device(&self, realm: &str, fact: &Json) -> Asked<Option<Json>> {
+        Ok(self.devices.in_realm(realm, |all| all.current(fact)))
     }
-    fn admin_device_in_force(&self, _: &str) -> bool {
-        let asked = self
-            .settings
-            .value_of("devices.requireCompliantDeviceForAdmin");
-        match asked.as_str() {
-            "on" => true,
-            "off" => false,
-            _ => self.mode.requires_compliant_device_for_admin(),
-        }
+    fn admin_device_in_force(&self, realm: &str) -> bool {
+        self.devices.in_realm(realm, |all| all.admin_in_force())
     }
-    // Armed or not is the device register's to say. Without it the
-    // requirement holds wherever it is asked for.
     fn admin_device_enforced(&self, realm: &str) -> bool {
-        self.admin_device_in_force(realm)
+        self.devices.in_realm(realm, |all| all.admin_enforced())
     }
-    fn note_admin_allowed(&self, _: &str, _: &Json, _: Option<&Json>) {}
+    fn note_admin_allowed(
+        &self,
+        realm: &str,
+        asked: &Json,
+        device: Option<&Json>,
+    ) {
+        self.devices
+            .in_realm(realm, |all| all.note_admin_allowed(asked, device));
+    }
     fn is_application(&self, _: &str, name: &str) -> Asked<bool> {
         Ok(self.apps.get(name).is_some())
     }
@@ -444,6 +443,7 @@ impl Issuance {
         engines: Arc<Engines>,
     ) -> Issuance {
         let facts = Arc::new(Facts {
+            devices: deps.devices.clone(),
             apps: registers.apps.clone(),
             roles: registers.roles.clone(),
             dir: registers.dir.clone(),
