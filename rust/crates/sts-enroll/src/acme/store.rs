@@ -82,7 +82,9 @@ impl AcmeStore {
     /// service, as Node's `cellLocator.stamp()` adds none there).
     #[tracing::instrument(level = "trace")]
     pub fn new_id(bytes: usize) -> String {
-        b64u(&sts_crypto::random::random_bytes(bytes).unwrap_or_default())
+        b64u(&sts_crypto::random::or_stop(
+            sts_crypto::random::random_bytes(bytes),
+        ))
     }
 
     /// `createAccount(fields)`.

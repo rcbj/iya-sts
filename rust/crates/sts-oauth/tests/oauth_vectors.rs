@@ -546,6 +546,7 @@ async fn token_endpoint() {
                 claims: Arc::new(LocalClaims::default()),
                 dpop: dpop.clone(),
                 gated: Arc::new(sts_oauth::authorize::NoGatedScopes),
+                issuance: Arc::new(Issues),
                 people: Arc::new(NoPeople),
                 sessions: Arc::new(NoSessions),
                 limits: None,
@@ -553,10 +554,13 @@ async fn token_endpoint() {
                 used: None,
                 records: None,
                 requested: None,
+                custom: None,
                 delegation: None,
                 acts: None,
                 devices: None,
                 ciba: None,
+                consents: None,
+                offers: none_offered(),
             };
             let form: Vec<(String, String)> = case["form"]
                 .as_object()
@@ -688,4 +692,62 @@ async fn refresh_tokens_both_ways() {
         )
         .unwrap();
     }
+}
+
+/// Everything may be issued: what these vectors are about is asked after.
+struct Issues;
+impl sts_oauth::issuance::IssuanceGate for Issues {
+    fn check(
+        &self,
+        _: &sts_oauth::issuance::Question<'_>,
+    ) -> Result<(), sts_oauth::issuance::Refused> {
+        Ok(())
+    }
+    fn role_to_choose(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Result<(), sts_oauth::issuance::Refused> {
+        Ok(())
+    }
+}
+
+/// Credential Offers of which none was made.
+struct NoneOffered;
+impl sts_oauth::token_endpoint::pre_authorized::CredentialOffers
+    for NoneOffered
+{
+    fn redeem<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+    ) -> sts_oauth::token_endpoint::Awaited<
+        'a,
+        Result<
+            sts_oauth::token_endpoint::pre_authorized::Offered,
+            (sts_core::errors::ErrorCode, String),
+        >,
+    > {
+        Box::pin(async {
+            Err((
+                sts_core::errors::codes::STS_OAUTH_0207,
+                "Unknown or already-used pre-authorized code.".to_string(),
+            ))
+        })
+    }
+    fn answered(
+        &self,
+        _: &sts_oauth::token_endpoint::pre_authorized::Offered,
+        _: &str,
+    ) {
+    }
+}
+fn none_offered() -> sts_oauth::token_endpoint::pre_authorized::OffersSlot {
+    let slot = std::sync::OnceLock::new();
+    let filled: Arc<
+        dyn sts_oauth::token_endpoint::pre_authorized::CredentialOffers,
+    > = Arc::new(NoneOffered);
+    slot.set(filled).ok();
+    slot
 }

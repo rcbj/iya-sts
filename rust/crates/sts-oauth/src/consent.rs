@@ -86,6 +86,16 @@ pub trait ConsentDirectory: Send + Sync {
         attribute: &str,
         values: &[String],
     ) -> Result<bool, String>;
+    /// `removeConsentValues()` and `replaceConsentValues()`: `gone` taken
+    /// off and `added` put there, in one write; an attribute left with
+    /// nothing goes. `Ok(changed)`, or `Err(reason)`.
+    fn replace_values(
+        &self,
+        key: &str,
+        attribute: &str,
+        gone: &[String],
+        added: &[String],
+    ) -> Result<bool, String>;
     /// `subjectNameOf(sub)`: the name a `urn:uuid:` subject files under.
     fn name_for_subject(&self, sub: &str) -> String;
 }
@@ -249,6 +259,19 @@ impl ConsentRegister {
         s(meta.get("token_endpoint_auth_method")) == "none"
     }
 
+    /// `fapi.honoursGlobalConsent()` over `globalConsentsOf()`: the scopes
+    /// a global consent of the client answers.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn global_consents_in_force(
+        &self,
+        client_id: &str,
+    ) -> Vec<String> {
+        if self.fapi_v1() {
+            return Vec::new();
+        }
+        self.global_consents_of(client_id)
+    }
+
     /// `globalConsentsOf(clientId)`.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn global_consents_of(&self, client_id: &str) -> Vec<String> {
@@ -284,11 +307,7 @@ impl ConsentRegister {
         let client_id = client_id.trim();
         let wanted = Self::scopes_of(scope);
         let all = all || (!answered && self.always_asks(client_id));
-        let global = if !self.fapi_v1() {
-            self.global_consents_of(client_id)
-        } else {
-            Vec::new()
-        };
+        let global = self.global_consents_in_force(client_id);
         let held: Vec<Agreed> = self
             .consents_of(username)
             .into_iter()

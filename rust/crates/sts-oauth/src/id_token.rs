@@ -22,7 +22,7 @@
 //! sector, or ephemeral per authentication.
 //!
 //! WHAT IS NOT HERE, and what is answered meanwhile: ID Token encryption,
-//! the enterprise claims, `claims` requests, the Claims Providers, `cnf`
+//! the enterprise claims, the Claims Providers, `cnf`
 //! for `bound_key`, the device claims and `ds_hash`, and
 //! `oauth2.breakIdTokenNonce`.
 //!
@@ -48,10 +48,13 @@ pub struct CoreIdTokens {
     /// The client-facing subject; `None` tells every client the public
     /// one.
     pub pairwise: Option<Arc<crate::pairwise::PairwiseSubjects>>,
+    /// The realm's claim sets, which every ID Token is given.
+    pub custom: Option<Arc<dyn crate::custom_claims::CustomClaims>>,
 }
 
 /// `fapi.defaultSigningAlg()`: PS256 under FAPI 1.0 Advanced.
-fn fapi_default_alg(settings: &Settings) -> &'static str {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn fapi_default_alg(settings: &Settings) -> &'static str {
     if crate::authorization_servers::fapi_profile(settings) == "1-advanced" {
         "PS256"
     } else {
@@ -216,9 +219,9 @@ impl CoreIdTokens {
         p.insert("azp".into(), json!(client_id));
         p.insert(
             "jti".into(),
-            json!(sts_crypto::b64::encode(
-                &sts_crypto::random::random_bytes(16).unwrap_or_default()
-            )),
+            json!(sts_crypto::b64::encode(&sts_crypto::random::or_stop(
+                sts_crypto::random::random_bytes(16)
+            ))),
         );
         if let Some(amr) = issuing.get("amr").filter(|a| a.is_array()) {
             p.insert("amr".into(), amr.clone());
@@ -248,13 +251,32 @@ impl CoreIdTokens {
                 }
             }
         }
+        let context = crate::custom_claims::context_of(
+            base,
+            &p,
+            &user,
+            &s(issuing.get("grant")),
+            &sid,
+        );
+        if let Some(custom) = &self.custom {
+            let mut configured = custom.jwt_claims("id_token", &context);
+            sts_registers::claim_rows::gate(
+                &mut configured,
+                &s(issuing.get("scope")),
+                "ID Token",
+                &[],
+            );
+            p = crate::custom_claims::beneath(configured, p);
+        }
         // A claim THIS CLIENT asked for by name (OIDC Core 5.5's `id_token`
         // member) is the most specific statement of all, so it wins over
         // every layer below.
         if let Some(Json::Object(asked)) = issuing.get("requested_claims") {
-            for (k, v) in asked {
-                p.insert(k.clone(), v.clone());
+            let mut asked = asked.clone();
+            if let Some(custom) = &self.custom {
+                custom.release(&mut asked, &context, "requested claim(s)");
             }
+            p.extend(asked);
         }
         let access = s(issuing.get("access_token"));
         if !access.is_empty() {

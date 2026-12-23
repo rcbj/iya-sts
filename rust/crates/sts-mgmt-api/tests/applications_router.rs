@@ -207,6 +207,7 @@ fn app_with(
         console: Arc::new(sts_mgmt_api::console::NoConsole),
         families,
         acts: Arc::new(sts_mgmt_api::acts::ProcessCounter::default()),
+        connections: Arc::new(sts_mgmt_api::tls_connection::NoConnections),
         facts: ProcessFacts {
             config_file: None,
             defaults_file: String::new(),
@@ -348,6 +349,13 @@ async fn the_applications_operations_answer_within_their_models() {
             "/admin-api/applications/add-secret",
             Some(json!({ "application": "router-app" })),
             200,
+        ),
+        (
+            "POST",
+            "/admin-api/applications/reveal-secret",
+            Some(json!({ "application": "router-app",
+                         "secret": "scimClientPassword" })),
+            400,
         ),
         (
             "POST",

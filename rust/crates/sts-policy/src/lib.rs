@@ -26,12 +26,14 @@
 
 #![forbid(unsafe_code)]
 
+pub mod describe;
 pub mod js;
 pub mod kinds;
 pub mod ports;
 pub mod registry;
 pub mod selection;
 pub mod tables;
+pub mod view;
 
 use serde_json::Value;
 use sts_core::errors::ErrorCode;

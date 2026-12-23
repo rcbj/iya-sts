@@ -466,52 +466,75 @@ pub fn owned_operation_of(
     })
 }
 
+/// The members named, as `of` has them: one it lacks is left out, as
+/// `JSON.stringify` leaves out an `undefined`.
+fn those_present(
+    of: Option<&Json>,
+    names: &[&str],
+) -> serde_json::Map<String, Json> {
+    let held = |name: &&str| {
+        let one = of.and_then(|of| of.get(*name))?;
+        Some((name.to_string(), one.clone()))
+    };
+    names.iter().filter_map(held).collect()
+}
+
 /// `row.project(answer)`: what an owner's read is shown of the answer.
 #[tracing::instrument(level = "debug", skip(answer))]
 pub fn owner_projection(project: &str, answer: &Json) -> Option<Json> {
-    match project {
-        "role" => Some(serde_json::json!({ "role": answer.get("role") })),
+    let found = answer.get("found").is_some_and(|f| f == &Json::Bool(true));
+    let shown = match project {
+        "role" => those_present(Some(answer), &["role"]),
         "group" => {
-            let g = answer.get("group").filter(|g| !g.is_null());
-            Some(serde_json::json!({
-                "found": answer.get("found").is_some_and(|f| f == &Json::Bool(true)),
-                "group": g.map(|g| serde_json::json!({
-                    "dn": g.get("dn"), "cn": g.get("cn"),
-                    "description": g.get("description"),
-                    "members": g.get("members"),
-                    "memberCount": g.get("memberCount"),
-                    "owners": g.get("owners"), "maxOwners": g.get("maxOwners"),
-                })),
-                "membersPaging": answer.get("membersPaging"),
-            }))
+            let group = answer.get("group").filter(|g| !g.is_null());
+            let group = group.map(|group| {
+                those_present(
+                    Some(group),
+                    &[
+                        "dn",
+                        "cn",
+                        "description",
+                        "members",
+                        "memberCount",
+                        "owners",
+                        "maxOwners",
+                    ],
+                )
+            });
+            let mut out = serde_json::Map::new();
+            out.insert("found".into(), found.into());
+            out.insert("group".into(), group.map_or(Json::Null, Json::Object));
+            out.extend(those_present(Some(answer), &["membersPaging"]));
+            out
         }
         "application" => {
-            let mut fields = serde_json::Map::new();
-            for name in OWNER_APPLICATION_FIELDS {
-                if let Some(v) = answer.get("fields").and_then(|f| f.get(*name))
-                {
-                    fields.insert((*name).into(), v.clone());
-                }
-            }
             let page = answer.get("page");
-            Some(serde_json::json!({
-                "found": answer.get("found").is_some_and(|f| f == &Json::Bool(true)),
-                "identifier": answer.get("identifier"),
-                "name": answer.get("name"),
-                "description": answer.get("description"),
-                "kinds": answer.get("kinds"),
-                "protocols": answer.get("protocols"),
-                "fields": fields,
-                "owners": page.and_then(|p| p.get("owners")).cloned()
-                    .unwrap_or_else(|| serde_json::json!([])),
-                "maxOwners": page.and_then(|p| p.get("maxOwners")),
-            }))
+            let mut out = serde_json::Map::new();
+            out.insert("found".into(), found.into());
+            out.extend(those_present(
+                Some(answer),
+                &["identifier", "name", "description", "kinds", "protocols"],
+            ));
+            let owners = page.and_then(|p| p.get("owners")).cloned();
+            let fields =
+                those_present(answer.get("fields"), OWNER_APPLICATION_FIELDS);
+            out.insert("fields".into(), Json::Object(fields));
+            out.insert(
+                "owners".into(),
+                owners.unwrap_or_else(|| Json::Array(Vec::new())),
+            );
+            out.extend(those_present(page, &["maxOwners"]));
+            out
         }
-        "uma" => Some(serde_json::json!({
-            "owner": answer.get("owner").filter(|o| !o.is_null())
-        })),
-        _ => None,
-    }
+        "uma" => {
+            let owner = answer.get("owner").cloned();
+            [("owner".to_string(), owner.unwrap_or(Json::Null))]
+                .into_iter()
+                .collect()
+        }
+        _ => return None,
+    };
+    Some(Json::Object(shown))
 }
 
 /// What the gate decided.

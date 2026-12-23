@@ -1,0 +1,301 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! WHAT A PERSON DOES TO THE FACTORS THEY HOLD, at the portal and by an
+//! administrator: the authenticator app removed, a passkey removed or
+//! renamed, and a passkey in the words a page shows (`credentials.ts`).
+//!
+//! The hardware token inventory is not told of a passkey removed
+//! (`hardware_tokens.forgetCredential()`): no crate has it yet.
+
+use serde_json::{json, Value as Json};
+use sts_core::errors::codes;
+
+use super::{errors, trimmed, Credentials};
+use crate::js;
+use crate::webauthn::enrolment::{
+    default_key_name, is_user_handle, key_name, lane_user, suffixed,
+};
+use crate::Verdict;
+
+/// The most UTF-16 code units of a passkey's name.
+const MOST_NAME_UNITS: usize = 60;
+
+fn id_of(key: &Json) -> String {
+    js::string_or_empty(key.get("credentialId"))
+}
+
+fn no_store() -> Verdict {
+    errors(
+        codes::STS_AUTHN_0059,
+        "No credential store is installed.".into(),
+    )
+}
+
+/// `Credentials.keyKind(key)`: `{ kind, linkable, name, text }`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn key_kind(key: &Json) -> Json {
+    let held = |name: &str| {
+        let value = key.get(name).filter(|v| js::truthy(v));
+        value.map(js::string)
+    };
+    let label = held("label").unwrap_or_else(|| "security key".into());
+    let att = &key["attestation"];
+    let model = att.get("model").filter(|v| js::truthy(v));
+    let name = match model {
+        Some(model) if js::truthy_opt(att.get("trusted")) => {
+            format!("{label} ({})", js::string(model))
+        }
+        _ => label,
+    };
+    let (kind, linkable, text) = match held("attachment").as_deref() {
+        Some("platform") => ("platform", true, "built into a device"),
+        Some("cross-platform") => (
+            "roaming",
+            false,
+            "roaming — carried between devices (USB, NFC, Bluetooth or \
+             another phone)",
+        ),
+        _ => ("unreported", true, "not reported by your browser"),
+    };
+    json!({ "kind": kind, "linkable": linkable, "name": name, "text": text })
+}
+
+/// `Credentials.withoutUsername(key)`: `{ ready, text }`, whether the key
+/// can sign somebody in who typed no name.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn without_username(key: &Json) -> Json {
+    if !is_user_handle(&key["userHandle"]) {
+        return json!({ "ready": false,
+            "text": "no — it was created before passkeys could sign in \
+                     without a username; create it again to use it that way" });
+    }
+    match key["discoverable"].as_bool() {
+        Some(false) => json!({ "ready": false,
+            "text": "no — it is not stored on the authenticator, so the \
+                     browser cannot find it by itself" }),
+        Some(true) => json!({ "ready": true, "text": "yes" }),
+        None => json!({ "ready": true,
+            "text": "probably — the browser did not say whether it is \
+                     stored on the authenticator" }),
+    }
+}
+
+/// `Credentials.keyUpgradeHistory(key)` (#939), or null where it has none.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn key_upgrades(key: &Json) -> Json {
+    let has = |name: &str| js::truthy_opt(key.get(name));
+    if !has("upgradedAt") && !has("upgradedTo") && !has("previousCredentialId")
+    {
+        return Json::Null;
+    }
+    let at = js::number_opt(key.get("upgradedAt"));
+    let text = |name: &str| js::string_or_empty(key.get(name));
+    let mode = if !has("previousCredentialId") {
+        ""
+    } else if key["upgradeMode"] == json!("alongside") {
+        "alongside"
+    } else {
+        "replace"
+    };
+    json!({ "upgradedAt": js::num(if at.is_nan() { 0.0 } else { at }),
+            "mode": mode,
+            "previousAlgorithm": text("previousAlgorithm"),
+            "previousCredentialId": text("previousCredentialId"),
+            "upgradedTo": text("upgradedTo") })
+}
+
+/// `Credentials.laneSignalUser(username, display, lane, keys)` (#643): the
+/// names a credential manager is told. The post-quantum lane's say the
+/// algorithm where every key of the lane uses the one.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn lane_signal_user(
+    username: &str,
+    display: &str,
+    lane: &str,
+    keys: &[Json],
+) -> Json {
+    let mut names: Vec<String> = keys
+        .iter()
+        .map(Credentials::key_algorithm)
+        .filter(|algorithm| algorithm["lane"] == json!("pqc"))
+        .map(|algorithm| js::string_or_empty(algorithm.get("name")))
+        .collect();
+    names.sort();
+    names.dedup();
+    let numbered = |name: &str| {
+        name.strip_prefix("ML-DSA-").is_some_and(|n| {
+            !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit())
+        })
+    };
+    match names.as_slice() {
+        [one] if lane == "pqc" && numbered(one) => suffixed(
+            username,
+            display,
+            &format!("+{}", one.to_lowercase()),
+            &format!(" ({one})"),
+        ),
+        _ => lane_user(username, display, lane),
+    }
+}
+
+impl Credentials {
+    /// `removeTotp(username)`.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn remove_totp(&self, username: &str) -> Verdict {
+        let Some(directory) = &self.d.directory else {
+            return no_store();
+        };
+        let name = trimmed(username);
+        self.abandon_totp_enrolment(&name);
+        if self.totp_of(&name).is_none() {
+            return errors(
+                codes::STS_AUTHN_0076,
+                format!("No authenticator app is enrolled for {name}."),
+            );
+        }
+        if let Err(e) = directory.write_totp(&name, None) {
+            return errors(
+                codes::STS_AUTHN_0073,
+                format!("The credential store refused the write: {e}"),
+            );
+        }
+        tracing::info!(
+            "credentials: the authenticator enrolment for {name} was \
+             removed. That account is down to one factor."
+        );
+        Verdict::of(json!({ "ok": true, "username": name }))
+    }
+
+    /// `removeBackupCodes(username)`: the set is cleared and nothing issues
+    /// another; the person generates one themselves.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn remove_backup_codes(&self, username: &str) -> Verdict {
+        let Some(directory) = &self.d.directory else {
+            return no_store();
+        };
+        let name = trimmed(username);
+        if !self.holds_backup_codes(&name) {
+            return errors(
+                codes::STS_AUTHN_0087,
+                format!("No recovery codes have been issued for {name}."),
+            );
+        }
+        if let Err(e) = directory.write_backup_codes(&name, None) {
+            return errors(
+                codes::STS_AUTHN_0081,
+                format!("The credential store refused the write: {e}"),
+            );
+        }
+        tracing::info!(
+            "credentials: the recovery codes for {name} were cleared."
+        );
+        Verdict::of(json!({ "ok": true, "username": name }))
+    }
+
+    fn write_keys(&self, name: &str, keys: &[Json]) -> Result<(), Verdict> {
+        let Some(directory) = &self.d.directory else {
+            return Err(no_store());
+        };
+        let rows: Vec<String> = keys.iter().map(Json::to_string).collect();
+        let written = directory.replace_webauthn(name, &rows);
+        written.map(|_| ()).map_err(|e| {
+            errors(
+                codes::STS_AUTHN_0068,
+                format!("The credential store refused the write: {e}"),
+            )
+        })
+    }
+
+    /// `removeKey(username, credentialId, { lost })`: never the only way in,
+    /// unless it was reported lost. A key a later one may have replaced
+    /// (`possiblyReplacedBy`) counts as no way in.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn remove_key(
+        &self,
+        username: &str,
+        credential_id: &str,
+        lost: bool,
+    ) -> Verdict {
+        if self.d.directory.is_none() {
+            return no_store();
+        }
+        let name = trimmed(username);
+        let keys = self.keys_of(&name);
+        let held = keys.len();
+        let kept: Vec<Json> = keys
+            .into_iter()
+            .filter(|one| id_of(one) != credential_id)
+            .collect();
+        if kept.len() == held {
+            return errors(
+                codes::STS_AUTHN_0069,
+                format!("No security key of that id is enrolled for {name}."),
+            );
+        }
+        let is_way_in = self.d.policies.key_use_allowed("primary");
+        let still = kept
+            .iter()
+            .any(|one| !js::truthy_opt(one.get("possiblyReplacedBy")));
+        if is_way_in && !lost && !self.has_password(&name) && !still {
+            return errors(
+                codes::STS_AUTHN_0070,
+                format!(
+                    "That is the only way {name} can sign in — there is no \
+                     password and no other passkey. Set a password first, or \
+                     enrol another key."
+                ),
+            );
+        }
+        if let Err(refusal) = self.write_keys(&name, &kept) {
+            return refusal;
+        }
+        tracing::info!("credentials: a passkey was removed for {name}.");
+        Verdict::of(json!({ "ok": true, "remaining": kept.len() }))
+    }
+
+    /// `renameKey(username, credentialId, label)`; an empty name puts the
+    /// default one back.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn rename_key(
+        &self,
+        username: &str,
+        credential_id: &str,
+        label: &str,
+    ) -> Verdict {
+        if self.d.directory.is_none() {
+            return no_store();
+        }
+        let wanted = js::trim(label);
+        let long = wanted.encode_utf16().count() > MOST_NAME_UNITS;
+        if long || js::has_control(wanted) {
+            return errors(
+                codes::STS_AUTHN_0300,
+                "A passkey's name is at most 60 characters, with no control \
+                 characters."
+                    .into(),
+            );
+        }
+        let name = trimmed(username);
+        let mut keys = self.keys_of(&name);
+        let Some(found) = keys.iter_mut().find(|k| id_of(k) == credential_id)
+        else {
+            return errors(
+                codes::STS_AUTHN_0299,
+                format!("No passkey of that id is registered for {name}."),
+            );
+        };
+        let previous = key_name(found);
+        let now = if wanted.is_empty() {
+            default_key_name(found)
+        } else {
+            wanted.to_string()
+        };
+        found["label"] = json!(now);
+        if let Err(refusal) = self.write_keys(&name, &keys) {
+            return refusal;
+        }
+        tracing::info!("credentials: a passkey of {name} was renamed.");
+        Verdict::of(json!({ "ok": true, "label": now, "previous": previous }))
+    }
+}

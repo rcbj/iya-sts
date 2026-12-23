@@ -39,7 +39,9 @@ use sts_core::settings::Settings;
 use sts_crypto::jws::{verify_jws, ClaimChecks};
 use sts_crypto::jws_alg::Hash;
 use sts_crypto::keys::{JwsKey, KeyPolicy};
+use sts_crypto::xmldsig::XmlPolicy;
 
+use crate::assertion_grant::{AssertionIssuers, NoIssuers};
 use crate::token_endpoint::Awaited;
 
 /// RFC 7523 section 2.2's `client_assertion_type`.
@@ -261,9 +263,14 @@ pub enum Spent {
 /// One claim on the used-assertion history.
 #[derive(Debug, Clone)]
 pub struct AssertionClaim {
+    /// `jwt` or `saml`: identifiers of the two are not one space.
+    pub format: &'static str,
+    /// What it was presented as.
+    pub used_as: &'static str,
     pub issuer: String,
     pub identifier: String,
     pub client_id: String,
+    pub subject: String,
     /// When the row may go, ms.
     pub expires_at: i64,
 }
@@ -287,7 +294,8 @@ pub struct MemoryAssertionHistory {
 
 impl AssertionHistory for MemoryAssertionHistory {
     fn claim<'a>(&'a self, claim: &'a AssertionClaim) -> Awaited<'a, Spent> {
-        let key = format!("jwt|{}|{}", claim.issuer, claim.identifier);
+        let key =
+            format!("{}|{}|{}", claim.format, claim.issuer, claim.identifier);
         let mut held = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
         let spent = match held.entry(key) {
             Entry::Occupied(_) => {
@@ -539,6 +547,14 @@ pub struct KeysOf {
     pub bound: Vec<BoundSet>,
 }
 
+/// An encrypted element, opened.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OpenedXml {
+    pub xml: String,
+    /// The content encryption it arrived under.
+    pub algorithm: String,
+}
+
 /// A key out of an assertion's own `x5c`, whose chain reached this realm's
 /// authority (`keyFromChain()`), and whom that certificate names.
 #[derive(Clone)]
@@ -595,6 +611,34 @@ pub trait AssertionKeys: Send + Sync {
         });
         Box::pin(std::future::ready(refused))
     }
+    /// `decryptOwnElement()`: an encrypted element opened with a key of this
+    /// realm, or why none opens it.
+    fn open_xml<'a>(
+        &'a self,
+        _element: &'a str,
+    ) -> Awaited<'a, Result<OpenedXml, String>> {
+        let why = "this service holds no key it could be encrypted to";
+        Box::pin(std::future::ready(Err(why.to_string())))
+    }
+    /// What the realm accepts of an XML signature.
+    // Hot path: read per assertion, from the settings.
+    fn xml_policy(&self) -> XmlPolicy {
+        XmlPolicy::default()
+    }
+    /// The chain and the revocation of a certificate registered for RFC
+    /// 7522, asked once it has verified something. `who` registered it.
+    fn registered_certificate<'a>(
+        &'a self,
+        _pem: &'a str,
+        _chain: &'a [String],
+        _who: &'a str,
+    ) -> Awaited<'a, Result<(), AuthRefusal>> {
+        Box::pin(std::future::ready(Err(refusal(
+            codes::STS_PKI_0157,
+            "the registered certificate's trust chain could not be checked: \
+             no certificate authority is held.",
+        ))))
+    }
     /// `certificateNamesParty()`.
     fn names_client(&self, _key: &IssuedKey, _client_id: &str) -> bool {
         false
@@ -629,8 +673,10 @@ impl AssertionKeys for NoAssertionKeys {}
 pub struct ClientAuth {
     settings: Arc<Settings>,
     mode: Arc<Mode>,
-    history: Arc<dyn AssertionHistory>,
+    pub(crate) history: Arc<dyn AssertionHistory>,
     pub keys: Arc<dyn AssertionKeys>,
+    /// Who may assert about somebody.
+    pub(crate) issuers: Arc<dyn AssertionIssuers>,
     clock: Arc<dyn Clock>,
 }
 
@@ -654,11 +700,42 @@ impl ClientAuth {
             mode,
             history,
             keys,
+            issuers: Arc::new(NoIssuers),
             clock,
         }
     }
 
-    fn skew(&self) -> i64 {
+    /// With the parties the assertion grants take an assertion from. Until
+    /// it is told, nobody is one.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn with_issuers(
+        self,
+        issuers: Arc<dyn AssertionIssuers>,
+    ) -> ClientAuth {
+        ClientAuth { issuers, ..self }
+    }
+
+    /// A switch that is on unless it is set to `false`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn is_off(&self, key: &str) -> bool {
+        matches!(
+            self.settings.value_of(key),
+            sts_core::settings::SettingValue::Bool(false)
+        )
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn seconds(&self, key: &str) -> i64 {
+        self.settings.value_of(key).as_int().max(0)
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn now_s(&self) -> i64 {
+        self.clock.now_s()
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn skew(&self) -> i64 {
         self.settings
             .value_of("oauth2.clientAssertionSkewS")
             .as_int()
@@ -792,8 +869,47 @@ impl ClientAuth {
             "tls_client_auth" | "self_signed_tls_client_auth" => {
                 self.verify_certificate(ask, registered)
             }
-            "saml2_bearer"
-            | "attest_jwt_client_auth"
+            "saml2_bearer" => {
+                if ask.assertion.is_empty() {
+                    return Err(refusal(
+                        codes::STS_OAUTH_0023,
+                        format!(
+                            "this client authenticates with {method}, so the \
+                             request must carry client_assertion and \
+                             client_assertion_type={SAML_ASSERTION_TYPE} (RFC \
+                             7522 section 2.2)."
+                        ),
+                    ));
+                }
+                if ask.assertion_type != SAML_ASSERTION_TYPE {
+                    return Err(refusal(
+                        codes::STS_OAUTH_0024,
+                        format!(
+                            "client_assertion_type must be \
+                             \"{SAML_ASSERTION_TYPE}\" (RFC 7522 section \
+                             2.2). This request says \"{}\"{}.",
+                            ask.assertion_type,
+                            if ask.assertion_type == ASSERTION_TYPE {
+                                ", which is RFC 7523's JWT profile — this \
+                                 client is registered for the SAML 2.0 one"
+                            } else {
+                                ""
+                            }
+                        ),
+                    ));
+                }
+                memo.get_or(
+                    &[
+                        method,
+                        &ask.client_id,
+                        &ask.assertion_type,
+                        &ask.assertion,
+                    ],
+                    self.verify_saml_client(ask, registered),
+                )
+                .await
+            }
+            "attest_jwt_client_auth"
             | "attest_jwt_client_auth_dpop" => Err(refusal(
                 codes::STS_OAUTH_0025,
                 format!(
@@ -882,7 +998,8 @@ impl ClientAuth {
     /// The keys a client may have signed with, in Node's order: its
     /// registration, a certificate this realm issued, the document at its
     /// `jwks_uri`, and the sets an administrator bound to it.
-    async fn keys_for(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn keys_for(
         &self,
         client_id: &str,
         registered: &Json,
@@ -1236,6 +1353,9 @@ impl ClientAuth {
             }
         };
         let claim = AssertionClaim {
+            format: "jwt",
+            used_as: "client-authentication",
+            subject: client_id.to_string(),
             issuer: client_id.to_string(),
             identifier: jti.clone(),
             client_id: client_id.to_string(),

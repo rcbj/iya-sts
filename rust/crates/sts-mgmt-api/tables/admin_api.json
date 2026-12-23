@@ -23266,6 +23266,98 @@
      "years": 5
     }
    ],
+   "useCases": [
+    {
+     "id": "jose",
+     "label": "JOSE signing",
+     "scope": "realm",
+     "what": "The keys this realm signs JWTs with — the RSA key behind RS256, the four ECDSA curves, both Edwards curves, and the twelve post-quantum keys when they are made. What a client verifies against /oauth2/jwks."
+    },
+    {
+     "id": "xml",
+     "label": "XML signing",
+     "scope": "realm",
+     "what": "What signs an XML document: SAML 2.0 and 1.1 assertions and responses, WS-Federation, WS-Trust, and the per-service-provider metadata. It is a SEPARATE authority from the one above even though one RSA key does both jobs today — a relying party that trusts this service for SAML has not thereby said anything about its OAuth tokens, and two Issuing CAs are how that is sayable."
+    },
+    {
+     "id": "assertions",
+     "label": "Application assertions",
+     "scope": "realm",
+     "what": "The signing key pairs issued to APPLICATIONS for RFC 7521 and RFC 7523 — a client assertion, or a JWT bearer authorization grant. This is the Issuing CA this module had before the hierarchy grew the others, under a name that says which of the five it is."
+    },
+    {
+     "id": "tls",
+     "label": "TLS listeners",
+     "scope": "process",
+     "what": "The certificate served on LDAPS 636, on the main port when global.https is on, and on the embedded debugger's listener — the 8443 and 9443 listeners this use case is still named for were deleted on 2026-09-16. PROCESS-scoped because those sockets are: one certificate answers every realm, so a realm's Intermediate signing it would make one realm vouch for every other realm's front door."
+    },
+    {
+     "id": "cell",
+     "label": "Inter-cell channel",
+     "scope": "process",
+     "what": "The certificates the nodes of a service deployed as cells present to each other on the inter-cell channel (cells.port), as server and as client, each naming its cell in a urn:sts:cell: subjectAltName. Short-lived, re-minted by each node, and never recorded. A peer is accepted only with a leaf from this authority. Unused in single-cell mode."
+    },
+    {
+     "id": "spiffe",
+     "label": "SPIFFE authority",
+     "scope": "realm",
+     "what": "The X.509 authority every X509-SVID minted in this realm is signed by. REALM-scoped since 2026-09-11 — it was under the process Intermediate, self-signed and outside this tree entirely before that. The trust ANCHOR is unaffected by the move and that is the point: the bundle publishes the service Root, which every realm shares, so an SVID signed by any realm's authority verifies against one anchor while its chain still says which realm issued it."
+    },
+    {
+     "id": "pep-tls",
+     "label": "Remote PEP listeners",
+     "scope": "realm",
+     "what": "The certificates a remote XACML Policy Enforcement Point serves on its HTTPS listener. REALM-scoped because a remote PEP registers against one realm and enforces that realm's policy, so the authority vouching for its front door is that realm's. Issued to a REGISTERED PEP from /admin/xacml/peps or POST /admin-api/xacml/issue-pep-certificate; the private key is handed over once and this service keeps no copy."
+    },
+    {
+     "id": "realm-tls",
+     "label": "Custom listeners",
+     "scope": "realm",
+     "what": "The certificates a custom HTTPS listener presents (#472: listeners.custom for the service's, listeners.realm for a realm's own) when its definition names no certificate files, for its hostnames. REALM-scoped because a listener belongs to one realm — the default realm, for the service's. One per listener per node; the private key never leaves the node that serves it."
+    },
+    {
+     "id": "kdc",
+     "label": "Kerberos KDC (PKINIT)",
+     "scope": "realm",
+     "what": "The certificate this realm's KDC signs its PKINIT replies with (RFC 4556): id-pkinit-KPKdc in its extended key usage and the realm's ticket-granting service, krbtgt/REALM@REALM, in an id-pkinit-san. One per process, made when PKINIT is first used; the private key never leaves the process that made it."
+    },
+    {
+     "id": "acme",
+     "label": "ACME enrollment",
+     "scope": "realm",
+     "what": "Certificates issued over ACME (RFC 8555) at /enroll/acme, to a person or application entry an External Account Binding key was issued for. Every leaf names that entry in a urn:sts:person: (urn:sts:sa: for a service account) or urn:sts:application: subjectAltName."
+    },
+    {
+     "id": "est",
+     "label": "EST enrollment",
+     "scope": "realm",
+     "what": "Certificates issued over EST (RFC 7030) at /.well-known/est, to the entry a password, client secret or realm-issued client certificate authenticated, or — for an administrator — to the entry the request names. The one enrollment path on which this service may generate the key pair (/serverkeygen)."
+    },
+    {
+     "id": "scep",
+     "label": "SCEP enrollment",
+     "scope": "realm",
+     "what": "Certificates issued over SCEP (RFC 8894) at /enroll/scep, to the entry a single-use challenge password was issued for. The RA certificate SCEP encrypts requests to is a leaf of this CA too, with an RSA key because SCEP's key transport is RSA."
+    },
+    {
+     "id": "tls-client",
+     "label": "TLS client certificates",
+     "scope": "realm",
+     "what": "The TLS client certificates people issue themselves on the user portal: clientAuth, the person's urn:sts:person: name (a service account's urn:sts:sa:), and a private key handed over once as a PKCS#12. A certificate from this authority signs its holder in at GET /tls/sign-in on the main port, in this realm; a certificate from any other authority of this service does not, although every one of them chains to the same Root."
+    },
+    {
+     "id": "message-signing",
+     "label": "Message signing",
+     "scope": "realm",
+     "what": "The certificates a person or an application signs a WS-Trust request with (a WS-Security 1.1 signature over the SOAP Body and Timestamp): digitalSignature only, the holder's urn:sts:person:, urn:sts:sa: (a service account) or urn:sts:application: name, and a private key handed over once as a PKCS#12. Issued by an administrator from the console or /admin-api. A certificate from this authority authenticates its holder as the requester of a signed RST, in this realm; a TLS client certificate from this service does not, and this one signs nobody in over TLS."
+    },
+    {
+     "id": "policy-signing",
+     "label": "Policy export signing",
+     "scope": "realm",
+     "what": "The certificates a policy export from Directory → Policies is signed under (#1713): a fresh key per export, digitalSignature only, its certificate and this whole chain in the export's x5c. A realm importing the export trusts it at once when this is its own authority, and asks an administrator before it trusts another realm's, adding that realm's chain to its signer truststore for this use and no other."
+    }
+   ],
    "revocationNote": "PUBLISHED AND CONSULTED. Every certificate authority here signs a CRL (RFC 5280 section 5) and answers OCSP (RFC 6960), at /pki/crl/{scope}/{ca} and /pki/ocsp/{scope}/{ca}, and every certificate this service issues names its own over http and ldap. Anything replaced or rotated is put on the issuer's list as `superseded` automatically. WHAT A PRESENTED CERTIFICATE IS HELD TO: CONSULTED, SOFT-FAIL (pki.revocationCheck is auto, so the mode decides: development mode soft-fails). A presented certificate this service issued is looked up in its own register — the whole chain, including the tiers it did not send — and one from another authority, for a chain that verified, by the OCSP responder it names, falling back to the CRL it names, over http, https or ldaps, with delta CRLs merged, indirect CRLs read per issuer, a list's signer fetched from its caIssuers address where nothing here holds it, and a delegated responder's own status asked of its CRL. A REGISTERED certificate is checked the same way when it verifies a signature. A revoked certificate is refused; one whose status could not be established is accepted and reported. LDAPS 636 requests no client certificate. Removing the key pair from an application's entry is a THIRD thing again — it stops this service trusting an assertion signed with that key, and puts nothing on any list.",
    "revocationNoteProduct": "PUBLISHED AND CONSULTED. Every certificate authority here signs a CRL (RFC 5280 section 5) and answers OCSP (RFC 6960), at /pki/crl/{scope}/{ca} and /pki/ocsp/{scope}/{ca}, and every certificate this service issues names its own over http and ldap. Anything replaced or rotated is put on the issuer's list as `superseded` automatically. WHAT A PRESENTED CERTIFICATE IS HELD TO: CONSULTED, HARD-FAIL (pki.revocationCheck is auto, so the mode decides: product mode hard-fails). A presented certificate this service issued is looked up in its own register — the whole chain, including the tiers it did not send — and one from another authority, for a chain that verified, by the OCSP responder it names, falling back to the CRL it names, over http, https or ldaps, with delta CRLs merged, indirect CRLs read per issuer, a list's signer fetched from its caIssuers address where nothing here holds it, and a delegated responder's own status asked of its CRL. A REGISTERED certificate is checked the same way when it verifies a signature. A revoked certificate is refused; so is one whose status could not be fetched, verified or trusted as fresh, or that the responder does not know, and one whose only list or responder is at an address this service is configured not to dial (STS-PKI-0188 — the issuer published a list, and this service's own policy is what stopped it being read); and one — issued by a CA, without RFC 9608 noRevAvail — whose issuer names no list and no responder at all, which nobody could ever revoke (STS-PKI-0190, pki.revocationRequireDistributionPoint is auto). LDAPS 636 requests no client certificate. Removing the key pair from an application's entry is a THIRD thing again — it stops this service trusting an assertion signed with that key, and puts nothing on any list.",
    "residency": "The CA private keys are held in memory only. This service is in development mode, where key material is generated per start — a hierarchy built now is gone when this process exits.",

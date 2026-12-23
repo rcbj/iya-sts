@@ -373,13 +373,23 @@ fn facts_of(ssl: &SslRef) -> TlsFacts {
     let verify = ssl.verify_result();
     let presented = !peer_chain.is_empty();
     let authorized = presented && verify.as_raw() == 0;
+    let cipher = ssl
+        .current_cipher()
+        .and_then(|c| c.standard_name())
+        .unwrap_or("")
+        .to_string();
+    let session = ssl
+        .session()
+        .and_then(|s| s.to_der().ok())
+        .unwrap_or_default();
     TlsFacts {
+        group: sts_tls::key_exchange::group_of(
+            &session,
+            ssl.version_str(),
+            &cipher,
+        ),
         version: ssl.version_str().to_string(),
-        cipher: ssl
-            .current_cipher()
-            .and_then(|c| c.standard_name())
-            .unwrap_or("")
-            .to_string(),
+        cipher,
         alpn: ssl
             .selected_alpn_protocol()
             .map(|p| String::from_utf8_lossy(p).to_string()),
@@ -572,7 +582,9 @@ impl TlsListener {
             Offered::Unreadable => format!(
                 "{}|?{}",
                 self.label,
-                sts_crypto::random::random_token(None).unwrap_or_default()
+                sts_crypto::random::or_stop(sts_crypto::random::random_token(
+                    None
+                ))
             ),
         };
         if let Err(e) = sts_crypto::pq::set_connection_session_id_context(

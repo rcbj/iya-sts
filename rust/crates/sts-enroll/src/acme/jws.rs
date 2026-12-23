@@ -48,7 +48,8 @@ static NONCE_SECRET: LazyLock<String> = LazyLock::new(|| {
             return text;
         }
     }
-    let random = sts_crypto::random::random_bytes(32).unwrap_or_default();
+    let random =
+        sts_crypto::random::or_stop(sts_crypto::random::random_bytes(32));
     base64::engine::general_purpose::STANDARD.encode(random)
 });
 
@@ -689,7 +690,8 @@ fn nonce_mac(realm_id: &str, expires_s: u32, random: &[u8]) -> Vec<u8> {
 pub fn mint_nonce(realm_id: &str, lifetime_s: i64) -> String {
     let now_s = (sts_core::time::now_ms_f64() / 1000.0).floor() as i64;
     let expires = (now_s + lifetime_s.max(1)) as u32;
-    let random = sts_crypto::random::random_bytes(16).unwrap_or_default();
+    let random =
+        sts_crypto::random::or_stop(sts_crypto::random::random_bytes(16));
     let mut bytes = vec![NONCE_VERSION];
     bytes.extend_from_slice(&expires.to_be_bytes());
     bytes.extend_from_slice(&random);

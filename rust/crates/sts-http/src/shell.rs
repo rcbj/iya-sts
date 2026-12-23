@@ -43,6 +43,13 @@ pub const CARD_PATH: &str = "/web/card.css";
 /// The footer's stylesheet.
 pub const FOOTER_PATH: &str = "/web/footer.css";
 
+/// The check a shell runs before its own script (#2220).
+pub const CHECK_PATH: &str = "/web/browser-check.js";
+
+/// `WebDocLinks.browserSupport()`.
+const BROWSER_SUPPORT: &str = "https://rcbj.github.io/iya-sts/v1.2.x/\
+    browser-requirements.html#for-people-using-this-service";
+
 const VIEWPORT: &str = "width=device-width, initial-scale=1";
 
 /// The chooser's cookie (`PageLocale.COOKIE`).
@@ -69,6 +76,8 @@ pub struct Surfaces {
     pub catalogs: Arc<Catalogs>,
     pub version: VersionInfo,
     pub branding: Arc<Branding>,
+    /// What a realm lets a page say of the product and its build.
+    pub rules: crate::footer::Rules,
     pub locales: Arc<dyn LocaleDefaults>,
     /// Where the bytes each script path serves come from.
     pub scripts: ScriptBytes,
@@ -110,8 +119,87 @@ pub struct ShellSpec {
     pub branded: Option<bool>,
     /// The console escapes an apostrophe `&apos;`.
     pub apos: bool,
-    /// `false` only for a specification's own response (RFC 4559's).
+    /// `false` only for a specification's own response (RFC 4559's), which
+    /// carries no browser check either.
     pub footer: bool,
+    /// The surface asks before a link leaves this service (ASVS 5.0.0
+    /// 3.7.3), and is told which addresses are this service's own.
+    pub leaving_notice: bool,
+}
+
+/// `ShellDocument.said()`: a notice's message as HTML, in English where no
+/// catalog has it.
+#[tracing::instrument(level = "trace", skip_all)]
+pub fn said(
+    t: &i18n::Translator<'_>,
+    key: &str,
+    english: &str,
+    params: &[(&str, &str)],
+) -> String {
+    if t.has(key) {
+        crate::error_page::html(t, key, params)
+    } else {
+        english.to_string()
+    }
+}
+
+/// `ShellDocument.languageAttributes()`: a notice's language where it is
+/// not the document's. The language decides, not the region.
+fn language_attributes(t: &i18n::Translator<'_>, spec: &ShellSpec) -> String {
+    let language =
+        |tag: &str| tag.split('-').next().unwrap_or("").to_ascii_lowercase();
+    let locale = &t.negotiated.locale;
+    let mut out = String::new();
+    if !locale.is_empty()
+        && language(locale) != language(spec.lang.as_deref().unwrap_or("en"))
+    {
+        out.push_str(&format!(" lang=\"{}\"", escape_html(locale)));
+    }
+    let dir = if t.negotiated.rtl { "rtl" } else { "ltr" };
+    if dir != spec.dir.as_deref().unwrap_or("ltr") {
+        out.push_str(&format!(" dir=\"{dir}\""));
+    }
+    out
+}
+
+/// `ShellDocument.supportLink()`.
+fn support_link(t: &i18n::Translator<'_>) -> String {
+    format!(
+        "<p class=\"sts-browser-support\"><a href=\"{}\" rel=\"noopener \
+         noreferrer\">{}</a></p>",
+        escape_html(BROWSER_SUPPORT),
+        said(
+            t,
+            "browser.requirements",
+            "What this service needs from a browser",
+            &[]
+        )
+    )
+}
+
+/// `ShellDocument.unsupportedNotice()`: hidden until the check shows it.
+fn unsupported_notice(t: &i18n::Translator<'_>, spec: &ShellSpec) -> String {
+    format!(
+        "<div id=\"sts-browser-check\" role=\"alert\" hidden{}><div \
+         class=\"err\"><p><strong>{}</strong></p><p>{}<span \
+         id=\"sts-browser-missing\"></span></p>{}</div></div>",
+        language_attributes(t, spec),
+        said(
+            t,
+            "browser.unsupported.title",
+            "This browser cannot open this page",
+            &[]
+        ),
+        said(
+            t,
+            "browser.unsupported.text",
+            "This browser lacks features this page needs, so the page cannot \
+             be drawn. Use a current version of your browser, or another \
+             browser.",
+            &[]
+        ),
+        support_link(t)
+    )
 }
 
 /// How a shell is sent (`ServeOptions`).
@@ -192,7 +280,14 @@ impl Surfaces {
         let last = self.locales.default_locale_for(application, person);
         let default = i18n::canonical(&last);
         vec![
-            ("data-sts-version".into(), self.version.version.clone()),
+            (
+                "data-sts-version".into(),
+                if self.rules.shows_build() {
+                    self.version.version.clone()
+                } else {
+                    String::new()
+                },
+            ),
             (
                 "data-sts-lang".into(),
                 i18n::canonical(&cookie_of(request, LANG_COOKIE)),
@@ -207,7 +302,51 @@ impl Surfaces {
             ),
             (
                 "data-sts-build".into(),
-                crate::footer::build_id(&self.version),
+                crate::footer::build_key(&self.version),
+            ),
+        ]
+    }
+
+    /// `LeavingNotice.shellAttributes()`: this service's configured origins,
+    /// the hosts a link may go to unasked, and whether a Continue may be
+    /// remembered.
+    fn leaving_attributes(&self) -> Vec<(String, String)> {
+        let settings = &self.rules.settings;
+        let bases = ["global.publicBaseUrl", "debugger.publicBaseUrl"]
+            .map(|key| settings.value_of(key).as_str().trim().to_string());
+        let bases: Vec<&str> = bases.iter().map(String::as_str).collect();
+        let own: Vec<String> = origins_of(&bases)
+            .into_iter()
+            .filter(|origin| origin != "null")
+            .collect();
+        let trusts = settings
+            .value_of("security.leavingNoticeTrustsOutboundHosts")
+            .as_bool();
+        // The list's groups and ranges say which addresses may be dialled
+        // and name no host a link could go to.
+        let hosts: Vec<String> = settings
+            .value_of("security.outboundAllowedHosts")
+            .as_list()
+            .join(",")
+            .split(',')
+            .map(|one| one.trim().to_lowercase())
+            .filter(|one| {
+                trusts
+                    && !one.is_empty()
+                    && !one.contains('/')
+                    && !["private", "loopback", "link-local", "reserved"]
+                        .contains(&one.as_str())
+            })
+            .collect();
+        let remember = settings
+            .value_of("security.leavingNoticeRemember")
+            .as_bool();
+        vec![
+            ("data-sts-own-origins".into(), own.join(" ")),
+            ("data-sts-trusted-hosts".into(), hosts.join(",")),
+            (
+                "data-sts-leaving-remember".into(),
+                if remember { "on" } else { "" }.into(),
             ),
         ]
     }
@@ -241,12 +380,17 @@ impl Surfaces {
             let at = at.map_or(stylesheets.len(), |a| a + 1);
             stylesheets.insert(at, brand.1.clone());
         }
+        let t = self.translator(request, "", "");
         let footer = if spec.footer {
-            let t = self.translator(request, "", "");
-            crate::footer::html(Some(&t), &crate::footer::facts(&self.version))
+            let rules = Some(self.rules.clone());
+            crate::footer::html(
+                Some(&t),
+                &crate::footer::facts(&self.version, rules),
+            )
         } else {
             String::new()
         };
+        let checked = !refused && spec.footer;
         if !footer.is_empty() {
             stylesheets.push(FOOTER_PATH.to_string());
         }
@@ -260,6 +404,9 @@ impl Surfaces {
             },
         ));
         attributes.extend(brand.0);
+        if spec.leaving_notice {
+            attributes.extend(self.leaving_attributes());
+        }
         let attributes: String = attributes
             .iter()
             .filter(|(_, v)| !v.is_empty())
@@ -286,6 +433,13 @@ impl Surfaces {
         html.push_str(&esc(&spec.title));
         html.push_str("</title>");
         html.push_str(&links);
+        if checked {
+            html.push_str(&scripts.tag(
+                CHECK_PATH,
+                &self.scripts.for_path(CHECK_PATH),
+                true,
+            ));
+        }
         if !refused {
             html.push_str(&scripts.tag(
                 &esc(&spec.script),
@@ -295,11 +449,19 @@ impl Surfaces {
         }
         html.push_str("</head><body>");
         html.push_str(&spec.open);
+        if checked {
+            html.push_str(&unsupported_notice(&t, spec));
+        }
         match &spec.refusal {
             Some(refusal) => html.push_str(refusal),
             None => {
-                html.push_str("<noscript>");
+                html.push_str("<noscript");
+                html.push_str(&language_attributes(&t, spec));
+                html.push('>');
                 html.push_str(&spec.noscript);
+                if checked {
+                    html.push_str(&support_link(&t));
+                }
                 html.push_str("</noscript>");
                 html.push_str(&spec.loading);
             }

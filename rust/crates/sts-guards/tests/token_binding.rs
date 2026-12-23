@@ -14,7 +14,7 @@
 //! **A protected resource is never on this list.** It hands its verifier to
 //! `AccessToken::verified`, which is what the check recognizes.
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used)] // tests
 
 use regex::Regex;
 use sts_guards::{is_service_code, listed, ratchet, SourceFile, Workspace};

@@ -125,6 +125,25 @@ impl AuthnPort for SessionsPort {
         self.sessions.session_started_at(session) as f64
     }
 
+    fn session_ended(&self, session: &Value, now_ms: f64) -> bool {
+        !self
+            .sessions
+            .session_ended(Some(session), now_ms)
+            .is_empty()
+    }
+
+    fn session_lifetime_ms(&self) -> f64 {
+        self.sessions.session_lifetime_ms()
+    }
+
+    fn session_idle_timeout_ms(&self) -> f64 {
+        self.sessions.session_idle_timeout_ms()
+    }
+
+    fn device_binding_of(&self, session: &Value) -> Value {
+        self.sessions.device_binding_of(session)
+    }
+
     fn end_session_by_id(&self, id: &str, via: &str, entity: &str) -> bool {
         self.sessions.end_session_by_id(id, via, entity).is_some()
     }
@@ -436,6 +455,10 @@ impl StatsPort for TokensPort {
     fn revoke_artifact(&self, _record: &Value, _why: &str) -> bool {
         false
     }
+
+    fn issued_artifacts_of_kind(&self, _kind: &str) -> Vec<Value> {
+        Vec::new()
+    }
 }
 
 /// The families not in this runtime yet, answered as Node answers where
@@ -616,6 +639,14 @@ impl GnapPort for Unported {
     fn end_grant(&self, _grant: &Value, _opts: &Value) -> bool {
         false
     }
+
+    fn live_held_grants(&self) -> Vec<Value> {
+        Vec::new()
+    }
+
+    fn holder_key_of(&self, _grant: &Value) -> String {
+        String::new()
+    }
 }
 
 impl GrantsPort for Unported {
@@ -723,7 +754,8 @@ fn result_secret() -> Vec<u8> {
             return text.into_bytes();
         }
     }
-    let bytes = sts_crypto::random::random_bytes(32).unwrap_or_default();
+    let bytes =
+        sts_crypto::random::or_stop(sts_crypto::random::random_bytes(32));
     sts_crypto::b64::encode(&bytes).into_bytes()
 }
 
@@ -762,7 +794,8 @@ fn begin_with(
     settings: Arc<Settings>,
 ) -> Arc<dyn Fn(&Value) -> String + Send + Sync> {
     Arc::new(move |opts: &Value| {
-        let bytes = sts_crypto::random::random_bytes(18).unwrap_or_default();
+        let bytes =
+            sts_crypto::random::or_stop(sts_crypto::random::random_bytes(18));
         let id = sts_crypto::b64::encode(&bytes);
         let ttl = settings.value_of("authn.pendingTtlS").as_int().max(1) as f64
             * 1000.0;

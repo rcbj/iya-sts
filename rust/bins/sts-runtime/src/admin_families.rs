@@ -9,6 +9,7 @@
 //! handed over by [`AdminFamilies::install`] when the router is built.
 //!
 //! PORTED: `pki/build` (the realm's branch built, `buildScope()`),
+//! `pki/issue` and `pki/revoke` ([`key_pairs`]),
 //! `pki/revoke-certificate` and `pki/release-hold`; ACME's `create-eab`,
 //! `delete-eab`, `revoke-certificate`, `add-host-name` and
 //! `remove-host-name`; EST's `revoke-certificate`, `add-host-name` and
@@ -36,12 +37,20 @@ use std::sync::{Arc, OnceLock};
 #[path = "admin_family_views.rs"]
 pub(crate) mod views;
 
+#[path = "admin_key_pairs.rs"]
+mod key_pairs;
+
+#[path = "admin_pki_tree.rs"]
+mod pki_tree;
+
 use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::realm;
 use sts_enroll::core::{Entry, Refusal};
 use sts_enroll::ports::Monitor;
 use sts_mgmt_api::families::{Asked, FamilyPorts};
+use sts_mgmt_api::operations::OPERATIONS;
+use sts_mgmt_api::request::missing_members;
 use sts_mgmt_api::setup::Answered;
 use sts_pki::authority::hierarchy::BuildOptions;
 use sts_pki::authority::Authority;
@@ -86,6 +95,25 @@ fn text(body: &Json, key: &str) -> String {
         Some(Json::String(s)) => s.trim().to_string(),
         Some(other) => other.to_string(),
     }
+}
+
+/// The refusal of an act whose body lacks a member its operation requires;
+/// `None` where it has them all, or the act is none of this family's (which
+/// the act itself says).
+fn incomplete(asked: &Asked<'_>, code: ErrorCode) -> Option<Answered> {
+    let row = OPERATIONS.iter().find(|r| r.id == asked.operation_id)?;
+    let missing = missing_members(row, asked.body);
+    if missing.is_empty() {
+        return None;
+    }
+    Some(refused(
+        code,
+        vec![format!(
+            "The {} request is not acceptable: \"{}\" is required.",
+            asked.action,
+            missing.join("\", \"")
+        )],
+    ))
 }
 
 fn entry_of(body: &Json) -> Entry {
@@ -157,6 +185,23 @@ impl AdminFamilies {
             label
         };
         match asked.operation_id {
+            act @ ("issuePkiKeyPair" | "revokePkiKeyPair") => {
+                let (Some(apps), Some(enroll)) =
+                    (self.apps.get(), self.enroll.get())
+                else {
+                    return None;
+                };
+                let pairs = key_pairs::KeyPairs {
+                    authority: a,
+                    apps,
+                    people: &enroll.assertion_keys,
+                };
+                Some(if act == "issuePkiKeyPair" {
+                    pairs.issue(body)
+                } else {
+                    pairs.revoke(body)
+                })
+            }
             "buildPkiChain" => {
                 let mut options = BuildOptions::from_json(body);
                 if options.organisation.is_none() {
@@ -258,6 +303,9 @@ impl AdminFamilies {
         ];
         let body = asked.body;
         let actor = actor_of(asked);
+        if let Some(answered) = incomplete(asked, codes::STS_ACME_0091) {
+            return Some(answered);
+        }
         let core = &f.core;
         Some(match asked.action {
             "create-eab" => {
@@ -404,6 +452,9 @@ impl AdminFamilies {
         ];
         let body = asked.body;
         let actor = actor_of(asked);
+        if let Some(answered) = incomplete(asked, codes::STS_EST_0031) {
+            return Some(answered);
+        }
         let core = &f.core;
         let answered = match asked.action {
             "revoke-certificate" => {
@@ -500,6 +551,9 @@ impl AdminFamilies {
         // `scep_api.ts` hands `scepAction()` the actor `admin-api` whoever
         // the caller is: that is who a challenge is `createdBy`.
         let actor = "admin-api".to_string();
+        if let Some(answered) = incomplete(asked, codes::STS_SCEP_0061) {
+            return Some(answered);
+        }
         let core = &f.core;
         Some(match asked.action {
             "create-challenge" => {

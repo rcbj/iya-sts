@@ -133,6 +133,68 @@ fn is(found: &LazyLock<Option<Regex>>, text: &str) -> bool {
     found.as_ref().is_some_and(|p| p.is_match(text))
 }
 
+/// `APP_CLAIM_ATTRIBUTES`: where an application holds typed claims of its
+/// own for a set.
+#[tracing::instrument(level = "debug")]
+pub fn own_attribute_of(set: &str) -> Option<&'static str> {
+    Some(match set {
+        "access_token" => "oauthClaimsAccessToken",
+        "id_token" => "oauthClaimsIdToken",
+        "userinfo" => "oauthClaimsUserinfo",
+        "saml2" => "saml2CustomAttributes",
+        "saml11" => "saml11CustomAttributes",
+        "kerberos-pac" => "krb5ClaimsPac",
+        "gnap_access_token" => "gnapClaimsAccessToken",
+        _ => return None,
+    })
+}
+
+/// The sets an application may select directory attributes of its own for.
+pub const SELECTIONS: [&str; 6] = [
+    "access_token",
+    "id_token",
+    "userinfo",
+    "saml2",
+    "saml11",
+    "credential",
+];
+
+/// `APP_SELECTION_ATTRIBUTES`, and the credentials' own.
+#[tracing::instrument(level = "debug")]
+pub fn selection_attribute_of(set: &str) -> Option<&'static str> {
+    Some(match set {
+        "access_token" => "oauthClaimAttributesAccessToken",
+        "id_token" => "oauthClaimAttributesIdToken",
+        "userinfo" => "oauthClaimAttributesUserinfo",
+        "saml2" => "saml2ClaimAttributes",
+        "saml11" => "saml11ClaimAttributes",
+        "credential" => "vcCredentialClaimAttributes",
+        _ => return None,
+    })
+}
+
+/// `applicationClaimSet(id, application)`: an application's own typed claims
+/// for a set, or why what it holds is not usable.
+#[tracing::instrument(level = "debug", skip(view))]
+pub fn own_claims_of(id: &str, view: &Value) -> Result<Vec<Value>, String> {
+    let held = own_attribute_of(id).and_then(|name| view["fields"].get(name));
+    let raw = js::strings(held).into_iter().next().unwrap_or_default();
+    if raw.is_empty() {
+        return Ok(Vec::new());
+    }
+    let Ok(Value::Array(list)) = serde_json::from_str(&raw) else {
+        return Err("not a JSON array of claim rows".to_string());
+    };
+    let checked = check_entries(id, &list);
+    if checked.errors.is_empty() {
+        return Ok(checked.claims);
+    }
+    Err(format!(
+        "rows that are refused ({})",
+        checked.errors.join(" ")
+    ))
+}
+
 /// The set an id names.
 #[tracing::instrument(level = "debug")]
 pub fn set_of(id: &str) -> Option<&'static Set> {

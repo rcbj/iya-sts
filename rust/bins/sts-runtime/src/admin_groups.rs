@@ -15,11 +15,9 @@
 //!
 //! NOT PORTED, and what happens instead: the account observers a
 //! membership change tells (`noteMembershipChange()` — nothing observes in
-//! this runtime: no Shared Signals transmitter, no role cache); the audit
-//! row, which is logged as `LogAudit` logs every row here; the cluster's
-//! create claim (`runClaimed()`), since this runtime runs one process; and
-//! the four other group acts (`set-mail`, `set-policy`, `add-owner`,
-//! `remove-owner`), which stay unrouted and answer Express's 404.
+//! this runtime: no Shared Signals transmitter, no role cache); and the
+//! cluster's create claim (`runClaimed()`), since this runtime runs one
+//! process.
 
 use std::sync::{Arc, PoisonError};
 
@@ -32,6 +30,7 @@ use sts_ldap::service_dn::{
     escape_dn_value, is_under, name_usable_in_dn, normalize_dn, parent_dn,
     rdn_pairs, split_rdns, unescape_dn_value,
 };
+use sts_policy::selection::reference_problem;
 use sts_registers::applications::store::StoredApplication;
 use sts_registers::port as rp;
 
@@ -562,6 +561,8 @@ impl WriteRefusal {
 pub struct GroupWriter {
     pub dir: Arc<LiveDir>,
     pub settings: Arc<Settings>,
+    /// `None` for a writer whose caller records the act itself.
+    pub audit: Option<Arc<sts_audit::AuditLog>>,
 }
 
 impl GroupWriter {
@@ -669,7 +670,6 @@ impl rp::GroupWriter for GroupWriter {
                     .into(),
             );
         }
-        let realm_id = sts_core::realm::current_id();
         let outcome = {
             let mut tree =
                 self.dir.tree.lock().unwrap_or_else(PoisonError::into_inner);
@@ -856,12 +856,14 @@ impl rp::GroupWriter for GroupWriter {
             Ok(v) => v,
         };
         self.dir.write_back();
-        tracing::info!(
-            "audit: group.create {} in {} with {} member(s); {}",
-            dn,
-            realm_id,
-            members.len(),
-            note
+        let count = members.len();
+        self.record(
+            "group.create",
+            options,
+            &dn,
+            &format!("created the group {dn} with {count} member(s); {note}"),
+            json!({ "reason": note, "members": members.join(", "),
+                    "memberCount": count }),
         );
         // `written.entry`: `readGroupEntry()` of what was stored, its rule
         // and its resolved members with it.
@@ -1026,10 +1028,13 @@ impl rp::GroupWriter for GroupWriter {
             Ok(v) => v,
         };
         self.dir.write_back();
-        tracing::info!(
-            "audit: group.add-member {} was added to {}",
-            target,
-            dn
+        self.record(
+            "group.add-member",
+            options,
+            &dn,
+            &format!("{target} was added to {dn}"),
+            json!({ "member": target, "resolves": true,
+                    "attribute": "member", "membersNow": count }),
         );
         rp::Marked::plain(json!({
             "ok": true, "changed": true, "dn": dn, "member": target,
@@ -1041,47 +1046,470 @@ impl rp::GroupWriter for GroupWriter {
 
     fn set_group_mail(
         &self,
-        _group: &str,
-        _mail: &str,
-        _options: &Json,
+        group: &str,
+        mail: &str,
+        options: &Json,
     ) -> rp::Marked {
-        not_ported("set-mail")
+        let mail = mail.trim();
+        if group.trim().is_empty() {
+            return no_group_named();
+        }
+        if !mail.is_empty() && !mail_shaped(mail) {
+            return refused(
+                codes::STS_LDAP_0177,
+                format!(
+                    "\"{mail}\" is not an email address, so it cannot be the \
+                     group's mail attribute. Give one address, \
+                     local-part@domain, or none."
+                ),
+            );
+        }
+        let done =
+            self.set_one(group, ("mail", "address"), mail, options, |was| {
+                was == mail
+            });
+        let Changed { dn, before, entry } = match done {
+            Err(refusal) => return *refusal,
+            Ok(done) => done,
+        };
+        let Some(before) = before else {
+            let message = match mail {
+                "" => format!("{dn} has no address, as asked."),
+                _ => format!("{dn} already has the address {mail}."),
+            };
+            return rp::Marked::plain(json!({
+                "ok": true, "changed": false, "dn": dn, "mail": mail,
+                "message": message }));
+        };
+        let (summary, message) = match mail {
+            "" => (
+                format!("{dn} no longer has an address"),
+                format!("The address was removed from {dn}."),
+            ),
+            _ => (
+                format!("{dn} now has the address {mail}"),
+                format!("{dn} now has the address {mail}."),
+            ),
+        };
+        let detail = json!({ "mail": mail, "before": before });
+        self.record("group.set-mail", options, &dn, &summary, detail);
+        rp::Marked::plain(json!({
+            "ok": true, "changed": true, "dn": dn, "mail": mail,
+            "entry": entry, "message": message }))
     }
 
     fn set_group_policy(
         &self,
-        _group: &str,
-        _attribute: &str,
-        _policy: &str,
-        _options: &Json,
+        group: &str,
+        attribute: &str,
+        policy: &str,
+        options: &Json,
     ) -> rp::Marked {
-        not_ported("set-policy")
+        let wanted = policy.trim().to_lowercase();
+        if group.trim().is_empty() {
+            return no_group_named();
+        }
+        let reference = POLICY_REFERENCES
+            .iter()
+            .find(|(name, ..)| name.eq_ignore_ascii_case(attribute));
+        let Some((name, noun, ou)) = reference else {
+            let known: Vec<&str> =
+                POLICY_REFERENCES.iter().map(|(name, ..)| *name).collect();
+            return refused(
+                codes::STS_LDAP_0194,
+                format!(
+                    "\"{}\" is not an attribute by which a group names a \
+                     policy here. It is one of {}.",
+                    sts_policy::js::slice(attribute, 64),
+                    known.join(", ")
+                ),
+            );
+        };
+        // Read before the change: the console's writes run one at a time.
+        let choices = self.policy_choices(ou);
+        let given = Json::from(wanted.as_str());
+        if let Some(why) = reference_problem(&given, Some(&choices), name) {
+            return refused(codes::STS_LDAP_0195, why);
+        }
+        let done =
+            self.set_one(group, (name, "policy"), &wanted, options, |was| {
+                was.to_lowercase() == wanted
+            });
+        let Changed { dn, before, .. } = match done {
+            Err(refusal) => return *refusal,
+            Ok(done) => done,
+        };
+        let changed = before.is_some();
+        if let Some(before) = before {
+            let summary = match wanted.as_str() {
+                "" => format!("{dn} no longer names a {noun}"),
+                _ => format!("{dn} now names the {noun} {wanted}"),
+            };
+            let detail = json!({ "attribute": name, "value": wanted,
+                                 "before": before });
+            self.record("group.set-policy", options, &dn, &summary, detail);
+        }
+        rp::Marked::plain(json!({
+            "ok": true, "changed": changed, "dn": dn, "attribute": name,
+            "value": wanted }))
     }
 
     fn add_group_owner(
         &self,
-        _group: &str,
-        _owner: &str,
-        _options: &Json,
+        group: &str,
+        owner: &str,
+        options: &Json,
     ) -> rp::Marked {
-        not_ported("add-owner")
+        let wanted = owner.trim();
+        let done = self.change_owners(group, options, |reads, stored| {
+            if wanted.is_empty() {
+                return Err(refused(
+                    codes::STS_LDAP_0134,
+                    "Who? Send `owner` with a person (a username or DN) or a \
+                     group (its cn or DN) of this realm."
+                        .into(),
+                ));
+            }
+            let (kind, owner, name) = reads.owner_of(wanted);
+            if kind.is_empty() {
+                return Err(refused(
+                    codes::STS_LDAP_0135,
+                    format!(
+                        "\"{}\" names no person and no group in this realm. \
+                         An owner answers for the group, so it must name \
+                         somebody.",
+                        sts_policy::js::slice(wanted, 128)
+                    ),
+                ));
+            }
+            let dn = &stored.dn;
+            let key = normalize_dn(Some(&owner));
+            if key == normalize_dn(Some(dn)) {
+                return Err(refused(
+                    codes::STS_LDAP_0136,
+                    format!("{dn} cannot own itself."),
+                ));
+            }
+            let mut owners: Vec<String> = reads
+                .owners_of(stored)
+                .iter()
+                .map(|one| one["dn"].as_str().unwrap_or("").to_string())
+                .collect();
+            let said = if name.is_empty() { &owner } else { &name };
+            if owners.iter().any(|o| normalize_dn(Some(o)) == key) {
+                return Ok(Owners {
+                    now: None,
+                    summary: String::new(),
+                    message: format!("{said} was already an owner of {dn}."),
+                    detail: json!({}),
+                    owner,
+                });
+            }
+            if owners.len() >= MAX_GROUP_OWNERS {
+                return Err(refused(
+                    codes::STS_LDAP_0137,
+                    format!(
+                        "{dn} already names {} owners, the most a group may \
+                         name ({MAX_GROUP_OWNERS}). Name a group of them \
+                         instead.",
+                        owners.len()
+                    ),
+                ));
+            }
+            owners.push(owner.clone());
+            Ok(Owners {
+                summary: format!("{owner} was made an owner of {dn}"),
+                message: format!("{said} is now an owner of {dn}."),
+                detail: json!({ "ownersNow": owners.len(), "owner": owner,
+                                "kind": kind }),
+                now: Some(owners),
+                owner,
+            })
+        });
+        self.owners_answer("group.add-owner", options, done)
     }
 
     fn remove_group_owner(
         &self,
-        _group: &str,
-        _owner: &str,
-        _options: &Json,
+        group: &str,
+        owner: &str,
+        options: &Json,
     ) -> rp::Marked {
-        not_ported("remove-owner")
+        let wanted = owner.trim();
+        let done = self.change_owners(group, options, |_, stored| {
+            let held = stored.values("owner");
+            let key = normalize_dn(Some(wanted));
+            let kept: Vec<String> = held
+                .iter()
+                .filter(|dn| normalize_dn(Some(dn)) != key)
+                .cloned()
+                .collect();
+            let dn = &stored.dn;
+            if wanted.is_empty() || kept.len() == held.len() {
+                return Err(refused(
+                    codes::STS_LDAP_0138,
+                    format!(
+                        "\"{}\" is not one of {dn}'s owners.",
+                        sts_policy::js::slice(wanted, 128)
+                    ),
+                ));
+            }
+            Ok(Owners {
+                summary: format!("{wanted} is no longer an owner of {dn}"),
+                message: format!("{wanted} is no longer an owner of {dn}."),
+                detail: json!({ "ownersNow": kept.len(), "owner": wanted }),
+                now: Some(kept),
+                owner: wanted.to_string(),
+            })
+        });
+        self.owners_answer("group.remove-owner", options, done)
     }
 }
 
-/// An act not routed here (its operation answers Express's 404 before it
-/// gets this far); answered rather than left unimplemented.
-fn not_ported(action: &str) -> rp::Marked {
+/// `GROUP_POLICY_REFERENCES`: the attribute, the policy's noun and the
+/// container its named policies are in.
+const POLICY_REFERENCES: [(&str, &str, &str); 6] = [
+    ("stsPasswordPolicy", "password policy", "passwordPolicies"),
+    ("stsAuthnPolicy", "authentication policy", "authnPolicies"),
+    ("stsPasskeyPolicy", "passkey policy", "passkeyPolicies"),
+    ("stsLocalePolicy", "locale policy", "localePolicies"),
+    (
+        "stsAttributePolicy",
+        "attribute policy",
+        "attributePolicies",
+    ),
+    (
+        "stsPostLoginPolicy",
+        "post-login policy",
+        "postLoginPolicies",
+    ),
+];
+
+/// What a change to one attribute of a group left: `before` is the value
+/// it replaced, `None` where the group held the asked value already.
+struct Changed {
+    dn: String,
+    before: Option<String>,
+    entry: Json,
+}
+
+/// What an act on a group's owners decided: the owners to write (`None`
+/// to write nothing) and what to say about it.
+struct Owners {
+    now: Option<Vec<String>>,
+    owner: String,
+    summary: String,
+    message: String,
+    detail: Json,
+}
+
+/// An act on a group's owners, done: the group, its owners as they are
+/// listed now, and what was decided.
+type OwnersDone = Result<(String, Vec<Json>, Owners), Box<rp::Marked>>;
+
+fn no_group_named() -> rp::Marked {
     refused(
-        codes::STS_ADMIN_0500,
-        format!("groups/{action} is not ported to this runtime yet."),
+        codes::STS_LDAP_0042,
+        "Which group? Send `group` with its `cn` or its whole DN.".into(),
     )
+}
+
+/// The entry's attributes without the operational ones and `but`.
+fn attributes_but(stored: &Entry, but: &str) -> Vec<(String, Vec<String>)> {
+    let mut held: Vec<(String, Vec<String>)> = stored
+        .attributes
+        .iter()
+        .filter(|(n, _)| !OPERATIONAL.contains(&n.as_str()) && *n != but)
+        .map(|(n, v)| (n.clone(), v.clone()))
+        .collect();
+    held.sort();
+    held
+}
+
+impl GroupWriter {
+    fn no_realm() -> Box<rp::Marked> {
+        Box::new(refused(
+            codes::STS_LDAP_0008,
+            "This realm has no directory.".into(),
+        ))
+    }
+
+    /// The names a reference may hold: the realm's named policies there.
+    fn policy_choices(&self, ou: &str) -> Vec<String> {
+        let mut out = vec![sts_policy::selection::DEFAULT_NAME.to_string()];
+        let realm = sts_core::realm::current_id();
+        let rows = self.dir.container(&realm, ou).map(|(_, rows)| rows);
+        for one in rows.iter().flat_map(|rows| rows.iter()) {
+            let name = one.first("cn").unwrap_or("").trim().to_lowercase();
+            if !name.is_empty() && !out.contains(&name) {
+                out.push(name);
+            }
+        }
+        out
+    }
+
+    /// One attribute of a group set to `value`, or removed for `""`.
+    fn set_one(
+        &self,
+        group: &str,
+        (attribute, what): (&str, &str),
+        value: &str,
+        options: &Json,
+        same: impl Fn(&str) -> bool,
+    ) -> Result<Changed, Box<rp::Marked>> {
+        let wanted = group.trim();
+        let key = attribute.to_lowercase();
+        let done = {
+            let mut tree = self.dir.tree();
+            let r = self.realm_of(&tree).ok_or_else(Self::no_realm)?;
+            let reads = Groups { tree: &tree, r };
+            let dn = if dn_shaped(wanted) {
+                wanted.to_string()
+            } else {
+                reads.group_dn_for(wanted)
+            };
+            let stored = tree
+                .get(r, &dn)
+                .filter(|e| !reads.rule(e).is_empty())
+                .cloned()
+                .ok_or_else(|| {
+                    Box::new(refused(
+                        codes::STS_LDAP_0050,
+                        format!("There is no group at {dn}."),
+                    ))
+                })?;
+            let before = stored.first(&key).unwrap_or("").to_string();
+            let dn = stored.dn.clone();
+            if same(&before) {
+                return Ok(Changed {
+                    dn,
+                    before: None,
+                    entry: Json::Null,
+                });
+            }
+            let mut attributes = attributes_but(&stored, &key);
+            if !value.is_empty() {
+                attributes
+                    .push((attribute.to_string(), vec![value.to_string()]));
+            }
+            let origin = options["origin"].as_str().unwrap_or("console");
+            self.write(&mut tree, r, &dn, attributes, origin).map_err(
+                |why| not_written(&why, &format!("The {what}"), &dn),
+            )?;
+            let entry = Groups { tree: &tree, r }.read_group_entry(&dn);
+            Changed {
+                dn,
+                before: Some(before),
+                entry: entry.unwrap_or(Json::Null),
+            }
+        };
+        self.dir.write_back();
+        Ok(done)
+    }
+
+    /// `groupForOwners()`, the decision, and `writeGroupOwners()`.
+    fn change_owners(
+        &self,
+        group: &str,
+        options: &Json,
+        decide: impl Fn(&Groups<'_>, &Entry) -> Result<Owners, rp::Marked>,
+    ) -> OwnersDone {
+        let wanted = group.trim();
+        if wanted.is_empty() {
+            return Err(Box::new(no_group_named()));
+        }
+        let mut tree = self.dir.tree();
+        let r = self.realm_of(&tree).ok_or_else(Self::no_realm)?;
+        let reads = Groups { tree: &tree, r };
+        let named = reads.dn_for_resource_id(wanted);
+        let dn = if dn_shaped(wanted) || named != wanted {
+            named
+        } else {
+            reads.group_dn_for(wanted)
+        };
+        let Some(stored) = tree.get(r, &dn).cloned() else {
+            return Err(Box::new(refused(
+                codes::STS_LDAP_0050,
+                format!("There is no group at {dn}."),
+            )));
+        };
+        let dn = stored.dn.clone();
+        if reads.rule(&stored).is_empty() {
+            return Err(Box::new(refused(
+                codes::STS_LDAP_0050,
+                format!(
+                    "There is an entry at {dn} and it is not counted as a \
+                     group — it neither sits under {} nor carries a group \
+                     objectClass.",
+                    tree.groups_dn(r)
+                ),
+            )));
+        }
+        let decided = decide(&reads, &stored).map_err(Box::new)?;
+        let Some(owners) = decided.now.clone() else {
+            return Ok((dn, reads.owners_of(&stored), decided));
+        };
+        let mut attributes = attributes_but(&stored, "owner");
+        if !owners.is_empty() {
+            attributes.push(("owner".into(), owners));
+        }
+        let origin = options["origin"].as_str().unwrap_or("console");
+        self.write(&mut tree, r, &dn, attributes, origin)
+            .map_err(|why| not_written(&why, "The owners", &dn))?;
+        let reads = Groups { tree: &tree, r };
+        let listed = tree.get(r, &dn).map(|now| reads.owners_of(now));
+        drop(tree);
+        self.dir.write_back();
+        Ok((dn, listed.unwrap_or_default(), decided))
+    }
+
+    fn owners_answer(
+        &self,
+        action: &str,
+        options: &Json,
+        done: OwnersDone,
+    ) -> rp::Marked {
+        let (dn, listed, decided) = match done {
+            Err(refusal) => return *refusal,
+            Ok(done) => done,
+        };
+        let changed = decided.now.is_some();
+        if changed {
+            let detail = decided.detail;
+            self.record(action, options, &dn, &decided.summary, detail);
+        }
+        rp::Marked::plain(json!({
+            "ok": true, "changed": changed, "dn": dn,
+            "owner": decided.owner, "owners": listed,
+            "message": decided.message }))
+    }
+
+    /// `audit.recordDirectory()`.
+    fn record(
+        &self,
+        action: &str,
+        options: &Json,
+        target: &str,
+        summary: &str,
+        detail: Json,
+    ) {
+        let Some(audit) = self.audit.as_ref() else {
+            tracing::info!("audit: {action} {summary}");
+            return;
+        };
+        audit.audit(&json!({
+            "action": action, "actor": options["actor"], "target": target,
+            "protocol": "LDAP",
+            "channel": options["channel"].as_str().unwrap_or("internal"),
+            "summary": summary, "detail": detail }));
+    }
+}
+
+fn not_written(why: &WriteRefusal, what: &str, dn: &str) -> Box<rp::Marked> {
+    let reason = why.reason();
+    Box::new(rp::Marked {
+        value: json!({ "ok": false, "reason": reason, "errors": [format!(
+            "{what} could not be written onto {dn} ({reason}).")] }),
+        code: Some(why.code()),
+    })
 }

@@ -113,6 +113,9 @@ pub struct FamilyDeps {
     /// The static surfaces' shells, for a family's description page.
     pub surfaces: Arc<sts_http::surfaces::SurfaceHost>,
     pub audit: Arc<sts_audit::AuditLog>,
+    /// The issuance policy and the registers it reads, which the token
+    /// endpoint asks too: one copy of the directory for both.
+    pub policies: Arc<crate::family_kerberos::policy::Policies>,
     /// The claims one node of the cluster at a time may hold.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     pub oauth: Arc<crate::oauth::OAuthStack>,
@@ -124,6 +127,10 @@ pub struct FamilyDeps {
     pub limits: Arc<sts_credentials::limits::RateLimiter>,
     /// The identity register an authentication is recorded in.
     pub records: Arc<dyn sts_authn::ports::Records>,
+    /// The credential attributes of a person's entry.
+    pub people: Arc<sts_authn_api::wiring::DirectoryPorts>,
+    /// That register's rows, for a page that reads one.
+    pub identities: sts_core::realm_store::RealmMap<serde_json::Value>,
     pub logout: Arc<sts_logout::Logout>,
     /// `ssf_receivers.announcements`, which the management API declares.
     pub announcements: sts_core::realm_store::RealmMap<serde_json::Value>,
@@ -429,6 +436,9 @@ fn from(address: String) -> Around {
 pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
     let shared = Shared::new(deps);
     Ok(Families(vec![
+        crate::family_home::Home::family(shared.clone()),
+        crate::family_launch::Launch::family(shared.clone()),
+        crate::family_account::AccountFamily::family(shared.clone()),
         crate::family_scim::Scim::family(shared.clone()),
         crate::family_ssf::Ssf::family(shared.clone()),
         crate::family_spiffe::Spiffe::new(shared.clone()),

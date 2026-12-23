@@ -19,6 +19,7 @@ pub enum Handler {
     ConsoleOpenApi,
     Config,
     ConfigAction,
+    TlsConnection,
     Mode,
     Realms,
     RealmsAction,
@@ -90,7 +91,22 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::RotateApplicationClientSecret
         | Operation::AddApplicationClientSecret
         | Operation::RemoveApplicationClientSecret
-        | Operation::DeleteApplication => Some(Handler::ApplicationsAction),
+        | Operation::RevealApplicationSecret
+        | Operation::DeleteApplication
+        | Operation::SetApplicationCustomClaim
+        | Operation::RemoveApplicationCustomClaim
+        | Operation::SetApplicationClaimAttributes
+        | Operation::SetApplicationClaimSelections
+        | Operation::InheritApplicationClaimAttributes
+        | Operation::SetApplicationPermissionClaims
+        | Operation::ClearApplicationPermissionClaims
+        | Operation::SetApplicationAccessType
+        | Operation::RemoveApplicationAccessType
+        | Operation::SetApplicationAccessTypeRow
+        | Operation::RemoveApplicationAccessTypeRow
+        | Operation::SetApplicationAccessTypeNotForPolicy => {
+            Some(Handler::ApplicationsAction)
+        }
         Operation::GetMe => Some(Handler::Me),
         Operation::GetConsoleShell => Some(Handler::ConsoleShell),
         Operation::GetConsoleDashboard => Some(Handler::ConsoleDashboard),
@@ -99,9 +115,22 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::DisableUserAccount
         | Operation::EnableUserAccount
         | Operation::SetUserPassword
+        | Operation::ResetUserPassword
+        | Operation::IssuePasswordResetLink
+        | Operation::ClearUserAuthenticatorApp
+        | Operation::ClearUserBackupCodes
+        | Operation::ClearUserSecurityKey
+        | Operation::RenameUserPasskey
+        | Operation::ClearUserHotpToken
+        | Operation::ClearUserYubiOtp
+        | Operation::ClearHotpToken
+        | Operation::ClearYubiOtp
+        | Operation::ClearAuthenticatorApp
+        | Operation::ClearSecurityKey
         | Operation::SetUserPseudonyms => Some(Handler::UsersAction),
         Operation::GetGroups
         | Operation::GetUsers
+        | Operation::GetMultiFactor
         | Operation::GetWorkerPools
         | Operation::GetNodeHealth
         | Operation::CollectGarbage
@@ -143,6 +172,12 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetDirectoryEntries
         | Operation::GetDirectoryService
         | Operation::GetAudit
+        | Operation::GetSessions
+        | Operation::RevokeSession
+        | Operation::EndAllSessions
+        | Operation::GetLiveSessions
+        | Operation::GlobalLogout
+        | Operation::EndLiveSessions
         | Operation::GetRoles
         | Operation::PreviewRoleIssuance
         | Operation::GetOwnership
@@ -154,11 +189,56 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::TestRoleEligibility
         | Operation::GetNewApplicationForm
         | Operation::GetConsoleNewApplicationForm
-        | Operation::GetAuditIntegrity => Some(Handler::View),
-        Operation::CreateGroup | Operation::AddGroupMember => {
-            Some(Handler::GroupsAction)
-        }
+        | Operation::GetAuditIntegrity
+        | Operation::GetClaims
+        | Operation::AddClaim
+        | Operation::AddAttributeClaim
+        | Operation::RemoveClaim
+        | Operation::ClearClaims
+        | Operation::ReplaceClaims
+        | Operation::SetClaimAttributes
+        | Operation::SelectAllClaimAttributes
+        | Operation::ClearClaimAttributes
+        | Operation::GetUserInfoClaims
+        | Operation::AddUserInfoClaim
+        | Operation::AddUserInfoAttributeClaim
+        | Operation::RemoveUserInfoClaim
+        | Operation::ClearUserInfoClaims
+        | Operation::ReplaceUserInfoClaims
+        | Operation::SetUserInfoClaimAttributes
+        | Operation::SelectAllUserInfoClaimAttributes
+        | Operation::ClearUserInfoClaimAttributes
+        | Operation::SavePasswordPolicy
+        | Operation::ResetPasswordPolicy
+        | Operation::SaveAuthnPolicy
+        | Operation::ResetAuthnPolicy
+        | Operation::SaveNamedAuthnPolicy
+        | Operation::DeleteNamedAuthnPolicy
+        | Operation::SaveServiceAccountPolicy
+        | Operation::ResetServiceAccountPolicy
+        | Operation::SavePasskeyPolicy
+        | Operation::ResetPasskeyPolicy
+        | Operation::SaveLocalePolicy
+        | Operation::ResetLocalePolicy
+        | Operation::SaveAttributesPolicy
+        | Operation::ResetAttributesPolicy
+        | Operation::DefinePersonAttribute
+        | Operation::UpdatePersonAttribute
+        | Operation::RemovePersonAttribute
+        | Operation::SavePostLoginPolicy
+        | Operation::ResetPostLoginPolicy
+        | Operation::GetPolicies
+        | Operation::GetConfigDump => Some(Handler::View),
+        Operation::GetTlsConnection => Some(Handler::TlsConnection),
+        Operation::CreateGroup
+        | Operation::AddGroupMember
+        | Operation::SetGroupMail
+        | Operation::SetGroupPolicy
+        | Operation::AddGroupOwner
+        | Operation::RemoveGroupOwner => Some(Handler::GroupsAction),
         Operation::BuildPkiChain
+        | Operation::IssuePkiKeyPair
+        | Operation::RevokePkiKeyPair
         | Operation::RevokePkiCertificate
         | Operation::ReleasePkiCertificateHold
         | Operation::CreateAcmeEab
@@ -250,6 +330,9 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/permissions/:action"
         | "/admin-api/ownership/:action"
         | "/admin-api/claims/:action"
+        | "/admin-api/policies/:action"
+        | "/admin-api/sessions/:action"
+        | "/admin-api/logout/:action"
         | "/admin-api/userinfo-claims/:action" => Some(Handler::View),
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"

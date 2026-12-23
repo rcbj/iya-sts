@@ -415,6 +415,30 @@ impl View {
         .flatten()
     }
 
+    /// Whether the application, or a group the person is in, names an
+    /// authentication policy of its own.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn names_authn_policy(&self, application: &str, person: &str) -> bool {
+        let named = |v: &str| {
+            let v = v.trim();
+            !v.is_empty() && !v.eq_ignore_ascii_case("default")
+        };
+        let app = self.apps.get(application);
+        app.is_some_and(|a| {
+            values_of(a["fields"].get("appAuthnPolicy"))
+                .iter()
+                .any(|v| named(v))
+        }) || self
+            .tree(|tree, r| {
+                whole_groups(tree, r, person).iter().any(|(dn, _)| {
+                    tree.get(r, &dn.to_lowercase()).is_some_and(|g| {
+                        g.first("stsauthnpolicy").is_some_and(named)
+                    })
+                })
+            })
+            .unwrap_or(false)
+    }
+
     /// `peopleNamed()`: the people who hold a mail address or a
     /// `userPrincipalName`, three at most (two already refuse the name).
     #[tracing::instrument(level = "debug", skip(self))]

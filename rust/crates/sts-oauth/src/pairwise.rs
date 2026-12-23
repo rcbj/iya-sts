@@ -177,9 +177,9 @@ impl PairwiseSubjects {
             self.ephemeral.get(&format!("e|{}", sub))
         };
         if held.is_none_or(|h| s(h.get("local")) != local) {
-            sub = sts_crypto::b64::encode(
-                &sts_crypto::random::random_bytes(20).unwrap_or_default(),
-            );
+            sub = sts_crypto::b64::encode(&sts_crypto::random::or_stop(
+                sts_crypto::random::random_bytes(20),
+            ));
         }
         let until = (self.now_ms)() + self.ephemeral_lifetime_ms();
         self.ephemeral.set(

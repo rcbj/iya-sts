@@ -191,14 +191,19 @@ async fn a_shells_script_is_named_by_hash_and_nonce() {
         ("/realm/acme/report", "/realm/acme/report/report.js"),
     ] {
         let shell = fetch(&app, path).await;
-        let tag = between(&shell.body, "<script src=\"", "</script>");
+        let mut tags = shell.body.split("<script src=\"").skip(1);
+        // The browser is checked before the surface's own script runs.
+        let check = tags.next().unwrap();
+        assert!(check.contains("/web/browser-check.js\""), "{}", check);
+        let checked = between(check, "integrity=\"", "\"");
+        let tag = tags.next().unwrap();
         assert!(tag.starts_with(script), "{}: {}", path, tag);
         let nonce = between(tag, "nonce=\"", "\"").to_string();
         let integrity = between(tag, "integrity=\"", "\"").to_string();
         let policy = shell.header("content-security-policy");
         assert_eq!(
             between(policy, "script-src ", ";"),
-            format!("'nonce-{}' '{}'", nonce, integrity),
+            format!("'nonce-{}' '{}' '{}'", nonce, checked, integrity),
             "{}",
             path
         );
@@ -338,4 +343,55 @@ async fn a_file_no_surface_serves_is_a_404_and_never_the_shell() {
     for path in ["/admin/users/", "/portal/a.b/devices", "/report"] {
         assert_eq!(fetch(&app, path).await.status, StatusCode::OK, "{}", path);
     }
+}
+
+/// `X-Forwarded-Host` decides the issuer of every token, so it is read only
+/// where the peer is one the deployment vouches for (`forwardedBelieved()`).
+#[tokio::test]
+async fn a_forwarded_host_is_believed_from_a_trusted_peer_alone() {
+    async fn seen(env: &[(&str, &str)], peer: [u8; 4]) -> (bool, bool) {
+        let settings = Arc::new(Settings::new(
+            Json::Null,
+            env.iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        ));
+        let mode = Arc::new(Mode::new(settings.clone()));
+        let registry = Arc::new(RealmRegistry::new(Arc::new(
+            SettingsEnvironment::new(settings.clone(), Vec::new()),
+        )));
+        let app = HttpLayer::new(registry, settings, mode).wrap(
+            axum::Router::new().route(
+                "/seen",
+                get(|request: Request<Body>| async move {
+                    let kept = request
+                        .extensions()
+                        .get::<sts_http::client_address::Unbelieved>()
+                        .is_some_and(|u| u.0.len() == 2);
+                    let read = ["x-forwarded-host", "x-forwarded-proto"]
+                        .iter()
+                        .all(|n| request.headers().contains_key(*n));
+                    format!("{read} {kept}")
+                }),
+            ),
+        );
+        let mut request = Request::get("/seen")
+            .header("x-forwarded-host", "elsewhere.example")
+            .header("x-forwarded-proto", "https")
+            .body(Body::empty())
+            .unwrap();
+        request
+            .extensions_mut()
+            .insert(sts_http::client_address::Peer(peer.into()));
+        let got = send(&app, request).await.body;
+        (got.starts_with("true"), got.ends_with("true"))
+    }
+    let on = ("STS_TRUST_PROXY", "true");
+    let ranges = ("STS_TRUSTED_PROXIES", "10.0.0.0/8");
+    let product = ("STS_MODE", "product");
+    assert_eq!(seen(&[on, ranges], [10, 1, 1, 1]).await, (true, false));
+    assert_eq!(seen(&[on, ranges], [192, 0, 2, 1]).await, (false, true));
+    assert_eq!(seen(&[on], [192, 0, 2, 1]).await, (true, false));
+    assert_eq!(seen(&[on, product], [192, 0, 2, 1]).await, (false, true));
+    assert_eq!(seen(&[], [10, 1, 1, 1]).await, (false, true));
 }

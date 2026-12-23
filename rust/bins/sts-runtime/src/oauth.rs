@@ -60,6 +60,20 @@ use sts_store::key_sets::KeySets;
 use sts_store::persistence::{MemoryDirectory, Persistence};
 use sts_threads::crypto::{CryptoPool, PoolError};
 
+/// `declaredMechanismsFor()` before the person is known: the named
+/// authentication policy the application's own entry names.
+struct NamedPolicies(Arc<sts_authn_api::passkey_wiring::PasskeyProfiles>);
+
+impl sts_oauth::signin::MechanismPolicy for NamedPolicies {
+    fn allowed_for(&self, application: &str) -> Vec<String> {
+        self.0.mechanisms_for(application, "").mechanisms
+    }
+
+    fn missing_for(&self, application: &str) -> Option<String> {
+        self.0.mechanisms_for(application, "").missing
+    }
+}
+
 /// What the composition root hands [`OAuthStack::declare`].
 pub struct OAuthParts {
     /// THE SERVICE'S claims, the ones every family is handed
@@ -77,10 +91,14 @@ pub struct OAuthParts {
     pub handles: Arc<StoreHandles>,
     pub persistence: Arc<Persistence>,
     pub live: Arc<MemoryDirectory>,
+    /// Who a name or an issuer is, over the live directory.
+    pub index: Arc<sts_directory::LiveIndex>,
     pub sessions: Arc<sts_authn::Sessions>,
     /// The page footer's facts, for the error page (#1326).
     pub footer: sts_http::footer::Facts,
     pub pending: RealmMap<Json>,
+    /// The realm's stored policies, which say what a sign-in allows.
+    pub profiles: Arc<sts_authn_api::passkey_wiring::PasskeyProfiles>,
     pub people: Arc<dyn sts_authn::ports::People>,
     pub catalogs: Arc<sts_http::i18n::Catalogs>,
     /// The token register the stack declared, which sign-out revokes in.
@@ -96,8 +114,12 @@ pub struct OAuthParts {
     pub records: Arc<dyn sts_authn::ports::Records>,
     /// The audit log the application register's rows land in.
     pub audit: Arc<sts_audit::AuditLog>,
+    /// What may be issued, to whom, for which application.
+    pub policies: Arc<crate::family_kerberos::policy::Policies>,
     /// The threads tokens are signed and passwords hashed on.
     pub crypto: Arc<CryptoPool>,
+    /// The realm's claim sets, as a token is issued from them.
+    pub custom: Arc<crate::claim_sets::Issuing>,
 }
 
 /// The authorization server, built.
@@ -129,7 +151,9 @@ pub struct OAuthStack {
 
 /// The person's entry for UserInfo's claims: the live directory's person
 /// doors (`DirectoryPorts::person_attribute`).
-struct ClaimEntries(Arc<sts_authn_api::wiring::DirectoryPorts>);
+pub(crate) struct ClaimEntries(
+    pub(crate) Arc<sts_authn_api::wiring::DirectoryPorts>,
+);
 
 impl sts_oauth::userinfo::ClaimDirectory for ClaimEntries {
     fn values_of(
@@ -181,6 +205,31 @@ impl sts_oauth::userinfo::ClaimDirectory for ClaimEntries {
     }
 }
 
+/// `readCibaUserCode()` and `writeCibaUserCode()`: `stsCibaUserCode` on
+/// the person's entry.
+struct UserCodeOf(Arc<sts_authn_api::wiring::DirectoryPorts>);
+
+impl sts_oauth::ciba::UserCodes for UserCodeOf {
+    fn read(&self, username: &str) -> String {
+        self.0
+            .person_attribute(username, "stsCibaUserCode")
+            .and_then(|v| v.into_iter().next())
+            .unwrap_or_default()
+    }
+
+    fn write(&self, username: &str, hashed: &str) -> bool {
+        let value = (!hashed.is_empty()).then(|| vec![hashed.to_string()]);
+        self.0
+            .write_attribute(username, "stsCibaUserCode", value)
+            .unwrap_or_else(|why| {
+                tracing::warn!(
+                    "ciba: the user code of {username} was not stored: {why}"
+                );
+                false
+            })
+    }
+}
+
 /// `ldap_server.js`'s consent hooks over the live directory: the person's
 /// entry by its `uid`, a value added only where it is not there already
 /// (`addValues()`).
@@ -212,6 +261,36 @@ impl sts_oauth::consent::ConsentDirectory for ConsentEntries {
             return Ok(false);
         }
         match self.0.write_attribute(key, attribute, Some(held)) {
+            Ok(true) => Ok(true),
+            Ok(false) => Err("noEntry".into()),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn replace_values(
+        &self,
+        key: &str,
+        attribute: &str,
+        gone: &[String],
+        added: &[String],
+    ) -> Result<bool, String> {
+        let Some(held) = self.values_of(key, attribute) else {
+            return Err("noEntry".into());
+        };
+        let mut left: Vec<String> = held
+            .iter()
+            .filter(|v| !gone.iter().any(|g| g == v.trim()))
+            .cloned()
+            .collect();
+        for v in added {
+            if !left.contains(v) {
+                left.push(v.clone());
+            }
+        }
+        if left == held {
+            return Ok(false);
+        }
+        match self.0.write_attribute(key, attribute, Some(left)) {
             Ok(true) => Ok(true),
             Ok(false) => Err("noEntry".into()),
             Err(e) => Err(e),
@@ -785,9 +864,9 @@ fn header_of(headers: &HeaderMap, name: &str) -> String {
 
 /// The random identifiers Node's `randomId()` mints: base64url.
 fn random_id(n: usize) -> String {
-    sts_crypto::b64::encode(
-        &sts_crypto::random::random_bytes(n).unwrap_or_default(),
-    )
+    sts_crypto::b64::encode(&sts_crypto::random::or_stop(
+        sts_crypto::random::random_bytes(n),
+    ))
 }
 
 impl OAuthStack {
@@ -885,15 +964,16 @@ impl OAuthStack {
         ));
         // WHO MAY ACT FOR WHOM (rule 3az) and the register an exchange is
         // written to (rule 3l), in Node's store.
+        let roles = Arc::new(sts_registers::roles::Roles::new(
+            Some(Arc::new(RoleEntries(directory.clone()))),
+            Arc::new(RoleSettings(settings.clone())),
+        ));
         let delegation =
             Arc::new(sts_oauth::delegation_policy::DelegationPolicy {
                 directory: Arc::new(DelegationEntries {
                     apps: apps.clone(),
                     tree: directory.clone(),
-                    roles: Arc::new(sts_registers::roles::Roles::new(
-                        Some(Arc::new(RoleEntries(directory.clone()))),
-                        Arc::new(RoleSettings(settings.clone())),
-                    )),
+                    roles: roles.clone(),
                 }),
                 settings: settings.clone(),
                 mode: mode.clone(),
@@ -936,29 +1016,56 @@ impl OAuthStack {
             },
             now_ms: Arc::new(|| chrono::Utc::now().timestamp_millis()),
         });
+        let issuance = Arc::new(crate::issuance::TokenIssuance {
+            policies: parts.policies.clone(),
+            sessions: parts.sessions.clone(),
+        });
+        let consents = Arc::new(sts_oauth::consent::ConsentRegister {
+            settings: settings.clone(),
+            clients: clients.clone(),
+            directory: Arc::new(ConsentEntries(parts.directory_ports.clone())),
+            answers: sts_oauth::consent::ConsentRegister::declare_answers(
+                &parts.lifecycle,
+                &parts.handles,
+            ),
+            now_ms: Arc::new(sts_core::time::now_ms_f64),
+        });
         let tokens = Arc::new(TokenEndpoint {
             settings: settings.clone(),
             mode: mode.clone(),
             clients: clients.clone(),
-            auth: Arc::new(ClientAuth::new(
-                settings.clone(),
-                mode.clone(),
-                Arc::new(sts_oauth::used_assertions::SharedAssertionHistory(
-                    used.clone(),
-                )),
-                Arc::new(crate::assertion_keys::RealmAssertionKeys::new(
-                    &crate::assertion_keys::Parts {
-                        settings: &settings,
-                        mode: &mode,
-                        persistence: &parts.persistence,
-                        trust: &parts.trust,
-                        crypto: &parts.crypto,
-                        applications: &apps,
-                        caches: &parts.caches,
+            auth: Arc::new(
+                ClientAuth::new(
+                    settings.clone(),
+                    mode.clone(),
+                    Arc::new(
+                        sts_oauth::used_assertions::SharedAssertionHistory(
+                            used.clone(),
+                        ),
+                    ),
+                    Arc::new(crate::assertion_keys::RealmAssertionKeys::new(
+                        &crate::assertion_keys::Parts {
+                            settings: &settings,
+                            mode: &mode,
+                            persistence: &parts.persistence,
+                            trust: &parts.trust,
+                            crypto: &parts.crypto,
+                            applications: &apps,
+                            caches: &parts.caches,
+                        },
+                    )),
+                    Arc::new(SystemClock),
+                )
+                .with_issuers(Arc::new(
+                    crate::assertion_issuers::RealmIssuers {
+                        applications: apps.clone(),
+                        index: parts.index.clone(),
+                        registry: parts.registry.clone(),
+                        people: parts.people.clone(),
+                        trust: parts.trust.clone(),
                     },
                 )),
-                Arc::new(SystemClock),
-            )),
+            ),
             register,
             status: Arc::new(
                 sts_oauth::token_endpoint::LocalStatusList::default(),
@@ -967,6 +1074,7 @@ impl OAuthStack {
             crypto: parts.crypto.clone(),
             clock: Arc::new(SystemClock),
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
+                custom: Some(parts.custom.clone()),
                 settings: settings.clone(),
                 clients: clients.clone(),
                 signer: signer.clone(),
@@ -978,6 +1086,7 @@ impl OAuthStack {
             claims: parts.claims.clone(),
             dpop,
             gated: console_claim.clone(),
+            issuance: issuance.clone(),
             people: Arc::new(Directories(parts.people.clone())),
             sessions: Arc::new(GrantSessionsOf(parts.sessions.clone())),
             limits: Some(Arc::new(sts_oauth::secret_limit::SharedLimits::new(
@@ -993,11 +1102,13 @@ impl OAuthStack {
             })),
             used: Some(used.clone()),
             records: Some(parts.records.clone()),
+            custom: Some(parts.custom.clone()),
             requested: Some(Arc::new(
                 sts_oauth::requested_claims::RequestedClaims {
                     directory: Arc::new(ClaimEntries(
                         parts.directory_ports.clone(),
                     )),
+                    catalogue: parts.custom.clone(),
                     settings: settings.clone(),
                     invents: {
                         let mode = mode.clone();
@@ -1023,24 +1134,18 @@ impl OAuthStack {
                 ),
             ),
             // CIBA's requests, in Node's store (#131): the grant is
-            // redeemed here; the request and its approval are Node's.
+            // redeemed here, and a poll client's request answered here.
             ciba: Some(sts_oauth::ciba::CibaRequests::declare(
                 &parts.lifecycle,
                 &parts.handles,
                 settings.clone(),
                 parts.claims.clone(),
                 Arc::new(sts_core::time::now_ms_f64),
-                {
-                    // `readCibaUserCode()`: `stsCibaUserCode` on the entry.
-                    let ports = parts.directory_ports.clone();
-                    Arc::new(move |username: &str| {
-                        ports
-                            .person_attribute(username, "stsCibaUserCode")
-                            .and_then(|v| v.into_iter().next())
-                            .unwrap_or_default()
-                    })
-                },
+                Arc::new(UserCodeOf(parts.directory_ports.clone())),
+                crate::solo::AuditedEffects::new(parts.audit.clone()),
             )),
+            consents: Some(consents.clone()),
+            offers: Default::default(),
         });
         let servers = AuthorizationServers::declare(
             &parts.lifecycle,
@@ -1056,18 +1161,7 @@ impl OAuthStack {
         );
         let grant_list = tokens.grant_types_supported();
         let consent = Arc::new(sts_oauth::consent::ConsentScreen {
-            register: Arc::new(sts_oauth::consent::ConsentRegister {
-                settings: settings.clone(),
-                clients: clients.clone(),
-                directory: Arc::new(ConsentEntries(
-                    parts.directory_ports.clone(),
-                )),
-                answers: sts_oauth::consent::ConsentRegister::declare_answers(
-                    &parts.lifecycle,
-                    &parts.handles,
-                ),
-                now_ms: Arc::new(sts_core::time::now_ms_f64),
-            }),
+            register: consents,
             pending: sts_oauth::consent::ConsentScreen::declare_pending(
                 &parts.lifecycle,
                 &parts.handles,
@@ -1087,11 +1181,12 @@ impl OAuthStack {
                 sessions: parts.sessions.clone(),
                 pending: parts.pending.clone(),
                 settings: settings.clone(),
-                mechanisms: Arc::new(sts_oauth::signin::EveryMechanism),
+                mechanisms: Arc::new(NamedPolicies(parts.profiles.clone())),
                 random_id: Arc::new(random_id),
                 now_ms: Arc::new(sts_core::time::now_ms_f64),
             }),
             gated: console_claim.clone(),
+            issuance,
             consent: Some(consent.clone()),
             request_objects: Some(Arc::new(
                 sts_oauth::request_object::RequestObjects {
@@ -1229,7 +1324,8 @@ impl OAuthStack {
 }
 
 /// A method nobody routed on these paths: Express's `Cannot <METHOD>`
-/// 404, as Node answers it (axum would say 405).
+/// 404, which the HTTP layer makes Node's 405 from the `Allow` axum puts
+/// on it (`sts_http::method_refusal`).
 #[tracing::instrument(level = "debug", skip_all)]
 pub(crate) async fn unrouted(request: AxumRequest) -> Response {
     let (parts, _) = request.into_parts();
@@ -1361,6 +1457,18 @@ impl OAuthStack {
                 move |r: AxumRequest| {
                     let (me, h) = (me.clone(), h.clone());
                     async move { me.userinfo(h, r).await }
+                }
+            })
+            .fallback(unrouted),
+        );
+        // `/oauth2/groups` (#2247), GET.
+        let routes = routes.route(
+            "/oauth2/groups",
+            axum::routing::get({
+                let (me, h) = (me.clone(), h.clone());
+                move |r: AxumRequest| {
+                    let (me, h) = (me.clone(), h.clone());
+                    async move { me.groups(h, r).await }
                 }
             })
             .fallback(unrouted),
@@ -1884,10 +1992,35 @@ impl OAuthStack {
     /// `userinfoResponse()`: the base is `baseUrlOf(req)` — the realm's,
     /// never a named server's, since UserInfo is the realm's resource.
     async fn userinfo(
-        self: Arc<Self>,
+        &self,
         http: Arc<sts_http::HttpLayer>,
         request: AxumRequest,
     ) -> Response {
+        let ask = self.presented_at(http, request, "/oauth2/userinfo").await;
+        fn sendable<T: Send>(t: T) -> T {
+            t
+        }
+        sendable(self.userinfo.answer(&ask)).await.into_response()
+    }
+
+    /// `GET /oauth2/groups`: a groups claim past its cap, to its own token.
+    async fn groups(
+        &self,
+        http: Arc<sts_http::HttpLayer>,
+        request: AxumRequest,
+    ) -> Response {
+        let mut ask = self.presented_at(http, request, "/oauth2/groups").await;
+        ask.any_audience = true;
+        self.userinfo.groups(&ask).await.into_response()
+    }
+
+    /// A request to a door an access token opens.
+    async fn presented_at(
+        &self,
+        http: Arc<sts_http::HttpLayer>,
+        request: AxumRequest,
+        path: &str,
+    ) -> sts_oauth::userinfo::UserinfoAsk {
         self.reload_directory();
         self.ensure_keys().await;
         let (base, headers, _address, body) = self.arrived(&http, &request);
@@ -1900,8 +2033,9 @@ impl OAuthStack {
                     .any(|(k, _)| k == "access_token" || k == "token")
             })
             .unwrap_or(false);
-        let ask = sts_oauth::userinfo::UserinfoAsk {
-            htu: format!("{}/oauth2/userinfo", base),
+        sts_oauth::userinfo::UserinfoAsk {
+            any_audience: false,
+            htu: format!("{base}{path}"),
             base,
             method: request.method().as_str().to_string(),
             authorization: header_of(&headers, "authorization"),
@@ -1915,11 +2049,7 @@ impl OAuthStack {
             peer_der: connection_of(&request)
                 .and_then(|c| c.tls)
                 .and_then(|tls| tls.peer_chain.into_iter().next()),
-        };
-        fn sendable<T: Send>(t: T) -> T {
-            t
         }
-        sendable(self.userinfo.answer(&ask)).await.into_response()
     }
 
     /// `POST /oauth2/introspect` and `POST /oauth2/revoke`.

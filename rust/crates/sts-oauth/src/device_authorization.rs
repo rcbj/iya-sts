@@ -30,6 +30,9 @@ use sts_cluster::scheduler::release_unless_committed;
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, Retain, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
+use sts_crypto::error::CryptoResult;
+
+use crate::answered::{Answering, Unanswered};
 
 /// The device code grant type the token endpoint accepts.
 pub const GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
@@ -110,15 +113,12 @@ impl DeviceCodes {
             .collect()
     }
 
-    fn new_user_code() -> String {
+    fn new_user_code() -> CryptoResult<String> {
+        let of = USER_CODE_ALPHABET.len();
         (0..8)
             .map(|_| {
-                let i = sts_crypto::random::random_int(
-                    0,
-                    USER_CODE_ALPHABET.len() as u64,
-                )
-                .unwrap_or(0) as usize;
-                USER_CODE_ALPHABET[i % USER_CODE_ALPHABET.len()] as char
+                let i = sts_crypto::random::random_int(0, of as u64)? as usize;
+                Ok(USER_CODE_ALPHABET[i % of] as char)
             })
             .collect()
     }
@@ -137,7 +137,8 @@ impl DeviceCodes {
     }
 
     /// `create(clientId, clientName, scope, dpopJkt)`: the record, with
-    /// `deviceCode` and `userCode` beside it for the response.
+    /// `deviceCode` and `userCode` beside it for the response. A code that
+    /// could not be made at random is not made at all.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn create(
         &self,
@@ -145,8 +146,9 @@ impl DeviceCodes {
         client_name: &str,
         scope: &str,
         dpop_jkt: &str,
-    ) -> Json {
-        let mut user_code = Self::new_user_code();
+    ) -> CryptoResult<Json> {
+        let digest = sts_crypto::secrets::credential_digest;
+        let mut user_code = Self::new_user_code()?;
         for _ in 0..5 {
             if self
                 .codes
@@ -155,7 +157,7 @@ impl DeviceCodes {
             {
                 break;
             }
-            user_code = Self::new_user_code();
+            user_code = Self::new_user_code()?;
         }
         let lifetime = crate::grants::setting_number(
             &self.settings,
@@ -165,13 +167,12 @@ impl DeviceCodes {
             &self.settings,
             "oauth2.deviceCodeIntervalS",
         );
-        let device_code = sts_crypto::b64::encode(
-            &sts_crypto::random::random_bytes(32).unwrap_or_default(),
-        );
+        let device_code =
+            sts_crypto::b64::encode(&sts_crypto::random::random_bytes(32)?);
         let now = (self.now_ms)();
         let record = json!({
-            "deviceKey": Self::key_of(&device_code),
-            "userCodeKey": Self::key_of(&user_code),
+            "deviceKey": digest(&device_code)?,
+            "userCodeKey": digest(&user_code)?,
             "clientId": client_id,
             "clientName": if client_name.is_empty() { client_id }
                           else { client_name },
@@ -189,7 +190,7 @@ impl DeviceCodes {
         let mut out = record;
         out["deviceCode"] = json!(device_code);
         out["userCode"] = json!(user_code);
-        out
+        Ok(out)
     }
 
     /// `byUserCode(typed)`: the pending record a typed user code names,
@@ -222,64 +223,36 @@ impl DeviceCodes {
         username: &str,
         approve: bool,
         approval: &Json,
-    ) -> Result<Json, (Option<sts_core::errors::ErrorCode>, String)> {
-        use sts_cluster::scheduler::ClaimRefused;
-        use sts_core::errors::codes;
-        let none = || {
-            (
-                None,
-                "no pending sign-in has that code; it may have expired — \
-                 start again on the device"
-                    .to_string(),
-            )
-        };
-        let found = self.by_user_code(typed).ok_or_else(none)?;
+    ) -> Result<Json, Unanswered> {
+        const NONE: &str = "no pending sign-in has that code; it may have \
+             expired — start again on the device";
+        let nothing = || Unanswered::nothing(false, NONE);
+        let found = self.by_user_code(typed).ok_or_else(nothing)?;
         let device_key = text(found.get("deviceKey"));
-        let client = text(found.get("clientId"));
-        let ttl = (num(found.get("expiresAt")) - (self.now_ms)()).max(0.0)
-            + RETENTION_MS;
-        let realm = sts_core::realm::current_id();
-        let claimed = self.claims.claim(ANSWER_SCOPE, &device_key, &realm, ttl);
-        match claimed.await {
-            Ok(claim) => release_unless_committed(&self.claims, &claim),
-            Err(ClaimRefused::Held) => {
-                tracing::warn!(
-                    "{}device authorization: an answer for \"{}\" was \
-                     refused: the code was already answered, at this node or \
-                     another.",
-                    sts_core::log::tag(codes::STS_OAUTH_1032),
-                    client
-                );
-                return Err((
-                    Some(codes::STS_OAUTH_1032),
-                    "that sign-in has already been answered".into(),
-                ));
-            }
-            Err(ClaimRefused::Store(why)) => {
-                tracing::error!(
-                    "{}device authorization: whether a code for \"{}\" was \
-                     already answered could not be asked of the claim store \
-                     ({}). Refused.",
-                    sts_core::log::tag(codes::STS_OAUTH_1033),
-                    client,
-                    why
-                );
-                return Err((
-                    Some(codes::STS_OAUTH_1033),
-                    "the answer could not be recorded; try again".into(),
-                ));
-            }
+        Answering {
+            scope: ANSWER_SCOPE,
+            key: &device_key,
+            ttl_ms: (num(found.get("expiresAt")) - (self.now_ms)()).max(0.0)
+                + RETENTION_MS,
+            client: &text(found.get("clientId")),
+            what: "device authorization",
+            used: "that sign-in has already been answered",
         }
+        .claim(&self.claims)
+        .await?;
         // The stored record, read after the wait, and not the copy carrying
         // the typed code: what is saved holds only the digests (#614).
         let mut record = self
             .codes
             .get(&format!("d|{}", device_key))
-            .filter(|r| {
-                r["state"] == "pending"
-                    && num(r.get("expiresAt")) > (self.now_ms)()
-            })
-            .ok_or_else(none)?;
+            .ok_or_else(nothing)?;
+        if record["state"] != "pending" {
+            let expired = record["state"] == "expired";
+            return Err(Unanswered::nothing(!expired, NONE));
+        }
+        if num(record.get("expiresAt")) <= (self.now_ms)() {
+            return Err(nothing());
+        }
         record["state"] = json!(if approve { "approved" } else { "denied" });
         record["username"] = json!(username);
         record["approval"] = if approve {

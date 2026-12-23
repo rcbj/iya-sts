@@ -70,6 +70,22 @@ pub trait Entries: Send + Sync {
         kind: &str,
         name: &str,
     ) -> Vec<(String, Vec<String>)>;
+    /// `holdingAny(names)`: every person carrying one of the attributes,
+    /// whole, in the directory's order.
+    fn people_holding(&self, names: &[&str]) -> Vec<(String, EntryRead)> {
+        let mut out: Vec<(String, EntryRead)> = Vec::new();
+        for name in names {
+            for (id, _) in self.holders_with_values("person", name) {
+                if out.iter().any(|(held, _)| *held == id) {
+                    continue;
+                }
+                if let Some(entry) = self.read("person", &id) {
+                    out.push((id, entry));
+                }
+            }
+        }
+        out
+    }
     /// `helpers.subjectForName(name)`: the person's `urn:uuid:` subject.
     fn subject_for_name(&self, name: &str) -> String;
     /// `helpers.nameForSubject(subject)`: the person now holding it.
@@ -187,16 +203,10 @@ pub trait Monitor: Send + Sync {
     fn record(&self, family: &str, detail: &Json);
 }
 
-/// The answers of a port nothing has been configured for yet: the gate
-/// allows (rule 3v), the audit and the signals log, the monitor counts
+/// The answers of a port nothing has been configured for yet, where silence
+/// permits nothing: the audit and the signals log, the monitor counts
 /// nothing. What the runtime installs where a family is not ported.
 pub struct Quiet;
-
-impl IssuanceGate for Quiet {
-    fn certificate_allowed(&self, _application: &str, _family: &str) -> bool {
-        true
-    }
-}
 
 impl Audit for Quiet {
     fn record(&self, row: &Json) {

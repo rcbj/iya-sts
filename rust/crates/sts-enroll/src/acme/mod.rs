@@ -1446,7 +1446,7 @@ impl Acme {
             .map(|identifier| {
                 let value = str_of(identifier, "value");
                 let wildcard = str_of(identifier, "type") == "dns" && value.starts_with("*.");
-                let token = jws::b64u(&sts_crypto::random::random_bytes(24).unwrap_or_default());
+                let token = jws::b64u(&sts_crypto::random::or_stop(sts_crypto::random::random_bytes(24)));
                 let authz = self.store.create_authorization(json!({
                     "accountId": account["id"],
                     "identifier": { "type": identifier["type"],

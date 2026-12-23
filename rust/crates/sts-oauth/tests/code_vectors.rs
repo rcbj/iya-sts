@@ -106,6 +106,15 @@ impl sts_oauth::consent::ConsentDirectory for NoEntries {
     ) -> Result<bool, String> {
         Ok(true)
     }
+    fn replace_values(
+        &self,
+        _: &str,
+        _: &str,
+        _: &[String],
+        _: &[String],
+    ) -> Result<bool, String> {
+        Ok(false)
+    }
     fn name_for_subject(&self, _: &str) -> String {
         String::new()
     }
@@ -471,6 +480,7 @@ async fn the_code_flow() {
                 now_ms: Arc::new(move || *n1.lock().unwrap() as f64),
             }),
             gated: Arc::new(NoGatedScopes),
+            issuance: Arc::new(Issues),
             consent: Some(Arc::new(sts_oauth::consent::ConsentScreen {
                 register: Arc::new(sts_oauth::consent::ConsentRegister {
                     settings: settings.clone(),
@@ -508,6 +518,7 @@ async fn the_code_flow() {
                     version: String::new(),
                     build_info: String::new(),
                     year: String::new(),
+                    rules: None,
                 },
                 incident: Arc::new(|| 0),
             }),
@@ -730,6 +741,7 @@ async fn the_code_flow() {
             crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
             clock,
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
+                custom: None,
                 settings: settings.clone(),
                 clients: clients.clone(),
                 signer: signer.clone(),
@@ -746,6 +758,7 @@ async fn the_code_flow() {
                 Arc::new(|| chrono::Utc::now().timestamp()),
             ),
             gated: Arc::new(NoGatedScopes),
+            issuance: Arc::new(Issues),
             people: Arc::new(Person(realm_row["user"].clone())),
             sessions: Arc::new(Live),
             limits: None,
@@ -753,10 +766,13 @@ async fn the_code_flow() {
             used: None,
             records: None,
             requested: None,
+            custom: None,
             delegation: None,
             acts: None,
             devices: None,
             ciba: None,
+            consents: None,
+            offers: none_offered(),
         };
         // ---- Discovery ---------------------------------------------------
         for case in cases
@@ -1023,4 +1039,62 @@ fn rust_location_code(location: &str, body: &Json) -> Option<String> {
         html.find("name=\"code\" value=\"")? + "name=\"code\" value=\"".len();
     let end = html[at..].find('"')? + at;
     Some(html[at..end].to_string())
+}
+
+/// Everything may be issued: what these vectors are about is asked after.
+struct Issues;
+impl sts_oauth::issuance::IssuanceGate for Issues {
+    fn check(
+        &self,
+        _: &sts_oauth::issuance::Question<'_>,
+    ) -> Result<(), sts_oauth::issuance::Refused> {
+        Ok(())
+    }
+    fn role_to_choose(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Result<(), sts_oauth::issuance::Refused> {
+        Ok(())
+    }
+}
+
+/// Credential Offers of which none was made.
+struct NoneOffered;
+impl sts_oauth::token_endpoint::pre_authorized::CredentialOffers
+    for NoneOffered
+{
+    fn redeem<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a str,
+    ) -> sts_oauth::token_endpoint::Awaited<
+        'a,
+        Result<
+            sts_oauth::token_endpoint::pre_authorized::Offered,
+            (sts_core::errors::ErrorCode, String),
+        >,
+    > {
+        Box::pin(async {
+            Err((
+                sts_core::errors::codes::STS_OAUTH_0207,
+                "Unknown or already-used pre-authorized code.".to_string(),
+            ))
+        })
+    }
+    fn answered(
+        &self,
+        _: &sts_oauth::token_endpoint::pre_authorized::Offered,
+        _: &str,
+    ) {
+    }
+}
+fn none_offered() -> sts_oauth::token_endpoint::pre_authorized::OffersSlot {
+    let slot = std::sync::OnceLock::new();
+    let filled: Arc<
+        dyn sts_oauth::token_endpoint::pre_authorized::CredentialOffers,
+    > = Arc::new(NoneOffered);
+    slot.set(filled).ok();
+    slot
 }

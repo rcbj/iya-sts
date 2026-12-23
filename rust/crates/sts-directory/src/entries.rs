@@ -27,7 +27,9 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use sts_core::ordered::Ordered;
+use sts_crypto::wss_keys::wss_certificate_handles;
 use sts_ldap::service_dn::normalize_dn;
+use sts_store::codec::{certificate_digests_of, CERTIFICATE_ATTRIBUTES};
 
 use crate::directory::Directory;
 use crate::entry::{Entry, EntryExt};
@@ -69,14 +71,49 @@ pub enum Field {
     ClientId,
     /// A `cn`, trimmed and lower-cased; where the entry has none, its DN's.
     CommonName,
+    /// The named policy a group or a person names, by the attribute it names
+    /// it in ([`POLICY_REFERENCES`], `Directory::policy_reference_key()`).
+    PolicyReference,
     /// The normalised DN of a container above the entry, for the
     /// containers a register lists. Not `ou=users` or `ou=groups`: a list
     /// of every person is as long as the directory, and each delete would
     /// walk it.
     Container,
+    /// The SHA-256, lower-case hex, of each certificate the entry stores in
+    /// `userCertificate` or `userCertificate;binary` (Node's
+    /// `usercertificatesha256`).
+    CertificateDigest,
+    /// A handle a WS-Security message names an application's decryption
+    /// certificate by (`wssCertificateHandles()`, Node's
+    /// `byDecryptionKey`).
+    DecryptionKey,
+    /// A name a person signs assertions under (`stsAssertionIssuer`,
+    /// `stsSamlAssertionIssuer`), as written, behind the prefix of its
+    /// profile ([`ASSERTION_ISSUERS`]).
+    AssertionIssuer,
 }
 
-const FIELDS: usize = 15;
+const FIELDS: usize = 19;
+
+/// The attribute [`Field::DecryptionKey`] files.
+const DECRYPTION_CERTIFICATE: &str = "wstrustdecryptioncertificate";
+
+/// The attributes [`Field::PolicyReference`] files (#1235).
+const POLICY_REFERENCES: [&str; 7] = [
+    "stspasswordpolicy",
+    "stsauthnpolicy",
+    "stspasskeypolicy",
+    "stslocalepolicy",
+    "stsattributepolicy",
+    "stspostloginpolicy",
+    "stsserviceaccountpolicy",
+];
+
+/// The attributes [`Field::AssertionIssuer`] files.
+const ASSERTION_ISSUERS: [(&str, &str); 2] = [
+    ("stsassertionissuer", "jwt:"),
+    ("stssamlassertionissuer", "saml:"),
+];
 
 /// The attributes [`Field::Owner`] files.
 const OWNERS: [&str; 3] = ["owner", "stsserviceaccountowner", "appowner"];
@@ -265,11 +302,38 @@ fn postings(entry: &Entry) -> Vec<Posting> {
     for v in entry.values("oauthclientid") {
         put(Field::ClientId, v.clone());
     }
+    for a in POLICY_REFERENCES {
+        if let Some(v) = entry.first(a).filter(|v| !v.trim().is_empty()) {
+            put(
+                Field::PolicyReference,
+                Directory::policy_reference_key(a, v),
+            );
+        }
+    }
+    // Read only where one is held: nearly every entry holds none.
+    if CERTIFICATE_ATTRIBUTES
+        .iter()
+        .any(|a| !entry.values(a).is_empty())
+    {
+        for digest in certificate_digests_of(&entry.attributes) {
+            put(Field::CertificateDigest, digest);
+        }
+    }
+    if let Some(one) = entry.first(DECRYPTION_CERTIFICATE) {
+        for handle in wss_certificate_handles(one) {
+            put(Field::DecryptionKey, handle);
+        }
+    }
     put(Field::CommonName, Directory::group_name(entry));
     let key = normalize_dn(Some(&entry.dn));
     for dn in above(&key).filter(|dn| dn.starts_with("ou=")) {
         if !dn.starts_with("ou=users,") && !dn.starts_with("ou=groups,") {
             put(Field::Container, dn.to_string());
+        }
+    }
+    for (a, prefix) in ASSERTION_ISSUERS {
+        for v in entry.values(a) {
+            put(Field::AssertionIssuer, format!("{prefix}{v}"));
         }
     }
     for (a, prefix) in ROLE_MEMBERS {
