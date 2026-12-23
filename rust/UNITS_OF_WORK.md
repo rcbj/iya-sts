@@ -698,3 +698,42 @@ nodes, both engines, with a cache of one row, so that every rule of 11.2 is
 met; and many made-up keys beside real ones, after which the real rows are
 still held. What a request adds is at most one round trip, for a caller not in
 memory.
+
+**11.10 The directory in pieces.** Two agents can work at once after 11.9's
+step 1. The first piece needs nothing of it and goes before.
+
+* **D0, the whole copies.** `live_copy.rs` keeps every entry a second time for
+  the management API and a third for the authorization server, each with an
+  index of its own. First, a small head: `Entries` holds the shared rows
+  (`Arc<StoredEntry>`) instead of copying them, so a copy costs its keys and
+  its index. Then the copies go: the `Directory` a request works in begins
+  EMPTY, takes a row from the shared copy when it is asked for, and holds what
+  the request wrote. Its questions are `LiveIndex`'s, with the request's own
+  rows laid over the answer. The refill, the rows passed over and the lock that
+  every reader of a copy waits for go with them. The request's tree is then the
+  place where a row that is not held is noticed.
+  Files: `sts-directory` (`entries.rs`, `shared.rs`), `live_copy.rs`,
+  `own_rows.rs`, `admin_api.rs`, `oauth.rs`, `family_kerberos/register.rs`.
+* **D1, the questions** (47 places). One interface in `sts-directory`: a field,
+  a value, a page, answered as the keys that hold it; for groups, roles and the
+  rest by `LiveIndex`, for people and devices by a statement over the columns
+  Node writes, with the request's own rows laid over. The statements and their
+  plans on both engines are in `sts-store`, and only this piece touches them.
+  Its callers: `directory.rs`, `back_links.rs`, `identity_values.rs`,
+  `sts-devices`, the two `wiring.rs` of `sts-authn-api`, `identity_funnel.rs`,
+  `person_rules.rs`, `assertion_issuers.rs`, `trust/signers.rs`,
+  `family_ws_trust/ports.rs`, and the 22 walks that want people or devices,
+  which become pages or questions (`admin_views.rs`, `family_scim.rs`,
+  `family_ssf`, `family_federation/ports.rs`, `family_delegation/policy.rs`,
+  `family_kerberos/register.rs`).
+* **D2, the reads by name** (about 65 places in 24 files). The declaration of
+  the container as on demand, the fetch by key for entries, its place at each
+  door (the caller with their token, the target before the turn is taken), and
+  the test with a cache of nothing for each. Its files: the doors, `trust.rs`,
+  `family_ldap`, `family_account`, `family_oid4vc/ports.rs`, `claim_sets.rs`,
+  `family_xacml/caller.rs`, `persistence.rs`, `shadow.rs`.
+
+D1 and D2 meet in one type, the asynchronous fetch, which D1 fills by a value
+and D2 by a key. It is written first, with both forms, in step 1. People and
+devices stay resident until both pieces are in; one switch in the declaration
+turns them, so neither piece can break the other's callers.
