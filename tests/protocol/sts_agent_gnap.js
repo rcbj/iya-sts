@@ -71,7 +71,8 @@ function denied(r) {
   log.debug('Entering denied().');
   const error = r.json && r.json.error;
   log.debug('Leaving denied().');
-  return r.status >= 400 && !!error && !(r.json || {}).access_token;
+  return r.status >= HttpStatus.BAD_REQUEST && !!error &&
+    !(r.json || {}).access_token;
 }
 
 function deriving(G, cast, value, session) {

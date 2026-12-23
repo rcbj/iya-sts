@@ -79,7 +79,8 @@ async function ask(cast, element, inner, session) {
 function fault(r) {
   log.debug('Entering fault().');
   log.debug('Leaving fault().');
-  return r.status >= 400 && !r.token && /Fault>/.test(r.text);
+  return r.status >= HttpStatus.BAD_REQUEST && !r.token &&
+    /Fault>/.test(r.text);
 }
 
 function claimsOf(r, what) {
