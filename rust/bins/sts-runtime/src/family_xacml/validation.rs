@@ -27,6 +27,7 @@ use sts_pap::peps::proxy::{
 };
 use sts_pap::peps::registry::{name_from, PepRow};
 use sts_pap::peps::resolve;
+use sts_pdp::issuance::kind;
 use sts_pdp::js;
 use sts_xml::dom::{Document, NodeId};
 use tokio::runtime::Handle;
@@ -1070,7 +1071,7 @@ impl Xacml {
         };
         let client = route.client_id();
         let answer = self.shared.issuance.check(&json!({
-            "application": client, "kind": "issue-access-token",
+            "application": client, "kind": kind::ACCESS_TOKEN,
             "client": client,
             "grantType": "urn:sts:xacml-pep:identity",
             "subject": { "kind": "user",
@@ -1139,7 +1140,7 @@ impl Xacml {
         let sp = route.first("samlEntityId");
         let acs = route.first("samlAssertionConsumerService");
         let answer = self.shared.issuance.check(&json!({
-            "application": sp, "kind": "issue-saml-assertion",
+            "application": sp, "kind": kind::SAML_ASSERTION,
             "protocolFamilies": ["saml2"],
             "subject": { "kind": "user",
                          "name": session["user"]["username"],
