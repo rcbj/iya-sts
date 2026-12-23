@@ -299,6 +299,13 @@ const JOBS = [
   // and with no delegation nothing is issued. `local: true`: the register
   // is ours. The default realm, where the Workload API's socket is.
   { file: 'sts_agent_svid.js',           browser: false, local: true },
+  // ACTS ON ONE AGENT AT ONCE (#3028): whatever was accepted is stored, and
+  // a suspend or a revoke among them stands. `local: true`: ours.
+  { file: 'sts_agent_races.js',          browser: false, local: true },
+  // AN AGENT AND THE REGISTER OVER SCIM (#3028): a delegated token whose
+  // subject is a person is refused an entry under ou=agents, and that
+  // person's own token is not. Not in product. `local: true`: ours.
+  { file: 'sts_agent_scim.js',           browser: false, local: true },
   // AN AGENT ASKING FOR A TOKEN (#3028, section 9), at the endpoint of
   // each protocol: RFC 8693, a GNAP derivation and a WS-Trust request. No
   // delegation, no token; with one, the overlap; and nothing once it is

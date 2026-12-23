@@ -30,11 +30,13 @@ const SCOPE = 'agw.read';
  * Makes the person and the two applications in one realm.
  *
  * @param base - the realm's base URL
+ * @param more - scopes every client here may be issued besides `SCOPE`
  * @returns the world: its people, its secrets and the ways to a token
  */
-async function world(base) {
+async function world(base, more) {
   log.debug('Entering world(). ' + base);
   const stamp = kit.stamp();
+  const scopes = [SCOPE].concat(more || []);
   const secrets = {};
   const web = 'agw-web-' + stamp;
   const tool = 'agw-tool-' + stamp;
@@ -51,7 +53,7 @@ async function world(base) {
       fields: Object.assign({ oauthClientId: [identifier],
         oauthClientSecret: secrets[identifier], oauthConfidential: 'TRUE',
         oauthTokenEndpointAuthMethod: 'client_secret_post',
-        oauthAllowedScope: [SCOPE] }, fields) });
+        oauthAllowedScope: scopes }, fields) });
     log.debug('Leaving application().');
   }
 
@@ -63,7 +65,6 @@ async function world(base) {
       oauthAudience: ['https://' + identifier + '.example.com'],
       oauthGrantType: [EXCHANGE, 'client_credentials'],
       appDelegationSemantics: ['delegation', 'impersonation'],
-      appDefaultDelegationSemantics: 'impersonation',
       appAllowedToDelegateTo: [tool] });
     log.debug('Leaving client().');
     return identifier;
@@ -78,12 +79,13 @@ async function world(base) {
   }
 
   // A new token of the person's: one an agent exchanged is refused to
-  // another.
-  async function signIn() {
+  // another. `scope` is what to ask for besides `SCOPE`.
+  async function signIn(scope) {
     log.debug('Entering signIn().');
     const granted = await chain.authorizationCode(base, { clientId: web,
       redirectUri: redirect, username: username, password: password,
-      scope: SCOPE, extra: { resource: audience } });
+      scope: [SCOPE].concat(scope || []).join(' '),
+      extra: { resource: audience } });
     const r = await token(web, { grant_type: 'authorization_code',
       code: granted.code, redirect_uri: redirect,
       code_verifier: granted.verifier });
