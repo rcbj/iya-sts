@@ -18,9 +18,9 @@
 //!   not here, which is what the enrollment core asks of it anyway ("an
 //!   empty roster grants nothing here").
 //! * The issuance gate is the runtime's, over the policies every issuer
-//!   asks; the signals are [`crate::ports::Quiet`] until their family is in
-//!   the runtime; the audit rows go to the audit log
-//!   the HTTP layer writes its call log to ([`RingAudit`]).
+//!   asks; the signals go to the runtime's one listener ([`ToldOf`]); the
+//!   audit rows go to the audit log the HTTP layer writes its call log to
+//!   ([`RingAudit`]).
 //!
 //! [`EnrollStack::declare`] declares the stores before the store opens;
 //! [`EnrollStack::router`] builds the three families once the certificate
@@ -506,6 +506,8 @@ pub struct RuntimeParts {
     pub persistence: Arc<Persistence>,
     pub credentials: Arc<Credentials>,
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
+    /// Who hears of a changed credential.
+    pub signals: Arc<dyn cred_ports::AccountSignals>,
     pub http: Arc<sts_http::HttpLayer>,
     /// The threads passwords, keys and certificates are made on.
     pub crypto: Arc<CryptoPool>,
@@ -534,6 +536,43 @@ impl crate::ports::Audit for RingAudit {
                 log.failure(code.as_str(), row);
             }
             None => crate::ports::Audit::failure(&Quiet, code, row),
+        }
+    }
+}
+
+/// A certificate's or another enrolled credential's change, said to the one
+/// port every door says it to (`ssf/account_signals.ts`).
+pub struct ToldOf(pub Arc<dyn cred_ports::AccountSignals>);
+
+impl crate::ports::Signals for ToldOf {
+    /// `certificateChanged(change)`: a credential-change of type x509,
+    /// naming the certificate by its issuer and serial. The certificate
+    /// itself is not part of what is said.
+    fn certificate_changed(&self, event: &Json) {
+        let mut said = event.clone();
+        let Some(said) = said.as_object_mut() else {
+            return;
+        };
+        let pem = said.remove("pem").unwrap_or(Json::Null);
+        let read = sts_crypto::wss_keys::certificate_names(
+            pem.as_str().unwrap_or_default(),
+        )
+        .unwrap_or_default();
+        said.insert("credentialType".into(), json!("x509"));
+        for (name, own) in [("x509Issuer", read.0), ("x509Serial", read.1)] {
+            let given = said.get(name).and_then(Json::as_str);
+            if given.is_none_or(str::is_empty) {
+                said.insert(name.into(), json!(own));
+            }
+        }
+        self.credential_changed(&Json::Object(said.clone()));
+    }
+    fn credential_changed(&self, event: &Json) {
+        self.0.credential_changed(event);
+    }
+    fn credential_compromised(&self, event: &Json) {
+        if !self.0.credential_compromised(event) {
+            tracing::debug!("enrollment: nobody hears of a compromise");
         }
     }
 }
@@ -611,7 +650,6 @@ impl EnrollStack {
             settings: parts.settings.clone(),
             mode: parts.mode.clone(),
         });
-        let quiet = Arc::new(Quiet);
         let monitor = Arc::new(
             self.monitor
                 .clone()
@@ -646,7 +684,7 @@ impl EnrollStack {
             gate: parts.gate.clone(),
             fields: parts.fields.clone(),
             audit: Arc::new(RingAudit(parts.http.audit_log())),
-            signals: quiet.clone(),
+            signals: Arc::new(ToldOf(parts.signals.clone())),
             monitor: monitor.clone(),
             keystore,
             claims: parts.claims.clone(),
