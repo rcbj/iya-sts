@@ -258,7 +258,6 @@ macro_rules! not_yet_ported {
         | Operation::RemoveAuthorizationServerMember
         | Operation::ResetAuthorizationServerMember
         | Operation::DeleteAuthorizationServer
-        | Operation::RevealApplicationSecret
         | Operation::GenerateApplicationDidKey
         | Operation::SignApplicationDomainLinkage
         | Operation::SetApplicationCustomClaim

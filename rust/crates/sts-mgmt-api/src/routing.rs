@@ -90,6 +90,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::RotateApplicationClientSecret
         | Operation::AddApplicationClientSecret
         | Operation::RemoveApplicationClientSecret
+        | Operation::RevealApplicationSecret
         | Operation::DeleteApplication => Some(Handler::ApplicationsAction),
         Operation::GetMe => Some(Handler::Me),
         Operation::GetConsoleShell => Some(Handler::ConsoleShell),
