@@ -23,6 +23,18 @@
 // gated one without the role, whatever heldScopes in the body says, and
 // once the role is taken away the agent they gave it to cannot pass it on.
 //
+// An audience is asked the same way: the application registered with it
+// names a role, and only a person who holds that role may delegate it.
+//
+// THE PERSON DOES IT THEMSELVES AS WELL. Signed in to the portal, they
+// grant, read, suspend, resume and revoke their own, and cannot see or touch
+// anybody else's. Each change is a success row in the audit log and an entry
+// of the history, with who made it and by which door.
+//
+// SEVERAL AT ONCE: two children granted while the parent is revoked leave no
+// child active under it. The longest chain is granted and one more hop is
+// refused.
+//
 // The routes are the ones `mgmt-api/agent_delegations_api.ts` registers
 // with `registerRoutes`. This job calls those paths. Issued-token
 // intersection is `sts_agent_token.js`, which is a later job.
@@ -33,6 +45,8 @@
 const assert = require('assert');
 const crypto = require('crypto');
 const HttpStatus = require('../../common/http_status');
+const portal = require('./portal_signin.js');
+const registry = require('./sts_applications.js');
 
 let appconfig;
 let appconfigProblem = null;
@@ -74,6 +88,15 @@ const READ = API + 'read';
 const PAY = API + 'pay';
 const RESOURCE = 'payroll-api-' + STAMP;
 const ROLE = 'payroll-payers-' + STAMP;
+const VAULT = 'payroll-vault-' + STAMP;
+const VAULT_API = 'https://vault-' + STAMP + '.example/api';
+const KEEPER = 'payroll-keepers-' + STAMP;
+const CARLA = ('delc' + STAMP).slice(0, 32);
+const DAVE = ('deld' + STAMP).slice(0, 32);
+const PASSWORD = 'Deleg-' + STAMP + '-9a!B';
+const OWN = '/account-api/agent-delegations';
+// `AgentDelegations.DEPTH_MAX`.
+const DEPTH_MAX = 64;
 const EXTRA = 'urn:uuid:00000000-0000-4000-8000-00000000c0de';
 const PARTY = 'That party is not a person, a group, an application, ' +
   'or an agent.';
@@ -88,6 +111,7 @@ const NAMED = 'That delegate is not one the parent delegation names.';
 const EXPIRED = 'That delegation is expired or revoked.';
 const NO_EXPIRY = 'A delegation must say when it expires.';
 const HELD = 'That scope is not one the delegator holds.';
+const TARGET = 'That audience or resource is not one the delegator may use.';
 const STANDING = 'The delegator is not an enabled entry of this realm.';
 const NAME = 'Name the relationship.';
 const ACTIONS = 'grant, suspend, resume, revoke';
@@ -321,11 +345,16 @@ async function payrollApi() {
   log.debug('Entering payrollApi().');
   await done('applications/create', { identifier: RESOURCE,
     protocols: ['oauth2'], fields: { oauthClientId: RESOURCE,
+      oauthAudience: [AUDIENCE],
       oauthPermissionBaseUri: API, oauthPermission: ['read', 'pay'] } });
   await done('applications/add', { application: RESOURCE,
     attribute: 'oauthRoleGatedPermission', value: 'pay' });
   await done('roles/create-role', { role: ROLE });
   await done('roles/add-permission', { role: ROLE, permission: PAY });
+  await done('roles/create-role', { role: KEEPER });
+  await done('applications/create', { identifier: VAULT,
+    protocols: ['oauth2'], fields: { oauthAudience: [VAULT_API],
+      appRequiredRole: [KEEPER] } });
   log.debug('Leaving payrollApi().');
 }
 
@@ -379,6 +408,281 @@ async function heldAuthority(aliceDn, bobDn) {
     refused(nobody, HttpStatus.BAD_REQUEST, STANDING);
   });
   log.debug('Leaving heldAuthority().');
+}
+
+// The audience twin of heldAuthority().
+async function heldAudience(aliceDn, bobDn) {
+  log.debug('Entering heldAudience().');
+  const first = 'urn:uuid:' + (await agent(ALICE, BOB)).id;
+  const second = 'urn:uuid:' + (await agent(ALICE, BOB)).id;
+  const wanted = root(aliceDn, first, bobDn, { delegates: [second],
+    audiences: [AUDIENCE, VAULT_API], resources: [VAULT_API] });
+  const without = await act('grant', wanted);
+  const asResource = await act('grant', root(aliceDn, first, bobDn,
+    { resources: [VAULT_API] }));
+  check('an audience, and a resource, is refused without the role its ' +
+    'application requires', function () {
+    refused(without, HttpStatus.BAD_REQUEST, TARGET);
+    refused(asResource, HttpStatus.BAD_REQUEST, TARGET);
+  });
+  const holder = { role: KEEPER, kind: 'user', member: ALICE };
+  await done('roles/add-member', holder);
+  const given = await act('grant', wanted);
+  check('with the role it is granted', function () {
+    assert.strictEqual(given.status, HttpStatus.OK,
+      given.text.slice(0, 400));
+    assert.deepStrictEqual(given.body.relationship.audiences,
+      [AUDIENCE, VAULT_API]);
+  });
+  const id = given.body.relationship.id;
+  const child = { delegator: first, delegate: second, sponsor: bobDn,
+    parent: id, scopes: [READ], audiences: [VAULT_API],
+    expiresAt: SOONER, depth: 1 };
+  await done('roles/remove-member', holder);
+  const lost = await act('grant', child);
+  const row = await read(id);
+  check('once the role is gone nothing passes it on', function () {
+    // Its only resource went with it, so nothing at all is left.
+    refused(lost, HttpStatus.BAD_REQUEST, TARGET);
+    assert.strictEqual(row.body.passesOn, null, row.text.slice(0, 600));
+    assert.deepStrictEqual(row.body.relationship.audiences,
+      [AUDIENCE, VAULT_API]);
+  });
+  await done('roles/add-member', holder);
+  const back = await act('grant', child);
+  const now = await read(id);
+  check('the role back, the audience can be passed on again', function () {
+    assert.strictEqual(back.status, HttpStatus.OK, back.text.slice(0, 400));
+    assert.deepStrictEqual(now.body.passesOn.audiences,
+      [AUDIENCE, VAULT_API]);
+  });
+  log.debug('Leaving heldAudience().');
+}
+
+// The success rows of one relationship, oldest first.
+async function auditedChanges(id, count) {
+  log.debug('Entering auditedChanges().');
+  let rows = [];
+  for (let i = 0; i < 20 && rows.length < count; i += 1) {
+    const answer = await call('GET', '/admin-api/audit?per=500&q=' + id);
+    assert.strictEqual(answer.status, HttpStatus.OK,
+      answer.text.slice(0, 300));
+    rows = (answer.body.rows || answer.body.events || [])
+      .filter(function (one) {
+        return one.target === id && one.outcome === 'success' &&
+          /^delegation\./.test(one.action);
+      });
+    if (rows.length < count) {
+      await new Promise(function (resolve) {
+        setTimeout(resolve, 250);
+      });
+    }
+  }
+  log.debug('Leaving auditedChanges().');
+  return rows.reverse();
+}
+
+async function asThemselves() {
+  log.debug('Entering asThemselves().');
+  for (const name of [CARLA, DAVE]) {
+    await registry.ensurePerson(site(), name, PASSWORD);
+  }
+  const helper = 'urn:uuid:' + (await agent(CARLA, CARLA)).id;
+  const carla = await portal.signInToThePortal(site(), CARLA, log,
+    { password: PASSWORD });
+  const dave = await portal.signInToThePortal(site(), DAVE, log,
+    { password: PASSWORD });
+  const terms = { agent: helper, scopes: [READ], audiences: [AUDIENCE],
+    expiresInDays: 30 };
+  const over = await carla.act('/portal/agent-delegations',
+    Object.assign({}, terms, { scopes: [READ, PAY] }));
+  const vault = await carla.act('/portal/agent-delegations',
+    Object.assign({}, terms, { audiences: [VAULT_API] }));
+  const endless = Object.assign({}, terms);
+  delete endless.expiresInDays;
+  const open = await carla.act('/portal/agent-delegations', endless);
+  check('a person cannot delegate a scope or an audience they do not ' +
+    'have, or without an expiry', function () {
+    [over, vault, open].forEach(function (one) {
+      assert.strictEqual(one.status, HttpStatus.BAD_REQUEST,
+        JSON.stringify(one.json));
+      noCode(JSON.stringify(one.json));
+    });
+    says({ body: over.json }, HELD);
+    says({ body: vault.json }, TARGET);
+  });
+  const made = await carla.act('/portal/agent-delegations', terms);
+  assert.strictEqual(made.status, HttpStatus.OK, JSON.stringify(made.json));
+  const id = made.json.id;
+  const stored = await read(id);
+  check('a person grants a delegation from themselves', function () {
+    const row = stored.body.relationship;
+    assert.ok(row.delegator.toLowerCase().indexOf(CARLA) >= 0,
+      row.delegator);
+    assert.strictEqual(row.sponsor, row.delegator);
+    assert.strictEqual(row.delegate, helper);
+    assert.strictEqual(row.status, 'active');
+  });
+  const own = await carla.api('GET', OWN);
+  const his = await dave.api('GET', OWN);
+  const peek = await dave.api('GET', OWN + '/delegation?id=' + id);
+  const meddle = await dave.act('/portal/agent-delegations/delegation',
+    { id: id, action: 'revoke' });
+  check('each person sees and changes only their own', function () {
+    assert.deepStrictEqual(own.json.rows.map(function (one) {
+      return one.id;
+    }), [id]);
+    assert.deepStrictEqual(his.json.rows, []);
+    assert.strictEqual(peek.status, HttpStatus.NOT_FOUND);
+    assert.strictEqual(meddle.status, HttpStatus.NOT_FOUND);
+  });
+  const states = [];
+  for (const action of ['suspend', 'resume', 'suspend']) {
+    const done1 = await carla.act('/portal/agent-delegations/delegation',
+      { id: id, action: action });
+    assert.strictEqual(done1.status, HttpStatus.OK,
+      JSON.stringify(done1.json));
+    states.push((await read(id)).body.relationship.status);
+  }
+  check('they suspend it and resume it', function () {
+    assert.deepStrictEqual(states, ['suspended', 'active', 'suspended']);
+  });
+  await act('suspend', { id: id });
+  const denied = await carla.act('/portal/agent-delegations/delegation',
+    { id: id, action: 'resume' });
+  check('and do not resume what an administrator suspended', function () {
+    assert.strictEqual(denied.status, HttpStatus.FORBIDDEN,
+      JSON.stringify(denied.json));
+  });
+  const last = await carla.act('/portal/agent-delegations/delegation',
+    { id: id, action: 'revoke' });
+  const page = await carla.api('GET', OWN + '/delegation?id=' + id);
+  check('they revoke it, and still read it with its history', function () {
+    assert.strictEqual(last.status, HttpStatus.OK,
+      JSON.stringify(last.json));
+    assert.strictEqual(page.json.delegation.status, 'revoked');
+    assert.deepStrictEqual(page.json.delegation.history.map(function (one) {
+      return one.act + ' ' + one.yours;
+    }), ['grant true', 'suspend true', 'resume true', 'suspend true',
+      'suspend false', 'revoke true']);
+  });
+  const history = (await read(id)).body.relationship.history;
+  const rows = await auditedChanges(id, history.length);
+  check('the history and the audit log say each change and who made it',
+    function () {
+      assert.deepStrictEqual(history.map(function (one) {
+        return one.act + ' ' + one.through;
+      }), ['grant portal', 'suspend portal', 'resume portal',
+        'suspend portal', 'suspend management', 'revoke portal']);
+      assert.deepStrictEqual(rows.map(function (one) {
+        return [one.action, one.actor].join(' ');
+      }), history.map(function (one) {
+        return ['delegation.' + one.act, one.actor].join(' ');
+      }));
+      assert.strictEqual(history[0].actor, CARLA);
+      assert.ok(history[4].actor && history[4].actor !== CARLA,
+        JSON.stringify(history[4]));
+    });
+  log.debug('Leaving asThemselves().');
+}
+
+// Each limit a child may not pass, beside the ones main() asks.
+async function widening(aliceDn, bobDn) {
+  log.debug('Entering widening().');
+  const a = 'urn:uuid:' + (await agent(ALICE, BOB)).id;
+  const b = 'urn:uuid:' + (await agent(ALICE, BOB)).id;
+  const parent = await act('grant', root(aliceDn, a, bobDn, {
+    delegates: [b], resources: [AUDIENCE], operations: ['list'],
+    notBefore: '2020-06-01T00:00:00Z' }));
+  assert.strictEqual(parent.status, HttpStatus.OK,
+    parent.text.slice(0, 400));
+  const child = { delegator: a, delegate: b, sponsor: bobDn,
+    parent: parent.body.relationship.id, scopes: [READ],
+    expiresAt: SOONER };
+  const wider = [{ resources: [AUDIENCE, OTHER] },
+    { operations: ['list', 'delete'] },
+    { notBefore: '2020-01-01T00:00:00Z' }];
+  for (const one of wider) {
+    const answer = await act('grant', Object.assign({}, child, one));
+    check('a child that widens ' + Object.keys(one)[0] + ' is refused',
+      function () {
+        refused(answer, HttpStatus.BAD_REQUEST, WIDEN);
+      });
+  }
+  log.debug('Leaving widening().');
+}
+
+async function longestChain(aliceDn, bobDn) {
+  log.debug('Entering longestChain().');
+  const chain = [];
+  for (let i = 0; i <= DEPTH_MAX; i += 1) {
+    chain.push('urn:uuid:' + (await agent(ALICE, BOB)).id);
+  }
+  const over = await act('grant', root(aliceDn, chain[0], bobDn,
+    { depth: DEPTH_MAX + 1 }));
+  check('a delegation deeper than the most allowed is refused',
+    function () {
+      refused(over, HttpStatus.BAD_REQUEST, DEPTH);
+    });
+  let from = aliceDn;
+  let parent = '';
+  for (let i = 0; i < DEPTH_MAX; i += 1) {
+    const answer = await act('grant', Object.assign(root(from, chain[i],
+      bobDn, { depth: DEPTH_MAX - i, delegates: chain.slice(i + 1) }),
+    parent ? { parent: parent } : {}));
+    assert.strictEqual(answer.status, HttpStatus.OK, 'hop ' + (i + 1) +
+      ': ' + answer.text.slice(0, 300));
+    from = chain[i];
+    parent = answer.body.relationship.id;
+  }
+  const row = await read(parent);
+  const next = await act('grant', root(from, chain[DEPTH_MAX], bobDn,
+    { depth: 1, parent: parent }));
+  check('a chain of ' + DEPTH_MAX + ' is live at its end, and the next ' +
+    'delegation is refused', function () {
+    assert.deepStrictEqual(row.body.passesOn.scopes, [READ],
+      row.text.slice(0, 400));
+    refused(next, HttpStatus.BAD_REQUEST, DEPTH);
+  });
+  log.debug('Leaving longestChain().');
+}
+
+async function atOnce(aliceDn, bobDn) {
+  log.debug('Entering atOnce().');
+  const a = 'urn:uuid:' + (await agent(ALICE, BOB)).id;
+  const kids = ['urn:uuid:' + (await agent(ALICE, BOB)).id,
+    'urn:uuid:' + (await agent(ALICE, BOB)).id];
+  const parent = await act('grant', root(aliceDn, a, bobDn,
+    { delegates: kids }));
+  const id = parent.body.relationship.id;
+  const child = function (to) {
+    return act('grant', { delegator: a, delegate: to, sponsor: bobDn,
+      parent: id, scopes: [READ], expiresAt: SOONER, depth: 1 });
+  };
+  const all = await Promise.all([child(kids[0]), act('revoke', { id: id }),
+    child(kids[1])]);
+  const after = [];
+  for (const one of [all[0], all[2]]) {
+    if (one.status === HttpStatus.OK) {
+      after.push(await read(one.body.relationship.id));
+    }
+  }
+  const late = await child(kids[0]);
+  check('two children granted while the parent is revoked are refused or ' +
+    'unusable', function () {
+    assert.strictEqual(all[1].status, HttpStatus.OK,
+      all[1].text.slice(0, 300));
+    [all[0], all[2]].forEach(function (one) {
+      if (one.status !== HttpStatus.OK) {
+        refused(one, HttpStatus.BAD_REQUEST, EXPIRED);
+      }
+    });
+    after.forEach(function (one) {
+      assert.strictEqual(one.body.passesOn, null, one.text.slice(0, 400));
+    });
+    refused(late, HttpStatus.BAD_REQUEST, EXPIRED);
+  });
+  log.debug('Leaving atOnce().');
 }
 
 async function main() {
@@ -703,8 +1007,13 @@ async function main() {
   });
 
   await heldAuthority(aliceDn, bobDn);
+  await heldAudience(aliceDn, bobDn);
+  await widening(aliceDn, bobDn);
+  await atOnce(aliceDn, bobDn);
+  await longestChain(aliceDn, bobDn);
+  await asThemselves();
 
-  assert.ok(checks >= 45, 'only ' + checks + ' checks ran');
+  assert.ok(checks >= 62, 'only ' + checks + ' checks ran');
   log.info('sts_agent_delegation: ' + checks + ' check(s) passed.');
   log.debug('Leaving main().');
 }

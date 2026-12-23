@@ -33,6 +33,13 @@
 //     protected scope, and an undeclared scope in product mode.
 // 10. The tool policy, GNAP and AuthZEN's lookup use what is held now.
 // 11. A revoke and a suspend tell the barrier token requests wait on.
+// 12. An audience and a resource: refused at the grant without a role the
+//     application behind them requires, allowed with one, narrowed and then
+//     refused at use, for the child as well, once the role is gone. An
+//     application as delegator is asked the same, and a group holds none. One
+//     nobody registered is held in development and not in product. A store
+//     that cannot be read refuses.
+// 13. A refresh is refused once it carries what the delegator has lost.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -50,6 +57,10 @@ const xacmlStore = require('../xacml/xacml_store');
 const RevokingWrites = require('../common/revoking_writes');
 const merge = require('../persistence/directory_merge');
 const errorCodes = require('../common/error_codes');
+const roles = require('../common/roles');
+const AgentRenewal = require('../oauth-oidc/agent_renewal');
+// The issuance gate's decider, as a running service has it.
+require('../xacml/xacml_role_pep');
 
 const log = require('bunyan').createLogger({
   name: 'agent_delegation_authority',
@@ -65,6 +76,13 @@ const ROLE = 'ada-payers-' + RUN;
 const RESOURCE = 'ada-api-' + RUN;
 const CLIENT = 'ada-client-' + RUN;
 const DEPTH_MAX = 64;
+// Two applications with an audience: one its users need a role for, and one
+// anybody may use.
+const STAFF = 'ada-staff-' + RUN;
+const GATED_AUD = 'https://gated-' + RUN + '.example/api';
+const OPEN_AUD = 'https://open-' + RUN + '.example/api';
+const GATED_APP = 'ada-gated-' + RUN;
+const OPEN_APP = 'ada-open-' + RUN;
 
 const DIRECTION = 'STS-AGENT-0072';
 const WIDEN = 'STS-AGENT-0073';
@@ -75,6 +93,8 @@ const EXPIRED = 'STS-AGENT-0077';
 const HELD = 'STS-AGENT-0079';
 const UNREADABLE = 'STS-AGENT-0330';
 const STANDING = 'STS-AGENT-0331';
+const TARGET = 'STS-AGENT-0416';
+const RENEWAL = 'STS-AGENT-0352';
 
 function agent() {
   log.debug('Entering agent().');
@@ -437,10 +457,10 @@ function action(body) {
   return adminActions.rolesAction(body, { actor: 'test', via: 'test' });
 }
 
-function member(who, on) {
+function member(who, on, role, kind) {
   log.debug('Entering member().');
   const done = action({ action: on ? 'add-member' : 'remove-member',
-    role: ROLE, kind: 'user', member: who.name });
+    role: role || ROLE, kind: kind || 'user', member: who.name });
   log.debug('Leaving member().');
   return done.ok === true;
 }
@@ -593,6 +613,162 @@ function kinds(t, who) {
   log.debug('Leaving kinds().');
 }
 
+function held(from, to) {
+  log.debug('Entering held().');
+  const live = delegations.live(from, to);
+  log.debug('Leaving held().');
+  return live.ok ? live.relationship.audiences.join() + ' / ' +
+    live.relationship.resources.join() : codeOf(live);
+}
+
+function apis(t) {
+  log.debug('Entering apis().');
+  const set = [
+    applications.createApplication({ identifier: GATED_APP,
+      protocols: ['oauth2'], fields: { oauthAudience: [GATED_AUD] } }),
+    applications.createApplication({ identifier: OPEN_APP,
+      protocols: ['oauth2'], fields: { oauthAudience: [OPEN_AUD] } }),
+    action({ action: 'create-role', role: STAFF }),
+    applications.updateApplication(GATED_APP, { mode: 'add',
+      attribute: 'appRequiredRole', value: STAFF })
+  ];
+  t.check(set.every(function (one) {
+    return one.ok === true;
+  }), 'fixture: an application that requires a role, and one that does not',
+  JSON.stringify(set));
+  log.debug('Leaving apis().');
+}
+
+function targets(t) {
+  log.debug('Entering targets().');
+  t.log.info('=== 12. an audience and a resource ===');
+  apis(t);
+  const who = person('caller');
+  const both = { audiences: [GATED_AUD, OPEN_AUD],
+    resources: [GATED_AUD, OPEN_AUD, 'ledger'] };
+  refused(t, grant(who.dn, agent(), who.dn, { audiences: [GATED_AUD] }),
+    TARGET, '12. an audience whose role the delegator lacks');
+  refused(t, grant(who.dn, agent(), who.dn, { resources: [GATED_AUD] }),
+    TARGET, '12. the same as a resource');
+  refused(t, grant(who.dn, agent(), who.dn, { audiences: [GATED_APP] }),
+    TARGET, '12. or named by its identifier');
+  // Each list alone, so that neither check stands in for the other.
+  refused(t, grant(who.dn, agent(), who.dn, { audiences: both.audiences }),
+    TARGET, '12. or beside an audience the delegator may use');
+  refused(t, grant(who.dn, agent(), who.dn, { resources: both.resources }),
+    TARGET, '12. and a resource beside others they may use');
+  t.check(grant(who.dn, agent(), who.dn, { audiences: [OPEN_AUD] }).ok,
+    '12. an application that requires no role is anybody\'s');
+  t.check(member(who, true, STAFF), 'fixture: the role is given');
+  const kin = family(who, both);
+  t.equal(kin.made.map(function (one) {
+    return one.ok;
+  }).join(), 'true,true', '12. with the role both are granted');
+  // family() gives a child no target, so this one is granted here.
+  const b = agent();
+  const a = agent();
+  const top = grant(who.dn, a, who.dn, Object.assign({ depth: 2,
+    delegates: [b] }, both));
+  const child = grant(a, b, who.dn, Object.assign({ parent: idOf(top) },
+    both));
+  const lone = agent();
+  grant(who.dn, lone, who.dn, { audiences: [GATED_AUD] });
+  const whole = both.audiences.join() + ' / ' + both.resources.join();
+  t.equal(held(who.dn, a), whole, '12. the delegation carries them');
+  t.equal(held(a, b), whole, '12. and so does its child',
+    JSON.stringify(child));
+  t.equal(held(who.dn, lone), GATED_AUD + ' / ',
+    '12. and one with that audience alone');
+  renewed(t, idOf(top), a, null);
+  const rolesOf = roles.rolesOf;
+  roles.rolesOf = function () {
+    throw new Error('the roles are down');
+  };
+  try {
+    t.equal(held(who.dn, a), STANDING,
+      '12. roles that cannot be read refuse the use');
+  } finally {
+    roles.rolesOf = rolesOf;
+  }
+  const requires = applications.requiredRolesOf;
+  applications.requiredRolesOf = function () {
+    throw new Error('the applications are down');
+  };
+  try {
+    t.equal(held(who.dn, a), STANDING,
+      '12. and so do applications that cannot be read');
+  } finally {
+    applications.requiredRolesOf = requires;
+  }
+  t.check(member(who, false, STAFF), 'fixture: the role is taken away');
+  const left = OPEN_AUD + ' / ' + OPEN_AUD + ',ledger';
+  t.equal(held(who.dn, a), left,
+    '12. without the role the delegation carries the rest');
+  t.equal(held(a, b), left, '12. and so does its child');
+  t.equal(held(who.dn, lone), TARGET, '12. nothing left is refused');
+  refused(t, grant(a, b, who.dn, { parent: idOf(top),
+    audiences: [GATED_AUD] }), TARGET, '12. nor may a new child have it');
+  renewed(t, idOf(top), a, RENEWAL);
+  t.check(member(who, true, STAFF) && held(who.dn, lone) === GATED_AUD +
+    ' / ', '12. the role back, the audience is back');
+  otherKinds(t, who);
+  log.debug('Leaving targets().');
+}
+
+// The refresh grant's question of a token issued on `id`.
+function renewed(t, id, delegate, code) {
+  log.debug('Entering renewed().');
+  const ask = function (targetsNow) {
+    const out = AgentRenewal.refusal({ relationshipId: id, agentId: delegate,
+      renews: { scopes: ['openid'], targets: targetsNow } }, ['none']);
+    return out ? out.code : null;
+  };
+  // Neither agent is registered, so a renewal that gets past the lists is
+  // refused by the agent register instead. That is the baseline.
+  const base = ask([OPEN_AUD]);
+  t.check(base !== RENEWAL, 'fixture: a renewal reaches the next check',
+    String(base));
+  t.equal(ask([GATED_AUD]), code || base, code ?
+    '13. a refresh that carries the lost audience is refused' :
+    '13. a refresh is judged further while the audience is held');
+  log.debug('Leaving renewed().');
+}
+
+function otherKinds(t, who) {
+  log.debug('Entering otherKinds().');
+  const appDn = credentials.directoryInstalled().applicationDnOf(CLIENT);
+  const asApp = { scopes: ['email'], audiences: [GATED_AUD] };
+  refused(t, grant(appDn, agent(), who.dn, asApp), TARGET,
+    '12. an application without the role');
+  t.check(member({ name: CLIENT }, true, STAFF, 'application') &&
+    grant(appDn, agent(), who.dn, asApp).ok,
+    '12. and with it');
+  const groupDn = 'cn=ada-group-' + RUN + ',ou=groups,' +
+    who.dn.split(',').slice(2).join(',');
+  refused(t, grant(groupDn, agent(), who.dn, { scopes: [],
+    audiences: [OPEN_AUD] }), TARGET, '12. a group holds no audience');
+  const unknown = 'https://nobody-' + RUN + '.example';
+  t.check(grant(who.dn, agent(), who.dn, { audiences: [unknown],
+    resources: [unknown] }).ok,
+    '12. development takes one no application registers');
+  const real = mode.issuesToUnregisteredApplications;
+  mode.issuesToUnregisteredApplications = function () {
+    return false;
+  };
+  try {
+    refused(t, grant(who.dn, agent(), who.dn, { audiences: [unknown] }),
+      TARGET, '12. product does not, as an audience');
+    refused(t, grant(who.dn, agent(), who.dn, { resources: [unknown] }),
+      TARGET, '12. nor as a resource');
+    t.check(grant(who.dn, agent(), who.dn, { audiences: [OPEN_AUD],
+      resources: ['ledger'] }).ok,
+      '12. where a registered one, and a tool\'s own name, are held');
+  } finally {
+    mode.issuesToUnregisteredApplications = real;
+  }
+  log.debug('Leaving otherKinds().');
+}
+
 function barrier(t, who) {
   log.debug('Entering barrier().');
   t.log.info('=== 11. the barrier ===');
@@ -630,6 +806,7 @@ async function run(t) {
   await xacmlStore.settleRevisions();
   roleLost(t);
   kinds(t, who);
+  targets(t);
   barrier(t, who);
   log.debug('Leaving run().');
 }

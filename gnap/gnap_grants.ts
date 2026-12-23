@@ -3518,7 +3518,8 @@ class GnapGrants {
     if (!refused && bound && bound.relationshipId) {
       refused = require('../oauth-oidc/agent_renewal').refusal(
         { relationshipId: bound.relationshipId,
-          sessionId: bound.sessionId }, names);
+          sessionId: bound.sessionId,
+          renews: this.renewedRights(bound.access) }, names);
     }
     if (!refused) {
       log.debug("Leaving GnapGrants.agentRefusal(). None.");
@@ -3527,6 +3528,27 @@ class GnapGrants {
     log.debug("Leaving GnapGrants.agentRefusal(). " + refused.code);
     return this.refusal(refused.code, refused.sentence, 'request_denied',
                         HttpStatus.FORBIDDEN);
+  }
+
+  /**
+   * What a rotation would carry, as a delegation lists it: the actions of
+   * every right as scopes, and the locations as audiences.
+   *
+   * @param access - the token's access rights
+   * @returns `{ scopes, targets }`
+   */
+  private renewedRights(access) {
+    const { log } = this.deps;
+    log.debug("Entering GnapGrants.renewedRights().");
+    const rights = Array.isArray(access) ? access : [];
+    const every = function (member) {
+      return [].concat(...rights.map(function (right) {
+        return (right && right[member]) || [];
+      })).map(String);
+    };
+    const out = { scopes: every('actions'), targets: every('locations') };
+    log.debug("Leaving GnapGrants.renewedRights().");
+    return out;
   }
 
   /**

@@ -74,6 +74,81 @@ model AgentPortalHostSaved {
   `view`?: AgentPortalHostPage;
 }
 
+@js(#{`description`:"One change to a delegation."})
+model AgentPortalDelegationChange {
+  `at`: string;
+  `act`: string;
+  `from`: string;
+  `to`: string;
+  @js(#{`description`:"Whether you made it on the portal. Who made one that is not yours is not said."})
+  `yours`: boolean;
+}
+
+@js(#{`description`:"One of your delegations to an agent, or one the agent passed on."})
+model AgentPortalDelegation {
+  `id`: string;
+  @js(#{`description`:"The agent that receives it, as `urn:uuid:` and its id."})
+  `agent`: string;
+  @js(#{`description`:"The agent's registered name, or empty."})
+  `agentName`: string;
+  @js(#{`description`:"The status now. A delegation past its expiry is expired."})
+  `status`: "active" | "suspended" | "expired" | "revoked";
+  `scopes`: string[];
+  `audiences`: string[];
+  `resources`: string[];
+  `operations`: string[];
+  @js(#{`description`:"The agents it may be passed to."})
+  `delegates`: string[];
+  @js(#{`description`:"How many hops it covers, including itself."})
+  `depth`: integer;
+  `approval`: "none" | "ciba" | "webauthn";
+  `expiresAt`: string;
+  @js(#{`description`:"When it may first be used, or empty."})
+  `notBefore`: string;
+  @js(#{`description`:"Whether you may resume it: it is suspended, and you suspended it."})
+  `mayResume`: boolean;
+  `history`: AgentPortalDelegationChange[];
+  @js(#{`description`:"On one that was passed on, the agent that passed it on."})
+  `by`?: string;
+  @js(#{`description`:"That agent's registered name, or empty."})
+  `byName`?: string;
+}
+
+@js(#{`minLength`:1,`maxLength`:1024,`pattern`:"^[^\\s,]+$"})
+@hoisted scalar AgentPortalDelegationWord extends string;
+
+@js(#{`minimum`:1,`maximum`:365})
+@hoisted scalar AgentPortalDelegationDays extends integer;
+
+model AgentPortalDelegationList {
+  `kind`: "delegations";
+  `rows`: AgentPortalDelegation[];
+  `paging`: AgentPortalPaging;
+}
+
+model AgentPortalDelegationPage {
+  `kind`: "delegation";
+  `delegation`: AgentPortalDelegation;
+  @js(#{`description`:"What the agent passed on, and what was passed on from there: at most twenty."})
+  `onward`: AgentPortalDelegation[];
+  @js(#{`description`:"Whether there are more than `onward` holds."})
+  `onwardMore`: boolean;
+}
+
+model AgentPortalDelegationGranted {
+  `ok`: boolean;
+  @js(#{`description`:"The new delegation's id."})
+  `id`: string;
+  `message`: string;
+  `view`?: AgentPortalDelegationList;
+}
+
+model AgentPortalDelegationChanged {
+  `ok`: boolean;
+  `message`: string;
+  `view`: AgentPortalDelegationPage;
+}
+
 @endpoint("/account-api/agent-approvals",
   "get",
   #{
@@ -397,6 +472,317 @@ op updateAgentHost(
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4
+): void;
+
+@endpoint("/account-api/agent-delegations",
+  "get",
+  #{
+    `operationId`:"getOwnAgentDelegations",
+    `tags`:#["Agent delegations"],
+    `summary`:"What you have delegated to agents",
+    `description`:"One page (`paging`, moved by `page`) of the delegations whose delegator is the access token's subject, live ones first. Twenty rows. The query does not name a person.\n\nThe door of the portal's `GET /portal/agent-delegations`.",
+    `parameters`:#[
+      #{
+        `name`:"page",
+        `in`:"query",
+        `required`:false,
+        `schema`:null,
+        `description`:"The page, from 1.",
+        `example`:"1"
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The answer.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token does not carry `account:manage`, the access policy refused the person, or the caller is not a person of this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The delegations could not be read or stored.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"GET /portal/agent-delegations"
+  })
+op getOwnAgentDelegations(
+  @js(#{`maxLength`:32}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentPortalDelegationList,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4
+): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/agent-delegations",
+  "post",
+  #{
+    `operationId`:"grantOwnAgentDelegation",
+    `tags`:#["Agent delegations"],
+    `summary`:"Delegate to an agent",
+    `description`:"Lets one agent act for you, within the limits named here. You are the delegator and the sponsor: the body cannot name either, and a field it does not list is refused. A scope you do not hold now is refused, and one you lose later stops being passed on. A delegation is not a token.\n\nThe door of the portal's `POST /portal/agent-delegations`.",
+    `parameters`:#[
+
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"Delegated.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token does not carry `account:manage`, the access policy refused the person, or the caller is not a person of this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The delegations could not be read or stored.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"POST /portal/agent-delegations",
+    `requestBody`:#{
+      `required`:true,
+      `content`:#{`application/json`:#{`schema`:null,`example`:#{`agent`:"00000000-0000-4000-8000-000000000000",`scopes`:#["payroll.read"],`audiences`:#["https://payroll.example.com"],`expiresInDays`:30}}}
+    }
+  })
+op grantOwnAgentDelegation(
+  `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The agent, by its id, with or without `urn:uuid:`.",`maxLength`:64})
+    `agent`: string;
+    @js(#{`description`:"The scopes it may use. Each is one you hold now.",`maxItems`:64})
+    `scopes`: AgentPortalDelegationWord[];
+    @js(#{`description`:"The audiences it may use them at. Any other is refused.",`maxItems`:64})
+    `audiences`: AgentPortalDelegationWord[];
+    @js(#{`description`:"The resources it may name. Left out or empty, the audiences.",`maxItems`:64})
+    `resources`?: AgentPortalDelegationWord[];
+    @js(#{`description`:"The operations it may ask for.",`maxItems`:64})
+    `operations`?: AgentPortalDelegationWord[];
+    @js(#{`description`:"Agents it may pass this to, by id, one hop. Left out or empty, nobody.",`maxItems`:64})
+    `delegates`?: AgentPortalDelegationWord[];
+    @js(#{`description`:"Days until it expires. A delegation always expires."})
+    `expiresInDays`: AgentPortalDelegationDays;
+    @js(#{`description`:"Whether you are asked at each use: `none`, `ciba` or `webauthn`. Left out, none."})
+    `approval`?: "none" | "ciba" | "webauthn";
+  },
+  `responses/200/content/application~1json/schema`: AgentPortalDelegationGranted,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4
+): void;
+
+@endpoint("/account-api/agent-delegations/delegation",
+  "get",
+  #{
+    `operationId`:"getOwnAgentDelegation",
+    `tags`:#["Agent delegations"],
+    `summary`:"One of your delegations",
+    `description`:"The delegation `id` names, when you are its delegator, with its history and what the agent passed on. Somebody else's is answered as one that does not exist.\n\nThe door of the portal's `GET /portal/agent-delegations/delegation`.",
+    `parameters`:#[
+      #{
+        `name`:"id",
+        `in`:"query",
+        `required`:true,
+        `schema`:null,
+        `description`:"The delegation id from the list.",
+        `example`:"no-such-delegation"
+      }
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"The delegation.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token does not carry `account:manage`, the access policy refused the person, or the caller is not a person of this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such delegation, or it is somebody else's.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The delegations could not be read or stored.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"GET /portal/agent-delegations/delegation"
+  })
+op getOwnAgentDelegation(
+  @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentPortalDelegationPage,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4
+): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/agent-delegations/delegation",
+  "post",
+  #{
+    `operationId`:"actOnOwnAgentDelegation",
+    `tags`:#["Agent delegations"],
+    `summary`:"Suspend, resume or revoke one of your delegations",
+    `description`:"Changes the delegation `id` names, when you are its delegator. `suspend` stops it until it is resumed. `resume` is refused where you did not suspend it: an administrator resumes that. `revoke` is final, and revokes what the agent passed on.\n\nThe door of the portal's `POST /portal/agent-delegations/delegation`.",
+    `parameters`:#[
+
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"Changed.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, or was refused: `{ ok: false, errors: [...] }`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token does not carry `account:manage`, the access policy refused the person, or the delegation is not yours to resume.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such delegation, or it is somebody else's.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The delegations could not be read or stored.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"POST /portal/agent-delegations/delegation",
+    `requestBody`:#{
+      `required`:true,
+      `content`:#{`application/json`:#{`schema`:null,`example`:#{`id`:"no-such-delegation",`action`:"suspend"}}}
+    }
+  })
+op actOnOwnAgentDelegation(
+  `requestBody/content/application~1json/schema`: {
+    @js(#{`description`:"The delegation id.",`maxLength`:128})
+    `id`: string;
+    `action`: "suspend" | "resume" | "revoke";
+  },
+  `responses/200/content/application~1json/schema`: AgentPortalDelegationChanged,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/404/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4

@@ -203,10 +203,33 @@ class AgentExchange {
     const hop = from && from.ok === true
       ? delegations.live(from.relationship.delegate, actorAgent) : null;
     const out = hop && hop.ok === true &&
-      hop.relationship.parent === from.relationship.id
+      hop.relationship.parent === from.relationship.id &&
+      this.beganWith(hop.relationship.id, token)
       ? hop.relationship : null;
     log.debug("Leaving AgentExchange.onward(). " +
               (out ? 'Found.' : 'None.'));
+    return out;
+  }
+
+  /**
+   * Whether a stored chain begins with a delegation the token's subject
+   * made. The first delegator is read from the register.
+   *
+   * @param relationshipId - the row the chain ends in
+   * @param token - the presented token's claims
+   * @returns true when it does
+   */
+  private beganWith(relationshipId: string,
+      token: Record<string, unknown>): boolean {
+    log.debug("Entering AgentExchange.beganWith().");
+    const party = require('../common/agent_delegations').AgentDelegations
+      .party;
+    const person = this.text(token.username) || this.text(token.sub);
+    const first = party(require('./agent_renewal').root(relationshipId));
+    const named = person ? party(require('../common/delegation_policy')
+      .canonicalParty(person, false)) : null;
+    const out = !!first && !!named && first.identity === named.identity;
+    log.debug("Leaving AgentExchange.beganWith(). " + out);
     return out;
   }
 
