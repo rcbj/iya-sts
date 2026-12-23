@@ -39,6 +39,7 @@ use sts_oid4vc::algorithms::Algorithms;
 use sts_oid4vc::ports::SystemRandom;
 use sts_trust::rules::Rules;
 
+use crate::admin_families::views::with_protocol_endpoints;
 use crate::family::{Family, Opened, Shared};
 use keys::{Keys, RealmJose};
 use stores::{Once, Stores};
@@ -390,7 +391,7 @@ impl Family for Vc {
         };
         Some(Answered {
             status: 200,
-            body,
+            body: with_protocol_endpoints(body, asked),
             code: None,
         })
     }

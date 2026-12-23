@@ -38,8 +38,15 @@ pub fn structure_only(node: &Json) -> Json {
             let refused =
                 map.get("x-refused-by-handler") == Some(&Json::Bool(true));
             let mut out = Map::new();
+            // The keywords this node publishes and its handler refuses in
+            // its own words.
+            let handlers: Vec<&str> = map
+                .get("x-handler-refuses")
+                .and_then(Json::as_array)
+                .map(|all| all.iter().filter_map(Json::as_str).collect())
+                .unwrap_or_default();
             for (key, value) in map {
-                if key == "required" {
+                if key == "required" || handlers.contains(&key.as_str()) {
                     continue;
                 }
                 if key == "enum" && refused {

@@ -48,6 +48,7 @@ use super::{
     answer, compact, last_segment, now_ms, plain, refused, Arrived, Vc, JSON,
     NO_STORE,
 };
+use crate::admin_families::views::with_protocol_endpoints;
 
 const X509_PREFIXES: [&str; 2] = ["x509_san_dns", "x509_hash"];
 const REISSUE_PATH: &str = "/portal/wallet";
@@ -214,7 +215,8 @@ impl Bench {
         }
         if tx.response_type.wants_presentation() {
             let read = answers!(self, |answers| {
-                answers.verify(admitted, &tx.client_id, false).await?
+                // Node says of either audience what it says of an origin.
+                answers.verify(admitted, &tx.client_id, true).await?
             });
             out.presented = Some(read);
         }
@@ -538,7 +540,7 @@ impl Vc {
             None => {
                 let code = codes::STS_VC_0035;
                 let said = "No such Request Object.";
-                refused(404, code, "invalid_request", said, &[])
+                refused(404, code, "invalid_request", said, &[NO_STORE])
             }
         }
     }
@@ -625,7 +627,11 @@ impl Vc {
         let admitted = answers!(bench, |answers| answers.admit(&form).await);
         let admitted = match admitted {
             Ok(admitted) => admitted,
-            Err(e) => return invalid(e.code, &e.description),
+            Err(e) => {
+                let headers = [NO_STORE];
+                let error = "invalid_request";
+                return refused(400, e.code, error, &e.description, &headers);
+            }
         };
         let hides = self.shared.deps.mode.hides_step_ids();
         let next =
@@ -806,10 +812,9 @@ impl Vc {
             }
         }
         verdict.ok = checks.ok() && id_token.verified().is_some();
-        let claims = id_token.verified().map(|one| one.claims().clone());
         verdict.self_issued = Some(json!({
             "subject": id_token.subject(),
-            "claims": claims.unwrap_or_default(),
+            "claims": id_token.said(),
         }));
         verdict.checks = checks.clone();
         let ok = verdict.ok;
@@ -873,14 +878,10 @@ fn one_of(
     if given.is_empty() || allowed.contains(&given.as_str()) {
         return Ok(given);
     }
-    Err((
-        400,
-        codes::STS_VC_0032,
-        format!(
-            "{name} is not one of the values it may have: {}.",
-            allowed.join(", ")
-        ),
-    ))
+    let said = format!(
+        "the body parameter \"{name}\" is not acceptable: Invalid input."
+    );
+    Err((400, codes::STS_VC_0032, said))
 }
 
 const BY: [&str; 2] = ["value", "reference"];
@@ -896,6 +897,16 @@ pub(super) fn start_vocabulary() -> Json {
     json!({ "format": FORMATS, "by": BY, "mode": MODES,
             "response_type": RESPONSE_TYPES, "response_mode": RESPONSE_MODES,
             "client_id_prefix": SIGNED_CLIENT_ID_PREFIXES })
+}
+
+/// An `id_token` request asks for no credential, and its answer has no
+/// query.
+fn without_absent_query(out: &mut Json) {
+    if let Some(out) = out.as_object_mut() {
+        if out.get("dcql_query").is_some_and(Json::is_null) {
+            out.shift_remove("dcql_query");
+        }
+    }
 }
 
 fn no(refusal: Refused) -> Answered {
@@ -1084,6 +1095,7 @@ impl Vc {
             "byReference": tx.by_reference,
             "clientId": tx.client_id,
             "requested": tx.requested,
+            "dcql_query": tx.request.get("dcql_query"),
             "expiresAt": js::iso(tx.expires_ms),
             "wallet": wallet,
             "walletUrl": wallet_url,
@@ -1091,9 +1103,7 @@ impl Vc {
             "query": query,
             "redirectUri": completion,
         });
-        if let Some(query) = tx.request.get("dcql_query") {
-            out["dcql_query"] = query.clone();
-        }
+        without_absent_query(&mut out);
         if tx.by_reference {
             let at = format!("{base}/oid4vp/request/{}", tx.id);
             out["request_uri"] = json!(at);
@@ -1108,7 +1118,10 @@ impl Vc {
         if state.is_empty() {
             return Answered {
                 status: 200,
-                body: self.recent_verifications(),
+                body: with_protocol_endpoints(
+                    self.recent_verifications(),
+                    asked,
+                ),
                 code: None,
             };
         }
@@ -1129,16 +1142,14 @@ impl Vc {
             "nonce": tx.nonce,
             "client_id": tx.client_id,
             "requested": tx.requested,
+            "dcql_query": tx.request.get("dcql_query"),
             "received": tx.verdict.is_some(),
             "verdict": verdict_json(&tx),
         });
-        // An `id_token` request asks for no credential.
-        if let Some(query) = tx.request.get("dcql_query") {
-            out["dcql_query"] = query.clone();
-        }
+        without_absent_query(&mut out);
         Answered {
             status: 200,
-            body: out,
+            body: with_protocol_endpoints(out, asked),
             code: None,
         }
     }

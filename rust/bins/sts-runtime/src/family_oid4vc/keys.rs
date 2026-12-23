@@ -254,7 +254,6 @@ impl JosePolicy for RealmJose {
 
 /// What signs an mdoc, and the authority a reader trusts it by.
 pub struct MdocPair {
-    pub iaca_pem: String,
     pub signer_der: Vec<u8>,
     pub alg: String,
     pub signer: Signing,
@@ -489,9 +488,19 @@ impl Keys {
         let (key, kid) = set
             .signer_for(alg, &self.eddsa_curve())
             .map_err(VcError::new)?;
-        let rsa = alg.starts_with("RS") || alg.starts_with("PS");
-        let slot = if rsa { "RS256" } else { alg };
-        self.signing(alg, key, &kid, slot.to_string())
+        // The slot its certificate is kept in: a curve key's names its curve.
+        let slot = match alg {
+            "ES256" => "ES256:P-256".to_string(),
+            "ES384" => "ES384:P-384".to_string(),
+            "ES512" => "ES512:P-521".to_string(),
+            "ES256K" => "ES256K:secp256k1".to_string(),
+            "EdDSA" => format!("EdDSA:{}", self.eddsa_curve()),
+            _ if alg.starts_with("RS") || alg.starts_with("PS") => {
+                "RS256".to_string()
+            }
+            _ => alg.to_string(),
+        };
+        self.signing(alg, key, &kid, slot)
     }
 
     fn family_of(&self, alg: &str) -> VcResult<KeyFamily> {
@@ -1116,12 +1125,11 @@ impl Keys {
                  ESP256, ML-DSA or one of the five COSE composites."
             )));
         };
-        let [iaca, signer] = &rows[..] else {
+        let [_, signer] = &rows[..] else {
             return Err(mdoc_fail("the mdoc authority is not whole."));
         };
         let der = STANDARD.decode(pem_body(text(signer, "certPem")));
         Ok(MdocPair {
-            iaca_pem: text(iaca, "certPem").to_string(),
             signer_der: der.map_err(|e| mdoc_fail(&e.to_string()))?,
             alg: text(signer, "alg").to_string(),
             signer: self.signing(

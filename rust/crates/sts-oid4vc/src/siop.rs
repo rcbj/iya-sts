@@ -442,6 +442,13 @@ impl IdTokenReport {
     pub fn subject(&self) -> &str {
         self.read.as_ref().map_or("", |one| one.subject.as_str())
     }
+
+    /// What its own key signed, whatever else was wrong with it: for the
+    /// report of a refusal, and for nothing that acts on it.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn said(&self) -> Option<&Json> {
+        self.read.as_ref().map(|one| &one.claims)
+    }
 }
 
 /// `Siop`, over the ambient realm.
