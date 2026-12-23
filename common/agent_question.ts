@@ -49,6 +49,8 @@ interface Link {
   audiences: string[];
   resources: string[];
   operations: string[];
+  // Whether it lists any operation.
+  operationsListed: boolean;
 }
 
 /** What somebody passes on. A list left out is not a limit of theirs. */
@@ -263,7 +265,10 @@ class AgentQuestion {
         scopes: [].concat(row.scopes || []).map(String),
         audiences: [].concat(row.audiences || []).map(String),
         resources: [].concat(row.resources || []).map(String),
-        operations: [].concat(row.operations || []).map(String) };
+        operations: [].concat(row.operations || []).map(String),
+        operationsListed: Array.isArray(row.operations) &&
+          row.operations.some((one: unknown) => !!String(one || '').trim())
+      };
     });
     Object.assign(facts, { basis: 'delegation', chain: links,
       relationshipId: String(leaf.id), delegator: String(leaf.delegator),

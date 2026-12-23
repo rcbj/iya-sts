@@ -932,40 +932,6 @@ class AgentDelegations {
   }
 
   /**
-   * The overlap, in the order of the allowed list. Null when the
-   * request is not a list of strings. Items only in the request are
-   * dropped.
-   *
-   * @param allowed - the relationship's list
-   * @param requested - the caller's list
-   * @returns the overlap, or null
-   */
-  static overlap(allowed: string[], requested: unknown): string[] | null {
-    helpers.log.debug("Entering AgentDelegations.overlap().");
-    if (!Array.isArray(requested)) {
-      helpers.log.debug("Leaving AgentDelegations.overlap(). Shape.");
-      return null;
-    }
-    const want = new Set<string>();
-    for (let i = 0; i < requested.length; i++) {
-      if (typeof requested[i] !== 'string') {
-        helpers.log.debug("Leaving AgentDelegations.overlap(). Item.");
-        return null;
-      }
-      want.add(requested[i]);
-    }
-    const out: string[] = [];
-    const have = Array.isArray(allowed) ? allowed : [];
-    for (let j = 0; j < have.length; j++) {
-      if (want.has(have[j])) {
-        out.push(have[j]);
-      }
-    }
-    helpers.log.debug("Leaving AgentDelegations.overlap().");
-    return out;
-  }
-
-  /**
    * A refusal. The code is marked and not enumerable, so it is not in
    * the JSON a caller stringifies.
    *

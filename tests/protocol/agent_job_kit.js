@@ -127,7 +127,9 @@ async function delegate(base, from, to, sponsor, terms) {
   const made = await admin(base, '/agent-delegations/grant', Object.assign({
     delegator: from, delegate: to, sponsor: sponsor, expiresAt: FUTURE,
     // An RFC 8707 `resource` is compared with this list, not the audiences.
-    resources: terms.audiences
+    resources: terms.audiences,
+    // A delegation that lists no operation is issued no token.
+    operations: ['read']
   }, terms));
   log.debug('Leaving delegate().');
   return made.relationship;

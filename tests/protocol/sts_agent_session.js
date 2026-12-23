@@ -279,7 +279,7 @@ async function grant(from, agentId, audiences) {
   const made = await act('/agent-delegations/grant', { delegator: from,
     delegate: 'urn:uuid:' + agentId, sponsor: from, expiresAt: FUTURE,
     scopes: [READ], heldScopes: [READ], audiences: audiences,
-    resources: audiences });
+    resources: audiences, operations: ['read'] });
   log.debug('Leaving grant().');
   return made.relationship.id;
 }
