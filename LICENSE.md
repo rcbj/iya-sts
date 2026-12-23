@@ -121,7 +121,7 @@ declares each path in machine-readable form and `LICENSES/` holds the texts:
 | `xacml/pep-corpus/oasis/` | The embedded PEP corpus's cases (#2024): the OASIS suite's mandatory cases above, converted by `rust/crates/sts-xacml/tests/pep_corpus.rs` (the policies verbatim, the request as attributes, the expected answer the reference engine's). A modified form of the suite, so under its licence; `xacml/pep-corpus/README.md` says what changed. The manifest, `enforcement.json` and the README beside them are MIT, so the MIT `iya-pep-<lang>` packages can vendor the whole corpus. | Apache-2.0 (cases), MIT (the rest) |
 | `spiffe/protos/` | The SPIRE API SDK's protobuf definitions, the SPIFFE Workload API and the SPIFFE Broker API, copied verbatim. | Apache-2.0 |
 | `common/specification_schemas/openapi-3.1-schema-2025-09-15.json` | The OpenAPI 3.1 meta-schema, iteration 2025-09-15, as [spec.openapis.org](https://spec.openapis.org/oas/3.1/schema/2025-09-15) publishes it from the OpenAPI Initiative's [`OAI/OpenAPI-Specification`](https://github.com/OAI/OpenAPI-Specification) (copyright The Linux Foundation), copied byte for byte (#2672). The response check holds the pieces of an OpenAPI document an answer relays to it. | Apache-2.0 |
-| `common/crypto_impl/contexts/credentials_v1.json`, `credentials_v2.json` | The W3C Verifiable Credentials JSON-LD contexts. | W3C Software and Document License |
+| `common/crypto_impl/contexts/credentials_v1.json`, `credentials_v2.json`, and the copies of both in `rust/crates/sts-crypto/contexts/` | The W3C Verifiable Credentials JSON-LD contexts. | W3C Software and Document License |
 | `admin-ui/natural_earth/` | Country outlines derived from Natural Earth's 1:50m Admin 0 – Countries by `tests/tools/natural-earth.js`. | Public domain |
 | `tests/client-lab/patches/pivapplet-yubikey-attestation.patch` | A patch to [`arekinath/PivApplet`](https://github.com/arekinath/PivApplet)'s `PivApplet.java` (#2056) that makes the client lab's virtual PIV card attest as a YubiKey 5. It is a modified form of that file, so it is under that file's licence. It is applied to the pinned upstream source only when the TEST image `tests/client-lab/` is built. That build also fetches PivApplet, SmartPGP (GPL-2.0), jcardsim (Apache-2.0) and Oracle's Java Card API jar, and installs vsmartcard's vpcd (GPL-3.0). None of these is in this repository or in the service image. | MPL-2.0 |
 | `tests/saml-peers/shibboleth/shibboleth-cantor.repomd.xml.key` | The Shibboleth Consortium's package-signing OpenPGP public key, as [shibboleth.net](https://shibboleth.net/downloads/service-provider/RPMS/cantor.repomd.xml.key) publishes it, unchanged, so the TEST image `tests/saml-peers/shibboleth/` checks the Consortium's packages against a pinned key. | A published public key (`LicenseRef-Published-Public-Key`) |
@@ -177,11 +177,13 @@ The remote XACML PEP (`xacml-pep/`) is a Rust binary, and its crates are
 compiled into it from crates.io at the versions `rust/Cargo.lock` pins. Each
 carries its own licence in the Cargo registry. One of them is named here
 because it was added for a protocol rather than a primitive (#1760,
-`rust/DESIGN.md` section 7):
+`rust/DESIGN.md` section 7), and one because it is the one signature scheme
+OpenSSL does not have (#444, the service's own Rust runtime):
 
 | Licence | Crate |
 |---|---|
 | MIT | `oidc-caep-risc` 0.3.0 (crates.io; source github.com/rcbj/oidc-caep-risc-rust, the same owner): the reverse proxy's OpenID Connect relying party and CAEP/RISC receiver |
+| Apache-2.0 | `zkryptium` 0.9.0 (crates.io; source github.com/Cybersecurity-LINKS/zkryptium): BBS signatures, for bbs-2023 credentials |
 
 The npm packages' transitive dependencies, and the optional packages under
 `peerDependencies` — the cloud SDKs, and the attribute sources' database

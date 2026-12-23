@@ -139,7 +139,10 @@ openssl-sys = "0.9"
 foreign-types = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["native-tls-vendored", "json"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+# `float_roundtrip`: without it a number is read as a NEIGHBOUR of the double
+# JSON.parse() reads (123456789012345680000 is one), and a signature over the
+# number's text (JCS, RDF canonicalisation) does not verify.
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 # The embedded PEP corpus's digest (sts-xacml's tests only, #2024); the
 # release the lock file already carries.
 sha2 = "0.10"
@@ -167,6 +170,10 @@ sha3 = "0.10"
 md4 = "0.11"
 md-5 = "0.11"
 rc4 = "0.2"
+# BBS signatures over BLS12-381 (rust/DESIGN.md section 6), which OpenSSL has
+# not: bbs-2023 alone. The IETF ciphersuites only, without the crate's CL03,
+# which would bring GMP, or its blind and pseudonym drafts.
+zkryptium = { version = "=0.9.0", default-features = false, features = ["bbsplus"] }
 # Every order of a model's threads (sts-store's tests only, D17's units).
 loom = "0.7"
 thiserror = "2.0"
