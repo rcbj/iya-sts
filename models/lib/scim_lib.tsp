@@ -56,6 +56,13 @@ model SchemaOptions {
   shipped?: boolean;
 
   /**
+   * The resource is kept by one of this service's registers and written
+   * through that register's acts (#3028), so no member of it has a mapping
+   * row: the module that declares the resource converts it.
+   */
+  register?: boolean;
+
+  /**
    * The members are the realm's own (#699), built when a realm asks: the
    * model states the schema and no attribute.
    */

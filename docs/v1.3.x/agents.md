@@ -321,6 +321,12 @@ refusal names what was wrong in `errors` and does not carry an error code.
 An operator finds the code on the audit row and in the log. The codes are
 listed on [Error codes](error-codes.md).
 
+**The same register over SCIM.** With `scim.agents` on, `/scim/v2/Agents` is a
+second door to these acts, under the same rules; see
+[SCIM](scim.md#agents). **An agent can hold a credential about itself**, in a
+wallet, with `oid4vci.agentCredentials` on; it grants nothing. See
+[OpenID4VCI](oid4vci.md#credentials-about-agents). Both are off by default.
+
 ## Agent hosts
 
 An agent host is where agents run: a gateway, a laptop fleet, a build

@@ -307,6 +307,17 @@ const JOBS = [
   { file: 'sts_agent_token.js',          browser: false, local: true },
   { file: 'sts_agent_gnap.js',           browser: false, local: true },
   { file: 'sts_agent_wstrust.js',        browser: false, local: true },
+  // THE SCIM AGENT RESOURCE (#3028, section 20). Off by default. On, it is
+  // the register's own acts: scim:write alone changes nothing, the owner
+  // changes the one agent, and an agent holding ADMIN_WRITE changes neither
+  // itself nor its owner and sponsor. `local: true`: the resource and its
+  // rule are ours. The realm is removed.
+  { file: 'sts_agent_scim.js',           browser: false, local: true },
+  // AN AGENT'S CREDENTIAL OVER OPENID4VCI AND OPENID4VP (#3028, section
+  // 20). Issued to the agent, its owner or an administrator; refused by the
+  // Verifier, and by the published status list, once the agent is suspended
+  // or revoked. `local: true`: the types are ours. The realm is removed.
+  { file: 'sts_agent_credential.js',     browser: false, local: true },
   // A direct name for mutual TLS beside a CDN (#1342). `local: true`: the
   // alias, the handoff and the edge certificate view are ours.
   // Exclusive (#2478): global.mtlsBaseUrl is the service's, so the job sets
@@ -3767,6 +3778,9 @@ const LOCAL_HELPERS = [
   // something else: a person, a web application, and agents that hold a
   // delegation. Not a job.
   'agent_exchange_kit.js',
+  // THE SCIM AND THE CREDENTIAL JOB'S REALM (#3028): its people, their
+  // tokens, and applications with a secret. Not a job.
+  'agent_door_kit.js',
   // THE CHAIN JOBS' OPTIONAL RECORD OF WHAT EACH LAYER WAS ISSUED: off
   // unless STS_CHAIN_CAPTURE names a directory, then `<job>.json` there with
   // every token, assertion or ticket, decoded. Required by the three chain

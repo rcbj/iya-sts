@@ -484,6 +484,37 @@ either), and the payload permits **no member beyond `iss`, `sub`, `nbf`, `exp`
 and `vc`** — no `iat`. A verifier meeting an LD-proof entry should report it as
 unverifiable, not invalid: it is somebody else's conforming document.
 
+### Credentials about agents
+
+**Off by default.** With `oid4vci.agentCredentials` on, the issuer offers two
+more `dc+sd-jwt` configurations. The types are this service's own, not those of
+any specification.
+They are not the holder-made delegations of `draft-ietf-oauth-delegate-sd-jwt`,
+which this service neither issues nor verifies.
+
+| Configuration | Scope | `vct` | About |
+|---|---|---|---|
+| `AgentCredential` | `agent_credential` | `urn:iya:sts:sd-jwt-vc:agent` | an [agent](agents.md) |
+| `DelegationCredential` | `delegation_credential` | `urn:iya:sts:sd-jwt-vc:delegation` | a [delegation](agent-delegation.md) to one |
+
+**Who is issued one**: the agent itself, a person who owns it, or an
+administrator (`ADMIN_WRITE`). An operator, a sponsor and the person who
+delegated are not. The issuer decides that from the access token, which must
+be one this realm signed and has not revoked, in development mode too. The
+Credential Request says only which one is wanted, with `agent_id` or
+`delegation_id`; an agent asking about itself needs no `agent_id`. Anybody
+else is answered `credential_request_denied`. A deferred credential is decided
+again when it is collected.
+
+**It grants nothing.** No endpoint here accepts it as a token, and it signs
+nobody in. When it is presented to this realm's Verifier, the register is read
+again: an agent that is suspended, held, expired or revoked since is refused,
+whatever the credential says. Other verifiers read the same answer from the
+status list, which reports `SUSPENDED` or `INVALID` as the register changes. A
+credential ends no later than the agent or the delegation does.
+
+The portal's wallet page does not offer them.
+
 ### What is not built yet, and why
 
 The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#openid4vci).

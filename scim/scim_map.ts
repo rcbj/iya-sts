@@ -729,7 +729,7 @@ class ScimMap {
   // service did not write is passed through rather than guessed at:
   // `meta.created` showing the raw directory value is a reader's clue about
   // where it came from, and a fabricated date is not.
-  private isoFromGeneralizedTime(text: unknown): string | undefined {
+  isoFromGeneralizedTime(text: unknown): string | undefined {
     const { log } = this.deps;
     log.debug("Entering ScimMap.isoFromGeneralizedTime().");
     const digits = String(text || '').replace(/[^0-9]/g, '');
@@ -1505,6 +1505,7 @@ export = {
   toScimGroup: slot.forward('toScimGroup'),
   fromScimGroup: slot.forward('fromScimGroup'),
   prune: slot.forward('prune'),
+  isoFromGeneralizedTime: slot.forward('isoFromGeneralizedTime'),
   valuesOf: slot.forward('valuesOf'),
   firstOf: slot.forward('firstOf')
 };

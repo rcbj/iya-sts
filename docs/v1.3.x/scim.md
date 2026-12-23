@@ -380,6 +380,40 @@ certificate continues an authentication already recorded elsewhere.
 | send an email of type `home` | `400 invalidValue` |
 | ask for a path under `/scim/v2` that is no endpoint | `404`, as a SCIM Error |
 
+### Agents
+
+**Off by default.** With `scim.agents` on, `/scim/v2/Agents` creates, reads,
+lists, replaces, patches and deletes the [agents](agents.md) of the realm, and
+`/ResourceTypes` and `/Schemas` list the resource. Off, the path answers `501`
+and discovery does not mention it.
+
+**The schema is not a standard.** The names are those of
+`draft-wzdk-scim-agent-resource-00`, an individual Internet-Draft that expired
+on December 7, 2026 and that no working group adopted. They may change, and
+this service claims no conformance to it. What an agent holds beyond it is in
+the extension `urn:ietf:params:scim:schemas:extension:iya-sts:2.0:Agent`.
+
+| Request | What it does in the register |
+|---|---|
+| `POST /Agents` | Registers an agent. `active: true` also activates it |
+| `PUT`, `PATCH` | Updates it. A change of `active` suspends or resumes it |
+| `DELETE` | **Terminates** it. The entry is kept for the record, and SCIM answers `404` from then on |
+
+**`scim:write` alone is not enough.** Each write is the same act as
+[the management API's](agents.md#the-management-api), with the same checks and
+the same audit rows:
+
+* a create needs a caller holding `ADMIN_WRITE`;
+* any other write needs `ADMIN_WRITE`, or a person who owns or operates that
+  agent, within the access-control policy's `ownerAgentActions`;
+* a read of one agent needs `ADMIN_READ`, `ADMIN_WRITE`, or that ownership. A
+  list needs one of the two roles;
+* **an agent is always refused**, whatever role it holds and whoever it acts
+  for.
+
+`agentUserName` is assigned and read-only. `externalId` is not kept, and is not
+in the published schema.
+
 ### What is not built yet, and why
 
 The record of each item below, with why it is missing and whether it is coming, is [What is not built yet](spec-compliance-roadmap.md#scim).
