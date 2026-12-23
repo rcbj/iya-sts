@@ -16,7 +16,7 @@
 // approval, and the decision stays the mismatch. One redeem is then
 // run with the hold answering ok, because this process has no
 // accepted host to name, and that redeem spends. After it, the
-// decision is asked with no caller, so no host is bound and the
+// decision is asked by a caller whose client is on one host, so the
 // PDP is asked. This subject's cn is not a uuid, so that answer is
 // the missing session, not the host refusal. Redeem is not called
 // by the decision. A second redeem is already spent. A write the
@@ -31,6 +31,7 @@ delete process.env.CONFIG_FILE;
 const delegations = require('../common/agent_delegations');
 const approvals = require('../common/agent_approvals');
 const holds = require('../common/agent_holds');
+const hosts = require('../common/agent_hosts');
 const claims = require('../cluster/cluster_claims');
 const authzen = require('../authzen/authzen');
 const errorCodes = require('../common/error_codes');
@@ -249,9 +250,24 @@ function notAgents(t, surface) {
   log.debug('Leaving notAgents().');
 }
 
+// The caller whose client one agent host stores. A caller on no host is
+// refused before the PDP, which is agent_authzen_pdp_reach's case.
+function hostedCaller(t) {
+  log.debug('Entering hostedCaller().');
+  const made = hosts.create({ administrator: true, name: 'admin' }, {
+    displayName: 'Approval host', owners: [PERSON],
+    clientId: 'approval-caller'
+  });
+  t.check(made.ok === true, 'the caller\'s client is on one host',
+    JSON.stringify(made));
+  log.debug('Leaving hostedCaller().');
+  return { clientId: 'approval-caller' };
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const surface = surfaceOf();
+  const caller = hostedCaller(t);
   const rel = grantOf(t, AGENT, 'ciba');
   if (!rel) {
     log.debug('Leaving run().');
@@ -314,7 +330,7 @@ async function run(t) {
     JSON.stringify(spent));
   const after = watchCalls(approvals, ['redeem', 'matches'],
     function () {
-      return surface.decideAgent(question(AGENT, 'read'));
+      return surface.decideAgent(question(AGENT, 'read'), caller);
     });
   denial(t, after.result, NO_SESSION, NAME_SESSION,
     'after a spent approval the missing session is what remains');
@@ -351,7 +367,7 @@ async function run(t) {
   }
   const open = watchCalls(approvals, ['redeem', 'matches'],
     function () {
-      return surface.decideAgent(question(PLAIN, 'read'));
+      return surface.decideAgent(question(PLAIN, 'read'), caller);
     });
   denial(t, open.result, NO_SESSION, NAME_SESSION,
     'no approval requirement leaves the missing session');
