@@ -170,6 +170,67 @@ refusal names what was wrong in `errors` and does not carry an error code.
 An operator finds the code on the audit row and in the log. The codes are
 listed on [Error codes](error-codes.md).
 
+## Agent hosts
+
+An agent host is where agents run: a gateway, a laptop fleet, a build
+system. **An agent whose host is not known is refused.** The host is found
+from the OAuth client that asks for the token: exactly one host in the realm
+has to store that client id. A client on no host, or on two, is an agent
+with no host, and no token is issued about it. The same is asked of an
+AuthZEN evaluation whose subject is an agent.
+
+`POST /admin-api/agent-hosts/create` makes one. It takes a `displayName`,
+`owners`, and optionally `operators`, `roles`, `spiffeIds` and `clientId`.
+An owner or an operator is a person or a group in the realm's directory, by
+name or distinguished name. `update` changes them, and the last owner cannot
+be removed. `delete` removes the host, its sessions and its holds. All
+three need `admin:write` and are audited. A host's owners and operators who
+are not administrators work in the user portal, where an operator can
+change neither the owners nor the operators.
+
+`GET /admin-api/agent-hosts` lists the hosts with their session counters:
+`live` now, and `unique` over the host's life. `?host=<id>` is one host.
+A session is opened by the host's own authentication, so
+`open-session` always refuses. `end-session` ends one.
+
+A realm holds at most 1000 hosts.
+
+## Restriction holds
+
+A hold stops the agents acting for one person on one host. It is not a
+lifecycle: another person's agents on that host, and the same person's
+agents on another host, carry on.
+
+`POST /admin-api/agent-holds/place` takes `userId` and `hostId`, and
+optionally `agentId` or `agentIds` to hold only those. The person has to be
+in the realm's directory and the host in its register. The person and an
+administrator are mailed. From the moment it is answered, a request for a
+token is refused by every process and every node. `restore`
+takes the `holdId` and clears it. Standing approvals are kept throughout.
+`check` answers whether an agent may proceed, and `GET
+/admin-api/agent-holds` lists the holds.
+
+A realm holds at most 10000 holds. Cleared ones make room for new ones. When
+every one is still held, a new hold is refused until one is restored: a
+hold is never lifted to make room.
+
+## The workload-evidence link
+
+`POST /admin-api/agent-evidence/offer` mails a link that lasts fifteen
+minutes to the agent's owner, one of its operators or an administrator of
+the realm. Which of them the person is comes from the agent's entry and the
+administrators' group, and the address from their directory entry. `reveal`
+returns a second token for the link, once. `submit` spends the link with the
+text the person wrote. The person is the subject of the access token, and
+has to be the one the link was sent to.
+
+## Across a cluster
+
+Hosts, their sessions, holds and evidence links are shared by every
+process and node of a cell, and in product mode they are kept across a
+restart. In a deployment of several cells, hosts and holds are kept in the
+global tier, so a hold placed in one cell stops the agent in all of them.
+
 ## The console
 
 **Directory → Agents** draws the list and, with `?agent=<id>`, one agent.
