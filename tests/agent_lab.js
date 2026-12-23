@@ -52,7 +52,9 @@ const TOOLS = [
   { name: 'notes.read', audience: 'https://notes.example',
     scope: 'lab.read', operation: 'read', resource: 'notes' }];
 const DETAIL = { type: 'agent_transaction', transaction_id: 't-1',
-  details: { note: 'n-1', copies: 2 } };
+  actions: ['read'], identifier: 'notes',
+  details: { note: 'n-1', copies: '2' } };
+const ARGUMENTS = DETAIL.details;
 
 function segment(value) {
   log.debug('Entering segment().');
@@ -401,10 +403,16 @@ async function tool(t, w) {
     ['not-what-was-approved', { authorization_details: [DETAIL] },
       { note: 'n-2' }],
     ['not-what-was-approved', { authorization_details: [DETAIL] },
-      { note: 'n-1', more: true }],
+      Object.assign({ more: 'x' }, ARGUMENTS)],
+    ['not-what-was-approved', { authorization_details: [DETAIL] },
+      { note: 'n-1' }],
+    ['not-what-was-approved', { authorization_details: [Object.assign({},
+      DETAIL, { actions: ['send'] })] }, ARGUMENTS],
+    ['not-what-was-approved', { authorization_details: [Object.assign({},
+      DETAIL, { identifier: 'other' })] }, ARGUMENTS],
     ['not-what-was-approved', { authorization_details: [DETAIL] }, {}],
     ['not-what-was-approved', { authorization_details: [DETAIL, DETAIL] },
-      { note: 'n-1' }]];
+      ARGUMENTS]];
   for (const one of forbidden) {
     const got = await w.tool(r.agent(aud, one[1]), one[2]);
     t.check(got.status === HttpStatus.FORBIDDEN &&
@@ -414,7 +422,7 @@ async function tool(t, w) {
   const approved = r.agent(aud, { authorization_details: [DETAIL] });
   const wrong = await w.tool(approved, { note: 'n-2' });
   const many = await Promise.all(Array.from({ length: 8 }, function () {
-    return w.tool(approved, { note: 'n-1', copies: 2 });
+    return w.tool(approved, ARGUMENTS);
   }));
   t.check(!wrong.json.ok && many.filter(function (one) {
     return one.json.ok;

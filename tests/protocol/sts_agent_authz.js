@@ -516,7 +516,7 @@ async function approval() {
     scopes: [exchangeKit.SCOPE], heldScopes: [exchangeKit.SCOPE],
     audiences: [w.audience], resources: [w.audience],
     operations: ['read'], approval: 'ciba' });
-  const asked = transactions.whole('t-1');
+  const asked = transactions.whole('t-1', 'read', w.audience);
   const subject = await w.signIn();
   const exchange = function () {
     return w.exchange(agent.client, subject,
@@ -551,7 +551,7 @@ async function approval() {
   job.check('10. the decision says it was approved', function () {
     assert.strictEqual(read.approval, 'approved', JSON.stringify(read));
   });
-  answered(await ask(transactions.other('t-1')), false,
+  answered(await ask(transactions.other('t-1', 'read', w.audience)), false,
     '10. one that says something else is not what was approved');
   const got = await exchange();
   job.check('10. and the exchange still has it to spend', function () {

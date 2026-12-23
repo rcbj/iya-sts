@@ -16,8 +16,9 @@
 //   * an agent holds on a delegation, so a person's token is refused even
 //     when it was issued for this very tool;
 //   * carries the tool's scope, and its operation where it names any;
-//   * names, where it carries an approved transaction, the arguments that
-//     are being sent, and has not been used here before.
+//   * is, where it carries an approved transaction, for this operation on
+//     this resource with exactly the arguments that are being sent, and has
+//     not been used here before.
 //
 // The checks run in the order of `CHECKS`. Each is given the call and
 // answers why it refuses, or ''. ANOTHER CHECK IS ADDED BY `check()`, and
@@ -34,23 +35,33 @@ const CompanionProperties = require("./properties");
 const log = util.logger("iya-sts-companion-agent-tool");
 
 /**
- * Whether a call's arguments are what an approved transaction says.
+ * Whether a call is the approved transaction: its operation, its resource,
+ * and exactly the arguments it was approved with.
  *
+ * @param {object} tool - the tool
  * @param {object} args - the arguments
  * @param {object[]} details - the token's `authorization_details`
- * @returns {boolean} true when every argument is a member of the one entry,
- *   or of its `details`, with the same value
+ * @returns {boolean} whether it is
  */
-function within(args, details) {
-  log.debug("Entering within().");
+function approved(tool, args, details) {
+  log.debug("Entering approved().");
   const one = details.length === 1 && details[0] ? details[0] : {};
-  const said = Object.assign({}, one.details, one);
-  const out = Object.keys(args).length > 0 &&
-    Object.keys(args).every(function (name) {
-      return Object.prototype.hasOwnProperty.call(said, name) &&
-        JSON.stringify(said[name]) === JSON.stringify(args[name]);
+  const said = Object.assign({}, one.details);
+  // What the realm calls these when the transaction is a payment.
+  ["payee", "amount", "currency"].forEach(function (name) {
+    if (one[name] !== undefined) {
+      said[name] = one[name];
+    }
+  });
+  const names = Object.keys(said);
+  const out = [].concat(one.actions || []).join("\n") === tool.operation &&
+    one.identifier === tool.resource &&
+    names.length === Object.keys(args).length &&
+    names.every(function (name) {
+      return Object.prototype.hasOwnProperty.call(args, name) &&
+        said[name] === args[name];
     });
-  log.debug("Leaving within(). " + out);
+  log.debug("Leaving approved(). " + out);
   return out;
 }
 
@@ -73,7 +84,8 @@ const CHECKS = [
     const details = call.claims.authorization_details;
     log.debug("Leaving transaction().");
     return Array.isArray(details) && details.length &&
-      !within(call.arguments, details) ? "not-what-was-approved" : "";
+      !approved(call.tool, call.arguments, details) ?
+      "not-what-was-approved" : "";
   }
 ];
 

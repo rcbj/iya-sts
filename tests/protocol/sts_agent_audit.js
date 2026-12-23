@@ -64,10 +64,8 @@ const ID = 'agu-1';
 // What a transaction says of itself, as the arguments a tool is sent.
 function argumentsOf(transaction) {
   log.debug('Entering argumentsOf().');
-  const out = Object.assign({}, transaction);
-  delete out.type;
   log.debug('Leaving argumentsOf().');
-  return out;
+  return Object.assign({}, transaction.details);
 }
 
 // The person approves what waits for them under this id.
@@ -101,7 +99,8 @@ function kinds(hop, kind) {
 async function acted() {
   log.debug('Entering acted().');
   const lab = await labs.lab(ROOT, REALM);
-  const transaction = transactions.whole(ID);
+  const transaction = transactions.whole(ID, 'send',
+    lab.tool(SEND).resource);
   const sent = await lab.run('careful', { script: 'call-needs-approval',
     subjectToken: await lab.signIn(), tool: SEND, transaction: transaction,
     arguments: argumentsOf(transaction) });

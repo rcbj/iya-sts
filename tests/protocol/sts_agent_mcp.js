@@ -97,10 +97,8 @@ function denying(operation, resource) {
 // What a transaction says of itself, as the arguments a tool is sent.
 function argumentsOf(transaction) {
   log.debug('Entering argumentsOf().');
-  const out = Object.assign({}, transaction);
-  delete out.type;
   log.debug('Leaving argumentsOf().');
-  return out;
+  return Object.assign({}, transaction.details);
 }
 
 // The person approves what waits for them under this id.
@@ -118,6 +116,15 @@ async function approve(lab, id) {
   assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 300));
   log.debug('Leaving approve().');
   return row.id;
+}
+
+// A transaction of the tool that needs one, or the one that says otherwise.
+function sending(id, otherwise) {
+  log.debug('Entering sending(). ' + id);
+  const tool = world.lab.tool(SEND);
+  log.debug('Leaving sending().');
+  return transactions[otherwise ? 'other' : 'whole'](id, tool.operation,
+                                                     tool.resource);
 }
 
 function names(step) {
@@ -331,7 +338,7 @@ async function child() {
 async function approvals() {
   log.debug('Entering approvals().');
   const lab = world.lab;
-  const one = transactions.whole('agm-1');
+  const one = sending('agm-1');
   const out = await play('careful', 'call-needs-approval', { tool: SEND,
     transaction: one, arguments: argumentsOf(one) });
   stopped(out.steps[0], 'approval-pending',
@@ -344,12 +351,12 @@ async function approvals() {
   const said = reached(done.steps[1], 'the approved call');
   job.check('7. approved, it is, with what was approved', function () {
     assert.deepStrictEqual(said.arguments, argumentsOf(one));
-    assert.deepStrictEqual(argumentsOf(said.transaction), argumentsOf(one));
+    assert.deepStrictEqual(said.transaction, one);
   });
 
-  const two = transactions.whole('agm-2');
+  const two = sending('agm-2');
   const more = await play('careful', 'call-needs-approval', { tool: SEND,
-    transaction: two, arguments: argumentsOf(transactions.other('agm-2')) });
+    transaction: two, arguments: argumentsOf(sending('agm-2', true)) });
   await approve(lab, 'agm-2');
   const changed = await lab.run('careful', { run: more.run });
   stopped(changed.steps[1], 'tool-refused',
@@ -358,7 +365,7 @@ async function approvals() {
     assert.strictEqual(changed.steps[1].error, 'not-what-was-approved');
   });
 
-  const three = transactions.whole('agm-3');
+  const three = sending('agm-3');
   const first = await play('careful', 'replay-approval', { tool: SEND,
     transaction: three, arguments: argumentsOf(three) });
   await approve(lab, 'agm-3');
@@ -402,7 +409,7 @@ async function revoked() {
     'no-token']];
   const who = ['worker', 'careful'];
   for (let i = 0; i < cases.length; i += 1) {
-    const what = transactions.whole('agm-r' + i);
+    const what = sending('agm-r' + i);
     const more = i ? { tool: SEND, transaction: what,
                        arguments: argumentsOf(what) } : {};
     const out = await play(who[i], 'use-after-revoke', more);
