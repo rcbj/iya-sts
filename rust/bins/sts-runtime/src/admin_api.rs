@@ -49,6 +49,8 @@ mod claims;
 mod connection;
 #[path = "admin_consents.rs"]
 mod consents;
+#[path = "admin_error_codes.rs"]
+mod error_codes;
 #[path = "admin_factors.rs"]
 mod factors;
 #[path = "admin_fga.rs"]
@@ -2373,6 +2375,7 @@ struct Setup {
     documents: Arc<ApplicationDocuments>,
     node: crate::admin_node::NodeViews,
     scheduler: scheduler::ConsoleScheduler,
+    audit: Arc<sts_audit::AuditLog>,
     settings: Arc<Settings>,
     families: Arc<crate::admin_families::AdminFamilies>,
     /// A new realm's subtree, applications and native roles
@@ -2517,6 +2520,8 @@ impl SetupPorts for Setup {
     ) -> Option<sts_mgmt_api::setup::Answered> {
         let answered = self.node.answer(asked);
         let answered = answered.or_else(|| self.scheduler.answer(asked));
+        let answered =
+            answered.or_else(|| error_codes::answer(&self.audit, asked));
         let mut answered = answered.or_else(|| self.views.answer(asked))?;
         if asked.operation_id == "getUsers" && answered.body["known"] == true {
             // The key pairs are the enrollment register's, which is made
@@ -3270,6 +3275,7 @@ impl AdminStack {
             access: Arc::new(owners::OwnerAccess::new(ownership.clone())),
             dpop,
             setup_ports: Arc::new(Setup {
+                audit: parts.audit.clone(),
                 documents: Arc::new(ApplicationDocuments {
                     slot: parts.documents.clone(),
                     apps: apps.clone(),

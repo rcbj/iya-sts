@@ -126,7 +126,6 @@ macro_rules! not_yet_ported {
         | Operation::RotateKerberosTrustKey
         | Operation::RemoveKerberosTrust
         | Operation::PairKerberosTrust
-        | Operation::GetErrorCodes
         | Operation::GetUsedAssertions
         | Operation::GetPermissions
         | Operation::GetPermissionGroups
