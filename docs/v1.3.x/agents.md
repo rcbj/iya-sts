@@ -374,7 +374,7 @@ question is about:
 |---|---|
 | `session` | An execution session of the agent. The question is decided by the delegation of that session |
 | `delegation` | A delegation to the agent. The newest live session on it is used |
-| `transaction`, `scopes`, `audiences` | The payment a person approved, when the delegation asks for an approval: the `authorization_details` entry, the scopes and the audiences of the token request |
+| `transaction`, `scopes`, `audiences` | The transaction a person approved, when the delegation asks for an approval: the `authorization_details` entry, the scopes and the audiences of the token request |
 
 With neither a session nor a delegation, exactly one delegation has to cover
 the question. When two do, the answer is a denial, because the work of one

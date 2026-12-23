@@ -32,7 +32,7 @@
 //    An answer carries neither the reason nor an error code.
 // 8. The audit log has the decision's id.
 // 9. A batch answers each of its questions.
-// 10. A payment nobody approved is refused; approved, it is permitted, and
+// 10. A transaction nobody approved is refused; approved, it is permitted, and
 //     asking spends nothing.
 // 11. A hold on the person refuses. A revoked delegation refuses.
 // 12. Another realm reads none of the decisions, and does not know the agent.
@@ -46,6 +46,7 @@ const { URL } = require('url');
 const HttpStatus = require('../../common/http_status');
 const serviceTrust = require('../tools/service_trust.js');
 const credentials = require('../tools/pep-credential.js');
+const transactions = require('../tools/agent_transaction.js');
 const kit = require('./agent_job_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
 const exchangeKit = require('./agent_exchange_kit.js');
@@ -503,7 +504,7 @@ async function otherRealm() {
   log.debug('Leaving otherRealm().');
 }
 
-// One payment: refused until its person approves it, permitted as often as
+// One transaction: refused until its person approves it, permitted as often as
 // it is asked after that, and still there for the exchange to spend.
 async function approval() {
   log.debug('Entering approval().');
@@ -515,18 +516,17 @@ async function approval() {
     scopes: [exchangeKit.SCOPE], heldScopes: [exchangeKit.SCOPE],
     audiences: [w.audience], resources: [w.audience],
     operations: ['read'], approval: 'ciba' });
-  const payment = { type: 'agent_transaction', payment_id: 'p-1',
-    payee: 'Acme Ltd', amount: '125.00', currency: 'EUR' };
+  const asked = transactions.whole('t-1');
   const subject = await w.signIn();
   const exchange = function () {
     return w.exchange(agent.client, subject,
-      { authorization_details: JSON.stringify([payment]) });
+      { authorization_details: JSON.stringify([asked]) });
   };
-  const ask = function (changed) {
+  const ask = function (another) {
     return evaluate(agent, { resource: w.audience, named: {
       delegation: agent.delegation.id, scopes: [exchangeKit.SCOPE],
       audiences: [w.audience],
-      transaction: Object.assign({}, payment, changed || {}) } });
+      transaction: another || asked } });
   };
   const waits = await exchange();
   assert.strictEqual(waits.json.error, 'authorization_pending',
@@ -539,7 +539,7 @@ async function approval() {
   job.check('10. a transaction nobody approved is refused', function () {});
   const page = await portal.page('/portal/agent-approvals');
   const row = page.json.rows.filter(function (one) {
-    return one.paymentId === 'p-1';
+    return transactions.idOf(one) === 't-1';
   })[0];
   assert.ok(row, 'nothing waits: ' + page.text.slice(0, 300));
   const said = await portal.api('POST', '/account-api/agent-approvals',
@@ -551,8 +551,8 @@ async function approval() {
   job.check('10. the decision says it was approved', function () {
     assert.strictEqual(read.approval, 'approved', JSON.stringify(read));
   });
-  answered(await ask({ amount: '125.01' }), false,
-    '10. another amount is not what was approved');
+  answered(await ask(transactions.other('t-1')), false,
+    '10. one that says something else is not what was approved');
   const got = await exchange();
   job.check('10. and the exchange still has it to spend', function () {
     assert.ok(exchangeKit.issued(got), got.text.slice(0, 300));

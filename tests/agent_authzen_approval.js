@@ -27,13 +27,20 @@
 delete process.env.CONFIG_FILE;
 
 const world = require('./tools/agent_authz_world');
+const transactions = require('./tools/agent_transaction');
 
 const log = require('bunyan').createLogger({ name: 'agent_authzen_approval',
   level: process.env.LOG_LEVEL || 'info' });
 
-const PAYMENT = Object.freeze({ type: 'agent_transaction',
-  payment_id: 'inv-1', payee: 'Acme Ltd', amount: '10.00',
-  currency: 'USD' });
+const ASKED = Object.freeze(transactions.whole('inv-1'));
+const OTHER = Object.freeze(transactions.other('inv-1'));
+const PARTIAL = Object.freeze(transactions.partial('inv-1'));
+
+function hashOf(transaction) {
+  log.debug('Entering hashOf().');
+  log.debug('Leaving hashOf().');
+  return 'hash-of-' + JSON.stringify(transaction);
+}
 
 function standIn(k, state) {
   log.debug('Entering standIn().');
@@ -47,12 +54,12 @@ function standIn(k, state) {
       return real.requiresApproval(relationship);
     },
     readTransaction: function (detail) {
-      return detail && detail.payment_id ? { transaction: detail }
+      return detail && detail !== PARTIAL ? { transaction: detail }
         : { error: 'not whole' };
     },
     transactionHash: function (bound) {
       state.hashed.push(bound);
-      return 'hash-of-' + bound.transaction.amount;
+      return hashOf(bound.transaction);
     },
     isApproved: function (query) {
       state.asked.push(query);
@@ -82,13 +89,13 @@ async function realApprovals(t, k) {
   log.debug('Entering realApprovals().');
   const approvals = require('../common/agent_approvals');
   const w = world.ready(k, { approval: 'ciba' });
-  const named = { transaction: PAYMENT, scopes: ['openid'],
+  const named = { transaction: ASKED, scopes: ['openid'],
                   audiences: [world.RESOURCE] };
   const settle = function () {
     return approvals.settle({ agentId: w.agent.urn,
       relationshipId: w.relationship, sessionId: w.session,
       scopes: named.scopes, audiences: named.audiences,
-      transaction: PAYMENT, approval: 'ciba', subject: w.owner.dn,
+      transaction: ASKED, approval: 'ciba', subject: w.owner.dn,
       risk: 'LOW', refusal: function () {
         return null;
       } });
@@ -110,8 +117,8 @@ async function realApprovals(t, k) {
       '6. permitted ' + again, JSON.stringify(yes));
   }
   says(t, world.ask(k, w.agent.urn, { named: Object.assign({}, named, {
-    transaction: Object.assign({}, PAYMENT, { payee: 'Other Ltd' }) }) }),
-  'STS-AGENT-0443', '6. another payee is not approved');
+    transaction: OTHER }) }),
+  'STS-AGENT-0443', '6. one that says something else is not approved');
   const spent = await settle();
   t.check(spent && spent.ok !== false, '6. and the exchange can spend it',
     JSON.stringify(spent));
@@ -136,17 +143,17 @@ function run(t) {
     JSON.stringify(free));
     ['ciba', 'webauthn'].forEach(function (kind) {
       const w = world.ready(k, { approval: kind });
-      const named = { transaction: PAYMENT, scopes: ['pay'],
+      const named = { transaction: ASKED, scopes: ['pay'],
                       audiences: [world.RESOURCE] };
       state.approved = '';
       state.asked = [];
       says(t, ask(w), 'STS-AGENT-0443', '2. ' + kind + ', no transaction');
-      says(t, ask(w, { transaction: { payee: 'x' } }), 'STS-AGENT-0443',
+      says(t, ask(w, { transaction: PARTIAL }), 'STS-AGENT-0443',
         '2. ' + kind + ', half of one');
       t.equal(state.asked.length, 0, '2. and nothing was looked up');
       says(t, ask(w, named), 'STS-AGENT-0443',
         '2. ' + kind + ', one nobody approved');
-      state.approved = 'hash-of-10.00';
+      state.approved = hashOf(ASKED);
       const yes = ask(w, named);
       t.check(yes.permit && yes.facts.approval === 'approved',
         '3. ' + kind + ', approved', JSON.stringify(yes));
@@ -158,12 +165,12 @@ function run(t) {
         bound.relationshipId === w.relationship &&
         bound.scopes.join() === 'pay' &&
         bound.audiences.join() === world.RESOURCE &&
-        bound.transaction.payment_id === 'inv-1',
+        bound.transaction === ASKED,
       '3. and what is asked is bound to all of it',
       JSON.stringify([asked, bound]));
       says(t, ask(w, Object.assign({}, named, { transaction:
-        Object.assign({}, PAYMENT, { amount: '99.00' }) })),
-      'STS-AGENT-0443', '3. another amount is another transaction');
+        OTHER })),
+      'STS-AGENT-0443', '3. one that says something else is another');
       state.broken = true;
       says(t, ask(w, named), 'STS-AGENT-0442', '5. a store that throws');
       state.broken = false;
