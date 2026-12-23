@@ -327,6 +327,8 @@ impl Turn<'_> {
             of.apply(&mut tree, r, write)
         };
         let door = &self.fed.shared.door;
+        // The sign-in may have made the person since the copy was filled.
+        door.refresh();
         // Most sign-ins change nothing, and wait for nobody.
         let as_it_is = run(door.dir(), false)?;
         if !as_it_is.writes {
