@@ -1310,7 +1310,7 @@ async fn rust_writes_for_node() {
                     "cipher": keys.seal(&text, label, realm).unwrap() })
     })
     .collect();
-    keys.settle().await;
+    keys.settle().await.unwrap();
     let digests: Vec<Json> = ["directory-index", "cluster-fingerprint"]
         .iter()
         .map(|l| json!({ "label": l, "text": "name\ncarol", "digest": keys.keyed_digest(l, "name\ncarol") }))
@@ -1360,7 +1360,7 @@ async fn rust_writes_for_node() {
         );
         indexed.sort_at = hooks.sort_at(&minted["indexed"], "row-Rust");
         upserts.push(indexed);
-        keys.settle().await;
+        keys.settle().await.unwrap();
         driver.save_minted(upserts, Vec::new()).await.unwrap();
         let mut ended = write(SESSIONS, &minted["ended"]);
         ended.body = String::new();

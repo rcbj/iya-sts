@@ -231,7 +231,6 @@ impl Persistence {
                     Err(refusal) => tell(one.tell, Err(refusal)),
                 }
             }
-            keys.settle().await;
             let store = Store::new(driver);
             self.commit_group(&store, group, minted.as_deref(), &keys)
                 .await;
@@ -256,9 +255,15 @@ impl Persistence {
             let fate = if batch.is_empty() {
                 Fate::Stored(FlushAnswer::default())
             } else {
-                // The one place a unit's secret settings are sealed: what
-                // is published and what the shadow compares are not.
-                match self.seal_settings(&mut batch).await {
+                // Nothing is stored before the keys it was sealed under, and
+                // a whole file has what others sealed as well. The one place
+                // a unit's secret settings are sealed: what is published and
+                // what the shadow compares are not.
+                let sealed = match keys.settle().await {
+                    Ok(()) => self.seal_settings(&mut batch).await,
+                    Err(why) => Err(why),
+                };
+                match sealed {
                     Ok(()) => store.commit(batch, Poison::Refuse).await,
                     Err(why) => Fate::NotStored(StoreError::new(why)),
                 }

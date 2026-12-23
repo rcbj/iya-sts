@@ -101,6 +101,7 @@ async fn the_postgres_store() {
     };
     // A clean store.
     let raw = PostgresDriver::new(&url, false, 2).unwrap();
+    raw.adopt_data_keys(&sts_store::keystore::DataKeys::none());
     raw.open().await.unwrap();
     for table in [
         "sts_ldap_entries",
@@ -382,7 +383,8 @@ async fn data_keys_on_postgres() {
         sts_crypto::secrets::dek_id_of(&from_a),
         sts_crypto::secrets::dek_id_of(&from_b)
     );
-    tokio::join!(a.settle(), b.settle());
+    let (one, other) = tokio::join!(a.settle(), b.settle());
+    one.and(other).unwrap();
     a.load(false).await.unwrap();
     b.load(false).await.unwrap();
     assert_eq!(a.open(&from_b, "sessions").as_deref(), Some("from b"));

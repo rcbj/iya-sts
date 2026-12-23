@@ -26,6 +26,7 @@ use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
 use sts_core::unit::Units;
 use sts_guards::databases::Database;
+use sts_store::keystore::DataKeys;
 use sts_store::mariadb::MariadbDriver;
 use sts_store::persistence::{
     MemoryDirectory, Persistence, StoreMode, Through,
@@ -57,7 +58,14 @@ impl Engine {
         .address()
     }
 
+    /// One that seals nothing until a process hands it its keys.
     pub fn driver(self, url: &str) -> Arc<dyn Driver> {
+        let driver = self.without_keys(url);
+        driver.adopt_data_keys(&DataKeys::none());
+        driver
+    }
+
+    pub fn without_keys(self, url: &str) -> Arc<dyn Driver> {
         match self {
             Engine::Postgres => {
                 Arc::new(PostgresDriver::new(url, false, 6).unwrap())

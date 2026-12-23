@@ -339,7 +339,7 @@ async fn node_and_rust_open_each_others() {
     if std::env::var("STS_WRITE_VECTORS").is_ok() {
         let mut out = batch();
         sealed.seal_batch(&mut out).unwrap();
-        keys.settle().await;
+        keys.settle().await.unwrap();
         let rows: Vec<Json> = driver
             .load_keys()
             .await
