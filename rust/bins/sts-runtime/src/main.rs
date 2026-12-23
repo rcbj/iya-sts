@@ -73,6 +73,8 @@ mod oauth;
 mod outbound;
 mod pki;
 mod saml;
+#[cfg(test)]
+mod signature_policy_tests;
 mod solo;
 mod stack;
 mod store;

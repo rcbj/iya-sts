@@ -289,9 +289,11 @@ async fn a_server_is_who_was_asked_for_or_nothing_is_sent() {
 
 #[tokio::test]
 async fn a_whole_https_request_and_the_switch_that_verifies_nobody() {
-    let own = certificate("localhost", &[]);
+    // By address: which of the two loopbacks a name comes to first is the
+    // computer's, and the server listens on one of them.
+    let own = certificate("localhost", &["127.0.0.1"]);
     let (port, served, _tasks) = secure(&own).await;
-    let url = format!("https://localhost:{port}/echo");
+    let url = format!("https://127.0.0.1:{port}/echo");
     let (_stack, door_on) = door(&[]);
     let answer = door_on
         .send(Ask {
