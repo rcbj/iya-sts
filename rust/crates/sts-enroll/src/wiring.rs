@@ -46,7 +46,6 @@ use sts_ldap::service_dn::{is_under, normalize_dn, parent_dn};
 use sts_pki::authority::Authority;
 use sts_store::model::StoredEntry;
 use sts_store::persistence::{LiveDirectory, MemoryDirectory, Persistence};
-use sts_store::shadow::EntryLookup;
 use sts_threads::crypto::{CryptoPool, PoolError};
 
 use crate::acme::store::AcmeStore;

@@ -189,8 +189,13 @@ impl Oidfed {
         let reason = if emergency { "emergency" } else { "by hand" };
         let params = json!({ "emergency": emergency, "reason": reason });
         let scheduler = &self.shared.deps.scheduler;
+        let by = sts_cluster::scheduler::By {
+            actor: ACTOR,
+            via: VIA,
+            channel: "http",
+        };
         scheduler
-            .request_run(ROTATE_NOW_JOB, Some(&id), params, ACTOR, VIA)
+            .request_run(ROTATE_NOW_JOB, Some(&id), params, &by)
             .map(|queued| rotation_queued(&queued.run_id))
             .map_err(|e| not_done(e.error_code, e.why))
     }
