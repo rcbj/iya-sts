@@ -5924,6 +5924,7 @@ dependencies = [
  "postgres-openssl",
  "prost",
  "prost-types",
+ "roxmltree",
  "rustix",
  "serde",
  "serde_json",

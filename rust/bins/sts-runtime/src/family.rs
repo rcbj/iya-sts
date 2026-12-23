@@ -409,7 +409,9 @@ impl Shared {
         shared.deps.signin_gate.set(&shared);
         let chosen =
             Arc::new(crate::family_issuance::RoleSelection::over(&shared));
-        shared.registers.roles.set_selection_reader(chosen);
+        if !shared.deps.forgetters.chosen(chosen) {
+            tracing::warn!("the roles a session chose were given twice");
+        }
         shared
     }
 

@@ -445,6 +445,16 @@ impl Policies {
         self.world.register.delegating()
     }
 
+    /// `authn.roleChoiceOwed()`: whether this session still owes a choice.
+    // Its span is the one below.
+    pub fn role_choice_owed(&self, session: &Json, application: &str) -> bool {
+        crate::family_issuance::role_choice_owed(
+            &self.eligibility,
+            session,
+            application,
+        )
+    }
+
     /// `role_selection.noBrowserRefusal()`: why, where this person has to
     /// choose a dynamic role the door named cannot ask for.
     #[tracing::instrument(level = "debug", skip(self))]

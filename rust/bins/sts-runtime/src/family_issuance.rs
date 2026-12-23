@@ -523,62 +523,70 @@ impl Issuance {
         self.gate.check(&realm::current_id(), asked)
     }
 
-    /// `authn.roleChoiceOwed(session, application)`: whether the person has
-    /// still to choose a dynamic role this application requires. One that
-    /// cannot be decided is not owed: the issuance reads the roles the
-    /// session holds, and it holds none for it.
-    #[tracing::instrument(level = "debug", skip_all)]
+    /// `authn.roleChoiceOwed(session, application)`, of this realm.
+    // Its span is the one below.
     pub fn role_choice_owed(&self, session: &Json, application: &str) -> bool {
-        let user = &session["user"];
-        let username = user["username"].as_str().or(user.as_str());
-        let username = username.unwrap_or("");
-        if username.is_empty()
-            || application.is_empty()
-            || session["authenticated"] == json!(false)
-        {
+        role_choice_owed(&self.eligibility, session, application)
+    }
+}
+
+/// `authn.roleChoiceOwed(session, application)`: whether the person has
+/// still to choose a dynamic role this application requires. One that
+/// cannot be decided is not owed: the issuance reads the roles the
+/// session holds, and it holds none for it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn role_choice_owed(
+    eligibility: &RoleEligibility,
+    session: &Json,
+    application: &str,
+) -> bool {
+    let user = &session["user"];
+    let username = user["username"].as_str().or(user.as_str());
+    let username = username.unwrap_or("");
+    if username.is_empty()
+        || application.is_empty()
+        || session["authenticated"] == json!(false)
+    {
+        return false;
+    }
+    let realm = realm::current_id();
+    let needed = eligibility.required_for(
+        &realm,
+        &eligibility::Question {
+            username: username.to_string(),
+            application: application.to_string(),
+            acr: text(&session["acr"]).to_string(),
+            amr: list(&session["amr"]),
+            ..eligibility::Question::default()
+        },
+    );
+    let needed = match needed {
+        Ok(needed) if needed.roles.is_empty() => return false,
+        Ok(needed) => needed,
+        Err(e) => {
+            tracing::error!(
+                "{}authn: whether a role choice is owed for \
+                 \"{application}\" could not be decided: {e}",
+                tag(codes::STS_XACML_0318)
+            );
             return false;
         }
-        let realm = realm::current_id();
-        let needed = self.eligibility.required_for(
-            &realm,
-            &eligibility::Question {
-                username: username.to_string(),
-                application: application.to_string(),
-                acr: text(&session["acr"]).to_string(),
-                amr: list(&session["amr"]),
-                ..eligibility::Question::default()
-            },
+    };
+    let chosen = session["selectedRoles"].as_array();
+    let held = chosen.into_iter().flatten().any(|row| {
+        !text(&row["role"]).is_empty()
+            && eligibility.application_of(&realm, text(&row["application"]))
+                == needed.application
+    });
+    if !held {
+        tracing::info!(
+            "{}authn: the session of \"{username}\" chose no dynamic \
+             role for \"{application}\", which requires one; the person \
+             signs in again to choose.",
+            tag(codes::STS_XACML_0333)
         );
-        let needed = match needed {
-            Ok(needed) if needed.roles.is_empty() => return false,
-            Ok(needed) => needed,
-            Err(e) => {
-                tracing::error!(
-                    "{}authn: whether a role choice is owed for \
-                     \"{application}\" could not be decided: {e}",
-                    tag(codes::STS_XACML_0318)
-                );
-                return false;
-            }
-        };
-        let chosen = session["selectedRoles"].as_array();
-        let held = chosen.into_iter().flatten().any(|row| {
-            !text(&row["role"]).is_empty()
-                && self
-                    .eligibility
-                    .application_of(&realm, text(&row["application"]))
-                    == needed.application
-        });
-        if !held {
-            tracing::info!(
-                "{}authn: the session of \"{username}\" chose no dynamic \
-                 role for \"{application}\", which requires one; the person \
-                 signs in again to choose.",
-                tag(codes::STS_XACML_0333)
-            );
-        }
-        !held
     }
+    !held
 }
 
 /// `authn/role_selection.ts`'s `selectedFor()`: the dynamic roles a session

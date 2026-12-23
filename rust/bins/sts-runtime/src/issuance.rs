@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use serde_json::json;
+use serde_json::{json, Value as Json};
 use sts_core::realm;
 use sts_oauth::issuance::{IssuanceGate, Question, Refused};
 
@@ -80,6 +80,10 @@ impl IssuanceGate for TokenIssuance {
             Some(why) => Err(Refused::role_to_choose(why)),
             None => Ok(()),
         }
+    }
+
+    fn role_choice_owed(&self, session: &Json, application: &str) -> bool {
+        self.policies.role_choice_owed(session, application)
     }
 }
 
