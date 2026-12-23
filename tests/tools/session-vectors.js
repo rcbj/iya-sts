@@ -271,8 +271,12 @@ function harness(ROOT, more) {
     }) });
   const due = {};
   const postLogin = Object.assign(Object.create(req('common/post_login')),
-    { dueFor: rec.fn('postLogin', 'dueFor', function (username) {
-      return due[String(username)] || null;
+    { nextDue: rec.fn('postLogin', 'nextDue', function (username, application,
+      asked, skippableAsked) {
+      // One activity a person, so the register's rule is these two lines.
+      const one = due[String(username)];
+      return one && asked.indexOf(one.activity) < 0 &&
+        (one.required || !skippableAsked) ? one : null;
     }) });
   const gateAnswers = [];
   const realGate = req('common/issuance_gate');
@@ -743,7 +747,62 @@ function build(ROOT) {
   start('a required post-login activity this door cannot do', 'dora',
         ['pwd'], '1', 'SAML 2.0', { application: 'sp-one',
                                     credential: { kind: 'password' } });
+  due.dora = { activity: 'pqc-passkey', required: false,
+               profile: 'default', askedBy: 'realm' };
+  start('an activity already asked at this sign-in is not asked again',
+        'dora', ['pwd'], '1', 'OAuth 2.0 / OIDC',
+        { application: 'app-one', postLoginHold: true,
+          postLoginAsked: ['pqc-passkey'],
+          credential: { kind: 'password' } });
+  start('one that may be skipped was asked already', 'dora', ['pwd'], '1',
+        'OAuth 2.0 / OIDC', { application: 'app-one', postLoginHold: true,
+                              postLoginAsked: ['another'],
+                              postLoginSkippableAsked: true,
+                              credential: { kind: 'password' } });
   delete due.dora;
+
+  // ---- conditional access refused the session (#1396) ---------------------
+  [
+    ['refuses the session', { action: 'deny', code: 'STS-CA-0006' }, {}],
+    ['refuses it and names no code', {}, {}],
+    ['asks for a step-up', { action: 'step-up', factor: 'webauthn' },
+      { conditionalAccessCanStepUp: true }],
+    ['asks for a step-up of any factor', { action: 'step-up' },
+      { conditionalAccessCanStepUp: true }],
+    ['asks a door for a step-up it cannot do',
+      { action: 'unsupported-step-up', factor: 'mfa' }, {}]
+  ].forEach(function (one) {
+    gateAnswers.push({ allowed: false, why: 'A policy says no.',
+                       policy: 'ca', conditionalAccess: Object.assign(
+                         { enforced: true, policies: [{ id: 'cap-1' }] },
+                         one[1]) });
+    start('conditional access ' + one[0], 'dora', ['pwd'], '1',
+          'OAuth 2.0 / OIDC', Object.assign({ application: 'app-one',
+            credential: { kind: 'password' } }, one[2]));
+  });
+  gateAnswers.push({ allowed: true, why: '', conditionalAccess:
+    { enforced: false, action: 'deny', policies: [{ id: 'cap-2' }] } });
+  start('a policy that only reports lets the session start', 'dora', ['pwd'],
+        '1', 'OAuth 2.0 / OIDC', { application: 'app-one',
+                                   credential: { kind: 'password' } });
+  mechanisms.declared['app-mech'] = ['password'];
+  gateAnswers.push({ allowed: false, why: 'A policy says no.', policy: 'ca',
+                     conditionalAccess: { enforced: true, action: 'deny',
+                                          policies: [{ id: 'cap-1' }] } });
+  start('conditional access refuses at a door that asked first', 'dora',
+        ['pwd'], '1', 'OAuth 2.0 / OIDC',
+        { application: 'app-mech', gated: true,
+          credential: { kind: 'password' } });
+  delete mechanisms.declared['app-mech'];
+
+  // ---- the dynamic roles a sign-in chose (#1072) ---------------------------
+  start('a sign-in that chose roles', 'dora', ['pwd'], '1',
+        'OAuth 2.0 / OIDC', { application: 'app-one',
+                              selectedRoles: [
+                                { role: 'reader', application: 'app-one',
+                                  at: 5, more: 'left out' },
+                                { role: 'writer' }],
+                              credential: { kind: 'password' } });
 
   // ---- a keyed API caller: one session per credential, touched -----------
   start('a keyed caller', 'emil', ['pwd'], '1', 'Shared Signals',
@@ -1066,6 +1125,11 @@ function mergeCases(now) {
                            handleIssuedAt: now - 100, subjectId: 'u',
                            events: [{ at: 100, amr: ['pwd'] }] }, more);
   };
+  const many = function (prefix, count) {
+    return Array.from({ length: count }, function (_one, at) {
+      return 'https://' + prefix + at + '.example';
+    });
+  };
   return [
     { name: 'nothing of mine', mine: null, theirs: base({}) },
     { name: 'nothing stored', mine: base({}), theirs: null },
@@ -1112,7 +1176,37 @@ function mergeCases(now) {
       theirs: base({ subjectId: 'u2', accountSetId: 'set1' }) },
     { name: 'two subjects keep the base',
       mine: base({ subjectId: 'a', authTime: 300 }),
-      theirs: base({ subjectId: 'b' }) }
+      theirs: base({ subjectId: 'b' }) },
+    { name: 'the remembered origins are a union of origins',
+      mine: base({ leavingRemembered: ['https://a.example',
+                                       'https://b.example:8443'] }),
+      theirs: base({ leavingRemembered: ['https://a.example',
+                                         'https://C.example', 'javascript:x',
+                                         'https://d.example/path',
+                                         'http://e.example', 7] }) },
+    { name: 'the oldest remembered origins are dropped past the cap',
+      mine: base({ leavingRemembered: many('m', 20) }),
+      theirs: base({ leavingRemembered: many('t', 20) }) },
+    { name: 'the later change of the held presentation wins',
+      mine: base({ firstPresentationIsTheSignIn: true,
+                   presentationHeldAt: 5, authTime: 300 }),
+      theirs: base({ firstPresentationIsTheSignIn: false,
+                     presentationHeldAt: 6 }) },
+    { name: 'a tie of two stamps is spent',
+      mine: base({ firstPresentationIsTheSignIn: true,
+                   presentationHeldAt: 6 }),
+      theirs: base({ firstPresentationIsTheSignIn: false,
+                     presentationHeldAt: 6 }) },
+    { name: 'a stamped copy is ahead of one from before the stamp',
+      mine: base({ firstPresentationIsTheSignIn: false }),
+      theirs: base({ firstPresentationIsTheSignIn: true,
+                     presentationHeldAt: 6 }) },
+    { name: 'each client keeps its later launch',
+      mine: base({ launches: { a: 5, b: 9 } }),
+      theirs: base({ launches: { b: 7, c: 3 } }) },
+    { name: 'a launch taken on the other node stays spent',
+      mine: base({ launches: { a: 5, b: 9 } }),
+      theirs: base({ launches: { b: 7 }, launchesTaken: { a: 5, b: 7 } }) }
   ];
 }
 

@@ -70,7 +70,7 @@ use sts_scim::store::{
 use tokio::runtime::Handle;
 
 use crate::admin_api::{groups, LiveDir, PersonWriter};
-use crate::family::{Door, Family, Shared};
+use crate::family::{prefers_json, Door, Family, Shared};
 use crate::family_policy::PersonAttributes;
 
 type Object = Map<String, Json>;
@@ -2344,38 +2344,6 @@ impl Scim {
             }),
         )
     }
-}
-
-// `DescriptionPages.wantsJson()`: JSON is asked for, and HTML is not asked
-// for as much.
-fn prefers_json(accept: &str) -> bool {
-    let weight = |wanted: &str| {
-        let family = wanted.split('/').next().unwrap_or("");
-        accept
-            .split(',')
-            .filter_map(|one| {
-                let mut parts = one.split(';').map(str::trim);
-                let name = parts.next()?.to_lowercase();
-                let rank = if name == wanted {
-                    3
-                } else if name == format!("{family}/*") {
-                    2
-                } else if name == "*/*" {
-                    1
-                } else {
-                    return None;
-                };
-                let q = parts
-                    .find_map(|p| p.strip_prefix("q="))
-                    .and_then(|q| q.parse::<f64>().ok())
-                    .unwrap_or(1.0);
-                Some((rank, q))
-            })
-            .max_by_key(|(rank, _)| *rank)
-            .map_or(0.0, |(_, q)| q)
-    };
-    let json = weight("application/json");
-    json > 0.0 && json > weight("text/html")
 }
 
 // Something of the service's own failed. It is said in SCIM's words and

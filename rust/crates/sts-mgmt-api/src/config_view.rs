@@ -247,36 +247,7 @@ impl ConfigView<'_> {
             });
         }
         match row.default {
-            DefaultValue::Derived => match row.key {
-                "global.https" => {
-                    let fapi = self.settings.process_value(keys::OAUTH2_FAPI);
-                    Json::from(
-                        self.settings
-                            .process_value(keys::OAUTH2_RFC9700)
-                            .as_bool()
-                            || self
-                                .settings
-                                .process_value(keys::OAUTH2_OAUTH21)
-                                .as_bool()
-                            || !(fapi.as_str().is_empty()
-                                || fapi.as_str() == "off"),
-                    )
-                }
-                "adminApi.audience" => {
-                    Json::from(self.settings.management_api_base_url())
-                }
-                "oid4vp.walletUrl" => Json::from(
-                    self.settings.value(keys::OID4VCI_WALLET_URL).as_str(),
-                ),
-                "krb5.serviceDomains" => Json::from(format!(
-                    "{},localhost,sts,127.0.0.1",
-                    self.settings
-                        .value(keys::KRB5_REALM)
-                        .as_str()
-                        .to_lowercase()
-                )),
-                _ => Json::Null,
-            },
+            DefaultValue::Derived => self.settings.derived(row.key),
             other => raw_default(other),
         }
     }
@@ -285,7 +256,8 @@ impl ConfigView<'_> {
     #[tracing::instrument(level = "debug", skip(self, row), fields(key = row.key))]
     pub fn describe(&self, row: &SettingRow) -> Json {
         let key = row.key;
-        let locked = key == "realms.maxCount" && !self.in_default();
+        let refusal = self.settings.default_realm_only_problem(key);
+        let locked = refusal.is_some();
         let runtime_here = sts_core::settings::retired_row(key).is_none()
             && (row.runtime || (row.realm_runtime && self.realm_for(key)));
         let mut out = Map::new();
@@ -373,14 +345,8 @@ impl ConfigView<'_> {
                 Json::from(retired.unwrap_or(row.restart_reason.to_string())),
             );
         }
-        if locked {
-            out.insert(
-                "editRefusal".into(),
-                Json::from(
-                    "\"realms.maxCount\" can be set only in the default realm, by a service administrator. Open \
-                     /admin/realms there, or POST /admin-api/config/set with no realm prefix.",
-                ),
-            );
+        if let Some(refusal) = refusal {
+            out.insert("editRefusal".into(), Json::from(refusal.problem));
         }
         if let Some(env) = row.env {
             out.insert("env".into(), Json::from(env));
@@ -592,7 +558,15 @@ impl ConfigView<'_> {
         out.insert("settingCount".into(), Json::from(rows().len()));
         out.insert(
             "editableCount".into(),
-            Json::from(rows().iter().filter(|r| r.runtime).count()),
+            Json::from(
+                rows()
+                    .iter()
+                    .filter(|r| r.runtime)
+                    .filter(|r| {
+                        sts_core::settings::retired_row(r.key).is_none()
+                    })
+                    .count(),
+            ),
         );
         out.insert(
             "overridden".into(),

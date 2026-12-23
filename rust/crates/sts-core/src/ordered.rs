@@ -54,6 +54,28 @@ impl<V> Ordered<V> {
         self.rows.get_mut(self.at.get(key)?).map(|(_, v)| v)
     }
 
+    /// Up to `count` keys after a place, in order, and the last one's place:
+    /// a walk that lets go of the map between its steps. A hot path: no
+    /// span.
+    pub fn page(
+        &self,
+        after: Option<u64>,
+        count: usize,
+    ) -> (Vec<String>, Option<u64>) {
+        let from = after.map_or(0, |at| at.saturating_add(1));
+        let mut last = None;
+        let keys = self
+            .rows
+            .range(from..)
+            .take(count)
+            .map(|(at, (key, _))| {
+                last = Some(*at);
+                key.to_string()
+            })
+            .collect();
+        (keys, last)
+    }
+
     /// The place, the key and the row. A hot path: no span.
     pub fn get_full(&self, key: &str) -> Option<(u64, &str, &V)> {
         let at = *self.at.get(key)?;
@@ -177,5 +199,31 @@ mod tests {
         for (key, row) in &theirs {
             assert_eq!(ours.get(key), Some(row));
         }
+    }
+
+    /// A removal costs what it costs among few rows, wherever the row is.
+    /// The first are taken, where a map that closes the gap moves the most.
+    #[test]
+    fn a_removal_costs_the_same_among_many_rows() {
+        const TAKEN: usize = 1_000;
+        let cost = |rows: usize| {
+            let mut ours: Ordered<usize> =
+                (0..rows).map(|n| (format!("k{n}"), n)).collect();
+            let first: Vec<String> =
+                (0..TAKEN).map(|n| format!("k{n}")).collect();
+            let from = std::time::Instant::now();
+            for key in &first {
+                assert!(ours.remove(key).is_some());
+            }
+            from.elapsed()
+        };
+        // The best of several, which a busy machine disturbs least.
+        let best = |rows| (0..5).map(|_| cost(rows)).min().unwrap_or_default();
+        let (few, many) = (best(2_000), best(200_000));
+        assert!(
+            many < few * 20,
+            "{TAKEN} removals took {few:?} among 2,000 rows and {many:?} \
+             among 200,000"
+        );
     }
 }

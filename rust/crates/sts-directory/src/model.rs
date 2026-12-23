@@ -59,6 +59,10 @@ pub struct Names {
     /// The credentials (`SECRET_ATTRIBUTES`), lower-cased.
     #[serde(default)]
     pub secret: Vec<String>,
+    /// The personal values the console and the portal draw masked
+    /// (`SensitiveValues.defaults()`, ASVS 5.0.0 14.2.6), lower-cased.
+    #[serde(default)]
+    pub masked: Vec<String>,
 }
 
 /// One attribute of an object's schema.

@@ -107,6 +107,8 @@ pub struct Stack {
     pub pki: OnceLock<Arc<sts_pki::authority::Authority>>,
     /// `/admin-api` and `/account-api` (#444 phase 5's `apis` slice).
     pub admin: Arc<crate::admin_api::AdminStack>,
+    /// The directory's back-link repair, which a test runs by itself.
+    pub back_links: Arc<crate::admin_api::back_links::BackLinkRepair>,
     /// `tls.listenerKeys` (#162, #264): each node's own listener key, kept
     /// where minted state persists, keyed `<unit>@<node>`.
     pub listener_keys: SharedMap<Json>,
@@ -390,12 +392,17 @@ impl Stack {
         let threads = Threads::start(&settings)?;
         // Every JWS verification in the process asks this from here on
         // (#1368): `crypto.js` requires the policy itself.
-        sts_crypto::signature_policy::install(Arc::new(
-            sts_crypto::signature_policy::RealmSignaturePolicy::new(
-                settings.clone(),
-                mode.clone(),
-            ),
-        ));
+        // Once in the service, which builds one stack, before it opens the
+        // store or a listener; it reads the settings of the realm asked in.
+        // A test build keeps each stack's to its own thread.
+        let policy = sts_crypto::signature_policy::RealmSignaturePolicy::new(
+            settings.clone(),
+            mode.clone(),
+        );
+        #[cfg(not(test))]
+        sts_crypto::signature_policy::install(Arc::new(policy));
+        #[cfg(test)]
+        crate::signature_policy_tests::install(policy);
         let environment =
             Arc::new(SettingsEnvironment::new(settings.clone(), Vec::new()));
         let registry = Arc::new(RealmRegistry::new(environment));
@@ -1034,6 +1041,17 @@ impl Stack {
         );
         let authn_routes = authn_routes.merge(admin.router());
         let admin_stack = admin;
+        // The directory's daily repair of the links its groups and roles
+        // left on their members (`ldap.back-link-repair`, #1622).
+        let back_links = crate::admin_api::back_links::BackLinkRepair::declare(
+            admin_stack.clone(),
+            audit.clone(),
+            units.clone(),
+            persistence.clone(),
+            &lifecycle,
+            &handles,
+        );
+        scheduler.register(back_links.clone().job())?;
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
@@ -1044,6 +1062,7 @@ impl Stack {
             lifecycle: lifecycle.clone(),
             handles: handles.clone(),
             persistence: persistence.clone(),
+            units: units.clone(),
             live: directory.clone(),
             threads: threads.clone(),
             http: http.clone(),
@@ -1057,6 +1076,7 @@ impl Stack {
             limits: signin.signin.limits.clone(),
             records: records.clone(),
             logout: logout.logout.clone(),
+            announcements: admin_stack.announcements.clone(),
             serial: admin_stack.serial.clone(),
             caches: caches.clone(),
             clustered,
@@ -1121,6 +1141,7 @@ impl Stack {
             claims: enroll_claims,
             pki: OnceLock::new(),
             admin: admin_stack,
+            back_links,
             listener_keys,
             node_name,
             saml,
@@ -1195,6 +1216,7 @@ impl Stack {
             pki: authority.clone(),
             barrier: self.barrier.clone(),
             gate: self.gate.clone(),
+            units: self.units.clone(),
             load: self.load.clone(),
         });
         if self.pki.set(authority).is_err() {
@@ -1526,6 +1548,9 @@ mod tests {
             Stack::build(settings(json!({
                 "persistence": { "mode": "memory" },
                 "threads": { "crypto": 2, "cryptoQueueLimit": QUEUE },
+                // This counts the crypto queue, and the first run of
+                // `spiffe.authority-rotation` would have a place in it.
+                "spiffe": { "enabled": false },
             })))
             .unwrap(),
         );
@@ -1587,6 +1612,9 @@ mod tests {
             Stack::build(settings(json!({
                 "persistence": { "mode": "memory" },
                 "threads": { "crypto": 1, "cryptoQueueLimit": 64 },
+                // This counts the crypto queue, and the first run of
+                // `spiffe.authority-rotation` would have a place in it.
+                "spiffe": { "enabled": false },
             })))
             .unwrap(),
         );

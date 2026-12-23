@@ -13,7 +13,7 @@ use axum::response::IntoResponse;
 use serde_json::json;
 use sts_pki::listener::{bootstrap, ListenerCertificate, ListenerIdentity};
 use sts_tls::policy::{policy_for, ListenerKind};
-use sts_trust::outbound::policy::{Anchors, FEDERATION};
+use sts_trust::outbound::policy::{Anchors, FEDERATION, SSF};
 use tokio::net::TcpListener;
 
 use super::*;
@@ -250,6 +250,30 @@ async fn an_answer_is_bounded_in_size_and_in_time() {
 }
 
 #[tokio::test]
+async fn a_family_is_stopped_by_its_own_switch_alone() {
+    let (port, _served, _tasks) = plain().await;
+    let url = format!("http://127.0.0.1:{port}/");
+    for (off, own) in [
+        ("federation.outbound", &FEDERATION),
+        ("ssf.pushDelivery", &SSF),
+    ] {
+        let (_stack, door) =
+            door(&[PLAIN, ("ssf.pushAllowHttp", "true"), (off, "false")]);
+        for family in [&FEDERATION, &SSF] {
+            let sent = door
+                .send(Ask {
+                    family,
+                    ..ask(&url)
+                })
+                .await;
+            let how = sent.err().map(|no| no.how);
+            let expected = (family.what == own.what).then_some(How::Off);
+            assert_eq!(how, expected, "{off} off, {}", family.what);
+        }
+    }
+}
+
+#[tokio::test]
 async fn what_the_settings_and_the_mode_refuse_reaches_no_server() {
     let (port, served, _tasks) = plain().await;
     let url = format!("http://127.0.0.1:{port}/");
@@ -336,9 +360,11 @@ async fn a_server_is_who_was_asked_for_or_nothing_is_sent() {
 
 #[tokio::test]
 async fn a_whole_https_request_and_the_switch_that_verifies_nobody() {
-    let own = certificate("localhost", &[]);
+    // By address: which of the two loopbacks a name comes to first is the
+    // computer's, and the server listens on one of them.
+    let own = certificate("localhost", &["127.0.0.1"]);
     let (port, served, _tasks) = secure(&own).await;
-    let url = format!("https://localhost:{port}/echo");
+    let url = format!("https://127.0.0.1:{port}/echo");
     let (_stack, door_on) = door(&[]);
     let answer = door_on
         .send(Ask {

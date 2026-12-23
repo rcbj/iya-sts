@@ -1199,31 +1199,18 @@ impl Credentials {
                 return false;
             }
         };
-        match directory.read_password(name) {
-            Ok(now) if now.as_deref().unwrap_or("") == stored => {}
-            Ok(_) => {
+        match directory.replace_password(name, stored, &hash) {
+            Ok(Some(true)) => {}
+            Ok(None) => {
                 tracing::info!(
                     "credentials: the stored password hash for {} changed \
                      while it was being upgraded, so the upgrade was \
-                     dropped.",
+                     dropped; the newer password stands.",
                     name
                 );
                 return false;
             }
-            Err(e) => {
-                tracing::error!(
-                    "{}credentials: writing the upgraded password hash for \
-                     {} threw, and the sign-in stands: {}",
-                    tag(codes::STS_AUTHN_0409),
-                    name,
-                    e
-                );
-                return false;
-            }
-        }
-        match directory.write_password(name, &hash, None) {
-            Ok(true) => {}
-            Ok(false) => {
+            Ok(Some(false)) => {
                 tracing::warn!(
                     "{}credentials: the upgraded password hash for {} was \
                      not written, and the sign-in stands.",

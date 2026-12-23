@@ -37,6 +37,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
+#[path = "admin_back_links.rs"]
+pub mod back_links;
 #[path = "admin_bootstrap.rs"]
 mod bootstrap;
 
@@ -2254,6 +2256,67 @@ impl ConsolePorts for Console {
     fn roster_available(&self) -> bool {
         true
     }
+    fn approvers(&self, authority: &str) -> usize {
+        // `holders(role)`: people only, each once, and of the Security
+        // Administrators those who could also reach the decision.
+        let rbac = self.roster.rbac(&realm::current_id());
+        let holders = |role: &str| -> std::collections::BTreeSet<String> {
+            let one = rbac.roster_for(role);
+            let members = one["members"].as_array().cloned();
+            members
+                .unwrap_or_default()
+                .iter()
+                .filter(|m| m["present"] != json!(false))
+                .filter(|m| {
+                    !["application", "group"]
+                        .contains(&m["kind"].as_str().unwrap_or(""))
+                })
+                .filter_map(|m| m["username"].as_str())
+                .map(|name| name.trim().to_lowercase())
+                .filter(|name| !name.is_empty())
+                .collect()
+        };
+        let writers = holders("write");
+        if authority == "SECURITY_ADMIN" {
+            holders("security").intersection(&writers).count()
+        } else {
+            writers.len()
+        }
+    }
+    fn database_credential(&self) -> Json {
+        let status = self.persistence.status();
+        let database = !["memory", "ldif"]
+            .contains(&status["mode"].as_str().unwrap_or("memory"));
+        // No client certificate is presented and no password is read from a
+        // provider here: the one credential is the address's own.
+        let url = self.settings.value_of("persistence.databaseUrl");
+        let password = url
+            .as_str()
+            .split_once("://")
+            .and_then(|(_, rest)| rest.split(['/', '?']).next())
+            .and_then(|authority| authority.rsplit_once('@'))
+            .and_then(|(user, _)| user.split_once(':'))
+            .is_some_and(|(_, password)| !password.is_empty());
+        json!({ "database": database, "certificate": false,
+                "password": database && password })
+    }
+    fn masked_attributes(&self) -> Vec<String> {
+        let id = realm::current_id();
+        self.roster.dir.with(|t| {
+            let Some(r) = LiveDir::realm_index(t, &id) else {
+                return Vec::new();
+            };
+            t.in_container(r, "attributeDefinitions")
+                .into_iter()
+                .filter(|e| {
+                    e.first("stsattributemasked")
+                        .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+                })
+                .filter_map(|e| e.first("cn"))
+                .map(str::to_lowercase)
+                .collect()
+        })
+    }
     fn runtime_facts(&self) -> Json {
         let status = self.persistence.status();
         let mode = status["mode"].as_str().unwrap_or("memory").to_string();
@@ -2690,6 +2753,9 @@ pub struct AdminStack {
     account: Arc<sts_mgmt_api::account::AccountApi>,
     /// The families' acts, answered once the router hands them over.
     pub families: Arc<crate::admin_families::AdminFamilies>,
+    /// Written by this service's own Shared Signals receivers
+    /// (`family_ssf`), and declared here.
+    pub(crate) announcements: RealmMap<Json>,
     /// What a start finds missing.
     first: first_start::FirstStart,
     /// The roles and applications that name who is deleted or renamed.
@@ -2927,7 +2993,7 @@ impl AdminStack {
                 roster,
                 persistence: parts.persistence.clone(),
                 catalogs: parts.catalogs.clone(),
-                announcements,
+                announcements: announcements.clone(),
             }),
             families: families.clone(),
             facts: ProcessFacts {
@@ -2976,6 +3042,7 @@ impl AdminStack {
             first,
             registers,
             serial: Arc::new(tokio::sync::Mutex::new(())),
+            announcements,
         })
     }
 
@@ -2983,7 +3050,6 @@ impl AdminStack {
     /// LDAP's: the work on the directory, then what the registers owe it,
     /// then both into the live directory together. In a unit of work they
     /// are stored together or not at all.
-    #[allow(dead_code)] // until those doors are served
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn act<R>(&self, work: impl FnOnce(&mut Directory) -> R) -> R {
         let realms = &self.dir.copy.registry;

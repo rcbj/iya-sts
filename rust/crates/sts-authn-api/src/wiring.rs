@@ -267,8 +267,22 @@ impl DirectoryPorts {
         attribute: &str,
         values: Option<Vec<String>>,
     ) -> Hook<bool> {
+        self.write_over(name, attribute, None, values)
+            .map(|written| written == Some(true))
+    }
+
+    /// [`DirectoryPorts::write`], and only while the attribute's first
+    /// value is `seen` where one is given: `None` where it is another. The
+    /// compare is made on the entry as it is held at the write.
+    fn write_over(
+        &self,
+        name: &str,
+        attribute: &str,
+        seen: Option<&str>,
+        values: Option<Vec<String>>,
+    ) -> Hook<Option<bool>> {
         let Some((realm, key, _)) = self.person(name) else {
-            return Ok(false);
+            return Ok(Some(false));
         };
         let attr = attribute.to_ascii_lowercase();
         let values = values.filter(|v| !v.is_empty());
@@ -276,8 +290,16 @@ impl DirectoryPorts {
         // Into the entry as it is held now, not as it was found: another
         // attribute written in between is kept.
         let mut written = false;
+        let mut moved = false;
         self.directory.update_entry(&realm, &key, &mut |held| {
-            let mut entry = held?.clone();
+            let held = held?;
+            if seen.is_some_and(|seen| {
+                first(held, attribute).as_deref().unwrap_or("") != seen
+            }) {
+                moved = true;
+                return None;
+            }
+            let mut entry = held.clone();
             match &values {
                 Some(v) => {
                     entry.attributes.insert(attr.clone(), v.clone());
@@ -295,7 +317,7 @@ impl DirectoryPorts {
         if written {
             self.persistence.directory_changed(Some(&key));
         }
-        Ok(written)
+        Ok((!moved).then_some(written))
     }
 
     /// `personAttributeValues(username, attribute)`.
@@ -463,6 +485,20 @@ impl cred_ports::CredentialDirectory for DirectoryPorts {
             self.write(name, "pwdHistory", Some(h.to_vec()))?;
         }
         Ok(done)
+    }
+
+    fn replace_password(
+        &self,
+        name: &str,
+        seen: &str,
+        hash: &str,
+    ) -> Hook<Option<bool>> {
+        self.write_over(
+            name,
+            sts_credentials::credentials::PASSWORD_ATTRIBUTE,
+            Some(seen),
+            Some(vec![hash.to_string()]),
+        )
     }
 
     fn read_password_reset(&self, name: &str) -> Hook<bool> {
@@ -728,10 +764,12 @@ impl authn_ports::SignInPolicy for Unconfigured {
         Vec::new()
     }
 
-    fn post_login_due(
+    fn post_login_next(
         &self,
         _username: &str,
         _application: &str,
+        _asked: &[String],
+        _skippable_asked: bool,
     ) -> Option<Json> {
         None
     }

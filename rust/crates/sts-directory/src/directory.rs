@@ -61,7 +61,7 @@ use crate::read_policy::{
 use crate::uuid::backfilled_entry_uuid;
 
 mod back_links;
-pub use back_links::{GROUP_LINK, ROLE_LINK, VERSION_ATTRIBUTE};
+pub use back_links::{LinksRepaired, GROUP_LINK, ROLE_LINK, VERSION_ATTRIBUTE};
 
 /// The default realm's id.
 pub const DEFAULT_REALM: &str = "default";

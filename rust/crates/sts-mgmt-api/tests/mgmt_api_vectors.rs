@@ -279,7 +279,43 @@ impl KeySource for Keys {
     }
 }
 
-/// The first place two values differ, as a JSON pointer.
+/// The members only this runtime answers (D22), out of an API document: a
+/// document of the released Node was published before them.
+fn as_nodes_document(answer: &mut Json) {
+    fn strip(v: &mut Json, names: &[&str]) {
+        match v {
+            Json::Object(o) => {
+                if let Some(Json::Object(p)) = o.get_mut("properties") {
+                    names.iter().for_each(|n| {
+                        p.shift_remove(*n);
+                    });
+                }
+                o.values_mut().for_each(|one| strip(one, names));
+            }
+            Json::Array(list) => {
+                list.iter_mut().for_each(|one| strip(one, names))
+            }
+            _ => {}
+        }
+    }
+    for (path, own) in
+        [("worker-pools", "threadPools"), ("node-health", "threads")]
+    {
+        let at = format!("/paths/~1admin-api~1{path}");
+        if let Some(operation) = answer.pointer_mut(&at) {
+            strip(operation, &["runtime", own]);
+        }
+    }
+    if let Some(Json::Object(o)) = answer.pointer_mut("/components/schemas") {
+        o.retain(|name, _| {
+            !name.starts_with("WithThreadPool") && name != "WithThreadCounts"
+        });
+        if let Some(process) = o.get_mut("WithPidThreadIdKind") {
+            strip(process, &["allocatedBytes"]);
+        }
+    }
+}
+
 /// The rows only this runtime reads (D22), out of an answer that lists
 /// settings, and whether a row it ignores can be edited, and why not: what is
 /// left is what Node answers.
@@ -312,6 +348,27 @@ fn as_nodes_settings(answer: &mut Json) {
                             .sum::<usize>()
                     })
             };
+            // Of the rows left out or ignored here, how many this answer
+            // counts as editable.
+            let editable_here = o
+                .get("groups")
+                .unwrap_or(&Json::Null)
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|g| g["settings"].as_array())
+                .flatten()
+                .filter(|one| {
+                    let key = one["key"].as_str().unwrap_or("");
+                    let ours = row(key).is_some()
+                        && !node_rows().iter().any(|r| r.key == key);
+                    (ours || retired_row(key).is_some())
+                        && one["editable"] == true
+                })
+                .count() as u64;
+            if let Some(count) = o.get("editableCount").and_then(Json::as_u64) {
+                o["editableCount"] = json!(count - editable_here);
+            }
             let before = rows(o);
             o.values_mut().for_each(as_nodes_settings);
             let left_out = before - rows(o);
@@ -324,6 +381,7 @@ fn as_nodes_settings(answer: &mut Json) {
     }
 }
 
+/// The first place two values differ, as a JSON pointer.
 fn first_difference(a: &Json, b: &Json, at: &str) -> Option<String> {
     match (a, b) {
         (Json::Object(x), Json::Object(y)) => {
@@ -593,6 +651,8 @@ async fn admin_api_answers_as_node_does() {
                 let answered = mine.clone();
                 as_nodes_settings(&mut mine);
                 as_nodes_settings(&mut theirs);
+                as_nodes_document(&mut mine);
+                as_nodes_document(&mut theirs);
                 if let Some(d) = first_difference(&mine, &theirs, "") {
                     problems.push(format!("body {}", d));
                 } else if mine == answered && text != node_body {

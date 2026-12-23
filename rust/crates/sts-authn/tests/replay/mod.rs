@@ -38,7 +38,7 @@ const PURE: &[&str] = &[
     "authnPolicy.allows",
     "mechanisms.declared",
     "mechanisms.mfaAllowed",
-    "postLogin.dueFor",
+    "postLogin.nextDue",
     "gate.deviceRequirementOf",
     "request.clientHello",
     "backchannel.onExpiry",
@@ -280,13 +280,15 @@ impl SignInPolicy for Replay {
             json!([application, username]),
         ))
     }
-    fn post_login_due(
+    fn post_login_next(
         &self,
         username: &str,
         application: &str,
+        asked: &[String],
+        skippable_asked: bool,
     ) -> Option<Value> {
-        Some(self.answer("postLogin", "dueFor", json!([username, application])))
-            .filter(|v| !v.is_null())
+        let args = json!([username, application, asked, skippable_asked]);
+        Some(self.answer("postLogin", "nextDue", args)).filter(|v| !v.is_null())
     }
     fn select_passkey_policy(&self, username: &str, application: &Value) {
         self.answer("passkeyPolicy", "select", json!([username, application]));

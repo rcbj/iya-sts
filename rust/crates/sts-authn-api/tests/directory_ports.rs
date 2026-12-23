@@ -92,3 +92,24 @@ fn a_disabled_person_is_found_by_every_name_a_door_holds() {
         assert_eq!(p.disabled_state(who), AccountLock::Enabled);
     }
 }
+
+/// A hash upgraded at a sign-in is never put over a password set since the
+/// old one verified, whichever of the two requests writes first.
+#[test]
+fn an_upgraded_hash_never_replaces_a_newer_password() {
+    let p = ports();
+    person(&p, "dora", &[("userpassword", "old")]);
+    assert_eq!(p.replace_password("dora", "old", "new"), Ok(Some(true)));
+    assert_eq!(p.replace_password("dora", "old", "late"), Ok(None));
+    assert_eq!(p.read_password("dora"), Ok(Some("new".to_string())));
+    assert_eq!(p.replace_password("nobody", "", "x"), Ok(Some(false)));
+    for n in 0..200 {
+        let seen = format!("hash-{n}");
+        p.write_password("dora", &seen, None).unwrap();
+        std::thread::scope(|s| {
+            s.spawn(|| p.write_password("dora", "changed", None).unwrap());
+            s.spawn(|| p.replace_password("dora", &seen, "upgraded").unwrap());
+        });
+        assert_eq!(p.read_password("dora"), Ok(Some("changed".to_string())));
+    }
+}

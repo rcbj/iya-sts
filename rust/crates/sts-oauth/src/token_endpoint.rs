@@ -43,6 +43,7 @@ use sts_crypto::signer::{
 use sts_threads::crypto::{CryptoPool, PoolError};
 
 use crate::answer::Answer;
+use crate::authorize::IssuanceSubject;
 use crate::bcp::{self, BcpMode, Question};
 use crate::client_auth::{
     ClientAuth, Clock, MethodHints, PeerCertificate, Presented, Verified,
@@ -205,6 +206,7 @@ pub fn plan_for(
         &scopes,
         &DetailAudience::default(),
     );
+    plan.derived = named.audiences.clone();
     if plan.refusal.is_none() {
         let own = clients.client_audience_names(client_id);
         let others: Vec<String> = plan
@@ -1002,6 +1004,11 @@ impl TokenEndpoint {
             observed_authenticated: observed.authenticated,
             observed_method: observed.method.clone(),
             dpop_jkt,
+            x5t: ask
+                .peer
+                .as_ref()
+                .map(|p| crate::mtls::certificate_thumbprint(&p.der))
+                .unwrap_or_default(),
             dpop_jwk,
             dpop_claims,
             flows,
@@ -1167,7 +1174,7 @@ impl TokenEndpoint {
                 resources: f.resources.clone(),
                 grant: f.grant.clone(),
                 session_id: f.session_id.clone(),
-                session_authenticated: f.session_authenticated,
+                nobody_signed_in: !f.session_authenticated,
                 nonce: f.nonce.clone(),
                 auth_time: f.auth_time,
                 amr: f.amr.clone(),
@@ -1263,15 +1270,28 @@ impl TokenEndpoint {
         let audience: Vec<String> = if !resources.is_empty() {
             resources.to_vec()
         } else {
+            // `clientCredentialsAudience()`: a scope of this service's own,
+            // or one naming its resource, says the audience itself.
+            let client_id = &issuing.client.client_id;
             let asked: Vec<&str> = scope.split_whitespace().collect();
-            if asked.iter().any(|one| {
+            let own_server = asked.iter().any(|one| {
                 protected.iter().any(|p| p == one)
                     || reserved.iter().any(|r| r == one)
-            }) || issuing.client.client_id.is_empty()
-            {
+            });
+            let named = crate::scopes::audience_scopes(
+                self.clients.as_ref(),
+                &reserved,
+                scope,
+                client_id,
+            );
+            if own_server || !named.audiences.is_empty() {
                 Vec::new()
             } else {
-                vec![issuing.client.client_id.clone()]
+                let mut own = self.clients.declared_audiences(client_id);
+                if own.is_empty() && !client_id.is_empty() {
+                    own.push(client_id.clone());
+                }
+                own
             }
         };
         let opts = Mint {
@@ -1906,8 +1926,8 @@ impl TokenEndpoint {
             grant: "authorization_code".into(),
             jkt: issuing.dpop_jkt.clone(),
             session_id: s(record.get("session_id")),
-            session_authenticated: record.get("session_authenticated")
-                != Some(&Json::Bool(false)),
+            nobody_signed_in: record.get("session_authenticated")
+                == Some(&Json::Bool(false)),
             nonce: s(record.get("nonce")),
             auth_time: js::to_number(
                 record.get("auth_time").unwrap_or(&Json::Null),
@@ -2242,6 +2262,29 @@ impl TokenEndpoint {
                 "This grant's ID Token is bound to DPoP key {} (bound_key), so a refresh must carry a DPoP proof from that key{}.",
                 kb, if issuing.dpop_jkt.is_empty() { String::new() } else { format!(", and this one is from {}", issuing.dpop_jkt) }));
         }
+        // RFC 8705 section 3.1 for the long-lived half of the grant, which
+        // unbound would mint bound tokens for whoever holds it.
+        let binding = crate::mtls::refresh_binding_applies(
+            issuing.observed_authenticated,
+            &issuing.observed_method,
+            &claims,
+            &issuing.client.client_id,
+        );
+        if binding {
+            if let Some(r) = crate::mtls::check_binding(
+                &claims,
+                issuing.ask.peer.as_ref().map(|p| p.der.as_slice()),
+                true,
+                Some("refresh token"),
+            ) {
+                return self.refusal(
+                    r.code,
+                    400,
+                    "invalid_grant",
+                    &r.description,
+                );
+            }
+        }
         if crate::sender_constraints::refresh_dpop_required(&self.settings) {
             if issuing.dpop_jkt.is_empty() {
                 return self.refusal(codes::STS_OAUTH_0524, 400, "invalid_dpop_proof", "this authorization server is configured to accept a refresh token only from the holder of the key it is bound to (RFC 9449 section 5), and this request carried no DPoP proof.");
@@ -2249,6 +2292,16 @@ impl TokenEndpoint {
             if bound_to.is_empty() {
                 return self.refusal(codes::STS_OAUTH_0523, 400, "invalid_grant", "this refresh token is not bound to a key. It was issued before oauth2.refreshTokenRequireDpop was turned on, or by a realm that does not have it on, and it is refused rather than bound to the key presenting it now — binding it here would let whoever holds it choose the key. Sign in again to be issued a bound one.");
             }
+        }
+        if let Some(r) =
+            crate::sender_constraints::refresh_mtls_redemption_refusal(
+                &self.settings,
+                &self.proved(issuing),
+                &crate::mtls::bound_thumbprint_of(&claims),
+                !binding,
+            )
+        {
+            return self.refusal(r.code, 400, r.error, &r.description);
         }
         let granted_resources = values_of(claims.get("resources"));
         let extra: Vec<String> = issuing
@@ -2366,7 +2419,7 @@ impl TokenEndpoint {
             } else {
                 grant_session
             },
-            session_authenticated: self.session_authenticated_of_jti(&jti),
+            nobody_signed_in: !self.session_authenticated_of_jti(&jti),
             auth_time: js::to_number(
                 claims.get("auth_time").unwrap_or(&Json::Null),
             ),
@@ -2480,6 +2533,15 @@ impl TokenEndpoint {
                 &r.description,
             ));
         }
+        let proved = self.proved(issuing);
+        if let Some(r) =
+            crate::sender_constraints::access_token_issuance_refusal(
+                &self.settings,
+                &proved,
+            )
+        {
+            return Err(self.refusal(r.code, 400, r.error, &r.description));
+        }
         if opts.with_refresh
             && crate::sender_constraints::refresh_dpop_required(&self.settings)
             && issuing.dpop_jkt.is_empty()
@@ -2488,8 +2550,69 @@ impl TokenEndpoint {
                 "this authorization server is configured to issue refresh tokens only to a request that proves possession of a key (RFC 9449 section 5), and the {} request carried no DPoP proof. Send a DPoP header, or ask for a grant that mints no refresh token.",
                 if issuing.grant.is_empty() { "token" } else { &issuing.grant })));
         }
+        if opts.with_refresh {
+            if let Some(r) =
+                crate::sender_constraints::refresh_mtls_issuance_refusal(
+                    &self.settings,
+                    &proved,
+                )
+            {
+                let status = if r.error == "invalid_client" {
+                    401
+                } else {
+                    400
+                };
+                return Err(self.refusal(
+                    r.code,
+                    status,
+                    r.error,
+                    &r.description,
+                ));
+            }
+        }
         opts.client_authenticated = issuing.observed_authenticated;
+        opts.x5t = issuing.x5t.clone();
         self.token_set(&issuing.ask.base, &opts, issuing).await
+    }
+
+    /// The keys this request proved, for the realm's sender constraints.
+    fn proved<'a>(
+        &self,
+        issuing: &'a Issuing<'_>,
+    ) -> crate::sender_constraints::Proved<'a> {
+        let peer = issuing.ask.peer.as_ref();
+        crate::sender_constraints::Proved {
+            grant: &issuing.grant,
+            dpop_jkt: &issuing.dpop_jkt,
+            certificate: peer.is_some(),
+            certificate_verified: peer.is_some_and(|p| p.verified),
+            mtls_available: self.settings.value_of("global.https").as_bool(),
+            client_id: &issuing.client.client_id,
+        }
+    }
+
+    /// `adminApiBindingRefusal()` over a token's audiences (#1050).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn admin_api_refusal(
+        &self,
+        client_id: &str,
+        audiences: &[String],
+        base: &str,
+        at_token_endpoint: bool,
+    ) -> Option<crate::jwt_access_token::Refusal> {
+        let targets = crate::scopes::RegisteredTargets {
+            clients: self.clients.as_ref(),
+            settings: &self.settings,
+        };
+        let target = audiences
+            .iter()
+            .find(|one| targets.names_management_api(one, base))?;
+        crate::mtls::admin_api_refusal(
+            client_id,
+            &self.clients.client_config_of(client_id),
+            target,
+            at_token_endpoint,
+        )
     }
 
     /// `tokenSet()`: the access token, the refresh token, the ID Token.
@@ -2516,11 +2639,15 @@ impl TokenEndpoint {
                 .collect::<Vec<_>>()
                 .join(" ");
         }
-        if !opts.username.is_empty() && self.gated.asks_for_gated(&scope) {
+        // A GATED PERMISSION GOES WITH THE SUBJECT'S ROLES (#302, #303),
+        // here because every grant mints through this function. A client's
+        // own token is asked about the client, and there for every
+        // application permission too (#551).
+        let subject = opts.issuance_subject();
+        if self.gated.asks_for(&scope, &subject) {
             let narrowed = self.gated.narrow(
                 &scope,
-                &opts.username,
-                true,
+                &subject,
                 &opts.client_id,
                 &opts.grant,
             );
@@ -2546,6 +2673,31 @@ impl TokenEndpoint {
         if let Some(r) = plan.refusal {
             return Err(self.refusal(r.code, 400, r.error, &r.description));
         }
+        // What the refresh token remembers is what was GRANTED: the scope as
+        // it was narrowed, and the audience the scope named, so a scope
+        // taken away later cannot readdress the next token to this
+        // service's own resource server.
+        let resources = if opts.audience.is_empty() && opts.resources.is_empty()
+        {
+            plan.derived.clone()
+        } else {
+            opts.resources.clone()
+        };
+        let opts = &Mint {
+            scope: scope.clone(),
+            resources,
+            ..opts.clone()
+        };
+        if opts.x5t.is_empty() {
+            if let Some(r) = self.admin_api_refusal(
+                &opts.client_id,
+                &plan.audiences,
+                base,
+                true,
+            ) {
+                return Err(self.refusal(r.code, 400, r.error, &r.description));
+            }
+        }
         let refresh_jti = if opts.with_refresh {
             sts_crypto::b64::encode(
                 &sts_crypto::random::random_bytes(16).unwrap_or_default(),
@@ -2565,7 +2717,7 @@ impl TokenEndpoint {
         let under = IssuedUnder {
             grant: opts.grant.clone(),
             session_id: opts.session_id.clone(),
-            session_authenticated: opts.session_authenticated,
+            session_authenticated: !opts.nobody_signed_in,
             set_id: set_id.clone(),
             grant_id: if family.is_empty() {
                 set_id.clone()
@@ -2573,6 +2725,12 @@ impl TokenEndpoint {
                 family.clone()
             },
             grant_refresh: !family.is_empty(),
+            cert_spki: issuing
+                .ask
+                .peer
+                .as_ref()
+                .map(|p| crate::mtls::certificate_key_thumbprint(&p.der))
+                .unwrap_or_default(),
             ..IssuedUnder::default()
         };
         let (access, payload) = self
@@ -2718,8 +2876,10 @@ impl TokenEndpoint {
                 || crate::sender_constraints::refresh_dpop_required(
                     &self.settings,
                 ));
-        if dpop_bound_refresh {
-            p.insert("cnf".into(), json!({ "jkt": opts.jkt }));
+        let refresh_jkt = if dpop_bound_refresh { &opts.jkt } else { "" };
+        if let Some(cnf) = crate::mtls::confirmation_for(refresh_jkt, &opts.x5t)
+        {
+            p.insert("cnf".into(), cnf);
         }
         if opts.auth_time > 0.0 {
             p.insert("auth_time".into(), json!(opts.auth_time as i64));
@@ -2939,8 +3099,8 @@ impl TokenEndpoint {
             payload
                 .insert("claims_locales".into(), opts.claims_locales.clone());
         }
-        if !opts.jkt.is_empty() {
-            payload.insert("cnf".into(), json!({ "jkt": opts.jkt }));
+        if let Some(cnf) = crate::mtls::confirmation_for(&opts.jkt, &opts.x5t) {
+            payload.insert("cnf".into(), cnf);
         }
         let signed = self
             .signer
@@ -3018,6 +3178,8 @@ struct Issuing<'a> {
     observed_authenticated: bool,
     observed_method: String,
     dpop_jkt: String,
+    /// `presentedThumbprint()`: the connection's client certificate, or `""`.
+    x5t: String,
     #[allow(dead_code)]
     dpop_jwk: Json,
     /// The verified DPoP proof's claims (`c_s256`, Key Binding).
@@ -3135,9 +3297,16 @@ struct Mint {
     grant: String,
     origin_grant: String,
     jkt: String,
+    /// The certificate it is bound to: `issue()` alone sets it, because the
+    /// authorization endpoint's connection is the browser's.
+    x5t: String,
     kb_jkt: String,
     session_id: String,
-    session_authenticated: bool,
+    /// The session behind the grant had nobody authenticated in it
+    /// (`sessionAuthenticated === false`). Written this way round because
+    /// Node reads `!== false`: a grant that never had a session says
+    /// nothing, and a person it names did authenticate.
+    nobody_signed_in: bool,
     nonce: String,
     auth_time: f64,
     amr: Json,
@@ -3158,6 +3327,30 @@ struct Mint {
     /// An exchange's ID Token follows the token it issued (#156): one only
     /// where the access token's scope carries `openid`.
     id_token_follows_issued: bool,
+}
+
+impl Mint {
+    /// `issuanceSubjectOf(opts)`: the client is the subject of a
+    /// client-credentials grant, and a person of every other one. Asked
+    /// even where no name is known: nobody holds a role.
+    fn issuance_subject(&self) -> IssuanceSubject {
+        if self.grant == "client_credentials" {
+            return IssuanceSubject {
+                application: true,
+                name: if self.client_id.is_empty() {
+                    self.username.clone()
+                } else {
+                    self.client_id.clone()
+                },
+                authenticated: self.client_authenticated,
+            };
+        }
+        IssuanceSubject {
+            application: false,
+            name: self.username.clone(),
+            authenticated: !self.nobody_signed_in,
+        }
+    }
 }
 
 /// A [`Signer`] over a realm's key set: Node's header order, `alg`, `typ`,
@@ -3237,5 +3430,41 @@ impl Signer for KeySetSigner {
                 (now_s * 1000) as f64,
             )
             .map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn whose(grant: &str, nobody_signed_in: bool) -> (bool, String, bool) {
+        let who = Mint {
+            grant: grant.into(),
+            username: "a person".into(),
+            client_id: "a client".into(),
+            client_authenticated: true,
+            nobody_signed_in,
+            ..Mint::default()
+        }
+        .issuance_subject();
+        (who.application, who.name, who.authenticated)
+    }
+
+    #[test]
+    fn a_clients_own_token_is_asked_about_the_client() {
+        let person = "a person".to_string();
+        let client = "a client".to_string();
+        assert_eq!(whose("client_credentials", false), (true, client, true));
+        for grant in ["password", "token exchange", "ciba", "device_code"] {
+            assert_eq!(whose(grant, false), (false, person.clone(), true));
+        }
+        assert_eq!(
+            whose("refresh_token", true),
+            (false, person, false),
+            "a session with nobody authenticated in it"
+        );
+        // Named or not, somebody is asked about.
+        let nobody = Mint::default().issuance_subject();
+        assert_eq!((nobody.application, nobody.name.as_str()), (false, ""));
     }
 }
