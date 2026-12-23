@@ -337,6 +337,8 @@ impl Credentials for Asking<'_> {
             &subject,
             application,
             "tls_client_certificate",
+            // Such a caller has no session, so it chose no roles.
+            "",
         );
         narrowed["scope"]
             .as_str()
