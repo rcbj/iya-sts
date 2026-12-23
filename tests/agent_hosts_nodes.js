@@ -36,7 +36,7 @@ const HOSTS = 'agents.hosts';
 const SESSIONS = 'agents.hostSessions';
 const HOLDS = 'agents.holds';
 const LINKS = 'agents.evidence';
-const ASSERTIONS = 22;
+const ASSERTIONS = 23;
 
 const ADMIN = { dn: 'uid=root,ou=users,dc=example', name: 'root',
                 administrator: true, groups: [] };
@@ -233,6 +233,18 @@ async function linkCases(t, node) {
                                     actorDn: ALICE });
   t.check(again.ok === false && recorded === 0, 'E. a link spent at the ' +
           'other node is spent here', JSON.stringify(again));
+  // The other node has claimed this one and its row is not here yet, so
+  // only the claim can say that it was used.
+  const second = here.offer({ agentId: 'agent-1', addresseeDn: ALICE });
+  const claimed = await require('../cluster/cluster_claims').claim({
+    scope: Links.CLAIM_SCOPE, value: here.stored(second.offerId).tokenHash,
+    ttlMs: Links.LIFETIME_MS, realm: here.stored(second.offerId).realm });
+  const late = await here.submit({ token: decodeURIComponent(
+    sent[1].slice(sent[1].lastIndexOf('=') + 1)), text: 'x',
+                                   actorDn: ALICE });
+  t.check(claimed.ok === true && late.ok === false && recorded === 0,
+          'E. and one the other node has claimed, before its row arrives',
+          JSON.stringify([claimed, late]));
   settles(t, Links.LINK_ROWS.mergeRow, [row,
     Object.assign({}, row, { spent: true })], 'two link rows');
   log.debug("Leaving linkCases().");

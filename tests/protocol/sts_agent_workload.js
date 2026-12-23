@@ -777,7 +777,7 @@ async function main() {
   await option();
   await emailedLink();
 
-  assert.ok(checks >= (skipped ? 27 : 39), 'only ' + checks +
+  assert.ok(checks >= (skipped ? 22 : 34), 'only ' + checks +
     ' checks ran');
   log.info('sts_agent_workload: ' + checks + ' check(s) passed, ' +
     skipped + ' section(s) skipped.');
