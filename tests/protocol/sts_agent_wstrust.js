@@ -195,6 +195,11 @@ async function hostSession(mode) {
   await kit.admin(BASE, '/realms/create', { id: id,
     domain: id + '.example.net', name: 'agent WS-Trust (#3028)',
     overrides: { 'mail.transport': 'off', 'global.mode': mode,
+      // Product asks everybody for a second factor, which a UsernameToken
+      // cannot carry; nothing here is about that.
+      'authn.passwordAloneDoors': 'wstrust',
+      // This client is automated, which risk scoring is right to say.
+      'risk.assessSignIns': false,
       // The kits call the marked operations bare.
       'transactions.enforce': 'warn' } });
   const base = BASE + '/realm/' + id;
@@ -202,14 +207,28 @@ async function hostSession(mode) {
   const tier = cast.webapp;
   await chain.provisionCast(base, cast, 'delegation',
     { applicationSecrets: true });
+  // In product a person holds what an application defines, and no other
+  // scope, so the target defines one and both ends may carry it.
+  const target = chain.tierNamed(cast, tier.next);
+  const right = target.appliesTo + '/read';
+  await kit.admin(base, '/applications/set', { application:
+    target.identifier, attribute: 'oauthPermissionBaseUri',
+  value: target.appliesTo + '/' });
+  await kit.admin(base, '/applications/add', { application:
+    target.identifier, attribute: 'oauthPermission', value: 'read' });
+  for (const one of [tier, target]) {
+    for (const attribute of ['oauthAllowedScope', 'wstrustJwtScope']) {
+      await kit.admin(base, '/applications/add', { application:
+        one.identifier, attribute: attribute, value: right });
+    }
+  }
   const inner = (await chain.signIn(base, cast)).inner;
   const person = await kit.personDn(base, cast.user);
   const agent = await kit.agent(base, cast.user, tier.identifier,
     'wstrust host ' + TAG);
   const host = await kit.host(base, person, tier.identifier);
-  await kit.delegate(base, person, agent.urn, person, { scopes: [READ],
-    heldScopes: [READ],
-    audiences: [chain.tierNamed(cast, tier.next).appliesTo] });
+  await kit.delegate(base, person, agent.urn, person, { scopes: [right],
+    heldScopes: [right], audiences: [target.appliesTo] });
   const wrong = await ask(cast, 'ActAs', inner, '', { base: base,
     secret: 'not-the-secret' });
   const none = await kit.hostSessions(base, host.id);
