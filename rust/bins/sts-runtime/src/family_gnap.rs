@@ -72,7 +72,7 @@ mod service;
 mod stores;
 mod tokens;
 
-pub use seam::Seam;
+pub use seam::{Carrying, Seam};
 
 pub const PROTOCOL: &str = "GNAP";
 const BISCUIT_REVOCATIONS: &str = "/gnap/biscuit/revocations";
@@ -178,6 +178,14 @@ impl Arrived {
     }
 }
 
+// A hot path (every request): no span.
+fn spelled(headers: &HeaderMap) -> Vec<(String, String)> {
+    headers
+        .iter()
+        .map(|(name, value)| (name.to_string(), latin1(value)))
+        .collect()
+}
+
 // A hot path (every header of every request): no span.
 fn latin1(value: &HeaderValue) -> String {
     value.as_bytes().iter().copied().map(char::from).collect()
@@ -203,11 +211,7 @@ impl Call<'_> {
     // The request, as the engine reads it.
     fn incoming<T>(&self, act: impl FnOnce(&Incoming<'_>) -> T) -> T {
         let arrived = self.arrived;
-        let headers: Vec<(String, String)> = arrived
-            .headers
-            .iter()
-            .map(|(name, value)| (name.to_string(), latin1(value)))
-            .collect();
+        let headers = spelled(&arrived.headers);
         let target = format!("{}{}", arrived.base, arrived.target());
         let issuer = self.family.issuers.issuer_for(&arrived.base);
         act(&Incoming {
@@ -507,6 +511,14 @@ impl Gnap {
         &self.parts.shared
     }
 
+    fn world(&self, bases: Vec<String>, runtime: Handle) -> World {
+        let parts = self.parts.clone();
+        let push = Arc::new(move |finish: Finish| {
+            push_later(&parts, &runtime, finish);
+        });
+        World::new(self.parts.clone(), bases, push)
+    }
+
     // Everything a request or an act decides with, for as long as it runs.
     fn with_grants<R>(
         &self,
@@ -514,17 +526,9 @@ impl Gnap {
         runtime: Handle,
         act: impl FnOnce(&World, &Grants<'_, World, Mint<'_>>) -> R,
     ) -> R {
-        let parts = self.parts.clone();
-        let push = Arc::new(move |finish: Finish| {
-            push_later(&parts, &runtime, finish);
-        });
-        let world = World::new(self.parts.clone(), bases, push);
+        let world = self.world(bases, runtime);
         let door = Door(&world);
-        let mint = Mint {
-            door: &door,
-            biscuit: &NoEngine,
-            zcap: &NoEngine,
-        };
+        let mint = mint_over(&door);
         act(&world, &Grants::new(&world, &mint))
     }
 
@@ -703,6 +707,15 @@ impl Owners {
     }
 }
 
+// A hot path (every request): no span.
+fn mint_over<'a>(door: &'a Door<'a>) -> Mint<'a> {
+    Mint {
+        door,
+        biscuit: &NoEngine,
+        zcap: &NoEngine,
+    }
+}
+
 // Sends a finish once what it tells of is stored, and counts what became of
 // it. The realm is the one it was decided in.
 fn push_later(parts: &Arc<Parts>, runtime: &Handle, finish: Finish) {
@@ -730,11 +743,7 @@ fn push_later(parts: &Arc<Parts>, runtime: &Handle, finish: Finish) {
             Arc::new(|_| tracing::error!("gnap: a push pushed another.")),
         );
         let door = Door(&world);
-        let mint = Mint {
-            door: &door,
-            biscuit: &NoEngine,
-            zcap: &NoEngine,
-        };
+        let mint = mint_over(&door);
         Grants::new(&world, &mint).pushed(&finish, sent);
     };
     let _here = runtime.enter();

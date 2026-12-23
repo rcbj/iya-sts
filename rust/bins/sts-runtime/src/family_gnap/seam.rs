@@ -8,20 +8,39 @@
 
 use std::sync::{Arc, OnceLock, Weak};
 
+use axum::http::HeaderMap;
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
 use sts_core::log::tag;
-use sts_gnap::grants::{By, Ending};
+use sts_gnap::grants::{By, Ending, Grants};
 use sts_gnap::js;
+use sts_gnap::proof::TlsPeer;
+use sts_gnap::refusal::Refusal;
+use sts_gnap::resource_servers::{Authenticated, Demand};
 use sts_gnap::revocation;
+use sts_gnap::service::Incoming;
 use sts_gnap::store::Grant;
 use sts_logout::ports::GnapPort;
 use sts_mgmt_api::request::Query;
 
-use super::{console, Gnap};
+use super::{console, mint_over, Door, Gnap};
 
 /// The person's page draws this many (`portal_gnap.ts`).
 const PER_PAGE: i64 = 20;
+
+/// A request to another family's endpoint that carries a GNAP access token,
+/// with everything a key proof is made over.
+pub struct Carrying<'a> {
+    pub method: &'a str,
+    /// The realm's own address, which `target` is put after.
+    pub base: &'a str,
+    /// The path and the query as they were sent.
+    pub target: &'a str,
+    pub headers: &'a HeaderMap,
+    pub body: &'a [u8],
+    /// The certificate of the connection, for a token bound to one.
+    pub peer: Option<&'a TlsPeer>,
+}
 
 /// The family, once it is declared.
 #[derive(Clone, Default)]
@@ -53,6 +72,44 @@ impl Seam {
     // A hot path (every operation here): no span.
     fn family(&self) -> Option<Arc<Gnap>> {
         self.0.get()?.upgrade()
+    }
+
+    /// `gnap_rs.authenticate()` for another family's gate: the token is this
+    /// realm's and live, its key is proved, and the proof is SPENT, so one
+    /// request is asked about once. What the token may do and which resource
+    /// server it is for are the gate's to judge, from the record. `None`
+    /// where GNAP cannot judge it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn authenticate(
+        &self,
+        asked: &Carrying<'_>,
+    ) -> Option<Result<Authenticated, Refusal>> {
+        let family = self.family()?;
+        let runtime = family.runtime.get()?.clone();
+        let world = family.world(vec![asked.base.to_string()], runtime);
+        if !world.on("gnap.enabled") {
+            return None;
+        }
+        let door = Door(&world);
+        let mint = mint_over(&door);
+        let headers = super::spelled(asked.headers);
+        let target = format!("{}{}", asked.base, asked.target);
+        let issuer = family.issuers.issuer_for(asked.base);
+        let incoming = Incoming {
+            request: sts_crypto::httpsig::Request {
+                method: asked.method,
+                target_uri: &target,
+                headers: &headers,
+            },
+            raw: asked.body,
+            peer: asked.peer,
+            base: asked.base,
+            gnap_base: asked.base,
+            issuer: &issuer,
+        };
+        let grants = Grants::new(&world, &mint);
+        let demand = Demand::default();
+        Some(Box::pin(grants.authenticate(&incoming, &demand)).await)
     }
 
     /// `endGnapGrants()` of the application register: the grants of a client
@@ -102,10 +159,16 @@ impl Seam {
         let mut query = Query::default();
         query.insert("per".to_string(), json!(PER_PAGE.to_string()));
         query.insert("gnapGrantsPage".to_string(), json!(page.to_string()));
+        self.person_page(username, &query)
+    }
+
+    /// The same, as the console's person page asks for it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn person_page(&self, username: &str, query: &Query) -> Option<Json> {
         let family = self.family()?;
         family.shared().door.refresh();
         family.apart(|world, grants| {
-            console::person_view(world, grants, username, &query)
+            console::person_view(world, grants, username, query)
         })
     }
 

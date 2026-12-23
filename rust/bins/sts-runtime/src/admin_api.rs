@@ -2809,6 +2809,7 @@ impl AdminStack {
                     )),
                     audit: parts.audit.clone(),
                     persistence: parts.persistence.clone(),
+                    gnap: parts.oauth.gnap.clone(),
                 }),
                 persistence: parts.persistence.clone(),
                 apps,
@@ -2857,6 +2858,7 @@ impl AdminStack {
         let account = Arc::new(sts_mgmt_api::account::AccountApi {
             services: services.clone(),
             ports: Arc::new(Account {
+                gnap: parts.oauth.gnap.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
                 dir: dir.clone(),
@@ -2865,7 +2867,6 @@ impl AdminStack {
                 credentials: parts.credentials.clone(),
                 facts: parts.facts.clone(),
                 catalogs: parts.catalogs.clone(),
-                gnap: parts.oauth.gnap.clone(),
             }),
         });
         Arc::new(AdminStack {

@@ -5,9 +5,10 @@
 //! [`Credentials`] over the authorization server, the passwords, the
 //! console's roster and the register of applications.
 //!
-//! Two credentials have no verifier in this runtime, and are refused: a
-//! GNAP access token cannot be judged, and a client certificate is not an
-//! identity here, so a request that shows one is a request that shows none.
+//! A GNAP access token is judged by the GNAP family (`family_gnap::Seam`).
+//! One credential has no verifier in this runtime, and is refused: a client
+//! certificate is not an identity here, so a request that shows one is a
+//! request that shows none.
 
 use serde_json::{json, Value as Json};
 use sts_core::realm;
@@ -17,11 +18,13 @@ use sts_oauth::answer::Body;
 use sts_oauth::userinfo::UserinfoAsk;
 use sts_ssf::auth::{
     principal_of_claims, AuthMode, AuthRefusal, Caller, CertificateAnswer,
-    CertificateHolder, Credentials, Gate, GnapAnswer, Need, PasswordAnswer,
-    Request, TokenAnswer,
+    CertificateHolder, Credentials, Gate, GnapAnswer, GnapToken, Need,
+    PasswordAnswer, Request, TokenAnswer,
 };
 use sts_ssf::ports::People as _;
 use tokio::runtime::Handle;
+
+use crate::family_gnap::Carrying;
 
 use super::here::Here;
 use super::stores::{field, object, Object};
@@ -183,11 +186,46 @@ impl Credentials for Asking<'_> {
     }
 
     async fn gnap_token(&self) -> GnapAnswer {
-        GnapAnswer::Unjudged
+        let sent = self.sent;
+        // No certificate reaches here, so a token bound to one is refused.
+        let asked = Carrying {
+            method: &sent.method,
+            base: &sent.base,
+            target: &sent.target,
+            headers: &sent.headers,
+            body: sent.body.as_bytes(),
+            peer: None,
+        };
+        let gnap = &self.here.shared.deps.oauth.gnap;
+        match gnap.authenticate(&asked).await {
+            None => GnapAnswer::Unjudged,
+            Some(Err(no)) => GnapAnswer::Refused {
+                code: Some(no.code),
+                why: no.why,
+                err: no.gnap_error.to_string(),
+            },
+            Some(Ok(token)) => {
+                let said =
+                    |name: &str| field(&object(token.record.clone()), name);
+                GnapAnswer::Accepted(GnapToken {
+                    instance_id: said("instanceId"),
+                    format: said("format"),
+                    method: token.method.to_string(),
+                    rs_identifiers: token.record["rsIdentifiers"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|one| one.as_str().unwrap_or("?").to_string())
+                        .collect(),
+                    access: token.record["access"].clone(),
+                })
+            }
+        }
     }
 
-    fn gnap_covers(&self, _: &Json, _: &Json) -> bool {
-        false
+    fn gnap_covers(&self, access: &Json, wanted: &Json) -> bool {
+        let access = access.as_array().map(Vec::as_slice).unwrap_or(&[]);
+        sts_gnap::access::covers(access, std::slice::from_ref(wanted))
     }
 
     async fn door_blocked(&self, user: &str) -> bool {
