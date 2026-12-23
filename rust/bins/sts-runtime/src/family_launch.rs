@@ -9,9 +9,12 @@
 //! signed in, the launch is noted on their session, and the browser is sent
 //! to the client's `initiate_login_uri`. No token leaves here.
 //!
-//! NOT CONNECTED: SAML 2.0, SAML 1.1 and WS-Federation, whose own endpoints
-//! for this are not in the runtime. Everything `/launch` checks is checked,
-//! and then the person is told to start at the application.
+//! SAML goes on to its own endpoint, which signs the person in and holds
+//! the application to its own rules.
+//!
+//! NOT CONNECTED: WS-Federation, whose own endpoint for this is not in the
+//! runtime. Everything `/launch` checks is checked, and then the person is
+//! told to start at the application.
 
 use std::sync::Arc;
 
@@ -25,58 +28,14 @@ use sts_core::log::tag;
 use sts_core::realm;
 use sts_http::error_page::{self, DiagnosticRow, ErrorPageSpec};
 use sts_oauth::signin::Begin;
-use sts_registers::applications::checks::uris;
 use sts_registers::applications::record::{values_of, Fields};
-use sts_registers::applications::write::observed_return_addresses;
 
 use crate::family::{Family, Shared};
 use crate::family_page::{put, Arrived};
+use crate::launch_links::{self as links, Protocol, PROTOCOLS};
 use crate::oauth::unrouted;
 
 const PATH: &str = "/launch/{app}";
-const REDIRECT_URI: &str = "oauthRedirectUri";
-
-/// One protocol a launch can start (`LaunchLinks.PROTOCOLS`).
-struct Protocol {
-    id: &'static str,
-    label: &'static str,
-    /// What switches it on: the setting, and the entry's own attribute.
-    setting: &'static str,
-    attribute: &'static str,
-    /// The address it cannot be started without.
-    needs: &'static str,
-}
-
-const PROTOCOLS: [Protocol; 4] = [
-    Protocol {
-        id: "saml2",
-        label: "SAML 2.0",
-        setting: "saml2.idpInitiatedSso",
-        attribute: "saml2IdpInitiatedSso",
-        needs: "samlAssertionConsumerService",
-    },
-    Protocol {
-        id: "saml11",
-        label: "SAML 1.1",
-        setting: "saml11.idpInitiatedSso",
-        attribute: "saml11IdpInitiatedSso",
-        needs: "samlAssertionConsumerService",
-    },
-    Protocol {
-        id: "wsfed",
-        label: "WS-Federation",
-        setting: "wsfed.idpInitiatedSso",
-        attribute: "wsfedIdpInitiatedSso",
-        needs: "wsfedReplyUrl",
-    },
-    Protocol {
-        id: "oidc",
-        label: "OpenID Connect",
-        setting: "oauth2.thirdPartyInitiatedLogin",
-        attribute: "oauthThirdPartyInitiatedLogin",
-        needs: "oauthInitiateLoginUri",
-    },
-];
 
 /// Why a launch starts nothing: the page's answer.
 struct Refused {
@@ -146,112 +105,6 @@ fn first(fields: &Fields, name: &str) -> String {
     held.first().map_or("", String::as_str).trim().to_string()
 }
 
-impl Application {
-    // `initiateLoginUriOf()`, held to its rule again: a write over LDAP is
-    // not checked.
-    fn initiate_login_uri(&self) -> String {
-        let uri = first(&self.fields, "oauthInitiateLoginUri");
-        match uris::initiate_login_uri_problem(&uri) {
-            Some(_) => String::new(),
-            None => uri,
-        }
-    }
-
-    // `homePageOf()`.
-    fn home_page(&self) -> String {
-        let uri = first(&self.fields, "appHomePageUrl");
-        match uris::home_page_problem(&uri) {
-            Some(_) => String::new(),
-            None => uri,
-        }
-    }
-
-    // `protocolsOf()`: a plain OAuth client is one once it has an address
-    // a sign-in can be started at.
-    fn protocols(&self) -> Vec<&'static Protocol> {
-        let declared = |family: &str| {
-            ["allowedProtocols", "recordedProtocols"].iter().any(|set| {
-                values_of(self.view.get(*set))
-                    .iter()
-                    .any(|one| one == family)
-            })
-        };
-        PROTOCOLS
-            .iter()
-            .filter(|row| {
-                declared(row.id)
-                    || row.id == "oidc"
-                        && declared("oauth2")
-                        && !self.initiate_login_uri().is_empty()
-            })
-            .collect()
-    }
-
-    fn without_observed(
-        &self,
-        attribute: &str,
-        held: Vec<String>,
-    ) -> Vec<String> {
-        let observed = observed_return_addresses(&self.fields);
-        let seen = |value: &String| {
-            observed
-                .iter()
-                .any(|o| o.attribute == attribute && o.value == *value)
-        };
-        held.into_iter().filter(|value| !seen(value)).collect()
-    }
-
-    // `registeredTarget()`: the registered https address a target names, in
-    // the entry's own spelling. One that was only ever observed is not
-    // registered, in any mode.
-    fn registered_target(&self, target: &str) -> Option<String> {
-        let parsed = |text: &str| url::Url::parse(text).ok();
-        let asked = parsed(target)?;
-        let redirects = values_of(self.fields.get(REDIRECT_URI))
-            .iter()
-            .map(|one| one.trim().to_string())
-            .collect();
-        self.without_observed(REDIRECT_URI, redirects)
-            .into_iter()
-            .chain([self.initiate_login_uri(), self.home_page()])
-            .filter(|one| is_https(one))
-            .find(|one| parsed(one).as_ref() == Some(&asked))
-    }
-}
-
-fn is_https(url: &str) -> bool {
-    url.get(..8)
-        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
-}
-
-// `thirdPartyLoginUrl()`: each member replaces one the client's own address
-// carried.
-fn third_party_login_url(
-    initiate: &str,
-    members: &[(&str, &str)],
-) -> Option<String> {
-    let mut url = url::Url::parse(initiate).ok()?;
-    let mut pairs: Vec<(String, String)> = url
-        .query_pairs()
-        .map(|(name, value)| (name.into_owned(), value.into_owned()))
-        .collect();
-    for (name, value) in members.iter().filter(|(_, v)| !v.is_empty()) {
-        match pairs.iter().position(|(n, _)| n == name) {
-            Some(at) => {
-                pairs[at].1 = value.to_string();
-                let mut seen = 0;
-                pairs.retain(|(n, _)| {
-                    seen += usize::from(n == name);
-                    n != name || seen == 1
-                });
-            }
-            None => pairs.push((name.to_string(), value.to_string())),
-        }
-    }
-    url.query_pairs_mut().clear().extend_pairs(pairs);
-    Some(url.to_string())
-}
-
 // `noteLaunch()`. A launch in the second one was taken in is a new one, so
 // it is noted just after it.
 fn note_launch(
@@ -291,7 +144,7 @@ fn application_of(view: Json) -> Application {
 /// `homePageOf(entry)`: where it is one a browser may be sent to.
 #[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn home_page(app: &Json) -> String {
-    application_of(app.clone()).home_page()
+    links::home_page(app)
 }
 
 /// The protocols an application may be started in, with each one's name:
@@ -306,7 +159,7 @@ pub(crate) fn offered(
         shared: shared.clone(),
     };
     let app = application_of(app.clone());
-    app.protocols()
+    links::protocols_of(&app.view)
         .into_iter()
         .filter(|row| {
             allowed.contains(&row.id)
@@ -321,12 +174,7 @@ pub(crate) fn offered(
 /// `launchUrl(base, identifier, protocol)`.
 #[tracing::instrument(level = "debug")]
 pub(crate) fn link(base: &str, identifier: &str, protocol: &str) -> String {
-    let part = sts_mgmt_api::request::encode_component;
-    format!(
-        "{base}/launch/{}?protocol={}",
-        part(identifier),
-        part(protocol)
-    )
+    links::launch_url(base, identifier, protocol)
 }
 
 /// The door.
@@ -346,27 +194,14 @@ impl Launch {
         Some(application_of(view))
     }
 
-    // `enabled()`: the entry's attribute, else the realm's setting.
+    // The entry's attribute, else the realm's setting.
     fn enabled(&self, app: &Application, row: &Protocol) -> bool {
-        let apps = &self.shared.registers.apps;
-        apps.setting_for(&app.identifier, row.setting) == true
+        links::enabled(&self.shared.registers.apps, &app.identifier, row)
     }
 
-    // `missingOf()`. Metadata may name the address, for SAML.
     fn is_missing_address(&self, app: &Application, row: &Protocol) -> bool {
-        if row.id == "oidc" {
-            return app.initiate_login_uri().is_empty();
-        }
         let apps = &self.shared.registers.apps;
-        let known = apps.return_addresses_of(&app.fields, row.needs);
-        let known = values_of(known.get("registered"));
-        if row.id == "wsfed" {
-            return app.without_observed(row.needs, known).is_empty();
-        }
-        let metadata = ["samlSpMetadata", "samlSpMetadataUrl"]
-            .iter()
-            .any(|name| !values_of(app.fields.get(*name)).is_empty());
-        known.is_empty() && !metadata
+        !links::missing_of(apps, &app.view, row).is_empty()
     }
 
     // `chooseProtocol()`: the link's own, or the one switched on, or the
@@ -376,7 +211,7 @@ impl Launch {
         app: &Application,
         asked: &str,
     ) -> Result<&'static Protocol, Refused> {
-        let possible = app.protocols();
+        let possible = links::protocols_of(&app.view);
         if !asked.is_empty() {
             let Some(row) = PROTOCOLS.iter().find(|row| row.id == asked) else {
                 return Err(Refused::new(
@@ -486,6 +321,21 @@ impl Launch {
             )
             .of(row.id));
         }
+        if row.id == "saml2" || row.id == "saml11" {
+            let there = links::endpoint_url(
+                &arrived.base,
+                &app.view,
+                row.id,
+                &asked.target,
+                asked.fresh,
+            );
+            tracing::info!(
+                "launch: \"{}\" in {}, to {there}.",
+                app.identifier,
+                row.label
+            );
+            return Ok(go(&there));
+        }
         if row.id != "oidc" {
             tracing::warn!(
                 "launch: \"{}\" was not started in {}: this runtime does \
@@ -508,10 +358,10 @@ impl Launch {
         // An address nobody registered is refused and not dropped, so
         // whoever built the link learns it was not used.
         let landing = if asked.target.is_empty() {
-            app.home_page()
+            links::home_page(&app.view)
         } else {
-            let found = app.registered_target(&asked.target);
-            found.ok_or_else(|| {
+            let found = links::registered_target(&app.view, &asked.target);
+            Some(found).filter(|one| !one.is_empty()).ok_or_else(|| {
                 tracing::info!(
                     "launch: refused \"{}\" in OpenID Connect — the target \
                      is not a registered address.",
@@ -554,11 +404,14 @@ impl Launch {
             )
             .of("oidc")
         };
-        let Some(session) = deps.sessions.session_of(&request, false) else {
-            return self.sign_in(arrived, app, &request).map_err(|why| {
+        let sign_in = || {
+            self.sign_in(arrived, app, &request).map_err(|why| {
                 tracing::error!("launch: no sign-in was started: {why}");
                 nowhere("The sign-in screen could not be reached.")
-            });
+            })
+        };
+        let Some(session) = deps.sessions.session_of(&request, false) else {
+            return sign_in();
         };
         let username = session["user"]["username"].as_str().unwrap_or("");
         let realm = realm::current();
@@ -566,19 +419,17 @@ impl Launch {
             deps.settings.clone(),
         )
         .issuer_for(&arrived.base);
-        let landing = Some(landing).filter(|to| is_https(to)).unwrap_or("");
-        let to = third_party_login_url(
-            &app.initiate_login_uri(),
-            &[
-                ("iss", &issuer),
-                ("login_hint", username),
-                ("tenant", &realm.id),
-                ("domain_hint", &deps.registry.domain_of(&realm)),
-                ("target_link_uri", landing),
-                ("prompt", if fresh { "login" } else { "" }),
-            ],
+        let to = links::third_party_login_url(
+            &links::initiate_login_uri(&app.view),
+            &links::ThirdParty {
+                issuer: &issuer,
+                username,
+                tenant: &realm.id,
+                domain: &deps.registry.domain_of(&realm),
+                target: landing,
+                fresh,
+            },
         )
-        .filter(|_| !issuer.is_empty())
         .ok_or_else(|| {
             nowhere("The client has no usable initiate_login_uri.")
         })?;
@@ -592,6 +443,7 @@ impl Launch {
                 "launch: the session \"{client}\" was launched on ended \
                  meanwhile."
             );
+            return sign_in();
         }
         tracing::info!(
             "launch: \"{client}\" in OpenID Connect for \"{username}\"; the \

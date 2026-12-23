@@ -8,9 +8,8 @@
 //! ([`CredentialOffers`]): it checks it and spends it, once across the
 //! cluster.
 //!
-//! NOT HERE: `authorization_details`, which this runtime does not read yet.
-//! A request that carries them asks for less than the offer, so it is
-//! refused rather than given all of it.
+//! `authorization_details` may name a part of what was offered, and claims
+//! of it (section 6.1.1), and nothing that was not offered.
 
 use std::sync::Arc;
 
@@ -19,6 +18,7 @@ use sts_core::errors::{codes, ErrorCode};
 
 use super::{s, Awaited, Issuing, Mint, TokenEndpoint};
 use crate::answer::Answer;
+use crate::authorization_details::{with_identifiers, Place};
 
 pub const GRANT: &str = "urn:ietf:params:oauth:grant-type:pre-authorized_code";
 
@@ -29,7 +29,9 @@ const ANONYMOUS_WALLET: &str = "urn:sts:oid4vci:anonymous-wallet";
 /// A Credential Offer whose code this request redeemed.
 #[derive(Debug, Clone, Default)]
 pub struct Offered {
-    /// The scope of each credential configuration it is for.
+    /// The credential configurations it is for.
+    pub configurations: Vec<String>,
+    /// The scope of each.
     pub scopes: Vec<String>,
     /// The person, as they were when it was made.
     pub user: Json,
@@ -51,6 +53,9 @@ pub trait CredentialOffers: Send + Sync {
         code: &'a str,
         tx_code: &'a str,
     ) -> Awaited<'a, Result<Offered, (ErrorCode, String)>>;
+    /// One `openid_credential` authorization detail, as this issuer reads it
+    /// (`vciAuthorizationDetail()`), or why it cannot be granted.
+    fn detail(&self, asked: &Json) -> Result<Json, String>;
     /// The access token an offer was answered with, for the credential
     /// endpoint: whether it is for a deferred credential, and what signs it.
     fn answered(&self, offered: &Offered, access_token: &str);
@@ -75,15 +80,17 @@ impl TokenEndpoint {
                 "Unknown or already-used pre-authorized code.",
             );
         };
-        if !s(issuing.body.get("authorization_details")).is_empty() {
-            return self.refusal(
-                codes::STS_OAUTH_0153,
-                400,
-                "invalid_authorization_details",
-                "authorization_details are not read here; ask for the \
-                 Credential Offer as it was made.",
-            );
-        }
+        let details = match self.rich().parse(
+            issuing.body.get("authorization_details"),
+            "",
+            Place::Token,
+        ) {
+            Ok(details) => details,
+            // Node's one code here, whatever is wrong with them.
+            Err((_, why)) => {
+                return self.details_refused(codes::STS_OAUTH_0153, &why)
+            }
+        };
         let code = s(issuing.body.get("pre-authorized_code"));
         let tx_code = s(issuing.body.get("tx_code"));
         let offered = match offers.redeem(&code, &tx_code).await {
@@ -131,7 +138,36 @@ impl TokenEndpoint {
                  about; the person has to be provisioned first.",
             );
         }
+        let asked = details.unwrap_or_default();
+        let stranger = |one: &&Json| {
+            let named = s(one.get("credential_configuration_id"));
+            !offered.configurations.contains(&named)
+        };
+        let strangers: Vec<String> = asked
+            .iter()
+            .filter(stranger)
+            .map(|one| {
+                format!("\"{}\"", s(one.get("credential_configuration_id")))
+            })
+            .collect();
+        if !strangers.is_empty() {
+            return self.details_refused(
+                codes::STS_OAUTH_0212,
+                &format!(
+                    "this Credential Offer is for {}, so {} cannot be \
+                     authorized by it.",
+                    offered.configurations.join(", "),
+                    strangers.join(", ")
+                ),
+            );
+        }
+        let details = if asked.is_empty() {
+            Json::Null
+        } else {
+            json!(with_identifiers(asked, &s(user.get("sub"))))
+        };
         let opts = Mint {
+            details,
             jkt: issuing.dpop_jkt.clone(),
             sub: s(user.get("sub")),
             username: s(user.get("username")),

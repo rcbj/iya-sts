@@ -260,7 +260,7 @@ impl AcceptorRecords for Accepted<'_> {
 }
 
 /// The acceptor of the ambient realm, or of the realm a ticket is for.
-struct Behind(Arc<KerberosFamily>);
+pub(super) struct Behind(pub(super) Arc<KerberosFamily>);
 
 impl Accepts for Behind {
     fn accept<'a>(

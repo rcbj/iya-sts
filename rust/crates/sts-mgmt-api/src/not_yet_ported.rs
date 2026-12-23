@@ -25,11 +25,6 @@ macro_rules! not_yet_ported {
         | Operation::GetListeners
         | Operation::SetListeners
         | Operation::SetListenerApplications
-        | Operation::GetCredentialStatus
-        | Operation::SuspendCredential
-        | Operation::ReinstateCredential
-        | Operation::RevokeCredential
-        | Operation::PublishStatusList
         | Operation::GetRisk
         | Operation::GetRiskMetrics
         | Operation::GetGeolocation
@@ -105,8 +100,6 @@ macro_rules! not_yet_ported {
         | Operation::RemoveUserCertificate
         | Operation::ExportUserLdif
         | Operation::ImportUserLdif
-        | Operation::IssueUserSigningCertificate
-        | Operation::RevokeUserSigningCertificate
         | Operation::EnrolUserSelfIssuedSubject
         | Operation::RemoveUserSelfIssuedSubject
         | Operation::SetUserPreferredSelfIssuedSubject
@@ -170,12 +163,6 @@ macro_rules! not_yet_ported {
         | Operation::SetKerberosPacClaimAttributes
         | Operation::SelectAllKerberosPacClaimAttributes
         | Operation::ClearKerberosPacClaimAttributes
-        | Operation::GetCredentialClaims
-        | Operation::SelectCredentialClaims
-        | Operation::AddCredentialClaim
-        | Operation::RemoveCredentialClaim
-        | Operation::ResetCredentialClaims
-        | Operation::PopulateDirectory
         | Operation::GetFederationRelationships
         | Operation::CreateFederationRelationship
         | Operation::SetFederationField
@@ -200,21 +187,6 @@ macro_rules! not_yet_ported {
         | Operation::RemoveFederationSignalsSubject
         | Operation::UnblockFederationSignals
         | Operation::DeleteFederationRelationship
-        | Operation::GetSaml2ServiceProviders
-        | Operation::RegisterSaml2ServiceProvider
-        | Operation::AddSaml2LogoutService
-        | Operation::RemoveSaml2LogoutService
-        | Operation::SetSaml2SigningCertificate
-        | Operation::RemoveSaml2SigningCertificate
-        | Operation::ConfirmSaml2SigningCertificate
-        | Operation::DiscardSaml2SigningCertificate
-        | Operation::SetSaml2MetadataSigningCertificate
-        | Operation::RefreshSaml2Metadata
-        | Operation::ImportSaml2MetadataFromMdq
-        | Operation::UploadSaml2Metadata
-        | Operation::GetSaml11RelyingParties
-        | Operation::GetSamlIdpInitiatedApplications
-        | Operation::RegisterSaml11RelyingParty
         | Operation::GetAuthorizationServers
         | Operation::CreateAuthorizationServer
         | Operation::SetAuthorizationServerMember
@@ -229,8 +201,6 @@ macro_rules! not_yet_ported {
         | Operation::ResetApplicationFgaPolicy
         | Operation::IssueApplicationTlsClientCertificate
         | Operation::RevokeApplicationTlsClientCertificate
-        | Operation::IssueApplicationSigningCertificate
-        | Operation::RevokeApplicationSigningCertificate
         | Operation::AddApplicationCertificate
         | Operation::RemoveApplicationCertificate
         | Operation::IssueApplicationSoftwareStatement
@@ -243,10 +213,6 @@ macro_rules! not_yet_ported {
         | Operation::GetXacmlPolicies
         | Operation::GetXacmlEditor
         | Operation::GetXacmlDecision
-        | Operation::GetGnap
-        | Operation::GetGnapMonitor
-        | Operation::RevokeGnapGrant
-        | Operation::DeleteGnapResourceSet
         | Operation::GetXacmlMonitor
         | Operation::GetXacmlPeps
         | Operation::CreateXacmlPolicy
@@ -489,8 +455,6 @@ macro_rules! not_yet_ported {
         | Operation::GetOpenPgpSettings
         | Operation::UploadWsFedMetadata
         | Operation::IssueApplicationWsTrustDecryptionKey
-        | Operation::UploadApplicationWsTrustDecryptionKey
-        | Operation::RemoveApplicationWsTrustDecryptionKey
         | Operation::GetXacmlPepClusters
         | Operation::SyncXacmlPep
         | Operation::IssueXacmlPepCredential

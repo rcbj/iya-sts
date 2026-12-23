@@ -225,6 +225,9 @@ impl RolePep {
         if has("passkeyQuestion") {
             return self.answer_passkey(realm, asked);
         }
+        if has("gnapRightQuestion") {
+            return self.answer_gnap_rights(realm, asked);
+        }
         self.decide_issuance(realm, asked)
     }
 
@@ -1005,6 +1008,19 @@ impl RolePep {
         Ok((found, loaded_name(policy.as_ref())))
     }
 
+    /// The verdicts on GNAP access rights, and the name of the policy that
+    /// was in force.
+    #[tracing::instrument(level = "debug", skip(self, question))]
+    pub fn gnap_rights(
+        &self,
+        realm: &str,
+        question: &Value,
+    ) -> Asked<(Vec<verdicts::GnapRightVerdict>, String)> {
+        let ask = |panel: &Panel<'_>| verdicts::gnap_rights(panel, question);
+        let (found, policy) = self.with_panel(realm, ask)?;
+        Ok((found, loaded_name(policy.as_ref())))
+    }
+
     /// The verdict on an exchange, and why in words.
     #[tracing::instrument(level = "debug", skip(self, question))]
     pub fn exchange(
@@ -1097,6 +1113,17 @@ impl RolePep {
         answer.roles = strings(get(question, "held"));
         answer.policy = Some(policy);
         Ok(answer.with("scopes", json!(rows)))
+    }
+
+    /// `decideGnapRights()`.
+    fn answer_gnap_rights(&self, realm: &str, asked: &Value) -> Asked<Answer> {
+        let question = part(asked, "gnapRightQuestion");
+        let (found, policy) = self.gnap_rights(realm, question)?;
+        let rows: Vec<Value> = found.iter().map(|one| one.to_json()).collect();
+        let why = "One verdict per GNAP access right.".to_string();
+        let mut answer = verdict_answer(true, why, None);
+        answer.policy = Some(policy);
+        Ok(answer.with("gnapRights", json!(rows)))
     }
 
     fn answer_exchange(&self, realm: &str, asked: &Value) -> Asked<Answer> {

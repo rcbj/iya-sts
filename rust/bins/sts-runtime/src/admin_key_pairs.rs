@@ -68,7 +68,8 @@ fn values_of(purpose: &str, key: &SigningKey) -> Vec<String> {
 }
 
 /// `Number(body.days)`, where it is above zero.
-fn days_of(body: &Json) -> i64 {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn days_of(body: &Json) -> i64 {
     let days: f64 = text(body, "days").parse().unwrap_or(0.0);
     // Bounded, so that no number of days is one a date cannot hold.
     if days.is_finite() && days > 0.0 {

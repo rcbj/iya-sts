@@ -55,36 +55,77 @@ impl FamilyPorts for NoFamilies {}
 
 /// Whether an act of the family runs whole on a crypto thread. Shared
 /// Signals' do not: an act there signs on the crypto pool itself and waits
-/// for a push, and would hold the thread its own signature needs.
+/// for a push, and would hold the thread its own signature needs. Nor do
+/// SAML's, which wait for a service provider's metadata, and what writes as
+/// they do.
 #[tracing::instrument(level = "debug")]
 pub fn acts_on_crypto(family: &str) -> bool {
-    !matches!(family, "ssf" | "caep" | "risc" | "signals")
+    !matches!(
+        family,
+        "ssf"
+            | "caep"
+            | "risc"
+            | "signals"
+            | "saml2"
+            | "saml11"
+            | "wstrust-decryption-key"
+    )
 }
 
 /// The family an operation's path names.
 #[tracing::instrument(level = "debug")]
 pub fn family_of(path: &str) -> &'static str {
     let under = path.strip_prefix("/admin-api/").unwrap_or("");
+    // Two acts on an application that are the security token service's.
+    if matches!(
+        under,
+        "applications/upload-wstrust-decryption-key"
+            | "applications/remove-wstrust-decryption-key"
+    ) {
+        return "wstrust-decryption-key";
+    }
+    // Two acts of the users' and the applications' routes that are the
+    // certificate authority's work.
+    match under {
+        "users/issue-signing-certificate"
+        | "users/revoke-signing-certificate"
+        | "applications/issue-signing-certificate"
+        | "applications/revoke-signing-certificate" => {
+            return "signing-certificates";
+        }
+        _ => {}
+    }
     match under.split('/').next().unwrap_or("") {
         "pki" => "pki",
         "acme" => "acme",
         "est" => "est",
         "scep" => "scep",
         "scim" => "scim",
-        // One family with two `:action` routes, told apart after the slash.
+        "gnap" => "gnap",
+        // The access types an application declares, which GNAP's rights and
+        // RFC 9396's authorization_details are both read against.
+        "applications" => "gnap",
+        // One family with four `:action` routes, told apart after the slash.
         "verifier-request" => "oid4vc/verifier-request",
         "verifications" => "oid4vc/verifications",
+        "vc-status" => "oid4vc/vc-status",
+        "credential-claims" => "oid4vc/credential-claims",
         "oid4vci" => "oid4vc",
         "ssf" => "ssf",
         "caep" => "caep",
         "risc" => "risc",
         "signals" => "signals",
         "spiffe" => "spiffe",
+        "saml2" | "saml-idp-initiated" => "saml2",
+        "saml11" => "saml11",
         "roles" => "roles",
         "permissions" => "permissions",
         "ownership" => "ownership",
         "claims" => "claims",
         "userinfo-claims" => "userinfo-claims",
+        "policies" => "policies",
+        "sessions" => "sessions",
+        "logout" => "logout",
         _ => "",
     }
 }

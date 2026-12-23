@@ -198,7 +198,7 @@ fn embedded(item: Option<&Cbor>, what: &str) -> VcResult<Cbor> {
         .ok_or_else(|| {
             VcError::new(format!("{} is not encoded CBOR (#6.24 bstr)", what))
         })?;
-    decode(bytes)
+    Ok(decode(bytes)?)
 }
 
 /// `plain()`: an element's value as JSON; bytes are base64url and a tag is

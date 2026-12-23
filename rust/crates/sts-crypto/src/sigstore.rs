@@ -28,7 +28,8 @@ use serde_json::{Map, Value as Json};
 use crate::raw_sig::{self, EcdsaEncoding, RawFamily, RawHash, RawScheme};
 
 /// JavaScript's `<` on strings: UTF-16 code units.
-fn utf16_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+// A hot path: no span.
+pub(crate) fn utf16_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     a.encode_utf16().cmp(b.encode_utf16())
 }
 
@@ -169,7 +170,8 @@ pub fn jcs_canonical_json(value: &Json) -> String {
 
 /// `Buffer.from(text, 'base64')`: the characters up to the first `=`,
 /// six bits each, a trailing partial byte dropped.
-fn node_base64(text: &str) -> Vec<u8> {
+// A hot path: no span.
+pub(crate) fn node_base64(text: &str) -> Vec<u8> {
     let mut out = Vec::new();
     let (mut acc, mut bits) = (0u32, 0u32);
     for c in text.bytes() {

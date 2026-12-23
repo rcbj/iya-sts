@@ -173,7 +173,9 @@ fn digits(value: &str) -> String {
 }
 
 impl As {
-    fn write(self, value: &str) -> String {
+    /// `toClaim()`.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn write(self, value: &str) -> String {
         match self {
             As::Text => value.to_string(),
             As::Icao => icao_nationality(value),
@@ -282,6 +284,87 @@ pub fn advertised(rows: &[&'static Row], format: Format) -> Json {
     rows.iter()
         .filter_map(|row| Some(shown(path_of(row, format)?, row)))
         .collect()
+}
+
+/// `parseClaimsDescriptions()`: the claims an authorization detail asks for
+/// (Appendix A.1), or why it cannot be granted; `Null` where it names none.
+/// Each path is one this issuer's metadata advertises for the format.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn asked_for(
+    raw: &Json,
+    advertised: &Json,
+    config_id: &str,
+) -> Result<Json, String> {
+    if raw.is_null() {
+        return Ok(Json::Null);
+    }
+    let Some(asked) = raw.as_array().filter(|all| !all.is_empty()) else {
+        return Err("the claims member of an authorization detail must be a \
+                    non-empty array of claims description objects (OID4VCI \
+                    Appendix A.1)."
+            .into());
+    };
+    let known: Vec<&Json> = advertised
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|one| &one["path"])
+        .collect();
+    let mut out: Vec<Json> = Vec::new();
+    let mut unknown: Vec<String> = Vec::new();
+    for (i, one) in asked.iter().enumerate() {
+        if !one.is_object() {
+            return Err(format!(
+                "claims[{i}] is not a claims description object."
+            ));
+        }
+        let path = &one["path"];
+        let Some(parts) = path.as_array().filter(|all| !all.is_empty()) else {
+            return Err(format!(
+                "claims[{i}].path must be a non-empty claims path pointer \
+                 array (OID4VCI Appendix B)."
+            ));
+        };
+        let bad = parts.iter().position(|part| {
+            !(part.is_string()
+                || part.is_null()
+                || part.as_f64().is_some_and(|n| n.fract() == 0.0))
+        });
+        if let Some(j) = bad {
+            return Err(format!(
+                "claims[{i}].path[{j}] must be a string, null or an integer \
+                 (OID4VCI Appendix B)."
+            ));
+        }
+        if out.iter().any(|seen| &seen["path"] == path) {
+            return Err(format!(
+                "the claim {path} is described twice; OID4VCI Appendix A.3 \
+                 says a repeated claims description MUST abort the \
+                 processing."
+            ));
+        }
+        let mut entry = json!({ "path": path });
+        match one.get("mandatory") {
+            None => {}
+            Some(Json::Bool(must)) => entry["mandatory"] = json!(must),
+            Some(_) => {
+                return Err(format!("claims[{i}].mandatory must be a boolean."))
+            }
+        }
+        if !known.contains(&path) {
+            unknown.push(path.to_string());
+        }
+        out.push(entry);
+    }
+    if unknown.is_empty() {
+        return Ok(Json::Array(out));
+    }
+    Err(format!(
+        "this issuer does not advertise {} for credential_configuration_id \
+         \"{config_id}\". Its metadata lists the claims it can carry in \
+         credential_configurations_supported.",
+        unknown.join(", ")
+    ))
 }
 
 /// `rowsForPaths()`: the rows an authorization's `claims` paths name.
@@ -400,19 +483,47 @@ pub fn subject_claims(
     rows: &[&'static Row],
     known: &Known,
 ) -> Map<String, Json> {
-    let mut out = Map::new();
+    subject_report(rows, known).0
+}
+
+/// The same, with what an administrator is shown of each: its attribute,
+/// its claim and value, and where that came from.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn subject_report(
+    rows: &[&'static Row],
+    known: &Known,
+) -> (Map<String, Json>, Vec<Json>) {
+    let (mut out, mut report) = (Map::new(), Vec::new());
     for row in rows {
-        let Some(Said { value, raw, .. }) = value_for(row, known) else {
+        let Some(Said { value, raw, source }) = value_for(row, known) else {
             continue;
         };
+        report.push(json!({
+            "ldap": row.ldap, "claim": row.claim.join("."), "value": value,
+            "source": source, "ldpTerm": row.ldp_term,
+        }));
         put(&mut out, row.claim, value);
         // The Claims Registration's `address.country_code`: the country
         // once more, as alpha-3.
         if row.ldap == "c" {
-            put(&mut out, &["address", "country_code"], json!(alpha3(&raw)));
+            let code = json!(alpha3(&raw));
+            report.push(json!({
+                "ldap": row.ldap, "claim": "address.country_code",
+                "value": code, "source": source, "ldpTerm": null,
+            }));
+            put(&mut out, &["address", "country_code"], code);
         }
     }
-    out
+    (out, report)
+}
+
+/// The catalogue's row of an attribute, however its name is cased.
+#[tracing::instrument(level = "debug")]
+pub fn listed(name: &str) -> Option<&'static Row> {
+    let wanted = name.trim_matches(js::is_space).to_lowercase();
+    CATALOGUE
+        .iter()
+        .find(|row| row.ldap.to_lowercase() == wanted)
 }
 
 #[cfg(test)]

@@ -23,6 +23,8 @@ pub(super) struct Arrived {
     /// In the realm's own terms.
     pub path: String,
     pub query: Vec<(String, String)>,
+    /// The path and the query as they were sent, which a key proof is over.
+    pub target: String,
     /// `baseUrlOf(req)`: with the realm's prefix.
     pub base: String,
     pub headers: HeaderMap,
@@ -45,6 +47,11 @@ impl Arrived {
             method: request.method().to_string(),
             path: request.uri().path().to_string(),
             query: sts_oauth::js::form_decode(query).into_iter().collect(),
+            target: request
+                .uri()
+                .path_and_query()
+                .map(|at| at.as_str().to_string())
+                .unwrap_or_default(),
             base: sts_authn_api::router::base_of(
                 &shared.deps.settings,
                 &headers,

@@ -319,12 +319,6 @@ async fn a_wallet_is_issued_each_format_in_each_realm() {
         assert!(iaca.text().contains("BEGIN CERTIFICATE"));
         let list = format!("{base}/oid4vci/status-lists/mdoc");
         assert_eq!(run.get(&list).await.status, 200);
-        // What this service does not sign is refused.
-        let nonce = run.nonce(&base).await;
-        let config = "IdentityCredentialLdpVc";
-        let body = request(config, &wallet.proof(&base, &nonce));
-        let said = run.post(endpoint, &token, &body).await;
-        assert_eq!(said.error(), (500, "server_error".to_string()));
     }
     run.stop().await;
 }
@@ -562,7 +556,8 @@ async fn what_is_not_there_is_said_as_node_says_it() {
         ("/oid4vci/status-lists/bitstring/other", 404),
         ("/oid4vci/status-lists/1?time=1", 501),
         ("/oid4vci/status-lists", 200),
-        ("/bbs/keys/1", 404),
+        ("/bbs/keys/1", 200),
+        ("/realm/acme/bbs/keys/1", 200),
     ] {
         let said = run.get(&format!("{base}{path}")).await;
         assert_eq!(said.status, status, "{path}: {}", said.text());
