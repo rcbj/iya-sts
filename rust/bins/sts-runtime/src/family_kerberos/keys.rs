@@ -861,7 +861,9 @@ impl Keys {
         let claim = match claimed {
             Ok(claim) => claim,
             Err(ClaimRefused::Held) => {
-                self.sync().await;
+                if let Err(why) = self.sync().await {
+                    tracing::debug!("Caught in make_once(): {why}");
+                }
                 if !there() {
                     tracing::warn!(
                         "{}krb5-keys: another node is making {what} and it \
@@ -881,7 +883,17 @@ impl Keys {
                 return;
             }
         };
-        self.sync().await;
+        // Without what the other nodes stored, a key that is there looks
+        // missing, and a second one would be made over it.
+        if let Err(why) = self.sync().await {
+            tracing::error!(
+                "{}krb5-keys: {what} was NOT made: {why}, so whether there \
+                 is one already is not known.",
+                tag(making.unasked)
+            );
+            self.claims.release(&claim.handle).await;
+            return;
+        }
         if !there() {
             make();
         }
@@ -896,9 +908,8 @@ impl Keys {
         self.claims.release(&claim.handle).await;
     }
 
-    async fn sync(&self) {
-        let synced = self.persistence.sync_now().await;
-        tracing::debug!("krb5-keys: the store was read again: {synced:?}");
+    async fn sync(&self) -> Result<(), String> {
+        super::caught_up(&self.persistence).await
     }
 }
 

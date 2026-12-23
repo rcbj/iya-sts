@@ -844,6 +844,20 @@ fn seed_service(view: &View, identifier: &str, fields: &[(&str, Json)]) {
     }
 }
 
+// What the other nodes stored has been read; an `Err` where it has not, and
+// nothing may be decided from this process's copy. At once where the store
+// is this process's alone.
+async fn caught_up(
+    persistence: &sts_store::persistence::Persistence,
+) -> Result<(), String> {
+    match persistence.sync_now().await {
+        Some(read) if read.coordinating && !read.caught_up => {
+            Err("what other nodes stored has not been read".to_string())
+        }
+        _ => Ok(()),
+    }
+}
+
 /// No trust at all, for an answer that reads none.
 struct NoTrusts;
 
@@ -1423,9 +1437,7 @@ impl GraceRealm for Grace {
     }
     fn catch_up(&self) -> BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
-            let synced = self.family.shared.deps.persistence.sync_now().await;
-            tracing::debug!("krb5: the store was read again: {synced:?}");
-            Ok(())
+            caught_up(&self.family.shared.deps.persistence).await
         })
     }
     fn outdated(&self) -> Result<Vec<String>, String> {
