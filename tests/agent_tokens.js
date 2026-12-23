@@ -21,6 +21,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
 
 const projection = require('../common/agent_projection');
 const kit = require('./tools/agent_facts_kit');
@@ -593,5 +595,6 @@ module.exports = {
   describe: 'Agent token projection (#3028): the intersection, the ' +
     '257th exchange, substitution, the act chain, a human token, ' +
     'OnBehalfOf, and a workload grant',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

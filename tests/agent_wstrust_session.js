@@ -17,6 +17,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
 
 const wstrust = require('../ws-trust/wstrust');
 const ldap = require('../ldap/ldap_server');
@@ -56,7 +58,7 @@ function agent(t, name, clientId) {
     credential = { ok: !!held && held.status === 'active' };
   }
   const row = delegations.grant(Object.assign({ delegator: PERSON_DN,
-    delegate: urn, sponsor: PERSON_DN }, TERMS));
+    delegate: urn, sponsor: PERSON_DN, operations: ['read'] }, TERMS));
   t.check(on && on.ok === true && credential && credential.ok === true &&
     row && row.ok === true, 'fixture: ' + name,
     JSON.stringify([made, credential, row]));
@@ -150,5 +152,6 @@ module.exports = {
   name: 'agent_wstrust_session',
   describe: 'WS-Trust runs an agent in its live session, or in the one ' +
     'the request names, and refuses an ended one (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

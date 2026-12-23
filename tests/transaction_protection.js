@@ -27,7 +27,8 @@ function run(t) {
     account: [
       'actOnDevices', 'actOnOpenPgp', 'actOnOwnAgentDelegation',
       'actOnPublishedDid', 'actOnTokens',
-      'answerAgentApproval', 'answerDeviceRequest', 'answerSignIn',
+      'answerAgentApproval', 'answerAgentSponsorship',
+      'signAgentAccountabilityRecord', 'answerDeviceRequest', 'answerSignIn',
       'answerSignInRequest',
       'changeAppPasswords', 'changeCertificates', 'changeMfa',
       'changePassword', 'changeSigningKeys', 'connectAccount',

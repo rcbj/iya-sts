@@ -14,7 +14,9 @@
 //   * `GET /admin-api/agents` — the register, paged, filtered by a
 //     substring, a lifecycle and an owner. `?agent=<id>` is one agent.
 //   * `POST /admin-api/agents/<action>` — `create`, `update`, `activate`,
-//     `suspend`, `resume`, `restrict`, `expire`, `revoke`, `terminate`,
+//     `suspend`, `resume`, `restrict`, `unrestrict`, `expire`, `revoke`,
+//     `terminate`, `quarantine`, `releaseQuarantine`, `askSponsor`, `review`,
+//     `runDrill`,
 //     and the credential acts `issueCredential`, `rotateCredential`,
 //     `activateCredential`, `suspendCredential`, `revokeCredential`,
 //     `attestWorkload` and `resolveCredential`. Suspending and
@@ -26,8 +28,8 @@
 // body's (#1579). The token's client id is passed only so the register
 // can see whether that client id is a stored OAuth credential of some
 // agent. It is never the agent's id. An agent is not a person, a
-// client, a service account or a device. The owner and the sponsor are
-// a person, a group, or an application. A credential is a reference
+// client, a service account or a device. The owner is a person, a group,
+// or an application, and the sponsor is one person. A credential is a reference
 // and confers no authority. None of these acts changes a token.
 //
 // WHO MAY IS THE ACCESS-CONTROL POLICY'S, which `common/agents.ts` asks:
@@ -65,10 +67,13 @@ interface AgentsApiDeps {
 // The refusals that are about WHO asked, which are audited, and those of
 // them that are a 403. The rest have always been a 400.
 const FORBIDDEN = Object.freeze(['STS-AGENT-0071', 'STS-AGENT-0514',
-  'STS-AGENT-0518', 'STS-AGENT-0519']);
+  'STS-AGENT-0518', 'STS-AGENT-0519', 'STS-AGENT-0712',
+  'STS-AGENT-0720']);
 const NOT_THIS_ACTOR = Object.freeze(FORBIDDEN.concat(['STS-AGENT-0004',
   'STS-AGENT-0064', 'STS-AGENT-0350', 'STS-AGENT-0370',
   'STS-AGENT-0371']));
+
+const QUARANTINE_CODE = 'STS-AGENT-0700';
 
 const BASE = '/admin-api';
 
@@ -79,9 +84,15 @@ const OPERATION: Record<string, string> = {
   suspend: 'suspendAgent',
   resume: 'resumeAgent',
   restrict: 'restrictAgent',
+  unrestrict: 'unrestrictAgent',
   expire: 'expireAgent',
   revoke: 'revokeAgent',
   terminate: 'terminateAgent',
+  quarantine: 'quarantineAgent',
+  releaseQuarantine: 'releaseAgentQuarantine',
+  askSponsor: 'askAgentSponsor',
+  review: 'reviewAgent',
+  runDrill: 'runAgentDrill',
   issueCredential: 'issueCredential',
   rotateCredential: 'rotateCredential',
   activateCredential: 'activateCredential',
@@ -109,6 +120,41 @@ class AgentsApi {
   constructor(private readonly deps: AgentsApiDeps) {
     deps.log.debug("Entering AgentsApi.constructor().");
     deps.log.debug("Leaving AgentsApi.constructor().");
+  }
+
+  /**
+   * A body whose lists hold no empty text. A form posts an empty box for a
+   * value nobody typed, and a list of only those is an empty list.
+   *
+   * @param body - the parsed body
+   * @returns the body, its lists copied
+   */
+  static withoutBlanks(body: Json): Json {
+    helpers.log.debug("Entering AgentsApi.withoutBlanks().");
+    const out: Json = Object.assign({}, body);
+    Object.keys(out).forEach(function (name) {
+      if (Array.isArray(out[name])) {
+        out[name] = out[name].filter((one: unknown) => one !== '');
+      }
+    });
+    helpers.log.debug("Leaving AgentsApi.withoutBlanks().");
+    return out;
+  }
+
+  // The delegations a review of an agent answers for, or null.
+  private live(id: string): Json[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentsApi.live().");
+    let out: Json[] | null = null;
+    try {
+      out = require('../common/agent_reviews').live(id);
+    } catch (e) {
+      // The page says so; a review is refused until they can be read.
+      log.warn('agents: the live delegations of ' + id + ' could not be ' +
+        'read: ' + ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentsApi.live().");
+    return out;
   }
 
   /**
@@ -163,15 +209,16 @@ class AgentsApi {
   }
 
   /**
-   * The failure answer for a code. 0005 is 404, 0006 and 0373 are 503,
-   * and every other refusal is 400. The code stays on the response; the
+   * The failure answer for a code. 0005 is 404, 0006, 0373 and 0727 are
+   * 503 and every other refusal is 400. The code stays on the response; the
    * JSON does not carry it.
    *
    * @param res - the response
    * @param code - the error code
    * @param errors - the sentences
    */
-  sendRefusal(res: Json, code: string, errors: string[]): void {
+  sendRefusal(res: Json, code: string, errors: string[],
+      forbidden: boolean = false): void {
     const { log, errorCodes: codes } = this.deps;
     log.debug("Entering AgentsApi.sendRefusal(). " + code);
     // error-code: none — the act's own code, read off the result
@@ -179,9 +226,10 @@ class AgentsApi {
     const body = { ok: false, errors: errors };
     if (code === 'STS-AGENT-0005') {
       this.sendJson(res, HttpStatus.NOT_FOUND, body);
-    } else if (code === 'STS-AGENT-0006' || code === 'STS-AGENT-0373') {
+    } else if (code === 'STS-AGENT-0006' || code === 'STS-AGENT-0373' ||
+        code === 'STS-AGENT-0727') {
       this.sendJson(res, HttpStatus.SERVICE_UNAVAILABLE, body);
-    } else if (FORBIDDEN.indexOf(code) >= 0) {
+    } else if (forbidden || FORBIDDEN.indexOf(code) >= 0) {
       this.sendJson(res, HttpStatus.FORBIDDEN, body);
     } else {
       // error-code: none — marked above with the act's own code
@@ -291,7 +339,8 @@ class AgentsApi {
             if (view.kind === 'one') {
               self.sendJson(res, HttpStatus.OK, {
                 found: true,
-                agent: view.agent
+                agent: view.agent,
+                liveDelegations: self.live(String(view.agent.id))
               });
               log.debug("Leaving the management API agents endpoint. One.");
               return;
@@ -322,7 +371,7 @@ class AgentsApi {
         tag: 'Directory', mirrors: 'POST /admin/agents',
         handler: function (req, res): Promise<void> {
           log.debug("Entering the management API agents action.");
-          const body = parseBody(req) || {};
+          const body = AgentsApi.withoutBlanks(parseBody(req) || {});
           const action = String(req.params.action || '');
           // THE CALLER is the subject of the token the gate verified,
           // never the body's (#1579). The register asks the policy.
@@ -347,8 +396,12 @@ class AgentsApi {
                   String((result.errors && result.errors[0]) || ''),
                   String(body.id || ''));
               }
+              // An agent in quarantine is nobody's to change but an
+              // administrator's, who is told its state.
               self.sendRefusal(res, code, (result && result.errors) ||
-                ['The agent could not be stored.']);
+                ['The agent could not be stored.'],
+              code === QUARANTINE_CODE &&
+                caller.standing.indexOf('administrator') < 0);
               log.debug("Leaving the management API agents action. " +
                 "Refused.");
               return;

@@ -61,6 +61,7 @@ interface Use {
   scope: string;
   scopes: string[];
   targets: string[];
+  operations: string[];
 }
 
 /**
@@ -74,7 +75,8 @@ class AgentRenewal {
    *
    * @param bound - what the credential was issued on: `relationshipId`,
    *   and where they were kept `agentId` and `sessionId`; `renews`, the
-   *   scopes and the audiences or resources the renewal would carry; and
+   *   scopes, the `actions` among them, the operations, and the audiences
+   *   or resources the renewal would carry; and
    *   `spends`, true where the caller settles an approval next
    * @param clientIds - the names of the client renewing, its own first
    * @returns `{ code, sentence }`, or null
@@ -97,8 +99,11 @@ class AgentRenewal {
           credentials: true, settles: it.spends === true,
           door: String(it.door || 'oauth'),
           grant: String(it.grant || 'refresh_token') },
-        scopes.map((one): Json => ({ scope: one })).concat(
-          targets.map((one): Json => ({ target: one }))))
+        scopes.map((one): Json => (renews.actions || []).indexOf(one) >= 0
+          ? { scope: one, acts: one } : { scope: one }).concat(
+          targets.map((one): Json => ({ target: one })),
+          [].concat(renews.operations || []).map(String).filter(Boolean)
+            .map((one): Json => ({ operation: one }))))
         : AgentRenewal.outside();
     } catch (e) {
       log.debug("Caught in AgentRenewal.refusal(): " +
@@ -159,14 +164,15 @@ class AgentRenewal {
     const carried = String(body.scope || '');
     if (!relationshipId && !body.sessionId && !agentId) {
       log.debug("Leaving AgentRenewal.use(). Not an agent's.");
-      return { code: '', scope: carried, scopes: [], targets: [] };
+      return { code: '', scope: carried, scopes: [], targets: [],
+               operations: [] };
     }
     const rights = AgentRenewal.rights(body.access);
     const scopes = carried.split(/\s+/).filter(Boolean)
       .concat(rights.scopes);
     const verdicts = require('../common/agent_issuance');
     let out: Use = { code: 'STS-AGENT-0395', scope: '', scopes: [],
-                     targets: [] };
+                     targets: [], operations: [] };
     try {
       const audiences = [].concat(body.aud || []).map(String);
       const names = AgentRenewal.identifiers(scopes, audiences);
@@ -178,14 +184,16 @@ class AgentRenewal {
         sessionId: String(body.sessionId || ''), door: 'use',
         grant: relationshipId ? '' : 'client_credentials' },
       [...new Set(scopes.concat(names))].map((one) => ({ scope: one }))
-        .concat(targets.map((one) => ({ target: one })) as Json[]));
+        .concat(targets.map((one) => ({ target: one })) as Json[],
+          [].concat(body.operations || []).map((one) =>
+            ({ operation: String(one) })) as Json[]));
       const left = function (kind: string): string[] {
         return got.kept.filter((one: Json) => one[kind] !== undefined)
           .map((one: Json) => one[kind]);
       };
       const lost = got.dropped.filter((one: Json) =>
-        one.question.scope === undefined ? !left('target').length
-          : !left('scope').length)[0];
+        ['scope', 'target', 'operation'].some((kind) =>
+          one.question[kind] !== undefined && !left(kind).length))[0];
       const kept = left('scope');
       if (!got.ok || lost) {
         out.code = String((lost || got.refused).code);
@@ -193,7 +201,7 @@ class AgentRenewal {
         const still = scopes.filter((one, i) =>
           kept.indexOf(one) >= 0 || kept.indexOf(names[i]) >= 0);
         out = { code: '', scope: still.join(' '), scopes: still,
-                targets: left('target') };
+                targets: left('target'), operations: left('operation') };
       }
     } catch (e) {
       log.debug("Caught in AgentRenewal.use(): " +
@@ -209,9 +217,10 @@ class AgentRenewal {
    * an address. The transaction a person approved is neither.
    *
    * @param access - the rights
-   * @returns the scopes and the addresses, each once
+   * @returns the scopes, the actions among them, and the addresses, each once
    */
-  static rights(access: unknown): { scopes: string[], targets: string[] } {
+  static rights(access: unknown): { scopes: string[], targets: string[],
+                                    actions: string[] } {
     log.debug("Entering AgentRenewal.rights().");
     const type = require('../common/applications').AGENT_DETAILS_TYPE;
     const list: Json[] = (Array.isArray(access) ? access : [])
@@ -222,6 +231,8 @@ class AgentRenewal {
     };
     const out = {
       scopes: every((right) => typeof right === 'string' ? right
+        : right && right.actions),
+      actions: every((right) => typeof right === 'string' ? []
         : right && right.actions),
       targets: every((right) => right && right.locations)
     };

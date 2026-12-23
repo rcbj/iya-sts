@@ -112,11 +112,15 @@ const NEEDS_WRITE: [string, string] = ['STS-AGENT-0071',
 const NEEDS_SECURITY: [string, string] = ['STS-AGENT-0514',
   'This operation needs admin:security.'];
 const NO_OPERATOR: [string, string] = ['STS-AGENT-0064',
-  'An operator cannot change the owner, the sponsor, or the operators.'];
+  'An operator cannot change the owner, the deputy, the sponsor, the ' +
+  'operators, or what the agent may never do, needs an approval for or ' +
+  'is stopped for.'];
 const NOT_ADDRESSEE: [string, string] = ['STS-AGENT-0270',
   'Only the person the link was sent to can submit it.'];
 const NOT_YOURS: [string, string] = ['STS-AGENT-0499',
   'No such request waits for you.'];
+const NOT_NAMED: [string, string] = ['STS-AGENT-0732',
+  'The realm does not name you as the person who answers for its agents.'];
 
 /**
  * What each reason is recorded and answered as: by the object's kind, then
@@ -140,6 +144,15 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
     'agent': REGISTER,
     'operator-owner': NO_OPERATOR,
     'operator-operators': NO_OPERATOR,
+    'operator-limits': NO_OPERATOR,
+    'owner-only': ['STS-AGENT-0712',
+      'An operator does not run a shutdown drill.'],
+    'review-interval': ['STS-AGENT-0712',
+      'An administrator says how often an agent is reviewed.'],
+    'own-review': ['STS-AGENT-0720', 'Somebody else reviews an agent: not ' +
+      'its owner, its deputy or an operator.'],
+    'quarantine': ['STS-AGENT-0700', 'The agent is in quarantine. Only an ' +
+      'administrator can change it or lift the quarantine.'],
     'internal-client': ['STS-AGENT-0371',
       'This service\'s own application is not an agent\'s client.'],
     'binding': ['STS-AGENT-0370',
@@ -190,6 +203,14 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
     'needs-write': NOT_YOURS,
     'sign-in': ['STS-AGENT-0503',
       'This approval needs a stronger or a more recent sign-in.']
+  },
+  'agent-accountability': {
+    'nobody': NOT_NAMED,
+    'not-accountable': NOT_NAMED,
+    'needs-write': NOT_NAMED,
+    'sign-in': ['STS-AGENT-0728', 'Signing the record needs a recent ' +
+      'sign-in with a passkey or a security key. Sign in again, then sign ' +
+      'it.']
   },
   'agent-standing': {
     'nobody': ['STS-AGENT-0206', 'No such standing approval.'],

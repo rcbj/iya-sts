@@ -142,6 +142,13 @@ function childMain() {
         continue;
       }
       const r = await mallory.api('GET', page.operation);
+      if (page.path === '/portal/agent-sponsorships/record') {
+        // One person a setting names signs it (#3028); nobody else sees it.
+        if (r.status !== HttpStatus.FORBIDDEN) {
+          unresolved.push(page.path + ' ' + r.status + ', not the signer\'s');
+        }
+        continue;
+      }
       let html = '';
       try {
         html = page.render(r.json, { t: t, query: {}, prefix: '',

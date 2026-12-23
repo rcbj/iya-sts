@@ -781,6 +781,48 @@ const BUILT_IN: TemplateSpec[] = [
           'approvals to see the operation, the resource and the details, ' +
           'and approve or deny it.</p><p>Nothing happens unless somebody ' +
           'approves it.</p>' },
+  // #3028, section 23: what became of an agent, a request to sponsor one, an
+  // agent nobody sponsors, and a review that is due. None carries a link.
+  { id: 'agent-state', category: 'security',
+    title: 'An agent changed state',
+    values: ['agent', 'state', 'reason'],
+    links: [],
+    subject: 'An agent changed state on {{service}}',
+    text: 'The agent {{agent}} is now {{state}}. Reason: {{reason}}.\n',
+    html: '<p>The agent <strong>{{agent}}</strong> is now ' +
+          '<strong>{{state}}</strong>. Reason: {{reason}}.</p>' },
+  { id: 'agent-sponsor-asked', category: 'security',
+    title: 'A person is asked to sponsor an agent',
+    values: ['agent'],
+    links: [],
+    subject: 'You are asked to sponsor an agent on {{service}}',
+    text: 'The sponsor of the agent {{agent}} has left, and you are asked ' +
+          'to take over. Sign in to the user portal and open Agent ' +
+          'sponsorships to accept or decline. Nothing changes unless you ' +
+          'accept.\n',
+    html: '<p>The sponsor of the agent <strong>{{agent}}</strong> has ' +
+          'left, and you are asked to take over. Sign in to the user ' +
+          'portal and open Agent sponsorships to accept or decline. ' +
+          'Nothing changes unless you accept.</p>' },
+  { id: 'agent-sponsor-missing', category: 'security',
+    title: 'An agent has no sponsor',
+    values: ['agent'],
+    links: [],
+    subject: 'An agent has no sponsor on {{service}}',
+    text: 'The sponsor of the agent {{agent}} has left, and nobody is ' +
+          'asked to take over. Name another person on the agent\'s page.\n',
+    html: '<p>The sponsor of the agent <strong>{{agent}}</strong> has ' +
+          'left, and nobody is asked to take over. Name another person on ' +
+          'the agent\'s page.</p>' },
+  { id: 'agent-review-due', category: 'security',
+    title: 'An agent is due for review',
+    values: ['agent', 'due'],
+    links: [],
+    subject: 'An agent is due for review on {{service}}',
+    text: 'The agent {{agent}} and its delegations are due for review. ' +
+          'Due date of the review: {{due}}.\n',
+    html: '<p>The agent <strong>{{agent}}</strong> and its delegations ' +
+          'are due for review. Due date of the review: {{due}}.</p>' },
   { id: 'agent-hold-restored', category: 'security',
     title: 'A restriction hold was lifted',
     values: ['user', 'actor', 'host'],

@@ -16,6 +16,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
 
 const grant = require('../oauth-oidc/agent_workload_grant');
 const assertion = require('../oauth-oidc/agent_identity_assertion');
@@ -324,5 +326,6 @@ module.exports = {
   describe: 'Workload and identity-assertion grants (#3028): the ' +
     'intersection, the holder confirmation, and the client as a ' +
     'credential only',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

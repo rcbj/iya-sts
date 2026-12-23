@@ -79,7 +79,8 @@ async function run(t) {
           'the generated SCIM model is clean against the directory objects',
           lib.checkScim(generated, held).join('; '));
   t.check(['User', 'Group', 'EnterpriseUser', 'IyaStsUser',
-           'CustomAttributes', 'Agent', 'IyaStsAgent'].join(',') ===
+           'CustomAttributes', 'Agent', 'IyaStsAgent',
+           'AgentGovernance'].join(',') ===
           generated.schemas.map(function (one) {
             return one.name;
           }).join(','), 'it states every schema /Schemas can list, in order');

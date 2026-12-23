@@ -16,7 +16,11 @@
 //    leaves an owner.
 // 4. The agent's own client is refused, holding ADMIN_WRITE, on itself and on
 //    its owner and sponsor.
-// 5. active suspends and resumes; DELETE terminates, and the agent is gone.
+// 5. active suspends and resumes, and lifts no restriction; DELETE
+//    terminates, and the agent is gone.
+// 6. The governance extension (section 23), off by default: the states it
+//    writes are the register's acts, one it does not allow is refused, and an
+//    owner releases no quarantine.
 //
 // `local: true`. The realm is removed.
 // ===========================================================================
@@ -34,6 +38,7 @@ const root = String(process.env.OID4VCI_ISSUER_URL ||
   stsUrl.replace(/\/sts\/?$/, '')).replace(/\/+$/, '');
 const AGENT = 'urn:ietf:params:scim:schemas:core:2.0:Agent';
 const EXT = 'urn:ietf:params:scim:schemas:extension:iya-sts:2.0:Agent';
+const GOV = 'urn:ietf:params:scim:schemas:extension:agent:2.0:Governance';
 const PATCH = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
 const SCOPE = 'scim:read scim:write';
 const job = kit.counter(log);
@@ -43,6 +48,46 @@ function patch(path, value) {
   log.debug('Leaving patch().');
   return { schemas: [PATCH], Operations: [{ op: 'replace', path: path,
     value: value }] };
+}
+
+async function governance(R, admin, steward, id, register) {
+  log.debug('Entering governance().');
+  const state = function (to, reason) {
+    return patch(GOV + ':lifecycleState', reason ?
+      { state: to, reason: reason } : { state: to });
+  };
+  const at = '/Agents/' + id;
+  await kit.refusedAs(R.base, 'STS-AGENT-0739', function () {
+    return admin('PATCH', at, state('quarantined'));
+  }, (r) => r.status === HttpStatus.BAD_REQUEST);
+  await R.set('scim.agentGovernance', true);
+  const read = await admin('GET', at);
+  job.check('6. a restricted agent is active, with that reason', function () {
+    const said = read.json[GOV].lifecycleState;
+    assert.strictEqual(said.state, 'active', read.text);
+    assert.strictEqual(said.reason, 'restricted', read.text);
+  });
+  const seen = [];
+  const answers = [];
+  for (const one of [state('quarantined', 'An indicator'), state('active'),
+    state('suspended'), state('active')]) {
+    answers.push((await admin('PATCH', at, one)).status);
+    seen.push((await register()).lifecycle);
+    if (seen.length === 1) {
+      const released = await steward('PATCH', at, state('suspended'));
+      job.check('6. its owner does not release it', function () {
+        assert.strictEqual(released.status, HttpStatus.FORBIDDEN,
+                           released.text);
+      });
+    }
+  }
+  job.check('6. a state is the register\'s act, and one it does not allow ' +
+    'is refused', function () {
+    assert.deepStrictEqual(seen, ['quarantined', 'quarantined', 'suspended',
+      'restricted']);
+    assert.strictEqual(answers[1], HttpStatus.BAD_REQUEST, answers.join());
+  });
+  log.debug('Leaving governance().');
 }
 
 async function test() {
@@ -175,11 +220,18 @@ async function test() {
     await admin('PATCH', '/Agents/' + id, patch('active', active));
     seen.push((await register()).lifecycle);
   }
+  await kit.admin(R.base, '/agents/restrict', { id: id });
+  for (const active of [true, false, true]) {
+    await admin('PATCH', '/Agents/' + id, patch('active', active));
+    seen.push((await register()).lifecycle);
+  }
+  await governance(R, admin, steward, id, register);
   const gone = await admin('DELETE', '/Agents/' + id);
   seen.push((await register()).lifecycle);
   const missing = await admin('GET', '/Agents/' + id);
   job.check('5. active suspends and resumes, DELETE terminates', function () {
-    assert.deepStrictEqual(seen, ['suspended', 'active', 'terminated']);
+    assert.deepStrictEqual(seen, ['suspended', 'active', 'restricted',
+      'suspended', 'restricted', 'terminated']);
     assert.strictEqual(gone.status, HttpStatus.NO_CONTENT, gone.text);
     assert.strictEqual(missing.status, HttpStatus.NOT_FOUND, missing.text);
   });

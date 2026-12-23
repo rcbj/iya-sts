@@ -20,6 +20,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'use=read';
 
 // The register's index is the directory's, and without one no client can
 // be told from an agent's, which refuses.
@@ -312,5 +314,6 @@ module.exports = {
   name: 'agent_oauth_facts',
   describe: 'OAuth token exchange issues what the agent decision ' +
     'answered, and nothing the request said of it (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('use=read',
+    run)
 };

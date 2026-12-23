@@ -3032,6 +3032,12 @@ register for the owners it would leave. **A new operation passes its kind, id
 and act**; `tests/agent_admin_policy.js` 4 walks each module's `ROUTES` with no
 policy deciding, and fails on one that answers.
 
+**`agent_accountability_api.ts` is the exception that asks nothing more**: both
+of its operations read the whole realm, so `admin:read` is the gate's to
+check. The record is signed on the portal, by the person a setting names, and
+no operation here signs it. The audit trail is answered as
+`application/jsonl`, a file, and 403 while its setting is off.
+
 ## OWNERS: `owner:read` AND `owner:write` (#607, 2026-10-13)
 
 rcbj: a person may update the roles, groups, service accounts and

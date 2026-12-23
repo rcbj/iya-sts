@@ -23,6 +23,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read';
 
 const oauth2 = require('../oauth-oidc/oauth2');
 const agents = require('../common/agents');
@@ -654,5 +656,6 @@ module.exports = {
   name: 'agent_oauth_host',
   describe: 'OAuth grants pass the host bound to the authenticated ' +
     'client, and an exchange keeps the situation on the token (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

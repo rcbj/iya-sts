@@ -53,7 +53,7 @@ const ADVICE = NS + 'refusal';
 const ATTRIBUTE = {
   // On the SUBJECT. Why the caller is let ask at all: `administrator`,
   // `security-administrator`, `owner` (owner:write), `owner-read`
-  // (owner:read),
+  // (owner:read), `administrator-read` (Admin Read, for a report),
   // `person` (signed in to the user portal), `open` (development's
   // management API with no token) or `internal` (this service's own code).
   STANDING: NS + 'caller-standing',
@@ -91,12 +91,14 @@ const ADMIN_ACTION = 'urn:sts:xacml:admin-action';
 
 /** What a list of this policy's parameters is when nobody changed it. */
 const DEFAULTS = {
-  agent: 'read, runDrill, update, activate, suspend, resume, restrict, expire, ' +
-    'revoke, terminate, issueCredential, rotateCredential, ' +
-    'activateCredential, suspendCredential, revokeCredential, ' +
-    'attestWorkload',
+  agent: 'read, runDrill, update, activate, suspend, resume, restrict, ' +
+    'unrestrict, expire, revoke, terminate, issueCredential, ' +
+    'rotateCredential, activateCredential, suspendCredential, ' +
+    'revokeCredential, attestWorkload, quarantine, askSponsor',
   host: 'read, place, restore, update',
-  operator: 'owner, sponsor, operators, owners, roles',
+  operator: 'owner, deputy, sponsor, operators, owners, roles, ' +
+    'forbiddenOperations, forbiddenResources, operationClasses, ' +
+    'pauseRules, pauseConditions',
   credential: 'self, owner'
 };
 
@@ -114,10 +116,12 @@ const PARAMETERS = [
   { name: 'operatorProtectedAttributes',
     label: 'What an operator may not change',
     dflt: DEFAULTS.operator, type: 'list',
-    help: 'Comma- or newline-separated: `owner`, `sponsor` and ' +
-          '`operators` of an agent, and `owners`, `operators` and ' +
-          '`roles` of an agent host. An operator is a person listed as ' +
-          'one who is neither its owner nor an administrator.' },
+    help: 'Comma- or newline-separated: `owner`, `deputy`, `sponsor`, ' +
+          '`operators`, `forbiddenOperations`, `forbiddenResources`, ' +
+          '`operationClasses`, `pauseRules` and `pauseConditions` of an ' +
+          'agent; `owners`, `operators` and `roles` of an agent host. An ' +
+          'operator is a person listed as one who is neither its owner ' +
+          'nor an administrator.' },
   { name: 'agentCredentialRelations',
     label: 'Who is issued a credential about an agent',
     dflt: DEFAULTS.credential, type: 'list',
@@ -257,8 +261,10 @@ class AgentAdminRules {
         or(not(kind('agent-host')), act('open-session', 'end-session'))),
       // The person the realm names signs its accountability record, by
       // whichever door.
-      and(kind('agent-accountability'), act('sign'), caller('person'),
-        relation('accountable')),
+      and(kind('agent-accountability'), act('read', 'sign'),
+        caller('person'), relation('accountable')),
+      // A report on every agent, for somebody the console shows them to.
+      and(standing('administrator-read'), kind('agent'), act('read')),
       // An owner's read, with owner:read.
       and(owners('owner-read'), steward, act('read'), or(
         and(kind('agent'),
@@ -282,8 +288,8 @@ class AgentAdminRules {
           act(...listed('ownerAgentHostActions', DEFAULTS.host))))),
       // A person in the portal, for what is theirs.
       and(standing('person'), portal, or(
-        and(kind('agent-delegation', 'agent-host', 'agent-approval'),
-          act('list')),
+        and(kind('agent-delegation', 'agent-host', 'agent-approval',
+          'agent-sponsorship'), act('list')),
         and(kind('agent-delegation'), or(act('grant'),
           and(relation('delegator'),
             act('read', 'suspend', 'resume', 'revoke')))),
@@ -370,11 +376,25 @@ class AgentAdminRules {
         'or operate this for the act.', not(admitted)],
       ['operator-owner', 'An operator changes neither the owner nor the ' +
         'sponsor.',
-        and(operatorOnly, guards('owner', 'sponsor', 'owners'))],
+        and(operatorOnly, or(guards('owner', 'deputy', 'sponsor', 'owners'),
+          act('askSponsor')))],
       ['operator-operators', 'An operator does not change the operators.',
         and(operatorOnly, guards('operators'))],
-      ['operator-roles', 'An operator does not change the roles.',
-        and(operatorOnly, guards('roles'))],
+      ['operator-roles', 'An operator does not change what an agent host ' +
+        'may do.', and(operatorOnly, guards('roles'))],
+      ['operator-limits', 'An operator does not change what the agent may ' +
+        'never do, does only with an approval, or is stopped for.',
+        and(operatorOnly, guards('forbiddenOperations', 'forbiddenResources',
+                                 'operationClasses', 'pauseRules',
+                                 'pauseConditions'))],
+      ['own-review', 'Somebody else reviews an agent: not its owner, its ' +
+        'deputy or an operator.',
+        and(kind('agent'), act('review'),
+          relation('owner', 'deputy', 'operator'))],
+      ['review-interval', 'An administrator says how often an agent is ' +
+        'reviewed.',
+        and(kind('agent'), act('update'), writes('review'),
+          not(administrator), not(trusted))],
       ['owner-only', 'An operator does not run a shutdown drill.',
         and(operatorOnly, act('runDrill'))],
       ['last-owner', 'The last owner is not taken off.',
