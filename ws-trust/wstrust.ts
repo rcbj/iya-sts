@@ -4714,7 +4714,7 @@ class WsTrust {
         const hop = delegations.live(delegator, delegate);
         const token = held.agentToken || {};
         const row = hop && hop.ok && hop.relationship ? hop.relationship
-          : agentExchange.onward(token, delegate, delegator);
+          : agentExchange.onward(token, delegate);
         if (row) {
           input.relationship = row;
           relationshipId = String(row.id || '');

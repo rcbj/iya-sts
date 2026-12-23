@@ -7003,11 +7003,17 @@ person asks one of the two.
 the refresh token's JWE, names the relationship and what the first token said
 of the agent; GNAP's rotation and release ask the same class. Where an
 approval was spent there is no refresh token, because the approval was for one
-transaction. An execution session this process does not hold is not a
-refusal there: those sessions are one process's memory.
+transaction. An execution session that has ended refuses, and the same class
+answers introspection and every door a derived token comes back to (`ended()`).
+
+**Every door asks for the hold in `AgentRenewal.hold()`**, which names the
+person at the root of the stored chain. A hold is on one person's agents at
+one host, so a check without the person would stop everybody's; the person is
+never taken from the request, and a chain that does not say who it is refuses.
 
 **An agent acting for an agent is issued on the stored row between them**
-(`onwardDelegation()`). The presented token's `relationshipId` says which row
-it was issued on; the next row must be live, have that one as its parent, and
-lead back to a delegation the subject made. The `act` chain is not read for
-it, because the chain is not authority.
+(`agent_exchange.ts`, `onward()`, at every door). The presented token's
+`relationshipId` says which row it was issued on; the next row must be live
+and have that one as its parent. Only a token this realm signed is asked
+(`ownSubject`): development reads others unverified. The `act` chain is not
+read for it, because the chain is not authority.

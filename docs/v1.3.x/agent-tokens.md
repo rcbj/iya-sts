@@ -19,8 +19,30 @@ and the other sessions as they were.
 
 `POST /admin-api/agent-sessions/open` takes `agentId`, `delegationId` and
 `audience`. `terminate` takes the session's `id`, and
-`GET /admin-api/agent-sessions` lists them. The session's id is what ties the
-tokens, approvals and audit rows of one run together.
+`GET /admin-api/agent-sessions` lists them. The delegation has to be live and
+name that agent, and the agent has to be active.
+
+**A token is always issued in a session.** A request can name one: the
+`agent_session` parameter at the token endpoint and beside GNAP's
+`existing_access_token`, and `AgentSession` in a WS-Trust request. Without a
+name the agent's live session for that delegation and audience is used, and
+one is opened when there is none. A session that has ended, or is another
+agent's, is refused. An agent that presents a token issued in one session
+stays in that session.
+
+A session ends when it is terminated, when its delegation expires or is
+revoked, and when its agent, or anybody above it on the chain, is suspended or
+disabled. **It is over for every process and node at once, and resuming the
+agent does not bring it back.** Its tokens then introspect as inactive, and
+are neither renewed nor exchanged. A resource server that checks a JWT by
+itself, without introspection, accepts it until it expires.
+
+A delegation holds at most 100 live sessions. The next one ends the oldest.
+Ended sessions do not count. They are kept for 30 days.
+
+`GET /admin-api/agent-sessions?session=<id>` adds what the session's id ties
+together: the person, the sponsor, the chain, and the tokens, approvals and
+risk levels of the run. That record is kept for 120 days.
 
 ## Token exchange
 
@@ -67,7 +89,7 @@ A delegation that requires an approval can be used by a token exchange only.
 | `act` | The agents acting, the current one outermost |
 | `situation` | `agent-for-person`, `agent-for-sponsor` or `agent-for-agent`. Absent on a person's own token |
 | `relationshipId` | The delegation it was issued on |
-| `sessionId` | The execution session, when there is one |
+| `sessionId` | The execution session |
 
 Introspection returns the same members, and reads the agent, the delegation
 and the session again. `act` describes the chain. It grants nothing to whoever

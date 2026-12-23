@@ -9224,7 +9224,9 @@ class OAuth2Server {
    *
    * @param input - `grant`, `clientId`, `subject`, `actorClaims`,
    *   `act`, `decision`, `scope`, `audiences`, `resources`, `resource`,
-   *   and the optional `agentSession` the request named
+   *   `ownSubject`, whether this realm signed the subject token,
+   *   `semantics`, delegation or impersonation, and the optional
+   *   `agentSession` the request named
    * @returns `{ skip }` or `{ refused, code, sentence }` or the
    *   lists, or a promise of that only when standing.run() or
    *   redeem() was called
@@ -9296,9 +9298,9 @@ class OAuth2Server {
           String(actorLive || ''));
         if (hop && hop.ok === true && hop.relationship) {
           relationship = hop.relationship;
-        } else if (actorAgent && !subjectAgent) {
+        } else if (actorAgent && !subjectAgent && input.ownSubject) {
           relationship = require('./agent_exchange').onward(subject,
-            actorAgent, String(subjectLive || ''));
+            actorAgent);
         }
       } catch (e) {
         // live() could not be asked. The policy's row, when it kept
@@ -9410,6 +9412,20 @@ class OAuth2Server {
         refused: true,
         code: String(errorCodes.codeOf(evaluated) || ''),
         sentence: String(sentence)
+      };
+    }
+    // An impersonation writes no `act`, so nobody downstream could see the
+    // agent. It is WS-Trust's OnBehalfOf, and asks the same of the row.
+    if (agentId && input.semantics === 'impersonation' &&
+        require('../common/agent_projection').onBehalfOf({
+          relationship: relationship }).ok !== true) {
+      log.debug("Leaving OAuth2Server.projectTokenExchange(). " +
+                "Impersonation.");
+      return {
+        skip: false,
+        refused: true,
+        code: 'STS-AGENT-0112',
+        sentence: 'The delegation does not allow impersonation.'
       };
     }
     // A STANDING APPROVAL ON THE SUBJECT TOKEN (#3028). The id is
@@ -19877,20 +19893,7 @@ class OAuth2Server {
       // AN AGENT'S DELEGATION IS DECIDED AGAIN (#3028): nothing else in this
       // grant would see it revoked, or its agent suspended, expired or held.
       const agentBinding = claims.agent_binding || null;
-      // What the delegation granted, in every mode: narrower may be asked
-      // for, and wider never is, whether or not RFC 9700 mode checks it.
-      const agentGranted = String(claims.scope || '').split(/\s+/);
-      const agentWidened = agentBinding && String(body.scope || '')
-        .split(/\s+/).some(function (one: string): boolean {
-          return !!one && agentGranted.indexOf(one) < 0;
-        });
-      if (agentWidened) {
-        errorCodes.mark(res, 'STS-AGENT-0106');
-        log.debug("Leaving OAuth2Server.tokenGrant(). Wider than the " +
-                  "agent's delegation.");
-        return self.oauthError(res, 400, 'invalid_scope',
-          'The refresh asks for a scope the delegation did not grant.');
-      }
+      // A wider scope is already refused, by checkRefreshRequest().
       const agentProblem = agentBinding
         ? require('./agent_renewal').refusal(agentBinding,
                                              [String(client.client_id || '')])
@@ -22087,6 +22090,8 @@ class OAuth2Server {
           grant: grant,
           clientId: String(client.client_id || ''),
           subject: subject,
+          ownSubject: ownSubject,
+          semantics: issuedSemantics,
           actorClaims: actorClaims,
           act: act,
           decision: decision,
@@ -22266,6 +22271,8 @@ class OAuth2Server {
           grant: grant,
           clientId: String(client.client_id || ''),
           subject: subject,
+          ownSubject: ownSubject,
+          semantics: issuedSemantics,
           actorClaims: actorClaims,
           act: act,
           decision: decision,

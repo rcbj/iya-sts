@@ -136,9 +136,14 @@ function childMain() {
     const samlCert = stsCrypto.selfSignedRsaCertificate({
       commonName: 'agd saml issuer ' + stamp, bits: 3072 });
 
-    const dn = ldap.createUser(ALICE, { invent: false, attributes: {
-      cn: ALICE, givenName: 'Alice', sn: 'Doors',
-      mail: ALICE + '@example.test' } }).dn;
+    const BOB = 'agd-bob-' + stamp;
+    const personOf = function (name) {
+      return ldap.createUser(name, { invent: false, attributes: {
+        cn: name, givenName: 'A', sn: 'Doors',
+        mail: name + '@example.test' } }).dn;
+    };
+    const dn = personOf(ALICE);
+    const bobDn = personOf(BOB);
     const clientOf = function (name) {
       const id = 'agd-' + name + '-' + stamp;
       const made = applications.createApplication({ identifier: id,
@@ -261,11 +266,11 @@ function childMain() {
 
     // --- 2. A delegation that requires an approval nobody gave.
     // A token per agent: one exchanged by an agent is refused to another.
-    const personToken = async function () {
+    const personToken = async function (name) {
       const redirectUri = 'https://client.example/' + plain;
       const granted = await chain.authorizationCode(
         'http://127.0.0.1:' + port, { clientId: plain,
-          redirectUri: redirectUri, username: ALICE, password: 'x',
+          redirectUri: redirectUri, username: name || ALICE, password: 'x',
           scope: READ + ' ' + WRITE, extra: { resource: AUDIENCE } });
       const got = await as(plain, { grant_type: 'authorization_code',
         code: granted.code, code_verifier: granted.verifier,
@@ -308,6 +313,25 @@ function childMain() {
         !got.json.refresh_token, '3. a ' + asked + ' is issued to an ' +
         'agent with a delegation, and is not renewable', brief(got));
     }
+    // A token no sign-on session stands behind: only the exchange's own
+    // projection asks for one.
+    const direct = await as(plain, { grant_type: 'password',
+      username: ALICE, password: 'x', scope: READ });
+    const apart = { subject_token: direct.json.access_token };
+    note(!!direct.json.access_token, 'fixture: a token with no session',
+      brief(direct));
+    for (const asked of ['access_token', 'wag', 'id-jag']) {
+      const got = await exchange(renewing.client, asked, apart);
+      note(refusedAs(got, 400, 'invalid_request'), '3. what the exchange ' +
+        'refuses, a ' + asked + ' is refused', brief(got));
+    }
+    note(coded('STS-AGENT-0108') === 3, '3. each is recorded under ' +
+      'STS-AGENT-0108', coded('STS-AGENT-0108'));
+    const hidden = await exchange(renewing.client, 'access_token',
+      { exchange_semantics: 'impersonation' });
+    note(refusedAs(hidden, 400, 'invalid_request') &&
+      coded('STS-AGENT-0112') === 1, '3. an impersonation the delegation ' +
+      'does not allow is refused', brief(hidden));
     const first = await exchange(renewing.client, 'refresh_token');
     note(first.status === 200 && !!first.json.refresh_token &&
       claimsOf(first).scope === READ &&
@@ -352,8 +376,8 @@ function childMain() {
     const above = delegate(parent, { depth: 2, delegates: [child.urn] });
     delegate(beside, { depth: 2, delegates: [child.urn] });
     const below = onto(parent, { parent: above, depth: 1 });
-    const heldBy = async function (agent) {
-      alice = await personToken();
+    const heldBy = async function (agent, name) {
+      alice = await personToken(name);
       const got = await exchange(agent.client, 'access_token');
       note(got.status === 200, 'fixture: a token held by an agent',
         brief(got));
@@ -364,8 +388,8 @@ function childMain() {
     const nested = claimsOf(passed);
     note(passed.status === 200 && nested.relationshipId === below &&
       nested.situation === 'agent-for-agent' && nested.scope === READ &&
-      JSON.stringify(nested.act || {}).indexOf(parent.urn) > 0 &&
-      JSON.stringify(nested.act || {}).indexOf(child.urn) > 0,
+      JSON.stringify(nested.act || {}).indexOf(parent.client) > 0 &&
+      JSON.stringify(nested.act || {}).indexOf(child.client) > 0,
     '3b. a delegation between two agents is what the second is issued on',
     brief(passed));
     const other = await exchange(child.client, 'access_token',
@@ -373,6 +397,17 @@ function childMain() {
     note(refusedAs(other, 400, 'invalid_request'),
       '3b. a token an agent that did not delegate to it holds is refused',
       brief(other));
+    const foreign = await exchange(child.client, 'access_token', {
+      subject_token: jwtFor({ relationshipId: above, sid: 's-' + stamp }) });
+    note(refusedAs(foreign, 400, 'invalid_request'), '3b. a relationship ' +
+      'named by a token this service did not sign is not used',
+    brief(foreign));
+    delegate(parent, { delegator: bobDn, sponsor: bobDn, depth: 2,
+      delegates: [child.urn] });
+    const bobs = await exchange(child.client, 'access_token',
+      await heldBy(parent, BOB));
+    note(refusedAs(bobs, 400, 'invalid_request'), '3b. a delegation made ' +
+      'under one person\'s is not used for another\'s token', brief(bobs));
     const again = await heldBy(parent);
     delegations.revoke(above);
     const ended = await exchange(child.client, 'access_token', again);

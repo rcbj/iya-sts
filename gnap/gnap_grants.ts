@@ -3180,8 +3180,7 @@ class GnapGrants {
         this.relationshipFor(agentId, username, personUrn);
       if (!relationship) {
         relationship = require('../oauth-oidc/agent_exchange').onward(
-          existing || {}, agentId, delegatingAgent || (username
-            ? this.derivedSubject(agentId, username, null) : personUrn));
+          existing || {}, agentId);
       }
       input.agentId = agentId;
       input.subject = this.derivedSubject(agentId, username,

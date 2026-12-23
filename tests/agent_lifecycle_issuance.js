@@ -194,11 +194,18 @@ function chain(t, ctx) {
   const first = exchange(ctx.server, client, parent.urn);
   t.check(issued(first), '3. the child is issued while its parent is active',
     JSON.stringify(first));
+  const renewable = AgentRenewal.refusal({ agentId: child.urn,
+    relationshipId: hop.relationship.id }, [client]);
   const past = later(2 * HOUR, function () {
     return { child: agents.lifecycleOf(child.urn),
              parent: agents.lifecycleOf(parent.urn),
-             result: exchange(ctx.server, client, parent.urn) };
+             result: exchange(ctx.server, client, parent.urn),
+             renewal: AgentRenewal.refusal({ agentId: child.urn,
+               relationshipId: hop.relationship.id }, [client]) };
   });
+  t.check(renewable === null && (past.renewal || {}).code === CODE,
+    '3. and the child\'s token is no longer renewed',
+    JSON.stringify([renewable, past.renewal]));
   t.check(past.child === 'active' && past.parent === 'expired' &&
     past.result.refused === true && past.result.code === CODE,
     '3. an expired agent above it on the chain refuses the child',
