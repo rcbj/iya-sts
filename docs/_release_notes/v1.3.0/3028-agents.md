@@ -163,6 +163,13 @@ administrator, and an agent may not. A hold already restored is refused. The
 person and every administrator of the realm are told, by mail and on the
 portal.
 
+What happens to an agent is sent over [Shared Signals](shared-signals.md)
+to the streams it concerns: its credentials, lifecycle, owner and sponsor,
+delegations, sessions, holds and standing approvals. A federation partner's
+verified `agent-runtime-compromised` event suspends the agent it names. A realm
+with a `signal-response` policy of its own creates it from the template again
+to have that rule.
+
 **Who may administer an agent is decided by the realm's access-control
 policy**, in the management API and in the portal, and so is who may answer an
 approval. Its parameters say what an owner and an operator may do. A policy

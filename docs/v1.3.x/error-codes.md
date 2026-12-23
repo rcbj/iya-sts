@@ -5441,21 +5441,21 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0222` | No such hold (#3028). | — |
 | `STS-AGENT-0223` | That agent is held on this host (#3028). | — |
 | `STS-AGENT-0224` | A hold names an agent-host id, not free text (#3028). | — |
-| `STS-AGENT-0230` | That event type is not one this emitter sends (#3028). | — |
-| `STS-AGENT-0231` | Name the subject (#3028). | — |
-| `STS-AGENT-0232` | Name the realm (#3028). | — |
-| `STS-AGENT-0233` | Name the sender (#3028). | — |
-| `STS-AGENT-0234` | The sender did not take the event. It stays (#3028). | — |
-| `STS-AGENT-0235` | The event could not be stored. Nothing already (#3028). | — |
-| `STS-AGENT-0236` | Name the subject (#3028). | — |
-| `STS-AGENT-0237` | Name the realm (#3028). | — |
-| `STS-AGENT-0238` | Name when the permit was cached and what time it (#3028). | — |
-| `STS-AGENT-0239` | Name the subject (#3028). | — |
-| `STS-AGENT-0240` | Name the realm (#3028). | — |
-| `STS-AGENT-0241` | The next token use is refused until the (#3028). | — |
-| `STS-AGENT-0242` | Name the subject (#3028). | — |
-| `STS-AGENT-0243` | Name the realm (#3028). | — |
-| `STS-AGENT-0244` | The next authorization is refused until the (#3028). | — |
+| `STS-AGENT-0230` *(retired)* | That event type is not one this emitter sends (#3028). | — |
+| `STS-AGENT-0231` *(retired)* | Name the subject (#3028). | — |
+| `STS-AGENT-0232` *(retired)* | Name the realm (#3028). | — |
+| `STS-AGENT-0233` *(retired)* | Name the sender (#3028). | — |
+| `STS-AGENT-0234` *(retired)* | The sender did not take the event. It stays (#3028). | — |
+| `STS-AGENT-0235` *(retired)* | The event could not be stored. Nothing already (#3028). | — |
+| `STS-AGENT-0236` *(retired)* | Name the subject (#3028). | — |
+| `STS-AGENT-0237` *(retired)* | Name the realm (#3028). | — |
+| `STS-AGENT-0238` *(retired)* | Name when the permit was cached and what time it (#3028). | — |
+| `STS-AGENT-0239` *(retired)* | Name the subject (#3028). | — |
+| `STS-AGENT-0240` *(retired)* | Name the realm (#3028). | — |
+| `STS-AGENT-0241` *(retired)* | The next token use is refused until the (#3028). | — |
+| `STS-AGENT-0242` *(retired)* | Name the subject (#3028). | — |
+| `STS-AGENT-0243` *(retired)* | Name the realm (#3028). | — |
+| `STS-AGENT-0244` *(retired)* | The next authorization is refused until the (#3028). | — |
 | `STS-AGENT-0245` | Name the host (#3028). | — |
 | `STS-AGENT-0246` | Only an administrator can create a host (#3028). | — |
 | `STS-AGENT-0247` | Only an administrator can delete a host (#3028). | — |
@@ -5611,6 +5611,12 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0530` | A workload-evidence offer carried the evidence, which only the person it is sent to can say (#3028). | — |
 | `STS-AGENT-0531` | A workload-evidence link named an agent with no SPIFFE credential that is not revoked (#3028). | — |
 | `STS-AGENT-0532` | The person a workload-evidence link was sent to is no longer the agent's owner, an operator of it or an administrator of the realm (#3028). | — |
+| `STS-AGENT-0560` | An event about an AI agent could not be built or handed to the Shared Signals transmitter (#3028). What it was about is stored, and the agent's next use is decided from that. | none (a log line) |
+| `STS-AGENT-0561` | A runtime compromise was reported for an agent that is not in this realm's register, so nothing was suspended (#3028). | none (recorded with the received event) |
+| `STS-AGENT-0562` | One of this service's own event types about an AI agent was not a valid event, or could not be sent to the realm's streams (#3028). | none (a log line) |
+| `STS-AGENT-0563` | Whether an event about an AI agent concerns an application could not be decided, so it was withheld from that application's stream (#3028). | none (a log line) |
+| `STS-AGENT-0564` | A federation partner's verified event reported an agent compromised and the agent could not be suspended (#3028). | none (recorded with the received event) |
+| `STS-AGENT-0565` | An agent was reported compromised and the mark that says so could not be stored (#3028). The agent is suspended all the same. | none (recorded with the received event) |
 | `STS-AGENT-0580` | An agent host names an OAuth client another host already has (#3028). | — |
 | `STS-AGENT-0581` | An operator of an agent host asked to change its roles, which its owners and an administrator may (#3028). | — |
 | `STS-AGENT-0582` | An agent host's session was ended, and its refresh family could not be marked revoked on every node (#3028). | — |

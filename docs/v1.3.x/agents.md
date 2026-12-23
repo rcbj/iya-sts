@@ -508,10 +508,14 @@ The answer names the decision, permitted or denied:
 
 ```json
 { "decision": false,
-  "context": { "sts_agent": { "decision_id": "0c6a...",
+  "context": { "sts_agent": { "decision_id": "0c6a...", "max_age": 0,
     "policy": "agent-authorization", "policy_revision": 4,
     "delegation": "91d2...", "session": "5b1e..." } } }
 ```
+
+`max_age` is how many seconds the answer may be used again, and it is 0. An
+enforcement point that keeps a Permit could go on allowing an agent whose
+delegation was revoked, so it asks for each action.
 
 The reason is for an administrator and is not in the answer.
 `GET /admin-api/agent-decisions` reads it: `?id=` is one decision, `?agent=`
@@ -686,6 +690,55 @@ is refused, such as text that was recorded before, does not use it up.
 
 The realm needs a mail transport ([Mail](mail.md)). Without one, the offer is
 refused.
+
+## Telling others: Shared Signals
+
+What happens to an agent is sent over [Shared Signals](shared-signals.md), on
+the streams of the realm, like any other CAEP or RISC event: the same
+delivery, retries and stream settings.
+
+| What happened | Event |
+|---|---|
+| a credential was issued, activated, suspended, rotated or revoked | CAEP `credential-change` |
+| an execution session ended | CAEP `session-revoked` |
+| the agent's lifecycle changed | `agent-status-changed`, with `current_status` and `previous_status` |
+| the owner or the sponsor changed | `agent-ownership-changed`, with `role`. It does not name the person |
+| a delegation was granted, suspended, resumed or revoked | `agent-delegation-changed`, with `delegation_id` and `change` |
+| a hold was placed or restored | `agent-hold-changed`, with `hold_id` and `change` |
+| an approval was withdrawn, or a standing approval revoked | `agent-approval-revoked`, with `approval_id` |
+| the agent's runtime was reported compromised | `agent-runtime-compromised` |
+
+The types that are not CAEP's are this service's own, and start with
+`urn:iya:sts:secevent:event-type:`. A receiver that does not know one ignores
+it. `caep.autoEmit` and `caep.autoEmitTypes` apply to the CAEP ones.
+
+**The subject** is a complex subject whose `agent` is
+`{ "format": "uri", "uri": "urn:uuid:<agent id>" }`. An ended session adds
+`session`. A hold's subject is the `user` and the `agent_host` instead. A
+reason an administrator typed is never sent.
+
+**An application's own stream** receives an event about an agent when the
+application is the agent's OAuth client, or when a delegation to the agent
+names the application's audience or resource. It receives a hold when it is
+the client of that host, or what a delegation of the held person is for. A
+person's own stream receives none of these.
+
+**A partner can report an agent compromised.** A federation partner whose
+signals this realm receives may send `agent-runtime-compromised` with the
+agent as its subject. A verified one suspends the agent and marks it
+compromised, and the audit row names the partner. An agent that is marked is
+given no token, and resuming it does not remove the mark. The `signal-response` policy decides this, by its rule
+*Events that suspend an AI agent*, so it can be turned off. A realm that saved
+its own copy of that policy before 1.3.0 has no such rule until the policy is
+created from the template again. A development realm only records the event
+unless `ssf.actOnSignalsInDevelopment` is on.
+
+**An event decides nothing.** The register is read at every use. When a
+stream is paused, full or missing, a suspended agent, a revoked delegation or
+an ended session is refused all the same, at the token endpoint and by
+AuthZEN. A stream keeps
+`ssf.maxQueuedEvents` events for a receiver that does not read them, and drops
+the oldest after that.
 
 ## Across a cluster
 

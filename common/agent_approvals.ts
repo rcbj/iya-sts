@@ -1168,6 +1168,8 @@ class AgentApprovals {
       approve ? undefined : AgentApprovals.CODE_DENIED);
     const given = terms ? standing.grant(written, terms, username) : null;
     if (state === 'cancelled') {
+      require('../ssf/agent_signals').emit({ type: 'approval-revoked',
+        subject: written.id, agent: written.agentId });
       // What was let repeat with it goes with it.
       await standing.withdrawn(written.id, username);
     }

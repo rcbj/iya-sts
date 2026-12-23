@@ -293,10 +293,15 @@ function ending(t, ask, alice) {
   }
   t.equal(live(), 'false,false,true',
     '4. a revoke ends the session of the chain\'s two agents, and no other');
-  t.equal(seen.sort().join(), [top.body.id, child.relationship.id].map(
+  t.equal(seen.filter(function (one) {
+    return one.indexOf('delegation-') === 0;
+  }).sort().join(), [top.body.id, child.relationship.id].map(
     function (id) {
       return 'delegation-revoked ' + id;
     }).sort().join(), '4. each is signalled once');
+  t.equal(seen.filter(function (one) {
+    return one.indexOf('session-ended ') === 0;
+  }).length, 2, '4. and so is each session that ended with it');
   const under = rowsOf(child.relationship.id).pop();
   t.check(under.action === 'delegation.revoke' &&
     under.actor === alice.name &&

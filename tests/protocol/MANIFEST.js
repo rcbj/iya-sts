@@ -267,6 +267,13 @@ const JOBS = [
   // readable. A missing id is refused. `local: true`: the routes
   // are ours. The realms are removed.
   { file: 'sts_agent_session.js',        browser: false, local: true },
+  // SHARED SIGNALS ABOUT AGENTS (#3028). Two applications receive on poll
+  // streams: every event type from its own door reaches the one concerned
+  // and never the other, 150 events all arrive, a partner's signed
+  // compromise suspends the agent, and a realm that tells nobody refuses it
+  // all the same. `local: true`: the types are ours. It listens as the
+  // partner. The realms are removed.
+  { file: 'sts_agent_signals.js',        browser: false, local: true },
   // A STANDING APPROVAL (#3028, section 13): given only with a person's own
   // approval under a policy that allows it, a hundred runs at eight at a
   // time, and what is outside its limits asks. Holds, a new kind of error,
