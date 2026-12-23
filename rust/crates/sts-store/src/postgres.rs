@@ -2231,16 +2231,29 @@ impl PostgresDriver {
         let ids: Vec<&str> = ask.keys().map(String::as_str).collect();
         let stored = tx
             .query(
-                "SELECT id, created_at FROM sts_realms WHERE id = \
-                 ANY($1::text[]) ORDER BY id FOR KEY SHARE",
+                "SELECT r.id, r.created_at, (SELECT k.material FROM sts_keys \
+                 k WHERE k.realm = 'dek:service:' || r.id) AS deks FROM \
+                 sts_realms r WHERE r.id = ANY($1::text[]) ORDER BY r.id FOR \
+                 KEY SHARE OF r",
                 &[&ids],
             )
             .await
-            .map_err(err)?
+            .map_err(err)?;
+        let mut deks = stored
+            .iter()
+            .map(|r| {
+                let row: Option<String> = r.get("deks");
+                (r.get("id"), row.unwrap_or_default())
+            })
+            .collect::<std::collections::BTreeMap<String, String>>();
+        let stored = stored
             .iter()
             .map(|r| (r.get("id"), r.get("created_at")))
             .collect();
-        gone.extend(crate::realm_rows::missing(&ask, &stored));
+        let missing = crate::realm_rows::missing(&ask, &stored);
+        deks.retain(|id, _| !missing.contains(id));
+        crate::realm_rows::keyless(batch, &self.codec()?, &deks)?;
+        gone.extend(missing);
         Ok(gone)
     }
 

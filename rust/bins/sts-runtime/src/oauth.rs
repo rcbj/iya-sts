@@ -115,6 +115,7 @@ fn logout_channels(
         }),
         deliveries::ports(parts),
     );
+    parts.lifecycle.forgotten_by(&queue);
     Arc::new(sts_logout::channels::Channels {
         front: Arc::new(sts_logout::frontchannel::FrontChannel {
             settings: parts.settings.clone(),
@@ -1376,6 +1377,7 @@ impl OAuthStack {
                         parts.trust.outbound.clone(),
                         apps.clone(),
                         &parts.caches,
+                        &parts.lifecycle,
                     )),
                     settings: settings.clone(),
                     mode: mode.clone(),

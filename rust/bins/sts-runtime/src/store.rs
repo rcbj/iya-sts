@@ -617,10 +617,6 @@ pub fn configure_minted(minted: &sts_store::minted::Minted) {
             ..IndexHooks::default()
         },
     );
-    minted.set_index_hooks(
-        crate::account_review::HANDLE,
-        crate::account_review::index_hooks(),
-    );
     minted.set_restore_expiring(RUNS_HANDLE, false);
     crate::minted_index::declare(minted);
 }

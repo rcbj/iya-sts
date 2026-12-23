@@ -33,6 +33,19 @@ const CATALOGS = path.join(ROOT, 'common', 'locales', 'catalogs.json');
 const OPTIONS = { dateStyle: 'medium', timeStyle: 'long', timeZone: 'UTC' };
 
 /**
+ * A part as `format()` writes it: with a plain space where ICU has a narrow
+ * one, which `formatToParts()` leaves as it is.
+ *
+ * @param {string} text the part
+ * @returns {string} the text
+ */
+function plain(text) {
+  log.debug("Entering plain().");
+  log.debug("Leaving plain().");
+  return text.replace(/\u202f/g, ' ');
+}
+
+/**
  * One locale's pattern: literals as they are, and each field named, a number
  * with the digits it is padded to.
  *
@@ -61,7 +74,7 @@ function formatOf(tag) {
       .find(function (part) {
         return part.type === 'dayPeriod';
       });
-    return said ? said.value : '';
+    return said ? plain(said.value) : '';
   };
   const periods = [];
   for (let hour = 0; hour < 24; hour++) {
@@ -72,7 +85,7 @@ function formatOf(tag) {
       .indexOf(part.type) >= 0;
     return number ? [part.type, Array.from(part.value).length]
       : (part.type === 'month' || part.type === 'dayPeriod' ? [part.type, 0]
-        : ['literal', part.value]);
+        : ['literal', plain(part.value)]);
   });
   const list = new Intl.ListFormat(tag,
     { style: 'long', type: 'conjunction' });

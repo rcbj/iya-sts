@@ -172,6 +172,12 @@ impl Signals {
         }
     }
 
+    /// Whether somebody follows the entries.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn followed(&self) -> bool {
+        self.0.follower.get().is_some()
+    }
+
     /// Says which setting shaped a claim otherwise
     /// (`announceClaimShape()`).
     #[tracing::instrument(level = "debug", skip_all)]

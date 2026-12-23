@@ -105,14 +105,10 @@ keys.pkcs11SynchronousSign
 keys.secureHeapBytes
 
 [unchecked] OAuth agent | no request is ever answered 429 at /oauth2/par
-oauth2.parRequestsPerMinute
 
 [unchecked] OAuth agent | authorization_details that were not pushed are accepted
-oauth2.authorizationDetailsRequirePar
 
 [unchecked] OAuth agent | UserInfo and the other protected endpoints ask for no step-up
-oauth2.stepUpAcrValues
-oauth2.stepUpMaxAgeS
 
 [unchecked] OAuth agent | a request that is not signed is answered when the setting requires one
 oauth2.httpSignatureMaxAgeS
@@ -169,13 +165,8 @@ signing.rotationIntervalDays
 security.freeFormCredentials
 
 [strict] OAuth agent | every request_uri that would be fetched is refused
-oauth2.requestUriCacheS
-oauth2.requestUriFragmentCheck
-oauth2.requestUriMaxBytes
-oauth2.requestUriTimeoutMs
 
 [strict] OAuth agent | an unregistered redirect_uri is refused at PAR
-oauth2.parAllowUnregisteredRedirectUris
 
 [strict] OAuth agent | a client attestation is refused, being an unknown method
 oauth2.clientAttestationChallengeCacheSize
@@ -184,17 +175,8 @@ oauth2.clientAttestationChallengeTtlS
 oauth2.clientAttestationMaxAgeS
 oauth2.clientAttestationPopMaxAgeS
 oauth2.clientAttestationTrustedKeys
-oauth2.fapiAllowClientAttestation
 
 [strict] OAuth agent | nobody registers a client: /oauth2/register is not served
-oauth2.openRegistration
-oauth2.registeredClientIdBytes
-oauth2.registeredClientIdPrefix
-oauth2.softwareStatementLifetimeS
-oauth2.softwareStatementOpensRegistration
-oauth2.softwareStatementRequireTrustedIssuer
-oauth2.softwareStatementRequired
-oauth2.softwareStatementSigningAlg
 
 [strict] OAuth agent | a Kerberos token is neither taken nor given in an exchange
 oauth2.tokenExchangeKerberosInput
@@ -226,14 +208,12 @@ oauth2.refreshTokenCertificateHeader
 oauth2.signedMetadataCertificateHeader
 oauth2.userinfoCertificateHeader
 oid4vci.trustedListCertificateHeader
-ssf.setCertificateHeader
 
 [fixed] OAuth agent | the keys and algorithms are those built in
 keys.signerModel
 oauth2.maxSignedMetadataEntries
 oauth2.refreshTokenEncryptionCurve
 oauth2.refreshTokenEncryptionKeyBits
-oauth2.refreshTokenSigningAlg
 oauth2.requestObjectEncryptionCurve
 oauth2.requestObjectEncryptionKeyBits
 oauth2.signedMetadataCacheS
@@ -296,23 +276,11 @@ mail.signInAlerts
 malwareScan.caFile
 
 [feature] directory agent | the register of devices and its attestations
-devices.adminRequirementArmAfterDays
-devices.androidMinimumSecurityLevel
 devices.androidStatusMaxBytes
 devices.androidStatusRefreshS
-devices.appleAppAttestAllowDevelopment
-devices.appleAppAttestAppIds
 devices.browserReissueGraceSeconds
 devices.browserTokenCertificateHeader
 devices.browserTokenLifetimeDays
-devices.complianceFeedMaxReports
-devices.eventsKept
-devices.expectRegistered
-devices.lastUsedResolutionSeconds
-devices.maxChallenges
-devices.maxKeysPerDevice
-devices.maxPerApplication
-devices.maxPerPerson
 
 [feature] directory agent | a person's published DID
 did.personCustody
@@ -448,8 +416,6 @@ report.syncMaxMs
 report.syncMaxRows
 
 [feature] directory agent | device-bound sessions
-authn.deviceBoundCookieLifetimeS
-authn.deviceBoundIncludeSite
 
 [feature] directory agent | connected accounts
 federation.connectRecentAuthMinutes
@@ -562,18 +528,6 @@ uma.rptRefreshToken
 uma.ticketLifetimeS
 
 [feature] Villanelle | the remote policy enforcement points' surface and the PIP
-xacml.pepAuthentication
-xacml.pepNotify
-xacml.pepNotifyAllowHttp
-xacml.pepNotifyAllowedHosts
-xacml.pepNotifyCaFile
-xacml.pepNotifySkipTlsVerification
-xacml.pepNotifyTimeoutMs
-xacml.pepPlainHttpProxyListeners
-xacml.pepRequireCertificate
-xacml.pepStaleAfterS
-xacml.pipMaxDesignators
-xacml.pipMaxPerWindow
 
 [feature] Villanelle | announcements
 ssf.announcementMaxChars
@@ -641,27 +595,8 @@ persistence.globalDatabaseReadUrl
 persistence.globalDatabaseUrl
 
 [feature] OAuth agent | back-channel logout, its queue
-oauth2.backchannelLogoutAttempts
-oauth2.backchannelLogoutBackoffMs
-oauth2.backchannelLogoutConcurrency
-oauth2.backchannelLogoutLeaseMs
-oauth2.backchannelLogoutMaxRows
-oauth2.backchannelLogoutOnExpiry
-oauth2.backchannelLogoutRetentionS
-oauth2.backchannelLogoutSummaryS
-oauth2.backchannelLogoutSweepS
-oauth2.backchannelLogoutTimeoutMs
-oauth2.backchannelLogoutTokenTtlS
 
 [feature] OAuth agent | the notifications of CIBA, their queue
-oauth2.cibaNotifyAttempts
-oauth2.cibaNotifyBackoffMs
-oauth2.cibaNotifyConcurrency
-oauth2.cibaNotifyMaxRows
-oauth2.cibaNotifyRetentionS
-oauth2.cibaNotifySummaryS
-oauth2.cibaNotifyTimeoutMs
-oauth2.cibaSweepS
 
 [feature] OAuth agent | Provider Commands
 oauth2.commandAttempts
@@ -691,7 +626,6 @@ oauth2.claimsAggregation
 
 [feature] OAuth agent | identity assurance kept by itself
 oauth2.idaAutomaticVerifications
-oauth2.idaEvidenceRetentionDays
 
 [feature] OAuth agent | Enterprise Extensions, their claims for everybody
 oauth2.enterpriseClaimsAlways
@@ -701,7 +635,6 @@ oauth2.accessTokenStatusListLifetimeS
 oauth2.accessTokenStatusListSigningAlg
 
 [feature] OAuth agent | FAPI 1.0 Advanced
-oauth2.fapiRequireMtls
 
 [feature] OAuth agent | the VC API, the trusted list and the wallet of another device
 oid4vci.trustedListLifetimeH
@@ -729,15 +662,12 @@ keys.signingKeyToken
 [feature] trust agent | SSH certificates, the workbench, renewals and the signing of an export
 pki.caRenewal
 pki.caRenewalLeadDays
-pki.maxStoredObjects
 pki.personSshCertificateMax
 pki.pinnedSignerExpiryWarningDays
 pki.pinnedSignerLeadMinutes
 pki.policyExportAlgorithm
 pki.rootRenewalLeadDays
 pki.sshGroupPrincipals
-pki.sshHardwareLifetimeSeconds
-pki.sshSoftwareLifetimeSeconds
 pki.sshUserCaAlgorithms
 pki.sshUserCaPqcAlongsideClassical
 pki.sshUserCaPqcOnly
@@ -790,15 +720,12 @@ mode.redactsRequestLog
 mode.grantsUndeclaredScopes
 
 [feature] directory agent | what the page of delegation says of the mode
-mode.authorizesDelegation
 
 [feature] directory agent | a person's DID and picture under an address of their own
 mode.mintsPersonDidsOnRequestAddress
 mode.mintsPhotoAddressesOnRequestAddress
 
 [feature] directory agent | the attestation of a device's key
-mode.acceptsUnattestedDeviceKeys
-mode.requiresFreshKeyAttestation
 
 [feature] units agent | the operations of the directory's own listener
 mode.requiresConfidentialDirectoryBinds
@@ -811,7 +738,6 @@ mode.limitsDebuggerDestinations
 mode.acceptsFileSecretDestinations
 
 [feature] Villanelle | the listeners of the policy enforcement points
-mode.servesProxyBrowsersInTheClear
 
 [feature] trust agent | stapling
 mode.staplesOcsp

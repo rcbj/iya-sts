@@ -34,7 +34,6 @@ use sts_directory::{Field, LiveIndex};
 use sts_store::live_directory::{EntryWrite, WriteObserver};
 use sts_store::model::StoredEntry;
 use sts_store::persistence::MemoryDirectory;
-use sts_store::side::IndexHooks;
 
 /// The store, under Node's name.
 pub const HANDLE: &str = "account_review.activity";
@@ -217,16 +216,11 @@ fn merge_activity(mine: &Json, theirs: &Json) -> Json {
     Json::Object(out)
 }
 
-/// What the minted flush files the rows under, for a Node process of the
-/// same store.
-#[tracing::instrument(level = "debug")]
-pub fn index_hooks() -> IndexHooks {
-    IndexHooks {
-        lookups_of: Some(Arc::new(|row, key| {
-            filed_under(row, key).map(Json::from).into_iter().collect()
-        })),
-        ..IndexHooks::default()
-    }
+/// What a stored row is filed under, for a Node process of the same store
+/// ([`crate::minted_index::FILED`]).
+// Hot path (every row written), so it carries no span.
+pub fn lookups(row: &Json, key: &str) -> Vec<String> {
+    filed_under(row, key).into_iter().collect()
 }
 
 /// The keys filed under a value, and since when: by realm and value.

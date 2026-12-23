@@ -225,6 +225,34 @@ impl Owner {
         }
     }
 
+    /// No row of the table can be deleted until [`Owner::let_go_of`].
+    pub async fn keep_rows_of(&self, table: &str) {
+        let sql = match self {
+            Owner::Postgres(_) => format!(
+                "CREATE OR REPLACE FUNCTION flush_keep() RETURNS trigger \
+                 LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'the test \
+                 keeps {table}'; END $$; CREATE TRIGGER flush_keep BEFORE \
+                 DELETE ON {table} FOR EACH ROW EXECUTE FUNCTION flush_keep()"
+            ),
+            Owner::Mariadb(_) => format!(
+                "CREATE TRIGGER flush_keep BEFORE DELETE ON {table} FOR EACH \
+                 ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'the test \
+                 keeps {table}'"
+            ),
+        };
+        self.run(&sql).await;
+    }
+
+    pub async fn let_go_of(&self, table: &str) {
+        let sql = match self {
+            Owner::Postgres(_) => {
+                format!("DROP TRIGGER IF EXISTS flush_keep ON {table}")
+            }
+            Owner::Mariadb(_) => "DROP TRIGGER IF EXISTS flush_keep".into(),
+        };
+        self.run(&sql).await;
+    }
+
     pub async fn release(&self, table: &str) {
         match self {
             Owner::Postgres(_) => {
@@ -324,6 +352,8 @@ pub fn process_over(
     let minted =
         RealmMap::new(&lifecycle, &handles, StoreSpec::persisted("test.flush"));
     let directory = Arc::new(MemoryDirectory::default());
+    // As the runtime does it (`stack.rs`).
+    directory.follow(&lifecycle);
     let persistence = Persistence::new(
         mode,
         driver,

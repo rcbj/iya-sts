@@ -54,11 +54,8 @@ async fn the_keys_go(engine: Engine, atomic: bool) {
     let clear = |rows: &[String]| rows.iter().any(|r| r.contains(VALUE));
     assert!(!clear(&stored), "{stored:?}");
 
-    let gone = DataKeys::start(
-        p.settings.clone(),
-        p.lifecycle.mode(),
-        Some(driver.clone()),
-    );
+    let gone =
+        DataKeys::start(p.settings.clone(), &p.lifecycle, Some(driver.clone()));
     driver.adopt_data_keys(&gone.await.unwrap());
     let read = driver.load_directory().await;
     assert!(read.is_err(), "read as something else: {read:?}");
@@ -160,11 +157,8 @@ async fn dropped(p: &Process, driver: Arc<dyn Driver>) {
     let stored = row.await;
     assert!(gone.is_ok() || !stored, "it was dropped before it wrote");
     keys.settle().await.unwrap();
-    let start = DataKeys::start(
-        p.settings.clone(),
-        p.lifecycle.mode(),
-        Some(driver.clone()),
-    );
+    let start =
+        DataKeys::start(p.settings.clone(), &p.lifecycle, Some(driver.clone()));
     let next = start.await.unwrap();
     let opened = next.open(&sealed, "sessions");
     assert_eq!(opened.as_deref(), Some("theirs"));

@@ -1613,7 +1613,7 @@ impl Persistence {
         // unwrap stops the start here.
         let keys = crate::keystore::DataKeys::start(
             self.settings.clone(),
-            self.lifecycle.mode(),
+            &self.lifecycle,
             self.driver.clone(),
         )
         .await?;
@@ -2055,6 +2055,12 @@ impl Persistence {
             })
             .cloned()
             .collect();
+        // A realm new here came with data keys that were read while the id
+        // was gone, or was its predecessor's.
+        let arrived = stored
+            .iter()
+            .any(|row| self.lifecycle.registry().get(&id_of(row)).is_none());
+        let rekeyed = arrived || !recreated.is_empty();
         let mut pending = false;
         self.quietly(|| {
             for row in &stored {
@@ -2080,6 +2086,12 @@ impl Persistence {
                 self.shadow().forget_realm(id);
             }
         });
+        if rekeyed {
+            self.data_keys()
+                .load(false)
+                .await
+                .map_err(crate::driver::StoreError::new)?;
+        }
         // A realm defined here and not stored yet is owed too.
         pending |= !self
             .shadow()

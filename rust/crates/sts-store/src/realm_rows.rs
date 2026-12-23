@@ -22,7 +22,12 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use serde_json::Value as Json;
 
+use sts_core::errors::codes;
+use sts_core::log::tag;
+use sts_crypto::secrets::dek_id_of;
+
 use crate::batch::FlushBatch;
+use crate::codec::{EntryCodec, LABEL};
 use crate::driver::{Fault, StoreError, StoreResult};
 use crate::key_sets::PKI_ROW_PREFIX;
 use crate::keystore::DEK_ROW_PREFIX;
@@ -41,6 +46,59 @@ pub enum RealmRow {
 
 /// Answers for a realm's id.
 pub type RealmsOf = Arc<dyn Fn(&str) -> RealmRow + Send + Sync>;
+
+/// Why a row of a removed realm is not written.
+#[tracing::instrument(level = "debug")]
+pub(crate) fn removed(id: &str) -> String {
+    format!("the realm \"{id}\" was removed meanwhile")
+}
+
+/// NOTHING IS STORED UNDER A DATA KEY THE STORE DOES NOT HOLD: it would open
+/// here until the restart, and nowhere after it. `rows` are the data-key rows
+/// as this transaction reads them beside the realms it asks about, so the
+/// question costs no query of its own; the default realm is not asked about,
+/// and its row is never deleted. A key found missing is owed to the store
+/// again, so what is refused here is written by the next flush.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn keyless(
+    batch: &FlushBatch,
+    codec: &EntryCodec,
+    rows: &BTreeMap<String, String>,
+) -> StoreResult<()> {
+    if !codec.sealing() {
+        return Ok(());
+    }
+    let keys = codec.keys();
+    let mut used: BTreeSet<(&str, String)> = BTreeSet::new();
+    for one in batch.upserts.iter().filter(|w| rows.contains_key(&w.realm)) {
+        let id = dek_id_of(&one.body).map(str::to_string);
+        used.extend(id.map(|id| (one.realm.as_str(), id)));
+    }
+    let entries = batch.directory.iter().flat_map(|c| c.upserts.iter());
+    let realms: BTreeSet<&str> = entries.map(|u| u.realm.as_str()).collect();
+    for realm in realms.into_iter().filter(|r| rows.contains_key(*r)) {
+        used.extend(keys.key_in_use(LABEL, realm).map(|id| (realm, id)));
+    }
+    let mut refused = Ok(());
+    for (realm, id) in used {
+        let is_held = rows
+            .get(realm)
+            .is_some_and(|row| row.contains(&format!("\"{id}\"")));
+        if is_held {
+            continue;
+        }
+        keys.owe(realm);
+        let why = format!(
+            "{}keystore: the data key \"{id}\" of the \"{realm}\" realm is \
+             in no row of the store; nothing sealed under it is stored until \
+             it is",
+            tag(codes::STS_KEYS_0093)
+        );
+        tracing::error!("{why}.");
+        refused = Err(StoreError::new(why));
+    }
+    refused
+}
 
 /// The tables that hold rows of a realm beside its registry row, its
 /// directory and its keys: what a removal deletes from.
@@ -162,11 +220,10 @@ pub(crate) fn without(
     gone: &[String],
 ) -> StoreResult<FlushBatch> {
     let is = |id: &str| gone.iter().any(|g| g == id);
-    let why = |id: &str| format!("the realm \"{id}\" was removed meanwhile");
     if batch.refuse_gone {
         return Err(StoreError::of(
             Fault::Permanent,
-            why(gone.first().map_or("", String::as_str)),
+            removed(gone.first().map_or("", String::as_str)),
         ));
     }
     let mut out = batch.clone();
@@ -178,7 +235,7 @@ pub(crate) fn without(
     for row in &mut out.keys {
         let id = realm_of_key(&row.realm).to_string();
         if is(&id) {
-            let said = why(&id);
+            let said = removed(&id);
             row.merge = Arc::new(move |_| Err(said.clone()));
         }
     }

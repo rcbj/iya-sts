@@ -3058,8 +3058,10 @@ impl MariadbDriver {
         let rows: Vec<Row> = tx
             .exec(
                 format!(
-                    "SELECT id, created_at FROM sts_realms WHERE id IN ({}) \
-                     ORDER BY id LOCK IN SHARE MODE",
+                    "SELECT r.id, r.created_at, (SELECT k.material FROM \
+                     sts_keys k WHERE k.realm = CONCAT('dek:service:', r.id)) \
+                     AS deks FROM sts_realms r WHERE r.id IN ({}) ORDER BY \
+                     r.id LOCK IN SHARE MODE",
                     marks(ids.len())
                 ),
                 ids,
@@ -3070,7 +3072,17 @@ impl MariadbDriver {
             .iter()
             .map(|r| (text(r, "id").unwrap_or_default(), int(r, "created_at")))
             .collect();
-        gone.extend(crate::realm_rows::missing(&ask, &stored));
+        let missing = crate::realm_rows::missing(&ask, &stored);
+        let deks = rows
+            .iter()
+            .map(|r| {
+                let row = text(r, "deks").unwrap_or_default();
+                (text(r, "id").unwrap_or_default(), row)
+            })
+            .filter(|(id, _)| !missing.contains(id))
+            .collect();
+        crate::realm_rows::keyless(batch, &self.codec()?, &deks)?;
+        gone.extend(missing);
         Ok(gone)
     }
 

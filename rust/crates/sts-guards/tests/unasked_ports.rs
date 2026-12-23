@@ -836,8 +836,16 @@ const UNFILLED: &[(&str, &str)] = &[
         "its answer is whether anybody hears, and nobody does",
     ),
     (
+        "bins/sts-runtime/src/account_events.rs|followed",
+        "whether the entries have their follower, asked by Stack::unfilled at the start",
+    ),
+    (
         "bins/sts-runtime/src/account_events.rs|heard",
         "whether anybody hears, asked before a signal is made",
+    ),
+    (
+        "bins/sts-runtime/src/account_events.rs|wrote",
+        "Stack::unfilled names it at the start; without it the retention of identity evidence is not indexed, so evidence would be kept too long, and nobody is let in",
     ),
     (
         "bins/sts-runtime/src/account_events.rs|say",
@@ -982,6 +990,10 @@ const UNFILLED: &[(&str, &str)] = &[
     (
         "crates/sts-registers/src/applications/mod.rs|fga_lifecycle_installed",
         "says that nothing is installed",
+    ),
+    (
+        "crates/sts-registers/src/cascade.rs|unfilled",
+        "says which are not filled",
     ),
     (
         "crates/sts-directory/src/shared.rs|lock",

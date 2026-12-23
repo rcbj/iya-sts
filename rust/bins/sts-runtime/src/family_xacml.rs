@@ -24,7 +24,7 @@ mod pep;
 mod validation;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::extract::Request as HttpRequest;
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
@@ -33,6 +33,7 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_core::realm;
+use sts_core::realm_lifecycle::ForgetsRealm;
 use sts_core::realm_store::{expiry_field, RealmMap, Retain, StoreSpec};
 use sts_credentials::limits::Limit;
 use sts_oauth::client_auth::PeerCertificate;
@@ -231,7 +232,16 @@ pub struct Xacml {
     /// `xacml.pepTickets`, by the digest of the ticket.
     tickets: RealmMap<Json>,
     /// The realms a point's certificate alone was refused in: said once.
+    // realm: forgotten with it (`ForgetsRealm`).
     said: Mutex<HashSet<String>>,
+}
+
+impl ForgetsRealm for Xacml {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn forget_realm(&self, id: &str) {
+        let mut said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+        said.remove(id);
+    }
 }
 
 impl Xacml {
@@ -246,13 +256,16 @@ impl Xacml {
             retain: Retain::Age,
             ..StoreSpec::persisted("xacml.pepTickets")
         };
-        Arc::new(Xacml {
+        let lifecycle = d.lifecycle.clone();
+        let made = Arc::new(Xacml {
             points: d.points.over(&shared.registers, &shared.engines),
             tickets: RealmMap::new(&d.lifecycle, &d.handles, tickets),
             said: Mutex::default(),
             saml,
             shared,
-        })
+        });
+        lifecycle.forgotten_by(&made);
+        made
     }
 
     fn value(&self, key: &str) -> Json {

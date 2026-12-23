@@ -45,11 +45,16 @@ fn chose(stack: &Stack, name: &str, how: &str) {
 }
 
 fn wrote(stack: &Stack, name: &str, attribute: &str, values: Vec<String>) {
-    let mut tree = stack.admin.dir.tree();
-    let r = LiveDir::realm_index(&tree, realm::DEFAULT_ID).unwrap();
-    let dn = tree.locate(r, name).unwrap().dn.clone();
-    let chosen = [(attribute.to_string(), values)];
-    assert!(tree.write_person_attributes(r, &dn, &chosen).unwrap());
+    {
+        let mut tree = stack.admin.dir.tree();
+        let r = LiveDir::realm_index(&tree, realm::DEFAULT_ID).unwrap();
+        let dn = tree.locate(r, name).unwrap().dn.clone();
+        let chosen = [(attribute.to_string(), values)];
+        assert!(tree.write_person_attributes(r, &dn, &chosen).unwrap());
+    }
+    // The next request reads the directory again, and what is only in this
+    // copy of it goes.
+    stack.admin.dir.write_back();
 }
 
 /// The messages to a person made of a template, once none is pending, with
@@ -175,7 +180,7 @@ async fn a_notice_nobody_could_make_does_not_silence_the_next() {
     std::thread::spawn(move || signals.say(lost))
         .join()
         .unwrap();
-    stack.signals.say(change("yubiotp"));
+    stack.signals.say(change("fido2-roaming"));
     let told = outbox(&stack, "opal", "credential-changed").await;
     assert_eq!(told.len(), 1, "{told:?}");
     stack.stop().await;

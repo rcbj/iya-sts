@@ -403,6 +403,16 @@ async fn guarded(
     }
 }
 
+/// The slot of the entries' follower, where it is empty: without it no
+/// evidence of a verification is filed by when it is to be deleted, and it
+/// is kept too long with nothing to show it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn not_followed(
+    signals: &crate::account_events::Signals,
+) -> Option<&'static str> {
+    (!signals.followed()).then_some("the retention of identity evidence")
+}
+
 impl Stack {
     /// Builds the shared services from the settings. Nothing is opened or
     /// started here; [`Stack::start`] does that.
@@ -1529,6 +1539,7 @@ impl Stack {
         if !self.signals.heard() {
             out.push("Shared Signals of a changed credential");
         }
+        out.extend(not_followed(&self.signals));
         out
     }
 

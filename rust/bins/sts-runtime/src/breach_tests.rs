@@ -239,6 +239,8 @@ pub(super) struct Browser<'a> {
     at: &'a str,
     jar: BTreeMap<String, String>,
     csrf: String,
+    /// The identifier the next request redeems.
+    once: Option<String>,
 }
 
 impl<'a> Browser<'a> {
@@ -249,6 +251,7 @@ impl<'a> Browser<'a> {
             at,
             jar: BTreeMap::new(),
             csrf: String::new(),
+            once: None,
         }
     }
 
@@ -264,6 +267,10 @@ impl<'a> Browser<'a> {
             self.jar.iter().map(|(k, v)| format!("{k}={v}")).collect();
         let (cookies, csrf) = (cookies.join("; "), self.csrf.clone());
         let mut headers = vec![("cookie", cookies.as_str())];
+        let once = self.once.take();
+        if let Some(once) = &once {
+            headers.push(("iya-transaction-id", once));
+        }
         if !step.is_empty() {
             headers.push(("x-step-id", step));
         }
@@ -326,8 +333,18 @@ impl<'a> Browser<'a> {
         self.asks("GET", step, &id, json!({})).await;
         let body = json!({ "username": name, "password": password });
         let path = format!("{step}/password");
+        self.asks_for_one("signInWithPassword").await;
         let (status, answer, _) = self.asks("POST", &path, &id, body).await;
         (status, answer)
+    }
+
+    // The identifier of one act, as the page asks for one before it. A
+    // service that gives none here asks for none either.
+    async fn asks_for_one(&mut self, operation: &str) {
+        let body = json!({ "operation": operation, "type": "api" });
+        let path = "/authn-api/transactions";
+        let (_, made, _) = self.asks("POST", path, "", body).await;
+        self.once = made["transactionId"].as_str().map(str::to_string);
     }
 }
 
@@ -338,14 +355,17 @@ async fn a_password_only_the_service_knows_is_refused_where_it_is_set() {
     const KNOWN: &str = "Only-The-Service-Knows-9!";
     let w = world("breach-set").await;
     w.peer.knows(KNOWN, 42);
-    let (status, no) = w.create("dora", KNOWN).await;
-    assert_eq!(status, 400, "{no}");
-    assert!(no.to_string().contains("appeared in a data breach"), "{no}");
+    // The person is made and the password is not set, as Node answers.
+    let (status, no) = w.create("wes", KNOWN).await;
+    assert_eq!(status, 200, "{no}");
+    let why = no["credentialError"].as_str().unwrap_or("");
+    assert!(why.contains("appeared in a data breach"), "{no}");
     let digest = pwned_password_digest(KNOWN);
     assert_eq!(w.peer.asked(), [format!("/range/{}", &digest[..5])]);
     // The list in the service is asked before anybody else is.
-    let (status, _) = w.create("dora", "Password123!").await;
-    if status != 400 {
+    let (status, no) = w.create("joe", "Password123!").await;
+    assert_eq!(status, 200, "joe");
+    if no["credentialError"].is_null() {
         panic!("a listed password was set");
     }
 
@@ -354,6 +374,7 @@ async fn a_password_only_the_service_knows_is_refused_where_it_is_set() {
     w.peer.knows(DECOY, 0);
     let (status, made) = w.create("dora", DECOY).await;
     assert_eq!(status, 200, "{made}");
+    assert!(made["credentialError"].is_null(), "{made}");
     let set = |password: &str| json!({ "user": "dora", "password": password });
     let (status, no) = w.act("users/set-password", set(KNOWN)).await;
     assert_eq!(status, 400, "{no}");
@@ -399,10 +420,12 @@ async fn a_service_that_does_not_answer_decides_what_the_operator_said() {
     w.peer.status.store(503, Ordering::SeqCst);
     let (status, made) = w.create("dora", "Nobody-Answered-12!").await;
     assert_eq!(status, 200, "{made}");
+    assert!(made["credentialError"].is_null(), "{made}");
     w.set("risk.breachCheckFailClosed", json!(true)).await;
-    let (status, no) = w.create("emil", "Nobody-Answered-13!").await;
-    assert_eq!(status, 400, "{no}");
-    assert!(no.to_string().contains("just now"), "{no}");
+    let (status, no) = w.create("wes", "Nobody-Answered-13!").await;
+    assert_eq!(status, 200, "{no}");
+    let why = no["credentialError"].as_str().unwrap_or("");
+    assert!(why.contains("just now"), "{no}");
     // One this service makes itself is nobody's to have stolen.
     let body = json!({ "username": "eve", "invent": false,
         "credential": "generate",
@@ -437,6 +460,7 @@ async fn a_service_that_does_not_answer_decides_what_the_operator_said() {
     drop(all);
     let (status, made) = slow.await.unwrap();
     assert_eq!(status, 200, "{made}");
+    assert!(made["credentialError"].is_null(), "{made}");
     // Neither was lost to the other's copy of the directory.
     for name in ["emil", "rae"] {
         let (status, no) = w.create(name, "Correct-Horse-Battery-8!").await;
@@ -458,6 +482,7 @@ async fn a_breached_password_is_changed_at_the_sign_in() {
     for name in ["dora", "emil"] {
         let (status, made) = w.create(name, OLD).await;
         assert_eq!(status, 200, "{made}");
+        assert!(made["credentialError"].is_null(), "{made}");
     }
     assert!(w.peer.asked().is_empty());
     w.set("risk.breachCheck", json!("on")).await;
@@ -465,16 +490,19 @@ async fn a_breached_password_is_changed_at_the_sign_in() {
 
     let mut browser = Browser::new(&w.router, "");
     let (status, asked) = browser.signs_in("dora", OLD).await;
-    assert_eq!((status, who(&asked)), (200, json!("password-change")));
+    assert_eq!(status, 200, "{asked}");
+    assert_eq!(who(&asked), json!("password-change"), "{asked}");
     let id = asked["id"].as_str().unwrap().to_string();
     let step = "/authn-api/password-change/-";
     let (_, view, _) = browser.asks("GET", step, &id, json!({})).await;
     let said = &view["view"]["noticeRefusal"]["messages"][0]["key"];
     assert_eq!(said, "refusals.password.breachedAtSignIn", "{view}");
     let choose = |password: &str| json!({ "new_password": password, "confirm_password": password });
+    browser.asks_for_one("changePassword").await;
     let (status, no, _) = browser.asks("POST", step, &id, choose(ALSO)).await;
     assert_eq!(status, 400, "{no}");
     assert!(no.to_string().contains("appeared in a data breach"), "{no}");
+    browser.asks_for_one("changePassword").await;
     let (status, yes, _) = browser
         .asks("POST", step, &id, choose("Correct-Horse-Battery-9!"))
         .await;
