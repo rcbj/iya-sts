@@ -109,8 +109,6 @@ macro_rules! not_yet_ported {
         | Operation::RemoveUserCertificate
         | Operation::ExportUserLdif
         | Operation::ImportUserLdif
-        | Operation::IssueUserSigningCertificate
-        | Operation::RevokeUserSigningCertificate
         | Operation::EnrolUserSelfIssuedSubject
         | Operation::RemoveUserSelfIssuedSubject
         | Operation::SetUserPreferredSelfIssuedSubject
@@ -276,8 +274,6 @@ macro_rules! not_yet_ported {
         | Operation::ResetApplicationFgaPolicy
         | Operation::IssueApplicationTlsClientCertificate
         | Operation::RevokeApplicationTlsClientCertificate
-        | Operation::IssueApplicationSigningCertificate
-        | Operation::RevokeApplicationSigningCertificate
         | Operation::AddApplicationCertificate
         | Operation::RemoveApplicationCertificate
         | Operation::IssueApplicationSoftwareStatement

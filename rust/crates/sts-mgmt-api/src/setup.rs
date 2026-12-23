@@ -110,6 +110,12 @@ pub trait SetupPorts: Send + Sync {
     fn people(&self) -> Option<std::sync::Arc<sts_registers::people::People>> {
         None
     }
+    /// What an application holds to authenticate with, of its view (the
+    /// `credentials` of its page); None where the process does not say.
+    fn application_credentials(&self, row: &Json) -> Option<Json> {
+        let _ = row;
+        None
+    }
     /// A read answered over what the runtime holds (`GET /admin-api/groups`
     /// and the views ported after it, #444 phase 5's `apis3` slice): the
     /// answer, or None where this process has nothing to answer it with,

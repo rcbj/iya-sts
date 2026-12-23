@@ -2135,6 +2135,8 @@ impl KeySource for Keys {
 /// The setup operations' reads.
 struct Setup {
     node: crate::admin_node::NodeViews,
+    settings: Arc<Settings>,
+    families: Arc<crate::admin_families::AdminFamilies>,
     /// A new realm's subtree, applications and native roles
     /// (`admin_realm_seed.rs`).
     builder: Arc<realm_seed::RealmBuilder>,
@@ -2228,6 +2230,10 @@ impl SetupPorts for Setup {
     }
     fn people(&self) -> Option<Arc<sts_registers::people::People>> {
         Some(self.people.clone())
+    }
+    fn application_credentials(&self, row: &Json) -> Option<Json> {
+        let max = self.settings.value_of("oauth2.clientSecretsMax").as_int();
+        self.families.application_credentials(row, max)
     }
     fn view(
         &self,
@@ -2808,6 +2814,8 @@ impl AdminStack {
             access: Arc::new(owners::OwnerAccess::new(ownership.clone())),
             dpop,
             setup_ports: Arc::new(Setup {
+                settings: settings.clone(),
+                families: families.clone(),
                 node: crate::admin_node::NodeViews::new(
                     settings.clone(),
                     parts.threads.clone(),

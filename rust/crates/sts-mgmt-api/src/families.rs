@@ -65,6 +65,17 @@ pub fn acts_on_crypto(family: &str) -> bool {
 #[tracing::instrument(level = "debug")]
 pub fn family_of(path: &str) -> &'static str {
     let under = path.strip_prefix("/admin-api/").unwrap_or("");
+    // Two acts of the users' and the applications' routes that are the
+    // certificate authority's work.
+    match under {
+        "users/issue-signing-certificate"
+        | "users/revoke-signing-certificate"
+        | "applications/issue-signing-certificate"
+        | "applications/revoke-signing-certificate" => {
+            return "signing-certificates";
+        }
+        _ => {}
+    }
     match under.split('/').next().unwrap_or("") {
         "pki" => "pki",
         "acme" => "acme",

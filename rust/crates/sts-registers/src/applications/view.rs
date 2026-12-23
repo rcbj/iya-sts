@@ -365,7 +365,8 @@ impl ApplicationRegistry {
     /// sensitive one masked (`maskedAttributeRows()`), and the return
     /// addresses awaiting confirmation paged under `observedPage`. Absent
     /// rather than empty — their registers are not read here: `page`,
-    /// `warnings`, the authentication attempts, `credentials`,
+    /// `warnings`, the authentication attempts, `credentials`
+    /// (the runtime adds it, which holds the authority),
     /// `sharedSignals`, `certificateEnrollment`, `customClaims`,
     /// `claimSelections`, `tokenLifetimes`, `softwareStatements`,
     /// `applicationRoles` and `delegatedPermissions`.
