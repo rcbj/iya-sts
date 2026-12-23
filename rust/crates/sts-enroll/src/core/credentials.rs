@@ -273,6 +273,20 @@ impl Core {
             .find(|one| str_of(one, "kid") == kid)?;
         let opened =
             self.open_text(str_of(&record, "hmacKey"), "acme-eab-key")?;
+        // A key that does not read is no key: under an empty one anybody
+        // could compute the binding's MAC.
+        let hmac_key = URL_SAFE_NO_PAD
+            .decode(opened.trim_end_matches('='))
+            .ok()
+            .filter(|key| !key.is_empty());
+        let Some(hmac_key) = hmac_key else {
+            tracing::error!(
+                "{}enrollment: the stored key of the External Account \
+                 Binding \"{kid}\" does not read, so it binds nothing.",
+                sts_core::log::tag(codes::STS_ENROLL_0080)
+            );
+            return None;
+        };
         let bound = record
             .get("boundAccount")
             .and_then(Json::as_str)
@@ -281,9 +295,7 @@ impl Core {
         Some(FoundEab {
             entry,
             kid: str_of(&record, "kid").to_string(),
-            hmac_key: URL_SAFE_NO_PAD
-                .decode(opened.trim_end_matches('='))
-                .unwrap_or_default(),
+            hmac_key,
             expired: ms_of(str_of(&record, "expiresAt")) <= now_ms(),
             bound_account: bound,
             expires_at: str_of(&record, "expiresAt").to_string(),

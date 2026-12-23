@@ -429,8 +429,14 @@ impl Door {
         &self.revocation
     }
 
+    /// Which purposes are in force, and their switches.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn rules(&self) -> &Rules {
+        &self.rules
+    }
+
     // Hot path: asked of every certificate, and no span.
-    pub(crate) fn signer_store(&self) -> &Arc<SignerTruststore> {
+    pub fn signer_store(&self) -> &Arc<SignerTruststore> {
         self.truststores.signers()
     }
 
@@ -1242,7 +1248,7 @@ impl Door {
             self.system
                 .bundled()
                 .iter()
-                .map(|pem| der_of_pem(pem))
+                .filter_map(|pem| der_of_pem(pem))
                 .filter_map(|der| anchor_id(&der).map(|id| (id, der)))
                 .collect()
         })
@@ -1275,7 +1281,7 @@ impl Door {
             .client
             .anchor_pems()
             .iter()
-            .map(|pem| der_of_pem(pem))
+            .filter_map(|pem| der_of_pem(pem))
             .filter_map(|der| anchor_id(&der).map(|id| (id, der)))
             .collect();
         cut_at_anchor(chain, &[&held])
@@ -1312,7 +1318,7 @@ impl Door {
         }
         let configured = blocks_of(&ask.pinned_to.join("\n"))
             .iter()
-            .any(|pem| der_of_pem(pem) == leaf);
+            .any(|pem| der_of_pem(pem).is_some_and(|der| der == leaf));
         if !configured {
             return Ok(false);
         }
@@ -1323,7 +1329,7 @@ impl Door {
                 .signer_store()
                 .pems_for(Some(&realm), id)?
                 .iter()
-                .any(|pem| der_of_pem(pem) == leaf);
+                .any(|pem| der_of_pem(pem).is_some_and(|der| der == leaf));
         Ok(!elsewhere)
     }
 

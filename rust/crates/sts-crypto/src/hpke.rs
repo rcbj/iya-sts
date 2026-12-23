@@ -480,7 +480,7 @@ impl Kdf {
     }
 
     fn hmac(&self, key: &[u8], data: &[u8]) -> CryptoResult<Vec<u8>> {
-        let pkey = PKey::hmac(key)?;
+        let pkey = crate::mac::key(key)?;
         let mut signer = Signer::new(self.md(), &pkey)?;
         Ok(signer.sign_oneshot_to_vec(data)?)
     }

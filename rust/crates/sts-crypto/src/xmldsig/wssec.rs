@@ -30,7 +30,6 @@
 //! verifies it.
 
 use openssl::memcmp;
-use openssl::pkey::PKey;
 use openssl::sign::Signer;
 use sts_xml::dom::{Attribute, Document, NodeId, NodeKind, XMLNS_NS, XML_NS};
 
@@ -1018,8 +1017,12 @@ fn engine_verify(
     if transform_refusal(&copy, si).is_some() {
         return fail();
     }
-    let si_octets = canonicalize_by(&copy, si, &c14n_alg, cm_prefixes, None)
-        .unwrap_or_default();
+    let Ok(si_octets) =
+        canonicalize_by(&copy, si, &c14n_alg, cm_prefixes, None)
+    else {
+        return fail();
+    };
+    // A value that does not read is empty, which no signature is.
     let signature_bytes =
         decode_base64(&strip_ws(&copy.text(sv))).unwrap_or_default();
     let signature_valid = verifier(&si_octets, &signature_bytes);
@@ -1320,7 +1323,7 @@ pub fn verify_ws_security_hmac(
 }
 
 fn hmac(hash: Hash, key: &[u8], octets: &[u8]) -> Option<Vec<u8>> {
-    let key = PKey::hmac(key).ok()?;
+    let key = crate::mac::key(key).ok()?;
     let mut signer = Signer::new(hash.md(), &key).ok()?;
     signer.sign_oneshot_to_vec(octets).ok()
 }

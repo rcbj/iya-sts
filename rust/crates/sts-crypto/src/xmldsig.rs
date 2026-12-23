@@ -1336,6 +1336,7 @@ struct RsaFloorVerdict {
 /// `xmlRsaThumbprint()`: the hex SHA-256 of the SubjectPublicKeyInfo.
 #[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn rsa_thumbprint(key: &PKeyRef<Public>) -> String {
+    // It only names the key in a log line, so none is ''.
     let spki = key.public_key_to_der().unwrap_or_default();
     hash(MessageDigest::sha256(), &spki)
         .map(|d| d.iter().map(|b| format!("{:02x}", b)).collect())
@@ -2019,7 +2020,14 @@ fn transform_octets(
         } else if alg == TRANSFORM_BASE64 {
             let mut text = String::new();
             text_of_node_set(doc, target, &exclude, &mut text);
-            octets = Some(decode_base64(&strip_ws(&text)).unwrap_or_default());
+            // What a digest is taken over: nothing is not what was signed.
+            octets =
+                Some(decode_base64(&strip_ws(&text)).ok_or_else(|| {
+                    CryptoError::new(
+                        "The base64 transform was given text that is not \
+                         base64.",
+                    )
+                })?);
         } else if alg == TRANSFORM_XPATH {
             if !t.has_xpath {
                 return Err(CryptoError::new(
@@ -2933,8 +2941,17 @@ pub fn verify_xml_signature(xml: &str, o: &VerifyOptions) -> XmlVerdict {
         verdict.code = Some(codes::STS_KEYS_0266);
         return verdict;
     }
-    let si_octets = canonicalize_by(&doc, si, &engine_c14n, cm_prefixes, None)
-        .unwrap_or_default();
+    let octets = canonicalize_by(&doc, si, &engine_c14n, cm_prefixes, None);
+    let si_octets = match octets {
+        Ok(octets) => octets,
+        // Never verified as if nothing had been signed.
+        Err(e) => {
+            verdict.why = format!("the signature cannot be checked: {e}");
+            verdict.code = Some(codes::STS_KEYS_0266);
+            return verdict;
+        }
+    };
+    // A value that does not read is empty, which no signature is.
     let signature_bytes =
         decode_base64(&strip_ws(&doc.text(sv))).unwrap_or_default();
     let signature_valid = verify_signature_value(
@@ -3166,6 +3183,7 @@ pub fn verify_query_string(
     let Some(method) = signature_method(sig_alg) else {
         return unusable(&algorithms.problem, codes::STS_KEYS_0061);
     };
+    // A value that does not read is empty, which no signature is.
     let bytes = decode_base64(&signature).unwrap_or_default();
     if verify_signature_value(
         method,

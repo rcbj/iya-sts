@@ -503,7 +503,7 @@ fn cbc_hmac_tag(
 ) -> CryptoResult<Vec<u8>> {
     let half = cek.len() / 2;
     let al = (aad.len() as u64 * 8).to_be_bytes();
-    let key = PKey::hmac(&cek[..half])?;
+    let key = crate::mac::key(&cek[..half])?;
     let mut signer = openssl::sign::Signer::new(mac_md(hash), &key)?;
     let mac =
         signer.sign_oneshot_to_vec(&[aad, iv, ciphertext, &al].concat())?;
@@ -574,13 +574,11 @@ fn u32_be(n: usize) -> [u8; 4] {
     (n as u32).to_be_bytes()
 }
 
-fn party_info(header: &Map<String, Json>, name: &str) -> Vec<u8> {
-    header
-        .get(name)
-        .and_then(Json::as_str)
-        .filter(|v| !v.is_empty())
-        .and_then(|v| b64::decode_loose(v).ok())
-        .unwrap_or_default()
+/// A party's name in the derivation; nothing where the header has none.
+fn party_info(header: &Map<String, Json>, name: &str) -> CryptoResult<Vec<u8>> {
+    let said = header.get(name).and_then(Json::as_str).unwrap_or("");
+    b64::decode_loose(said)
+        .map_err(|e| err(format!("the JWE's `{name}` does not read: {e}")))
 }
 
 /// RFC 7518 4.6.2's Concat KDF over SHA-256.
@@ -589,8 +587,8 @@ pub fn concat_kdf(
     key_bytes: usize,
     alg_id: &str,
     header: &Map<String, Json>,
-) -> Vec<u8> {
-    let (apu, apv) = (party_info(header, "apu"), party_info(header, "apv"));
+) -> CryptoResult<Vec<u8>> {
+    let (apu, apv) = (party_info(header, "apu")?, party_info(header, "apv")?);
     let other = [
         &u32_be(alg_id.len())[..],
         alg_id.as_bytes(),
@@ -610,7 +608,7 @@ pub fn concat_kdf(
         round += 1;
     }
     out.truncate(key_bytes);
-    out
+    Ok(out)
 }
 
 /// RFC 3394 AES Key Wrap.
@@ -675,6 +673,9 @@ fn pbes2_key(
     salt_input: &[u8],
     iterations: u64,
 ) -> CryptoResult<Vec<u8>> {
+    if password.is_empty() {
+        return Err(err(format!("a {name} JWE needs a password")));
+    }
     let salt = [name.as_bytes(), &[0], salt_input].concat();
     let md = match sha {
         384 => MessageDigest::sha384(),
@@ -1184,11 +1185,11 @@ fn wrap_cek(
             );
             match kw {
                 None => Ok((
-                    concat_kdf(&z, cek.len(), content.name, header),
+                    concat_kdf(&z, cek.len(), content.name, header)?,
                     Vec::new(),
                 )),
                 Some(bytes) => {
-                    let kek = concat_kdf(&z, bytes, &alg.name, header);
+                    let kek = concat_kdf(&z, bytes, &alg.name, header)?;
                     let wrapped = aes_key_wrap(&kek, &cek)?;
                     Ok((cek, wrapped))
                 }
@@ -1510,11 +1511,9 @@ fn unwrap_cek(
             deriver.set_peer(&sender)?;
             let z = deriver.derive_to_vec()?;
             match kw {
-                None => {
-                    Ok(concat_kdf(&z, content.cek_bytes, content.name, header))
-                }
+                None => concat_kdf(&z, content.cek_bytes, content.name, header),
                 Some(bytes) => aes_key_unwrap(
-                    &concat_kdf(&z, bytes, &alg.name, header),
+                    &concat_kdf(&z, bytes, &alg.name, header)?,
                     encrypted_key,
                 ),
             }
@@ -1802,7 +1801,8 @@ pub fn decrypt_compact_derived(
             found.name
         )));
     }
-    let salt = b64::decode_loose(&js_string(p2s)).unwrap_or_default();
+    let salt = b64::decode_loose(&js_string(p2s))
+        .map_err(|e| err(format!("the JWE's `p2s` does not read: {e}")))?;
     let iterations = js_number(header.get("p2c")).floor();
     let floor = pbes2_min_iterations(options.pbes2_min_iterations);
     if !iterations.is_finite() || iterations < floor as f64 {
@@ -2151,5 +2151,16 @@ mod tests {
         assert_eq!(js_string(Some(&json!(1000.0))), "1000");
         assert_eq!(js_string(None), "undefined");
         assert_eq!(js_string(Some(&json!([1, null, "a"]))), "1,,a");
+    }
+
+    #[test]
+    fn a_party_or_a_salt_that_does_not_read_is_refused() {
+        let mut header = Map::new();
+        assert!(concat_kdf(b"z", 16, "A128GCM", &header).is_ok());
+        header.insert("apu".into(), "*".into());
+        assert!(concat_kdf(b"z", 16, "A128GCM", &header).is_err());
+        let name = "PBES2-HS256+A128KW";
+        assert!(pbes2_key(name, 16, 256, b"", b"salt", 1000).is_err());
+        assert!(pbes2_key(name, 16, 256, b"p", b"salt", 1000).is_ok());
     }
 }
