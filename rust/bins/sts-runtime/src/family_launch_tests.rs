@@ -151,24 +151,26 @@ async fn saml_goes_on_to_its_own_endpoint() {
         ("saml2", "saml2idpinitiatedsso"),
         ("saml11", "saml11idpinitiatedsso"),
     ] {
+        let party = format!("https://{id}.example/a b");
         let fields = [
             ("appallowedprotocol", id),
             (switch, "TRUE"),
-            ("samlentityid", "https://sp.example/a b"),
+            ("samlentityid", party.as_str()),
             ("samlassertionconsumerservice", "https://sp.example/acs"),
         ];
-        application(&stack, id, &fields);
+        application(&stack, &party, &fields);
     }
     for (path, to) in [
         (
-            "/launch/saml2?target=x%26y&reauthenticate=1",
-            "/saml2/unsolicited/https%3A%2F%2Fsp.example%2Fa%20b\
+            "/launch/https%3A%2F%2Fsaml2.example%2Fa%20b\
+             ?target=x%26y&reauthenticate=1",
+            "/saml2/unsolicited/https%3A%2F%2Fsaml2.example%2Fa%20b\
              ?target=x%26y&forceAuthn=true",
         ),
         (
-            "/launch/saml11",
-            "/saml11/sso/https%3A%2F%2Fsp.example%2Fa%20b\
-             ?providerId=https%3A%2F%2Fsp.example%2Fa%20b",
+            "/launch/https%3A%2F%2Fsaml11.example%2Fa%20b",
+            "/saml11/sso/https%3A%2F%2Fsaml11.example%2Fa%20b\
+             ?providerId=https%3A%2F%2Fsaml11.example%2Fa%20b",
         ),
     ] {
         let got = asked(&stack, path, &[]).await;

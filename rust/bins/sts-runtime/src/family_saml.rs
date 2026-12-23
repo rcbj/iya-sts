@@ -189,11 +189,6 @@ impl Saml {
     }
 
     // A hot path, a read of one field: no span.
-    pub(crate) fn browser(&self) -> &BrowserSso {
-        &self.browser
-    }
-
-    // A hot path, a read of one field: no span.
     pub(crate) fn deps(&self) -> &FamilyDeps {
         &self.shared.deps
     }

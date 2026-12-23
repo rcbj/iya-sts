@@ -132,9 +132,14 @@ pub(super) fn with_endpoints(mut body: Json, asked: &Asked<'_>) -> Json {
     let rows: Vec<Json> = ENDPOINTS
         .iter()
         .map(|(name, route, methods)| {
+            // `urlOf()`: a parameter is `{sp}` in an address.
+            let address = match route.split_once(':') {
+                Some((path, name)) => format!("{path}{{{name}}}"),
+                None => route.to_string(),
+            };
             json!({
                 "name": name, "methods": methods, "route": route,
-                "url": format!("{}{route}", asked.base),
+                "url": format!("{}{address}", asked.base),
             })
         })
         .collect();

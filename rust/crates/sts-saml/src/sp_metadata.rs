@@ -1293,7 +1293,9 @@ pub fn merge_refusal(mine: &Json, theirs: &Json) -> Json {
         row[name].as_str().unwrap_or_default().to_string()
     };
     let (a, b) = (text(mine, "lastAt"), text(theirs, "lastAt"));
-    let later = if a > b || (a == b && mine.to_string() >= theirs.to_string()) {
+    // Any order the two nodes agree on.
+    let (own, other) = (mine.to_string(), theirs.to_string());
+    let later = if a > b || (a == b && own >= other) {
         mine
     } else {
         theirs
