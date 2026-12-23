@@ -25,13 +25,6 @@ model AgentPortalPaging {
   `total`?: integer;
 }
 
-@js(#{`description`:"One approval task."})
-model AgentPortalTaskRow {
-  `id`?: string;
-  `summary`?: string;
-  `at`?: string;
-}
-
 @js(#{`description`:"One transaction an agent asks this person to approve."})
 model AgentPortalApprovalRow {
   `id`?: string;
