@@ -777,6 +777,8 @@ async function doors(w, agent) {
       TYPE + 'jwt', w.audience, '', '') });
     return { status: r.status, text: await r.text() };
   };
+  await kit.admin(BASE, '/applications/add', { application: w.tool,
+    attribute: 'wstrustAppliesTo', value: w.audience });
   const credential = await ws(txn);
   const person = await ws(mine);
   job.check('7. it is no WS-Trust credential, where the person\'s token is',

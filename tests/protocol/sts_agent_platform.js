@@ -104,6 +104,7 @@ async function setUp() {
       oauthConfidential: 'TRUE',
       oauthTokenEndpointAuthMethod: 'client_secret_post',
       oauthAllowedScope: [state.world.scope],
+      oauthDelegatedPermission: [state.world.scope],
       oauthGrantType: [platforms.GRANT,
         'urn:ietf:params:oauth:grant-type:token-exchange'],
       oauthAssertionIssuer: [state.outside.issuer],

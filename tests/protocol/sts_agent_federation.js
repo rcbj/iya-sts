@@ -28,6 +28,7 @@ const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const exchanges = require('./agent_exchange_kit.js');
 const platforms = require('./agent_platform_kit.js');
+const facts = require('./service_facts.js');
 const chain = require('./token_exchange_chain_kit.js');
 
 let appconfig;
@@ -115,7 +116,11 @@ async function main() {
     assert.ok(typed.status === HttpStatus.BAD_REQUEST &&
       !typed.json.access_token, typed.text.slice(0, 300));
   });
-  await kit.refusedAs(second.base, 'STS-AGENT-0602', function () {
+  // Product verifies every subject_token first, and development reads one it
+  // cannot verify and holds it to whose client presents it.
+  const product = await facts.isProduct(second.base + '/admin-api');
+  await kit.refusedAs(second.base, product ? 'STS-OAUTH-0555'
+    : 'STS-AGENT-0602', function () {
     return present({ grant_type: exchanges.EXCHANGE,
       subject_token: first.token,
       subject_token_type: exchanges.TYPE + 'access_token' });

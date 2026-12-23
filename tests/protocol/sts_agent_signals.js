@@ -34,11 +34,13 @@
 
 const assert = require("assert");
 const http = require("http");
+const https = require("https");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_agent_signals");
 const facts = require("./service_facts.js");
 const HttpStatus = require('../../common/http_status');
 const exchange = require("./agent_exchange_kit.js");
+const testCa = require("./outbound_test_ca.js");
 const kit = require("./agent_job_kit.js");
 const portalSignin = require("./portal_signin.js");
 const ssfRoles = require("./ssf_roles.js");
@@ -395,11 +397,12 @@ async function many(world, concerned) {
 }
 
 // ------------------------------------------------------ 4: a partner's word
-// The partner's transmitter: discovery, keys, a token, one poll stream.
-function partnerAt(tx) {
+// The partner's transmitter: discovery, keys, a token, one poll stream. With
+// `tls` it is asked over https.
+function partnerAt(tx, tls) {
   log.debug("Entering partnerAt().");
   log.debug("Leaving partnerAt().");
-  return http.createServer(function (req, res) {
+  const answered = function (req, res) {
     const path = new URL(req.url, "http://x").pathname;
     const answers = {
       "/jwks": { keys: [Object.assign(TX_KEY.publicKey.export(
@@ -424,7 +427,27 @@ function partnerAt(tx) {
                     { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     });
-  });
+  };
+  return tls ? https.createServer(tls, answered) : http.createServer(answered);
+}
+
+// What the partner needs to be dialled in product: https, a certificate the
+// realm is told to trust, and its host on the realm's list. Null in
+// development, where it is asked in the clear.
+async function trusted(world) {
+  log.debug("Entering trusted().");
+  if (!await facts.isProduct(world.base + "/admin-api")) {
+    log.debug("Leaving trusted(). Development.");
+    return null;
+  }
+  const ca = await testCa.makeCa();
+  const file = testCa.publishCa(ca);
+  assert.ok(file, testCa.skipReason());
+  await K.set(world.realm, "federation.outboundCaFile", file);
+  await K.set(world.realm, "security.outboundAllowedHosts",
+              K.HOST + ",private,loopback");
+  log.debug("Leaving trusted().");
+  return testCa.listenerCertificate(ca, K.HOST);
 }
 
 async function partnerSays(world, tx, agent, over, key) {
@@ -451,11 +474,12 @@ async function compromise(world, concerned) {
   log.debug("Entering compromise().");
   log.info("=== 4. a partner reports an agent compromised ===");
   const tx = { polls: [], root: "", iss: "" };
-  const server = partnerAt(tx);
+  const tls = await trusted(world);
+  const server = partnerAt(tx, tls);
   await new Promise(function (resolve) {
     server.listen(0, "0.0.0.0", resolve);
   });
-  tx.root = "http://" + K.HOST + ":" + server.address().port;
+  tx.root = (tls ? "https://" : "http://") + K.HOST + ":" + server.address().port;
   tx.iss = tx.root + "/partner";
   try {
     const agent = await world.agent("hit");

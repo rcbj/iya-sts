@@ -32,6 +32,7 @@ const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const exchanges = require('./agent_exchange_kit.js');
 const platforms = require('./agent_platform_kit.js');
+const facts = require('./service_facts.js');
 const chain = require('./token_exchange_chain_kit.js');
 
 let appconfig;
@@ -128,11 +129,23 @@ async function refusals() {
   job.check('1. a subject nobody is linked to is nobody', function () {});
   await kit.admin(BASE, '/users/federation-link', {
     user: state.world.username, relationship: LOGIN, subject: SUBJECT });
+  // Product refuses a client that did not authenticate before it reads a
+  // grant, and development at the grant.
+  const product = await facts.isProduct(BASE + '/admin-api');
+  await kit.refusedAs(BASE, product ? 'STS-OAUTH-0019' : 'STS-AGENT-0621',
+    function () {
+      return redeem({}, { client_secret: '' });
+    }, function (r) {
+      return !r.json.access_token && (product
+        ? r.status === HttpStatus.UNAUTHORIZED &&
+          r.json.error === 'invalid_client'
+        : refused('invalid_grant')(r));
+    });
+  job.check('2. a grant whose client did not authenticate is refused',
+    function () {});
   const cases = [
     ['STS-AGENT-0621', 'from another agent\'s client', {}, {},
       state.other.client],
-    ['STS-AGENT-0621', 'whose client did not authenticate', {},
-      { client_secret: '' }],
     ['STS-AGENT-0623', 'naming another actor',
       { act: { sub: state.other.client } }],
     ['STS-AGENT-0623', 'naming the agent by its local identifier',

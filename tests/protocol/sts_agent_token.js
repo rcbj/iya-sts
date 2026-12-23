@@ -1011,10 +1011,13 @@ async function heldNow() {
     refresh_token: paid.json.refresh_token }), 'the payment\'s refresh');
   const payOnly = issued(await ask(PAY, AUDIENCE), 'the payment alone');
   const full = await introspect(paid.json.access_token);
-  const renews = await introspect(paid.json.refresh_token);
+  // Its own client asks about a refresh token: no API is told of one.
+  const renews = await introspect(paid.json.refresh_token, false,
+                                  agent.client);
   await member(false, PAYER);
   const narrowed = await introspect(paid.json.access_token);
-  const renewsLess = await introspect(paid.json.refresh_token);
+  const renewsLess = await introspect(paid.json.refresh_token, false,
+                                      agent.client);
   const emptied = await introspect(payOnly, true);
   await member(false, KEEPER);
   const shutOut = await introspect(renewed.json.access_token, true);

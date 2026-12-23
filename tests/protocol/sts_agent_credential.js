@@ -131,6 +131,10 @@ async function test() {
   const client = await R.client('agent');
   const agent = await kit.agent(R.base, owner.username, client, 'tours');
   await kit.host(R.base, owner.dn, client);
+  await kit.admin(R.base, '/applications/create', { identifier: 'agvc-api',
+    kind: 'oauth2-client', name: 'agvc-api', protocols: ['oauth2'],
+    fields: { oauthClientId: ['agvc-api'],
+              oauthAudience: ['https://a.example.com'] } });
   const relationship = await kit.delegate(R.base, other.dn, agent.urn,
     owner.dn, { scopes: ['openid'], heldScopes: ['openid'],
       audiences: ['https://a.example.com'] });

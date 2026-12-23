@@ -274,6 +274,11 @@ async function setUp() {
   await kit.admin(BASE, '/xacml/import-alfa', { name: 'aga-open',
                                                 alfa: OPEN });
   await kit.admin(BASE, '/xacml/set-root', { name: 'aga-open' });
+  // The API its delegations are for.
+  await kit.admin(BASE, '/applications/create', { identifier: 'aga-api-' +
+    STAMP, kind: 'oauth2-client', name: 'aga-api-' + STAMP,
+  protocols: ['oauth2'], fields: { oauthClientId: ['aga-api-' + STAMP],
+    oauthAudience: [API] } });
   world.a = await readyAgent('a', ALICE, world.alice);
   log.debug('Leaving setUp().');
 }
