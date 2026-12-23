@@ -55,6 +55,8 @@ interface SelfSignedDeps {
   sessions(): Json;
   approvals(): Json;
   standing(): Json;
+  /** The username behind a subject, or empty. */
+  nameFor(sub: string): string;
   now(): number;
 }
 
