@@ -38,6 +38,7 @@ const HttpStatus = require('../common/http_status');
 const ownership = require('../common/ownership');
 const realms = require('../common/realms');
 const api = require('../mgmt-api/agent_holds_api');
+const { gated } = require('./tools/agent_callers');
 
 const log = require('bunyan').createLogger({ name: 'agent_hold_operators',
   level: process.env.LOG_LEVEL || 'info' });
@@ -65,7 +66,7 @@ async function call(action, body, name, scopes, claims) {
   const out = { status: 0, body: null };
   const res = {
     locals: {
-      apiCaller: { name: name, kind: 'person', scopes: scopes },
+      apiCaller: gated({ name: name, kind: 'person', scopes: scopes }),
       apiTokenClaims: Object.assign({ username: name }, claims || {})
     },
     status: function (code) {
@@ -174,10 +175,12 @@ async function never(t, cast, id) {
     forbidden(t, await call('restore', { holdId: own }, 'opal', OWNS), OWN,
       '3. an operator does not restore the hold on themselves');
     t.check(isHeld(own), '3. and it stands');
-    const lifted = await call('restore', { holdId: own }, 'opal',
-      ['admin:read', 'admin:write']);
+    const admin = ['admin:read', 'admin:write'];
+    forbidden(t, await call('restore', { holdId: own }, 'opal', admin), OWN,
+      '3. nor as an administrator');
+    const lifted = await call('restore', { holdId: own }, 'nell', admin);
     t.check(lifted.status === HttpStatus.OK && !isHeld(own),
-      '3. an administrator does', JSON.stringify(lifted));
+      '3. another administrator does', JSON.stringify(lifted));
   }
   log.debug('Leaving never().');
 }
@@ -186,6 +189,7 @@ function policy(t, cast) {
   log.debug('Entering policy().');
   t.log.info('=== 4. the access-control policy ===');
   const accessPep = require('../xacml/xacml_access_pep');
+  const administration = require('../common/agent_administration');
   const templates = require('../xacml/xacml_templates');
   const allowed = function (answers, name, action, host, roles) {
     const pep = new accessPep.XacmlAccessPep(
@@ -195,16 +199,18 @@ function policy(t, cast) {
     pep.accessPolicy = function () {
       return { policy: built.policy, name: 'test', builtIn: true };
     };
-    const read = action === 'read';
-    return pep.decide({ resource: 'management-api',
-      action: read ? 'read' : 'write',
-      requiredRoles: [read ? 'ADMIN_READ' : 'ADMIN_WRITE'],
-      subject: { name: 'sts-user-portal', authenticated: true,
-        roles: roles || ['OWNER_READ', 'OWNER_WRITE'], sessionId: null },
-      ownedObject: { kind: 'agent-host', id: host || cast.host,
-        action: action, attributes: [],
-        requiredRole: read ? 'OWNER_READ' : 'OWNER_WRITE',
-        person: name } }).allowed;
+    const asker = new administration.AgentAdministration(Object.assign(
+      administration.AgentAdministration.defaultDeps(), {
+        check: function (question) {
+          return pep.decide(question);
+        } }));
+    const id = host === undefined ? cast.host : host;
+    const caller = asker.describe({ name: name, kind: 'person',
+      standing: administration.AgentAdministration.standingOf(
+        roles || ['OWNER_READ', 'OWNER_WRITE'], false) });
+    return asker.decide(Object.assign({ kind: 'agent-hold', id: id,
+      act: action, caller: caller },
+    asker.objectFacts(caller, 'agent-hold', id))) === null;
   };
   ['read', 'place', 'restore'].forEach(function (action) {
     t.check(allowed({}, 'opal', action) && allowed({}, 'omar', action),

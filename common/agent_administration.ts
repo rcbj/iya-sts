@@ -107,7 +107,8 @@ const NEEDS_WRITE: [string, string] = ['STS-AGENT-0071',
 const NEEDS_SECURITY: [string, string] = ['STS-AGENT-0514',
   'This operation needs admin:security.'];
 const NO_OPERATOR: [string, string] = ['STS-AGENT-0064',
-  'An operator cannot change the owner, the sponsor, or the operators.'];
+  'An operator cannot change the owner, the deputy, the sponsor, the ' +
+  'operators, or what the agent may never do or needs an approval for.'];
 const NOT_YOURS: [string, string] = ['STS-AGENT-0499',
   'No such request waits for you.'];
 
@@ -133,6 +134,8 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
     'agent': REGISTER,
     'operator-owner': NO_OPERATOR,
     'operator-operators': NO_OPERATOR,
+    'operator-limits': NO_OPERATOR,
+    'owner-only': NO_OPERATOR,
     'quarantine': ['STS-AGENT-0700', 'The agent is in quarantine. Only an ' +
       'administrator can change it or lift the quarantine.'],
     'internal-client': ['STS-AGENT-0371',
@@ -293,15 +296,16 @@ class AgentAdministration {
   }
 
   /**
-   * Whether a token was issued to somebody acting for its subject.
+   * Whether a token was issued on an agent's delegation. A client that is
+   * no agent and acts for a person (`act`, RFC 8693) is not one: the
+   * management API takes its token as the person's, as it always has.
    *
    * @param claims - the verified claims
-   * @returns true when it names an actor, an agent or a delegation
+   * @returns true when it names an agent or a delegation
    */
   static delegated(claims: Json): boolean {
     log.debug("Entering AgentAdministration.delegated().");
-    const yes = !!(claims && (claims.act || claims.sts_agent ||
-      claims.relationshipId));
+    const yes = !!(claims && (claims.sts_agent || claims.relationshipId));
     log.debug("Leaving AgentAdministration.delegated(). " + yes);
     return yes;
   }
@@ -402,7 +406,8 @@ class AgentAdministration {
       const claims = locals.apiTokenClaims || null;
       const application = gate.kind === 'application';
       const out = this.describe({ name: gate.name || gate.clientId,
-        kind: gate.kind, sub: gate.sub, clientId: gate.clientId,
+        kind: gate.kind,
+        sub: (claims && claims.sub) || gate.sub, clientId: gate.clientId,
         realm: gate.realm, parties: AgentAdministration.partiesOf(claims),
         delegated: AgentAdministration.delegated(claims),
         standing: AgentAdministration.standingOf(gate.roles || [],
@@ -497,7 +502,8 @@ class AgentAdministration {
       sub: row.sub || (row.claims && row.claims.sub),
       clientId: row.clientId,
       parties: AgentAdministration.partiesOf(row.claims),
-      delegated: row.delegated === true ||
+      // In the portal nobody acts for the person, agent or not.
+      delegated: row.delegated === true || !!(row.claims && row.claims.act) ||
         AgentAdministration.delegated(row.claims),
       standing: ['person'], door: 'portal' });
     log.debug("Leaving AgentAdministration.fromPortal().");

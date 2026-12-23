@@ -51,6 +51,7 @@ model AgentDelegation {
   cn?: string;
 
   // OID 1717.
+  @protectedField(#{why: "It decides whose authority is passed on."})
   @attr(#{
     kind: "single",
     what: "Who delegated. A person DN, a group DN, an application DN, an agent id urn:uuid, or a DN directly under ou=agents."
@@ -58,6 +59,7 @@ model AgentDelegation {
   stsDelegationDelegator?: string;
 
   // OID 1718.
+  @protectedField(#{why: "It decides who may use it."})
   @attr(#{
     kind: "single",
     what: "Who received the delegation, in the same forms as the delegator. The reverse order is a different relationship."
@@ -65,6 +67,7 @@ model AgentDelegation {
   stsDelegationDelegate?: string;
 
   // OID 1719.
+  @protectedField(#{why: "It decides who answers for it."})
   @attr(#{
     kind: "single",
     what: "The sponsor. A person, a group, or an application. Not an agent."
@@ -72,6 +75,7 @@ model AgentDelegation {
   stsDelegationSponsor?: string;
 
   // OID 1720.
+  @protectedField(#{why: "A bound of what is passed on."})
   @attr(#{
     kind: "multi",
     what: "A scope the relationship allows. A child cannot add one. Empty allows nothing."
@@ -79,6 +83,7 @@ model AgentDelegation {
   stsDelegationScope?: string[];
 
   // OID 1721.
+  @protectedField(#{why: "A bound of what is passed on."})
   @attr(#{
     kind: "multi",
     what: "An audience the relationship allows. A child cannot add one."
@@ -86,6 +91,7 @@ model AgentDelegation {
   stsDelegationAudience?: string[];
 
   // OID 1722.
+  @protectedField(#{why: "A bound of what is passed on."})
   @attr(#{
     kind: "multi",
     what: "A resource the relationship allows. A child cannot add one."
@@ -93,6 +99,7 @@ model AgentDelegation {
   stsDelegationResource?: string[];
 
   // OID 1723.
+  @protectedField(#{why: "A bound of what is passed on."})
   @attr(#{
     kind: "multi",
     what: "An operation the relationship allows. A child cannot add one."
@@ -100,6 +107,7 @@ model AgentDelegation {
   stsDelegationOperation?: string[];
 
   // OID 1724.
+  @protectedField(#{why: "A bound of how far it is passed on."})
   @attr(#{
     kind: "single",
     what: "How many hops this relationship may still cover, including itself. A human-to-agent grant defaults to 1. A child cannot exceed the parent's remaining depth."
@@ -107,6 +115,7 @@ model AgentDelegation {
   stsDelegationDepth?: DirectoryInteger;
 
   // OID 1725.
+  @protectedField(#{why: "A bound of how long it may be used."})
   @attr(#{
     kind: "single",
     what: "When the relationship expires, as an ISO-8601 instant. A grant with none is refused. A child cannot outlast the parent."
@@ -114,6 +123,7 @@ model AgentDelegation {
   stsDelegationExpiresAt?: string;
 
   // OID 1726.
+  @protectedField(#{why: "It decides whether it may be used."})
   @attr(#{
     kind: "single",
     what: "The stored status: active, suspended, or revoked. An agent's lifecycle does not change it."
@@ -121,6 +131,7 @@ model AgentDelegation {
   stsDelegationStatus?: string;
 
   // OID 1727.
+  @protectedField(#{why: "The record of who changed the status."})
   @attr(#{
     kind: "single",
     what: "The status history, as one JSON value: at, act, from, and to. Not inferred from an agent."
@@ -128,6 +139,7 @@ model AgentDelegation {
   stsDelegationHistory?: DirectoryJson;
 
   // OID 1728.
+  @protectedField(#{why: "It decides which delegation bounds it."})
   @attr(#{
     kind: "single",
     what: "The parent relationship's id, or absent on a root. Revoking the parent revokes every child."
@@ -135,6 +147,7 @@ model AgentDelegation {
   stsDelegationParent?: string;
 
   // OID 1729.
+  @protectedField(#{why: "It decides who it may be passed on to."})
   @attr(#{
     kind: "multi",
     what: "An agent a further delegation may name. It may be named before it is registered; a delegation to it is refused until it is. A child cannot add one, and cannot name a delegate that is not here."
@@ -142,6 +155,7 @@ model AgentDelegation {
   stsDelegationDownstream?: string[];
 
   // OID 1730.
+  @protectedField(#{why: "It decides whether a person has to approve a use."})
   @attr(#{
     kind: "single",
     what: "The approval the relationship requires: none, ciba, or webauthn. A child cannot weaken it."
@@ -164,6 +178,7 @@ model AgentDelegation {
   stsDelegationOperationClass?: string[];
 
   // OID 1731.
+  @protectedField(#{why: "A bound of when it may be used."})
   @attr(#{
     kind: "single",
     what: "The earliest instant the relationship may be used, or absent. A child cannot start earlier than the parent."

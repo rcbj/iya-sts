@@ -194,7 +194,8 @@ async function refusedAs(base, code, fn, refused) {
     }
   }
   assert.ok(after > before, 'no new audit row carries ' + code + ' (' +
-    before + ' before, ' + after + ' after)');
+    before + ' before, ' + after + ' after): ' + r.status + ' ' +
+    r.text.replace(/\s+/g, ' ').slice(0, 300));
   log.debug('Leaving refusedAs().');
   return r;
 }

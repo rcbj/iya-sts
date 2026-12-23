@@ -28,6 +28,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import HttpStatus = require('../common/http_status');
+import AgentDoor = require('./agent_door');
 
 type Json = any;
 
@@ -35,6 +36,8 @@ interface AgentStandingApiDeps {
   log: typeof helpers.log;
   parseBody: typeof helpers.parseBody;
   errorCodes: typeof errorCodes;
+  // Who may ask, which the access-control policy decides.
+  door: { admit(req: Json, res: Json, asked: Json): Json | null };
   // Lazily: requiring the register here would build it while this loads.
   loadStanding(): Json;
 }
@@ -74,6 +77,7 @@ class AgentStandingApi {
       log: helpers.log,
       parseBody: helpers.parseBody,
       errorCodes: errorCodes,
+      door: new AgentDoor(AgentDoor.defaultDeps()),
       loadStanding: function (): Json {
         return require('../common/agent_standing');
       }
@@ -132,8 +136,14 @@ class AgentStandingApi {
     const { log, errorCodes: codes } = this.deps;
     log.debug("Entering AgentStandingApi.act(). " + action);
     const body = this.deps.parseBody(req) || {};
-    const caller = (res.locals && res.locals.apiCaller) || {};
-    const actor = String(caller.name || caller.clientId || '').slice(0, 256);
+    const caller = this.deps.door.admit(req, res, { kind: 'agent-standing',
+      id: String(body.id || ''), act: action,
+      refusedAs: 'agent.administration.refused' });
+    if (!caller) {
+      log.debug("Leaving AgentStandingApi.act(). Not admitted.");
+      return;
+    }
+    const actor = caller.name;
     const standing = this.deps.loadStanding();
     let result: Json;
     if (action === 'revoke') {

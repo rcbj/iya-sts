@@ -29,6 +29,7 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import ModelZod = require('../common/model_zod');
+import PortalAgentDoor = require('./portal_agent_door');
 import PortalProperties = require('./properties');
 import HttpStatus = require('../common/http_status');
 
@@ -237,47 +238,31 @@ class PortalAgentApprovals {
   }
 
   /**
-   * Whether the caller's token is a person's own. A register that cannot
-   * say which client is an agent's is a no.
+   * What the sign-on session proved, for the policy's rule about approvals.
+   * No session proves nothing.
    *
-   * @param caller - the gate's caller
-   * @returns true for a person signed in through an ordinary client
-   */
-  private isPersonsOwn(caller: AccountCaller): boolean {
-    const { log } = this.deps;
-    log.debug("Entering PortalAgentApprovals.isPersonsOwn().");
-    let yes = false;
-    try {
-      const owner = caller.clientId
-        ? this.deps.agents().agentForOauthClient(caller.clientId) : null;
-      yes = !!owner && owner.ok === true && !owner.agentId &&
-        caller.delegated === false;
-    } catch (e) {
-      log.debug("Caught in PortalAgentApprovals.isPersonsOwn(): " +
-        ((e && (e as Error).message) || e));
-    }
-    log.debug("Leaving PortalAgentApprovals.isPersonsOwn(). " + yes);
-    return yes;
-  }
-
-  /**
-   * The sign-in an approval needs, or null when the session proved it.
-   *
-   * @param request - the request, as `requestFor()` answers it
    * @param signOn - the sign-on session behind the token, or null
-   * @returns `{ acrValues, prompt, maxAge }`, or null
+   * @returns `{ age, limit, classes }`
    */
-  private signInNeeded(request: Json, signOn: Json): Json {
+  private signIn(signOn: Json):
+      { age: number | null, limit: number, classes: string[] } {
     const { log } = this.deps;
-    log.debug("Entering PortalAgentApprovals.signInNeeded().");
-    const acr = request.approval === 'webauthn' ? ['phr'] : [];
-    const maxAge = this.deps.setting('agents.approvalAuthenticationAgeS');
-    // No session proves nothing, whatever the policy asks.
-    const met = !!signOn && this.deps.stepUp().assessSession(
-      { acrValues: acr, maxAge: maxAge }, signOn).met === true;
-    log.debug("Leaving PortalAgentApprovals.signInNeeded(). " + !met);
-    return met ? null
-      : { acrValues: acr.join(' '), prompt: 'login', maxAge: maxAge };
+    log.debug("Entering PortalAgentApprovals.signIn().");
+    const limit = this.deps.setting('agents.approvalAuthenticationAgeS');
+    const out = { age: null as number | null, limit: limit,
+      classes: [] as string[] };
+    if (signOn) {
+      const steps = this.deps.stepUp();
+      const elapsed = steps.assessSession({ acrValues: [], maxAge: limit },
+        signOn).elapsed;
+      out.age = Number.isFinite(elapsed) ? elapsed : null;
+      if (steps.assessSession({ acrValues: ['phr'], maxAge: null },
+        signOn).met === true) {
+        out.classes.push('phr');
+      }
+    }
+    log.debug("Leaving PortalAgentApprovals.signIn().");
+    return out;
   }
 
   /**
@@ -286,21 +271,26 @@ class PortalAgentApprovals {
    * @param ctx - the account API's helpers
    * @param res - the response
    * @param caller - the signed-in person
+   * @param who - them, as the policy is asked about them
    * @param id - the standing approval
    * @returns the answer
    */
   private async revoke(ctx: AccountContext, res: Json,
-                       caller: AccountCaller, id: string):
+                       caller: AccountCaller, who: Json, id: string):
                        Promise<unknown> {
     const { log } = this.deps;
     log.debug("Entering PortalAgentApprovals.revoke().");
-    const mine = this.repeating(caller.username).some(
-      function (row: Json): boolean {
-        return row.id === id;
-      });
-    // What is somebody else's is not there, for this person.
-    const done = await this.deps.standing().revoke(mine ? id : '',
-      caller.username);
+    const row = this.repeating(caller.username).filter(
+      function (one: Json): boolean {
+        return one.id === id;
+      })[0];
+    if (!PortalAgentDoor.admit(ctx, res, { kind: 'agent-standing', id: id,
+      act: 'revoke', caller: who, relations: !row ? [] :
+        [row.chosenBy === caller.username ? 'giver' : 'held-person'] })) {
+      log.debug("Leaving PortalAgentApprovals.revoke(). Not permitted.");
+      return undefined;
+    }
+    const done = await this.deps.standing().revoke(id, caller.username);
     if (done.ok !== true) {
       log.debug("Leaving PortalAgentApprovals.revoke(). Refused.");
       const code = ctx.errorCodes.codeOf(done) || 'STS-AGENT-0206';
@@ -348,27 +338,39 @@ class PortalAgentApprovals {
                        Promise<unknown> {
     const { log } = this.deps;
     log.debug("Entering PortalAgentApprovals.answer().");
-    if (!this.isPersonsOwn(caller)) {
-      log.debug("Leaving PortalAgentApprovals.answer(). An agent's token.");
-      return ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-AGENT-0504',
-        'An agent cannot answer. Sign in to the user portal yourself.');
+    const who = PortalAgentDoor.who(caller);
+    if (!PortalAgentDoor.admit(ctx, res, { kind: 'agent-approval', id: '',
+      act: 'list', caller: who })) {
+      log.debug("Leaving PortalAgentApprovals.answer(). Not a person's.");
+      return undefined;
     }
     if (body.action === 'revoke') {
       log.debug("Leaving PortalAgentApprovals.answer(). A revocation.");
-      return this.revoke(ctx, res, caller, body.id);
+      return this.revoke(ctx, res, caller, who, body.id);
     }
     const approvals = this.deps.approvals();
     const approve = body.action === 'approve';
-    const request = approve
-      ? approvals.requestFor(body.id, caller.username) : null;
-    const needed = request ? this.signInNeeded(request, caller.signOn)
-      : null;
-    if (needed) {
-      log.debug("Leaving PortalAgentApprovals.answer(). Sign in again.");
-      return ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-AGENT-0503',
+    // Null is a request that is not theirs, is over or was answered, and
+    // the engine below says which.
+    const request = approvals.requestFor(body.id, caller.username);
+    const acr = request && request.approval === 'webauthn' ? 'phr' : '';
+    const signIn = this.signIn(caller.signOn);
+    if (request && !PortalAgentDoor.admit(ctx, res, {
+      kind: 'agent-approval', id: request.id, caller: who,
+      act: approve ? 'approve'
+        : (request.state === 'approved' ? 'withdraw' : 'deny'),
+      relations: ['approver'], state: [request.state],
+      approval: request.approval, signIn: signIn,
+      codes: { 'sign-in': ['STS-AGENT-0503',
         'Approving this transaction needs a recent sign-in' +
-        (needed.acrValues ? ' with a passkey or a security key' : '') +
-        '. Sign in again, then approve it.', { stepUp: needed });
+        (acr ? ' with a passkey or a security key' : '') +
+        '. Sign in again, then approve it.'] }
+    }, function (code: string): Json {
+      return code !== 'STS-AGENT-0503' ? {} : { stepUp: {
+        acrValues: acr, prompt: 'login', maxAge: signIn.limit } };
+    })) {
+      log.debug("Leaving PortalAgentApprovals.answer(). Not permitted.");
+      return undefined;
     }
     const proved = this.deps.authn().sessionView(caller.signOn || {});
     const answered = await approvals.answer(body.id, caller.username,
@@ -415,8 +417,9 @@ class PortalAgentApprovals {
         handler: function (req, res, caller, input): unknown {
           const query = (input && input.query) ||
             (req && req.query) || {};
-          return ctx.json(res, 200,
-            self.page(caller, query));
+          return PortalAgentDoor.admit(ctx, res, { kind: 'agent-approval',
+            id: '', act: 'list', caller: PortalAgentDoor.who(caller) })
+            ? ctx.json(res, 200, self.page(caller, query)) : undefined;
         } },
       { method: 'POST', path: ctx.BASE + '/agent-approvals',
         operationId: 'answerAgentApproval',

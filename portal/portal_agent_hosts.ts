@@ -12,20 +12,16 @@
 // `/portal/agent-hosts/host?id=`. The id is the query the portal
 // router already forwards. There is no second router.
 //
-// THE ACCOUNT API IS THE ONLY DOOR, and the person is the token's
-// subject. Creating, deleting and renaming are not done here. A
-// security-administrator policy (enabled, policy, standing) is not
-// edited here. An owner changes operators, other roles, and owners
-// except the last owner. An operator cannot assign operators. Those
-// two refusals are the host store's, on the directory DNs already
-// stored on the host. This module does not set `administrator`, so a
-// realm administrator who is not an owner does not change a host
-// through the portal.
+// THE ACCOUNT API IS THE ONLY DOOR, and the person is the token's subject.
+// WHAT THEY MAY DO IS THE ACCESS-CONTROL POLICY'S (`portal_agent_door.ts`):
+// an owner changes the operators, the roles and the owners, and never leaves
+// a host with none or with only themselves; an operator changes neither
+// list; nobody creates, deletes, renames or binds a host here, or sets what
+// a Security Administrator decides. The caller is never an administrator
+// here, so one who is not an owner does not change a host in the portal.
 //
-// An email, a role claimed in the body, and a host id that is not the
-// id on the record are not authority. The person's DN comes from the
-// directory (`groupsOfUser`), or from `caller.dn` when the directory
-// has not answered one. A DN under `ou=agents` does not administer.
+// An email, a role claimed in the body, and a host id that is not the id on
+// the record are not authority. Who the person is comes from the directory.
 //
 // The store is constructed for the handler. The default is the process
 // singleton. A test passes its own instance.
@@ -34,6 +30,7 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import ModelZod = require('../common/model_zod');
+import PortalAgentDoor = require('./portal_agent_door');
 import PortalProperties = require('./properties');
 
 type Json = any;
@@ -42,14 +39,6 @@ type AccountContext = import('../types/account-api').AccountContext;
 type AccountCaller = import('../types/account-api').AccountCaller;
 
 const PER_PAGE = PortalProperties.PER_PAGE;
-
-const NOT_PORTAL = 'Creating, deleting, and renaming a host are ' +
-  'not done from the portal.';
-
-const STANDING = 'Only a security administrator can set standing ' +
-  'approval.';
-
-const NOT_ADMIN = 'An agent does not administer the register.';
 
 const NAME_HOST = 'Name the host.';
 
@@ -60,34 +49,7 @@ const NAME_CALLER = 'Name the caller.';
 interface HostDeps {
   log: { debug(message: string): void };
   hosts: () => Json;
-  directory: () => Json;
   errorCodes: { codeOf(target: object): string };
-}
-
-interface Who {
-  dn: string;
-  groups: string[];
-  username: string;
-  sub: string;
-  realm: string;
-  agent: boolean;
-}
-
-// A DN as the directory compares it. Case and the spaces around a
-// comma do not matter.
-function dnKey(dn: unknown): string {
-  helpers.log.debug("Entering dnKey().");
-  helpers.log.debug("Leaving dnKey().");
-  return String(dn || '').trim().toLowerCase().replace(/\s*,\s*/g, ',');
-}
-
-// A distinguished name under ou=agents. A bare username is not one.
-function agentDn(dn: string): boolean {
-  helpers.log.debug("Entering agentDn().");
-  const key = dnKey(dn);
-  const yes = /(^|,)ou=agents(,|$)/.test(key);
-  helpers.log.debug("Leaving agentDn(). " + yes);
-  return yes;
 }
 
 function querySchema(operationId: string, names: string[]): Json {
@@ -167,56 +129,8 @@ class PortalAgentHosts {
         helpers.log.debug("Leaving hosts().");
         return require('../common/agent_hosts');
       },
-      directory: function directory(): Json {
-        helpers.log.debug("Entering directory().");
-        helpers.log.debug("Leaving directory().");
-        return require('../ldap/ldap_server');
-      },
       errorCodes: require('../common/error_codes')
     };
-  }
-
-  /**
-   * Who the token is, as directory DNs. The body is not read.
-   *
-   * @param caller - the signed-in person
-   * @returns the DN, the groups, and whether that DN is an agent
-   */
-  private who(caller: AccountCaller | null): Who {
-    const { log } = this.deps;
-    log.debug("Entering PortalAgentHosts.who().");
-    const out: Who = {
-      dn: '', groups: [], username: '', sub: '', realm: '',
-      agent: false
-    };
-    if (!caller) {
-      log.debug("Leaving PortalAgentHosts.who(). Nobody.");
-      return out;
-    }
-    out.username = String(caller.username || '');
-    out.sub = String(caller.sub || '');
-    out.realm = String(caller.realm || '');
-    let found: Json = null;
-    try {
-      found = this.deps.directory().groupsOfUser(out.username) || {};
-    } catch (e) {
-      log.debug("Caught in PortalAgentHosts.who(): " +
-        ((e && e.message) || e));
-      found = {};
-    }
-    if (found && found.dn) {
-      out.dn = String(found.dn);
-    } else if ((caller as Json).dn) {
-      out.dn = String((caller as Json).dn);
-    }
-    if (found && Array.isArray(found.groups)) {
-      out.groups = found.groups.map(function (one: Json): string {
-        return String((one && one.dn) || '');
-      }).filter(Boolean);
-    }
-    out.agent = agentDn(out.dn);
-    log.debug("Leaving PortalAgentHosts.who().");
-    return out;
   }
 
   /**
@@ -245,55 +159,45 @@ class PortalAgentHosts {
   }
 
   /**
-   * Whether any DN on the host is the person or a group they are in.
-   *
-   * @param person - `who()`
-   * @param values - the DNs on the host
-   * @returns whether one matches
-   */
-  private named(person: Who, values: unknown): boolean {
-    const { log } = this.deps;
-    log.debug("Entering PortalAgentHosts.named().");
-    const keys = [dnKey(person.dn)].concat(
-      (person.groups || []).map(dnKey)).filter(Boolean);
-    const list = Array.isArray(values) ? values : [];
-    let yes = false;
-    for (let i = 0; i < list.length && !yes; i += 1) {
-      if (keys.indexOf(dnKey(list[i])) >= 0) {
-        yes = true;
-      }
-    }
-    log.debug("Leaving PortalAgentHosts.named(). " + yes);
-    return yes;
-  }
-
-  /**
    * `owner`, `operator`, `both`, or `''` when the person is neither.
-   * A realm on both sides that differs is neither.
    *
-   * @param person - `who()`
+   * @param person - the caller, as the policy is asked about them
    * @param host - the store's host
    * @returns the role
    */
-  private place(person: Who, host: Json): string {
+  private place(person: Json, host: Json): string {
     const { log } = this.deps;
     log.debug("Entering PortalAgentHosts.place().");
-    let role = '';
-    const otherRealm = person.realm && host && host.realm &&
-      person.realm !== host.realm;
-    if (!otherRealm && host) {
-      const owner = this.named(person, host.owners);
-      const operator = this.named(person, host.operators);
-      if (owner && operator) {
-        role = 'both';
-      } else if (owner) {
-        role = 'owner';
-      } else if (operator) {
-        role = 'operator';
-      }
-    }
+    const held: string[] = require('../common/agent_administration')
+      .relations(person, { owner: host.owners, operator: host.operators });
+    const role = held.length > 1 ? 'both' : (held[0] || '');
     log.debug("Leaving PortalAgentHosts.place(). " + role);
     return role;
+  }
+
+  /**
+   * Whether the person may do this to a host. The answer is already sent
+   * when they may not.
+   *
+   * @param ctx - the account API's helpers
+   * @param res - the response
+   * @param person - the caller, as the policy is asked about them
+   * @param id - the host
+   * @param act - the act
+   * @param attributes - what a change writes
+   * @returns whether they may
+   */
+  private admitted(ctx: AccountContext, res: Json, person: Json, id: string,
+                   act: string, attributes: string[] = []): boolean {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentHosts.admitted(). " + act);
+    const held = require('../common/agent_administration')
+      .objectFacts(person, 'agent-host', id);
+    const yes = PortalAgentDoor.admit(ctx, res, { kind: 'agent-host',
+      id: id, act: act, caller: person, relations: held.relations,
+      state: held.state, attributes: attributes });
+    log.debug("Leaving PortalAgentHosts.admitted(). " + yes);
+    return yes;
   }
 
   /**
@@ -320,28 +224,6 @@ class PortalAgentHosts {
   }
 
   /**
-   * The caller the store compares to the DNs on the record.
-   * `administrator` is never set: the portal is not the admin API.
-   *
-   * @param person - `who()`
-   * @returns the store's caller
-   */
-  private storeCaller(person: Who): Json {
-    const { log } = this.deps;
-    log.debug("Entering PortalAgentHosts.storeCaller().");
-    const out = {
-      dn: person.dn,
-      name: person.dn,
-      sub: person.sub,
-      administrator: false,
-      groups: person.groups.slice(),
-      realm: person.realm
-    };
-    log.debug("Leaving PortalAgentHosts.storeCaller().");
-    return out;
-  }
-
-  /**
    * The page number, at least 1.
    *
    * @param query - the operation's query
@@ -362,14 +244,13 @@ class PortalAgentHosts {
   /**
    * One page of the hosts whose owner or operator DNs name this person.
    *
-   * @param caller - the signed-in person
+   * @param person - the caller, as the policy is asked about them
    * @param query - `page`
    * @returns `{ kind, rows, paging }`
    */
-  private list(caller: AccountCaller | null, query: Json): Json {
+  private list(person: Json, query: Json): Json {
     const { log } = this.deps;
     log.debug("Entering PortalAgentHosts.list().");
-    const person = this.who(caller);
     const mine: Json[] = [];
     let reported: Json = { hosts: [] };
     try {
@@ -430,7 +311,11 @@ class PortalAgentHosts {
       log.debug("Leaving PortalAgentHosts.one(). No id.");
       return ctx.json(res, 200, { kind: 'host', host: null, role: '' });
     }
-    const person = this.who(caller);
+    const person = PortalAgentDoor.who(caller);
+    if (!this.admitted(ctx, res, person, id, 'read')) {
+      log.debug("Leaving PortalAgentHosts.one(). Not permitted.");
+      return undefined;
+    }
     let got: Json = { ok: false, errors: [NO_HOST] };
     try {
       got = this.deps.hosts().get(id);
@@ -445,49 +330,10 @@ class PortalAgentHosts {
         'STS-AGENT-0248', got.errors || [NO_HOST]);
     }
     const role = this.place(person, got.host);
-    if (!role) {
-      log.debug("Leaving PortalAgentHosts.one(). Not theirs.");
-      return ctx.refuse(res, 404, 'STS-AGENT-0248', NO_HOST);
-    }
     log.debug("Leaving PortalAgentHosts.one().");
     return ctx.json(res, 200, {
       kind: 'host', host: this.shown(got.host), role: role
     });
-  }
-
-  /**
-   * Whether the body tries to set a security-administrator policy.
-   *
-   * @param body - the parsed body
-   * @returns whether standing, enabled or policy was sent
-   */
-  private setsPolicy(body: Json): boolean {
-    const { log } = this.deps;
-    log.debug("Entering PortalAgentHosts.setsPolicy().");
-    const yes = Object.prototype.hasOwnProperty.call(body, 'enabled') ||
-      Object.prototype.hasOwnProperty.call(body, 'policy') ||
-      Object.prototype.hasOwnProperty.call(body, 'standing');
-    log.debug("Leaving PortalAgentHosts.setsPolicy(). " + yes);
-    return yes;
-  }
-
-  /**
-   * Whether the body tries to create, delete or rename.
-   *
-   * @param body - the parsed body
-   * @returns whether the portal does not do that act
-   */
-  private setsPortal(body: Json): boolean {
-    const { log } = this.deps;
-    log.debug("Entering PortalAgentHosts.setsPortal().");
-    const action = typeof body.action === 'string' ? body.action : '';
-    const yes = action === 'create' || action === 'delete' ||
-      action === 'rename' ||
-      Object.prototype.hasOwnProperty.call(body, 'displayName') ||
-      Object.prototype.hasOwnProperty.call(body, 'clientId') ||
-      Object.prototype.hasOwnProperty.call(body, 'spiffeIds');
-    log.debug("Leaving PortalAgentHosts.setsPortal(). " + yes);
-    return yes;
   }
 
   /**
@@ -510,30 +356,28 @@ class PortalAgentHosts {
       log.debug("Leaving PortalAgentHosts.update(). No caller.");
       return ctx.refuse(res, 400, 'STS-AGENT-0203', NAME_CALLER);
     }
-    const person = this.who(caller);
-    if (person.agent) {
-      log.debug("Leaving PortalAgentHosts.update(). An agent.");
-      return ctx.refuse(res, 403, 'STS-AGENT-0004', NOT_ADMIN);
-    }
     const body = (input && input.body) ||
       (req && req.body) || {};
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       log.debug("Leaving PortalAgentHosts.update(). No body.");
       return ctx.refuse(res, 400, 'STS-AGENT-0245', NAME_HOST);
     }
-    if (this.setsPolicy(body)) {
-      log.debug("Leaving PortalAgentHosts.update(). Policy.");
-      return ctx.refuse(res, 403, 'STS-AGENT-0202', STANDING);
-    }
-    if (this.setsPortal(body)) {
-      // error-code: none — the portal does not create, delete or rename
-      log.debug("Leaving PortalAgentHosts.update(). Not the portal.");
-      return ctx.json(res, 403, { ok: false, errors: [NOT_PORTAL] });
-    }
     const id = String(body.id || '').trim();
     if (!id) {
       log.debug("Leaving PortalAgentHosts.update(). No id.");
       return ctx.refuse(res, 400, 'STS-AGENT-0245', NAME_HOST);
+    }
+    const person = PortalAgentDoor.who(caller);
+    const asked = ['create', 'delete'].indexOf(body.action) >= 0 ?
+      body.action : 'update';
+    const written = ['enabled', 'policy', 'standing', 'displayName',
+      'clientId', 'spiffeIds', 'owners', 'operators', 'roles']
+      .filter((name) => Object.prototype.hasOwnProperty.call(body, name))
+      .concat(body.action === 'rename' ? ['displayName'] : [])
+      .concat(body.addOwner ? ['owners'] : []);
+    if (!this.admitted(ctx, res, person, id, asked, written)) {
+      log.debug("Leaving PortalAgentHosts.update(). Not permitted.");
+      return undefined;
     }
     let got: Json = { ok: false, errors: [NO_HOST] };
     try {
@@ -549,10 +393,6 @@ class PortalAgentHosts {
         'STS-AGENT-0248', got.errors || [NO_HOST]);
     }
     const role = this.place(person, got.host);
-    if (!role) {
-      log.debug("Leaving PortalAgentHosts.update(). Not theirs.");
-      return ctx.refuse(res, 404, 'STS-AGENT-0248', NO_HOST);
-    }
     const savedText = ctx.translatorFor(caller.username)
       .text('portalAgents.host.saved');
     const patch: Json = {};
@@ -589,8 +429,7 @@ class PortalAgentHosts {
     }
     let saved: Json = { ok: false, errors: [NO_HOST] };
     try {
-      saved = this.deps.hosts().update(
-        this.storeCaller(person), id, patch);
+      saved = this.deps.hosts().update(person, id, patch);
     } catch (e) {
       log.debug("Caught in PortalAgentHosts.update(): " +
         ((e && e.message) || e));
@@ -630,7 +469,9 @@ class PortalAgentHosts {
         handler: function (req, res, caller, input): unknown {
           const query = (input && input.query) ||
             (req && req.query) || {};
-          return ctx.json(res, 200, self.list(caller, query));
+          const person = PortalAgentDoor.who(caller);
+          return self.admitted(ctx, res, person, '', 'list')
+            ? ctx.json(res, 200, self.list(person, query)) : undefined;
         } },
       { method: 'GET', path: ctx.BASE + '/agent-hosts/host',
         operationId: 'getAgentHost', tag: 'Agent hosts',

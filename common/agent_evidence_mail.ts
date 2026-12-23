@@ -50,6 +50,8 @@ import stsCrypto = require('./crypto');
 import AgentStore = require('./agent_store');
 import claims = require('../cluster/cluster_claims');
 
+type Json = any;
+
 const log = bunyan.createLogger({ name: 'sts-agent-evidence-mail' });
 config.registerLogger(log);
 
@@ -64,7 +66,6 @@ const NO_TOKEN = 'That workload-evidence link has no token to reveal.';
 const NAME_TOKEN = 'Name the link.';
 const UNKNOWN = 'No such workload-evidence link.';
 const EXPIRED = 'That workload-evidence link has expired.';
-const ACTOR = 'Only the person the link was sent to can submit it.';
 const NAME_TEXT = 'Submit the evidence text.';
 const LONG_TEXT = 'The evidence text was rejected.';
 const SPENT = 'That workload-evidence link was already used.';
@@ -169,6 +170,9 @@ interface EvidenceDeps {
       realm: string;
     }): Promise<ClaimAnswer>;
   };
+  // The policy's answer on whether the caller of a submission is the person
+  // the link was sent to: a refusal, or null.
+  mayAnswer(record: Json, link: EvidenceLink): Refusal | null;
   now(): number;
   cap: number;
   links: AgentStore<EvidenceLink>;
@@ -266,7 +270,6 @@ class AgentEvidenceMail {
   static readonly CODE_TOKEN = 'STS-AGENT-0267';
   static readonly CODE_UNKNOWN = 'STS-AGENT-0268';
   static readonly CODE_EXPIRED = 'STS-AGENT-0269';
-  static readonly CODE_ACTOR = 'STS-AGENT-0270';
   static readonly CODE_TEXT = 'STS-AGENT-0271';
   static readonly CODE_SPENT = 'STS-AGENT-0272';
   static readonly CODE_UNCONFIRMED = 'STS-AGENT-0273';
@@ -301,6 +304,7 @@ class AgentEvidenceMail {
       errorCodes: errorCodes,
       crypto: stsCrypto,
       claims: claims,
+      mayAnswer: AgentEvidenceMail.mayAnswer,
       now: function () {
         return Date.now();
       },
@@ -310,6 +314,30 @@ class AgentEvidenceMail {
     };
     log.debug("Leaving AgentEvidenceMail.defaultDeps().");
     return deps;
+  }
+
+  /**
+   * Asks the access-control policy whether the caller may submit through
+   * this link. Who the link was sent to is the stored link's.
+   *
+   * @param record - the submission, whose `caller` its door built
+   * @param link - the stored link
+   * @returns the refusal, or null
+   */
+  static mayAnswer(record: Json, link: EvidenceLink): Refusal | null {
+    log.debug("Entering AgentEvidenceMail.mayAnswer().");
+    const administration = require('./agent_administration');
+    const caller = (record && record.caller) || administration.describe({
+      standing: ['none'] });
+    const held = administration.objectFacts(caller, 'agent', link.agentId);
+    const refused = administration.decide({ kind: 'agent-evidence',
+      id: link.agentId, act: 'submit', aspect: 'answer-link',
+      caller: caller, state: held.state,
+      relations: held.relations.concat(administration.relations(
+        { ...caller, keys: caller.dn ? caller.keys.slice(0, 1) : [] },
+        { addressee: [link.addresseeDn] })) });
+    log.debug("Leaving AgentEvidenceMail.mayAnswer(). " + !!refused);
+    return refused;
   }
 
   /**
@@ -481,7 +509,7 @@ class AgentEvidenceMail {
    * when the link was offered. The actor must be the addressee. The
    * claim value is the hash.
    *
-   * @param input - token, text, and the actorDn the server resolved
+   * @param input - token, text, and the caller the server resolved
    * @returns the digest and the submitted text, or one sentence
    */
   submit(input: unknown): Promise<Submitted | Refusal> {
@@ -514,12 +542,10 @@ class AgentEvidenceMail {
       logger.debug("Leaving AgentEvidenceMail.submit(). Expired.");
       return Promise.resolve(refusal);
     }
-    const actorDn = record ?
-      this.trimmed(record.actorDn, AgentEvidenceMail.DN_MAX) : null;
-    if (!actorDn || actorDn !== row.addresseeDn) {
-      const refusal = this.refuse(AgentEvidenceMail.CODE_ACTOR, ACTOR);
+    const barred = this.deps.mayAnswer(record, row);
+    if (barred) {
       logger.debug("Leaving AgentEvidenceMail.submit(). Actor.");
-      return Promise.resolve(refusal);
+      return Promise.resolve(barred);
     }
     const text = this.evidenceText(record ? record.text : undefined);
     if (text.kind === 'missing') {

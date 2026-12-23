@@ -35,9 +35,8 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
-import audit = require('../common/audit');
-import realms = require('../common/realms');
 import HttpStatus = require('../common/http_status');
+import AgentDoor = require('./agent_door');
 import ApiRows = require('../common/api_rows');
 
 type Json = any;
@@ -46,9 +45,8 @@ interface AgentDelegationsApiDeps {
   log: typeof helpers.log;
   parseBody: typeof helpers.parseBody;
   errorCodes: typeof errorCodes;
-  audit: typeof audit;
-  realms: typeof realms;
-  verifyOwnJws: typeof helpers.verifyOwnJws;
+  // Who may ask, which the access-control policy decides.
+  door: { admit(req: Json, res: Json, asked: Json): Json | null };
   // The engine, lazily: requiring it while this module loads would
   // ask the slot before a composition root had a chance to install.
   loadDelegations(): Json;
@@ -56,8 +54,6 @@ interface AgentDelegationsApiDeps {
   loadAgents(): Json;
 }
 
-const NEEDS_WRITE = 'This operation needs admin:write.';
-const WRITE_CODE = 'STS-AGENT-0071';
 const UNKNOWN_CODE = 'STS-AGENT-0180';
 const STORE_CODE = 'STS-AGENT-0181';
 const NAME_CODE = 'STS-AGENT-0182';
@@ -96,9 +92,7 @@ class AgentDelegationsApi {
       log: helpers.log,
       parseBody: helpers.parseBody,
       errorCodes: errorCodes,
-      audit: audit,
-      realms: realms,
-      verifyOwnJws: helpers.verifyOwnJws,
+      door: new AgentDoor(AgentDoor.defaultDeps()),
       loadDelegations: function (): Json {
         return require('../common/agent_delegations');
       },
@@ -153,193 +147,6 @@ class AgentDelegationsApi {
     codes.mark(res, code);
     this.sendJson(res, status, { ok: false, errors: errors });
     log.debug("Leaving AgentDelegationsApi.sendRefusal().");
-  }
-
-  /**
-   * One audit row for a write that lacked admin:write. A throw here
-   * does not change the HTTP answer.
-   *
-   * @param actor - the caller, never a field of the body
-   * @param action - the act that was asked for
-   * @returns nothing
-   */
-  note(actor: string, action: string): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegationsApi.note().");
-    try {
-      this.deps.audit.audit({
-        action: 'delegation.administration.refused',
-        actor: actor || '',
-        errorCode: 'STS-AGENT-0071',
-        outcome: 'refused',
-        protocol: 'Management API',
-        channel: 'https',
-        target: action || '',
-        summary: NEEDS_WRITE
-      });
-    } catch (e) {
-      // The refusal is already the answer. Losing the row is recorded
-      // here and does not become a second failure.
-      log.debug("Caught in AgentDelegationsApi.note(): " +
-        ((e && (e as Error).message) || e));
-    }
-    log.debug("Leaving AgentDelegationsApi.note().");
-  }
-
-  /**
-   * Refuses a presented token that does not carry admin:write. The
-   * code is marked and audited, and is not in the JSON.
-   *
-   * @param res - the response
-   * @param action - the act that was asked for
-   * @param actor - the caller
-   * @returns nothing
-   */
-  refuseWrite(res: Json, action: string, actor: string): void {
-    const { log, errorCodes: codes } = this.deps;
-    log.debug("Entering AgentDelegationsApi.refuseWrite().");
-    this.note(actor, action);
-    codes.mark(res, WRITE_CODE);
-    this.sendJson(res, HttpStatus.FORBIDDEN, {
-      ok: false, errors: [NEEDS_WRITE]
-    });
-    log.debug("Leaving AgentDelegationsApi.refuseWrite().");
-  }
-
-  /**
-   * The access token the request presents, or empty.
-   *
-   * Bearer and DPoP are both a presented token. Anything else is no
-   * token, which is development's open management API.
-   *
-   * @param req - the request
-   * @returns the compact token, or empty
-   */
-  presentedToken(req: Json): string {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegationsApi.presentedToken().");
-    const headers = (req && req.headers) || {};
-    const said = String(headers.authorization ||
-      headers.Authorization || '');
-    const matched = /^(Bearer|DPoP)\s+(\S+)\s*$/i.exec(said);
-    const token = matched ? matched[2].trim() : '';
-    log.debug("Leaving AgentDelegationsApi.presentedToken(). " +
-      (token ? 'Presented.' : 'None.'));
-    return token;
-  }
-
-  /**
-   * The claims of a token this service signed, or null.
-   *
-   * This realm's key is tried first. A service-wide token presented
-   * under a realm prefix was signed by the default realm, so that
-   * key is the second try. A token neither key verifies is refused.
-   *
-   * @param token - the compact token
-   * @returns the claims, or null
-   */
-  verifiedClaims(token: string): Json | null {
-    const { log, verifyOwnJws, realms: realmTable } = this.deps;
-    log.debug("Entering AgentDelegationsApi.verifiedClaims().");
-    try {
-      const claims = verifyOwnJws(token);
-      log.debug("Leaving AgentDelegationsApi.verifiedClaims(). " +
-        "This realm.");
-      return claims;
-    } catch (e) {
-      // The ambient key did not verify it. The default realm's key
-      // is a different signature, not a second error to the caller.
-      log.debug("Caught in AgentDelegationsApi.verifiedClaims(): " +
-        ((e && (e as Error).message) || e));
-    }
-    try {
-      const claims = realmTable.run(
-        realmTable.get(realmTable.DEFAULT_ID), function (): Json {
-          return verifyOwnJws(token);
-        });
-      log.debug("Leaving AgentDelegationsApi.verifiedClaims(). " +
-        "The default realm.");
-      return claims;
-    } catch (e) {
-      // Neither key verified it. The act is refused, not retried.
-      log.debug("Caught in AgentDelegationsApi.verifiedClaims(): " +
-        ((e && (e as Error).message) || e));
-    }
-    log.debug("Leaving AgentDelegationsApi.verifiedClaims(). None.");
-    return null;
-  }
-
-  /**
-   * A name for the audit row: the caller's name or client id, never
-   * a field of the body.
-   *
-   * @param caller - the gate's caller, if it set one
-   * @param claims - the verified claims, if this door verified them
-   * @returns the name, or empty
-   */
-  callerLabel(caller: Json, claims: Json | null): string {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegationsApi.callerLabel().");
-    let name = '';
-    if (claims) {
-      name = String(claims.username || claims.client_id || '').trim();
-    } else if (caller) {
-      name = String(caller.name || caller.clientId || '').trim();
-    }
-    log.debug("Leaving AgentDelegationsApi.callerLabel().");
-    return name.slice(0, 256);
-  }
-
-  /**
-   * Whether this write may proceed.
-   *
-   * A scope list on the caller is the gate's decision, and
-   * admin:write has to be in it. No list and no token is
-   * development's open API. A token the gate did not read is
-   * verified here, and a scope list that does not include
-   * admin:write is refused. The response is already sent when
-   * this returns false.
-   *
-   * @param req - the request
-   * @param res - the response
-   * @returns whether to act, and the claims when this door verified
-   */
-  writeAdmitted(req: Json, res: Json): { ok: boolean, claims: Json | null } {
-    const { log } = this.deps;
-    log.debug("Entering AgentDelegationsApi.writeAdmitted().");
-    const caller = res.locals && res.locals.apiCaller;
-    const action = String((req.params && req.params.action) || '');
-    if (caller && Array.isArray(caller.scopes)) {
-      if (caller.scopes.indexOf('admin:write') >= 0) {
-        log.debug("Leaving AgentDelegationsApi.writeAdmitted(). " +
-          "The gate's token.");
-        return { ok: true, claims: null };
-      }
-      this.refuseWrite(res, action, this.callerLabel(caller, null));
-      log.debug("Leaving AgentDelegationsApi.writeAdmitted(). Refused.");
-      return { ok: false, claims: null };
-    }
-    const token = this.presentedToken(req);
-    if (!token) {
-      log.debug("Leaving AgentDelegationsApi.writeAdmitted(). No token.");
-      return { ok: true, claims: null };
-    }
-    const claims = this.verifiedClaims(token);
-    if (!claims) {
-      this.refuseWrite(res, action, '');
-      log.debug("Leaving AgentDelegationsApi.writeAdmitted(). " +
-        "Unverified.");
-      return { ok: false, claims: null };
-    }
-    const scopes = String(claims.scope || '').split(/\s+/).filter(Boolean);
-    if (scopes.indexOf('admin:write') < 0) {
-      this.refuseWrite(res, action, this.callerLabel(null, claims));
-      log.debug("Leaving AgentDelegationsApi.writeAdmitted(). " +
-        "No admin:write.");
-      return { ok: false, claims: null };
-    }
-    log.debug("Leaving AgentDelegationsApi.writeAdmitted(). Verified.");
-    return { ok: true, claims: claims };
   }
 
   /**
@@ -492,12 +299,13 @@ class AgentDelegationsApi {
           log.debug("Entering the management API delegation action.");
           const body = parseBody(req) || {};
           const action = String((req.params && req.params.action) || '');
-          // A presented token without admin:write is refused before
-          // the act is named, in every mode. No token is development.
-          const admitted = self.writeAdmitted(req, res);
-          if (!admitted.ok) {
+          // Who may is decided before the act is named.
+          const caller = self.deps.door.admit(req, res, {
+            kind: 'agent-delegation', id: self.relationshipId(body),
+            act: action, refusedAs: 'delegation.administration.refused' });
+          if (!caller) {
             log.debug("Leaving the management API delegation action. " +
-              "No admin:write.");
+              "Not admitted.");
             return Promise.resolve();
           }
           if (ACTIONS.indexOf(action) < 0) {
@@ -517,8 +325,7 @@ class AgentDelegationsApi {
             return Promise.resolve();
           }
           return Promise.resolve().then(function (): Json {
-            return self.perform(action, body, self.callerLabel(
-              res.locals && res.locals.apiCaller, admitted.claims));
+            return self.perform(action, body, caller.name);
           }).then(function (result: Json): void {
             if (!result || result.ok !== true) {
               const code = codes.codeOf(result) || STORE_CODE;

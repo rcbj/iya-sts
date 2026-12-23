@@ -163,12 +163,9 @@ class AgentApprovers {
    */
   static memberOf(username: string, group: string): boolean {
     log.debug("Entering AgentApprovers.memberOf().");
-    const ldap = require('../ldap/ldap_server');
-    const wanted = ldap.normalizeDn(group);
-    const yes = !!wanted && (ldap.groupsOfUser(username).groups || [])
-      .some(function (one: Json): boolean {
-        return ldap.normalizeDn(one.dn) === wanted;
-      });
+    const ownership = require('./ownership');
+    const yes = !!group && ownership.identityOf(username).keys
+      .indexOf(ownership.dnKey(group)) >= 0;
     log.debug("Leaving AgentApprovers.memberOf(). " + yes);
     return yes;
   }
