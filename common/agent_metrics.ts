@@ -56,8 +56,6 @@ const COUNTS = 'admin_stats.agentCounts';
 
 const SESSIONS = 'admin_stats.agentHostCounts';
 
-const SEEN = 'admin_stats.agentHostAgents';
-
 /** Host sessions one process keeps its own figures of, newest kept. */
 const SESSION_CAP = 5000;
 
@@ -114,14 +112,16 @@ function zeros(): Counts {
 const INDEPENDENT = 'a count is of what was done, whatever became of the ' +
   'request';
 
-const sharedCounts = realms.obj(zeros, { persist: COUNTS, merge: 'own',
+const sharedCounts = realms.obj(zeros, {
+  persist: 'admin_stats.agentCounts', merge: 'own',
   independent: INDEPENDENT }) as unknown as Counts;
 
-const sharedSessions = realms.map({ persist: SESSIONS, merge: 'own',
+const sharedSessions = realms.map({
+  persist: 'admin_stats.agentHostCounts', merge: 'own',
   independent: INDEPENDENT }) as unknown as CountMap;
 
 const SEEN_ROWS = {
-  persist: SEEN,
+  persist: 'admin_stats.agentHostAgents',
   indexBy: function (row: SeenRow): string[] {
     return ['session:' + row.session].concat(
       row.made ? ['made:' + row.agent] : []);
