@@ -3032,6 +3032,13 @@ register for the owners it would leave. **A new operation passes its kind, id
 and act**; `tests/agent_admin_policy.js` 4 walks each module's `ROUTES` with no
 policy deciding, and fails on one that answers.
 
+**An unknown action of a resource whose actions are a row each**
+(`/agent-hosts/create` and its siblings, where `/users/:action` is one row)
+is a 400 naming the actions there are, never Express's 404.
+`registerUnknownActions()` makes it from the table, behind the gate and after
+every row, so a new resource needs nothing. It is middleware and not a route,
+or the metadata page would ask for a description of it.
+
 ## OWNERS: `owner:read` AND `owner:write` (#607, 2026-10-13)
 
 rcbj: a person may update the roles, groups, service accounts and
