@@ -299,15 +299,15 @@ fn cbor_reads_writes_and_refuses_as_node_does() {
         let input = text(&one["input"]);
         let read = cbor::decode(&unhex(&one["input"]));
         match (&read, one.get("error")) {
-            (Err(e), Some(node)) => {
-                t.same(input, e.message.as_str(), text(node))
-            }
+            (Err(e), Some(node)) => t.same(input, e.0.as_str(), text(node)),
             (Ok(value), None) => {
                 let rust = described(value).to_string();
                 t.same(input, rust.as_str(), text(&one["value"]));
                 t.answer(
                     &format!("{} written", input),
-                    cbor::encode(value).map(|b| json!(hex(&b))),
+                    cbor::encode(value)
+                        .map(|b| json!(hex(&b)))
+                        .map_err(VcError::from),
                     &one["encoded"],
                     "",
                 );

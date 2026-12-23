@@ -60,7 +60,9 @@ async fn stack(atomic: bool) -> (Arc<Stack>, Arc<Failing>) {
 
 async fn stack_with(atomic: bool, threads: Json) -> (Arc<Stack>, Arc<Failing>) {
     let settings = Settings::new(
+        // The sweep of sessions is a test's to run, not the schedule's.
         json!({ "persistence": { "mode": "memory", "atomicUnits": atomic },
+                "authn": { "sessionSweepS": 3600 },
                 "threads": threads }),
         HashMap::new(),
     );
@@ -756,13 +758,14 @@ async fn every_declared_store_does_what_it_declares() {
             );
             continue;
         }
-        // Rows of this shape: a count, a record, or a list of pairs.
+        // Rows of this shape: a count, a record, or a list of names or pairs.
         let row = |n: i64| {
             let record = json!({ "n": n, "when": n, "updatedAt": n });
             let presented = json!({ "chain": [], "until": n });
             let text = json!(n.to_string());
             let pairs = json!([[text, "held"]]);
-            let kinds = [record, presented, json!(n), text, pairs];
+            let names = json!([text]);
+            let kinds = [record, presented, json!(n), text, pairs, names];
             let typed = crate::family_oid4vc::example_row(&h.handle, n);
             typed.into_iter().chain(kinds).find(|v| {
                 h.access.write(REALM, "probe", Some(v.clone())).is_ok()

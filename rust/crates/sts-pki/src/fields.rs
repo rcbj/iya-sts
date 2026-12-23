@@ -317,6 +317,24 @@ fn rfc4514(name_der: &[u8]) -> String {
     lines.join(",")
 }
 
+/// `certificateIdentifiers()`: the issuer, the serial number and the
+/// subject an event names a certificate by, or why the bytes are not one.
+/// Nothing else of it is judged, so one with a key or an extension this
+/// service would refuse is still named.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn certificate_identifiers(
+    cert_der: &[u8],
+) -> Result<(String, String, String), String> {
+    let x509 = X509::from_der(cert_der).map_err(|e| e.to_string())?;
+    let cert = crate::x509::Certificate::from_der(cert_der)
+        .map_err(|e| e.0.clone())?;
+    Ok((
+        rfc4514(&cert.issuer_der),
+        serial_hex(&x509),
+        rfc4514(&cert.subject_der),
+    ))
+}
+
 /// node's `asymmetricKeyType` of a key OpenSSL read, named from its OID the
 /// way node names it, with its size and curve; `None` where OpenSSL cannot
 /// read the key at all (a composite), which node answers by throwing.

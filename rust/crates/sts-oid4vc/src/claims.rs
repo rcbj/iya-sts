@@ -173,7 +173,9 @@ fn digits(value: &str) -> String {
 }
 
 impl As {
-    fn write(self, value: &str) -> String {
+    /// `toClaim()`.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn write(self, value: &str) -> String {
         match self {
             As::Text => value.to_string(),
             As::Icao => icao_nationality(value),
@@ -481,19 +483,47 @@ pub fn subject_claims(
     rows: &[&'static Row],
     known: &Known,
 ) -> Map<String, Json> {
-    let mut out = Map::new();
+    subject_report(rows, known).0
+}
+
+/// The same, with what an administrator is shown of each: its attribute,
+/// its claim and value, and where that came from.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn subject_report(
+    rows: &[&'static Row],
+    known: &Known,
+) -> (Map<String, Json>, Vec<Json>) {
+    let (mut out, mut report) = (Map::new(), Vec::new());
     for row in rows {
-        let Some(Said { value, raw, .. }) = value_for(row, known) else {
+        let Some(Said { value, raw, source }) = value_for(row, known) else {
             continue;
         };
+        report.push(json!({
+            "ldap": row.ldap, "claim": row.claim.join("."), "value": value,
+            "source": source, "ldpTerm": row.ldp_term,
+        }));
         put(&mut out, row.claim, value);
         // The Claims Registration's `address.country_code`: the country
         // once more, as alpha-3.
         if row.ldap == "c" {
-            put(&mut out, &["address", "country_code"], json!(alpha3(&raw)));
+            let code = json!(alpha3(&raw));
+            report.push(json!({
+                "ldap": row.ldap, "claim": "address.country_code",
+                "value": code, "source": source, "ldpTerm": null,
+            }));
+            put(&mut out, &["address", "country_code"], code);
         }
     }
-    out
+    (out, report)
+}
+
+/// The catalogue's row of an attribute, however its name is cased.
+#[tracing::instrument(level = "debug")]
+pub fn listed(name: &str) -> Option<&'static Row> {
+    let wanted = name.trim_matches(js::is_space).to_lowercase();
+    CATALOGUE
+        .iter()
+        .find(|row| row.ldap.to_lowercase() == wanted)
 }
 
 #[cfg(test)]

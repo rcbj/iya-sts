@@ -6772,6 +6772,13 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./oid4vc-vectors.js').build(ROOT);
                    } },
+                 // JSON-LD and the Data Integrity cryptosuites over it (#444,
+                 // `sts-crypto`): tests/tools/data-integrity-vectors.js.
+                 { file: 'data-integrity-node.json',
+                   build: function () {
+                     return require('./data-integrity-vectors.js')
+                       .build(ROOT);
+                   } },
                  // SCIM 2.0's resources, filters and operations (#444 phase
                  // 7, the `scim` slice): tests/tools/scim-vectors.js.
                  { file: 'scim-node.json',

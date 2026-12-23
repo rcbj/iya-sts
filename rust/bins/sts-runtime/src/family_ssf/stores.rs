@@ -456,6 +456,12 @@ impl Stores {
         rows_of(&self.risc.in_realm(&realm::current_id()))
     }
 
+    /// Whether the RISC register has a row of this account.
+    /// A hot path, so it carries no span.
+    pub fn has_account(&self, id: &str) -> bool {
+        self.risc.in_realm(&realm::current_id()).get(id).is_some()
+    }
+
     // A hot path, so it carries no span.
     pub fn caep(&self) -> Registered<'_> {
         Registered {

@@ -29,6 +29,8 @@ const SET: &str = "application/secevent+jwt";
 struct Answer {
     status: u16,
     head: String,
+    /// As it was sent.
+    raw_head: String,
     text: String,
 }
 
@@ -36,6 +38,15 @@ impl Answer {
     fn json(&self) -> Json {
         serde_json::from_str(&self.text)
             .unwrap_or_else(|e| panic!("{e}: {} {}", self.status, self.text))
+    }
+    /// A header's value, or ''.
+    fn header(&self, name: &str) -> String {
+        self.raw_head
+            .lines()
+            .filter_map(|line| line.split_once(": "))
+            .find(|(held, _)| held.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.to_string())
+            .unwrap_or_default()
     }
     fn err(&self) -> String {
         self.json()["err"].as_str().unwrap().to_string()
@@ -120,6 +131,7 @@ impl Service {
                 text.to_string()
             },
             head: head.to_lowercase(),
+            raw_head: head.to_string(),
         }
     }
 
@@ -606,69 +618,66 @@ async fn the_admin_operations_ask_for_a_token() {
     on.stop().await;
 }
 
-/// A token of a Shared Signals permission is taken while its application is
-/// a member of the role that authorizes the permission, and a person's also
-/// while the person is in one of the role's groups.
+/// A token of a Shared Signals permission is issued while its application
+/// is a member of the role that authorizes the permission, and is taken for
+/// as long as it lives: Node asks for the role where a token is issued, and
+/// at the door only whether the application still declares the scope.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_permission_stands_while_its_role_is_held() {
+async fn a_permission_is_asked_for_where_its_token_is_issued() {
     let on = Service::start(json!({})).await;
-    let app = [
-        ("cn", "reader"),
-        ("oauthclientid", "reader"),
-        ("oauthallowedscope", "ssf.read"),
-        ("stsapplicationkind", "oauth2-client"),
-    ];
-    on.put("applications", "cn=reader", &app);
-    let role = |applications: &str, group: &str| {
+    let app = |scope: &str| {
         on.put(
-            "roles",
-            "cn=SSF_READ",
+            "applications",
+            "cn=reader",
             &[
-                ("cn", "SSF_READ"),
-                ("rolememberapplication", applications),
-                ("rolemembergroup", group),
+                ("cn", "reader"),
+                ("appidentifier", "reader"),
+                ("oauthclientid", "reader"),
+                ("oauthallowedscope", scope),
+                ("oauthgranttype", "client_credentials"),
+                ("stsapplicationkind", "oauth2-client"),
             ],
         );
     };
-    let here = "http://sts.example";
-    let now = chrono::Utc::now().timestamp();
-    let token = |sub: &str| {
-        json!({ "iss": here, "sub": sub, "client_id": "reader",
-                "aud": format!("{here}/resource"), "typ": "Bearer", "scope": "ssf.read",
-                "iat": now, "exp": now + 600, "jti": format!("of-{sub}") })
+    let role = |applications: &str| {
+        let role =
+            [("cn", "SSF_READ"), ("rolememberapplication", applications)];
+        on.put("roles", "cn=SSF_READ", &role);
     };
-    let own = on.signed("default", "at+jwt", token("reader")).await;
-    let anns = on.signed("default", "at+jwt", token("ann")).await;
+    let issue = async || {
+        let kind = "application/x-www-form-urlencoded";
+        let form = "grant_type=client_credentials&client_id=reader\
+                    &client_secret=any&scope=ssf.read";
+        let headers = [("Content-Type", kind)];
+        on.send("POST", "/oauth2/token", &headers, form).await
+    };
     let ask = async |token: &str| {
         let credential = format!("Bearer {token}");
         on.ask("GET", "/ssf/stream", &credential, &json!({})).await
     };
-    role("somebody-else", "nobody");
-    for token in [&own, &anns] {
-        let no = ask(token).await;
-        assert_eq!(no.status, 403, "{}", no.text);
-    }
-    role("reader", "nobody");
-    let read = ask(&own).await;
+    // The resource server a token that names none is for.
+    let own = [("cn", "sts-resource"), ("appidentifier", "sts-resource")];
+    on.put("applications", "cn=sts-resource", &own);
+    app("ssf.read");
+    role("somebody-else");
+    let no = issue().await;
+    assert_eq!(no.status, 400, "{}", no.text);
+    assert_eq!(no.json()["error"], "invalid_scope", "{}", no.text);
+    role("reader");
+    let done = issue().await;
+    assert_eq!(done.status, 200, "{}", done.text);
+    let token = done.json()["access_token"].as_str().unwrap().to_string();
+    let read = ask(&token).await;
     assert_eq!(read.status, 200, "{}", read.text);
-    assert_eq!(ask(&anns).await.status, 403);
-    let base = on.stack.registry.default_realm();
-    let base = on.stack.registry.base_dn_of(&base);
-    let ann = [("objectclass", "inetOrgPerson"), ("uid", "ann")];
-    on.put("users", "uid=ann", &ann);
-    let member = format!("uid=ann,ou=users,{base}");
-    let group = [
-        ("objectclass", "groupOfNames"),
-        ("cn", "readers"),
-        ("member", member.as_str()),
-    ];
-    on.put("groups", "cn=readers", &group);
-    role("reader", "readers");
-    let read = ask(&anns).await;
-    assert_eq!(read.status, 200, "{}", read.text);
-    role("somebody-else", "readers");
-    assert_eq!(ask(&anns).await.status, 403);
+    role("somebody-else");
+    assert_eq!(issue().await.status, 400);
+    assert_eq!(ask(&token).await.status, 200);
+    app("openid");
+    assert_eq!(ask(&token).await.status, 403);
     on.stop().await;
 }
 
+mod change_tests;
+mod claim_tests;
 mod door_tests;
+mod role_tests;
