@@ -195,7 +195,10 @@ impl PolicyDirectory for PasskeyProfiles {
     fn installed(&self, container: Container) -> bool {
         matches!(
             container,
-            Container::Passkey | Container::Authn | Container::Password
+            Container::Passkey
+                | Container::Authn
+                | Container::Password
+                | Container::ServiceAccount
         )
     }
 
@@ -210,6 +213,7 @@ impl PolicyDirectory for PasskeyProfiles {
         let ou = match container {
             Container::Passkey => "passkeypolicies",
             Container::Password => "passwordpolicies",
+            Container::ServiceAccount => "serviceaccountpolicies",
             _ => return None,
         };
         // By the index of containers, never a walk of the realm: this is

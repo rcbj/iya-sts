@@ -102,7 +102,7 @@ pub struct Stack {
     /// The authorization server (`9`, #444 phase 5).
     pub oauth: Arc<crate::oauth::OAuthStack>,
     /// What may be issued, to whom, for which application.
-    policies: Arc<crate::family_kerberos::policy::Policies>,
+    pub(crate) policies: Arc<crate::family_kerberos::policy::Policies>,
     /// Certificate enrollment's stores (#444 phase 6): ACME, EST's nonces
     /// and SCEP's transactions, declared before the store opens.
     pub enroll: sts_enroll::wiring::EnrollStack,
@@ -948,6 +948,8 @@ impl Stack {
                 }),
                 now_ms: Arc::new(|| chrono::Utc::now().timestamp_millis()),
             });
+        let signin_gate =
+            Arc::new(crate::family_issuance::SignInGateSlot::default());
         let signin = sts_authn_api::wiring::SignInStack::declare(
             sts_authn_api::wiring::RuntimeParts {
                 index: index.clone(),
@@ -962,6 +964,7 @@ impl Stack {
                 records: Some(records.clone()),
                 audit: Some(audit.clone()),
                 signals: signals.clone(),
+                gate: signin_gate.clone(),
                 crypto: threads.crypto.clone(),
             },
         );
@@ -1022,6 +1025,7 @@ impl Stack {
                         directory.clone(),
                         persistence.clone(),
                         audit.clone(),
+                        trust.door.clone(),
                     ),
                 ),
                 audit: audit.clone(),
@@ -1099,6 +1103,7 @@ impl Stack {
             Arc::new(crate::application_documents::DocumentSlot::default());
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
+                trust: trust.door.clone(),
                 documents: documents.clone(),
                 claims: enroll_claims.clone(),
                 settings: settings.clone(),
@@ -1185,6 +1190,7 @@ impl Stack {
             records: records.clone(),
             logout: logout.logout.clone(),
             logout_saml2,
+            signin_gate,
             application_documents: documents,
             saml: saml.clone(),
             identities: identity_rows,

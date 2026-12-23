@@ -9,6 +9,8 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)] // tests
 
+mod gate;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -46,6 +48,14 @@ fn stack_where(one_factor: bool) -> SignInStack {
 
 /// `policy`: the realm's stored authentication policy, by attribute.
 fn stack_with(one_factor: bool, policy: &[(&str, &str)]) -> SignInStack {
+    stack_over(one_factor, policy, gate::Gate::Everybody)
+}
+
+fn stack_over(
+    one_factor: bool,
+    policy: &[(&str, &str)],
+    gate: gate::Gate,
+) -> SignInStack {
     let settings = Arc::new(Settings::new(
         json!({ "persistence": { "mode": "memory" },
                 "mode": "product",
@@ -110,6 +120,7 @@ fn stack_with(one_factor: bool, policy: &[(&str, &str)]) -> SignInStack {
         directory.put("default", e);
     }
     SignInStack::declare(RuntimeParts {
+        gate: Arc::new(gate),
         signals: Arc::new(sts_credentials::ports::NoSignals),
         crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
         settings,
@@ -232,6 +243,22 @@ async fn every_name_is_answered_as_a_holder_is() {
         assert_eq!(one, &told[1][n], "a person with no passkey, answer {n}");
         assert_eq!(one, &told[2][n], "a name nobody has, answer {n}");
     }
+}
+
+/// An application that would let nobody in says so once a key has
+/// answered, and not to somebody who has only typed a name.
+#[tokio::test]
+async fn a_refused_application_does_not_say_who_holds_a_passkey() {
+    let s = stack_over(true, &[], gate::Gate::Nobody);
+    let mut told = Vec::new();
+    for who in [HOLDER, PLAIN, NOBODY] {
+        let (a, step) = begun(&s, who).await;
+        assert_eq!(a.status, 200, "{who}: {}", a.body);
+        assert!(!a.body.to_string().contains("AUDITORS"), "{}", a.body);
+        told.push(seen(&a.body, who, &step));
+    }
+    assert_eq!(told[0], told[1]);
+    assert_eq!(told[0], told[2]);
 }
 
 fn assertion(id: &str) -> Json {

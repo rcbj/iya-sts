@@ -220,10 +220,17 @@ impl IssuanceFacts for World {
         Ok(None)
     }
     fn admin_device_in_force(&self, _realm: &str) -> bool {
-        false
+        let key = "devices.requireCompliantDeviceForAdmin";
+        match self.settings.value_of(key).as_str() {
+            "on" => true,
+            "off" => false,
+            _ => self.mode.requires_compliant_device_for_admin(),
+        }
     }
-    fn admin_device_enforced(&self, _realm: &str) -> bool {
-        false
+    // Without the device register the requirement holds wherever it is
+    // asked for.
+    fn admin_device_enforced(&self, realm: &str) -> bool {
+        self.admin_device_in_force(realm)
     }
     fn note_admin_allowed(&self, _: &str, _: &Json, _: Option<&Json>) {}
     fn is_application(&self, _realm: &str, name: &str) -> Asked<bool> {

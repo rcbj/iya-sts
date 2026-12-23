@@ -1551,6 +1551,13 @@ impl Sessions {
                 };
                 detail.insert("refusedWith".into(), json!(code.as_str()));
                 detail.insert("refusedWhy".into(), why);
+                // The catalog's key for that sentence, where it has one.
+                if js::truthy(answer.get("message")) {
+                    detail.insert(
+                        "refusedMessage".into(),
+                        answer["message"].clone(),
+                    );
+                }
                 return None;
             }
         } else if !keyed

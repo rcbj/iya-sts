@@ -133,6 +133,8 @@ pub struct FamilyDeps {
     pub logout: Arc<sts_logout::Logout>,
     /// Where SAML 2.0 says whom a sign-out tells.
     pub logout_saml2: Arc<sts_logout::wiring::Saml2Slot>,
+    /// Where the sign-in asks whether a session may start.
+    pub signin_gate: Arc<crate::family_issuance::SignInGateSlot>,
     /// Where a metadata document written on an application's page goes.
     pub application_documents: Arc<crate::application_documents::DocumentSlot>,
     pub saml: Arc<crate::saml::SamlStack>,
@@ -369,6 +371,7 @@ impl Shared {
             persistence: deps.persistence.clone(),
             live: deps.live.clone(),
             audit: deps.audit.clone(),
+            trust: deps.trust.door.clone(),
             forgetters: deps.forgetters.clone(),
         });
         let door =
@@ -383,14 +386,16 @@ impl Shared {
         let access = crate::family_gate::Access::new(&engines);
         let issuance =
             crate::family_issuance::Issuance::new(&deps, &registers, engines);
-        Arc::new(Shared {
+        let shared = Arc::new(Shared {
             deps,
             door,
             registers,
             access,
             issuance,
             names: Names::default(),
-        })
+        });
+        shared.deps.signin_gate.set(&shared);
+        shared
     }
 
     /// Runs a request's work on the blocking pool, where it may wait: for

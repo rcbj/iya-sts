@@ -146,6 +146,7 @@ const RESERVED: &[&str] = &[
 
 /// What the composition root hands [`AdminStack::declare`].
 pub struct AdminParts {
+    pub trust: Arc<sts_trust::door::Door>,
     pub documents: Arc<DocumentSlot>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
@@ -1006,6 +1007,13 @@ impl RosterRoles {
             )),
             self.claims(realm_id),
         )
+    }
+
+    /// `BootstrapName.current()`, in the ambient realm's mode.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn bootstrap_name(&self) -> String {
+        let secrets = self.dir.persistence.cluster_secrets();
+        bootstrap::bootstrap_name(&self.settings, &self.mode.mode, &secrets)
     }
 
     /// What keeps two removals of a realm's last Security Administrators
@@ -2432,6 +2440,8 @@ pub(crate) struct RegisterParts {
     pub persistence: Arc<Persistence>,
     pub live: Arc<MemoryDirectory>,
     pub audit: Arc<sts_audit::AuditLog>,
+    /// Which certificates an application may register.
+    pub trust: Arc<sts_trust::door::Door>,
     pub forgetters: sts_registers::cascade::Forgetters,
 }
 
@@ -2465,7 +2475,12 @@ impl Registers {
             parts.persistence.clone(),
             tree.clone(),
         );
-        let effects = crate::solo::AuditedEffects::new(parts.audit.clone());
+        let effects = crate::solo::AuditedEffects::new(
+            parts.audit.clone(),
+            parts.trust.clone(),
+            settings.clone(),
+            parts.mode.clone(),
+        );
         let apps = Arc::new(ApplicationRegistry::new(
             Some(tree),
             Arc::new(crate::oauth::SealingEnv {
@@ -2637,6 +2652,7 @@ impl AdminStack {
             persistence: parts.persistence.clone(),
             live: parts.live.clone(),
             audit: parts.audit.clone(),
+            trust: parts.trust.clone(),
             forgetters: parts.forgetters.clone(),
         });
         let console_roles = Arc::new(roles::ConsoleRoles::new(

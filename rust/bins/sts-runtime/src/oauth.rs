@@ -915,7 +915,12 @@ impl OAuthStack {
                 },
                 persistence: parts.persistence.clone(),
             }),
-            crate::solo::AuditedEffects::new(parts.audit.clone()),
+            crate::solo::AuditedEffects::new(
+                parts.audit.clone(),
+                parts.trust.door.clone(),
+                settings.clone(),
+                mode.clone(),
+            ),
         ));
         let accepts = mode.clone();
         let clients: Arc<dyn sts_oauth::clients::Clients> =
@@ -1178,7 +1183,12 @@ impl OAuthStack {
                 parts.claims.clone(),
                 Arc::new(sts_core::time::now_ms_f64),
                 Arc::new(UserCodeOf(parts.directory_ports.clone())),
-                crate::solo::AuditedEffects::new(parts.audit.clone()),
+                crate::solo::AuditedEffects::new(
+                    parts.audit.clone(),
+                    parts.trust.door.clone(),
+                    settings.clone(),
+                    mode.clone(),
+                ),
             )),
             consents: Some(consents.clone()),
         });

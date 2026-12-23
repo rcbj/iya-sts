@@ -1264,6 +1264,33 @@ pub fn ecdsa_curve_problem(
     ))
 }
 
+/// `xmlRsaFloorRegistrationProblem(certificate)`: why a certificate (DER) that is
+/// being registered to verify XML signatures is refused for the size of its
+/// RSA key, or `None`; one that cannot be read is another rule's to refuse.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn rsa_floor_registration_problem(
+    certificate: &[u8],
+    policy: &XmlPolicy,
+) -> Option<String> {
+    let key = X509::from_der(certificate).ok()?.public_key().ok()?;
+    under_the_floor(&key, policy)
+}
+
+fn under_the_floor(
+    key: &PKeyRef<Public>,
+    policy: &XmlPolicy,
+) -> Option<String> {
+    let v = rsa_floor_verdict(key, policy, true, false)?;
+    Some(format!(
+        "its RSA key is {} bits, under the {} bits \
+         saml.xmlSignatureMinRsaBits requires of a key that signs XML, so \
+         every signature it made would be refused. Lower \
+         saml.xmlSignatureMinRsaBits, or list this key's SHA-256 {} in \
+         saml.xmlSignatureRsaExemptKeys, to register it",
+        v.bits, v.floor, v.thumbprint
+    ))
+}
+
 /// Why a certificate's key can make no XML signature verified here, or
 /// `None` — what a registration asks before trusting one.
 pub fn xml_signature_key_problem(
@@ -1283,15 +1310,8 @@ pub fn xml_signature_key_problem(
     // Under the realm's RSA floor: a certificate every signature of which
     // would be refused is refused where it is registered. The grandfather
     // record is not asked, since a NEW registration is not grandfathered.
-    if let Some(v) = rsa_floor_verdict(&found.key, policy, true, false) {
-        return Some(format!(
-            "its RSA key is {} bits, under the {} bits \
-             saml.xmlSignatureMinRsaBits requires of a key that signs XML, \
-             so every signature it made would be refused. Lower \
-             saml.xmlSignatureMinRsaBits, or list this key's SHA-256 {} in \
-             saml.xmlSignatureRsaExemptKeys, to register it",
-            v.bits, v.floor, v.thumbprint
-        ));
+    if let Some(weak) = under_the_floor(&found.key, policy) {
+        return Some(weak);
     }
     let usable = METHODS.iter().any(|m| m.key_types.contains(&kind));
     if usable {

@@ -108,6 +108,7 @@ impl Register {
         live: Arc<MemoryDirectory>,
         persistence: Arc<Persistence>,
         audit: Arc<sts_audit::AuditLog>,
+        trust: Arc<sts_trust::door::Door>,
     ) -> Register {
         let domain = settings.value_of("global.domain");
         let tree = Arc::new(Mutex::new(Directory::new(
@@ -116,14 +117,19 @@ impl Register {
         let env = Arc::new(crate::oauth::SealingEnv {
             core: sts_registers::applications::env::CoreEnv {
                 settings: settings.clone(),
-                mode,
+                mode: mode.clone(),
             },
             persistence: persistence.clone(),
         });
         let apps = Arc::new(ApplicationRegistry::new(
             Some(tree.clone()),
             env,
-            crate::solo::AuditedEffects::new(audit),
+            crate::solo::AuditedEffects::new(
+                audit,
+                trust,
+                settings.clone(),
+                mode,
+            ),
         ));
         let roles = Arc::new(Roles::new(
             Some(Arc::new(RoleEntries(tree.clone()))),

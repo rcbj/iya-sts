@@ -21,7 +21,9 @@ use sts_cluster::schedule::{compare_rows, BoxFuture};
 use sts_cluster::scheduler::{
     Audit, Claim, ClaimRefused, Claims, Clock, Cluster, LeaseHandler, RunRows,
 };
+use sts_core::mode::Mode;
 use sts_core::realm_store::RealmMap;
+use sts_core::settings::Settings;
 
 /// A service of one process: the lease is granted at once, token 0.
 pub struct SoloCluster {
@@ -168,6 +170,9 @@ impl RunRows for RunStore {
 /// Weak, because the application register holds this and that one it.
 pub struct AuditedEffects {
     audit: Arc<sts_audit::AuditLog>,
+    trust: Arc<sts_trust::door::Door>,
+    settings: Arc<Settings>,
+    mode: Arc<Mode>,
     gone: std::sync::OnceLock<ApplicationGone>,
 }
 
@@ -175,9 +180,17 @@ type ApplicationGone = Box<dyn Fn(&str, &str) + Send + Sync>;
 
 impl AuditedEffects {
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn new(audit: Arc<sts_audit::AuditLog>) -> Arc<AuditedEffects> {
+    pub fn new(
+        audit: Arc<sts_audit::AuditLog>,
+        trust: Arc<sts_trust::door::Door>,
+        settings: Arc<Settings>,
+        mode: Arc<Mode>,
+    ) -> Arc<AuditedEffects> {
         Arc::new(AuditedEffects {
             audit,
+            trust,
+            settings,
+            mode,
             gone: std::sync::OnceLock::new(),
         })
     }
@@ -242,7 +255,22 @@ impl AppEffects for AuditedEffects {
         usage: &str,
         der: &[u8],
     ) -> Option<(String, sts_core::errors::ErrorCode)> {
-        NoAppEffects.certificate_registration_problem(usage, der)
+        // Under the realm's floor for a key that signs XML (#2404): asked
+        // first, so that the setting which decides is the one named.
+        if usage == "saml-signer" {
+            let policy = crate::saml::xml_policy(&self.settings, &self.mode);
+            let weak = sts_crypto::xmldsig::rsa_floor_registration_problem(
+                der, &policy,
+            );
+            if let Some(why) = weak {
+                return Some((why, sts_core::errors::codes::STS_KEYS_0256));
+            }
+        }
+        // `certificateTrust.registrationProblem()`, in the ambient realm.
+        let cert = sts_trust::material::Cert::Der(der.to_vec());
+        let ask = sts_trust::checks::Ask::default();
+        let found = self.trust.registration_problem(usage, &cert, &ask)?;
+        Some((found.why, found.code))
     }
     fn dial_problem(&self, url: &str) -> String {
         NoAppEffects.dial_problem(url)

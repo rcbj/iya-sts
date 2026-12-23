@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::{json, Value as Json};
-use sts_authn::ports::{Accounts as _, People as _};
+use sts_authn::ports::People as _;
 use sts_authn_api::wiring::DirectoryPorts;
 use sts_core::errors::codes;
 use sts_core::log::tag;
