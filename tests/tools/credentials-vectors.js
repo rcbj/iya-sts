@@ -487,7 +487,9 @@ async function build(ROOT) {
   breached.verdictOf = function (password) {
     const held = (CASE && CASE.breach) || {};
     const out = Object.prototype.hasOwnProperty.call(held, password)
-      ? { breached: !!held[password] } : null;
+      ? (held[password] === 'unanswered'
+        ? { breached: false, unanswered: true }
+        : { breached: !!held[password] }) : null;
     return rec(['breach.verdict', String(password)], out);
   };
   credentials.rotatesThroughDestination = function (name) {
@@ -1003,6 +1005,17 @@ async function build(ROOT) {
    { method: 'setPassword', args: ['boom', 'Rotating one 1234'] },
    { method: 'passwordProblem', args: ['short', 'alice'] },
    { method: 'passwordProblem', args: ['long enough, this', 'alice'] }]);
+  // The range API that did not answer (#3040), under each of its settings.
+  for (const closed of [true, false]) {
+    await scenario('a password nothing could screen, refused ' + closed, {
+      settings: { 'risk.breachCheckFailClosed': closed },
+      breach: { 'Nobody answered 12': 'unanswered' },
+      policy: { passwordProfile: { name: 'strict', minLength: 12,
+                                   history: 0 } },
+      entries: { alice: { password: stored } } },
+    [{ method: 'setPassword', args: ['alice', 'Nobody answered 12'] },
+     { method: 'setPassword', args: ['alice', 'Not screened 99!'] }]);
+  }
   await scenario('a password set in development', {
     mode: { verifiesCredentials: false },
     policy: { passwordProfile: { name: 'default', minLength: 12,

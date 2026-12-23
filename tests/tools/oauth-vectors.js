@@ -1014,10 +1014,22 @@ function checkRust(ROOT, rows, check) {
     }
     check(opened === row.jws, 'oauth: Node opens the refresh token Rust ' +
           'sealed in ' + row.realm, opened);
+    // THE SET'S OWN KEY FOR THE ALGORITHM THE TOKEN NAMES: a set signs with
+    // RS256 under its certificate, and with each of its other keys. An
+    // algorithm the set has no key for is verified by nothing.
+    const alg = JSON.parse(Buffer.from(row.accessToken.split('.')[0],
+                                       'base64url').toString('utf8')).alg;
+    const other = (row.blob.extraKeys || []).filter(function (one) {
+      return one.alg === alg;
+    })[0];
     let claims = null;
     try {
-      claims = stsCrypto.verifyJws(row.accessToken, row.blob.certPem,
-                                   { algorithms: ['RS256'] });
+      claims = stsCrypto.verifyJws(row.accessToken,
+        other ? nodeCrypto.createPublicKey(other.privateKeyPem)
+          .export({ type: 'spki', format: 'pem' }) : row.blob.certPem,
+        // As of when it was issued: the file outlives the token.
+        { algorithms: [other ? other.alg : 'RS256'],
+          clockTimestamp: Number(row.claims.iat) });
     } catch (e) {
       claims = { refused: e.message };
     }

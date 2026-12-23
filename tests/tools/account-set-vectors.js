@@ -661,8 +661,22 @@ function checkRust(ROOT, v, check) {
   const AccountSets = require(path.join(ROOT, 'authn', 'account_sets'));
   const config = require(path.join(ROOT, 'common', 'config'));
   const realms = require(path.join(ROOT, 'common', 'realms'));
+  const helpers = require(path.join(ROOT, 'common', 'helpers'));
   const realValue = config.value.bind(config);
   const realNow = Date.now;
+  // The people are in the directory of the runtime that signed them in, and
+  // a session whose person has no entry is ended (`sessionAccountGone()`).
+  const realName = helpers.nameForSubject;
+  const people = {};
+  (v.browsers || []).forEach(function (one) {
+    Object.keys(one.sessions).forEach(function (sid) {
+      const user = one.sessions[sid].user || {};
+      people[String(user.sub)] = user.username;
+    });
+  });
+  helpers.nameForSubject = function (sub) {
+    return people[String(sub)] || realName.apply(null, arguments);
+  };
   config.value = function (key) {
     if (key === 'authn.multipleAccounts') {
       return true;
@@ -700,7 +714,7 @@ function checkRust(ROOT, v, check) {
                                              url: '/' });
       check(String((chosen && chosen.id) || '') === String(one.actsAs || ''),
             'account-sets-rust: Node resolves the request as sts-authn did (' +
-            one.name + ')');
+            one.name + ')', String((chosen && chosen.id) || 'nobody'));
       Object.keys(one.sessions).forEach(function (sid) {
         authnModule.sessions.delete(sid);
       });
@@ -709,6 +723,7 @@ function checkRust(ROOT, v, check) {
   } finally {
     config.value = realValue;
     Date.now = realNow;
+    helpers.nameForSubject = realName;
   }
 }
 

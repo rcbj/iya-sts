@@ -292,9 +292,13 @@ function checkRust(root, dir, v, check) {
   // The post-quantum keys Rust made, in the stored shape: each signature
   // Rust made verifies here, each private half signs here, and each `kid`
   // is the one Node would derive.
-  check((v.pqKeys || []).length === 11,
-        'post-quantum keys: Rust made all eleven of PQ_ALGS',
-        String((v.pqKeys || []).length));
+  const made = (v.pqKeys || []).map(function (one) {
+    return one.alg;
+  });
+  check(made.slice().sort().join() ===
+        require(path.join(root, 'common', 'pq_jose')).PQ_ALGS.slice().sort()
+          .join(),
+        'post-quantum keys: Rust made one of each of PQ_ALGS', made.join());
   ((answer.pq && answer.pq.checked) || []).forEach(function (one) {
     check(one.theirs && one.mine && one.kid,
           'post-quantum keys: Rust\'s ' + one.alg + ' key signs, verifies ' +

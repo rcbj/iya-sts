@@ -120,8 +120,8 @@ fn s(v: &Json) -> String {
     v.as_str().unwrap_or("").to_string()
 }
 
-#[test]
-fn client_authentication() {
+#[tokio::test]
+async fn client_authentication() {
     let Some(v) = vectors() else { return };
     let history: Arc<dyn AssertionHistory> =
         Arc::new(MemoryAssertionHistory::default());
@@ -169,7 +169,7 @@ fn client_authentication() {
         let memo = Verified::default();
         let name = format!("{} [{}]", s(&case["name"]), mode_name);
         if !case["observed"].is_null() {
-            let o = bcp::observe_client_authentication(&auth, &q, &memo);
+            let o = bcp::observe_client_authentication(&auth, &q, &memo).await;
             let got = json!({
                 "authenticated": o.authenticated, "method": o.method,
                 "errorCode": o.code.map(|c| c.to_string()),
@@ -197,7 +197,8 @@ fn client_authentication() {
             &auth,
             &q,
             &memo,
-        );
+        )
+        .await;
         let got = match checked {
             Ok(method) if method.is_empty() => json!({ "ok": true }),
             Ok(method) => json!({ "ok": true, "method": method }),
@@ -367,6 +368,16 @@ impl sts_cluster::scheduler::Claims for LocalClaims {
             self.0.lock().unwrap().remove(k);
         }
         Box::pin(async {})
+    }
+    fn is_claimed(
+        &self,
+        scope: &str,
+        value: &str,
+        realm: &str,
+    ) -> sts_cluster::schedule::BoxFuture<'_, Result<bool, String>> {
+        let key = format!("{}|{}|{}", scope, realm, value);
+        let held = self.0.lock().unwrap().contains(&key);
+        Box::pin(async move { Ok(held) })
     }
 }
 

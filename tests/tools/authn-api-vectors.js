@@ -280,6 +280,12 @@ function childMain() {
           return bound[name] || '';
         });
     };
+    // What each step says to Shared Signals of a credential.
+    const signalled = [];
+    const signals = require(ROOT_DIR + '/ssf/account_signals');
+    signals.credentialChanged = function (facts) {
+      signalled.push(JSON.parse(JSON.stringify(facts)));
+    };
     const run = async function (name, who, steps, begin) {
       const target = authn.beginAuthentication(Object.assign({
         returnTo: '/av/after?x=1', protocol: 'av-probe', application: '' },
@@ -335,6 +341,7 @@ function childMain() {
           bound.totpsecret = String(setup.totp.secret).replace(/ /g, '');
         }
         recorded.push({ request: step, status: r.status, code: r.code,
+                        signals: signalled.splice(0),
                         type: r.type.split(';')[0],
                         csp: r.csp,
                         body: r.json === null ? null : r.json,

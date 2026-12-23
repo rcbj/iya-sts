@@ -48,6 +48,7 @@ use sts_store::persistence::{
 use sts_store::unit_commit::{Commits, UnitCommits};
 use sts_store::Driver;
 
+use crate::key_certification::Certifier;
 use crate::solo::{LocalClaims, LocalClock, LogAudit, RunStore, SoloCluster};
 use crate::store::{
     open_database, pull_interval_ms, store_mode, MintedRunHistory,
@@ -59,6 +60,10 @@ use crate::threads::Threads;
 /// the fields this one only holds.
 #[allow(dead_code)]
 pub struct Stack {
+    /// Who else holds something in a person's name, filled by its family.
+    pub forgetters: sts_registers::cascade::Forgetters,
+    /// Who hears of a changed or compromised credential.
+    pub signals: Arc<dyn sts_credentials::ports::AccountSignals>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
@@ -124,6 +129,10 @@ pub struct Stack {
     pub audit_ring: Arc<sts_audit::store::StoreRing>,
     /// Certificate trust and the one way out (`trust.rs`, `outbound/`).
     pub trust: Arc<crate::trust::Trust>,
+    /// The realms' signing keys with their certificates.
+    pub certifier: Arc<Certifier>,
+    /// The TLS listeners, made once the store is open.
+    pub listeners: OnceLock<Arc<crate::listeners::Listeners>>,
 }
 
 /// The change-log pull the read barrier waits on: `syncNow()`, a pull that
@@ -218,29 +227,25 @@ fn cluster_mode(
 /// one that cannot be read or made is answered 500 with `STS-OAUTH-0184`,
 /// Node's answer when the JWKS cannot be built.
 async fn jwks(
-    persistence: Weak<Persistence>,
+    certifier: Arc<Certifier>,
     settings: Arc<Settings>,
     mode: Arc<Mode>,
 ) -> axum::response::Response {
     use axum::http::{header, StatusCode};
     use axum::response::IntoResponse;
     let realm = sts_core::realm::current_id();
-    let sets = persistence.upgrade().and_then(|p| p.key_sets());
     let policy = sts_oauth::jwks::JwksPolicy::from_settings(&settings, &mode);
-    let built = match sets {
-        // THE JWKS TRIGGERS THE WHOLE POST-QUANTUM SET (`pqKeysForAsync()`):
-        // a JWKS that grew a key later would leave a client that cached it
-        // without the key it needs.
-        Some(sets) => if policy.post_quantum {
-            sets.with_pq_keys(&realm).await
-        } else {
-            sets.open_or_make(&realm).await
-        }
+    // THE JWKS TRIGGERS THE WHOLE POST-QUANTUM SET (`pqKeysForAsync()`): a
+    // JWKS that grew a key later would leave a client that cached it
+    // without the key it needs.
+    let built = certifier
+        .set(&realm, policy.post_quantum)
+        .await
         .and_then(|set| {
             let now_ms = chrono::Utc::now().timestamp_millis() as f64;
             let sources = sts_oauth::jwks::StoredSources {
-                sets: sets.clone(),
-                realm: realm.clone(),
+                realm: certifier.row(&realm),
+                service: certifier.row("*service"),
                 now_ms,
             };
             sts_oauth::jwks::jwks_keys(&sts_oauth::jwks::JwksInputs {
@@ -250,10 +255,8 @@ async fn jwks(
                 policy: &policy,
                 now_ms,
             })
-        }),
-        None => Err("no key set is held for this realm".to_string()),
-    }
-    .map(sts_oauth::jwks::jwks_body);
+        })
+        .map(sts_oauth::jwks::jwks_body);
 
     match built {
         Ok(body) => (
@@ -404,7 +407,15 @@ impl Stack {
         #[cfg(test)]
         crate::signature_policy_tests::install(policy);
         let environment =
-            Arc::new(SettingsEnvironment::new(settings.clone(), Vec::new()));
+            // A realm named as an enrollment profile would take the address of
+            // that profile's EST label (`STS-CORE-0107`).
+            Arc::new(SettingsEnvironment::new(
+                settings.clone(),
+                sts_enroll::core::PROFILE_IDS
+                    .iter()
+                    .map(|id| id.to_string())
+                    .collect(),
+            ));
         let registry = Arc::new(RealmRegistry::new(environment));
         let lifecycle = RealmLifecycle::new(
             registry.clone(),
@@ -550,14 +561,17 @@ impl Stack {
             });
         // A claimed value's name in the store is keyed once the keystore has
         // started, and is the same on every node (#222).
-        if let Some(n) = &node {
+        let digest: sts_cluster::membership::ClaimDigest = {
             let p = Arc::downgrade(&persistence);
-            n.set_claim_digest(Arc::new(move |scope, value| {
+            Arc::new(move |scope, value| {
                 p.upgrade().map_or_else(
                     || sts_cluster::membership::claim_digest(scope, value),
                     |p| p.shared_digest("cluster-claim", scope, value),
                 )
-            }));
+            })
+        };
+        if let Some(n) = &node {
+            n.set_claim_digest(digest.clone());
         }
         // THIS PROCESS'S ORIGIN (`adoptStableOrigin()`): the front's slot of
         // this node, joined under the membership planned above — '' with
@@ -577,7 +591,19 @@ impl Stack {
             Some(n) => (n.clone(), n.clone(), n.clone()),
             None => (
                 Arc::new(SoloCluster { host: host.clone() }),
-                Arc::new(LocalClaims::default()),
+                // A database is asked whether the service is clustered or
+                // not (`clusterStore()`).
+                match &database {
+                    Some(d) => {
+                        let held = sts_cluster::membership::StoreClaims::new(
+                            d.cluster_store(),
+                            &planned,
+                        );
+                        held.set_digest(digest);
+                        held
+                    }
+                    None => Arc::new(LocalClaims::default()),
+                },
                 Arc::new(LocalClock),
             ),
         };
@@ -881,6 +907,14 @@ impl Stack {
                 }),
             ));
         let refresh_settings = settings.clone();
+        // What a realm's credentials assert, which a new person is given;
+        // who else holds something in a person's name; and who hears of a
+        // changed credential. A slot left empty is named at the start.
+        let selected =
+            crate::family_oid4vc::SelectedClaims::new(&lifecycle, &handles);
+        let forgetters = sts_registers::cascade::Forgetters::default();
+        let signals: Arc<dyn sts_credentials::ports::AccountSignals> =
+            Arc::new(sts_credentials::ports::NoSignals);
         // THE IDENTITY FUNNEL (`admin_stats.recordAuthentication()`'s
         // user observer, `autoCreateUser()`): every authentication the
         // session core and the password grant record is told to the
@@ -893,6 +927,7 @@ impl Stack {
                 registry: registry.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
+                selected: selected.clone(),
                 // The identity register (apis4) is told after the
                 // directory has the entry, as Node's recordAuthentication()
                 // writes its row once the user observer has run.
@@ -922,17 +957,24 @@ impl Stack {
                 version,
                 records: Some(records.clone()),
                 audit: Some(audit.clone()),
+                signals: signals.clone(),
                 crypto: threads.crypto.clone(),
             },
         );
         // THE REALM CHOOSER in front of /admin, /portal and /report
         // (`common/realm_chooser.ts`), which asks the session core whether
         // the browser is signed in anywhere.
+        let callbacks = crate::surface_callbacks::SurfaceCallbacks::new(
+            registry.clone(),
+            settings.clone(),
+            mode.clone(),
+        );
         surfaces.set_gates(Arc::new(realm_chooser::RealmChooser {
             registry: registry.clone(),
             settings: settings.clone(),
             sessions: signin.sessions.clone(),
             surfaces: surfaces.shells().surfaces.clone(),
+            callbacks: callbacks.clone(),
         }));
         scheduler.register(sts_authn::job::session_expiry_job(
             signin.sessions.clone(),
@@ -953,9 +995,15 @@ impl Stack {
             settings: settings.clone(),
             mode: mode.clone(),
         });
+        let certifier = Certifier::new(
+            Arc::downgrade(&persistence),
+            threads.crypto.clone(),
+        );
         let oauth =
             crate::oauth::OAuthStack::declare(crate::oauth::OAuthParts {
+                claims: enroll_claims.clone(),
                 trust: trust.clone(),
+                caches: caches.clone(),
                 audit: audit.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
@@ -1024,6 +1072,7 @@ impl Stack {
                 oauth: oauth.clone(),
                 sessions: signin.sessions.clone(),
                 credentials: signin.signin.credentials.clone(),
+                webauthn: signin.signin.webauthn.clone(),
                 facts: signin.signin.facts.clone(),
                 catalogs: Arc::new(sts_http::i18n::Catalogs::load(
                     &sts_http::i18n::Catalogs::dir_in(
@@ -1037,10 +1086,20 @@ impl Stack {
                 threads: threads.clone(),
                 node_name: node_name.clone(),
                 clustered,
+                selected: selected.clone(),
+                forgetters: forgetters.clone(),
             },
         );
         let authn_routes = authn_routes.merge(admin.router());
         let admin_stack = admin;
+        // The address a surface is reached at, on its own client's entry.
+        callbacks.over(
+            crate::family::Door::new(
+                admin_stack.dir.clone(),
+                admin_stack.serial.clone(),
+            ),
+            admin_stack.registers.applications.clone(),
+        );
         // The directory's daily repair of the links its groups and roles
         // left on their members (`ldap.back-link-repair`, #1622).
         let back_links = crate::admin_api::back_links::BackLinkRepair::declare(
@@ -1070,6 +1129,7 @@ impl Stack {
             audit: audit.clone(),
             claims: enroll_claims.clone(),
             oauth: oauth.clone(),
+            certifier: certifier.clone(),
             sessions: signin.sessions.clone(),
             signin: signin.signin.clone(),
             credentials: signin.signin.credentials.clone(),
@@ -1080,6 +1140,8 @@ impl Stack {
             serial: admin_stack.serial.clone(),
             caches: caches.clone(),
             clustered,
+            selected,
+            forgetters: forgetters.clone(),
         })?;
         for job in families.jobs() {
             scheduler.register(job)?;
@@ -1095,6 +1157,7 @@ impl Stack {
             &lifecycle,
             &handles,
             threads.crypto.clone(),
+            certifier.clone(),
         );
         let enroll =
             sts_enroll::wiring::EnrollStack::declare(&lifecycle, &handles);
@@ -1116,6 +1179,8 @@ impl Stack {
             Arc::downgrade(&persistence),
         ))));
         Ok(Stack {
+            forgetters,
+            signals,
             settings,
             mode,
             registry,
@@ -1140,6 +1205,8 @@ impl Stack {
             enroll,
             claims: enroll_claims,
             pki: OnceLock::new(),
+            listeners: OnceLock::new(),
+            certifier,
             admin: admin_stack,
             back_links,
             listener_keys,
@@ -1152,10 +1219,25 @@ impl Stack {
         })
     }
 
+    /// THE SLOTS NOBODY FILLED. Each does nothing until its family fills
+    /// it, so it is said at the start, and `stack_slots_tests.rs` holds
+    /// the list to what this runtime is known not to have.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn unfilled(&self) -> Vec<&'static str> {
+        let mut out = self.forgetters.unfilled();
+        if !self.signals.heard() {
+            out.push("Shared Signals of a changed credential");
+        }
+        out
+    }
+
     /// Opens the store and reads it back — fatal when it cannot be — then
     /// starts the scheduler. Before any listener binds.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn start(&self) -> Result<(), String> {
+        for slot in self.unfilled() {
+            tracing::warn!("nothing in this runtime answers for: {}", slot);
+        }
         self.persistence.start().await?;
         // A VALUE BOUND TO ITS RECORD waits for every node of a cluster to
         // read one (`clusterReadsBoundEnvelopes()`). This runtime does not
@@ -1202,6 +1284,7 @@ impl Stack {
                 .map(|r| (r.id.clone(), r.domain.clone()))
                 .collect(),
             self.trust.authorities_changed(),
+            self.certifier.branches(),
         );
         let realm_ids: Vec<String> =
             realms.iter().map(|r| r.id.clone()).collect();
@@ -1212,6 +1295,12 @@ impl Stack {
             .await
             .map_err(|e| e.to_string())?;
         self.trust.certificates_of(authority.clone());
+        self.certifier.opened(authority.clone());
+        // The default realm's keys are certified before anything is served;
+        // another realm's when its keys are first asked for.
+        if self.persistence.key_sets().is_some() {
+            self.certifier.set("", false).await?;
+        }
         self.families.opened(&crate::family::Opened {
             pki: authority.clone(),
             barrier: self.barrier.clone(),
@@ -1250,12 +1339,12 @@ impl Stack {
     /// Every route, behind the HTTP layer.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn router(&self) -> axum::Router {
-        let persistence = Arc::downgrade(&self.persistence);
+        let certifier = self.certifier.clone();
         let (settings, mode) = (self.settings.clone(), self.mode.clone());
         let jwks_get = move || {
-            let persistence = persistence.clone();
+            let certifier = certifier.clone();
             let (settings, mode) = (settings.clone(), mode.clone());
-            async move { jwks(persistence, settings, mode).await }
+            async move { jwks(certifier, settings, mode).await }
         };
         // A named authorization server's `jwks_uri` (`/{as}/oauth2/jwks`):
         // the keys are the realm's, whichever server is named.
@@ -1272,6 +1361,15 @@ impl Stack {
                     >| named_jwks(),
                 ),
             );
+        if let Some(listeners) = self.listeners.get() {
+            let listeners = listeners.clone();
+            routes = routes.route(
+                "/tls/server-certificate",
+                axum::routing::get(move || async move {
+                    listeners.published_certificate()
+                }),
+            );
+        }
         // SAML 2.0 (`10a`): the routes ported so far.
         routes = routes.merge(self.saml.router(self.http.clone()));
         // `pki/pki_service.ts` (17b): the public revocation surface.
@@ -1490,6 +1588,19 @@ mod tests {
         let (status, acme) = jwks_of(&stack, "/realm/acme/oauth2/jwks").await;
         assert_eq!(status, 200);
         assert_ne!(acme["keys"][0]["kid"], default["keys"][0]["kid"]);
+        // The RSA key of both is certified up to the service's one Root, on
+        // the first fetch that asked.
+        let chain = |set: &Json| set["keys"][0]["x5c"].clone();
+        assert_eq!(chain(&default).as_array().unwrap().len(), 4);
+        assert_eq!(chain(&acme).as_array().unwrap().len(), 4);
+        assert_eq!(chain(&default)[3], chain(&acme)[3]);
+        // The address of an enrollment profile's EST label is not a realm's.
+        let taken = sts_enroll::core::PROFILE_IDS[0];
+        let none = serde_json::Map::new();
+        assert!(stack
+            .lifecycle
+            .create(taken, "", "", "", &none, false)
+            .is_err());
         // The same set on the next fetch.
         let (_, again) = jwks_of(&stack, "/realm/acme/oauth2/jwks").await;
         assert_eq!(again, acme);

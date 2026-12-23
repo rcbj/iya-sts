@@ -344,6 +344,7 @@ impl Turn<'_> {
             let deps = self.deps();
             let signer = crate::saml::xml_signer(
                 &deps.persistence,
+                &deps.certifier,
                 &deps.settings,
                 &deps.mode,
                 None,

@@ -40,6 +40,7 @@
 pub mod app_permissions;
 pub mod applications;
 pub mod cascade;
+pub mod claim_rows;
 pub mod group_claims;
 pub mod js;
 pub mod operations;

@@ -65,6 +65,8 @@ pub enum Field {
     Owner,
     /// An application's `appIdentifier`, as written.
     Application,
+    /// An application's `oauthClientId`, as written.
+    ClientId,
     /// A `cn`, trimmed and lower-cased; where the entry has none, its DN's.
     CommonName,
     /// The normalised DN of a container above the entry, for the
@@ -74,7 +76,7 @@ pub enum Field {
     Container,
 }
 
-const FIELDS: usize = 14;
+const FIELDS: usize = 15;
 
 /// The attributes [`Field::Owner`] files.
 const OWNERS: [&str; 3] = ["owner", "stsserviceaccountowner", "appowner"];
@@ -259,6 +261,9 @@ fn postings(entry: &Entry) -> Vec<Posting> {
     }
     for v in entry.values("appidentifier") {
         put(Field::Application, v.clone());
+    }
+    for v in entry.values("oauthclientid") {
+        put(Field::ClientId, v.clone());
     }
     put(Field::CommonName, Directory::group_name(entry));
     let key = normalize_dn(Some(&entry.dn));

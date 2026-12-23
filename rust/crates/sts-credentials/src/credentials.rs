@@ -50,8 +50,8 @@ use crate::backup_codes::BackupCodes;
 use crate::hotp::Hotp;
 use crate::js;
 use crate::ports::{
-    CredentialDirectory, Environment, Keystore, Observers, People, Policies,
-    ServiceAccounts,
+    Breach, CredentialDirectory, Environment, Keystore, Observers, People,
+    Policies, ServiceAccounts,
 };
 use crate::totp::Totp;
 use crate::yubiotp::YubiOtp;
@@ -66,6 +66,12 @@ pub use one_time::{
 /// The attribute names Node's sentences use.
 pub const PASSWORD_ATTRIBUTE: &str = "userPassword";
 pub const TOTP_ATTRIBUTE: &str = "stsTotpCredential";
+/// The door a reported loss is recorded under (`RECOVERY_DOORS`).
+const LOST_KEY: &str = "lost-key";
+/// `refusals.password.breachUnscreened`.
+const BREACH_UNSCREENED: &str = "Your new password could not be checked \
+    against passwords known from data breaches just now, so it was not set. \
+    Try again in a few minutes.";
 pub const BACKUP_CODES_ATTRIBUTE: &str = "stsBackupCodes";
 pub const APP_PASSWORDS_ATTRIBUTE: &str = "stsAppPassword";
 /// The password refused in every mode.
@@ -553,10 +559,48 @@ impl Credentials {
             "alone": alone, "refused": refused, "accepted": accepted })
     }
 
-    /// `holdsPasskey(username)`: any key at all, since a key has no role.
+    /// `holdsPasskey(username)`: any key at all, since a key has no role —
+    /// or one reported lost and not replaced yet (#1955 P1), whose recovery
+    /// may be no weaker than the key was.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn holds_passkey(&self, username: &str) -> bool {
-        !self.keys_of(&trimmed(username)).is_empty()
+        !self.keys_of(&trimmed(username)).is_empty() || self.lost_key(username)
+    }
+
+    fn lost_key(&self, username: &str) -> bool {
+        self.recovery_pending(username)
+            .is_some_and(|p| p["door"] == LOST_KEY)
+    }
+
+    /// `recoveryHoldRequired(username)` (#962): whether a recovery has to be
+    /// recorded before a reset can stand.
+    #[tracing::instrument(level = "debug", skip(self, rules))]
+    pub fn recovery_hold_required(
+        &self,
+        rules: &crate::webauthn::policy::WebauthnPolicy,
+        username: &str,
+    ) -> bool {
+        let name = trimmed(username);
+        if name.is_empty() || !self.holds_passkey(&name) {
+            return false;
+        }
+        if !rules.has_selection() {
+            rules.select(&name, "");
+        }
+        rules.recovery_assurance(None) != "any"
+    }
+
+    /// `noteRecovery(username, door)` (#724): a pending recovery written
+    /// where one is required; true when one was.
+    #[tracing::instrument(level = "debug", skip(self, rules))]
+    pub fn note_recovery(
+        &self,
+        rules: &crate::webauthn::policy::WebauthnPolicy,
+        username: &str,
+        door: &str,
+    ) -> bool {
+        self.recovery_hold_required(rules, username)
+            && self.set_recovery_pending(username, door)
     }
 
     /// `Credentials.keyAlgorithm(key)`: `{ name, coseAlg, text,
@@ -615,6 +659,9 @@ impl Credentials {
         let value = if door.is_empty() {
             String::new()
         } else {
+            // A lost key's recovery is kept when a later door writes its
+            // own: only a passkey signing the person in ends it.
+            let door = if self.lost_key(&name) { LOST_KEY } else { door };
             format!("{door} {}", sts_pki::foreign::iso_ms(self.now() as i64))
         };
         let written = directory
@@ -1014,6 +1061,41 @@ impl Credentials {
             (Some(d), false) => d.read_password_reset(&name).unwrap_or(false),
             _ => false,
         }
+    }
+
+    /// `setPasswordResetRequired(username, required)`: whether it was
+    /// written; a directory that throws is logged (STS-AUTHN-0143).
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn set_password_reset_required(
+        &self,
+        username: &str,
+        required: bool,
+    ) -> bool {
+        let name = trimmed(username);
+        let Some(directory) = self.d.directory.as_ref() else {
+            return false;
+        };
+        if name.is_empty() {
+            return false;
+        }
+        directory
+            .write_password_reset(&name, required)
+            .unwrap_or_else(|e| {
+                tracing::error!(
+                    "{}credentials: pwdReset for {} could not be written: {}",
+                    tag(codes::STS_AUTHN_0143),
+                    name,
+                    e
+                );
+                false
+            })
+    }
+
+    /// `generatePassword(username)`: one the person's policy accepts.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn generate_password(&self, username: &str) -> Result<String, String> {
+        let profile = self.d.policies.password_profile_for(username, "");
+        self.d.policies.generate_password(&profile)
     }
 
     fn reset_refusal(
@@ -1431,7 +1513,7 @@ impl Credentials {
         }
         if enforced && !generated && self.d.policies.breach_screening() {
             match self.d.policies.breach_verdict(password) {
-                Some(true) => {
+                Breach::Breached => {
                     return Ok(coded(
                         codes::STS_AUTHN_0222,
                         json!({ "ok": false, "reason": "breached",
@@ -1441,8 +1523,20 @@ impl Credentials {
                                         different one."] }),
                     ));
                 }
-                Some(false) => {}
-                None => tracing::warn!(
+                // Nothing could say the password is not a breached one, and
+                // the operator asked for that to refuse it (#3040).
+                Breach::Unanswered
+                    if self.d.env.setting("risk.breachCheckFailClosed")
+                        == json!(true) =>
+                {
+                    return Ok(coded(
+                        codes::STS_AUTHN_0646,
+                        json!({ "ok": false, "reason": "breach-unscreened",
+                            "errors": [BREACH_UNSCREENED] }),
+                    ));
+                }
+                Breach::Clean | Breach::Unanswered => {}
+                Breach::Unscreened => tracing::warn!(
                     "{}credentials: a password was set through {} without \
                      being screened against Pwned Passwords.",
                     tag(codes::STS_AUTHN_0223),

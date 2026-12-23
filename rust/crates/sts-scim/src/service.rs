@@ -10,6 +10,7 @@
 //! The calls are synchronous and a write may hash or sign on its way into
 //! the directory, so the runtime runs a request on its blocking pool (D22).
 
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
@@ -31,7 +32,7 @@ use crate::schema::{custom_schema, Direction, ResourceKind};
 use crate::store::{
     as_one, Audit, Authority, Configuration, Create, DeleteRefused, Directory,
     Done, FederationLinks, GroupEntry, NewPerson, NotHeld, PersonPolicy,
-    Settings, WriteRefused, Writing,
+    Settings, Still, WriteRefused, Writing,
 };
 
 /// The name no person may have, so that a negative test has something to
@@ -338,6 +339,57 @@ impl<'r> Work<'r> {
             self.security(secured)?;
         }
         Ok(())
+    }
+
+    // Whether the caller's own account may still be used: it was when the
+    // credential was checked. Node does not ask again. An application's is
+    // no account.
+    fn may_act(&self) -> Result<(), ScimError> {
+        let name = self.caller.principal();
+        if self.caller.is_client()
+            || !self.asked(self.deps.authority.is_disabled(name))
+        {
+            return Ok(());
+        }
+        tracing::info!("scim: refusing {name}: the account is disabled.");
+        Err(refuse(
+            codes::STS_AUTHN_0200,
+            403,
+            None,
+            format!(
+                "The account \"{name}\" was disabled while this request was \
+                 being answered. Nothing was written."
+            ),
+        ))
+    }
+
+    // Makes a write that `may` allows, asked again in the act that writes.
+    fn allowed<T>(
+        &self,
+        may: impl Fn() -> Result<(), ScimError>,
+        write: impl FnOnce(Still<'_>) -> T,
+    ) -> Result<T, ScimError> {
+        may()?;
+        let refusal = RefCell::new(None);
+        let done = write(&|| {
+            let now = self.may_act().and_then(|()| may());
+            let still = now.is_ok();
+            *refusal.borrow_mut() = now.err();
+            still
+        });
+        refusal.into_inner().map_or(Ok(done), Err)
+    }
+
+    fn may_change_person(
+        &self,
+        entry: Option<&Entry>,
+    ) -> Result<(), ScimError> {
+        self.may_touch_person(
+            entry,
+            "change the User of an administrator of this realm",
+            "change the User of a person who holds the Security \
+             Administrator's role",
+        )
     }
 
     fn audit(&self, action: &'static str, target: &str, held: &Attributes) {
@@ -973,12 +1025,7 @@ impl<'r> Work<'r> {
         let user_name = text_of(data.get("userName"));
         let mut data = data.clone();
         data["userName"] = json!(user_name);
-        self.may_touch_person(
-            existing,
-            "change the User of an administrator of this realm",
-            "change the User of a person who holds the Security \
-             Administrator's role",
-        )?;
+        self.may_change_person(existing)?;
         // A new name for somebody is claimed as a created one is, so that
         // no two nodes give one name to two people.
         let renamed = existing
@@ -1062,13 +1109,16 @@ impl<'r> Work<'r> {
                         .into());
                     }
                 }
+                let person = NewPerson {
+                    user_name,
+                    invent: self.settings.invent_on_create,
+                    by: Some(self.caller),
+                };
                 let dn = self
-                    .directory()
-                    .create_person(&NewPerson {
-                        user_name,
-                        invent: self.settings.invent_on_create,
-                        by: Some(self.caller),
-                    })
+                    .allowed(
+                        || Ok(()),
+                        |still| self.directory().create_person(&person, still),
+                    )?
                     .map_err(|e| {
                         let (status, kind) = if e.existing {
                             (409, ScimType::Uniqueness)
@@ -1194,9 +1244,13 @@ impl<'r> Work<'r> {
             completes_create,
             derived_name,
         };
-        self.directory()
-            .write_person(before, &held, writing)
-            .map_err(|e| self.not_written(&before.dn, e))?;
+        self.allowed(
+            || self.may_change_person((!completes_create).then_some(before)),
+            |still| {
+                self.directory().write_person(before, &held, writing, still)
+            },
+        )?
+        .map_err(|e| self.not_written(&before.dn, e))?;
         Ok(held)
     }
 
@@ -1263,12 +1317,15 @@ impl<'r> Work<'r> {
                 "create a group that confers one of this service's roles",
             ),
         };
-        self.may_touch_group(
-            &names,
-            own.as_deref().unwrap_or(&name),
-            what,
-            "change the Security Administrator's group",
-        )?;
+        let may = || {
+            self.may_touch_group(
+                &names,
+                own.as_deref().unwrap_or(&name),
+                what,
+                "change the Security Administrator's group",
+            )
+        };
+        may()?;
         let nobody = Attributes::new();
         let held = existing.map_or(&nobody, |g| &g.entry.attributes);
         let converted = map::from_scim_group(&data, held);
@@ -1308,8 +1365,16 @@ impl<'r> Work<'r> {
             }
         }
         let read = existing.map(|g| &g.entry);
-        let created = directory
-            .write_group(&dn, read, &attributes, self.caller)
+        let created = self
+            .allowed(may, |still| {
+                directory.write_group(
+                    &dn,
+                    read,
+                    &attributes,
+                    self.caller,
+                    still,
+                )
+            })?
             .map_err(|e| match (e, read) {
                 // Somebody made it between the look and the write.
                 (WriteRefused::Changed, None) => taken(&dn).into(),
@@ -1356,15 +1421,18 @@ impl<'r> Work<'r> {
         id: &str,
     ) -> Result<Result<(), DeleteRefused>, ScimError> {
         let entry = self.directory().person(id);
-        self.may_touch_person(
-            entry.as_ref(),
-            "delete the User of an administrator of this realm",
-            "delete the User of a person who holds the Security \
-             Administrator's role",
-        )?;
-        let done =
-            self.directory()
-                .delete_person(id, entry.as_ref(), self.caller);
+        let entry = entry.as_ref();
+        let may = || {
+            self.may_touch_person(
+                entry,
+                "delete the User of an administrator of this realm",
+                "delete the User of a person who holds the Security \
+                 Administrator's role",
+            )
+        };
+        let done = self.allowed(may, |still| {
+            self.directory().delete_person(id, entry, still)
+        })?;
         if done.is_ok() {
             self.audit("user.delete", id, &Attributes::new());
         }
@@ -1376,17 +1444,22 @@ impl<'r> Work<'r> {
         id: &str,
     ) -> Result<Result<(), DeleteRefused>, ScimError> {
         let group = self.directory().group(id);
-        if let Some(group) = &group {
-            let own = group_name(&group.entry, id);
+        let read = group.as_ref().map(|g| &g.entry);
+        let may = || {
+            let Some(entry) = read else {
+                return Ok(());
+            };
+            let own = group_name(entry, id);
             self.may_touch_group(
-                &[&own, &group.entry.dn],
+                &[&own, &entry.dn],
                 &own,
                 "delete a group that confers one of this service's roles",
                 "delete the Security Administrator's group",
-            )?;
-        }
-        let read = group.as_ref().map(|g| &g.entry);
-        let done = self.directory().delete_group(id, read, self.caller);
+            )
+        };
+        let done = self.allowed(may, |still| {
+            self.directory().delete_group(id, read, still)
+        })?;
         if done.is_ok() {
             self.audit("group.delete", id, &Attributes::new());
         }

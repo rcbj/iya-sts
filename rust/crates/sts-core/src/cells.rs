@@ -411,7 +411,9 @@ pub struct Opening<V> {
     pub place: Place,
     pub cells: Arc<Cells<V>>,
     pub settle: Arc<dyn Settle<V>>,
-    /// Told each key as it is published, under the lock of the rows.
+    /// Told each key the unit wrote as it is published, under the lock of
+    /// the rows. Told too of one whose write came to nothing, where another
+    /// writer's stands: a reader may have been shown the unit's.
     pub published: Published,
     pub journal: Journal,
     pub there: StillThere,
@@ -780,9 +782,13 @@ where
         let mut overtaken = Vec::new();
         for (key, slot) in &mut slots.rows {
             let Some((at, row)) = slot.checked.take() else {
+                if !matches!(slot.held, Held::Read) {
+                    (self.published)(key);
+                }
                 continue;
             };
             let mut late = false;
+            let mut told = false;
             self.cells.decide(
                 key,
                 |now| {
@@ -809,8 +815,14 @@ where
                         Settled::Row(merged) => Some(merged),
                     }
                 },
-                || (self.published)(key),
+                || {
+                    told = true;
+                    (self.published)(key);
+                },
             );
+            if !told {
+                (self.published)(key);
+            }
             if late {
                 overtaken.push(key.clone());
             }

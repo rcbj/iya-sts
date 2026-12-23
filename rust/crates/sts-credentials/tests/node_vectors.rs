@@ -48,8 +48,8 @@ use sts_credentials::limits::{BucketStore, Limit, MemoryBuckets, RateLimiter};
 use sts_credentials::mail_factor::{MailFactor, MailFactorPorts, PersonValues};
 use sts_credentials::phishing::PhishingResistance;
 use sts_credentials::ports::{
-    CredentialDirectory, Environment, Hook, Keystore, Observers, PasskeyRules,
-    People, Policies, ServiceAccounts,
+    AccountSignals, Breach, CredentialDirectory, Environment, Hook, Keystore,
+    Observers, PasskeyRules, People, Policies, ServiceAccounts,
 };
 use sts_credentials::session_checks::SessionChecks;
 use sts_credentials::totp::Totp;
@@ -311,6 +311,9 @@ impl CredentialDirectory for Tape {
     fn read_password_reset(&self, name: &str) -> Hook<bool> {
         self.hook("readPasswordReset", name).map(|v| js::truthy(&v))
     }
+    fn write_password_reset(&self, name: &str, on: bool) -> Hook<bool> {
+        self.write_with("writePasswordReset", name, json!(on), Json::Null)
+    }
     fn read_password_history(&self, name: &str) -> Hook<Vec<String>> {
         self.hook("readPasswordHistory", name).map(|v| {
             v.as_array()
@@ -433,6 +436,9 @@ impl Policies for Tape {
             .map(|l| l.iter().map(js::string).collect())
             .unwrap_or_default()
     }
+    fn generate_password(&self, _profile: &Json) -> Result<String, String> {
+        Err("no vector generates one".into())
+    }
     fn password_history_value(&self, hash: &str) -> String {
         js::string_or_empty(Some(
             &self.ask(vec![s("policy.historyValue"), s(hash)]),
@@ -441,9 +447,17 @@ impl Policies for Tape {
     fn breach_screening(&self) -> bool {
         self.ask(vec![s("breach.enabled")]) == json!(true)
     }
-    fn breach_verdict(&self, password: &str) -> Option<bool> {
+    fn breach_verdict(&self, password: &str) -> Breach {
         let v = self.ask(vec![s("breach.verdict"), s(password)]);
-        v.get("breached").map(|b| b == &json!(true))
+        if v.is_null() {
+            Breach::Unscreened
+        } else if v["unanswered"] == json!(true) {
+            Breach::Unanswered
+        } else if v["breached"] == json!(true) {
+            Breach::Breached
+        } else {
+            Breach::Clean
+        }
     }
     fn password_hash_spec(&self, profile: &Json) -> Json {
         self.ask(vec![s("policy.hashSpec"), profile.clone()])
@@ -497,6 +511,16 @@ impl Observers for Tape {
     }
 }
 
+impl AccountSignals for Tape {
+    fn credential_changed(&self, facts: &Json) {
+        self.observe(json!({ "kind": "changed", "facts": facts }));
+    }
+    fn credential_compromised(&self, facts: &Json) -> bool {
+        self.observe(json!({ "kind": "compromised", "facts": facts }));
+        true
+    }
+}
+
 impl PasskeyRules for Tape {
     fn refusal_for(&self, at: &str, facts: &Json) -> Option<Json> {
         Some(self.ask(vec![s("passkey.refusalFor"), s(at), facts.clone()]))
@@ -512,9 +536,6 @@ impl PasskeyRules for Tape {
     fn algorithm_mismatch(&self, row: &Json) -> Hook<()> {
         self.observe(json!({ "kind": "mismatch", "row": row }));
         Ok(())
-    }
-    fn credential_changed(&self, facts: &Json) {
-        self.observe(json!({ "kind": "changed", "facts": facts }));
     }
     fn audit(&self, row: &Json) {
         self.observe(json!({ "kind": "audit", "row": row }));
@@ -560,12 +581,6 @@ impl MailFactorPorts for Tape {
     }
     fn audit(&self, row: &Json) {
         self.observe(json!({ "kind": "audit", "row": row }));
-    }
-    fn credential_changed(&self, facts: &Json) {
-        self.observe(json!({ "kind": "changed", "facts": facts }));
-    }
-    fn credential_compromised(&self, facts: &Json) {
-        self.observe(json!({ "kind": "compromised", "facts": facts }));
     }
     fn send(&self, message: &Json) {
         self.observe(json!({ "kind": "send", "message": message }));

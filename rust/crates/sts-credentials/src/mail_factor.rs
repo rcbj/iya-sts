@@ -25,7 +25,7 @@ use sts_core::log::tag;
 use sts_crypto::secrets::verify_secret;
 
 use crate::js;
-use crate::ports::Environment;
+use crate::ports::{AccountSignals, Environment};
 use crate::Verdict;
 
 /// `AccountSignals.EMAIL_OTP_CREDENTIAL_TYPE`: what a CAEP
@@ -59,7 +59,7 @@ pub struct PersonValues {
 }
 
 /// What the emailed factor reaches outside itself for.
-pub trait MailFactorPorts: Send + Sync {
+pub trait MailFactorPorts: AccountSignals {
     /// `entryOf(username)`: the person's values, or none.
     fn person(&self, username: &str) -> Option<PersonValues>;
     /// `directory.writeMailFlag(username, name, value)`.
@@ -72,10 +72,6 @@ pub trait MailFactorPorts: Send + Sync {
     fn failure_limit(&self) -> f64;
     /// `audit.audit(row)`.
     fn audit(&self, row: &Json);
-    /// `account_signals.credentialChanged(facts)`.
-    fn credential_changed(&self, facts: &Json);
-    /// `account_signals.credentialCompromised(facts)`.
-    fn credential_compromised(&self, facts: &Json);
     /// `mail.send(message)`, through `sts-mail`.
     fn send(&self, message: &Json);
     /// `new Date().toISOString()`.

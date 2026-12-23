@@ -12,7 +12,6 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
-use sts_core::realm;
 use sts_core::time::now_ms_f64;
 use sts_crypto::algorithms::Surface;
 use sts_crypto::jws::{sign_jws, SignOptions};
@@ -80,9 +79,7 @@ impl Turn<'_> {
             return Err(cause.message);
         }
         let deps = self.deps();
-        let sets = deps.persistence.key_sets();
-        let sets = sets.ok_or("the realm's keys are not open")?;
-        let set = self.rt.block_on(sets.open_or_make(&realm::current_id()))?;
+        let set = self.fed.signing_keys(self.rt, algorithm)?;
         let curve = deps.settings.value_of("oauth2.eddsaCurve");
         let curve = curve.as_str().to_string();
         let mut header = Map::new();

@@ -29,6 +29,7 @@ async fn signer(run: &Run, of: &str) -> XmlSigner {
     realm::run_sync(one, || {
         crate::saml::xml_signer(
             &stack.persistence,
+            &stack.certifier,
             &stack.settings,
             &stack.mode,
             None,

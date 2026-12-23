@@ -30,6 +30,7 @@ use sts_federation::secrets::{strip_pem, Vault as _};
 use sts_federation::{rules, surface};
 use sts_pki::authority::catalog;
 use sts_pki::authority::hierarchy::CertifySpec;
+use sts_store::key_sets::KeySet;
 use tokio::runtime::Handle;
 
 use super::dial::Fetched;
@@ -79,6 +80,18 @@ fn der_of(pem: &str) -> Result<Vec<u8>, String> {
 }
 
 impl Federation {
+    /// This realm's own signing keys, one of `algorithm` among them.
+    #[tracing::instrument(level = "debug", skip(self, rt))]
+    pub(super) fn signing_keys(
+        &self,
+        rt: &Handle,
+        algorithm: &str,
+    ) -> Result<KeySet, String> {
+        let later = sts_store::key_sets::is_pq_alg(algorithm);
+        let certifier = &self.shared.deps.certifier;
+        rt.block_on(certifier.set(&realm::current_id(), later))
+    }
+
     // On a crypto thread, in this realm: a key is made there.
     fn made<T: Send + 'static>(
         self: &Arc<Self>,
@@ -616,6 +629,7 @@ impl Turn<'_> {
             let root = root.map(|row| text(&row, "certificatePem"));
             let signer = crate::saml::xml_signer(
                 &deps.persistence,
+                &deps.certifier,
                 &deps.settings,
                 &deps.mode,
                 root.as_deref().filter(|pem| !pem.is_empty()),

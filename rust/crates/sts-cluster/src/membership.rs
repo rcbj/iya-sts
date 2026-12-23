@@ -119,6 +119,13 @@ pub trait ClusterStore: Send + Sync {
         key: &str,
         reservation: &str,
     ) -> BoxFuture<'_, Result<bool, String>>;
+    /// `claimHeld()`: whether a claim is live, without making one.
+    fn claim_held(
+        &self,
+        scope: &str,
+        realm: &str,
+        key: &str,
+    ) -> BoxFuture<'_, Result<bool, String>>;
 }
 
 /// (scope, realm, key) of a claim.
@@ -355,6 +362,18 @@ impl ClusterStore for MemoryClusterStore {
             ours
         })
     }
+
+    fn claim_held(
+        &self,
+        scope: &str,
+        realm: &str,
+        key: &str,
+    ) -> BoxFuture<'_, Result<bool, String>> {
+        let id = (scope.to_string(), realm.to_string(), key.to_string());
+        self.answer(move |t, now| {
+            t.claims.get(&id).is_some_and(|(.., until)| *until > now)
+        })
+    }
 }
 
 /// How a node stops when it must (`failStop()`): the runtime exits; a test
@@ -584,7 +603,7 @@ pub struct ClusterNode {
     mode: Mutex<ClusterMode>,
     fail_stop: FailStop,
     state: Mutex<NodeState>,
-    digest: Mutex<Option<ClaimDigest>>,
+    claims: Arc<StoreClaims>,
     me: Weak<ClusterNode>,
 }
 
@@ -624,8 +643,10 @@ impl ClusterNode {
         fail_stop: FailStop,
     ) -> Arc<ClusterNode> {
         let heartbeat_ms = heartbeat_ms.max(250.0);
+        let claims = StoreClaims::new(store.clone(), node_id);
         Arc::new_cyclic(|me| ClusterNode {
             store,
+            claims,
             node_id: node_id.to_string(),
             name: name.to_string(),
             heartbeat_ms,
@@ -633,7 +654,6 @@ impl ClusterNode {
             mode: Mutex::new(ClusterMode::ActiveActive),
             fail_stop,
             state: Mutex::new(NodeState::default()),
-            digest: Mutex::new(None),
             me: me.clone(),
         })
     }
@@ -650,23 +670,11 @@ impl ClusterNode {
         self.ttl_ms
     }
 
-    /// How a claimed value is named in the store, KEYED (#222,
-    /// `cluster_claims.js`'s `digestOf()`): what is claimed is sometimes
-    /// guessable, and an unkeyed digest of it is recovered by hashing the
-    /// guesses. Until it is given, the plain digest.
+    /// How a claimed value is named in the store
+    /// ([`StoreClaims::set_digest`]).
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn set_claim_digest(&self, digest: ClaimDigest) {
-        *self.digest.lock().unwrap_or_else(PoisonError::into_inner) =
-            Some(digest);
-    }
-
-    fn digest_of(&self, scope: &str, value: &str) -> String {
-        let keyed = self
-            .digest
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        keyed.map_or_else(|| claim_digest(scope, value), |f| f(scope, value))
+        self.claims.set_digest(digest);
     }
 
     /// Joins the cluster and starts the heartbeat.
@@ -1348,7 +1356,49 @@ impl Cluster for ClusterNode {
     }
 }
 
-impl Claims for ClusterNode {
+/// `cluster_claims.js` over a store: a value used once is claimed in the
+/// database whenever there is one, CLUSTERED OR NOT (`clusterStore()` asks
+/// only for a driver). A process that kept its claims to itself beside a
+/// database would accept a code that another process on it had spent, and
+/// would accept one again after a restart.
+pub struct StoreClaims {
+    store: Arc<dyn ClusterStore>,
+    origin: String,
+    digest: Mutex<Option<ClaimDigest>>,
+}
+
+impl StoreClaims {
+    #[tracing::instrument(level = "debug", skip(store))]
+    pub fn new(store: Arc<dyn ClusterStore>, origin: &str) -> Arc<StoreClaims> {
+        Arc::new(StoreClaims {
+            store,
+            origin: origin.to_string(),
+            digest: Mutex::new(None),
+        })
+    }
+
+    /// How a value is named in the store (`common/keystore.js`'s
+    /// `keyedDigest('cluster-claim', …)`, #222, through
+    /// `cluster_claims.js`'s `digestOf()`): what is claimed is sometimes
+    /// guessable, and an unkeyed digest of it is recovered by hashing the
+    /// guesses. Until it is given, the plain digest.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_digest(&self, digest: ClaimDigest) {
+        *self.digest.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(digest);
+    }
+
+    fn digest_of(&self, scope: &str, value: &str) -> String {
+        let keyed = self
+            .digest
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        keyed.map_or_else(|| claim_digest(scope, value), |f| f(scope, value))
+    }
+}
+
+impl Claims for StoreClaims {
     fn claim(
         &self,
         scope: &str,
@@ -1369,7 +1419,7 @@ impl Claims for ClusterNode {
                     &digest,
                     ttl,
                     &reservation,
-                    &self.node_id,
+                    &self.origin,
                 )
                 .await
             {
@@ -1422,6 +1472,44 @@ impl Claims for ClusterNode {
                 );
             }
         })
+    }
+
+    fn is_claimed(
+        &self,
+        scope: &str,
+        value: &str,
+        realm: &str,
+    ) -> BoxFuture<'_, Result<bool, String>> {
+        let digest = self.digest_of(scope, value);
+        let (scope, realm) = (scope.to_string(), realm.to_string());
+        Box::pin(
+            async move { self.store.claim_held(&scope, &realm, &digest).await },
+        )
+    }
+}
+
+impl Claims for ClusterNode {
+    fn claim(
+        &self,
+        scope: &str,
+        value: &str,
+        realm: &str,
+        ttl_ms: f64,
+    ) -> BoxFuture<'_, Result<Claim, ClaimRefused>> {
+        self.claims.claim(scope, value, realm, ttl_ms)
+    }
+
+    fn release(&self, handle: &Json) -> BoxFuture<'_, ()> {
+        self.claims.release(handle)
+    }
+
+    fn is_claimed(
+        &self,
+        scope: &str,
+        value: &str,
+        realm: &str,
+    ) -> BoxFuture<'_, Result<bool, String>> {
+        self.claims.is_claimed(scope, value, realm)
     }
 }
 

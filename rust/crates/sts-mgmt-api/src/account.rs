@@ -52,12 +52,9 @@ use sts_core::errors::{codes, ErrorCode};
 use sts_core::realm;
 use sts_crypto::jws::ClaimChecks;
 use sts_crypto::keys::KeyPolicy;
-use sts_oauth::dpop::{verify_proof, ProofRequest};
 use sts_oauth::jwt_access_token::JwtAccessTokens;
-use sts_oauth::mtls::{
-    bound_thumbprint_of, certificate_thumbprint, check_binding,
-};
-use sts_oauth::sender_constraints::{access_token_refusal, Presented};
+use sts_oauth::presented::{AccessToken, Shown, Unproved};
+use sts_oauth::sender_constraints::access_token_refusal;
 
 use crate::request::{check_declared, check_headers, parse_query, Query};
 use crate::router::Services;
@@ -488,59 +485,26 @@ impl AccountApi {
         format!("{}{}", root, self.services.registry.current_prefix())
     }
 
-    /// `authenticate(req, res, op)`.
-    #[allow(clippy::too_many_arguments)]
-    fn authenticate(
-        &self,
-        method: &Method,
-        headers: &HeaderMap,
-        htu: &str,
-        base: &str,
-        op: &str,
-        certificate: Option<&[u8]>,
-    ) -> Result<AccountCaller, Out> {
-        let s = &self.services;
-        let realm_id = realm::current_id();
-        let (token, scheme) = crate::gate::presented_token_of(
-            headers
-                .get(header::AUTHORIZATION)
-                .and_then(|v| v.to_str().ok()),
-        );
-        if token.is_empty() {
-            return Err(unauthorized(
-                codes::STS_ACCOUNT_0001,
-                "",
-                format!(
-                    "This API takes an OAuth 2.0 access token issued to the user portal (`{}`, scope `{}`, \
-                     resource {}{}), DPoP-bound, sent as `Authorization: DPoP <token>` with its proof.",
-                    PORTAL_CLIENT, SCOPE, base, BASE
-                ),
-            ));
+    // `personOf()`: the account's name now, or the one the token gives.
+    fn person_of(&self, claims: &Json) -> String {
+        let named = self.ports.name_for_subject(&text(claims.get("sub")));
+        if named.is_empty() {
+            text(claims.get("username"))
+        } else {
+            named
         }
-        let now = (s.now)();
-        let claims = s.keys.key_set(&realm_id).and_then(|keys| {
-            keys.verify_own_jws(
-                &token,
-                None,
-                &ClaimChecks {
-                    now: Some(now),
-                    ..Default::default()
-                },
-                KeyPolicy::STRICT,
-                &s.eddsa_curve,
-                now as f64 * 1000.0,
-            )
-            .ok()
-        });
-        let Some(claims) = claims else {
-            return Err(unauthorized(
-                codes::STS_ACCOUNT_0002,
-                "invalid_token",
-                "That access token was not issued by this realm's authorization server, or its signature does \
-                 not verify."
-                    .into(),
-            ));
-        };
+    }
+
+    // What this API asks of a token before what it is bound to.
+    fn rules_of_the_token(
+        &self,
+        token: &str,
+        realm_id: &str,
+        base: &str,
+        now: i64,
+        claims: &Json,
+    ) -> Result<(), Out> {
+        let s = &self.services;
         if let Some(exp) = claims.get("exp").and_then(Json::as_f64) {
             if exp != 0.0 && exp <= now as f64 {
                 return Err(unauthorized(
@@ -557,7 +521,7 @@ impl AccountApi {
                 ));
             }
         }
-        let typ = JwtAccessTokens::typ_of(&token);
+        let typ = JwtAccessTokens::typ_of(token);
         if !JwtAccessTokens::is_access_token_type(&typ) {
             return Err(unauthorized(
                 codes::STS_ACCOUNT_0004,
@@ -616,17 +580,10 @@ impl AccountApi {
                 "The person this access token names no longer exists.".into(),
             ));
         }
-        let person = {
-            let named = self.ports.name_for_subject(&sub);
-            if named.is_empty() {
-                text(claims.get("username"))
-            } else {
-                named
-            }
-        };
+        let person = self.person_of(claims);
         let jti = text(claims.get("jti"));
-        if (!jti.is_empty() && s.gate_ports.revoked(&realm_id, &jti))
-            || (!person.is_empty() && s.gate_ports.disabled(&realm_id, &person))
+        if (!jti.is_empty() && s.gate_ports.revoked(realm_id, &jti))
+            || (!person.is_empty() && s.gate_ports.disabled(realm_id, &person))
         {
             return Err(unauthorized(
                 codes::STS_ACCOUNT_0007,
@@ -639,7 +596,7 @@ impl AccountApi {
         } else {
             self.ports.session_id_of(&jti)
         };
-        if !sid.is_empty() && s.gate_ports.session_ended(&realm_id, &jti) {
+        if !sid.is_empty() && s.gate_ports.session_ended(realm_id, &jti) {
             return Err(unauthorized(
                 codes::STS_ACCOUNT_0008,
                 "invalid_token",
@@ -648,21 +605,88 @@ impl AccountApi {
                     .into(),
             ));
         }
-        if let Some(r) = check_binding(&claims, certificate, true, None) {
+        Ok(())
+    }
+
+    /// `authenticate(req, res, op)`.
+    #[allow(clippy::too_many_arguments)]
+    fn authenticate(
+        &self,
+        method: &Method,
+        headers: &HeaderMap,
+        htu: &str,
+        base: &str,
+        op: &str,
+        certificate: Option<&[u8]>,
+    ) -> Result<AccountCaller, Out> {
+        let s = &self.services;
+        let realm_id = realm::current_id();
+        let (token, scheme) = crate::gate::presented_token_of(
+            headers
+                .get(header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok()),
+        );
+        if token.is_empty() {
             return Err(unauthorized(
+                codes::STS_ACCOUNT_0001,
+                "",
+                format!(
+                    "This API takes an OAuth 2.0 access token issued to the user portal (`{}`, scope `{}`, \
+                     resource {}{}), DPoP-bound, sent as `Authorization: DPoP <token>` with its proof.",
+                    PORTAL_CLIENT, SCOPE, base, BASE
+                ),
+            ));
+        }
+        let now = (s.now)();
+        let held = s.keys.key_set(&realm_id).and_then(|keys| {
+            AccessToken::verified(&token, |jws| {
+                keys.verify_own_jws(
+                    jws,
+                    None,
+                    &ClaimChecks {
+                        now: Some(now),
+                        ..Default::default()
+                    },
+                    KeyPolicy::STRICT,
+                    &s.eddsa_curve,
+                    now as f64 * 1000.0,
+                )
+                .ok()
+            })
+        });
+        let Some(held) = held else {
+            return Err(unauthorized(
+                codes::STS_ACCOUNT_0002,
+                "invalid_token",
+                "That access token was not issued by this realm's authorization server, or its signature does \
+                 not verify."
+                    .into(),
+            ));
+        };
+        if let Some(refused) = held.refused(|claims| {
+            self.rules_of_the_token(&token, &realm_id, base, now, claims)
+                .err()
+        }) {
+            return Err(refused);
+        }
+        let held = held.certificate(certificate).map_err(|r| {
+            unauthorized(
                 codes::STS_ACCOUNT_0009,
                 "invalid_token",
                 r.description,
-            ));
-        }
-        let bound_jkt = claims
-            .pointer("/cnf/jkt")
-            .and_then(Json::as_str)
-            .unwrap_or("")
-            .to_string();
-        let mut proof_ok = false;
-        if !bound_jkt.is_empty() {
-            if scheme != "dpop" {
+            )
+        })?;
+        let shown = Shown {
+            scheme: &scheme,
+            dpop: headers.get("dpop").and_then(|v| v.to_str().ok()),
+            htm: method.as_str(),
+            htu,
+            now,
+            unbound_proof_too: false,
+        };
+        let bound = match held.proof(&shown, s.dpop.as_ref()) {
+            Ok(bound) => bound,
+            Err(Unproved::Scheme) => {
                 return Err(unauthorized(
                     codes::STS_ACCOUNT_0010,
                     "invalid_token",
@@ -671,18 +695,7 @@ impl AccountApi {
                         .into(),
                 ));
             }
-            let request = ProofRequest {
-                htm: method.as_str(),
-                htu,
-                access_token: Some(&token),
-                expected_jkt: Some(&bound_jkt),
-                now,
-            };
-            if let Err(f) = verify_proof(
-                headers.get("dpop").and_then(|v| v.to_str().ok()),
-                &request,
-                s.dpop.as_ref(),
-            ) {
+            Err(Unproved::Proof(f)) => {
                 if f.need_nonce {
                     let mut out = refuse(
                         401,
@@ -703,26 +716,26 @@ impl AccountApi {
                     f.description,
                 ));
             }
-            proof_ok = true;
-        }
-        let issued_to = text(claims.get("client_id"));
-        let bound_thumbprint = bound_thumbprint_of(&claims);
-        let presented = Presented {
-            where_: "the account API",
-            bound_jkt: &bound_jkt,
-            proof_ok,
-            bound_thumbprint: &bound_thumbprint,
-            certificate: certificate.is_some(),
-            certificate_matches: !bound_thumbprint.is_empty()
-                && certificate.map(certificate_thumbprint).as_deref()
-                    == Some(bound_thumbprint.as_str()),
-            mtls_available: s.settings.value_of("global.https").as_bool(),
-            client_bound:
-                sts_oauth::sender_constraints::dpop_bound_public_client(
-                    &issued_to,
-                    &s.gate_ports.client_method(&realm_id, &issued_to),
-                ),
         };
+        let claims = &bound.claims;
+        let person = self.person_of(claims);
+        let sub = text(claims.get("sub"));
+        let jti = text(claims.get("jti"));
+        let sid = if jti.is_empty() {
+            String::new()
+        } else {
+            self.ports.session_id_of(&jti)
+        };
+        let issued_to = text(claims.get("client_id"));
+        let presented = bound.binding.constraints(
+            "the account API",
+            !bound.jkt.is_empty(),
+            s.settings.value_of("global.https").as_bool(),
+            sts_oauth::sender_constraints::dpop_bound_public_client(
+                &issued_to,
+                &s.gate_ports.client_method(&realm_id, &issued_to),
+            ),
+        );
         if let Some(r) = access_token_refusal(&s.settings, &presented) {
             return Err(unauthorized(r.code, r.error, r.description));
         }
