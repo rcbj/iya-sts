@@ -36355,6 +36355,7 @@ module.exports = {
   baseDn: baseDn,
   usersDn: usersDn,
   groupsDn: groupsDn,
+  agentsDn: agentsDn,
   autocreateUsers: autocreateUsers,
   REFUSED_PASSWORD: REFUSED_PASSWORD,
   maxEntries: maxEntries,

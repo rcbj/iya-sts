@@ -5020,12 +5020,15 @@ class WsTrust {
       let i = rows.length - 1;
       while (i >= 0 && !id) {
         const row = rows[i];
-        const sameAgent = !!(row && row.live && row.agentId === agentId);
+        // forAgent already compared the agent, and it knows a DN and a
+        // urn:uuid are one agent. Comparing the text again here missed
+        // the session, and a missed session skips the risk read.
+        const live = !!(row && row.live);
         const sameAudience = !audience || !row ||
           row.audience === audience;
         const sameDelegation = !delegationId || !row ||
           row.delegationId === delegationId;
-        if (sameAgent && sameAudience && sameDelegation) {
+        if (live && sameAudience && sameDelegation) {
           id = String(row.id || '');
         }
         i -= 1;

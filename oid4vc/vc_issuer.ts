@@ -2885,6 +2885,7 @@ class VcIssuer {
       value: true, writable: true, configurable: true, enumerable: false
     });
     codes.mark(out, code);
+    // error-code: none — the caller's code, tagged here
     log.error(codes.tag(code) + 'oid4vc: ' + sentence);
     log.debug("Leaving VcIssuer.agentRefusal().");
     return out;

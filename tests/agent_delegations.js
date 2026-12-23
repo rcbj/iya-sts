@@ -30,6 +30,7 @@
 delete process.env.CONFIG_FILE;
 
 const delegations = require('../common/agent_delegations');
+const credentials = require('../common/credentials');
 const errorCodes = require('../common/error_codes');
 
 const log = require('bunyan').createLogger({
@@ -663,6 +664,23 @@ function held(t) {
 
 function cap(t) {
   log.debug('Entering cap().');
+  // The capped Map is what a process with no directory keeps. Another
+  // test in this process may have installed the directory's hooks, and
+  // its rows would then be the ones counted.
+  const installed = credentials.directoryInstalled;
+  credentials.directoryInstalled = function () {
+    return null;
+  };
+  try {
+    capped(t);
+  } finally {
+    credentials.directoryInstalled = installed;
+  }
+  log.debug('Leaving cap().');
+}
+
+function capped(t) {
+  log.debug('Entering capped().');
   const eng = new delegations.AgentDelegations({
     log: log,
     errorCodes: errorCodes
@@ -718,7 +736,7 @@ function cap(t) {
       extra: statusOf(after, extra.relationship.id),
       doomed: statusOf(after, doomed.relationship.id)
     }));
-  log.debug('Leaving cap().');
+  log.debug('Leaving capped().');
 }
 
 function policyHook(t) {

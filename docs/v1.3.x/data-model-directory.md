@@ -27,8 +27,8 @@ Do not edit it by hand.
 
 | Model | TypeSpec | Container | Attributes |
 |---|---|---|---|
-| [Agent](#agent) | `Agent` | ou=agents | 12 |
-| [Agent delegation](#agent-delegation) | `AgentDelegation` | ou=delegations | 7 |
+| [Agent](#agent) | `Agent` | ou=agents | 14 |
+| [AgentDelegation](#agentdelegation) | `AgentDelegation` | ou=delegations | 16 |
 | [Application](#application) | `Application` | ou=applications | 372 |
 | [Attribute source](#attribute-source) | `AttributeSource` | ou=attributesources | 4 |
 | [Claims provider](#claims-provider) | `ClaimProvider` | ou=claimproviders | 2 |
@@ -80,7 +80,7 @@ answers. The list is the model's `@protectedField`.
 | Model | Container | Protected fields |
 |---|---|---|
 | Agent | ou=agents | `cn` (It names the entry: the agent id, a UUID. A client id is never this.) |
-| Agent delegation | ou=delegations | `cn` (It names the entry: the relationship id, a UUID.) |
+| AgentDelegation | ou=delegations | `cn` (It names the entry: the relationship id, a UUID.) |
 | Application | ou=applications | `appIdentifier` (The application's key, which every protocol finds it by.)<br>`cn` (It names the entry.) |
 | Attribute source | ou=attributesources | `cn` (It names the entry: the source's name.) |
 | Claims provider | ou=claimproviders | none |
@@ -127,6 +127,7 @@ One entry per agent. An agent is not a person, a client, a service account or a 
 | `cn` | one | RFC | `2.5.4.3` | The agent id, a UUID this service assigns. A client id is never this. |
 | `description` | one | RFC | `2.5.4.13` | A note an administrator wrote. Absent when none was given. |
 | `owner` | one | RFC | `2.5.4.32` | The DN of the one person who owns the agent. An agent does not own itself, and an application is not an owner. |
+| `stsAgentApprovalPolicy` | one | this service | `1.3.6.1.4.1.67607.1.1.1716` | The name of the standing-approval policy that applies to this agent. Absent uses the realm default. A security administrator sets it. Naming a policy confers no authority. |
 | `stsAgentCapability` | several | this service | `1.3.6.1.4.1.67607.1.1.1714` | A capability the agent declares. It is a description, not a permission, and it is not a client id or a SPIFFE ID. Absent when none was declared. |
 | `stsAgentCreatedBy` | one | this service | `1.3.6.1.4.1.67607.1.1.1705` | The subject of the token that created the agent. Not changed afterwards. |
 | `stsAgentCredential` | one | this service | `1.3.6.1.4.1.67607.1.1.1707` | The credentials and the workload attestations, as one JSON value. A credential is a reference: an OAuth client id, a certificate fingerprint, or a SPIFFE ID, with its status and its history. An attestation is a digest, the credential it names, and when it expires. Never a secret, and never the attestation bytes. Absent when the agent has none. |
@@ -134,30 +135,40 @@ One entry per agent. An agent is not a person, a client, a service account or a 
 | `stsAgentExpiresAt` | one | this service | `1.3.6.1.4.1.67607.1.1.1706` | When the agent expires, as an ISO-8601 instant, or absent when it does not expire. The stored lifecycle stays what the last act wrote. |
 | `stsAgentLifecycle` | one | this service | `1.3.6.1.4.1.67607.1.1.1701` | The lifecycle this service stored: pending, active, suspended, restricted, expired, revoked or terminated. What a reader sees as expired is worked out from this and stsAgentExpiresAt. |
 | `stsAgentLifecycleChange` | one | this service | `1.3.6.1.4.1.67607.1.1.1702` | The last lifecycle act, as one JSON value: at, actor, from, to, and reason when one was given. |
+| `stsAgentOperator` | several | this service | `1.3.6.1.4.1.67607.1.1.1715` | The DN of a person who may administer this agent: disable it, enable it, change its configuration in this realm, and restore a hold. An operator cannot change the owner, the sponsor, or the operators. Not a group. Absent when the owner has named none. |
 | `stsAgentPurpose` | one | this service | `1.3.6.1.4.1.67607.1.1.1704` | What the agent is for. Absent when none was given. |
 | `stsAgentSponsor` | one | this service | `1.3.6.1.4.1.67607.1.1.1700` | The DN of the one person who sponsors the agent. The same person may also own it. An agent is not a sponsor. |
 
-## Agent delegation
+## AgentDelegation
 
 TypeSpec model `AgentDelegation`.
 Container `ou=delegations`.
 Recorded in `./agent_delegations`.
-One relationship under ou=delegations. Not an OAuth delegated permission, and not a grant of authority. The cn is a UUID this service assigns. A human-to-agent grant defaults to depth one. A further grant names its parent in the constraint.
+One delegation relationship. The delegator and the delegate are a person, a group, an application, or an agent. The row is a constraint. It is not a grant of authority.
 
 | Class | Origin | OID | Kind | Superior | Description |
 |---|---|---|---|---|---|
-| `stsDelegation` | this service | `1.3.6.1.4.1.67607.1.2.29` | structural | top | A human-to-agent relationship: who delegated, which agent, the sponsor, the status, and the constraint. |
+| `stsDelegation` | this service | `1.3.6.1.4.1.67607.1.2.29` | structural | top | The delegation relationship: who delegated, to whom, the sponsor, and the constraints. Not an agent. |
 | `top` | RFC | `2.5.6.0` | abstract |  | The abstract class every entry carries. |
 
 | Attribute | Values | Origin | OID | Description |
 |---|---|---|---|---|
 | `cn` | one | RFC | `2.5.4.3` | The relationship id, a UUID this service assigns. |
-| `stsDelegationConstraint` | one | this service | `1.3.6.1.4.1.67607.1.1.1712` | The constraint, as one JSON value: depth, further, scopes, audiences, resources, operations, delegates, approval, parent and expiresAt. A human-to-agent grant defaults to depth 1 and further false. A further grant names its parent. Never a secret. |
-| `stsDelegationCreatedBy` | one | this service | `1.3.6.1.4.1.67607.1.1.1713` | The subject of the token that recorded the relationship. Not changed afterwards. |
-| `stsDelegationDelegate` | one | this service | `1.3.6.1.4.1.67607.1.1.1709` | The DN of the agent who was delegated to. An application is not a delegate here. |
-| `stsDelegationDelegator` | one | this service | `1.3.6.1.4.1.67607.1.1.1708` | The DN of the delegator. A human-to-agent grant names a person. A further grant names the agent the parent delegated to. |
-| `stsDelegationSponsor` | one | this service | `1.3.6.1.4.1.67607.1.1.1710` | The DN of the agent's sponsor at the time of the grant. Disabling that person suspends the relationship. Enabling them does not resume it. |
-| `stsDelegationStatus` | one | this service | `1.3.6.1.4.1.67607.1.1.1711` | The status this service stored: active, suspended or revoked. |
+| `stsDelegationApproval` | one | this service | `1.3.6.1.4.1.67607.1.1.1730` | The approval the relationship requires: none, ciba, or webauthn. A child cannot weaken it. |
+| `stsDelegationAudience` | several | this service | `1.3.6.1.4.1.67607.1.1.1721` | An audience the relationship allows. A child cannot add one. |
+| `stsDelegationDelegate` | one | this service | `1.3.6.1.4.1.67607.1.1.1718` | Who received the delegation, in the same forms as the delegator. The reverse order is a different relationship. |
+| `stsDelegationDelegator` | one | this service | `1.3.6.1.4.1.67607.1.1.1717` | Who delegated. A person DN, a group DN, an application DN, an agent id urn:uuid, or a DN directly under ou=agents. |
+| `stsDelegationDepth` | one | this service | `1.3.6.1.4.1.67607.1.1.1724` | How many hops this relationship may still cover, including itself. A human-to-agent grant defaults to 1. A child cannot exceed the parent's remaining depth. |
+| `stsDelegationDownstream` | several | this service | `1.3.6.1.4.1.67607.1.1.1729` | An agent a further delegation may name. A child cannot add one, and cannot name a delegate that is not here. |
+| `stsDelegationExpiresAt` | one | this service | `1.3.6.1.4.1.67607.1.1.1725` | When the relationship expires, as an ISO-8601 instant. A grant with none is refused. A child cannot outlast the parent. |
+| `stsDelegationHistory` | one | this service | `1.3.6.1.4.1.67607.1.1.1727` | The status history, as one JSON value: at, act, from, and to. Not inferred from an agent. |
+| `stsDelegationNotBefore` | one | this service | `1.3.6.1.4.1.67607.1.1.1731` | The earliest instant the relationship may be used, or absent. A child cannot start earlier than the parent. |
+| `stsDelegationOperation` | several | this service | `1.3.6.1.4.1.67607.1.1.1723` | An operation the relationship allows. A child cannot add one. |
+| `stsDelegationParent` | one | this service | `1.3.6.1.4.1.67607.1.1.1728` | The parent relationship's id, or absent on a root. Revoking the parent revokes every child. |
+| `stsDelegationResource` | several | this service | `1.3.6.1.4.1.67607.1.1.1722` | A resource the relationship allows. A child cannot add one. |
+| `stsDelegationScope` | several | this service | `1.3.6.1.4.1.67607.1.1.1720` | A scope the relationship allows. A child cannot add one. Empty allows nothing. |
+| `stsDelegationSponsor` | one | this service | `1.3.6.1.4.1.67607.1.1.1719` | The sponsor. A person, a group, or an application. Not an agent. |
+| `stsDelegationStatus` | one | this service | `1.3.6.1.4.1.67607.1.1.1726` | The stored status: active, suspended, or revoked. An agent's lifecycle does not change it. |
 
 ## Application
 

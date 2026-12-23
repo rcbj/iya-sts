@@ -296,20 +296,13 @@ class PortalAgentApprovals {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering PortalAgentApprovals.accountOperations().");
-    const rows = [
+    const rows: AccountOperation[] = [
       { method: 'GET', path: ctx.BASE + '/agent-approvals',
         operationId: 'getAgentApprovalTasks',
         tag: 'Approval tasks', access: 'person',
         mirrors: 'GET ' + ctx.PORTAL + '/agent-approvals',
-        summary: 'Approval tasks waiting for you',
-        description: 'One page (`paging`, moved by `page`) of the ' +
-          'approval tasks for the access token\'s subject. Twenty ' +
-          'rows, the same size as Resources I own. The query does ' +
-          'not name a person.',
         query: querySchema('getAgentApprovalTasks'),
-        handler: function (req: Json, res: Json,
-                           caller: AccountCaller | null,
-                           input: Json): unknown {
+        handler: function (req, res, caller, input): unknown {
           const query = (input && input.query) ||
             (req && req.query) || {};
           return ctx.json(res, 200,
@@ -319,15 +312,8 @@ class PortalAgentApprovals {
         operationId: 'getAgentNotifications',
         tag: 'Notifications', access: 'person',
         mirrors: 'GET ' + ctx.PORTAL + '/agent-notifications',
-        summary: 'Notifications for you',
-        description: 'One page (`paging`, moved by `page`) of the ' +
-          'notifications for the access token\'s subject. Twenty ' +
-          'rows, the same size as Resources I own. The query does ' +
-          'not name a person.',
         query: querySchema('getAgentNotifications'),
-        handler: function (req: Json, res: Json,
-                           caller: AccountCaller | null,
-                           input: Json): unknown {
+        handler: function (req, res, caller, input): unknown {
           const query = (input && input.query) ||
             (req && req.query) || {};
           return ctx.json(res, 200,
@@ -335,7 +321,7 @@ class PortalAgentApprovals {
         } }
     ];
     log.debug("Leaving PortalAgentApprovals.accountOperations().");
-    return rows as unknown as AccountOperation[];
+    return rows;
   }
 }
 

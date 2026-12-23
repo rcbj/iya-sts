@@ -186,7 +186,6 @@ async function run(t) {
     log.debug('Leaving run().');
     return;
   }
-  const ownerDn = madeAlice.dn;
   const carolDn = madeCarol.dn;
   const username = carolName;
   const madeAgent = agents.act('create', {

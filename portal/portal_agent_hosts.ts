@@ -619,20 +619,13 @@ class PortalAgentHosts {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering PortalAgentHosts.accountOperations().");
-    const rows = [
+    const rows: AccountOperation[] = [
       { method: 'GET', path: ctx.BASE + '/agent-hosts',
         operationId: 'getAgentHosts', tag: 'Agent hosts',
         access: 'person',
         mirrors: 'GET ' + ctx.PORTAL + '/agent-hosts',
-        summary: 'Agent hosts you own or operate',
-        description: 'One page (`paging`, moved by `page`) of the ' +
-          'agent hosts whose owner or operator distinguished names ' +
-          'are your entry or a group you are in. Twenty rows. The ' +
-          'query does not name a person.',
         query: querySchema('getAgentHosts', ['page']),
-        handler: function (req: Json, res: Json,
-                           caller: AccountCaller | null,
-                           input: Json): unknown {
+        handler: function (req, res, caller, input): unknown {
           const query = (input && input.query) ||
             (req && req.query) || {};
           return ctx.json(res, 200, self.list(caller, query));
@@ -641,15 +634,8 @@ class PortalAgentHosts {
         operationId: 'getAgentHost', tag: 'Agent hosts',
         access: 'person',
         mirrors: 'GET ' + ctx.PORTAL + '/agent-hosts/host',
-        summary: 'One agent host you own or operate',
-        description: 'The host `id` names, when an owner or operator ' +
-          'distinguished name on that record is your entry or a ' +
-          'group you are in. No id is an empty page. The id is not ' +
-          'a username.',
         query: querySchema('getAgentHost', ['id']),
-        handler: function (req: Json, res: Json,
-                           caller: AccountCaller | null,
-                           input: Json): unknown {
+        handler: function (req, res, caller, input): unknown {
           const query = (input && input.query) ||
             (req && req.query) || {};
           return self.one(ctx, res, caller, query);
@@ -658,21 +644,13 @@ class PortalAgentHosts {
         operationId: 'updateAgentHost', tag: 'Agent hosts',
         access: 'person',
         mirrors: 'POST ' + ctx.PORTAL + '/agent-hosts/host',
-        summary: 'Change owners, operators or roles of a host',
-        description: 'The signed-in person is the subject. An owner ' +
-          'sends `owners`, `operators` or `roles` as distinguished ' +
-          'names and role names. An operator cannot send `operators`. ' +
-          'The last owner cannot be removed. `enabled`, `policy` and ' +
-          '`standing` are refused. The body does not name the caller.',
         body: bodySchema('updateAgentHost'),
-        handler: function (req: Json, res: Json,
-                           caller: AccountCaller | null,
-                           input: Json): unknown {
+        handler: function (req, res, caller, input): unknown {
           return self.update(ctx, req, res, caller, input || {});
         } }
     ];
     log.debug("Leaving PortalAgentHosts.accountOperations().");
-    return rows as unknown as AccountOperation[];
+    return rows;
   }
 }
 

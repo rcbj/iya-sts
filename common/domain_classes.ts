@@ -60,27 +60,6 @@ class AgentDelegation {
 }
 
 /**
- * An agent host. It has owners. Authenticating it registers no agent and
- * issues no token.
- */
-class AgentHost {
-  /**
-   * Makes one from what holds it.
-   *
-   * @param held - the attributes or the record
-   * @param options - what it alone cannot say
-   * @returns the concept
-   */
-  static fromEntry(held: any, options?: any):
-      IyaDomain.AgentHost {
-    log.debug("Entering AgentHost.fromEntry().");
-    const made = DomainMap.fromEntry('AgentHost', held, options);
-    log.debug("Leaving AgentHost.fromEntry().");
-    return made;
-  }
-}
-
-/**
  * Something this service issues to or accepts from, in any protocol.
  */
 class Application {
@@ -991,7 +970,6 @@ class XacmlPolicyRepository {
 export = {
   Agent: Agent,
   AgentDelegation: AgentDelegation,
-  AgentHost: AgentHost,
   Application: Application,
   AttributePolicy: AttributePolicy,
   AttributeSource: AttributeSource,

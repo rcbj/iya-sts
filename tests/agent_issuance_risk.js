@@ -451,7 +451,7 @@ function capture() {
     hostForClient: hosts.hostForClient,
     delegatorsOf: delegations.delegatorsOf,
     directHop: delegations.directHop,
-    sessions: sessions.list
+    forAgent: sessions.forAgent
   };
   log.debug('Leaving capture().');
   return saved;
@@ -468,7 +468,7 @@ function restore(saved) {
   hosts.hostForClient = saved.hostForClient;
   delegations.delegatorsOf = saved.delegatorsOf;
   delegations.directHop = saved.directHop;
-  sessions.list = saved.sessions;
+  sessions.forAgent = saved.forAgent;
   log.debug('Leaving restore().');
 }
 
@@ -540,7 +540,9 @@ function install(seen, calls) {
     }
     return { ok: true, authority: false, relationship: row() };
   };
-  sessions.list = function () {
+  // The row spells the agent as its urn while WS-Trust asks with the
+  // DN: one agent, so the session is still found and the facts asked.
+  sessions.forAgent = function () {
     if (!state.session) {
       return { ok: true, sessions: [] };
     }
@@ -548,7 +550,7 @@ function install(seen, calls) {
       ok: true,
       sessions: [{
         id: SESSION,
-        agentId: AGENT_DN,
+        agentId: AGENT_URN,
         delegationId: REL,
         audience: AUDIENCE,
         live: true,
@@ -598,7 +600,7 @@ function run(t) {
     hosts.hostForClient === saved.hostForClient &&
     delegations.delegatorsOf === saved.delegatorsOf &&
     delegations.directHop === saved.directHop &&
-    sessions.list === saved.sessions,
+    sessions.forAgent === saved.forAgent,
     'evaluate, the facts, list, person, hostForClient, the ' +
       'relationship lookups and the session list are restored',
     'restored');

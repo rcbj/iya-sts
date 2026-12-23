@@ -17825,6 +17825,7 @@ class OAuth2Server {
         log.debug("Leaving the token endpoint. An agent client.");
         errorCodes.mark(res, blockCode);
         log.debug("Leaving OAuth2Server.tokenGrant().");
+        // error-code: none — blockCode was marked above
         return self.oauthError(res, 401, 'invalid_client',
                                blockSentence);
       }

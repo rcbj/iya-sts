@@ -200,6 +200,7 @@ class AgentsApi {
         action: 'agent.administration.refused',
         actor: actor || '',
         errorCode: WRITE_CODE,
+        // error-code: none — WRITE_CODE, on the line above
         outcome: 'refused',
         protocol: 'Management API',
         channel: 'https',
@@ -229,6 +230,7 @@ class AgentsApi {
     log.debug("Entering AgentsApi.refuseWrite().");
     this.note(actor, action);
     codes.mark(res, WRITE_CODE);
+    // error-code: none — WRITE_CODE was marked above
     this.sendJson(res, 403, { ok: false, errors: [NEEDS_WRITE] });
     log.debug("Leaving AgentsApi.refuseWrite().");
   }

@@ -229,6 +229,380 @@ Scope: `admin:read`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
+## POST /admin-api/agent-delegations/grant
+
+`grantAgentDelegation`
+
+**Record a delegation relationship (#3028)**
+
+Records one relationship. The delegator, the delegate and the sponsor are in the body. `heldScopes` is the body's list; this operation does not invent one. A child cannot widen a scope, an audience, a resource, an operation, an approval, a time or the downstream list, and cannot outlast or out-deepen the parent. `authority` is false.
+
+**Mirrors** `POST /admin/agent-delegations` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `approval` | string |  | none, ciba or webauthn. A child may be stronger and may not be weaker. Omitted copies the parent, or none on a root. |
+| `audiences` | list |  | Audiences the relationship allows. A child cannot add one. |
+| `audiences[]` | string |  |  |
+| `delegate` | string |  | Who receives it, in the same forms. The reverse order is a different relationship. |
+| `delegates` | list |  | Downstream parties a child may name. A child cannot add one. |
+| `delegates[]` | string |  |  |
+| `delegator` | string |  | Who delegates: a person, a group, an application or an agent. |
+| `depth` | integer |  | How many hops this relationship may still cover, including itself. Omitted is 1 when the parent has a hop left. A child cannot take more. |
+| `expiresAt` | string |  | When the relationship expires, as an ISO-8601 instant. A root grant with none is refused. A child may omit it and cannot outlast the parent. |
+| `heldScopes` | list |  | Scopes the delegator holds. Not stored. Absent means the delegator holds none, so a scope on the relationship is refused. |
+| `heldScopes[]` | string |  |  |
+| `notBefore` | string |  | When the relationship may first be used, as an ISO-8601 instant. A child cannot start earlier than the parent. |
+| `operations` | list |  | Operations the relationship allows. A child cannot add one. |
+| `operations[]` | string |  |  |
+| `parent` | string |  | The parent relationship's id. An agent delegator with none is refused. |
+| `resources` | list |  | Resources the relationship allows. A child cannot add one. |
+| `resources[]` | string |  |  |
+| `scopes` | list |  | Scopes the relationship allows. Omitted on a root allows nothing. A child cannot add one. |
+| `scopes[]` | string |  |  |
+| `sponsor` | string |  | The sponsor: a person, a group or an application. Not an agent. |
+
+**200**: The relationship was recorded.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `authority` | boolean | yes |  |
+| `ok` | boolean | yes |  |
+| `relationship` | object | yes |  |
+| `relationship.approval` | string | yes |  |
+| `relationship.audiences` | list | yes |  |
+| `relationship.audiences[]` | string |  |  |
+| `relationship.delegate` | string | yes |  |
+| `relationship.delegates` | list | yes |  |
+| `relationship.delegates[]` | string |  |  |
+| `relationship.delegator` | string | yes |  |
+| `relationship.depth` | integer | yes |  |
+| `relationship.dn` | string | yes |  |
+| `relationship.expiresAt` | string | yes |  |
+| `relationship.history` | list | yes |  |
+| `relationship.history[].act` | string | yes |  |
+| `relationship.history[].at` | string | yes |  |
+| `relationship.history[].from` | string | yes |  |
+| `relationship.history[].to` | string | yes |  |
+| `relationship.id` | string | yes |  |
+| `relationship.notBefore` | string, or null | yes |  |
+| `relationship.operations` | list | yes |  |
+| `relationship.operations[]` | string |  |  |
+| `relationship.parent` | string, or null | yes |  |
+| `relationship.resources` | list | yes |  |
+| `relationship.resources[]` | string |  |  |
+| `relationship.scopes` | list | yes |  |
+| `relationship.scopes[]` | string |  |  |
+| `relationship.sponsor` | string | yes |  |
+| `relationship.status` | string | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**503**: The relationship could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-delegations/resume
+
+`resumeAgentDelegation`
+
+**Resume a delegation relationship (#3028)**
+
+Resumes the relationship named by `id` or `relationship`. An agent id is not that id. Resuming an agent does not resume a relationship. `authority` is false.
+
+**Mirrors** `POST /admin/agent-delegations` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string |  | The relationship id. `relationship` is read when this is empty. An agent id is not this id. |
+| `relationship` | string |  | The relationship id, when `id` is empty. |
+
+**200**: The relationship is active.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `authority` | boolean | yes |  |
+| `ok` | boolean | yes |  |
+| `relationship` | object | yes |  |
+| `relationship.approval` | string | yes |  |
+| `relationship.audiences` | list | yes |  |
+| `relationship.audiences[]` | string |  |  |
+| `relationship.delegate` | string | yes |  |
+| `relationship.delegates` | list | yes |  |
+| `relationship.delegates[]` | string |  |  |
+| `relationship.delegator` | string | yes |  |
+| `relationship.depth` | integer | yes |  |
+| `relationship.dn` | string | yes |  |
+| `relationship.expiresAt` | string | yes |  |
+| `relationship.history` | list | yes |  |
+| `relationship.history[].act` | string | yes |  |
+| `relationship.history[].at` | string | yes |  |
+| `relationship.history[].from` | string | yes |  |
+| `relationship.history[].to` | string | yes |  |
+| `relationship.id` | string | yes |  |
+| `relationship.notBefore` | string, or null | yes |  |
+| `relationship.operations` | list | yes |  |
+| `relationship.operations[]` | string |  |  |
+| `relationship.parent` | string, or null | yes |  |
+| `relationship.resources` | list | yes |  |
+| `relationship.resources[]` | string |  |  |
+| `relationship.scopes` | list | yes |  |
+| `relationship.scopes[]` | string |  |  |
+| `relationship.sponsor` | string | yes |  |
+| `relationship.status` | string | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**503**: The relationship could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-delegations/revoke
+
+`revokeAgentDelegation`
+
+**Revoke a delegation relationship (#3028)**
+
+Revokes the relationship named by `id` or `relationship`, and the relationships under it. An agent id is not that id. `authority` is false.
+
+**Mirrors** `POST /admin/agent-delegations` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string |  | The relationship id. `relationship` is read when this is empty. An agent id is not this id. |
+| `relationship` | string |  | The relationship id, when `id` is empty. |
+
+**200**: The relationship is revoked.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `authority` | boolean | yes |  |
+| `ok` | boolean | yes |  |
+| `relationship` | object | yes |  |
+| `relationship.approval` | string | yes |  |
+| `relationship.audiences` | list | yes |  |
+| `relationship.audiences[]` | string |  |  |
+| `relationship.delegate` | string | yes |  |
+| `relationship.delegates` | list | yes |  |
+| `relationship.delegates[]` | string |  |  |
+| `relationship.delegator` | string | yes |  |
+| `relationship.depth` | integer | yes |  |
+| `relationship.dn` | string | yes |  |
+| `relationship.expiresAt` | string | yes |  |
+| `relationship.history` | list | yes |  |
+| `relationship.history[].act` | string | yes |  |
+| `relationship.history[].at` | string | yes |  |
+| `relationship.history[].from` | string | yes |  |
+| `relationship.history[].to` | string | yes |  |
+| `relationship.id` | string | yes |  |
+| `relationship.notBefore` | string, or null | yes |  |
+| `relationship.operations` | list | yes |  |
+| `relationship.operations[]` | string |  |  |
+| `relationship.parent` | string, or null | yes |  |
+| `relationship.resources` | list | yes |  |
+| `relationship.resources[]` | string |  |  |
+| `relationship.scopes` | list | yes |  |
+| `relationship.scopes[]` | string |  |  |
+| `relationship.sponsor` | string | yes |  |
+| `relationship.status` | string | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**503**: The relationship could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-delegations/suspend
+
+`suspendAgentDelegation`
+
+**Suspend a delegation relationship (#3028)**
+
+Suspends the relationship named by `id` or `relationship`. An agent id is not that id. Suspending an agent does not do this. `authority` is false.
+
+**Mirrors** `POST /admin/agent-delegations` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string |  | The relationship id. `relationship` is read when this is empty. An agent id is not this id. |
+| `relationship` | string |  | The relationship id, when `id` is empty. |
+
+**200**: The relationship is suspended.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `authority` | boolean | yes |  |
+| `ok` | boolean | yes |  |
+| `relationship` | object | yes |  |
+| `relationship.approval` | string | yes |  |
+| `relationship.audiences` | list | yes |  |
+| `relationship.audiences[]` | string |  |  |
+| `relationship.delegate` | string | yes |  |
+| `relationship.delegates` | list | yes |  |
+| `relationship.delegates[]` | string |  |  |
+| `relationship.delegator` | string | yes |  |
+| `relationship.depth` | integer | yes |  |
+| `relationship.dn` | string | yes |  |
+| `relationship.expiresAt` | string | yes |  |
+| `relationship.history` | list | yes |  |
+| `relationship.history[].act` | string | yes |  |
+| `relationship.history[].at` | string | yes |  |
+| `relationship.history[].from` | string | yes |  |
+| `relationship.history[].to` | string | yes |  |
+| `relationship.id` | string | yes |  |
+| `relationship.notBefore` | string, or null | yes |  |
+| `relationship.operations` | list | yes |  |
+| `relationship.operations[]` | string |  |  |
+| `relationship.parent` | string, or null | yes |  |
+| `relationship.resources` | list | yes |  |
+| `relationship.resources[]` | string |  |  |
+| `relationship.scopes` | list | yes |  |
+| `relationship.scopes[]` | string |  |  |
+| `relationship.sponsor` | string | yes |  |
+| `relationship.status` | string | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**503**: The relationship could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
 ## GET /admin-api/agent-sessions
 
 `getAgentSessions`
@@ -420,6 +794,226 @@ Scope: `admin:write`.
 | `errors` | list | yes |  |
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-standing/enable
+
+`setAgentStandingEnabled`
+
+**Turn standing approval on or off (#3028)**
+
+Turns standing approval on or off for this realm. `enabled` has to be a boolean. The caller has to be a security administrator. A realm administrator is refused, including a presented token whose only authority is admin:write. A role, a chosenBy or an enabled flag is not taken from the body as the caller. No token and no stated role is development's open management API, which may turn the policy on.
+
+**Mirrors** `POST /admin/agent-standing/enable` on the admin console.
+
+Scope: `admin:security`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `enabled` | boolean |  | True turns standing approval on. False turns it off. A string is not true. The body's role is not the caller. |
+
+**200**: The flag is now the boolean that was sent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `enabled` | boolean | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and the flag is unchanged. A realm administrator is refused here.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-standing/grant
+
+`grantAgentStanding`
+
+**Record a standing approval (#3028)**
+
+Records one standing approval of a recurring activity. The hash is the agent, the relationship, the operation, the resource and the limits. A session and a transaction are not part of it. chosenBy is the caller, not a field of the body. An omitted end is 90 days and an omitted run limit is 100. A limit cannot be turned off or raised. The approval is not spent by a matching run.
+
+**Mirrors** `POST /admin/agent-standing/grant` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agentId` | string |  | The agent. The id this service assigned, not a client id. |
+| `approvalId` | string |  | The approval id this operation stores. The caller does not choose it by a client id. |
+| `endOnHighRisk` | boolean |  | Present only as true. Any other value is an attempt to turn the HIGH-risk end off, and is refused. Omitted leaves that end on. |
+| `endOnNewErrorClass` | boolean |  | Present only as true. Any other value is an attempt to turn the new-error end off, and is refused. Omitted leaves that end on. |
+| `endsAt` | string |  | When the approval ends, as an ISO-8601 instant in UTC (`YYYY-MM-DDThh:mm:ssZ`). Omitted is 90 days from the server clock. A later end is refused. This is not the milliseconds the answer returns. |
+| `maxAmount` | string, or number, or null |  | An amount ceiling. A finite number or its text, zero or more. Omitted, or null, stores no ceiling. A body cannot turn a ceiling off later. |
+| `maxRuns` | integer |  | How many matching runs this approval counts. Omitted is 100. Past 100, or turning the limit off, is refused. |
+| `operation` | string |  | The operation this approval covers. A later run has to name the same one. |
+| `payee` | string, or null |  | The payee a run must name. Omitted, or null, does not fix one. |
+| `relationshipId` | string |  | The delegation relationship this approval is bound to. |
+| `resource` | string |  | The resource this approval covers. A later run has to name the same one. |
+
+**200**: The approval was recorded. `endsAt` is milliseconds since the epoch.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `approvalId` | string | yes |  |
+| `chosenBy` | string | yes |  |
+| `endsAt` | number | yes |  |
+| `hash` | string | yes |  |
+| `maxRuns` | integer | yes |  |
+| `ok` | boolean | yes |  |
+| `realm` | string | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing was recorded.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+## POST /admin-api/agent-standing/revoke
+
+`revokeAgentStanding`
+
+**Revoke a standing approval (#3028)**
+
+Revokes the standing approval named by `approvalId`, or by `id` when that is empty. A session id is not that id. The next matching run is refused. The actor is the caller, not a name on the body.
+
+**Mirrors** `POST /admin/agent-standing/revoke` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `approvalId` | string |  | The approval id. `id` is read when this is empty. A session id is not this id. |
+| `id` | string |  | The approval id, when `approvalId` is empty. |
+
+**200**: The approval is revoked.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+## POST /admin-api/agent-standing/run
+
+`runAgentStanding`
+
+**Count one standing-approval run (#3028)**
+
+Counts one matching run. The run has to name the stored agent, relationship, operation and resource. Limit fields on the body do not change the stored limits. `amount` and `payee` are this run's, and a run outside a stored ceiling or payee is refused. Past the run limit the run is refused and a one-transaction approval is required. This does not spend the standing approval.
+
+**Mirrors** `POST /admin/agent-standing/run` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agentId` | string |  | The agent, which has to be the one stored on the approval. |
+| `amount` | string, or number |  | This run's amount. A finite number or its text. A stored ceiling refuses a run outside it. A limit field is not read as a new ceiling. |
+| `approvalId` | string |  | The standing approval. A session id is not this id. |
+| `operation` | string |  | The operation, which has to be the one stored on the approval. |
+| `payee` | string |  | This run's payee. It has to equal a stored payee. A limit field is not read as a new payee. |
+| `relationshipId` | string |  | The relationship, which has to be the one stored on the approval. |
+| `resource` | string |  | The resource, which has to be the one stored on the approval. |
+
+**200**: The run number that was counted.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `ok` | boolean | yes |  |
+| `run` | integer | yes |  |
+
+**400**: The operation was refused; `errors` says why and the run was not counted.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
 
 ## GET /admin-api/agents
 

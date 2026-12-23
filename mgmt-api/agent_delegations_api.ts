@@ -37,6 +37,7 @@ import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import realms = require('../common/realms');
 import HttpStatus = require('../common/http_status');
+import ApiRows = require('../common/api_rows');
 
 type Json = any;
 
@@ -390,9 +391,10 @@ class AgentDelegationsApi {
       const row = table[i];
       const method = String(row.method || '').toLowerCase();
       if (method === 'get') {
-        app.get(row.path, row.handler);
+        app.get(row.path || row.route, row.handler);
       } else if (method === 'post') {
-        app.post(row.path, row.handler);
+        // A row of actions carries `route`, as the table's does.
+        app.post(row.path || row.route, row.handler);
       }
     }
     log.debug("Leaving AgentDelegationsApi.registerRoutes().");
@@ -407,7 +409,7 @@ class AgentDelegationsApi {
     const { log, parseBody, errorCodes: codes } = this.deps;
     const self = this;
     log.debug("Entering AgentDelegationsApi.buildRoutes().");
-    const table: Json[] = [
+    const ROUTES: IyaApi.AdminRow[] = [
       { method: 'GET', path: BASE,
         tag: 'Directory', operationId: 'getAgentDelegation',
         mirrors: 'GET /admin/agent-delegations',
@@ -417,7 +419,7 @@ class AgentDelegationsApi {
             description: 'The relationship id this service assigned. ' +
               'Empty is refused. There is no list of every relationship.' }
         ],
-        handler: function (req: Json, res: Json): Promise<void> {
+        handler: function (req, res): Promise<void> {
           log.debug("Entering the management API delegation read.");
           return Promise.resolve().then(function (): void {
             const query = (req && req.query) || {};
@@ -460,17 +462,9 @@ class AgentDelegationsApi {
           });
         } },
 
-      { method: 'POST', path: BASE + '/:action',
-        tag: 'Directory', operationId: 'postAgentDelegation',
-        mirrors: 'POST /admin/agent-delegations',
-        parameters: [
-          { name: 'action', in: 'path', required: true,
-            schema: { type: 'string', maxLength: 32,
-              enum: ACTIONS.slice() },
-            description: 'grant, suspend, resume or revoke. Resume ' +
-              'and revoke name the relationship, not an agent.' }
-        ],
-        handler: function (req: Json, res: Json): Promise<void> {
+      ApiRows.actions({ method: 'POST', route: BASE + '/:action',
+        tag: 'Directory', mirrors: 'POST /admin/agent-delegations',
+        handler: function (req, res): Promise<void> {
           log.debug("Entering the management API delegation action.");
           const body = parseBody(req) || {};
           const action = String((req.params && req.params.action) || '');
@@ -526,10 +520,14 @@ class AgentDelegationsApi {
             log.debug("Leaving the management API delegation action. " +
               "Threw.");
           });
-        } }
+        },
+        actions: ACTIONS.map(function (action: string): Json {
+          return { action: action,
+                   operationId: action + 'AgentDelegation' };
+        }) })
     ];
     log.debug("Leaving AgentDelegationsApi.buildRoutes().");
-    return table;
+    return ROUTES;
   }
 }
 

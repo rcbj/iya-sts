@@ -25,6 +25,7 @@ delete process.env.CONFIG_FILE;
 const nodeCrypto = require('crypto');
 const errorCodes = require('../common/error_codes');
 const api = require('../mgmt-api/agent_evidence_api');
+const mail = require('../common/mail');
 
 const log = require('bunyan').createLogger({
   name: 'agent-evidence-routes',
@@ -48,7 +49,7 @@ const SPENT = 'STS-AGENT-0272';
 const WRITE_CODE = 'STS-AGENT-0071';
 
 const REALM = 'evidence-routes';
-const DN = 'cn=ada-evidence,ou=people,dc=example';
+const DN = 'uid=ada-evidence,ou=users,dc=example';
 const TEXT = 'SUBMIT-TEXT-THE-PERSON-WROTE';
 const STORED = 'OFFER-TEXT-MUST-NOT-BE-STORED';
 const MAILBOX = 'ada-evidence@example.test';
@@ -697,6 +698,15 @@ function run(t) {
     log.debug('Leaving run(). No routes.');
     return Promise.resolve();
   }
+  // An offer whose mail was not queued is refused and dropped, and this
+  // process has no relay. The door is what is tested here, so the queue
+  // is a stand-in that must be handed a username and never an address.
+  const send = mail.send;
+  const sent = [];
+  mail.send = function (req) {
+    sent.push(req);
+    return { ok: true };
+  };
   const done = address(t).then(function () {
     return revealed(t);
   }).then(function () {
@@ -710,6 +720,13 @@ function run(t) {
   }).then(function () {
     return holders(t);
   }).then(function () {
+    t.check(sent.length > 0 && sent.every(function (req) {
+      return !!req.username && req.username.indexOf('@') < 0 &&
+        !Object.prototype.hasOwnProperty.call(req, 'to');
+    }), 'each link is mailed to a username, never to an address',
+    'sent=' + sent.length);
+  }).finally(function () {
+    mail.send = send;
     log.debug('Leaving run().');
   });
   log.debug('Leaving run(). Pending.');

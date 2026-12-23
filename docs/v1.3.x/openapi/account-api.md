@@ -8739,6 +8739,9 @@ Scope: `account:manage`.
 | `offers.pages` | object |  |  |
 | `offers.pages.accessRequest` | boolean |  |  |
 | `offers.pages.accessRequests` | boolean |  |  |
+| `offers.pages.agentApprovals` | boolean |  |  |
+| `offers.pages.agentHosts` | boolean |  |  |
+| `offers.pages.agentNotifications` | boolean |  |  |
 | `offers.pages.appPasswords` | boolean |  |  |
 | `offers.pages.applications` | boolean |  |  |
 | `offers.pages.certificates` | boolean |  |  |

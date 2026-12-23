@@ -430,6 +430,9 @@ op `getMe`(`responses/200/content/application~1json/schema`: {
         `ciba`?: boolean;
         `accessRequests`?: boolean;
         `accessRequest`?: boolean;
+        `agentApprovals`?: boolean;
+        `agentNotifications`?: boolean;
+        `agentHosts`?: boolean;
         `device`?: boolean;
         `claimSources`?: boolean;
         `connectedAccounts`?: boolean

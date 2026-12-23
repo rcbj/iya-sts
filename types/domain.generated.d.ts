@@ -53,21 +53,6 @@ declare namespace IyaDomain {
   }
 
   /**
-   * An agent host. It has owners. Authenticating it registers no agent and
-   * issues no token.
-   */
-  interface AgentHost {
-    identifier: string;
-    displayName?: string;
-    owners?: string[];
-    operators?: string[];
-    roles?: string[];
-    clientId?: string;
-    spiffeIds?: string[];
-    realm?: string;
-  }
-
-  /**
    * Something this service issues to or accepts from, in any protocol.
    */
   interface Application {
@@ -1380,7 +1365,6 @@ declare namespace IyaDomain {
   interface Concepts {
     Agent: Agent;
     AgentDelegation: AgentDelegation;
-    AgentHost: AgentHost;
     Application: Application;
     AttributePolicy: AttributePolicy;
     AttributeSource: AttributeSource;

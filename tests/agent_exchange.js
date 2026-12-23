@@ -592,7 +592,7 @@ function chain(t) {
 function human(t) {
   log.debug('Entering human().');
   t.log.info('=== 5. a human token at the tool ===');
-  const held = relation({ id: 'rel-human' });
+  const live = relation({ id: 'rel-human' });
   const refused = exchange.evaluate({
     clientId: 'agent-client',
     agentId: AGENT,
@@ -600,7 +600,7 @@ function human(t) {
     sessionId: 's-human',
     audience: AUDIENCE,
     scope: 'payroll.read',
-    relationship: held,
+    relationship: live,
     exchangeId: 'ax-human',
     presentedKind: 'human'
   });
@@ -611,7 +611,7 @@ function human(t) {
     sessionId: 's-human',
     audience: AUDIENCE,
     scope: 'payroll.read',
-    relationship: held,
+    relationship: live,
     exchangeId: 'ax-human-2',
     presentedKind: ' human '
   });
@@ -626,7 +626,7 @@ function human(t) {
     sessionId: 's-human',
     audience: AUDIENCE,
     scope: 'payroll.read',
-    relationship: held,
+    relationship: live,
     exchangeId: 'ax-human'
   });
   expect(t, later, BAD_AGENT, NOT_DELEGATE,

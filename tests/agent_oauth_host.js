@@ -217,7 +217,7 @@ function install(server, previousHold) {
   // A non-empty host is recorded and is not a missing-host refusal.
   // No second argument, or a blank one, still runs the real hold, so
   // STS-AGENT-0215 stays a refusal.
-  server.agentGrantHold = function (agentId) {
+  server.agentGrantHold = function () {
     const args = argsOf(arguments);
     state.holdCalls.push(args);
     const named = args.length > 1 && typeof args[1] === 'string' &&
@@ -227,7 +227,7 @@ function install(server, previousHold) {
     }
     return previousHold.apply(this, args);
   };
-  exchange.evaluate = function (input) {
+  exchange.evaluate = function () {
     const args = argsOf(arguments);
     state.evalCalls.push(args);
     return state.evalAnswer;
@@ -331,8 +331,8 @@ function noneHost(t, server) {
   const hold = state.holdCalls[0] || [];
   const grantedResult = granted.result;
   t.check(!granted.thrown && state.hostCalls.length === 1 &&
-    state.hostCalls[0] === CLIENT && hold.length === 1 &&
-    hold[0] === AGENT && hold[1] === undefined &&
+    state.hostCalls[0] === CLIENT && hold.length === 2 &&
+    hold[0] === AGENT && hold[1] === '' &&
     grantedResult && grantedResult.applies === true &&
     grantedResult.refused === true &&
     grantedResult.code === NO_HOST &&
