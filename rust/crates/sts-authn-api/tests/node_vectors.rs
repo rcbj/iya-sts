@@ -20,6 +20,8 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)] // tests
 
+mod gate;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -78,6 +80,7 @@ fn build(version: &str) -> Built {
     );
     let said = Arc::new(Said::default());
     let stack = SignInStack::declare(RuntimeParts {
+        gate: Arc::new(gate::Gate::Everybody),
         crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
         settings: settings.clone(),
         mode: mode.clone(),

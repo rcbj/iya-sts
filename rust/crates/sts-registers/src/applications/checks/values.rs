@@ -1253,6 +1253,15 @@ pub fn saml_certificate_base64(value: &str) -> String {
         .collect()
 }
 
+/// The bytes of a certificate given as PEM or base64 DER; `None` for text
+/// that is neither, which no check may be handed as an empty certificate.
+#[tracing::instrument(level = "debug", skip(value))]
+pub fn saml_certificate_der(value: &str) -> Option<Vec<u8>> {
+    let base64 = saml_certificate_base64(value);
+    matches(r"^[A-Za-z0-9+/]+=*$", &base64)
+        .then(|| sts_crypto::b64::decode_as_node(&base64))
+}
+
 /// `samlCertificateProblem(value)`: '' for a certificate whose key makes
 /// an XML signature this service verifies.
 #[tracing::instrument(level = "debug", skip(reg, value))]
@@ -1264,14 +1273,16 @@ pub fn saml_certificate_problem(
     if der.is_empty() {
         return "it is empty".into();
     }
-    if !matches(r"^[A-Za-z0-9+/]+=*$", &der) {
+    let Some(bytes) = saml_certificate_der(&der) else {
         return "it is not base64".into();
-    }
+    };
     let problem = sources().xml_signature_key_problem(&der);
     if !problem.is_empty() {
         return problem;
     }
-    let bytes = sts_crypto::b64::decode_loose(&der).unwrap_or_default();
+    if let Some(weak) = reg.effects.xml_rsa_floor_problem(&bytes) {
+        return weak;
+    }
     match reg
         .effects
         .certificate_registration_problem("saml-signer", &bytes)
