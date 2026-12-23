@@ -82,8 +82,7 @@ const ATTESTATION_SETTING = 'agents.requireAttestation';
 const PATHS = Object.freeze(['/admin/policies', '/admin/config',
   '/admin/realms',
   '/admin/rbac', '/admin/roles', '/admin/groups', '/admin/applications',
-  '/admin/users', '/admin/mfa', '/admin/pki', '/admin/hardware-tokens',
-  '/admin/agent-standing/enable']);
+  '/admin/users', '/admin/mfa', '/admin/pki', '/admin/hardware-tokens']);
 
 // The role's names at the doors that spell it: the roster's id and the
 // register's entry.
@@ -131,7 +130,7 @@ interface SecurityHooks {
  * The kind of security change a request is, and the words for a refusal.
  */
 interface SecurityChange {
-  kind: 'policy' | 'reference' | 'role' | 'holder' | 'standing' |
+  kind: 'policy' | 'reference' | 'role' | 'holder' |
     'attestation';
   detail: string;
 }
@@ -401,14 +400,6 @@ class SecurityOperations {
           ? SecurityOperations.holderChange(String(body.identifier || ''),
                                             hooks)
           : null;
-        break;
-      // TURNING STANDING APPROVAL ON OR OFF (#3028): it lets an agent's
-      // runs go ahead with no person approving each one. Granting,
-      // running and revoking one are Admin Write's. Its route names no
-      // `:action`, so the gate hands over the whole path.
-      case '/admin/agent-standing/enable':
-        answer = { kind: 'standing',
-          detail: 'it turns standing approval on or off' };
         break;
       default:
         answer = null;

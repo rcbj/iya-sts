@@ -26045,46 +26045,57 @@ const CODES = [
     summary: 'The approval requires a WebAuthn authentication (#3028).',
     spec: '', retired: true },
   { code: 'STS-AGENT-0201',
-    summary: 'Standing approval is off (#3028).',
+    summary: 'A person asked for a standing approval of an agent\'s ' +
+      'payment, or an administrator restored one, and the agent\'s ' +
+      'policy allows none (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0202',
     summary: 'Only a security administrator can set standing (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0203',
     summary: 'Name the caller (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0204',
-    summary: 'The schedule is longer than 90 days (#3028).',
+    summary: 'A schedule for a standing approval went beyond the days or ' +
+      'the runs the agent\'s policy allows (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0205',
-    summary: 'The end must be an ISO-8601 instant in UTC, (#3028).',
+    summary: 'A schedule for a standing approval was not a whole number ' +
+      'of days and of runs (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0206',
-    summary: 'That standing approval already exists (#3028).',
+    summary: 'An act named a standing approval that does not exist ' +
+      '(#3028).',
     spec: '' },
   { code: 'STS-AGENT-0207',
     summary: 'That run is outside the standing approval (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0208',
-    summary: 'That run is past the run limit (#3028).',
+    summary: 'A standing approval ended because its runs are used up, or ' +
+      'an act named one that is over (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0209',
     summary: 'That run is past the end of the standing approval (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0210',
-    summary: 'The error class record is full (#3028).',
+    summary: 'A standing approval ended because the agent\'s request ' +
+      'failed in a way it had not failed before (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0211',
-    summary: 'The risk level could not be read (#3028).',
+    summary: 'A standing approval ended because the risk level of a run ' +
+      'reached the policy\'s limit (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0212',
-    summary: 'The standing approval was revoked (#3028).',
+    summary: 'An act named a standing approval that was revoked (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0213',
-    summary: 'The run could not be counted (#3028).',
+    summary: 'A standing approval was revoked and the shared counter ' +
+      'could not be moved, so another node may not know yet ' +
+      '(#3028).',
     spec: '' },
   { code: 'STS-AGENT-0214',
-    summary: 'A stored limit cannot be turned off or raised (#3028).',
+    summary: 'A new schedule for a standing approval was longer than the ' +
+      'person approved (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0215',
     summary: 'Name the agent host (#3028).',
@@ -26557,6 +26568,20 @@ const CODES = [
     summary: 'An agent\'s token request was refused because the ' +
       'transaction it names is an operation or a resource the ' +
       'delegation does not list (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0506',
+    summary: 'A person or an administrator chose the schedule of a ' +
+      'standing approval, which the agent\'s policy does not let ' +
+      'them do (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0507',
+    summary: 'A standing approval was refused because the delegation has ' +
+      'as many as it may have (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0508',
+    summary: 'A person asked for a standing approval with a limit that ' +
+      'names no detail of the transaction, or a ceiling on one that ' +
+      'is not a number (#3028).',
     spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',

@@ -6,21 +6,14 @@
 // File: sts_agent_standing.js
 //
 // ===========================================================================
-// WHO MAY TURN STANDING APPROVAL ON (#3028, section 13), OVER HTTP.
+// STANDING APPROVALS (#3028, section 13), OVER HTTP.
 //
-// Standing approval lets an agent's runs go ahead with no person approving
-// each one, so its switch is a Security Administrator's (#645). In a realm
-// this job creates and removes:
+// In a realm this job creates and removes:
 //
-//   1. it is off: a grant is refused for that reason;
-//   2. a token with admin:write is refused the switch, whatever role the
-//      body states, and it stays off;
-//   3. a token with admin:security turns it on, and the same grant is then
-//      refused for what it lacks and not for the switch;
-//   4. a token with only admin:security does not grant;
-//   5. turning it off again is admin:security's too.
+//   1. no operation grants one, counts a run or turns them on;
+//   2. a new realm has none, and an act on one that is not there says so.
 //
-// `local: true`: the switch and the gate are ours.
+// `local: true`: the operations are ours.
 // ===========================================================================
 
 const assert = require('assert');
@@ -55,15 +48,12 @@ const base = String(process.env.OID4VCI_ISSUER_URL ||
 const STAMP = Date.now().toString(36) +
   crypto.randomBytes(3).toString('hex');
 const REALM = ('std' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 30);
-const ENABLE = '/admin-api/agent-standing/enable';
-const GRANT = '/admin-api/agent-standing/grant';
-const OFF = 'Standing approval is off.';
+const STANDING = '/admin-api/agent-standing';
 
 let checks = 0;
 let realmMade = false;
 let prefix = '';
 let writer = '';
-let security = '';
 
 function check(what, fn) {
   log.debug('Entering check().');
@@ -116,12 +106,6 @@ async function call(method, path, payload, headers) {
   return { status: response.status, body: body, text: text, cache: cache };
 }
 
-function bearer(token) {
-  log.debug('Entering bearer().');
-  log.debug('Leaving bearer().');
-  return { authorization: 'Bearer ' + token };
-}
-
 async function mint(url, id, secret, scope, resource) {
   log.debug('Entering mint().');
   const form = new URLSearchParams({
@@ -161,22 +145,7 @@ async function tokens() {
   const resource = base + '/admin-api';
   writer = await mint(base + '/oauth2/token', 'sts-api-client', secret,
     'admin:read admin:write', resource);
-  security = await mint(base + '/oauth2/token', 'sts-api-client', secret,
-    'admin:read admin:security', resource);
   log.debug('Leaving tokens().');
-}
-
-// The sentences a grant with an empty activity is refused with. While the
-// switch is off that is the only one.
-async function grantRefusal() {
-  log.debug('Entering grantRefusal().');
-  const answer = await call('POST', GRANT, { operation: 'pay' });
-  noCode(answer.text);
-  assert.strictEqual(answer.status, HttpStatus.BAD_REQUEST,
-    answer.text.slice(0, 400));
-  const said = ((answer.body && answer.body.errors) || []).join(' ');
-  log.debug('Leaving grantRefusal(). ' + said);
-  return said;
 }
 
 async function main() {
@@ -193,57 +162,27 @@ async function main() {
   });
   realmMade = true;
   prefix = '/realm/' + REALM;
-  const first = await grantRefusal();
-  check('1. standing approval is off in a new realm', function () {
-    assert.strictEqual(first, OFF);
+  for (const gone of ['enable', 'grant', 'run']) {
+    const answer = await call('POST', STANDING + '/' + gone,
+      { enabled: true, approvalId: 'mine' });
+    check('1. there is no operation to ' + gone + ' one', function () {
+      assert.strictEqual(answer.status, HttpStatus.NOT_FOUND,
+        answer.text.slice(0, 400));
+    });
+  }
+  const none = await call('GET', STANDING);
+  check('2. a new realm has none', function () {
+    assert.strictEqual(none.status, HttpStatus.OK, none.text.slice(0, 400));
+    assert.deepStrictEqual(none.body.standing, []);
   });
-
-  const refused = await call('POST', ENABLE, { enabled: true });
-  check('2. a token with admin:write does not turn it on', function () {
-    assert.strictEqual(refused.status, HttpStatus.FORBIDDEN,
-      refused.text.slice(0, 400));
-    noCode(refused.text);
-  });
-  const claimed = await call('POST', ENABLE, { enabled: true,
-    role: 'security-administrator' });
-  const still = await grantRefusal();
-  check('2. nor with a role the body states, and it stays off', function () {
-    assert.ok(claimed.status >= HttpStatus.BAD_REQUEST,
-      claimed.text.slice(0, 400));
-    noCode(claimed.text);
-    assert.strictEqual(still, OFF);
-  });
-
-  const on = await call('POST', ENABLE, { enabled: true },
-    bearer(security));
-  const now = await grantRefusal();
-  check('3. a token with admin:security turns it on', function () {
-    assert.strictEqual(on.status, HttpStatus.OK, on.text.slice(0, 400));
-    assert.strictEqual(on.body.enabled, true);
-    assert.ok(now && now !== OFF, now);
-  });
-  const grant = await call('POST', GRANT, { operation: 'pay' },
-    bearer(security));
-  check('4. a token with only admin:security does not grant', function () {
-    assert.strictEqual(grant.status, HttpStatus.FORBIDDEN,
-      grant.text.slice(0, 400));
-    noCode(grant.text);
-  });
-
-  const keep = await call('POST', ENABLE, { enabled: false });
-  const kept = await grantRefusal();
-  check('5. a token with admin:write does not turn it off', function () {
-    assert.strictEqual(keep.status, HttpStatus.FORBIDDEN,
-      keep.text.slice(0, 400));
-    assert.notStrictEqual(kept, OFF);
-  });
-  const off = await call('POST', ENABLE, { enabled: false },
-    bearer(security));
-  const last = await grantRefusal();
-  check('5. and a token with admin:security does', function () {
-    assert.strictEqual(off.status, HttpStatus.OK, off.text.slice(0, 400));
-    assert.strictEqual(last, OFF);
-  });
+  for (const act of ['revoke', 'restore', 'schedule']) {
+    const answer = await call('POST', STANDING + '/' + act, { id: 'mine' });
+    check('2. ' + act + ' of one that is not there is 404', function () {
+      assert.strictEqual(answer.status, HttpStatus.NOT_FOUND,
+        answer.text.slice(0, 400));
+      noCode(answer.text);
+    });
+  }
   log.debug('Leaving main().');
 }
 

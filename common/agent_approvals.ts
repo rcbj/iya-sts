@@ -150,6 +150,8 @@ interface Asked extends Bound {
   subject: string;
   /** The risk level the exchange was decided at. */
   risk: string;
+  /** Where the agent runs, which a standing approval remembers. */
+  hostId?: string;
   /** Says why the agent may not act now, or null. Read, never awaited. */
   refusal(): Json;
 }
@@ -173,6 +175,9 @@ interface ApprovalRow extends Bound {
   answeredAt: number;
   amr: string[];
   goodUntil: number;
+  hostId: string;
+  /** The standing approval this was a run of, or ''. */
+  standingId: string;
 }
 
 const RETAIN_MS = 24 * 60 * 60 * 1000;
@@ -227,6 +232,8 @@ interface ApprovalDeps {
   setting(key: string): number;
   /** Why a waiting request can no longer be used, or null. */
   ended(row: ApprovalRow): Json;
+  /** The standing approvals (`agent_standing.ts`). */
+  standing(): Json;
   /** Whether the delegation covers one operation on one resource. */
   covers(relationshipId: string, operation: string,
          resource: string): boolean;
@@ -312,6 +319,9 @@ class AgentApprovals {
       covers: function (relationshipId: string, operation: string,
           resource: string): boolean {
         return AgentApprovals.coversNow(relationshipId, operation, resource);
+      },
+      standing: function (): Json {
+        return require('./agent_standing');
       },
       mail: function (): Json {
         return require('./mail');
@@ -623,6 +633,7 @@ class AgentApprovals {
                 transactionId: row.transaction.transaction_id,
                 operation: row.transaction.actions[0],
                 resource: row.transaction.identifier,
+                standingId: row.standingId,
                 asked: row.asked.join(', '), answeredBy: row.answeredBy,
                 ...(row.transaction.payee ? { payee: row.transaction.payee,
                   amount: row.transaction.amount,
@@ -676,7 +687,8 @@ class AgentApprovals {
     const row = store.get(key);
     let out: Json;
     if (!row || row.expiresAt + RETAIN_MS <= now()) {
-      out = await this.ask(key, hash, asked);
+      out = await this.repeat(key, hash, asked) ||
+        await this.ask(key, hash, asked);
     } else if (row.hash !== hash) {
       out = this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH);
     } else if (row.state === 'pending' && row.expiresAt > now()) {
@@ -754,7 +766,8 @@ class AgentApprovals {
       person: who.person, group: who.group, asked: people.slice().sort(),
       widened: !first.length, askedAt: at,
       widenAt: at + Math.floor(lifetime / 2), expiresAt: at + lifetime,
-      state: 'pending', answeredBy: '', answeredAt: 0, amr: [], goodUntil: 0
+      state: 'pending', answeredBy: '', answeredAt: 0, amr: [], goodUntil: 0,
+      hostId: asked.hostId || '', standingId: ''
     };
     store.put(key, row);
     this.record(row, 'agent.approval.requested', asked.agentId, 'success',
@@ -841,12 +854,77 @@ class AgentApprovals {
     return { ok: true, approvalId: spent.id };
   }
 
+  // Spends a transaction a standing approval covers, by the claim every
+  // transaction is spent by. Null is a transaction none covers: the person
+  // is asked.
+  private async repeat(key: string, hash: string, asked: Asked):
+      Promise<Json> {
+    const { log, store, now, claims: claimStore, setting } = this.deps;
+    log.debug("Entering AgentApprovals.repeat().");
+    const standing = this.deps.standing();
+    const id = await standing.covering(asked);
+    const before = id ? asked.refusal() : null;
+    if (!id || before) {
+      log.debug("Leaving AgentApprovals.repeat(). " + (id ? 'Held.' : 'No.'));
+      return before;
+    }
+    const claimed = await this.claim(AgentApprovals.SPEND_SCOPE, key);
+    if (claimed.ok !== true) {
+      log.debug("Leaving AgentApprovals.repeat(). Not claimed.");
+      // Another request has it and has not written its row yet. The next
+      // one reads what became of it.
+      return claimed.reason === 'used'
+        ? this.refuse(AgentApprovals.CODE_PENDING, PENDING,
+                      'authorization_pending')
+        : this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED);
+    }
+    const run = await standing.take(id);
+    const held = store.get(key);
+    let refused: Json = null;
+    if (run.ok !== true && run.reason === 'store') {
+      refused = this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED);
+    } else if (held && held.expiresAt + RETAIN_MS > now()) {
+      // It was put to a person meanwhile, and is theirs to answer.
+      refused = this.stateRefusal(held) || this.refuse(
+        AgentApprovals.CODE_PENDING, PENDING, 'authorization_pending');
+    } else {
+      refused = asked.refusal();
+    }
+    if (refused || run.ok !== true) {
+      await claimStore.release(claimed.handle);
+      log.debug("Leaving AgentApprovals.repeat(). No run.");
+      return refused;
+    }
+    const at = now();
+    const row: ApprovalRow = {
+      key: key, id: stsCrypto.randomUuid(), hash: hash,
+      agentId: asked.agentId, relationshipId: asked.relationshipId,
+      sessionId: asked.sessionId, scopes: asked.scopes.slice(),
+      audiences: asked.audiences.slice(),
+      transaction: Object.assign({}, asked.transaction),
+      approval: asked.approval, subject: asked.subject, risk: asked.risk,
+      person: '', group: '', asked: [], widened: true, askedAt: at,
+      widenAt: at,
+      expiresAt: at + setting('agents.approvalLifetimeS') * 1000,
+      state: 'spent', answeredBy: run.chosenBy, answeredAt: at, amr: [],
+      goodUntil: at + setting('agents.approvedTokenLifetimeS') * 1000,
+      hostId: asked.hostId || '', standingId: id
+    };
+    store.put(key, row);
+    standing.ran(id, asked);
+    this.record(row, 'agent.approval.spent', row.agentId, 'success',
+      'Run ' + run.run + ' of a standing approval was issued one token.');
+    log.debug("Leaving AgentApprovals.repeat(). Run " + run.run + ".");
+    return { ok: true, approvalId: row.id, standingId: id, run: run.run };
+  }
+
   // A one-time claim on a row, given back if the operation is rolled back.
   private async claim(scope: string, key: string): Promise<Json> {
     const { log, store, now, claims: claimStore } = this.deps;
     log.debug("Entering AgentApprovals.claim(). " + scope);
     const row = store.get(key);
-    const until = (row ? row.expiresAt : now()) + RETAIN_MS;
+    const until = (row ? row.expiresAt : now() +
+      this.deps.setting('agents.approvalLifetimeS') * 1000) + RETAIN_MS;
     let out: Json;
     try {
       out = await claimStore.claim({ scope: scope, value: key,
@@ -927,8 +1005,9 @@ class AgentApprovals {
    * @param id - the request
    * @param username - the person answering, from their own session
    * @param approve - true to approve, false to deny
-   * @param facts - `amr`, what their session proved
-   * @returns a promise of `{ ok: true, state }`, or a refusal
+   * @param facts - `amr`, what their session proved, and `standing` where
+   *   they let the agent repeat it: `days`, `runs` and `limits`
+   * @returns a promise of `{ ok: true, state, standing }`, or a refusal
    */
   async answer(id: unknown, username: string, approve: boolean,
       facts: Json): Promise<Json> {
@@ -947,6 +1026,13 @@ class AgentApprovals {
     if (approve && this.deps.ended(found.row)) {
       log.debug("Leaving AgentApprovals.answer(). It has ended.");
       return this.refuse(AgentApprovals.CODE_ENDED, ENDED);
+    }
+    const standing = this.deps.standing();
+    const wanted = approve && facts && facts.standing;
+    const terms = wanted ? standing.terms(found.row, facts.standing) : null;
+    if (terms && terms.ok !== true) {
+      log.debug("Leaving AgentApprovals.answer(). No standing approval.");
+      return terms;
     }
     const key = found.row.key;
     const claimed = await this.claim(was === 'approved'
@@ -978,8 +1064,26 @@ class AgentApprovals {
       (approve ? 'approved' : (state === 'denied' ? 'denied' : 'withdrew')) +
       ' a transaction an agent asked for.',
       approve ? undefined : AgentApprovals.CODE_DENIED);
+    const given = terms ? standing.grant(written, terms, username) : null;
+    if (state === 'cancelled') {
+      // What was let repeat with it goes with it.
+      await standing.withdrawn(written.id, username);
+    }
     log.debug("Leaving AgentApprovals.answer(). " + state);
-    return { ok: true, state: state };
+    return { ok: true, state: state, standing: given };
+  }
+
+  /**
+   * What a person who approves a request may let the agent repeat.
+   *
+   * @param agentId - the agent
+   * @returns `{ days, runs, choose }`, or null
+   */
+  offer(agentId: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentApprovals.offer().");
+    log.debug("Leaving AgentApprovals.offer().");
+    return this.deps.standing().offer(agentId);
   }
 
   // What a person is shown.
@@ -1042,7 +1146,8 @@ class AgentApprovals {
   async sweep(): Promise<Json> {
     const { log, store, now } = this.deps;
     log.debug("Entering AgentApprovals.sweep().");
-    const out = { escalated: 0, expired: 0, removed: 0 };
+    const out = { escalated: 0, expired: 0, removed: 0,
+                  standing: await this.deps.standing().sweep() };
     for (const key of store.keys('pending')) {
       const row = store.get(key);
       if (row && row.state === 'pending' && row.expiresAt <= now()) {

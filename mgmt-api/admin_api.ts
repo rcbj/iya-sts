@@ -11914,10 +11914,8 @@ class AdminApi {
       // one session does not end its delegation. No route table is
       // no rows, so a missing ROUTES does not stop the start.
       ...(loadAgentSessionsApi().ROUTES || []),
-      // DIRECTORY → STANDING APPROVAL (#3028). Enable is the
-      // security-administrator check inside the handler, and a realm
-      // administrator is refused there
-      // (`mgmt-api/agent_standing_api.ts`).
+      // DIRECTORY → STANDING APPROVALS (#3028): the list, revoking,
+      // restoring and shortening one (`mgmt-api/agent_standing_api.ts`).
       ...(loadAgentStandingApi().ROUTES || []),
       // DIRECTORY → AGENT HOSTS (#3028): the hosts agents run on, the
       // holds on them, and the workload-evidence link

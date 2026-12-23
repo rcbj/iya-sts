@@ -6,1588 +6,997 @@
 // File: agent_standing.ts
 //
 // ---------------------------------------------------------------------------
-// STANDING APPROVAL OF ONE RECURRING ACTIVITY (#3028, section 13).
+// STANDING APPROVALS (#3028, section 13): ONE PERSON'S YES TO AN ACTION
+// THAT REPEATS.
 //
-// One transaction is spent once, in agent_approvals.ts. This module
-// is the other binding: the same agent, relationship, operation,
-// resource and limits may run again. The hash is those five. A
-// session and a transaction are not in it, so a later matching run
-// matches. The run does not spend the approval. It counts.
+// `agent_approvals.ts` spends one approval on one transaction. A person who
+// approves one may, where the agent's policy allows it
+// (`agent_approval_policy.ts`, off by default), let the same activity happen
+// again, so many times, until a day.
 //
-// OFF UNTIL A SECURITY ADMINISTRATOR TURNS IT ON. The default is
-// false, per realm. setEnabled(actor, true) is the only way on, and
-// only when actor.role is exactly `security-administrator`. A realm
-// administrator is refused, and so is any other role. A body field
-// named enabled does not turn it on. Passing anything other than
-// the boolean true does not turn it on.
+// THE ACTIVITY is the agent, the delegation, the scopes, the audiences, the
+// operation and the resource, and the person's limits on what the
+// transaction says besides. Each detail they saw is fixed at its value
+// unless they say otherwise. A number may be a ceiling instead, and a
+// detail may be left free. A PAYMENT IS NOT A CASE OF ITS OWN: its payee,
+// amount and currency are details like the others, except that its payee and
+// currency are always fixed, its amount is a ceiling unless they fix it,
+// and none of the three can be left free. A run that says something nobody
+// was shown is outside.
 //
-// THE BOUNDS ARE THE REALM'S, NOT THE REQUEST'S. An omitted end is
-// 90 days from this module's clock. A later end is refused. An
-// omitted run limit is 100. A larger one is refused. The first
-// error class that was not already recorded for that approval ends
-// it. Risk level HIGH ends it. LOW and MEDIUM do not. HIGH is the
-// level risk/agent_facts.ts derives; a level on the body is not
-// read. Revoking stops the next matching run. A run outside the
-// stored limits is refused, and the sentence says a one-transaction
-// approval is required. This module does not create that approval.
-// Leaving a limit field off the run, or sending one that would turn
-// a stored limit off, does not change the stored limit.
+// IT COMES FROM NOWHERE ELSE. `grant()` takes the request the person has
+// just approved, and not a request body, so there is no standing approval
+// that nobody was shown. No route grants one, and none counts a run.
 //
-// chosenBy IS actor.name. A chosenBy on the body is not read.
+// IT IS NOT A SECOND WAY TO A TOKEN. `AgentApprovals.settle()` asks for a
+// covering approval where it would otherwise ask the person, and spends the
+// transaction with the claim it always takes. What is outside a limit is not
+// refused here: the person is asked about that one transaction.
 //
-// THE COUNT IS A CLAIM PER RUN NUMBER. cluster_claims.claim is
-// called with scope `agent-standing` and value
-// `approvalId + ':' + n` for n = 1, 2, … up to the stored maximum.
-// The first n the claim store accepts is this run. Two calls at
-// once cannot both be given the same n, and the call that finds
-// every n taken is refused. The number on the row moves only after
-// that answer, and only forward. A `store` answer refuses the run
-// and does not invent a number. The claim's own ceiling may be
-// shorter than 90 days; the value asked for is the time left on
-// the approval.
+// A RUN IS A NUMBER OF `cluster_counters.next()`, handed out once whatever
+// node asks. The approved transaction itself is run 1. A number above the
+// limit is no run. STOPPING MOVES THE SAME COUNTER PAST EVERY LIMIT, so a node
+// that has not heard of a revocation is still given no run. A restored
+// approval counts under a new generation, from where it had come to. A
+// transaction id is good for one run, however old it is.
 //
-// The rows live on the instance, the same way agent_approvals.ts
-// keeps its list. The cap is 10000. At the cap, expired, revoked
-// and ended rows are dropped so a new grant is not refused forever.
-// Error classes are capped the same way: 64 names for one pair, and
-// 10000 pairs. Past either cap the approval ends closed rather than
-// growing or pretending the class was not new.
+// THE POLICY IS READ AT EVERY RUN, and the tighter of it and the row holds.
+// The limits of a row only shrink, and a revoked one stays revoked, in every
+// merge of two nodes' rows.
 //
-// Codes STS-AGENT-0201 through STS-AGENT-0214 are marked. They are
-// not registered in common/error_codes.js by this change. A library
-// (rule 3). It registers no route.
+// A RESTRICTION HOLD DOES NOT TOUCH A ROW. The agent is refused by the hold,
+// and the approval is there when the hold is lifted.
 // ---------------------------------------------------------------------------
 
-import bunyan = require('bunyan');
-import config = require('./config');
 import errorCodes = require('./error_codes');
+import helpers = require('./helpers');
 import stsCrypto = require('./crypto');
-import realms = require('./realms');
-import claims = require('../cluster/cluster_claims');
-import agentFacts = require('../risk/agent_facts');
+import AgentStore = require('./agent_store');
+import counters = require('../cluster/cluster_counters');
 
-const log = bunyan.createLogger({ name: 'sts-agent-standing' });
-config.registerLogger(log);
+type Json = any;
 
-const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-const SECURITY = 'security-administrator';
+const OFF = 'Standing approvals are not allowed for this agent.';
 
-const OFF = 'Standing approval is off.';
-const ROLE = 'Only a security administrator can set standing ' +
-  'approval.';
-const SAY_ON = 'Standing approval is set with true or false.';
-const NAME_CALLER = 'Name the caller.';
-const NAME_APPROVAL = 'Name the approval.';
-const NAME_AGENT = 'Name the agent.';
-const NAME_RELATIONSHIP = 'Name the relationship.';
-const NAME_OPERATION = 'Name the operation.';
-const NAME_RESOURCE = 'Name the resource.';
-const NAME_CLASS = 'Name the error class.';
-const NAME_PAYEE = 'Name the payee.';
-const LONG = 'The schedule is longer than 90 days.';
-const BAD_END = 'The end must be an ISO-8601 instant in UTC, ' +
-  'and it must be after now.';
-const EXISTS = 'That standing approval already exists.';
-const NO_APPROVAL = 'No such standing approval.';
-const FULL = 'The list of standing approvals is full.';
-const OUTSIDE = 'That run is outside the standing approval. ' +
-  'A one-transaction approval is required.';
-const RUNS = 'That run is past the run limit. ' +
-  'A one-transaction approval is required.';
-const PAST = 'That run is past the end of the standing approval. ' +
-  'A one-transaction approval is required.';
-const NEW_CLASS = 'A new error class ended the standing approval.';
-const CLASS_FULL = 'The error class record is full.';
-const HIGH = 'Risk level HIGH ended the standing approval.';
-const NO_RISK = 'The risk level could not be read.';
-const REVOKED = 'The standing approval was revoked.';
-const UNCOUNTED = 'The run could not be counted.';
-const WIDEN = 'A stored limit cannot be turned off or raised.';
-const BAD_AMOUNT = 'The amount limit must be a finite number ' +
-  'that is zero or more.';
+const SCHEDULE = 'A schedule is a whole number of days and of runs, one or ' +
+  'more of each.';
 
-interface Refusal {
-  ok: false;
-  errors: string[];
-}
+const NOT_CHOSEN = 'The policy does not let you choose the schedule.';
 
-interface EnabledOk {
-  ok: true;
-  enabled: boolean;
-}
+const BEYOND = 'The schedule goes beyond what the policy allows.';
 
-interface GrantOk {
-  ok: true;
-  approvalId: string;
-  chosenBy: string;
-  endsAt: number;
-  hash: string;
+const RAISED = 'A schedule can only be made shorter.';
+
+const NO_SUCH = 'No such standing approval.';
+
+const OVER = 'That standing approval is over.';
+
+const REVOKED = 'That standing approval was revoked.';
+
+const FULL = 'The delegation has as many standing approvals as it may have.';
+
+const UNCOUNTED = 'The change could not be confirmed at every node. Try ' +
+  'again.';
+
+const LIMITS = 'A limit is "exact", "up-to" or "any", a colon and a name ' +
+  'the transaction has. Only a number has a ceiling, and a payment\'s ' +
+  'members are never free.';
+
+const NUMBER = /^(0|[1-9][0-9]{0,17})(\.[0-9]{1,8})?$/;
+
+const PAYMENT = ['payee', 'amount', 'currency'];
+
+type State = 'active' | 'ended' | 'revoked';
+
+/** The policy an agent names, as `agent_approval_policy.ts` answers it. */
+interface Policy {
+  standing: boolean;
+  personChooses: boolean;
+  administratorChooses: boolean;
+  maxDays: number;
   maxRuns: number;
-  realm: string;
+  endOnNewError: boolean;
+  endAtRisk: string;
 }
 
-interface RunOk {
-  ok: true;
-  run: number;
+type Kind = 'exact' | 'up-to' | 'any';
+
+/** What a run may say for one name. */
+interface Limit {
+  name: string;
+  limit: Kind;
+  value: string;
 }
 
-interface Noted {
-  ok: true;
-}
-
-interface Limits {
-  maxRuns: number;
-  endsAt: number;
-  maxAmount: string | null;
-  payee: string | null;
+interface Terms {
+  days: number;
+  runs: number;
+  limits: Limit[];
 }
 
 interface StandingRow {
-  approvalId: string;
-  realm: string;
+  id: string;
+  /** The activity: everything a run must have the same. */
+  hash: string;
   agentId: string;
   relationshipId: string;
+  scopes: string[];
+  audiences: string[];
   operation: string;
   resource: string;
+  limits: Limit[];
+  maxRuns: number;
+  at: number;
+  endsAt: number;
+  /** Whom the agent acts for, as the register names them. */
+  subject: string;
+  /** The same, as `personKey()` spelled it when the row was written. */
+  person: string;
+  /** Where the agent asked, and where it ran. */
+  hosts: string[];
+  /** The person whose approval it came from. */
   chosenBy: string;
-  hash: string;
-  limits: Limits;
-  knownClasses: string[];
-  overflow: boolean;
-  classesLost: boolean;
+  approvalId: string;
+  /** The transactions it was used for, as digests of their ids. */
+  used: string[];
   taken: number;
-  status: 'active' | 'revoked' | 'ended';
-  endedReason: 'error' | 'risk' | null;
+  state: State;
+  /** Why it ended: `error`, `risk`, `runs`, `date` or ''. */
+  reason: string;
+  knownErrors: string[];
+  generation: number;
+  /** Counts the changes of `state`. The later one wins a merge. */
+  revision: number;
 }
 
-interface ClassBucket {
-  names: string[];
-  overflow: boolean;
-}
+const STANDING_ROWS = {
+  persist: 'agents.standing',
+  indexBy: function (row: StandingRow): string[] {
+    return ['relationship:' + row.relationshipId,
+            'by:' + row.chosenBy.toLowerCase(),
+            'approval:' + row.approvalId,
+            'person:' + row.person];
+  },
+  mergeRow: function (mine: StandingRow, theirs: StandingRow): StandingRow {
+    helpers.log.debug("Entering mergeStanding().");
+    let base = JSON.stringify(mine) >= JSON.stringify(theirs) ? mine
+      : theirs;
+    if (mine.revision !== theirs.revision) {
+      base = mine.revision > theirs.revision ? mine : theirs;
+    }
+    const revoked = [mine, theirs].filter(function (one) {
+      return one.state === 'revoked';
+    })[0];
+    const out = Object.assign({}, base, {
+      state: revoked ? 'revoked' as State : base.state,
+      reason: revoked ? '' : base.reason,
+      maxRuns: Math.min(mine.maxRuns, theirs.maxRuns),
+      endsAt: Math.min(mine.endsAt, theirs.endsAt),
+      taken: Math.max(mine.taken, theirs.taken),
+      generation: Math.max(mine.generation, theirs.generation),
+      hosts: AgentStore.union(mine.hosts, theirs.hosts).sort(),
+      used: AgentStore.union(mine.used, theirs.used).sort(),
+      knownErrors: AgentStore.union(mine.knownErrors,
+                                    theirs.knownErrors).sort()
+    });
+    helpers.log.debug("Leaving mergeStanding().");
+    return out;
+  },
+  expiresAt: function (row: StandingRow): number {
+    return row.endsAt + DAY_MS;
+  }
+};
 
-interface ClaimAnswer {
-  ok?: boolean;
-  reason?: string;
-}
-
-interface ClaimStore {
-  claim(opts: {
-    scope: string;
-    value: string;
-    ttlMs: number;
-    realm: string;
-  }): Promise<ClaimAnswer>;
-}
-
-interface FactAnswer {
-  ok?: boolean;
-  level?: string;
-}
-
-interface FactLookup {
-  evaluate(body: {
-    subject: string;
-    relationshipId: string;
-    sessionId: string;
-    realm: string;
-  }): FactAnswer | null;
-}
+const sharedStanding = AgentStore.shared<StandingRow>(STANDING_ROWS);
 
 interface StandingDeps {
-  log: {
-    debug(message: string): void;
-    warn(message: string): void;
-  };
-  errorCodes: {
-    mark(target: object, code: string): object;
-    tag(code: string): string;
-  };
-  crypto: {
-    digest(algorithm: string, data: string, encoding: string): string;
-  };
-  realms: {
-    currentId(): string;
-  };
-  claims: ClaimStore;
-  facts: FactLookup;
+  log: typeof helpers.log;
+  store: AgentStore<StandingRow>;
+  counters: { next(opts: Json): Promise<Json>;
+              advance(opts: Json): Promise<Json> };
   now(): number;
+  /** The policy the agent names, or null when it cannot be read. */
+  policy(agentId: string): Policy | null;
+  audit(): Json;
 }
-
-interface GrantReady {
-  ok: true;
-  realm: string;
-  approvalId: string;
-  agentId: string;
-  relationshipId: string;
-  operation: string;
-  resource: string;
-  chosenBy: string;
-  limits: Limits;
-}
-
-interface RunReady {
-  ok: true;
-  row: StandingRow;
-  input: Record<string, unknown>;
-}
-
-interface EndOmit {
-  kind: 'omit';
-}
-
-interface EndBad {
-  kind: 'bad';
-}
-
-interface EndLong {
-  kind: 'long';
-}
-
-interface EndAt {
-  kind: 'at';
-  at: number;
-}
-
-type EndRead = EndOmit | EndBad | EndLong | EndAt;
 
 /**
- * Standing approval of one recurring activity (#3028).
- *
- * The instance this module exports is the process's. Another
- * instance has its own rows and its own enabled flag, and the
- * same claim store.
+ * What people let agents repeat (#3028).
  */
 class AgentStanding {
-  /** How many approval rows this instance keeps. */
-  static readonly ROW_CAP = 10000;
+  /** How many a delegation has at a time. */
+  static readonly ACTIVE_CAP = 20;
 
-  /** How many error-class names one agent and relationship keep. */
-  static readonly CLASS_CAP = 64;
+  /** How many hosts and error classes a row remembers. */
+  static readonly LIST_CAP = 64;
 
-  /** How many agent and relationship pairs keep error classes. */
-  static readonly CLASS_KEYS = 10000;
+  /**
+   * Refusals that are no error of the agent's: a question that waits, was
+   * answered or could not be put, and a restriction hold.
+   */
+  static readonly NO_ERROR =
+    /^STS-AGENT-(049[2-8]|021[5-9]|022[0-4]|0397)$/;
 
-  /** The longest schedule, in days, from the server clock. */
-  static readonly MAX_DAYS = 90;
+  /** Above every limit a policy can set. */
+  static readonly STOPPED = 1000000000;
 
-  /** One day. The 90-day bound is this times MAX_DAYS. */
-  static readonly DAY_MS = 24 * 60 * 60 * 1000;
+  static readonly COUNTER = 'agent-standing';
 
-  /** Matching runs that proceed. The next one is refused. */
-  static readonly MAX_RUNS = 100;
-
-  /** cluster_claims scope for one run number. */
-  static readonly CLAIM_SCOPE = 'agent-standing';
+  /** The store's options, for a test that merges two rows. */
+  static readonly STANDING_ROWS = STANDING_ROWS;
 
   static readonly CODE_OFF = 'STS-AGENT-0201';
-  static readonly CODE_ROLE = 'STS-AGENT-0202';
-  static readonly CODE_NAME = 'STS-AGENT-0203';
   static readonly CODE_LONG = 'STS-AGENT-0204';
-  static readonly CODE_END = 'STS-AGENT-0205';
+  static readonly CODE_SCHEDULE = 'STS-AGENT-0205';
   static readonly CODE_ABSENT = 'STS-AGENT-0206';
-  static readonly CODE_OUTSIDE = 'STS-AGENT-0207';
   static readonly CODE_RUNS = 'STS-AGENT-0208';
-  static readonly CODE_PAST = 'STS-AGENT-0209';
-  static readonly CODE_CLASS = 'STS-AGENT-0210';
+  static readonly CODE_ERROR = 'STS-AGENT-0210';
   static readonly CODE_RISK = 'STS-AGENT-0211';
   static readonly CODE_REVOKED = 'STS-AGENT-0212';
-  static readonly CODE_CLAIM = 'STS-AGENT-0213';
-  static readonly CODE_LIMIT = 'STS-AGENT-0214';
-
-  private readonly rows = new Map<string, StandingRow>();
-
-  private readonly byHash = new Map<string, string>();
-
-  private readonly classes = new Map<string, ClassBucket>();
-
-  private readonly enabled = new Map<string, boolean>();
+  static readonly CODE_COUNT = 'STS-AGENT-0213';
+  static readonly CODE_RAISED = 'STS-AGENT-0214';
+  static readonly CODE_NOT_CHOSEN = 'STS-AGENT-0506';
+  static readonly CODE_FULL = 'STS-AGENT-0507';
+  static readonly CODE_LIMITS = 'STS-AGENT-0508';
 
   private readonly deps: StandingDeps;
 
   /**
-   * @param deps - the clock, the claim store and the risk facts;
-   *   omitted, the process's own
+   * @param deps - replaces any of this module's own
    */
-  constructor(deps?: StandingDeps) {
-    const resolved = deps || AgentStanding.defaultDeps();
-    this.deps = resolved;
-    resolved.log.debug("Entering AgentStanding.constructor().");
-    resolved.log.debug("Leaving AgentStanding.constructor().");
+  constructor(deps?: Partial<StandingDeps>) {
+    this.deps = Object.assign(AgentStanding.defaultDeps(), deps || {});
+    this.deps.log.debug("Entering AgentStanding.constructor().");
+    this.deps.log.debug("Leaving AgentStanding.constructor().");
   }
 
   /**
-   * The dependencies of the instance this module exports.
+   * The shared rows, the shared counters and the policy register.
    *
-   * @returns the real claim store, risk facts and clock
+   * @returns the default dependencies
    */
   static defaultDeps(): StandingDeps {
-    log.debug("Entering AgentStanding.defaultDeps().");
-    const deps: StandingDeps = {
-      log: log,
-      errorCodes: errorCodes,
-      crypto: stsCrypto,
-      realms: realms,
-      claims: claims,
-      facts: agentFacts,
-      now: function () {
+    helpers.log.debug("Entering AgentStanding.defaultDeps().");
+    helpers.log.debug("Leaving AgentStanding.defaultDeps().");
+    return {
+      log: helpers.log,
+      store: sharedStanding,
+      counters: counters,
+      now: function (): number {
         return Date.now();
-      }
-    };
-    log.debug("Leaving AgentStanding.defaultDeps().");
-    return deps;
-  }
-
-  /**
-   * Turns standing approval on or off for the ambient realm.
-   * `on` must be the boolean true to enable. Any other role than
-   * security-administrator is refused, and the flag is left as it
-   * was.
-   *
-   * @param actor - the caller; `role` and `name` are read here
-   * @param on - true enables, false disables
-   * @returns the flag now, or one sentence
-   */
-  setEnabled(actor: unknown, on: unknown): EnabledOk | Refusal {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.setEnabled().");
-    if (this.actorRole(actor) !== SECURITY) {
-      const refusal = this.refuse(AgentStanding.CODE_ROLE, ROLE);
-      logger.debug("Leaving AgentStanding.setEnabled().");
-      return refusal;
-    }
-    const name = this.actorName(actor);
-    if (!name) {
-      const refusal = this.refuse(AgentStanding.CODE_NAME, NAME_CALLER);
-      logger.debug("Leaving AgentStanding.setEnabled().");
-      return refusal;
-    }
-    if (typeof on !== 'boolean') {
-      const refusal = this.refuse(AgentStanding.CODE_ROLE, SAY_ON);
-      logger.debug("Leaving AgentStanding.setEnabled().");
-      return refusal;
-    }
-    this.enabled.set(this.realmNow(), on);
-    logger.debug("Leaving AgentStanding.setEnabled().");
-    return { ok: true, enabled: on };
-  }
-
-  /**
-   * Records one standing approval. The hash covers the agent, the
-   * relationship, the operation, the resource and the limits. A
-   * session or a transaction on the body is not part of it.
-   *
-   * @param actor - the caller; chosenBy is actor.name
-   * @param input - the activity and, when the caller sets them, the
-   *   tighter limits
-   * @returns the stored approval, or one sentence
-   */
-  grant(actor: unknown, input: unknown): GrantOk | Refusal {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.grant().");
-    const ready = this.readGrant(actor, input);
-    // === false, not !: strictNullChecks is off, and only the
-    // equality narrows this union. The success shape is not a
-    // refusal, so the un-narrowed return does not typecheck.
-    if (ready.ok === false) {
-      logger.debug("Leaving AgentStanding.grant().");
-      return ready;
-    }
-    const idKey = this.key([ready.realm, ready.approvalId]);
-    if (this.rows.has(idKey)) {
-      const refusal = this.refuse(AgentStanding.CODE_ABSENT, EXISTS);
-      logger.debug("Leaving AgentStanding.grant().");
-      return refusal;
-    }
-    const bucket = this.classBucket(ready.realm, ready.agentId,
-      ready.relationshipId, false);
-    if (bucket.overflow) {
-      const refusal = this.refuse(AgentStanding.CODE_CLASS, CLASS_FULL);
-      logger.debug("Leaving AgentStanding.grant().");
-      return refusal;
-    }
-    const hash = this.hashOf(ready.agentId, ready.relationshipId,
-      ready.operation, ready.resource, ready.limits);
-    const hashKey = this.key([ready.realm, hash]);
-    if (this.byHash.has(hashKey)) {
-      const refusal = this.refuse(AgentStanding.CODE_ABSENT, EXISTS);
-      logger.debug("Leaving AgentStanding.grant().");
-      return refusal;
-    }
-    this.evict();
-    if (this.rows.size >= AgentStanding.ROW_CAP) {
-      const refusal = this.refuse(AgentStanding.CODE_ABSENT, FULL);
-      logger.debug("Leaving AgentStanding.grant().");
-      return refusal;
-    }
-    const row: StandingRow = {
-      approvalId: ready.approvalId,
-      realm: ready.realm,
-      agentId: ready.agentId,
-      relationshipId: ready.relationshipId,
-      operation: ready.operation,
-      resource: ready.resource,
-      chosenBy: ready.chosenBy,
-      hash: hash,
-      limits: ready.limits,
-      knownClasses: bucket.names.slice(),
-      overflow: false,
-      classesLost: false,
-      taken: 0,
-      status: 'active',
-      endedReason: null
-    };
-    this.rows.set(idKey, row);
-    this.byHash.set(hashKey, row.approvalId);
-    const out: GrantOk = {
-      ok: true,
-      approvalId: row.approvalId,
-      chosenBy: row.chosenBy,
-      endsAt: row.limits.endsAt,
-      hash: row.hash,
-      maxRuns: row.limits.maxRuns,
-      realm: row.realm
-    };
-    logger.debug("Leaving AgentStanding.grant().");
-    return out;
-  }
-
-  /**
-   * Counts one matching run. A session, a transaction, a payment id
-   * and any limit field on the body are not the binding and do not
-   * change the stored limits.
-   *
-   * @param actor - the caller, who must be named
-   * @param input - the approval and the activity
-   * @returns the run number, or one sentence
-   */
-  async run(actor: unknown, input: unknown): Promise<RunOk | Refusal> {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.run().");
-    const opened = this.readRun(actor, input);
-    if (opened.ok === false) {
-      logger.debug("Leaving AgentStanding.run().");
-      return opened;
-    }
-    const stopped = this.blocked(opened.row);
-    if (stopped) {
-      logger.debug("Leaving AgentStanding.run().");
-      return stopped;
-    }
-    const outside = this.withinLimits(opened.row, opened.input);
-    if (outside) {
-      logger.debug("Leaving AgentStanding.run().");
-      return outside;
-    }
-    try {
-      const counted = await this.takeRun(opened.row);
-      logger.debug("Leaving AgentStanding.run().");
-      return counted;
-    } catch (e) {
-      logger.debug("Caught in AgentStanding.run(): " +
-        ((e && (e as Error).message) || e));
-      const refusal = this.refuse(AgentStanding.CODE_CLAIM, UNCOUNTED);
-      logger.debug("Leaving AgentStanding.run().");
-      return refusal;
-    }
-  }
-
-  /**
-   * Revokes a standing approval. The next matching run is refused.
-   * The actor is the caller, not a name on the body.
-   *
-   * @param actor - the caller, who must be named
-   * @param approvalId - the approval to revoke
-   * @returns the acceptance, or one sentence
-   */
-  revoke(actor: unknown, approvalId: unknown): Noted | Refusal {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.revoke().");
-    if (!this.isEnabled()) {
-      const refusal = this.refuse(AgentStanding.CODE_OFF, OFF);
-      logger.debug("Leaving AgentStanding.revoke().");
-      return refusal;
-    }
-    if (!this.actorName(actor)) {
-      const refusal = this.refuse(AgentStanding.CODE_NAME, NAME_CALLER);
-      logger.debug("Leaving AgentStanding.revoke().");
-      return refusal;
-    }
-    const id = this.textOf(approvalId);
-    if (!id) {
-      const refusal = this.refuse(AgentStanding.CODE_ABSENT,
-        NO_APPROVAL);
-      logger.debug("Leaving AgentStanding.revoke().");
-      return refusal;
-    }
-    const row = this.rows.get(this.key([this.realmNow(), id]));
-    if (!row) {
-      const refusal = this.refuse(AgentStanding.CODE_ABSENT,
-        NO_APPROVAL);
-      logger.debug("Leaving AgentStanding.revoke().");
-      return refusal;
-    }
-    row.status = 'revoked';
-    logger.debug("Leaving AgentStanding.revoke().");
-    return { ok: true };
-  }
-
-  /**
-   * Records an error class the server observed. The class is not
-   * taken from a run body. The first class that was not already on
-   * the approval ends that approval.
-   *
-   * @param input - the agent, the relationship and the class
-   * @returns the acceptance, or one sentence
-   */
-  noteError(input: unknown): Noted | Refusal {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.noteError().");
-    const record = this.recordOf(input);
-    const agentId = this.textOf(record && record.agentId);
-    if (!agentId) {
-      const refusal = this.refuse(AgentStanding.CODE_NAME, NAME_AGENT);
-      logger.debug("Leaving AgentStanding.noteError().");
-      return refusal;
-    }
-    const relationshipId = this.textOf(record &&
-      record.relationshipId);
-    if (!relationshipId) {
-      const refusal = this.refuse(AgentStanding.CODE_NAME,
-        NAME_RELATIONSHIP);
-      logger.debug("Leaving AgentStanding.noteError().");
-      return refusal;
-    }
-    const errorClass = this.textOf(record && record.errorClass);
-    if (!errorClass) {
-      const refusal = this.refuse(AgentStanding.CODE_NAME, NAME_CLASS);
-      logger.debug("Leaving AgentStanding.noteError().");
-      return refusal;
-    }
-    const realm = this.realmNow();
-    const remembered = this.rememberClass(realm, agentId,
-      relationshipId, errorClass);
-    if (!remembered) {
-      const refusal = this.refuse(AgentStanding.CODE_CLASS, CLASS_FULL);
-      logger.debug("Leaving AgentStanding.noteError().");
-      return refusal;
-    }
-    logger.debug("Leaving AgentStanding.noteError().");
-    return { ok: true };
-  }
-
-  /**
-   * The grant, or the first thing wrong with it. chosenBy is the
-   * actor's name. The body is not asked who chose it.
-   *
-   * @param actor - the caller
-   * @param input - the grant body
-   * @returns the fields, or a refusal
-   */
-  private readGrant(actor: unknown, input: unknown):
-      GrantReady | Refusal {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.readGrant().");
-    if (!this.isEnabled()) {
-      const refusal = this.refuse(AgentStanding.CODE_OFF, OFF);
-      logger.debug("Leaving AgentStanding.readGrant().");
-      return refusal;
-    }
-    const chosenBy = this.actorName(actor);
-    if (!chosenBy) {
-      const refusal = this.refuse(AgentStanding.CODE_NAME, NAME_CALLER);
-      logger.debug("Leaving AgentStanding.readGrant().");
-      return refusal;
-    }
-    const record = this.recordOf(input);
-    const named = this.namesOf(record, AgentStanding.CODE_NAME);
-    if (named.ok === false) {
-      logger.debug("Leaving AgentStanding.readGrant().");
-      return named;
-    }
-    const limits = this.limitsOf(record);
-    if (limits.ok === false) {
-      logger.debug("Leaving AgentStanding.readGrant().");
-      return limits;
-    }
-    const ready: GrantReady = {
-      ok: true,
-      realm: this.realmNow(),
-      approvalId: named.approvalId,
-      agentId: named.agentId,
-      relationshipId: named.relationshipId,
-      operation: named.operation,
-      resource: named.resource,
-      chosenBy: chosenBy,
-      limits: limits.limits
-    };
-    logger.debug("Leaving AgentStanding.readGrant().");
-    return ready;
-  }
-
-  /**
-   * The run's row, after the binding is checked. A different agent,
-   * relationship, operation or resource is outside the approval. A
-   * missing one is a missing name, not a match.
-   *
-   * @param actor - the caller
-   * @param input - the run body
-   * @returns the row, or a refusal
-   */
-  private readRun(actor: unknown, input: unknown): RunReady | Refusal {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.readRun().");
-    if (!this.isEnabled()) {
-      const refusal = this.refuse(AgentStanding.CODE_OFF, OFF);
-      logger.debug("Leaving AgentStanding.readRun().");
-      return refusal;
-    }
-    if (!this.actorName(actor)) {
-      const refusal = this.refuse(AgentStanding.CODE_NAME, NAME_CALLER);
-      logger.debug("Leaving AgentStanding.readRun().");
-      return refusal;
-    }
-    const record = this.recordOf(input);
-    const named = this.namesOf(record, AgentStanding.CODE_NAME);
-    if (named.ok === false) {
-      logger.debug("Leaving AgentStanding.readRun().");
-      return named;
-    }
-    const row = this.rows.get(this.key([this.realmNow(),
-      named.approvalId]));
-    if (!row) {
-      const refusal = this.refuse(AgentStanding.CODE_ABSENT,
-        NO_APPROVAL);
-      logger.debug("Leaving AgentStanding.readRun().");
-      return refusal;
-    }
-    const same = row.agentId === named.agentId &&
-      row.relationshipId === named.relationshipId &&
-      row.operation === named.operation &&
-      row.resource === named.resource;
-    if (!same) {
-      const refusal = this.refuse(AgentStanding.CODE_OUTSIDE, OUTSIDE);
-      logger.debug("Leaving AgentStanding.readRun().");
-      return refusal;
-    }
-    const ready: RunReady = {
-      ok: true,
-      row: row,
-      input: record || {}
-    };
-    logger.debug("Leaving AgentStanding.readRun().");
-    return ready;
-  }
-
-  /**
-   * The five names every grant and every run carries. The code is
-   * the caller's, so a grant and a run share the wording.
-   *
-   * @param record - the body, or null
-   * @param code - the code a missing name is marked with
-   * @returns the names, or a refusal
-   */
-  private namesOf(record: Record<string, unknown> | null, code: string):
-      { ok: true; approvalId: string; agentId: string;
-        relationshipId: string; operation: string; resource: string } |
-      Refusal {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.namesOf().");
-    const approvalId = this.textOf(record && record.approvalId);
-    if (!approvalId) {
-      const refusal = this.refuse(code, NAME_APPROVAL);
-      logger.debug("Leaving AgentStanding.namesOf().");
-      return refusal;
-    }
-    const agentId = this.textOf(record && record.agentId);
-    if (!agentId) {
-      const refusal = this.refuse(code, NAME_AGENT);
-      logger.debug("Leaving AgentStanding.namesOf().");
-      return refusal;
-    }
-    const relationshipId = this.textOf(record &&
-      record.relationshipId);
-    if (!relationshipId) {
-      const refusal = this.refuse(code, NAME_RELATIONSHIP);
-      logger.debug("Leaving AgentStanding.namesOf().");
-      return refusal;
-    }
-    const operation = this.textOf(record && record.operation);
-    if (!operation) {
-      const refusal = this.refuse(code, NAME_OPERATION);
-      logger.debug("Leaving AgentStanding.namesOf().");
-      return refusal;
-    }
-    const resource = this.textOf(record && record.resource);
-    if (!resource) {
-      const refusal = this.refuse(code, NAME_RESOURCE);
-      logger.debug("Leaving AgentStanding.namesOf().");
-      return refusal;
-    }
-    logger.debug("Leaving AgentStanding.namesOf().");
-    return {
-      ok: true,
-      approvalId: approvalId,
-      agentId: agentId,
-      relationshipId: relationshipId,
-      operation: operation,
-      resource: resource
-    };
-  }
-
-  /**
-   * The limits that will be stored. An omitted end is 90 days from
-   * the server clock. An omitted run limit is 100. A value that
-   * would turn either off, or turn off the error-class end or the
-   * HIGH end, is refused. A body clock is not read.
-   *
-   * @param record - the grant body, or null
-   * @returns the limits, or a refusal
-   */
-  private limitsOf(record: Record<string, unknown> | null):
-      { ok: true; limits: Limits } | Refusal {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.limitsOf().");
-    const source = record || {};
-    const widened = this.widened(source);
-    if (widened) {
-      logger.debug("Leaving AgentStanding.limitsOf().");
-      return widened;
-    }
-    const runs = this.runsOf(source.maxRuns);
-    if (runs.ok === false) {
-      logger.debug("Leaving AgentStanding.limitsOf().");
-      return runs;
-    }
-    const now = this.deps.now();
-    const end = this.endOf(source.endsAt, now);
-    if (end.kind === 'bad') {
-      const refusal = this.refuse(AgentStanding.CODE_END, BAD_END);
-      logger.debug("Leaving AgentStanding.limitsOf().");
-      return refusal;
-    }
-    if (end.kind === 'long') {
-      const refusal = this.refuse(AgentStanding.CODE_LONG, LONG);
-      logger.debug("Leaving AgentStanding.limitsOf().");
-      return refusal;
-    }
-    let endsAt = now +
-      (AgentStanding.MAX_DAYS * AgentStanding.DAY_MS);
-    if (end.kind === 'at') {
-      endsAt = end.at;
-    }
-    const amount = this.maxAmountOf(source.maxAmount);
-    if (amount.ok === false) {
-      logger.debug("Leaving AgentStanding.limitsOf().");
-      return amount;
-    }
-    const payee = this.payeeOf(source.payee);
-    if (payee.ok === false) {
-      logger.debug("Leaving AgentStanding.limitsOf().");
-      return payee;
-    }
-    logger.debug("Leaving AgentStanding.limitsOf().");
-    return {
-      ok: true,
-      limits: {
-        maxRuns: runs.maxRuns,
-        endsAt: endsAt,
-        maxAmount: amount.maxAmount,
-        payee: payee.payee
+      },
+      policy: function (_agentId: string): Policy | null {
+        // No policy kind yet: off, which is every realm's default.
+        return null;
+      },
+      audit: function (): Json {
+        return require('./audit');
       }
     };
   }
 
   /**
-   * True when the body tries to turn a default end condition off.
-   * An omitted field is not an attempt. The stored condition stays
-   * on either way: this only refuses the attempt.
+   * Rows no other instance sees, for a test.
    *
-   * @param source - the grant body
-   * @returns the refusal, or null when nothing was turned off
+   * @returns the store
    */
-  private widened(source: Record<string, unknown>): Refusal | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.widened().");
-    const errorFlag = source.endOnNewErrorClass;
-    const riskFlag = source.endOnHighRisk;
-    let off = false;
-    if (errorFlag !== undefined && errorFlag !== true) {
-      off = true;
-    }
-    if (riskFlag !== undefined && riskFlag !== true) {
-      off = true;
-    }
-    if (!off) {
-      logger.debug("Leaving AgentStanding.widened().");
-      return null;
-    }
-    const refusal = this.refuse(AgentStanding.CODE_LIMIT, WIDEN);
-    logger.debug("Leaving AgentStanding.widened().");
-    return refusal;
+  static localStore(): AgentStore<StandingRow> {
+    helpers.log.debug("Entering AgentStanding.localStore().");
+    helpers.log.debug("Leaving AgentStanding.localStore().");
+    return AgentStore.local<StandingRow>(STANDING_ROWS);
   }
 
   /**
-   * The run limit. Omitted means 100. Anything outside 1..100,
-   * including a number past 100 and a null, is refused.
+   * One spelling of a person, as a hold compares them: the entry's DN, and
+   * the text itself where the directory has no such person or cannot say.
    *
-   * @param raw - the presented maxRuns
-   * @returns the limit, or a refusal
-   */
-  private runsOf(raw: unknown): { ok: true; maxRuns: number } | Refusal {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.runsOf().");
-    if (raw === undefined) {
-      logger.debug("Leaving AgentStanding.runsOf().");
-      return { ok: true, maxRuns: AgentStanding.MAX_RUNS };
-    }
-    const whole = typeof raw === 'number' && Number.isFinite(raw) &&
-      Math.floor(raw) === raw;
-    if (!whole || (raw as number) < 1 ||
-        (raw as number) > AgentStanding.MAX_RUNS) {
-      const refusal = this.refuse(AgentStanding.CODE_LIMIT, WIDEN);
-      logger.debug("Leaving AgentStanding.runsOf().");
-      return refusal;
-    }
-    logger.debug("Leaving AgentStanding.runsOf().");
-    return { ok: true, maxRuns: raw as number };
-  }
-
-  /**
-   * The schedule's end. Undefined is omitted. Anything else that is
-   * not an instant after now, and within 90 days of now, is refused.
-   * The clock is the one passed in, never a field of the body.
-   *
-   * @param raw - the presented end
-   * @param now - the server clock, in milliseconds
-   * @returns omitted, bad, too long, or the instant
-   */
-  private endOf(raw: unknown, now: number): EndRead {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.endOf().");
-    if (raw === undefined) {
-      logger.debug("Leaving AgentStanding.endOf(). Omitted.");
-      return { kind: 'omit' };
-    }
-    if (typeof raw !== 'string' || !ISO.test(raw)) {
-      logger.debug("Leaving AgentStanding.endOf(). Bad.");
-      return { kind: 'bad' };
-    }
-    const at = Date.parse(raw);
-    if (!Number.isFinite(at) || at <= now) {
-      logger.debug("Leaving AgentStanding.endOf(). Not after now.");
-      return { kind: 'bad' };
-    }
-    const span = AgentStanding.MAX_DAYS * AgentStanding.DAY_MS;
-    if (at - now > span) {
-      logger.debug("Leaving AgentStanding.endOf(). Too long.");
-      return { kind: 'long' };
-    }
-    logger.debug("Leaving AgentStanding.endOf().");
-    return { kind: 'at', at: at };
-  }
-
-  /**
-   * An optional amount ceiling. Omitted, or null, means there is no
-   * amount ceiling yet. A present value that is not zero or more is
-   * refused.
-   *
-   * @param raw - the presented maximum
-   * @returns the canonical text, or null, or a refusal
-   */
-  private maxAmountOf(raw: unknown):
-      { ok: true; maxAmount: string | null } | Refusal {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.maxAmountOf().");
-    if (raw === undefined || raw === null) {
-      logger.debug("Leaving AgentStanding.maxAmountOf().");
-      return { ok: true, maxAmount: null };
-    }
-    const text = this.amountOf(raw);
-    const value = text === null ? Number.NaN : Number(text);
-    if (text === null || !Number.isFinite(value) || value < 0) {
-      const refusal = this.refuse(AgentStanding.CODE_NAME, BAD_AMOUNT);
-      logger.debug("Leaving AgentStanding.maxAmountOf().");
-      return refusal;
-    }
-    logger.debug("Leaving AgentStanding.maxAmountOf().");
-    return { ok: true, maxAmount: text };
-  }
-
-  /**
-   * An optional payee the runs must name. Omitted, or null, means
-   * the approval does not fix a payee. A blank string is not one.
-   *
-   * @param raw - the presented payee
-   * @returns the payee, or null, or a refusal
-   */
-  private payeeOf(raw: unknown):
-      { ok: true; payee: string | null } | Refusal {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.payeeOf().");
-    if (raw === undefined || raw === null) {
-      logger.debug("Leaving AgentStanding.payeeOf().");
-      return { ok: true, payee: null };
-    }
-    const payee = this.textOf(raw);
-    if (!payee) {
-      const refusal = this.refuse(AgentStanding.CODE_NAME, NAME_PAYEE);
-      logger.debug("Leaving AgentStanding.payeeOf(). Blank.");
-      return refusal;
-    }
-    logger.debug("Leaving AgentStanding.payeeOf().");
-    return { ok: true, payee: payee };
-  }
-
-  /**
-   * Whether this run is inside the stored amount and payee. An
-   * omitted amount does not remove a stored ceiling. A limit field
-   * on the body is not read.
-   *
-   * @param row - the stored approval
-   * @param input - the run body
-   * @returns the refusal, or null when the run is inside
-   */
-  private withinLimits(row: StandingRow,
-      input: Record<string, unknown>): Refusal | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.withinLimits().");
-    const ceiling = row.limits.maxAmount;
-    if (ceiling !== null) {
-      const presented = this.amountOf(input.amount);
-      const value = presented === null ? Number.NaN : Number(presented);
-      const cap = Number(ceiling);
-      const inside = Number.isFinite(value) && value >= 0 &&
-        Number.isFinite(cap) && value <= cap;
-      if (!inside) {
-        const refusal = this.refuse(AgentStanding.CODE_OUTSIDE,
-          OUTSIDE);
-        logger.debug("Leaving AgentStanding.withinLimits().");
-        return refusal;
-      }
-    }
-    if (row.limits.payee !== null) {
-      const payee = this.textOf(input.payee);
-      if (payee !== row.limits.payee) {
-        const refusal = this.refuse(AgentStanding.CODE_OUTSIDE,
-          OUTSIDE);
-        logger.debug("Leaving AgentStanding.withinLimits().");
-        return refusal;
-      }
-    }
-    logger.debug("Leaving AgentStanding.withinLimits().");
-    return null;
-  }
-
-  /**
-   * Revoked, ended, a new error class, HIGH risk, or the schedule's
-   * end. A missing risk level refuses this run and does not mark the
-   * approval ended. Anything other than HIGH is not an end.
-   *
-   * @param row - the stored approval
-   * @returns the refusal, or null while the approval can still run
-   */
-  private blocked(row: StandingRow): Refusal | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.blocked().");
-    if (row.status === 'revoked') {
-      const refusal = this.refuse(AgentStanding.CODE_REVOKED, REVOKED);
-      logger.debug("Leaving AgentStanding.blocked().");
-      return refusal;
-    }
-    if (row.status === 'ended') {
-      const refusal = this.endedRefusal(row);
-      logger.debug("Leaving AgentStanding.blocked().");
-      return refusal;
-    }
-    if (row.classesLost || row.overflow || this.newClass(row)) {
-      row.status = 'ended';
-      row.endedReason = 'error';
-      const refusal = this.refuse(AgentStanding.CODE_CLASS, NEW_CLASS);
-      logger.debug("Leaving AgentStanding.blocked().");
-      return refusal;
-    }
-    const level = this.riskLevel(row);
-    if (level === null) {
-      const refusal = this.refuse(AgentStanding.CODE_RISK, NO_RISK);
-      logger.debug("Leaving AgentStanding.blocked().");
-      return refusal;
-    }
-    if (level === 'HIGH') {
-      row.status = 'ended';
-      row.endedReason = 'risk';
-      const refusal = this.refuse(AgentStanding.CODE_RISK, HIGH);
-      logger.debug("Leaving AgentStanding.blocked().");
-      return refusal;
-    }
-    if (this.deps.now() >= row.limits.endsAt) {
-      const refusal = this.refuse(AgentStanding.CODE_PAST, PAST);
-      logger.debug("Leaving AgentStanding.blocked().");
-      return refusal;
-    }
-    logger.debug("Leaving AgentStanding.blocked().");
-    return null;
-  }
-
-  /**
-   * The refusal for an approval that has already ended. A risk end
-   * stays a risk end. Anything else is the error-class end, which
-   * is also the answer when the reason was not recorded.
-   *
-   * @param row - the ended approval
-   * @returns the refusal
-   */
-  private endedRefusal(row: StandingRow): Refusal {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.endedRefusal().");
-    if (row.endedReason === 'risk') {
-      const refusal = this.refuse(AgentStanding.CODE_RISK, HIGH);
-      logger.debug("Leaving AgentStanding.endedRefusal().");
-      return refusal;
-    }
-    const refusal = this.refuse(AgentStanding.CODE_CLASS, NEW_CLASS);
-    logger.debug("Leaving AgentStanding.endedRefusal().");
-    return refusal;
-  }
-
-  /**
-   * Whether the server has recorded an error class this approval
-   * did not already have. The run body is not consulted.
-   *
-   * @param row - the stored approval
-   * @returns true when a class is new
-   */
-  private newClass(row: StandingRow): boolean {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.newClass().");
-    const bucket = this.classBucket(row.realm, row.agentId,
-      row.relationshipId, false);
-    let found = false;
-    for (let i = 0; i < bucket.names.length; i++) {
-      if (row.knownClasses.indexOf(bucket.names[i]) < 0) {
-        found = true;
-      }
-    }
-    if (bucket.overflow) {
-      found = true;
-    }
-    logger.debug("Leaving AgentStanding.newClass(). " + found);
-    return found;
-  }
-
-  /**
-   * The risk level for the agent, from the fact store. The subject
-   * is the agent. The relationship and the session name passed to
-   * the fact store are the approval's own: that store refuses a
-   * missing name, and neither name is the fact's key. The run's
-   * session is not read. Null means the level could not be read.
-   *
-   * @param row - the stored approval
-   * @returns the level, or null
-   */
-  private riskLevel(row: StandingRow): string | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.riskLevel().");
-    let looked: FactAnswer | null = null;
-    try {
-      looked = this.deps.facts.evaluate({
-        subject: row.agentId,
-        relationshipId: row.relationshipId,
-        sessionId: row.approvalId,
-        realm: row.realm
-      });
-    } catch (e) {
-      logger.debug("Caught in AgentStanding.riskLevel(): " +
-        ((e && (e as Error).message) || e));
-      logger.debug("Leaving AgentStanding.riskLevel(). Thrown.");
-      return null;
-    }
-    if (!looked || looked.ok === false) {
-      logger.debug("Leaving AgentStanding.riskLevel(). Unread.");
-      return null;
-    }
-    if (typeof looked.level !== 'string' || looked.level.length === 0) {
-      logger.debug("Leaving AgentStanding.riskLevel(). Empty.");
-      return null;
-    }
-    logger.debug("Leaving AgentStanding.riskLevel().");
-    return looked.level;
-  }
-
-  /**
-   * Takes the next run number. Each number is one claim. The first
-   * claim the store accepts is this run. A number the store says is
-   * already used is skipped. Past the stored maximum, the run is
-   * refused and no further claim is made.
-   *
-   * @param row - the approval being counted
-   * @returns the run number, or one sentence
-   */
-  private async takeRun(row: StandingRow): Promise<RunOk | Refusal> {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.takeRun().");
-    const max = row.limits.maxRuns;
-    let n = row.taken + 1;
-    if (n < 1) {
-      n = 1;
-    }
-    while (n <= max) {
-      let claimed: ClaimAnswer | null = null;
-      try {
-        claimed = await this.askClaim(row, n);
-      } catch (e) {
-        logger.debug("Caught in AgentStanding.takeRun(): " +
-          ((e && (e as Error).message) || e));
-        const refusal = this.refuse(AgentStanding.CODE_CLAIM,
-          UNCOUNTED);
-        logger.debug("Leaving AgentStanding.takeRun().");
-        return refusal;
-      }
-      if (claimed && claimed.ok === true) {
-        if (n > row.taken) {
-          row.taken = n;
-        }
-        const stopped = this.blocked(row);
-        if (stopped) {
-          logger.debug("Leaving AgentStanding.takeRun().");
-          return stopped;
-        }
-        logger.debug("Leaving AgentStanding.takeRun().");
-        return { ok: true, run: n };
-      }
-      if (claimed && claimed.reason === 'used') {
-        if (n > row.taken) {
-          row.taken = n;
-        }
-        n += 1;
-        continue;
-      }
-      const refusal = this.refuse(AgentStanding.CODE_CLAIM, UNCOUNTED);
-      logger.debug("Leaving AgentStanding.takeRun().");
-      return refusal;
-    }
-    const refusal = this.refuse(AgentStanding.CODE_RUNS, RUNS);
-    logger.debug("Leaving AgentStanding.takeRun().");
-    return refusal;
-  }
-
-  /**
-   * One claim for one run number. The value is the approval id, a
-   * colon, and the number. A throw is a store failure, not a taken
-   * number.
-   *
-   * @param row - the approval
-   * @param n - the run number being asked for
-   * @returns the claim's answer
-   */
-  private askClaim(row: StandingRow, n: number): Promise<ClaimAnswer> {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.askClaim().");
-    let ttlMs = Math.floor(row.limits.endsAt - this.deps.now());
-    if (!Number.isFinite(ttlMs) || ttlMs < 1000) {
-      ttlMs = 1000;
-    }
-    let pending: Promise<ClaimAnswer>;
-    try {
-      pending = Promise.resolve(this.deps.claims.claim({
-        scope: AgentStanding.CLAIM_SCOPE,
-        value: row.approvalId + ':' + String(n),
-        ttlMs: ttlMs,
-        realm: row.realm
-      }));
-    } catch (e) {
-      logger.debug("Caught in AgentStanding.askClaim(): " +
-        ((e && (e as Error).message) || e));
-      logger.debug("Leaving AgentStanding.askClaim().");
-      return Promise.resolve({ ok: false, reason: 'store' });
-    }
-    logger.debug("Leaving AgentStanding.askClaim().");
-    return pending.then(function (claimed) {
-      return claimed || { ok: false, reason: 'store' };
-    }, function (e) {
-      logger.debug("Caught in AgentStanding.askClaim(): " +
-        ((e && (e as Error).message) || e));
-      return { ok: false, reason: 'store' };
-    });
-  }
-
-  /**
-   * Records a class the server observed and ends approvals that did
-   * not already have it. A class already recorded is not new.
-   *
-   * @param realm - the ambient realm
-   * @param agentId - the agent
-   * @param relationshipId - the relationship
-   * @param errorClass - the class
-   * @returns false when the record could not be kept
-   */
-  private rememberClass(realm: string, agentId: string,
-      relationshipId: string, errorClass: string): boolean {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.rememberClass().");
-    const bucket = this.classBucket(realm, agentId, relationshipId,
-      true);
-    if (bucket.overflow && bucket.names.length === 0 &&
-        !this.classes.has(this.key([realm, agentId,
-          relationshipId]))) {
-      logger.debug("Leaving AgentStanding.rememberClass(). Full.");
-      return false;
-    }
-    if (bucket.names.indexOf(errorClass) >= 0) {
-      logger.debug("Leaving AgentStanding.rememberClass(). Known.");
-      return true;
-    }
-    if (bucket.names.length >= AgentStanding.CLASS_CAP) {
-      bucket.overflow = true;
-      this.endForClass(realm, agentId, relationshipId, errorClass);
-      logger.debug("Leaving AgentStanding.rememberClass(). Cap.");
-      return true;
-    }
-    bucket.names.push(errorClass);
-    this.endForClass(realm, agentId, relationshipId, errorClass);
-    logger.debug("Leaving AgentStanding.rememberClass().");
-    return true;
-  }
-
-  /**
-   * Ends active approvals of this pair that did not already record
-   * the class.
-   *
-   * @param realm - the realm
-   * @param agentId - the agent
-   * @param relationshipId - the relationship
-   * @param errorClass - the class just observed
-   * @returns nothing
-   */
-  private endForClass(realm: string, agentId: string,
-      relationshipId: string, errorClass: string): void {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.endForClass().");
-    this.rows.forEach(function (row) {
-      if (row.realm !== realm || row.agentId !== agentId ||
-          row.relationshipId !== relationshipId) {
-        return;
-      }
-      if (row.status !== 'active') {
-        return;
-      }
-      if (row.knownClasses.indexOf(errorClass) >= 0) {
-        return;
-      }
-      row.status = 'ended';
-      row.endedReason = 'error';
-    });
-    logger.debug("Leaving AgentStanding.endForClass().");
-  }
-
-  /**
-   * The error classes for one pair. Created only when `create` is
-   * set. At the key cap, the oldest pair is dropped and its live
-   * approvals are marked so the next run ends.
-   *
-   * @param realm - the realm
-   * @param agentId - the agent
-   * @param relationshipId - the relationship
-   * @param create - whether to add the bucket
-   * @returns the bucket; a synthetic overflow bucket is not stored
-   */
-  private classBucket(realm: string, agentId: string,
-      relationshipId: string, create: boolean): ClassBucket {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.classBucket().");
-    const key = this.key([realm, agentId, relationshipId]);
-    let found = this.classes.get(key);
-    if (!found && !create) {
-      const empty: ClassBucket = { names: [], overflow: false };
-      logger.debug("Leaving AgentStanding.classBucket(). None.");
-      return empty;
-    }
-    if (!found) {
-      if (this.classes.size >= AgentStanding.CLASS_KEYS) {
-        const oldest = this.classes.keys().next().value;
-        if (typeof oldest === 'string') {
-          this.classes.delete(oldest);
-          this.loseClasses(oldest);
-        }
-      }
-      if (this.classes.size >= AgentStanding.CLASS_KEYS) {
-        const blocked: ClassBucket = { names: [], overflow: true };
-        logger.debug("Leaving AgentStanding.classBucket(). Full.");
-        return blocked;
-      }
-      found = { names: [], overflow: false };
-      this.classes.set(key, found);
-    }
-    logger.debug("Leaving AgentStanding.classBucket().");
-    return found;
-  }
-
-  /**
-   * Marks live approvals whose error-class record was dropped. The
-   * next run ends. The key is the JSON this module wrote.
-   *
-   * @param key - the dropped bucket's key
-   * @returns nothing
-   */
-  private loseClasses(key: string): void {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.loseClasses().");
-    let parts: unknown = null;
-    try {
-      parts = JSON.parse(key);
-    } catch (e) {
-      logger.debug("Caught in AgentStanding.loseClasses(): " +
-        ((e && (e as Error).message) || e));
-      parts = null;
-    }
-    if (!Array.isArray(parts) || parts.length !== 3) {
-      logger.debug("Leaving AgentStanding.loseClasses(). Bad key.");
-      return;
-    }
-    const realm = typeof parts[0] === 'string' ? parts[0] : '';
-    const agentId = typeof parts[1] === 'string' ? parts[1] : '';
-    const relationshipId = typeof parts[2] === 'string' ? parts[2] : '';
-    this.rows.forEach(function (row) {
-      if (row.realm === realm && row.agentId === agentId &&
-          row.relationshipId === relationshipId &&
-          row.status === 'active') {
-        row.classesLost = true;
-      }
-    });
-    logger.debug("Leaving AgentStanding.loseClasses().");
-  }
-
-  /**
-   * Drops expired, revoked and ended rows when the list is at its
-   * cap. Below the cap they stay, so a run can still be told why it
-   * was refused.
-   *
-   * @returns how many rows were dropped
-   */
-  private evict(): number {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.evict().");
-    if (this.rows.size < AgentStanding.ROW_CAP) {
-      logger.debug("Leaving AgentStanding.evict(). Room.");
-      return 0;
-    }
-    const now = this.deps.now();
-    const dead: string[] = [];
-    this.rows.forEach(function (row, key) {
-      if (row.status !== 'active' || row.limits.endsAt <= now) {
-        dead.push(key);
-      }
-    });
-    const self = this;
-    dead.forEach(function (key) {
-      self.drop(key);
-    });
-    logger.debug("Leaving AgentStanding.evict(). " + dead.length);
-    return dead.length;
-  }
-
-  /**
-   * Removes one row and its hash entry.
-   *
-   * @param key - the row key
-   * @returns nothing
-   */
-  private drop(key: string): void {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.drop().");
-    const row = this.rows.get(key);
-    if (!row) {
-      logger.debug("Leaving AgentStanding.drop(). Missing.");
-      return;
-    }
-    this.rows.delete(key);
-    const hashKey = this.key([row.realm, row.hash]);
-    if (this.byHash.get(hashKey) === row.approvalId) {
-      this.byHash.delete(hashKey);
-    }
-    logger.debug("Leaving AgentStanding.drop().");
-  }
-
-  /**
-   * SHA-256 of the binding. The order is the agent, the
-   * relationship, the operation, the resource, and the limits.
-   * Session and transaction are not arguments.
-   *
-   * @param agentId - the agent
-   * @param relationshipId - the relationship
-   * @param operation - the operation
-   * @param resource - the resource
-   * @param limits - the stored limits
-   * @returns the base64url digest
-   */
-  private hashOf(agentId: string, relationshipId: string,
-      operation: string, resource: string, limits: Limits): string {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.hashOf().");
-    const limitsText = JSON.stringify({
-      maxRuns: limits.maxRuns,
-      endsAt: limits.endsAt,
-      endOnNewErrorClass: true,
-      endOnHighRisk: true,
-      maxAmount: limits.maxAmount,
-      payee: limits.payee
-    });
-    const digest = this.deps.crypto.digest('sha256',
-      JSON.stringify([agentId, relationshipId, operation, resource,
-        limitsText]),
-      'base64url');
-    logger.debug("Leaving AgentStanding.hashOf().");
-    return digest;
-  }
-
-  /**
-   * Whether standing approval is on in the ambient realm. A missing
-   * flag is off. It is not read from a request.
-   *
-   * @returns true when a security administrator has enabled it
-   */
-  private isEnabled(): boolean {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.isEnabled().");
-    const on = this.enabled.get(this.realmNow()) === true;
-    logger.debug("Leaving AgentStanding.isEnabled(). " + on);
-    return on;
-  }
-
-  /**
-   * A refusal. The code is marked on the result and is not one of
-   * its enumerable fields.
-   *
-   * @param code - the operator's code
-   * @param sentence - what the caller is told
-   * @returns `{ ok: false, errors }`
-   */
-  private refuse(code: string, sentence: string): Refusal {
-    const { log: logger, errorCodes: codes } = this.deps;
-    logger.debug("Entering AgentStanding.refuse().");
-    const out: Refusal = { ok: false, errors: [sentence] };
-    codes.mark(out, code);
-    logger.warn(codes.tag(code) + 'agent standing: ' + sentence);
-    logger.debug("Leaving AgentStanding.refuse().");
-    return out;
-  }
-
-  /**
-   * The caller's name. A string actor, a missing name and a blank
-   * name are all unnamed.
-   *
-   * @param actor - the caller
-   * @returns the trimmed name, or empty
-   */
-  private actorName(actor: unknown): string {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.actorName().");
-    const record = this.recordOf(actor);
-    const name = this.textOf(record && record.name);
-    logger.debug("Leaving AgentStanding.actorName().");
-    return name || '';
-  }
-
-  /**
-   * The caller's role, compared exactly. Case is significant.
-   *
-   * @param actor - the caller
-   * @returns the trimmed role, or empty
-   */
-  private actorRole(actor: unknown): string {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.actorRole().");
-    const record = this.recordOf(actor);
-    const role = this.textOf(record && record.role);
-    logger.debug("Leaving AgentStanding.actorRole().");
-    return role || '';
-  }
-
-  /**
-   * A non-empty string, or null. A number is not coerced into one.
-   *
-   * @param raw - the presented value
-   * @returns the trimmed string, or null
-   */
-  private textOf(raw: unknown): string | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.textOf().");
-    let out: string | null = null;
-    if (typeof raw === 'string' && raw.trim().length > 0) {
-      out = raw.trim();
-    }
-    logger.debug("Leaving AgentStanding.textOf().");
-    return out;
-  }
-
-  /**
-   * The amount as compared. A finite number is its JSON form. A
-   * string is that string, trimmed. Anything else is missing.
-   *
-   * @param raw - the presented amount
-   * @returns the canonical text, or null
-   */
-  private amountOf(raw: unknown): string | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.amountOf().");
-    let out: string | null = null;
-    if (typeof raw === 'number' && Number.isFinite(raw)) {
-      out = JSON.stringify(raw);
-    } else if (typeof raw === 'string' && raw.trim().length > 0) {
-      out = raw.trim();
-    }
-    logger.debug("Leaving AgentStanding.amountOf().");
-    return out;
-  }
-
-  /**
-   * The body as a record. An array is not one.
-   *
-   * @param input - the caller's argument
-   * @returns the record, or null
-   */
-  private recordOf(input: unknown): Record<string, unknown> | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.recordOf().");
-    let out: Record<string, unknown> | null = null;
-    if (input && typeof input === 'object' && !Array.isArray(input)) {
-      out = input as Record<string, unknown>;
-    }
-    logger.debug("Leaving AgentStanding.recordOf().");
-    return out;
-  }
-
-  /**
-   * The ambient realm. The rows, the flag and the claims are keyed
-   * by it.
-   *
-   * @returns the realm id
-   */
-  private realmNow(): string {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.realmNow().");
-    const id = this.deps.realms.currentId();
-    const out = id === undefined || id === null ? '' : String(id);
-    logger.debug("Leaving AgentStanding.realmNow().");
-    return out;
-  }
-
-  /**
-   * A map key. The parts stay whole, so one value cannot borrow
-   * another's text.
-   *
-   * @param parts - the key parts
+   * @param person - a DN, a username or a subject
    * @returns the key
    */
-  private key(parts: string[]): string {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentStanding.key().");
-    const out = JSON.stringify(parts);
-    logger.debug("Leaving AgentStanding.key().");
+  static personKey(person: string): string {
+    helpers.log.debug("Entering AgentStanding.personKey().");
+    let dn = '';
+    try {
+      const found = require('./agents').person(person);
+      dn = found && found.kind === 'person' ? String(found.dn || '') : '';
+    } catch (e) {
+      helpers.log.debug("Caught in AgentStanding.personKey(): " +
+        ((e && (e as Error).message) || e));
+    }
+    helpers.log.debug("Leaving AgentStanding.personKey().");
+    return (dn || String(person || '')).toLowerCase()
+      .replace(/\s*,\s*/g, ',');
+  }
+
+  /**
+   * An amount as a whole number of its hundred-millionths, so that two are
+   * compared exactly.
+   *
+   * @param amount - a decimal the transaction reader accepted
+   * @returns the number
+   */
+  private static units(amount: string): bigint {
+    helpers.log.debug("Entering AgentStanding.units().");
+    const parts = amount.split('.');
+    helpers.log.debug("Leaving AgentStanding.units().");
+    return BigInt(parts[0] + ((parts[1] || '') + '00000000').slice(0, 8));
+  }
+
+  // A refusal. The code is marked and is not a member.
+  private refuse(code: string, sentence: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentStanding.refuse(). " + code);
+    const out = errorCodes.mark({ ok: false, errors: [sentence],
+      error: 'invalid_request' }, code);
+    log.debug("Leaving AgentStanding.refuse().");
     return out;
+  }
+
+  // The agent's policy where it allows standing approvals, or null. One
+  // that cannot be read allows none.
+  private allowed(agentId: string): Policy | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentStanding.allowed().");
+    let policy: Policy | null = null;
+    try {
+      policy = this.deps.policy(agentId);
+    } catch (e) {
+      log.debug("Caught in AgentStanding.allowed(): " +
+        ((e && (e as Error).message) || e));
+    }
+    const yes = !!policy && policy.standing === true;
+    log.debug("Leaving AgentStanding.allowed(). " + yes);
+    return yes ? policy : null;
+  }
+
+  // What a transaction says besides its operation and its resource, by
+  // name. A detail cannot be named as a payment's members are.
+  private static said(transaction: Json): Record<string, string> {
+    helpers.log.debug("Entering AgentStanding.said().");
+    const out: Record<string, string> = Object.assign({},
+      transaction.details);
+    PAYMENT.forEach(function (name) {
+      if (transaction[name] !== undefined) {
+        out[name] = transaction[name];
+      }
+    });
+    helpers.log.debug("Leaving AgentStanding.said().");
+    return out;
+  }
+
+  // The digest of the activity: all a run must have the same, and the limits
+  // on the rest. Not the session, the transaction id or what a run says.
+  private hashOf(activity: Json, limits: Limit[]): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentStanding.hashOf().");
+    const party = require('./agent_delegations').AgentDelegations
+      .party(activity.agentId);
+    const out = stsCrypto.digest('sha256', JSON.stringify(['standing', 1,
+      party ? party.identity : '', activity.relationshipId,
+      Array.from(new Set<string>(activity.scopes)).sort(),
+      Array.from(new Set<string>(activity.audiences)).sort(),
+      activity.transaction.actions[0], activity.transaction.identifier,
+      limits.map(function (one) {
+        return [one.name, one.limit, one.value];
+      })]), 'base64url');
+    log.debug("Leaving AgentStanding.hashOf().");
+    return out;
+  }
+
+  // Whether everything a run says is inside the limits: each fixed detail as
+  // it was, each ceiling kept, and nothing the person was not shown.
+  private static within(limits: Limit[], transaction: Json): boolean {
+    helpers.log.debug("Entering AgentStanding.within().");
+    const said = AgentStanding.said(transaction);
+    const known = limits.map(function (one) {
+      return one.name;
+    });
+    const yes = Object.keys(said).every(function (name) {
+      return known.indexOf(name) >= 0;
+    }) && limits.every(function (one) {
+      const value = said[one.name];
+      return one.limit === 'any' || (value !== undefined &&
+        (one.limit === 'up-to'
+          ? NUMBER.test(value) && AgentStanding.units(value) <=
+            AgentStanding.units(one.value)
+          : value === one.value));
+    });
+    helpers.log.debug("Leaving AgentStanding.within(). " + yes);
+    return yes;
+  }
+
+  // The limits a person chose, over the ones they get by saying nothing. A
+  // problem is answered as null.
+  private limitsOf(transaction: Json, chosen: Json): Limit[] | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentStanding.limitsOf().");
+    const said = AgentStanding.said(transaction);
+    const names = Object.keys(said).sort();
+    const asked = new Map<string, string>();
+    const list: Json[] = chosen === undefined || chosen === null ? []
+      : (Array.isArray(chosen) ? chosen : [chosen]);
+    let whole = true;
+    list.forEach(function (one) {
+      const parts = /^(exact|up-to|any):(.+)$/.exec(String(one));
+      const free = !!parts && parts[1] === 'any' &&
+        PAYMENT.indexOf(parts[2]) >= 0;
+      if (!parts || free || names.indexOf(parts[2]) < 0 ||
+          asked.has(parts[2]) ||
+          (parts[1] === 'up-to' && !NUMBER.test(said[parts[2]]))) {
+        whole = false;
+      } else {
+        asked.set(parts[2], parts[1]);
+      }
+    });
+    log.debug("Leaving AgentStanding.limitsOf(). " + whole);
+    return whole ? names.map(function (name): Limit {
+      return { name: name, value: said[name],
+               limit: (asked.get(name) ||
+                 (name === 'amount' ? 'up-to' : 'exact')) as Kind };
+    }) : null;
+  }
+
+  // One audit row about a standing approval.
+  private record(row: StandingRow, action: string, actor: string,
+      outcome: string, summary: string, code?: string): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentStanding.record(). " + action);
+    this.deps.audit().record(Object.assign({
+      category: 'authentication', action: action, actor: actor,
+      target: row.agentId, outcome: outcome, summary: summary,
+      detail: { standingId: row.id, approvalId: row.approvalId,
+                relationshipId: row.relationshipId, activityHash: row.hash,
+                operation: row.operation, resource: row.resource,
+                chosenBy: row.chosenBy, runs: String(row.taken),
+                maxRuns: String(row.maxRuns), reason: row.reason,
+                endsAt: new Date(row.endsAt).toISOString() }
+    }, code ? { errorCode: code } : {}));
+    log.debug("Leaving AgentStanding.record().");
+  }
+
+  /**
+   * What a person who approves a transaction of this agent may be offered.
+   *
+   * @param agentId - the agent
+   * @returns `{ days, runs, choose }`, or null where the policy allows none
+   */
+  offer(agentId: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentStanding.offer().");
+    const policy = this.allowed(agentId);
+    log.debug("Leaving AgentStanding.offer(). " + !!policy);
+    return policy ? { days: policy.maxDays, runs: policy.maxRuns,
+                      choose: policy.personChooses } : null;
+  }
+
+  /**
+   * Checks what a person asked for, before their answer is written. A
+   * schedule left out is the policy's, never no limit, and a detail left out
+   * is fixed.
+   *
+   * @param request - the approval request, as its register holds it
+   * @param asked - `days`, `runs` and `limits`, each left out or given. A
+   *   limit is `exact:name`, `up-to:name` or `any:name`.
+   * @returns `{ ok: true, days, runs, limits }`, or a refusal
+   */
+  terms(request: Json, asked: Json): Json {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentStanding.terms().");
+    const policy = this.allowed(request.agentId);
+    const limits = this.limitsOf(request.transaction, asked && asked.limits);
+    let out: Json;
+    if (!policy) {
+      out = this.refuse(AgentStanding.CODE_OFF, OFF);
+    } else if (store.keys('relationship:' + request.relationshipId)
+      .filter((id) => this.isActive(store.get(id))).length >=
+        AgentStanding.ACTIVE_CAP) {
+      out = this.refuse(AgentStanding.CODE_FULL, FULL);
+    } else if (!limits) {
+      out = this.refuse(AgentStanding.CODE_LIMITS, LIMITS);
+    } else {
+      out = this.schedule(asked, policy, policy.personChooses);
+      if (out.ok === true) {
+        out.limits = limits;
+      }
+    }
+    log.debug("Leaving AgentStanding.terms(). " + out.ok);
+    return out;
+  }
+
+  // A schedule inside the policy, or the refusal of it.
+  private schedule(asked: Json, policy: Policy, mayChoose: boolean): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentStanding.schedule().");
+    const given = asked && typeof asked === 'object' ? asked : {};
+    const named = ['days', 'runs'].filter(function (one) {
+      return given[one] !== undefined && given[one] !== null;
+    });
+    const out = { ok: true, days: policy.maxDays, runs: policy.maxRuns };
+    let refused: Json = null;
+    if (named.length && !mayChoose) {
+      refused = this.refuse(AgentStanding.CODE_NOT_CHOSEN, NOT_CHOSEN);
+    } else if (!named.every(function (one) {
+      return Number.isInteger(given[one]) && given[one] >= 1;
+    })) {
+      refused = this.refuse(AgentStanding.CODE_SCHEDULE, SCHEDULE);
+    } else {
+      Object.assign(out, given.days ? { days: given.days } : {},
+                    given.runs ? { runs: given.runs } : {});
+      if (out.days > policy.maxDays || out.runs > policy.maxRuns) {
+        refused = this.refuse(AgentStanding.CODE_LONG, BEYOND);
+      }
+    }
+    log.debug("Leaving AgentStanding.schedule(). " + !refused);
+    return refused || out;
+  }
+
+  /**
+   * Writes down the standing approval a person gave with their approval of
+   * one transaction. `AgentApprovals.answer()` is the only caller.
+   *
+   * @param request - the request they approved, as its register holds it
+   * @param terms - what `terms()` answered
+   * @param person - who approved it, from their own session
+   * @returns the approval, as `view()` shows it
+   */
+  grant(request: Json, terms: Terms, person: string): Json {
+    const { log, store, now } = this.deps;
+    log.debug("Entering AgentStanding.grant().");
+    const at = now();
+    const row: StandingRow = {
+      id: stsCrypto.randomUuid(),
+      hash: this.hashOf(request, terms.limits),
+      agentId: request.agentId, relationshipId: request.relationshipId,
+      scopes: request.scopes.slice(), audiences: request.audiences.slice(),
+      operation: request.transaction.actions[0],
+      resource: request.transaction.identifier,
+      limits: terms.limits,
+      maxRuns: terms.runs, at: at, endsAt: at + terms.days * DAY_MS,
+      subject: request.subject,
+      person: AgentStanding.personKey(request.subject),
+      hosts: request.hostId ? [request.hostId] : [],
+      chosenBy: person, approvalId: request.id,
+      used: [AgentStanding.usedKey(request)], taken: 1, state: 'active',
+      reason: '', knownErrors: [], generation: 0, revision: 0
+    };
+    store.put(row.id, row);
+    this.record(row, 'agent.standing.granted', person, 'success',
+      person + ' let an agent repeat what they approved.');
+    log.debug("Leaving AgentStanding.grant().");
+    return this.view(row);
+  }
+
+  // The digest a transaction id is remembered as.
+  private static usedKey(asked: Json): string {
+    helpers.log.debug("Entering AgentStanding.usedKey().");
+    helpers.log.debug("Leaving AgentStanding.usedKey().");
+    return stsCrypto.digest('sha256', asked.transaction.transaction_id,
+                            'base64url');
+  }
+
+  // Active, in time, and with a run left, as far as this node knows.
+  private isActive(row: StandingRow | null): boolean {
+    const { log, now } = this.deps;
+    log.debug("Entering AgentStanding.isActive().");
+    log.debug("Leaving AgentStanding.isActive().");
+    return !!row && row.state === 'active' && row.endsAt > now() &&
+      row.taken < row.maxRuns;
+  }
+
+  /**
+   * The standing approval that covers what an agent asks, by the row and by
+   * the policy as they are now. A run at the policy's risk level ends every
+   * one that would have covered it.
+   *
+   * @param asked - what the token would be issued for
+   * @returns a promise of the approval's id, or ''
+   */
+  async covering(asked: Json): Promise<string> {
+    const { log, store, now } = this.deps;
+    log.debug("Entering AgentStanding.covering().");
+    const policy = this.allowed(asked.agentId);
+    const used = AgentStanding.usedKey(asked);
+    const rows = (policy
+      ? store.keys('relationship:' + asked.relationshipId) : [])
+      .map(function (id) {
+        return store.get(id);
+      }).filter((row): row is StandingRow => {
+        return this.isActive(row) &&
+          row.at + policy.maxDays * DAY_MS > now() &&
+          row.taken < policy.maxRuns &&
+          row.used.indexOf(used) < 0 &&
+          AgentStanding.within(row.limits, asked.transaction) &&
+          row.hash === this.hashOf(asked, row.limits);
+      }).sort(function (a, b) {
+        return a.at - b.at || (a.id < b.id ? -1 : 1);
+      });
+    const risky = !!policy && (asked.risk === 'HIGH' ||
+      asked.risk === policy.endAtRisk);
+    // A level nobody can place ends nothing, and lets nothing repeat.
+    const known = ['LOW', 'MEDIUM'].indexOf(asked.risk) >= 0;
+    if (risky) {
+      for (const row of rows) {
+        await this.stop(row.id, 'ended', 'risk', '',
+                        AgentStanding.CODE_RISK);
+      }
+    }
+    log.debug("Leaving AgentStanding.covering(). " + rows.length);
+    return risky || !known || !rows.length ? '' : rows[0].id;
+  }
+
+  /**
+   * Takes one run. The number comes from the shared counter, so no two calls
+   * have the same one and none is above the limit.
+   *
+   * @param id - the approval `covering()` named
+   * @returns a promise of `{ ok: true, run, chosenBy }`, or
+   *   `{ ok: false, reason }`: `over`, or `store`
+   */
+  async take(id: string): Promise<Json> {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentStanding.take().");
+    const row = store.get(id);
+    const policy = row ? this.allowed(row.agentId) : null;
+    if (!row || !policy || !this.isActive(row)) {
+      log.debug("Leaving AgentStanding.take(). Over.");
+      return { ok: false, reason: 'over' };
+    }
+    const next = await this.deps.counters.next({
+      scope: AgentStanding.COUNTER, key: id + ':' + row.generation,
+      floor: row.taken });
+    if (next.ok !== true) {
+      log.debug("Leaving AgentStanding.take(). Not counted.");
+      return { ok: false, reason: 'store' };
+    }
+    const limit = Math.min(row.maxRuns, policy.maxRuns);
+    const held = store.get(id);
+    if (next.value > limit || !held || held.state !== 'active') {
+      if (next.value === limit + 1 && held && held.state === 'active') {
+        await this.stop(id, 'ended', 'runs', '', AgentStanding.CODE_RUNS);
+      }
+      log.debug("Leaving AgentStanding.take(). No run left.");
+      return { ok: false, reason: 'over' };
+    }
+    store.change(id, function (copy) {
+      copy.taken = Math.max(copy.taken, next.value);
+    });
+    log.debug("Leaving AgentStanding.take(). Run " + next.value + ".");
+    return { ok: true, run: next.value, chosenBy: row.chosenBy };
+  }
+
+  /**
+   * Remembers a transaction a run was issued for, and where. The same
+   * transaction id is not good for another run.
+   *
+   * @param id - the approval
+   * @param asked - what the token was issued for
+   */
+  ran(id: string, asked: Json): void {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentStanding.ran().");
+    store.change(id, function (copy) {
+      copy.used = AgentStore.union(copy.used,
+        [AgentStanding.usedKey(asked)]).sort();
+      if (asked.hostId && copy.hosts.length < AgentStanding.LIST_CAP) {
+        copy.hosts = AgentStore.union(copy.hosts, [asked.hostId]).sort();
+      }
+    });
+    log.debug("Leaving AgentStanding.ran().");
+  }
+
+  // Ends one: the row, and the counter every node takes its runs from.
+  // Answers whether the counter was moved.
+  private async stop(id: string, state: State, reason: string,
+      actor: string, code?: string): Promise<boolean> {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentStanding.stop(). " + state + " " + reason);
+    const row = store.change(id, function (copy) {
+      copy.state = state;
+      copy.reason = reason;
+      copy.revision += 1;
+    }) as StandingRow;
+    const moved = await this.deps.counters.advance({
+      scope: AgentStanding.COUNTER, key: id + ':' + row.generation,
+      value: AgentStanding.STOPPED });
+    this.record(row, 'agent.standing.' + state, actor, 'success',
+      state === 'revoked' ? 'A standing approval was revoked.'
+        : 'A standing approval ended.', code);
+    log.debug("Leaving AgentStanding.stop().");
+    return moved.ok === true || moved.reason === 'behind';
+  }
+
+  /**
+   * Revokes one. The next run asks the person.
+   *
+   * @param id - the approval
+   * @param actor - who revokes it, from their own credential
+   * @returns a promise of `{ ok: true, standing }`, or a refusal
+   */
+  async revoke(id: unknown, actor: string): Promise<Json> {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentStanding.revoke().");
+    const row = typeof id === 'string' && id ? store.get(id) : null;
+    if (!row || row.state === 'revoked') {
+      log.debug("Leaving AgentStanding.revoke(). None.");
+      return row ? this.refuse(AgentStanding.CODE_REVOKED, REVOKED)
+        : this.refuse(AgentStanding.CODE_ABSENT, NO_SUCH);
+    }
+    const moved = await this.stop(row.id, 'revoked', '', actor);
+    log.debug("Leaving AgentStanding.revoke(). " + moved);
+    // The row says revoked either way. Another node could still give a run
+    // until it hears, and whoever asked is told so.
+    return moved ? { ok: true, standing: this.view(store.get(row.id)) }
+      : this.refuse(AgentStanding.CODE_COUNT, UNCOUNTED);
+  }
+
+  /**
+   * Revokes what was given with an approval the person has now withdrawn.
+   *
+   * @param approvalId - the approval of one transaction
+   * @param actor - who withdrew it
+   */
+  async withdrawn(approvalId: string, actor: string): Promise<void> {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentStanding.withdrawn().");
+    for (const id of store.keys('approval:' + approvalId)) {
+      await this.revoke(id, actor);
+    }
+    log.debug("Leaving AgentStanding.withdrawn().");
+  }
+
+  /**
+   * Puts back one that ended on an error or on risk, after a review. The
+   * errors it ended on do not end it again. One that was revoked, or whose
+   * days or runs are over, stays as it is.
+   *
+   * @param id - the approval
+   * @param actor - who restores it
+   * @returns `{ ok: true, standing }`, or a refusal
+   */
+  restore(id: unknown, actor: string): Json {
+    const { log, store, now } = this.deps;
+    log.debug("Entering AgentStanding.restore().");
+    const row = typeof id === 'string' && id ? store.get(id) : null;
+    let refused: Json = null;
+    if (!row) {
+      refused = this.refuse(AgentStanding.CODE_ABSENT, NO_SUCH);
+    } else if (row.state === 'revoked') {
+      refused = this.refuse(AgentStanding.CODE_REVOKED, REVOKED);
+    } else if (row.state !== 'ended' || row.endsAt <= now() ||
+        ['error', 'risk'].indexOf(row.reason) < 0) {
+      refused = this.refuse(AgentStanding.CODE_RUNS, OVER);
+    } else if (!this.allowed(row.agentId)) {
+      refused = this.refuse(AgentStanding.CODE_OFF, OFF);
+    }
+    if (refused) {
+      log.debug("Leaving AgentStanding.restore(). Refused.");
+      return refused;
+    }
+    const written = store.change(row.id, function (copy) {
+      copy.state = 'active';
+      copy.reason = '';
+      copy.generation += 1;
+      copy.revision += 1;
+    }) as StandingRow;
+    this.record(written, 'agent.standing.restored', actor, 'success',
+      'A standing approval was restored after a review.');
+    log.debug("Leaving AgentStanding.restore().");
+    return { ok: true, standing: this.view(written) };
+  }
+
+  /**
+   * Shortens the schedule of one, where the policy lets a realm
+   * administrator choose it. Nothing makes one longer than the person
+   * approved.
+   *
+   * @param id - the approval
+   * @param asked - `{ days, runs }`, counted from the approval
+   * @param actor - who chose it
+   * @returns `{ ok: true, standing }`, or a refusal
+   */
+  shorten(id: unknown, asked: Json, actor: string): Json {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentStanding.shorten().");
+    const row = typeof id === 'string' && id ? store.get(id) : null;
+    const policy = row ? this.allowed(row.agentId) : null;
+    if (!row || !policy || !this.isActive(row)) {
+      log.debug("Leaving AgentStanding.shorten(). Not a live one.");
+      return !row ? this.refuse(AgentStanding.CODE_ABSENT, NO_SUCH)
+        : (policy ? this.refuse(AgentStanding.CODE_RUNS, OVER)
+          : this.refuse(AgentStanding.CODE_OFF, OFF));
+    }
+    const given = this.schedule(asked, policy, policy.administratorChooses);
+    if (given.ok !== true) {
+      log.debug("Leaving AgentStanding.shorten(). Outside the policy.");
+      return given;
+    }
+    const endsAt = asked && asked.days ? row.at + given.days * DAY_MS
+      : row.endsAt;
+    const runs = asked && asked.runs ? given.runs : row.maxRuns;
+    if (endsAt > row.endsAt || runs > row.maxRuns) {
+      log.debug("Leaving AgentStanding.shorten(). Longer.");
+      return this.refuse(AgentStanding.CODE_RAISED, RAISED);
+    }
+    const written = store.change(row.id, function (copy) {
+      copy.endsAt = endsAt;
+      copy.maxRuns = runs;
+    }) as StandingRow;
+    this.record(written, 'agent.standing.shortened', actor, 'success',
+      'The schedule of a standing approval was shortened.');
+    log.debug("Leaving AgentStanding.shorten().");
+    return { ok: true, standing: this.view(written) };
+  }
+
+  /**
+   * An agent's request on a delegation failed. The first failure of a class
+   * a standing approval has not met ends it.
+   *
+   * @param relationshipId - the delegation
+   * @param errorClass - the refusal's own error code, read by the caller
+   *   from this service's answer and never from the request
+   * @returns a promise of how many ended
+   */
+  async noteError(relationshipId: string, errorClass: string):
+      Promise<number> {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentStanding.noteError(). " + errorClass);
+    let ended = 0;
+    for (const id of errorClass && !AgentStanding.NO_ERROR.test(errorClass)
+      ? store.keys('relationship:' + relationshipId) : []) {
+      const row = store.get(id);
+      const policy = this.isActive(row) ? this.allowed(row.agentId) : null;
+      // A policy that is off, or cannot be read, gives no run anyway.
+      if (policy && policy.endOnNewError &&
+          row.knownErrors.indexOf(errorClass) < 0) {
+        store.change(id, function (copy) {
+          copy.knownErrors = AgentStore.union(copy.knownErrors,
+            [errorClass]).sort().slice(0, AgentStanding.LIST_CAP);
+        });
+        await this.stop(id, 'ended', 'error', '', AgentStanding.CODE_ERROR);
+        ended += 1;
+      }
+    }
+    log.debug("Leaving AgentStanding.noteError(). " + ended);
+    return ended;
+  }
+
+  // What a person and an administrator are shown.
+  private view(row: StandingRow): Json {
+    const { log, now } = this.deps;
+    log.debug("Entering AgentStanding.view().");
+    const over = row.state === 'active' && !this.isActive(row);
+    log.debug("Leaving AgentStanding.view().");
+    return {
+      id: row.id, state: over ? 'ended' : row.state,
+      reason: over ? (row.endsAt <= now() ? 'date' : 'runs') : row.reason,
+      agentId: row.agentId, relationshipId: row.relationshipId,
+      subject: row.subject, chosenBy: row.chosenBy,
+      approvalId: row.approvalId, operation: row.operation,
+      resource: row.resource, limits: row.limits.map(function (one) {
+        return Object.assign({}, one);
+      }),
+      scopes: row.scopes.slice(), audiences: row.audiences.slice(),
+      runs: row.taken, maxRuns: row.maxRuns, activityHash: row.hash,
+      at: new Date(row.at).toISOString(),
+      endsAt: new Date(row.endsAt).toISOString()
+    };
+  }
+
+  private ordered(ids: string[]): Json[] {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentStanding.ordered().");
+    const rows = Array.from(new Set(ids)).map(function (id) {
+      return store.get(id);
+    }).filter(function (row): row is StandingRow {
+      return !!row;
+    }).sort(function (a, b) {
+      return b.at - a.at || (a.id < b.id ? -1 : 1);
+    });
+    log.debug("Leaving AgentStanding.ordered(). " + rows.length);
+    return rows.map((row) => this.view(row));
+  }
+
+  /**
+   * One standing approval, or null.
+   *
+   * @param id - the approval
+   * @returns it, as `view()` shows it
+   */
+  get(id: unknown): Json {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentStanding.get().");
+    const row = typeof id === 'string' && id ? store.get(id) : null;
+    log.debug("Leaving AgentStanding.get(). " + !!row);
+    return row ? this.view(row) : null;
+  }
+
+  /**
+   * Every standing approval of the realm, for an administrator's list.
+   *
+   * @returns the approvals, newest first
+   */
+  list(): Json[] {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentStanding.list().");
+    log.debug("Leaving AgentStanding.list().");
+    return this.ordered(store.all().map(function (row) {
+      return row.id;
+    }));
+  }
+
+  /**
+   * The standing approvals a person gave, and those agents that act for
+   * them have.
+   *
+   * @param username - the person
+   * @returns the approvals, newest first
+   */
+  listFor(username: string): Json[] {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentStanding.listFor().");
+    const who = String(username || '').toLowerCase();
+    const ids = who ? store.keys('by:' + who).concat(
+      store.keys('person:' + AgentStanding.personKey(who))) : [];
+    log.debug("Leaving AgentStanding.listFor(). " + ids.length);
+    return this.ordered(ids);
+  }
+
+  /**
+   * The live standing approvals under which agents act for a person on a
+   * host: what a restriction hold stops and does not end.
+   *
+   * @param person - the person, as a DN, a username or a subject
+   * @param hostId - the host
+   * @returns the ids, oldest first
+   */
+  forPersonOnHost(person: string, hostId: string): string[] {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentStanding.forPersonOnHost().");
+    const host = String(hostId || '').toLowerCase();
+    const ids = (person && host
+      ? store.keys('person:' + AgentStanding.personKey(person)) : [])
+      .map(function (id) {
+        return store.get(id);
+      }).filter((row): row is StandingRow => {
+        return this.isActive(row) && row.hosts.some(function (one) {
+          return one.toLowerCase() === host;
+        });
+      }).sort(function (a, b) {
+        return a.at - b.at || (a.id < b.id ? -1 : 1);
+      }).map(function (row) {
+        return row.id;
+      });
+    log.debug("Leaving AgentStanding.forPersonOnHost(). " + ids.length);
+    return ids;
+  }
+
+  /**
+   * Writes down the approvals whose day has come, and deletes the rows a day
+   * past it. No answer depends on it.
+   *
+   * @returns a promise of how many were deleted
+   */
+  async sweep(): Promise<number> {
+    const { log, store, now } = this.deps;
+    log.debug("Entering AgentStanding.sweep().");
+    for (const row of store.all()) {
+      if (row.state === 'active' && row.endsAt <= now()) {
+        await this.stop(row.id, 'ended', 'date', '');
+      }
+    }
+    const old = store.all().filter(function (row) {
+      return row.endsAt + DAY_MS <= now();
+    });
+    old.forEach(function (row) {
+      store.remove(row.id);
+    });
+    log.debug("Leaving AgentStanding.sweep(). " + old.length);
+    return old.length;
   }
 }
 
-const standing = new AgentStanding(AgentStanding.defaultDeps());
+const standing = new AgentStanding();
 
 export = standing;

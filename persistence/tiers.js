@@ -457,7 +457,7 @@ const CELL_MINTED = [
   // A transaction waiting for approval names the people asked and a payee,
   // and is answered in the cell that asked.
   'agents.evidence', 'agents.hostSessions', 'agents.correlation',
-  'agents.approvals',
+  'agents.approvals', 'agents.standing',
   'acme.accountKeys', 'acme.accounts', 'acme.authorizations',
   'acme.certificates', 'acme.orders', 'acme.renewalInfo', 'acme.usedNonces',
   // AuthZEN access requests, the denial record an evaluation_id resolves

@@ -90,7 +90,7 @@ async function run(t) {
   stub(facts, 'evaluate', function () {
     return { ok: true, level: 'LOW' };
   });
-  stub(standing, 'run', function () {
+  stub(standing, 'take', function () {
     state.runs += 1;
     return Promise.resolve({ ok: true, run: state.runs });
   });
