@@ -168,11 +168,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "The surfaces are static and hold no session.",
     ),
     (
-        "bins/sts-runtime/src/family_ws_trust/ports.rs|Claims for Asking",
-        "access_token saml2 saml11",
-        "UNTIL FILLED: no configured claim is added to a token.",
-    ),
-    (
         "bins/sts-runtime/src/listeners.rs|AdvertisedBase for AdvertisedListeners",
         "advertised_base",
         "No address is configured on this listener.",
@@ -426,11 +421,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "crates/sts-logout/src/wiring.rs|BackchannelPort for Unported",
         "plan dispatch deliveries_for summarize render",
         "UNTIL FILLED: no back-channel notice at a sign-out.",
-    ),
-    (
-        "crates/sts-logout/src/wiring.rs|WsFedPort for Unported",
-        "cleanup_targets_for",
-        "UNTIL FILLED: no WS-Federation clean-up at a sign-out.",
     ),
     (
         "crates/sts-logout/src/wiring.rs|LdapPort for Unported",
@@ -972,6 +962,10 @@ const UNFILLED: &[(&str, &str)] = &[
     (
         "crates/sts-store/src/minted.rs|restore",
         "the rows are in the journal, and the timer's flush writes them",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|cleanup_targets_for",
+        "filled with the WS-Federation family; without it nobody holds a sign-in to clean up",
     ),
 ];
 

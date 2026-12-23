@@ -491,7 +491,7 @@ impl Saml11 {
         }
         Ok(Answer {
             status: "Success",
-            assertion: self.assertion(options)?,
+            assertion: self.assertion(options, "")?,
             recipient: rp.clone(),
             rp,
             ..Answer::default()

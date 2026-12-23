@@ -36,7 +36,7 @@ use sts_oauth::delegation_policy::{
 use sts_pdp::eligibility::{self, EligibleRoles, RoleEligibility, RoleRow};
 use sts_pdp::engine::Engine;
 use sts_pdp::issuance::{
-    Condition, ConditionalAccess, HeldToken, IssuanceFacts, IssuanceGate,
+    Condition, ConditionalAccess, HeldToken, IssuanceFacts, IssuanceGate, Kind,
     Known, SignIn,
 };
 use sts_pdp::ports::{
@@ -435,9 +435,10 @@ impl Policies {
     pub fn issuance(
         &self,
         realm: &str,
+        kind: Kind,
         asked: &Json,
     ) -> sts_pdp::answer::Answer {
-        self.gate.check(realm, asked)
+        self.gate.check(realm, kind, asked)
     }
 
     fn delegating(&self) -> Delegating {
@@ -553,9 +554,9 @@ impl Policies {
         let facts = risk.facts_about(&made, &amr, acr);
         let answer = self.gate.check(
             &realm::current_id(),
+            Kind::KerberosTicket,
             &json!({
                 "application": "",
-                "kind": sts_pdp::issuance::kind::KERBEROS_TICKET,
                 "subject": { "kind": "user", "name": name,
                              "authenticated": true },
                 "claims": null, "risk": facts,
@@ -596,7 +597,6 @@ impl KdcPolicy for Policies {
         let subject = &question.subject;
         let mut asked = json!({
             "application": question.application,
-            "kind": "issue-kerberos-ticket",
             "subject": {
                 "kind": "user", "name": subject.name, "authenticated": true,
             },
@@ -609,7 +609,9 @@ impl KdcPolicy for Policies {
         if let Some(actor) = &question.actor {
             asked["actor"] = json!(actor);
         }
-        let answer = self.gate.check(&realm::current_id(), &asked);
+        let answer =
+            self.gate
+                .check(&realm::current_id(), Kind::KerberosTicket, &asked);
         if answer.allowed {
             Ok(())
         } else {

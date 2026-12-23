@@ -2132,6 +2132,10 @@ const JOBS = [
   // MariaDB's key refused at the door (only on a MariaDB store).
   { file: 'sts_directory_writes.js', browser: false, local: true,
     optIn: '444' },
+  // A SCIM Bulk's operations each by itself (#444): two Bulks at once over
+  // one group, one that fails, failOnErrors and the bulkId references.
+  { file: 'sts_scim_bulk.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): SASL EXTERNAL over LDAPS with the certificate a person
   // issued themselves on the portal, in each of the three modes and from
   // an outside authority. Flips two process-wide LDAPS toggles and adds

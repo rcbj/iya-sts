@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! THE CLAIM SETS' OPERATIONS: `GET /admin-api/claims` and
-//! `/admin-api/userinfo-claims` (`admin_views.ts`'s `claimsJson()` and
-//! `userinfoClaimsJson()`), and the eight actions of each
+//! `/admin-api/userinfo-claims` and `/admin-api/saml-attributes`
+//! (`admin_views.ts`'s `claimsJson()`, `userinfoClaimsJson()` and
+//! `samlAttributesJson()`), and the eight actions of each
 //! (`admin_actions.ts`'s `claimsAction()`, #444). What they show and change
 //! is `claim_sets.rs`'s, which the tokens are issued from.
 //!
 //! NOT HERE: the operator's attribute sources among the attributes an
 //! attribute claim is offered (`attributeChoices`), which this runtime does
-//! not read; and `/admin-api/saml-attributes` and
-//! `/admin-api/kerberos/claims`, the same store's other two doors.
+//! not read; and `/admin-api/kerberos/claims`, the same store's other door.
 
 use std::sync::Arc;
 
@@ -44,6 +44,7 @@ pub struct ConsoleClaims {
 pub enum Door {
     Tokens,
     UserInfo,
+    Saml,
 }
 
 impl Door {
@@ -51,6 +52,7 @@ impl Door {
         rows::ids_of(match self {
             Door::Tokens => &["jwt"],
             Door::UserInfo => &["userinfo"],
+            Door::Saml => &["saml2", "saml11"],
         })
     }
 }
@@ -128,8 +130,12 @@ impl ConsoleClaims {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn view(&self, asked: &Asked<'_>, door: Door) -> Json {
         let user = self.preview_user(asked);
-        let mut out = json!({
-            "reservedJwtClaims": rows::RESERVED_JWT_CLAIMS });
+        // A SAML attribute has no reserved name: `exp` collides with nothing.
+        let mut out = match door {
+            Door::Saml => json!({ "defaultSaml11Namespace":
+                rows::DEFAULT_SAML11_NAMESPACE }),
+            _ => json!({ "reservedJwtClaims": rows::RESERVED_JWT_CLAIMS }),
+        };
         if door == Door::UserInfo {
             let raw = text_of(asked.query, "request");
             let raw = js::slice_utf16(js::trim(&raw), MOST_REQUEST_UNITS);
@@ -215,6 +221,26 @@ impl ConsoleClaims {
             return json!([]);
         }
         let now = chrono::Utc::now().timestamp_millis();
+        if Door::Saml.sets().contains(&id) {
+            let about = json!({ "subject": user });
+            let issued = self.resolver.saml_attributes(id, &about, now);
+            return named
+                .into_iter()
+                .map(|claim| {
+                    let found =
+                        issued.iter().find(|one| one["name"] == claim["name"]);
+                    let values = found.map(|one| match one.get("values") {
+                        Some(list) => list.clone(),
+                        None => json!([one["value"]]),
+                    });
+                    let values = values.unwrap_or_else(|| json!([]));
+                    let carried = values.as_array().map_or(0, Vec::len) > 0;
+                    json!({ "name": claim["name"],
+                            "attribute": claim["attribute"],
+                            "carried": carried, "value": values })
+                })
+                .collect();
+        }
         let issued =
             self.resolver
                 .jwt_claims(id, &json!({ "username": user }), now);

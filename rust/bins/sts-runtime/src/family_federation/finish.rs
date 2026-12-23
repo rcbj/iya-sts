@@ -453,19 +453,22 @@ impl Turn<'_> {
             Some(text) => text.to_string(),
         };
         let verified = fed["mailVerified"] != json!(false);
-        let answer = self.fed.shared.issuance.check(&json!({
-            "application": "", "kind": sts_pdp::issuance::kind::ACCOUNT,
-            "subject": { "kind": "user", "name": username,
-                         "authenticated": true },
-            "claims": null, "risk": facts, "rolesWaived": true,
-            "deviceDeferred": true, "browser": true,
-            "authenticationEvent": { "authority": {
-                "kind": "federation", "id": record.id(),
-                "category": or("category", "enterprise"),
-                "provider": or("provider", ""),
-                "emailVerified": if verified { "true" } else { "false" },
-            } },
-        }));
+        let answer = self.fed.shared.issuance.check(
+            sts_pdp::issuance::Kind::Account,
+            &json!({
+                "application": "",
+                "subject": { "kind": "user", "name": username,
+                             "authenticated": true },
+                "claims": null, "risk": facts, "rolesWaived": true,
+                "deviceDeferred": true, "browser": true,
+                "authenticationEvent": { "authority": {
+                    "kind": "federation", "id": record.id(),
+                    "category": or("category", "enterprise"),
+                    "provider": or("provider", ""),
+                    "emailVerified": if verified { "true" } else { "false" },
+                } },
+            }),
+        );
         !answer.allowed
     }
 
