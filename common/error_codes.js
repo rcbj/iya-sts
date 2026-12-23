@@ -26583,6 +26583,30 @@ const CODES = [
       'names no detail of the transaction, or a ceiling on one that ' +
       'is not a number (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0509',
+    summary: 'An agent approval policy profile was named in a way no ' +
+      'profile can be (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0510',
+    summary: 'An agent approval policy was not saved: a field was missing ' +
+      'or out of its range (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0511',
+    summary: 'An agent approval policy was not saved: this process has no ' +
+      'embedded directory (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0512',
+    summary: 'An agent approval policy was not saved: the directory is ' +
+      'full (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0513',
+    summary: 'An agent names an approval policy its realm does not hold, ' +
+      'or was asked to. It may have no standing approval (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0514',
+    summary: 'A caller who is not a security administrator asked to name ' +
+      'an agent\'s approval policy (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

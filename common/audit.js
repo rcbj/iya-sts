@@ -1123,6 +1123,10 @@ const ACTIONS = [
   // a realm asks people after they sign in, and which groups it reaches.
   { action: 'admin.post-login-policy.change', category: 'admin',
     label: 'A post-login activity policy profile was changed' },
+
+  // AN AGENT APPROVAL POLICY PROFILE WAS SAVED OR PUT BACK (#3028).
+  { action: 'admin.agent-approval-policy.change', category: 'admin',
+    label: 'An agent approval policy profile was changed' },
   // A PERSON WAS ASKED, SKIPPED, OR DID A POST-LOGIN ACTIVITY (#1096). The
   // activity, the role and the outcome; never a credential.
   { action: 'authn.post-login.asked', category: 'authentication',

@@ -82,7 +82,8 @@ const ATTESTATION_SETTING = 'agents.requireAttestation';
 const PATHS = Object.freeze(['/admin/policies', '/admin/config',
   '/admin/realms',
   '/admin/rbac', '/admin/roles', '/admin/groups', '/admin/applications',
-  '/admin/users', '/admin/mfa', '/admin/pki', '/admin/hardware-tokens']);
+  '/admin/users', '/admin/mfa', '/admin/pki', '/admin/hardware-tokens',
+  '/admin/agents']);
 
 // The role's names at the doors that spell it: the roster's id and the
 // register's entry.
@@ -140,6 +141,10 @@ interface SecurityChange {
  */
 class SecurityOperations {
   static readonly SECURITY_GROUP_SETTING = SECURITY_GROUP_SETTING;
+  /**
+   * The act by which an agent names its approval policy.
+   */
+  static readonly AGENT_POLICY_ACT = 'setApprovalPolicy';
   static readonly ATTESTATION_SETTING = ATTESTATION_SETTING;
   static readonly PATHS = PATHS;
   static readonly ROSTER_ROLE = ROSTER_ROLE;
@@ -152,7 +157,7 @@ class SecurityOperations {
   /**
    * Lists the attributes by which a holder names a policy of some kind.
    *
-   * @param holder - `application`, `group` or `person`
+   * @param holder - `application`, `group`, `person` or `agent`
    * @returns the attribute names, lower-cased
    */
   static referenceAttributes(holder: string): string[] {
@@ -366,6 +371,13 @@ class SecurityOperations {
         break;
       case '/admin/roles':
         answer = SecurityOperations.registerChange(body);
+        break;
+      // The one act by which an agent names a policy (#3028). `update` does
+      // not take the name.
+      case '/admin/agents':
+        answer = action === SecurityOperations.AGENT_POLICY_ACT
+          ? { kind: 'reference', detail: 'it names an agent\'s approval ' +
+              'policy' } : null;
         break;
       case '/admin/groups':
         answer = SecurityOperations.groupChange(action, body, hooks);

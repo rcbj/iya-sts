@@ -37,6 +37,10 @@ class AgentApprovalPages {
    * The notifications list.
    */
   static readonly NOTICES = kit.BASE + '/agent-notifications';
+  /**
+   * What `agent_standing.ts` takes a ceiling on.
+   */
+  static readonly NUMBER = /^(0|[1-9][0-9]{0,17})(\.[0-9]{1,8})?$/;
 
   /**
    * One answer's button. The request is named, and the person is not.
@@ -44,15 +48,17 @@ class AgentApprovalPages {
    * @param action - `approve` or `deny`
    * @param id - the request
    * @param label - the button's label, as HTML
+   * @param fields - more of the form, as HTML
    * @returns the HTML
    */
-  static button(action: string, id: string, label: string): string {
+  static button(action: string, id: string, label: string,
+                fields = ''): string {
     return '<form method="post" action="' + AgentApprovalPages.TASKS +
       '" class="inline-form">' +
       '<input type="hidden" name="action" value="' + action + '">' +
-      '<input type="hidden" name="id" value="' + kit.esc(id) + '">' +
+      '<input type="hidden" name="id" value="' + kit.esc(id) + '">' + fields +
       '<button type="submit"' +
-      (action === 'deny' ? ' class="danger"' : '') +
+      (action === 'approve' ? '' : ' class="danger"') +
       ' data-act="' + action + '">' + label + '</button></form> ';
   }
 
@@ -73,6 +79,90 @@ class AgentApprovalPages {
           '<td data-detail="' + kit.esc(one.name) + '">' +
           kit.esc(one.value) + '</td></tr>';
       }).join('') + '</table>' : '';
+  }
+
+  /**
+   * What may be let repeat: the schedule, and what each detail of the next
+   * runs may say. It is part of the form that approves.
+   *
+   * @param row - the request
+   * @param t - the translator
+   * @returns the HTML
+   */
+  static repeat(row: Json, t: Json): string {
+    const offer = row.repeat;
+    if (!offer) {
+      return '';
+    }
+    const number = function (name: string, most: number): string {
+      return '<p><label>' + t.html('portalAgents.standing.' + name,
+        { most: most }) + ' <input type="number" name="' + name +
+        '" min="1" max="' + kit.esc(most) + '" value="' + kit.esc(most) +
+        '"></label></p>';
+    };
+    const pick = function (name: string, value: string, first: string,
+                           free: boolean): string {
+      const option = function (kind: string): string {
+        return '<option value="' + kind + ':' + kit.esc(name) + '"' +
+          (kind === first ? ' selected' : '') + '>' +
+          t.html('portalAgents.standing.' + kind, { value: value }) +
+          '</option>';
+      };
+      return '<tr><td><code>' + kit.esc(name) + '</code></td><td>' +
+        '<select name="limits" aria-label="' + kit.esc(name) + '">' +
+        option('exact') +
+        (AgentApprovalPages.NUMBER.test(value) ? option('up-to') : '') +
+        (free ? option('any') : '') + '</select></td></tr>';
+    };
+    const details: Json[] = row.details || [];
+    const picks = (row.payee ? pick('amount', row.amount, 'up-to', false)
+      : '') + details.map(function (one: Json): string {
+      return pick(one.name, one.value, 'exact', true);
+    }).join('');
+    return '<fieldset class="agent-repeat"><p><label>' +
+      '<input type="checkbox" name="standing" value="yes"> ' +
+      t.html('portalAgents.standing.let') + '</label></p><p class="sub">' +
+      t.html('portalAgents.standing.lead', { days: offer.days,
+        runs: offer.runs }) + '</p>' +
+      (offer.choose ? number('days', offer.days) + number('runs', offer.runs)
+        : '') +
+      (picks ? '<table>' + picks + '</table>' : '') + '</fieldset>';
+  }
+
+  /**
+   * What agents may repeat for this person, each with its Revoke button.
+   *
+   * @param view - the page's view
+   * @param t - the translator
+   * @returns the HTML
+   */
+  static standing(view: Json, t: Json): string {
+    const rows: Json[] = (view && view.standing) || [];
+    const cell = function (html: string): string {
+      return '<td>' + html + '</td>';
+    };
+    return rows.length ? '<div class="card" id="standing"><h2>' +
+      t.html('portalAgents.standing.heading') + '</h2><table><tr>' +
+      ['approvals.agent', 'approvals.operation', 'approvals.resource',
+       'standing.limits', 'standing.taken', 'standing.until',
+       'standing.by'].map(function (key: string): string {
+        return '<th>' + t.html('portalAgents.' + key) + '</th>';
+      }).join('') + '<th></th></tr>' +
+      rows.map(function (row: Json): string {
+        return '<tr class="agent-standing" data-id="' + kit.esc(row.id) +
+          '">' + cell(kit.esc(row.agentName || row.agentId)) +
+          cell(kit.esc(row.operation)) + cell(kit.esc(row.resource)) +
+          cell(row.limits.map(function (one: Json): string {
+            return '<code>' + kit.esc(one.name) + '</code>: ' +
+              t.html('portalAgents.standing.' + one.limit,
+                { value: one.value });
+          }).join('<br>')) +
+          cell(kit.esc(row.runs + ' / ' + row.maxRuns)) +
+          cell(kit.esc(t.date(Date.parse(row.endsAt)))) +
+          cell(kit.esc(row.chosenBy)) +
+          cell(AgentApprovalPages.button('revoke', row.id,
+            t.html('portalAgents.standing.revoke'))) + '</tr>';
+      }).join('') + '</table></div>' : '';
   }
 
   /**
@@ -116,10 +206,22 @@ class AgentApprovalPages {
       (waiting && row.approval === 'webauthn' ? '<p class="sub">' +
         t.html('portalAgents.approvals.needsPasskey') + '</p>' : '') +
       (waiting ? AgentApprovalPages.button('approve', row.id,
-        t.html('portalAgents.approvals.approve')) : '') +
+        t.html('portalAgents.approvals.approve'),
+        AgentApprovalPages.repeat(row, t)) : '') +
       AgentApprovalPages.button('deny', row.id, waiting
         ? t.html('portalAgents.approvals.deny')
         : t.html('portalAgents.approvals.withdraw')) + '</div>';
+  }
+
+  /**
+   * A list that could not be read. It never says that nothing waits.
+   *
+   * @param t - the translator
+   * @returns the HTML
+   */
+  static unread(t: Json): string {
+    return '<div class="card agent-unread" role="alert"><p>' +
+      t.html('portalAgents.approvals.unread') + '</p></div>';
   }
 
   /**
@@ -139,7 +241,7 @@ class AgentApprovalPages {
         t.html('portalAgents.approvals.empty') + '</p>') + '</div>' +
       rows.map(function (row: Json): string {
         return AgentApprovalPages.task(row, t);
-      }).join('') +
+      }).join('') + AgentApprovalPages.standing(view, t) +
       kit.pageNav(AgentApprovalPages.TASKS, ctx.query || {},
         view && view.paging, 'page', t, true);
   }
@@ -152,7 +254,10 @@ class AgentApprovalPages {
    * @returns the HTML
    */
   static render(view: Json, ctx: Json): string {
-    if (!view || view.kind !== 'notices') {
+    if (!view || !Array.isArray(view.rows)) {
+      return AgentApprovalPages.unread(ctx.t);
+    }
+    if (view.kind !== 'notices') {
       return AgentApprovalPages.tasks(view, ctx);
     }
     const kind = view && view.kind === 'notices' ? 'notices' : 'tasks';

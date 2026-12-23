@@ -9352,23 +9352,22 @@ class OAuth2Server {
    * non-empty string. The execution session is the projection's:
    * the one the request named in `agent_session`, or the one it
    * settled. A host id is not written onto the call.
-   * A standing approval id on the subject is counted first.
-   * When the relationship requires an approval, that check is
-   * next and reads payment fields from the subject token only.
-   * A promise is returned only when standing.run() or redeem()
-   * was called. After that, the stored risk facts are read. A facts
-   * refusal has the same shape and copies none of the claims.
+   * The stored risk facts are read next; a facts refusal has the same
+   * shape and copies none of the claims. When the relationship requires an
+   * approval, it is asked for or spent last, and the answer is a promise.
    *
    * @param input - `grant`, `clientId`, `subject`, `actorClaims`,
    *   `act`, `decision`, `scope`, `audiences`, `resources`, `resource`,
    *   `ownSubject`, whether this realm signed the subject token,
    *   `semantics`, delegation or impersonation, and the optional
    *   `agentSession` the request named
+   * @param asked - given `relationshipId`, the delegation the answer is
+   *   about, which a refusal does not carry
    * @returns `{ skip }` or `{ refused, code, sentence }` or the
-   *   lists, or a promise of that only when standing.run() or
-   *   redeem() was called
+   *   lists, or a promise of that where an approval is required
    */
-  private projectTokenExchange(input: Json): Json | Promise<Json> {
+  private projectTokenExchange(input: Json,
+      asked: Json = {}): Json | Promise<Json> {
     const { log, delegationPolicy, errorCodes } = this.deps;
     log.debug("Entering OAuth2Server.projectTokenExchange().");
     const subject = input.subject || {};
@@ -9539,6 +9538,7 @@ class OAuth2Server {
                 "No projection.");
       return { skip: true };
     }
+    asked.relationshipId = relationship ? String(relationship.id) : '';
     if (evaluated.ok === false) {
       const errors = evaluated.errors;
       const sentence = (errors && errors[0]) ||
@@ -9548,8 +9548,7 @@ class OAuth2Server {
         skip: false,
         refused: true,
         code: String(errorCodes.codeOf(evaluated) || ''),
-        sentence: String(sentence),
-        relationshipId: relationship ? String(relationship.id) : ''
+        sentence: String(sentence)
       };
     }
     // An impersonation writes no `act`, so nobody downstream could see the
@@ -9563,8 +9562,7 @@ class OAuth2Server {
         skip: false,
         refused: true,
         code: 'STS-AGENT-0112',
-        sentence: 'The delegation does not allow impersonation.',
-        relationshipId: String(relationship.id)
+        sentence: 'The delegation does not allow impersonation.'
       };
     }
     // THE APPROVAL COMES LAST (#3028): everything that could refuse the
@@ -9639,8 +9637,7 @@ class OAuth2Server {
         code: String(errorCodes.codeOf(settled) || 'STS-AGENT-0496'),
         error: String((settled && settled.error) || 'invalid_request'),
         sentence: String((settled && settled.errors && settled.errors[0]) ||
-          'The approval could not be confirmed unused.'),
-        relationshipId: String(relationship.id)
+          'The approval could not be confirmed unused.')
       };
     }
     log.debug("Leaving OAuth2Server.settleTokenExchangeApproval(). Spent.");
@@ -9661,11 +9658,12 @@ class OAuth2Server {
   private async agentProjection(input: Json): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering OAuth2Server.agentProjection().");
+    const asked: Json = {};
     const out = this.withoutStrayTransaction(
-      await this.projectTokenExchange(input), input.details);
-    if (out.refused === true && out.relationshipId) {
+      await this.projectTokenExchange(input, asked), input.details);
+    if (out.refused === true && asked.relationshipId) {
       await require('../common/agent_standing').noteError(
-        out.relationshipId, String(out.code || ''));
+        asked.relationshipId, String(out.code || ''));
     }
     log.debug("Leaving OAuth2Server.agentProjection().");
     return out;
@@ -9758,8 +9756,7 @@ class OAuth2Server {
           skip: false,
           refused: true,
           code: code,
-          sentence: sentence,
-          relationshipId: relationshipText
+          sentence: sentence
         };
       }
       require('../common/agent_correlation').append(executionSession, 'risk',

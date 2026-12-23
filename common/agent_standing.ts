@@ -267,9 +267,8 @@ class AgentStanding {
       now: function (): number {
         return Date.now();
       },
-      policy: function (_agentId: string): Policy | null {
-        // No policy kind yet: off, which is every realm's default.
-        return null;
+      policy: function (agentId: string): Policy | null {
+        return require('./agent_approval_policy').forAgent(agentId);
       },
       audit: function (): Json {
         return require('./audit');

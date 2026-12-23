@@ -24,6 +24,7 @@ const delegations = require('../common/agent_delegations');
 const agents = require('../common/agents');
 const policy = require('../common/delegation_policy');
 const standing = require('../common/agent_standing');
+const errorCodes = require('../common/error_codes');
 
 const log = require('bunyan').createLogger({ name: 'agent_token_standing',
   level: process.env.LOG_LEVEL || 'info' });
@@ -36,7 +37,7 @@ async function cases(t, state) {
   const server = new oauth2.OAuth2Server(
     oauth2.OAuth2Server.defaultDeps());
   const project = function () {
-    return Promise.resolve(server.projectTokenExchange({
+    return Promise.resolve(server.agentProjection({
       grant: 'urn:ietf:params:oauth:grant-type:token-exchange',
       clientId: 'standing-client', scope: 'pay', audiences: [PAY],
       actorClaims: { sub: AGENT },
@@ -44,19 +45,28 @@ async function cases(t, state) {
   };
   const refused = await project();
   t.check(refused.refused === true && refused.code === 'STS-AGENT-0490' &&
-    state.runs === 0, 'a claim that names a standing approval is no approval',
-  JSON.stringify([refused, state.runs]));
+    state.runs === 0 &&
+    state.told.join() === 'rel-standing STS-AGENT-0490' &&
+    refused.relationshipId === undefined, 'a claim that names a standing approval is no approval',
+  JSON.stringify([refused, state.runs, state.told]));
   state.approval = 'none';
   const plain = await project();
   t.check(plain.refused === false && plain.approved === undefined &&
     state.runs === 0, 'and where none is required, it runs nothing',
   JSON.stringify([plain, state.runs]));
+  state.told.length = 0;
+  state.refuse = true;
+  const outside = await project();
+  t.check(outside.code === 'STS-AGENT-0106' &&
+    state.told.join() === 'rel-standing STS-AGENT-0106',
+  'a refusal is told to what stands under that delegation, by its code',
+  JSON.stringify([outside, state.told]));
   log.debug('Leaving cases().');
 }
 
 async function run(t) {
   log.debug('Entering run().');
-  const state = { approval: 'ciba', runs: 0 };
+  const state = { approval: 'ciba', runs: 0, told: [], refuse: false };
   const undo = [];
   const stub = function (object, name, fn) {
     const had = Object.prototype.hasOwnProperty.call(object, name);
@@ -83,7 +93,15 @@ async function run(t) {
     return { ok: true, relationship: { id: 'rel-standing', delegate: AGENT,
       approval: state.approval, status: 'active' } };
   });
+  stub(standing, 'noteError', function (relationshipId, code) {
+    state.told.push(relationshipId + ' ' + code);
+    return Promise.resolve(0);
+  });
   stub(exchange, 'evaluate', function () {
+    if (state.refuse) {
+      return errorCodes.mark({ ok: false, applies: true,
+        errors: ['No.'] }, 'STS-AGENT-0106');
+    }
     return { ok: true, applies: true, scopes: ['pay'], audiences: [PAY],
              sessionId: 's', relationshipId: 'rel-standing' };
   });

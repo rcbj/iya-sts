@@ -276,6 +276,13 @@ function lists(t) {
       approvals: function () {
         return { waitingFor: function (name) {
           return held[name] || [];
+        }, offer: function () {
+          return null;
+        } };
+      },
+      standing: function () {
+        return { listFor: function () {
+          return [];
         } };
       }
     }));
@@ -337,6 +344,20 @@ function lists(t) {
   t.check(html1.split('data-act="approve"').length === 20 &&
     html1.split('data-act="deny"').length === 21,
   '1b. one already approved can only be withdrawn');
+  // What the runtime hands the page when its read was refused or failed.
+  ['/portal/agent-approvals', '/portal/agent-notifications'].forEach(
+    function (path) {
+      [{ ok: false, errors: ['No.'] }, {}, null].forEach(function (view) {
+        const unread = draw(path, view, {});
+        t.check(unread.indexOf('portalAgents.approvals.unread') >= 0 &&
+          unread.indexOf('portalAgents.approvals.empty') < 0,
+        '1b. ' + path + ' given ' + JSON.stringify(view) + ' says that it ' +
+          'could not be read, never that nothing waits', unread);
+      });
+    });
+  t.check(draw('/portal/agent-approvals', { kind: 'tasks', rows: [] }, {})
+    .indexOf('portalAgents.approvals.empty') >= 0,
+  '1b. a list that was read and is empty says so');
   const page2 = call(tasks, opened.bag, person('alice'),
     { query: { page: '2' }, body: {} });
   const html2 = draw('/portal/agent-approvals', page2, { page: '2' });
