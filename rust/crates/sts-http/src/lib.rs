@@ -62,6 +62,7 @@ pub mod footer;
 pub mod guard;
 pub mod http2_host;
 pub mod i18n;
+pub mod qr;
 pub mod repeats;
 pub mod scripts;
 pub mod shell;

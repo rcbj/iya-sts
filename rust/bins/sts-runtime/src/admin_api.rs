@@ -150,9 +150,6 @@ pub struct AdminParts {
     pub oauth: Arc<crate::oauth::OAuthStack>,
     pub sessions: Arc<sts_authn::Sessions>,
     pub credentials: Arc<sts_credentials::credentials::Credentials>,
-    /// The sign-in surface's facts: whether a passkey may be a first or a
-    /// second factor here (`webauthnPolicy.useAllowed()`).
-    pub facts: Arc<dyn sts_authn_api::ports::SignInFacts>,
     pub catalogs: Arc<sts_http::i18n::Catalogs>,
     pub version: sts_core::version::VersionInfo,
     /// The protocol-independent sign-out (`logout/logout.ts`), which a

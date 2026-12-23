@@ -123,6 +123,10 @@ pub struct FamilyDeps {
     pub limits: Arc<sts_credentials::limits::RateLimiter>,
     /// The identity register an authentication is recorded in.
     pub records: Arc<dyn sts_authn::ports::Records>,
+    /// The credential attributes of a person's entry.
+    pub people: Arc<sts_authn_api::wiring::DirectoryPorts>,
+    /// That register's rows, for a page that reads one.
+    pub identities: sts_core::realm_store::RealmMap<serde_json::Value>,
     pub logout: Arc<sts_logout::Logout>,
     /// `ssf_receivers.announcements`, which the management API declares.
     pub announcements: sts_core::realm_store::RealmMap<serde_json::Value>,

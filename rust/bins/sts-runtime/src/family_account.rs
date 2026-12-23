@@ -12,7 +12,10 @@
 //! A request is worked on whole on the blocking pool ([`Shared::waiting`]),
 //! so a handler may verify, hash and wait for the directory.
 
+mod factors;
+mod lacking;
 mod offers;
+mod passkeys;
 mod secrets;
 
 use std::sync::Arc;
@@ -38,6 +41,7 @@ use sts_store::windows::StoreWindows;
 use tokio::runtime::Handle;
 
 use crate::family::{Family, Shared};
+use crate::family_policy::PersonAttributes;
 
 /// The most of a body that is read.
 const MOST_BODY: usize = 1 << 20;
@@ -69,6 +73,27 @@ pub(crate) struct Account {
     pub shared: Arc<Shared>,
     counted: ProcessCounter,
     windows: StoreWindows,
+}
+
+/// What a removed credential's sessions came to.
+pub(crate) struct Ended {
+    pub count: i64,
+    /// In the person's language; '' where nothing ended.
+    pub sentence: String,
+}
+
+impl Ended {
+    /// The removal's answer.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn answer(&self, said: String) -> Out {
+        let message = if self.sentence.is_empty() {
+            said
+        } else {
+            format!("{said} {}", self.sentence)
+        };
+        Out::ok(json!({ "ok": true, "message": message,
+                        "sessionsEnded": self.count }))
+    }
 }
 
 /// The family.
@@ -183,7 +208,7 @@ impl Account {
         let limits = &self.shared.deps.limits;
         Handle::current().block_on(limits.attempt_shared(
             what,
-            &asked.address,
+            asked.address,
             asked.who(),
             &limit,
         ))
@@ -195,7 +220,7 @@ impl Account {
         let limits = &self.shared.deps.limits;
         Handle::current().block_on(limits.succeeded_shared(
             what,
-            &asked.address,
+            asked.address,
             asked.who(),
         ));
     }
@@ -205,15 +230,27 @@ impl Account {
     pub(crate) fn record(&self, asked: &Asked<'_>, mut row: Json) {
         if let Some(row) = row.as_object_mut() {
             for (key, value) in [
+                ("category", "authentication"),
                 ("actor", asked.who()),
-                ("target", asked.who()),
-                ("channel", "portal"),
                 ("outcome", "success"),
             ] {
                 row.entry(key).or_insert_with(|| json!(value));
             }
+            let detail = row.entry("detail").or_insert_with(|| json!({}));
+            detail["address"] = json!(asked.address);
         }
         self.audit(&row);
+    }
+
+    /// The realm's attribute and password policies.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn policies(&self) -> PersonAttributes {
+        let deps = &self.shared.deps;
+        PersonAttributes::new(
+            self.shared.door.dir().clone(),
+            deps.settings.clone(),
+            deps.mode.clone(),
+        )
     }
 
     /// `accountSignals.credentialChanged()`, by the person's own hand.
@@ -224,15 +261,62 @@ impl Account {
         self.shared.deps.signin.facts.credential_changed(&change);
     }
 
+    /// A sentence, and that the other sessions may be ended.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn done_text(&self, who: &str, key: &str) -> String {
+        let end = self.said(who, "portal.done.endOthers");
+        format!("{} {end}", self.said(who, key))
+    }
+
     /// The answer of a change after which the other sessions may be ended.
     #[tracing::instrument(level = "debug", skip(self))]
     pub(crate) fn done(&self, who: &str, key: &str) -> Out {
-        let message = format!(
-            "{} {}",
-            self.said(who, key),
-            self.said(who, "portal.done.endOthers")
-        );
-        Out::ok(json!({ "ok": true, "message": message }))
+        Out::ok(json!({ "ok": true, "message": self.done_text(who, key) }))
+    }
+
+    /// `AccountApi.endFactorSessions()`: the sessions a credential the
+    /// person removed signed in.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn end_factor_sessions(
+        &self,
+        who: &str,
+        factor: &Json,
+        what: &str,
+    ) -> Ended {
+        let options = sts_logout::TerminateOptions {
+            actor: who.to_string(),
+            by: format!("{who} removing {what} at /portal"),
+            channel: "http".into(),
+            initiating_entity: "user".into(),
+            ..Default::default()
+        };
+        let logout = &self.shared.deps.logout;
+        let done = logout.end_factor_sessions(who, factor, &options);
+        let count = done["sessionsEnded"].as_i64().unwrap_or(0);
+        let many = count.to_string();
+        let sentence = match count {
+            0 => String::new(),
+            1 => self.said(who, "portal.done.sessionsEndedOne"),
+            _ => {
+                self.text(who, "portal.done.sessionsEndedMany", &[("n", &many)])
+            }
+        };
+        Ended { count, sentence }
+    }
+
+    /// `credentials.mechanismsFor(name)`: what the person holds.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn held_by(&self, name: &str) -> Json {
+        let deps = &self.shared.deps;
+        let mut held = deps.signin.mechanisms_for(name);
+        let password = deps.credentials.has_password(name);
+        let second = held["mfaKeys"].as_i64().unwrap_or(0) > 0 && password;
+        let advised = deps.credentials.backup_codes().offered()
+            && (second || held["oneTimeCode"] == json!(true))
+            && !deps.credentials.holds_backup_codes(name);
+        held["password"] = json!(password);
+        held["recoveryAdvised"] = json!(advised);
+        held
     }
 
     fn off(&self, key: &str) -> bool {
@@ -292,31 +376,15 @@ impl AccountPorts for Account {
         })?
     }
     fn mechanisms(&self, name: &str) -> Json {
-        // `credentials.mechanismsFor(name)`'s members the pages read.
-        // The emailed second factor (#64, off by default) is not ported.
-        let deps = &self.shared.deps;
-        let held = &deps.credentials;
-        let keys = held.keys_of(name);
-        let second = deps.signin.facts.key_use_allowed("mfa").is_ok();
-        let mfa = if second { keys.len() } else { 0 };
-        let totp = held.totp_of(name);
-        let unusable =
-            totp.as_ref().is_some_and(|t| t["unusable"] == json!(true));
-        json!({
-            "password": held.has_password(name),
-            "keys": keys,
-            "totp": totp.is_some(),
-            "totpUsable": totp.is_some() && !unusable,
-            "mfaRequired": mfa > 0 || totp.is_some(),
-            "secondFactor": if mfa > 0 { "webauthn" }
-                            else if totp.is_some() { "totp" } else { "" },
-            "backupCodes": held.backup_code_status(name),
-        })
+        let mut held = self.held_by(name);
+        held["keys"] = json!(self.shared.deps.credentials.keys_of(name));
+        held
     }
-    fn times_signed_in(&self, _name: &str) -> Option<i64> {
-        // `stats.userDetail()` is the identity register's, not ported: no
+    fn times_signed_in(&self, name: &str) -> Option<i64> {
+        // `stats.userDetail(name).user.authentications`: `None` with no
         // row, so the page draws no figure rather than a zero.
-        None
+        let rows = self.shared.deps.identities.in_realm(&realm::current_id());
+        rows.get(name)?["authentications"].as_i64()
     }
     fn photo_path(&self, _name: &str) -> String {
         String::new()
@@ -468,8 +536,25 @@ impl AccountPorts for Account {
             since,
         )
     }
-    fn masking(&self) -> Option<Json> {
-        None
+    fn masking(&self) -> Json {
+        // `security_settings.maskingState()`: the directory's own names and
+        // the realm's custom attributes that are masked.
+        let standard = &sts_directory::DirectoryModel::get().names.masked;
+        let custom = self.policies().definitions();
+        let all: std::collections::BTreeSet<String> = standard
+            .iter()
+            .map(|name| name.to_lowercase())
+            .chain(
+                custom
+                    .iter()
+                    .filter(|row| row.masked)
+                    .map(|row| row.name.to_lowercase()),
+            )
+            .filter(|name| !name.is_empty())
+            .collect();
+        let settings = &self.shared.deps.settings;
+        let on = settings.value_of("security.maskSensitiveValues").as_bool();
+        json!({ "on": on, "attributes": all })
     }
     fn offers(&self, name: &str) -> Json {
         self.offers_of(name)
@@ -485,6 +570,12 @@ impl AccountPorts for Account {
             "changePassword" => self.change_password(asked),
             "getAppPasswords" => self.app_passwords(asked),
             "changeAppPasswords" => self.change_app_passwords(asked),
+            "getMfa" => self.mfa(asked),
+            "changeMfa" => return self.change_mfa(asked),
+            "getKeys" => self.keys(asked),
+            "enrolKey" => self.enrol_key(asked),
+            "removeKey" => self.drop_key(asked),
+            "renameKey" => self.name_key(asked),
             _ => return None,
         })
     }

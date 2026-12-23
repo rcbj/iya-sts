@@ -12,7 +12,6 @@ use sts_credentials::Verdict;
 use sts_mgmt_api::account::{refuse, Asked, Out};
 
 use super::Account;
-use crate::family_policy::PersonAttributes;
 
 /// The first sentence of a refusal, or `or`.
 // A hot path, a member's reading: no span.
@@ -32,12 +31,7 @@ impl Account {
     #[tracing::instrument(level = "debug", skip(self))]
     pub(super) fn password_rules(&self, name: &str) -> Rules {
         let deps = &self.shared.deps;
-        let policies = PersonAttributes::new(
-            self.shared.door.dir().clone(),
-            deps.settings.clone(),
-            deps.mode.clone(),
-        );
-        let profile = policies.password_profile(name);
+        let profile = self.policies().password_profile(name);
         let number = |key: &str| profile[key].as_i64().unwrap_or(0);
         let mut rules =
             vec![format!("at least {} characters", number("minLength"))];

@@ -880,6 +880,7 @@ impl Stack {
                     mode: mode.clone(),
                 }),
             ));
+        let identity_rows = identities.users();
         let refresh_settings = settings.clone();
         // THE IDENTITY FUNNEL (`admin_stats.recordAuthentication()`'s
         // user observer, `autoCreateUser()`): every authentication the
@@ -1027,7 +1028,6 @@ impl Stack {
                 oauth: oauth.clone(),
                 sessions: signin.sessions.clone(),
                 credentials: signin.signin.credentials.clone(),
-                facts: signin.signin.facts.clone(),
                 catalogs: Arc::new(sts_http::i18n::Catalogs::load(
                     &sts_http::i18n::Catalogs::dir_in(
                         &sts_http::files::WebRoot::from_env().0,
@@ -1079,6 +1079,8 @@ impl Stack {
             limits: signin.signin.limits.clone(),
             records: records.clone(),
             logout: logout.logout.clone(),
+            identities: identity_rows,
+            people: directory_ports.clone(),
             announcements: admin_stack.announcements.clone(),
             serial: admin_stack.serial.clone(),
             caches: caches.clone(),
