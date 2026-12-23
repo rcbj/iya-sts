@@ -1440,7 +1440,8 @@ impl Stack {
     }
 
     /// Finishes what is in flight, writes what is pending and closes the
-    /// store.
+    /// store. Each step has a limit of its own and says what it waited for
+    /// (`Threads::stop()`, `Persistence::stop()`).
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn stop(&self) {
         self.families.stop();
@@ -1453,7 +1454,7 @@ impl Stack {
         if let Err(e) = self.persistence.stop().await {
             tracing::error!(
                 "{}runtime: the store could not be closed cleanly: {}",
-                tag(codes::STS_STORE_0001),
+                tag(codes::STS_STORE_0008),
                 e
             );
         }
