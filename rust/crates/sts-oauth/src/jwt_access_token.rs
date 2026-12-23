@@ -313,6 +313,9 @@ pub struct AudiencePlan {
     pub audiences: Vec<String>,
     pub scope: String,
     pub stripped: Vec<String>,
+    /// The audiences the scope itself named (`plan.derived`), which
+    /// `accessTokenPlan()` fills.
+    pub derived: Vec<String>,
     pub refusal: Option<Refusal>,
 }
 
@@ -519,6 +522,7 @@ pub fn audience_plan(
         audiences,
         scope: unique(&kept).join(" "),
         stripped,
+        derived: Vec::new(),
         refusal: None,
     }
 }
