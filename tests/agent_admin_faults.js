@@ -361,7 +361,12 @@ async function securityFields(t, mode, agent) {
         '6. (' + mode + ') a Security Administrator does ' +
         JSON.stringify(said));
       await modify(writer.dn, agent.dn, row[0], []);
-      await modify(writer.dn, agent.dn, row[0] + ';x-other', 'LOW');
+      const optioned = await modify(writer.dn, agent.dn,
+                                    row[0] + ';x-other', 'LOW');
+      t.check(JSON.stringify(optioned).indexOf(
+        'InsufficientAccessRights') >= 0,
+      '6. (' + mode + ') nor with an option on its name',
+      JSON.stringify(optioned));
       t.equal(valueOf(agent.dn, row[0]), row[1],
         '6. (' + mode + ') and Admin Write does not take it away');
       await modify(keeper.dn, agent.dn, row[0], []);
