@@ -27,6 +27,9 @@ use tokio::net::{TcpListener, TcpStream};
 
 use crate::stack::Stack;
 
+mod own_grants_tests;
+mod transaction_tests;
+
 /// The header the test's connection says its certificate in: what the TLS
 /// listener would have told of a handshake.
 const SHOWN: &str = "x-shown-certificate";
@@ -81,17 +84,13 @@ struct Service {
 }
 
 fn plain(atomic: bool) -> Json {
-    let mut out = json!({
-        "persistence": { "mode": "memory" },
+    json!({
+        "persistence": { "mode": "memory", "atomicUnits": atomic },
         "adminApi": { "authRequired": false },
         "gnap": { "continueWaitS": 0, "pushAllowHttp": true },
         "federation": { "outboundAllowHttp": true },
         "risk": { "assessSignIns": false },
-    });
-    if atomic {
-        out["persistence"]["atomicUnits"] = json!(true);
-    }
-    out
+    })
 }
 
 /// `plain()` with one more setting.
@@ -585,21 +584,37 @@ impl Browser {
     }
 
     async fn sign_in(&self, on: &Service, realm: &str, page: &str) {
+        self.sign_in_as(on, realm, page, "olive").await;
+    }
+
+    async fn sign_in_as(
+        &self,
+        on: &Service,
+        realm: &str,
+        page: &str,
+        who: &str,
+    ) {
         let asked = self.get(on, page).await;
-        assert_eq!(asked.status, 303, "{}", asked.text);
+        assert!([302, 303].contains(&asked.status), "{}", asked.text);
         let login = asked.header("location").to_string();
-        let id = login.split("authn=").nth(1).unwrap().to_string();
+        let id = login.split("authn=").nth(1);
+        let id = id.unwrap_or_else(|| panic!("no sign-in: {login}"));
         let id = id.split(['&', '#']).next().unwrap().to_string();
         assert_eq!(self.get(on, &login).await.status, 200, "{login}");
         let pending = format!("{realm}/authn-api/pending/{id}");
         let view = self.get(on, &pending).await.ok();
         let csrf = view["csrf"].as_str().unwrap();
-        let act = self.act(
+        let ask = json!({ "operation": "signInWithPassword", "type": "api" });
+        let made = format!("{realm}/authn-api/transactions");
+        let made = on.send(&self.act(on, &made, csrf, &ask)).await.ok();
+        let mut act = self.act(
             on,
             &format!("{pending}/password"),
             csrf,
-            &json!({ "username": "olive", "password": "a password" }),
+            &json!({ "username": who, "password": "a password" }),
         );
+        let id = made["transactionId"].as_str().unwrap();
+        act.set("Iya-Transaction-ID", id);
         let signed = self.go(on, act).await;
         assert_eq!(signed.status, 200, "{}", signed.text);
     }
