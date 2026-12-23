@@ -33,6 +33,7 @@ const log = require('bunyan').createLogger({ name: 'outbound_assigned_trust',
   level: process.env.LOG_LEVEL || 'info' });
 
 const config = require('../common/config');
+const HttpStatus = require('../common/http_status');
 const OutboundTls = require('../common/outbound_tls');
 const k8s = require('../spiffe/spiffe_workload_attestor_k8s');
 const psat = require('../spiffe/spiffe_attestor_k8s_psat');
@@ -81,7 +82,8 @@ function dialler() {
   log.debug("Leaving dialler().");
   return { seen: seen, requestConfigured: async function (url, options) {
     seen.push({ url: url, ca: options.ca });
-    return { ok: true, status: 200, body: Buffer.from('{"items":[]}') };
+    return { ok: true, status: HttpStatus.OK,
+             body: Buffer.from('{"items":[]}') };
   } };
 }
 
