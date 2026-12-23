@@ -95,6 +95,9 @@ goes beside a tool's access token in the `Txn-Token` header, and is refused
 everywhere as an access token or a client's credential. By default only a
 client bound to an agent host is issued one. Work that began at another
 issuer is still marked as that in the token and in every replacement.
+An agent's access token names the delegations above its own in
+`relationshipAncestors`, so a tool behind a gateway can tell that the two
+tokens belong together.
 [Transaction Tokens](agent-tokens.md) has the request and the claims.
 
 An audience and a resource follow the same rule: a delegator passes on only

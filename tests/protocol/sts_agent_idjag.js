@@ -25,6 +25,7 @@
 //    on it, it lives no longer, and it still has no refresh token.
 // 6. A Transaction Token of it, and every replacement, says the same and
 //    lives no longer. The realm's policy may name the issuers it is for.
+// 7. Where that issuer has several tenants, all three name the tenant.
 //
 // `local: true`. The realm is removed.
 // ===========================================================================
@@ -225,20 +226,27 @@ async function txnPolicy(issuers) {
   log.debug('Leaving txnPolicy().');
 }
 
+// A Transaction Token for the agent's client, from one of its tokens.
+function swap(token, type, extra) {
+  log.debug('Entering swap(). ' + type);
+  log.debug('Leaving swap().');
+  return state.world.token(state.agent.client, Object.assign({
+    grant_type: exchanges.EXCHANGE, subject_token: token,
+    subject_token_type: exchanges.TYPE + type,
+    requested_token_type: exchanges.TYPE + 'txn_token',
+    audience: state.issuer, scope: exchanges.SCOPE }, extra || {}));
+}
+
+function read(r) {
+  log.debug('Entering read().');
+  assert.ok(exchanges.issued(r), r.status + ' ' + r.text.slice(0, 300));
+  log.debug('Leaving read().');
+  return exchanges.claimsOf(r.json.access_token);
+}
+
 // A Transaction Token (section 22) of that work, and its replacements.
 async function transactions(held) {
   log.debug('Entering transactions().');
-  const swap = function (token, type, extra) {
-    return state.world.token(state.agent.client, Object.assign({
-      grant_type: exchanges.EXCHANGE, subject_token: token,
-      subject_token_type: exchanges.TYPE + type,
-      requested_token_type: exchanges.TYPE + 'txn_token',
-      audience: state.issuer, scope: exchanges.SCOPE }, extra || {}));
-  };
-  const read = function (r) {
-    assert.ok(exchanges.issued(r), r.status + ' ' + r.text.slice(0, 300));
-    return exchanges.claimsOf(r.json.access_token);
-  };
   await txnPolicy('any');
   const mine = JSON.stringify({ sts_origin: {
     iss: 'https://elsewhere.example', sub: 'somebody' } });
@@ -280,12 +288,57 @@ async function transactions(held) {
   log.debug('Leaving transactions().');
 }
 
+// An issuer with several tenants: the subject is somebody else in each, so
+// every token says which.
+async function tenants() {
+  log.debug('Entering tenants().');
+  const shared = platforms.issuer('https://shared-' + STAMP +
+    '.example.com');
+  const link = 'north-' + STAMP;
+  await kit.admin(BASE, '/federation/create', { id: link,
+    role: 'service-provider', protocol: 'oidc', peer: shared.issuer });
+  await kit.admin(BASE, '/agent-platforms/register', {
+    name: 'North', profile: 'id-jag', issuer: shared.issuer,
+    tenantClaim: 'org', tenantValue: 'north',
+    jwks: JSON.stringify(shared.jwks), federation: link,
+    scopes: [exchanges.SCOPE], audiences: [state.world.audience] });
+  await kit.admin(BASE, '/users/federation-link', {
+    user: state.world.username, relationship: link, subject: SUBJECT });
+  const from = function (org) {
+    return redeem({}, { assertion: shared.sign({ aud: state.issuer,
+      sub: SUBJECT, client_id: state.agent.client, org: org },
+    { typ: platforms.ID_JAG }) });
+  };
+  const origin = { iss: shared.issuer, sub: SUBJECT, tenant: 'north' };
+  const got = await from('north');
+  job.check('7. a token of work that began in one tenant names it',
+    function () {
+      assert.deepStrictEqual(read(got).sts_origin, origin);
+    });
+  await txnPolicy('any');
+  const first = await swap(got.json.access_token, 'access_token');
+  const second = await swap(first.json.access_token, 'txn_token');
+  job.check('7. and so do its Transaction Token and the replacement',
+    function () {
+      assert.deepStrictEqual(read(first).sts_origin, origin);
+      assert.deepStrictEqual(read(second).sts_origin, origin);
+      assert.strictEqual(read(second).replacements, 1);
+    });
+  const south = await from('south');
+  job.check('7. another tenant of that issuer is not this one', function () {
+    assert.ok(refused('invalid_grant')(south) ||
+      refused('access_denied')(south), south.text.slice(0, 300));
+  });
+  log.debug('Leaving tenants().');
+}
+
 async function main() {
   log.debug('Entering main().');
   await setUp();
   await refusals();
   await transactions(await issued());
-  assert.ok(job.checks >= 18, 'only ' + job.checks + ' checks ran');
+  await tenants();
+  assert.ok(job.checks >= 21, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

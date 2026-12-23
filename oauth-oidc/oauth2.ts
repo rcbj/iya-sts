@@ -4703,6 +4703,10 @@ class OAuth2Server {
     const relationshipClaim = this.agentClaimText(opts.relationshipId);
     if (relationshipClaim) {
       payload.relationshipId = relationshipClaim;
+      const above = require('./agent_act_chain').ancestors(relationshipClaim);
+      if (above.length) {
+        payload.relationshipAncestors = above;
+      }
     }
     const sessionClaim = this.agentClaimText(opts.sessionId);
     if (sessionClaim) {
@@ -23695,6 +23699,7 @@ class OAuth2Server {
       actor: this.agentClaimText(claims.actor) || undefined,
       relationshipId: this.agentClaimText(claims.relationshipId) ||
         undefined,
+      relationshipAncestors: claims.relationshipAncestors,
       sessionId: this.agentClaimText(claims.sessionId) || undefined,
       // RFC 8693 section 7.2 registers `act` and `may_act` as introspection
       // response members (#469). Without them a resource server that

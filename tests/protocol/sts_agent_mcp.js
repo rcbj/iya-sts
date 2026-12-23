@@ -35,6 +35,10 @@
 //    gateway, between two calls stops the second; and a token issued before
 //    the revocation is refused by the realm's decision.
 // 10. The lab answers no token, and its call log holds hashes.
+// 11. A Transaction Token goes through the gateway to the tool. The gateway
+//    is an agent on a delegation of its own, below the caller's, and the
+//    tool takes it because the realm signed both: a sibling's, an unrelated
+//    one and one from below are refused, and so is none where the tool asks.
 //
 // `local: true`. The realm is removed.
 // ===========================================================================
@@ -394,6 +398,87 @@ async function approvals() {
   log.debug('Leaving approvals().');
 }
 
+function claimsOf(token) {
+  log.debug('Entering claimsOf().');
+  log.debug('Leaving claimsOf().');
+  return JSON.parse(Buffer.from(token.split('.')[1], 'base64url')
+    .toString('utf8'));
+}
+
+async function transactionTokens() {
+  log.debug('Entering transactionTokens().');
+  const lab = world.lab;
+  const read = lab.tool(READ);
+  const own = lab.agents.own;
+  const mine = await lab.own(lab.gateway, read.scope);
+  const txn = await lab.transactionToken('own', mine, read.scope);
+  const call = function (more) {
+    log.debug('Entering call().');
+    log.debug('Leaving call().');
+    return lab.mcp(mine, 'tools/call', { name: READ, arguments: {} }, more);
+  };
+  const refused = function (r, reason, what) {
+    log.debug('Entering refused(). ' + what);
+    job.check(what, function () {
+      const data = (r.json.error || {}).data || r.json;
+      assert.ok([data.error, data.reason].indexOf('transaction-token: ' +
+        reason) >= 0, r.text.slice(0, 400));
+    });
+    log.debug('Leaving refused().');
+  };
+  const other = 'the two tokens are not about one delegation';
+
+  const through = await call({ 'Txn-Token': txn });
+  assert.ok(through.json.result, through.text.slice(0, 400));
+  const said = through.json.result.structuredContent;
+  job.check('11. the tool takes it from a gateway on a delegation of its own',
+    function () {
+      assert.strictEqual(said.txn, claimsOf(txn).txn);
+      assert.strictEqual(claimsOf(txn).tctx.delegation, own.delegation);
+      assert.strictEqual(said.delegation, own.onward);
+      assert.notStrictEqual(own.onward, own.delegation);
+    });
+
+  // Below the caller's as the gateway's is, and beside it.
+  const next = await lab.held('beside', lab.gateway, read.scope, mine);
+  job.check('11. the realm says which delegations are above one, and only ' +
+    'then', function () {
+    assert.deepStrictEqual(claimsOf(next).relationshipAncestors,
+                           [own.delegation]);
+    assert.strictEqual(claimsOf(next).relationshipId,
+                       lab.agents.beside.delegation);
+    assert.ok(!('relationshipAncestors' in claimsOf(mine)));
+  });
+  const sibling = await lab.transactionToken('beside', next, read.scope);
+  refused(await call({ 'Txn-Token': sibling }), other,
+    '11. one of a delegation beside the gateway\'s is refused');
+  const away = await lab.held('apart', lab.gateway, read.scope);
+  const unrelated = await lab.transactionToken('apart', away, read.scope);
+  refused(await call({ 'Txn-Token': unrelated }), other,
+    '11. and one of the same person\'s other delegation');
+  const direct = await lab.own(read.audience, read.scope);
+  refused(await lab.at('/tools/' + READ, { arguments: {} },
+    Object.assign(lab.bearer(direct), { 'Txn-Token': sibling })), other,
+  '11. and one from below the delegation the call is made on');
+
+  const open = await call();
+  job.check('11. a tool that asks for none is called without', function () {
+    assert.ok(open.json.result, open.text.slice(0, 300));
+    assert.strictEqual(open.json.result.structuredContent.txn, '');
+  });
+  await lab.setup({ tools: lab.tools.map(function (one) {
+    return Object.assign({ transactionToken: one.name === READ }, one);
+  }) });
+  refused(await call(), 'no Transaction Token',
+    '11. and one that asks for it is not');
+  const given = await call({ 'Txn-Token': txn });
+  await lab.setup();
+  job.check('11. but is with it', function () {
+    assert.ok(given.json.result, given.text.slice(0, 300));
+  });
+  log.debug('Leaving transactionTokens().');
+}
+
 async function revoked() {
   log.debug('Entering revoked().');
   const lab = world.lab;
@@ -480,9 +565,10 @@ async function main() {
   await otherTool();
   await child();
   await approvals();
+  await transactionTokens();
   await revoked();
   await keepsNoToken();
-  assert.ok(job.checks >= 35, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 43, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

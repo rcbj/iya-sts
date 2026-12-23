@@ -958,8 +958,23 @@ function onRelationship(t) {
     'person of that relationship and not the other one');
   t.equal(chain.onRelationship(presented, H, ISS, CLIENT, 'missing'),
     presented, '12. a relationship that cannot be read names nobody new');
+  t.equal(JSON.stringify([chain.ancestors(child), chain.ancestors(mine)]),
+    JSON.stringify([[mine], []]),
+    '13. a delegation names the ones above it, and the first one none');
   made.forEach(function (one) {
     delegations.revoke(one.relationship.id);
+  });
+  const again = grant(H, a, wide);
+  const next = grant(a, bDn, { parent: again });
+  t.check(again !== mine && JSON.stringify(chain.ancestors(next)) ===
+    JSON.stringify([again]) && act(H, next) === both,
+  '13. one made again between the same parties is another, though `act` ' +
+    'is the same');
+  t.equal(JSON.stringify([chain.ancestors('missing'), chain.ancestors(''),
+    chain.ancestors({ id: child })]), '[[],[],[]]',
+  '13. and one that cannot be read names none');
+  [again, next].forEach(function (id) {
+    delegations.revoke(id);
   });
   log.debug('Leaving onRelationship().');
 }

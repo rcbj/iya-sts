@@ -20,8 +20,13 @@
 //      for another tool;
 //   2. the TRANSACTION TOKEN says why: exactly one, signed by the realm, a
 //      `txntoken+jwt`, unexpired and addressed to the trust domain, with the
-//      claims section 9 requires, about the same subject and delegation, and
-//      with this tool's scope;
+//      claims section 9 requires, about the same subject, with this tool's
+//      scope, and FOR THE DELEGATION THE ACCESS TOKEN WAS ISSUED ON OR ONE
+//      ABOVE IT. A gateway that is an agent itself holds a delegation the
+//      calling agent made to it, so its access token names that one, and
+//      `relationshipAncestors` the ones it was made under. Both claims are
+//      the realm's, in the token it signed. An agent on both chains proves
+//      nothing: two delegations may have the same parties;
 //   3. the ACTION is the approved one. `tctx.transaction` is what a person
 //      approved, read by the realm from its own record. The operation, the
 //      resource and every detail, a payment's payee, amount and currency
@@ -32,7 +37,10 @@
 // A tool that acts only on an approval says `needsApproval`. Any other takes
 // a token without a transaction and still refuses one that names another.
 //
-// Section 11's gateway calls these two. Node built-ins only, as the companion
+// `toolCheck()` is this for the lab's own tools, which have read the access
+// token already. It asks whenever a call brings a Transaction Token, and
+// refuses a call without one where `_setup` gave the tool
+// `transactionToken: true`. Node built-ins only, as the companion
 // is. Nothing here binds a port or dials: the caller hands in the keys.
 // ===========================================================================
 
@@ -59,6 +67,7 @@ const ALGORITHMS = {
   EdDSA: { kty: "OKP", hash: null }
 };
 
+const PAYMENT = ["payee", "amount", "currency"];
 const REQUIRED = ["txn", "sub", "scope", "req_wl"];
 
 /**
@@ -94,7 +103,8 @@ class TransactionTool {
    *
    * @param {object} headers - the request's headers, names in lower case
    * @param {object} action - `operation`, `resource`, and `details`, or a
-   *   payment's `payee`, `amount` and `currency`
+   *   payment's `payee`, `amount` and `currency`. A tool that has one flat
+   *   list of arguments sends that as `arguments` instead of the last two
    * @returns {Promise<object>} `{ ok: true, txn, sub }`, or
    *   `{ ok: false, status, reason }`
    */
@@ -103,9 +113,7 @@ class TransactionTool {
     let out;
     try {
       const access = await this.accessToken(headers);
-      const txn = await this.transactionToken(headers);
-      this.together(access, txn);
-      this.approved(txn.tctx || {}, action || {});
+      const txn = await this.beside(access, headers, action || {});
       out = { ok: true, txn: txn.txn, sub: txn.sub };
     } catch (e) {
       log.debug("Caught in TransactionTool.decide(): " + e.message);
@@ -114,6 +122,24 @@ class TransactionTool {
     }
     log.debug("Leaving TransactionTool.decide(). " + out.ok);
     return out;
+  }
+
+  /**
+   * The Transaction Token beside an access token this tool has accepted.
+   *
+   * @param {object} access - the access token's claims
+   * @param {object} headers - the request's headers, names in lower case
+   * @param {object} action - as `decide()`'s
+   * @returns {Promise<object>} the Transaction Token's claims
+   * @throws {Error} the refusal, with its `status`
+   */
+  async beside(access, headers, action) {
+    log.debug("Entering TransactionTool.beside().");
+    const txn = await this.transactionToken(headers);
+    this.together(access, txn);
+    this.approved(txn.tctx || {}, action);
+    log.debug("Leaving TransactionTool.beside().");
+    return txn;
   }
 
   // Throws the refusal decide() answers.
@@ -167,12 +193,18 @@ class TransactionTool {
     return claims;
   }
 
-  // The two are about one subject, and one delegation where both name one.
+  // The two are about one subject, and the access token was issued on the
+  // Transaction Token's delegation or on one made below it. One issued above
+  // it, or beside it, was not. One of them on no delegation goes only with
+  // another on none.
   together(access, txn) {
     log.debug("Entering TransactionTool.together().");
-    const delegation = (txn.tctx || {}).delegation || "";
-    if (access.sub !== txn.sub ||
-        (access.relationshipId || "") !== delegation) {
+    const wanted = (txn.tctx || {}).delegation || "";
+    const own = access.relationshipId || "";
+    const above = own && Array.isArray(access.relationshipAncestors)
+      ? access.relationshipAncestors : [];
+    if (access.sub !== txn.sub || (own !== wanted &&
+        (!wanted || above.indexOf(wanted) < 0))) {
       this.refuse(HttpStatus.FORBIDDEN,
                   "the two tokens are not about one delegation");
     }
@@ -190,7 +222,8 @@ class TransactionTool {
       log.debug("Leaving TransactionTool.approved(). None is needed.");
       return;
     }
-    const asked = this.members(action);
+    const asked = this.members(action.arguments
+      ? this.spread(action, agreed) : action);
     const held = this.members(agreed);
     new Set(Object.keys(asked).concat(Object.keys(held)))
       .forEach((name) => {
@@ -202,12 +235,33 @@ class TransactionTool {
     log.debug("Leaving TransactionTool.approved().");
   }
 
+  // An action whose arguments are one flat list, as the approved one says
+  // them: a payment's three are members of their own there. A name that is
+  // also one of its details stays a detail, and the member is then missing.
+  spread(action, agreed) {
+    log.debug("Entering TransactionTool.spread().");
+    const out = { operation: action.operation, resource: action.resource,
+                  details: Object.assign({}, action.arguments) };
+    const has = function (it, name) {
+      return Object.prototype.hasOwnProperty.call(it || {}, name);
+    };
+    PAYMENT.forEach(function (name) {
+      if (has(out.details, name) && has(agreed, name) &&
+          !has(agreed.details, name)) {
+        out[name] = out.details[name];
+        delete out.details[name];
+      }
+    });
+    log.debug("Leaving TransactionTool.spread().");
+    return out;
+  }
+
   // One flat list of what an action says, so that both sides are compared by
   // the same names.
   members(action) {
     log.debug("Entering TransactionTool.members().");
     const out = Object.create(null);
-    ["operation", "resource", "payee", "amount", "currency"]
+    ["operation", "resource"].concat(PAYMENT)
       .forEach(function (name) {
         if (action[name] !== undefined) {
           out[name] = String(action[name]);
@@ -282,4 +336,42 @@ class TransactionTool {
   }
 }
 
-module.exports = { forward: forward, TransactionTool: TransactionTool };
+/**
+ * The check the lab's tools ask (`AgentTool.check()`), after their own: the
+ * access token they accepted, and the Transaction Token beside it.
+ *
+ * @param {object} service - the lab's service: `issuer` and `realmKeys()`
+ * @returns {Function} given a call, a promise of why it is refused, or ''.
+ *   An accepted token's `txn` is put on the call
+ */
+function toolCheck(service) {
+  log.debug("Entering toolCheck().");
+  log.debug("Leaving toolCheck().");
+  return async function transactionToken(call) {
+    log.debug("Entering transactionToken().");
+    if (call.headers["txn-token"] === undefined &&
+        !call.tool.transactionToken) {
+      log.debug("Leaving transactionToken(). None, and none is needed.");
+      return "";
+    }
+    const tool = new TransactionTool({ issuer: service.issuer,
+      trustDomain: service.issuer, audience: call.tool.audience,
+      scope: call.tool.scope, keys: async function () {
+        return { keys: await service.realmKeys() };
+      } });
+    let why = "";
+    try {
+      call.txn = (await tool.beside(call.claims, call.headers,
+        { operation: call.tool.operation, resource: call.tool.resource,
+          arguments: call.arguments })).txn;
+    } catch (e) {
+      log.debug("Caught in transactionToken(): " + ((e && e.stack) || e));
+      why = "transaction-token: " + e.message;
+    }
+    log.debug("Leaving transactionToken(). " + (why || "Accepted."));
+    return why;
+  };
+}
+
+module.exports = { forward: forward, toolCheck: toolCheck,
+                   TransactionTool: TransactionTool };
