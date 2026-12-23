@@ -12,19 +12,6 @@ const LINK: &str = "/admin-api/users/federation-link";
 const UNLINK: &str = "/admin-api/users/federation-unlink";
 
 impl Run {
-    // The sessions there are once what a write is followed by has been done.
-    async fn sessions_come_to(&self, wanted: usize) {
-        let store = self.stack.signin.sessions.store().in_realm("default");
-        let live = || store.pick(|_, row| !row["user"].is_null()).len();
-        for _ in 0..200 {
-            if live() == wanted {
-                return;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-        assert_eq!(live(), wanted);
-    }
-
     async fn sent_with(&self, browser: &mut Browser, sub: &str) -> String {
         let sent = self.begun(browser, "").await;
         let mail = format!("{sub}@partner.example");

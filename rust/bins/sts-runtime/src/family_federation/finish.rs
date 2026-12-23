@@ -632,7 +632,14 @@ impl Turn<'_> {
                 record, result, mapped, username, sid, creates,
             );
             let application = result.application.as_str();
-            return Ok(self.pages().view(200, view, application, username));
+            let pages = self.pages();
+            // The linking step is a page of this service's own. A partner's
+            // answer arrives where no script may be needed.
+            return Ok(if self.surface {
+                pages.view(200, view, application, username)
+            } else {
+                pages.signed_in(&view, application, username)
+            });
         }
         let to = self.deps().sessions.account_ticket_for(
             &self.arrived.session_request(),

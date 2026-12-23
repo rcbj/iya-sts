@@ -282,6 +282,19 @@ impl Run {
         run
     }
 
+    // The sessions there are once what a write is followed by has been done.
+    async fn sessions_come_to(&self, wanted: usize) {
+        let store = self.stack.signin.sessions.store().in_realm("default");
+        let live = || store.pick(|_, row| !row["user"].is_null()).len();
+        for _ in 0..200 {
+            if live() == wanted {
+                return;
+            }
+            a_moment().await;
+        }
+        assert_eq!(live(), wanted);
+    }
+
     async fn stop(self) {
         for one in &self.serving {
             one.abort();
@@ -431,6 +444,10 @@ impl Run {
         self.code("c", json!({ "id_token": token }));
         browser.ask(self, "GET", &self.back("", &sent, "c")).await
     }
+}
+
+async fn a_moment() {
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
 }
 
 async fn signs_in_and_once(units: bool) {

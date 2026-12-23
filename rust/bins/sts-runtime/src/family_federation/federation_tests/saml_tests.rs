@@ -4,7 +4,8 @@
 #![allow(clippy::unwrap_used)] // tests
 
 //! A sign-in through a partner that answers with an assertion, over HTTP:
-//! SAML 2.0, SAML 1.1 and WS-Federation.
+//! SAML 2.0, SAML 1.1 and WS-Federation. Its helpers are no hot path, and
+//! being a test's they carry no span.
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;

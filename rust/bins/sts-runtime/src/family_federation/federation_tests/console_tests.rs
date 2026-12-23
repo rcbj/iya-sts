@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! What the console reads and does, through `/admin-api` over loopback
-//! HTTP: every answer passes the model on its way out.
+//! HTTP: every answer passes the model on its way out. Its helper
+//! is on no hot path, and being a test's it carries no span.
 
 use super::*;
 

@@ -469,11 +469,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "UNTIL FILLED: no WS-Federation clean-up at a sign-out.",
     ),
     (
-        "crates/sts-logout/src/wiring.rs|FederationSloPort for Unported",
-        "render_partner_logouts",
-        "UNTIL FILLED: no partner is told of a sign-out.",
-    ),
-    (
         "crates/sts-logout/src/wiring.rs|OAuth2Port for Unported",
         "outstanding_codes_for drop_code",
         "UNTIL FILLED: a sign-out drops no outstanding code.",
@@ -717,8 +712,16 @@ const UNFILLED: &[(&str, &str)] = &[
         "the register is named as it is made; without one GNAP reads the application as gone and ends its grants",
     ),
     (
-        "crates/sts-store/src/live_directory.rs|tell",
-        "the observer is set as the runtime is built; without one a write is not announced, and is written all the same",
+        "crates/sts-logout/src/wiring.rs|can_tell_partner",
+        "filled with the federation family: without it the answer is that no partner can be told, and why",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|partner_logout_for",
+        "the same answer; the session here ends all the same",
+    ),
+    (
+        "crates/sts-logout/src/wiring.rs|render_partner_logouts",
+        "nothing is drawn for partners that nobody named",
     ),
     (
         "bins/sts-runtime/src/application_documents.rs|sp_metadata",

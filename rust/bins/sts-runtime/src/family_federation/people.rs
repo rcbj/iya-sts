@@ -119,7 +119,10 @@ impl Federation {
             let (claims, handle, rt) =
                 (claims.clone(), claim.handle.clone(), rt.clone());
             unit::after_commit(move || {
-                rt.spawn(async move { claims.release(&handle).await });
+                let _in = rt.enter();
+                unit::background("the claim of who is written", async move {
+                    claims.release(&handle).await
+                });
             });
             let (claims, handle) = (deps.claims.clone(), claim.handle);
             unit::compensate(move || async move {

@@ -48,8 +48,8 @@ pub(super) fn no(code: ErrorCode, why: impl Into<String>) -> No {
     }
 }
 
-// Hot paths, constructors: no spans.
 impl No {
+    // A hot path, a constructor: no span.
     pub fn called(self, what: &str) -> No {
         No {
             what: what.to_string(),
@@ -57,6 +57,7 @@ impl No {
         }
     }
 
+    // A hot path, a constructor: no span.
     pub fn with(self, status: StatusCode) -> No {
         No { status, ..self }
     }
@@ -150,6 +151,7 @@ impl Turn<'_> {
     }
 
     // `relationshipFor()`.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn signs_out_here(&mut self) -> Result<Record, No> {
         if !self.fed.enabled() {
             let why = "federation.enabled is off";

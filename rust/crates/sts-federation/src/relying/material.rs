@@ -526,8 +526,9 @@ mod tests {
             assert!(sts_xml::dom::Document::parse(&xml).is_ok(), "{xml}");
             assert!(xml.contains("https://sts/federation/acs/p"), "{xml}");
             assert!(!xml.contains("a<b"), "{xml}");
-            // Nothing here answers a sign-out in this protocol.
-            assert!(!xml.contains("Logout"), "{xml}");
+            // SAML 2.0 alone has a sign-out to publish, on two bindings.
+            let slo = xml.matches("<md:SingleLogoutService").count();
+            assert_eq!(slo, if protocol == "saml2" { 2 } else { 0 }, "{xml}");
             for one in holds {
                 assert!(xml.contains(one), "{protocol}: {one}");
             }

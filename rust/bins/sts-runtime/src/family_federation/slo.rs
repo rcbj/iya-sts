@@ -118,7 +118,7 @@ impl Turn<'_> {
             "saml2" if has("SAMLRequest") => self.asked(&record, &params),
             "saml2" if has("SAMLResponse") => self.answered(&record, &params),
             "wsfed" if cleanup && posted => self.confirmed(&record, &params),
-            "wsfed" if cleanup => self.to_confirm(&record, &params),
+            "wsfed" if cleanup => self.confirmation(&record, &params),
             "oidc" if !posted && params.contains_key("state") => {
                 self.returned(&record, sent(&params, "state"))
             }
@@ -421,7 +421,7 @@ impl Turn<'_> {
             verdict.sub,
             None,
         )
-        .map_err(|e| self.failed(&e.to_string()))?;
+        .map_err(|e| self.failed(e.to_string()))?;
         let signer = self.fed.xml_signer().map_err(|e| self.failed(&e))?;
         let (its, relay) = (record.clone(), asked.relay.to_string());
         let target = self
@@ -592,7 +592,7 @@ impl Turn<'_> {
 
     // `wsfedConfirmation()`: anybody's page can send a browser here, so the
     // person is asked.
-    fn to_confirm(
+    fn confirmation(
         &mut self,
         record: &Record,
         params: &Sent,
