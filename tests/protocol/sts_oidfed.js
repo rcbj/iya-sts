@@ -945,7 +945,25 @@ async function test() {
     });
   }
 
-  assert.ok(checks >= 31, "only " + checks + " checks ran");
+  // An OP nobody can resolve to the Trust Anchor is no OP.
+  const STRANGER = "oidfed-stranger";
+  await ok(base + "/admin-api/federation/create", { id: STRANGER,
+    role: "service-provider", protocol: "oidc",
+    peer: "https://op.nowhere.invalid" }, "created the relationship");
+  await ok(base + "/admin-api/federation/set", { id: STRANGER,
+    field: "fedTrustAnchor", value: anchorId }, "named the Trust Anchor");
+  await ok(base + "/admin-api/federation/enable", { id: STRANGER },
+           "enabled the relationship");
+  const refused = await hop("GET", base + "/federation/login/" + STRANGER);
+  check("a sign-in through an OP with no Trust Chain to the anchor is a " +
+        "502, and the browser is sent nowhere", function () {
+    assert.strictEqual(refused.status, HttpStatus.BAD_GATEWAY, refused.text
+      .slice(0, 300));
+    assert.ok(!refused.location, refused.location);
+    assert.ok(!/STS-[A-Z]+-[0-9]{4}/.test(refused.text));
+  });
+
+  assert.ok(checks >= 32, "only " + checks + " checks ran");
   log.info(checks + " check(s) passed.");
   log.info("Test completed successfully.");
   log.debug("Leaving test().");
