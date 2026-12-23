@@ -100,6 +100,7 @@
   "delegation.statusValue": "{value, select, active {Active} suspended {Suspended} expired {Expired} revoked {Revoked} other {{value}}}",
   "delegation.expires": "Expires",
   "delegation.oneHeading": "One delegation",
+  "delegation.unnamed": "Open a delegation from the list.",
   "delegation.suspend": "Suspend",
   "delegation.resume": "Resume",
   "delegation.notYours": "You did not suspend this, so an administrator resumes it.",

@@ -34,7 +34,7 @@
 // A library. It registers no route.
 // ---------------------------------------------------------------------------
 
-import nodeCrypto = require('crypto');
+import stsCrypto = require('./crypto');
 import helpers = require('./helpers');
 import realms = require('./realms');
 import errorCodes = require('./error_codes');
@@ -301,7 +301,7 @@ class AgentNotices {
       });
       const at = now();
       this.makeRoom(person);
-      const id = nodeCrypto.randomUUID();
+      const id = stsCrypto.randomUuid();
       store.put(id, { id: id, person: person, kind: given.kind,
         ref: String(given.ref || '').slice(0, TEXT_CAP), values: values,
         at: at });

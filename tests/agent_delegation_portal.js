@@ -37,6 +37,7 @@ const delegations = require('../common/agent_delegations');
 const sessions = require('../common/agent_sessions');
 const signals = require('../ssf/agent_signals');
 const errorCodes = require('../common/error_codes');
+const HttpStatus = require('../common/http_status');
 const PortalProperties = require('../portal/properties');
 const portal = require('../portal/portal_agent_delegations');
 
@@ -99,7 +100,7 @@ function door() {
     })[0];
     const schema = method === 'GET' ? op.query : op.body;
     const read = schema.safeParse(given || {});
-    last = { status: 400, body: null, code: 'the model' };
+    last = { status: HttpStatus.BAD_REQUEST, body: null, code: 'the model' };
     if (read.success) {
       const input = { query: method === 'GET' ? read.data : {},
                       body: method === 'GET' ? {} : read.data };
@@ -135,9 +136,9 @@ function granting(t, ask, alice, bob) {
   const agent = agentOf(alice, 'grant ' + RUN);
   const forged = ask(alice, 'POST', LIST, terms(agent, {
     delegator: bob.dn, sponsor: bob.dn }));
-  const made = forged.status === 200 ? forged :
+  const made = forged.status === HttpStatus.OK ? forged :
     ask(alice, 'POST', LIST, terms(agent));
-  t.equal(made.status, 200, '1. a person grants a delegation',
+  t.equal(made.status, HttpStatus.OK, '1. a person grants a delegation',
     JSON.stringify(made));
   const row = delegations.read(made.body.id).relationship;
   t.check(row.delegator === alice.dn && row.sponsor === alice.dn &&
@@ -151,10 +152,11 @@ function granting(t, ask, alice, bob) {
     String(days));
   const endless = terms(agentOf(alice, 'endless ' + RUN));
   delete endless.expiresInDays;
-  t.equal(ask(alice, 'POST', LIST, endless).status, 400,
+  t.equal(ask(alice, 'POST', LIST, endless).status, HttpStatus.BAD_REQUEST,
     '1. no expiry is refused');
   t.equal(ask(alice, 'POST', LIST, Object.assign(endless,
-    { expiresInDays: 366 })).status, 400, '1. and so is over a year');
+    { expiresInDays: 366 })).status, HttpStatus.BAD_REQUEST,
+  '1. and so is over a year');
   log.debug('Leaving granting().');
   return made.body.id;
 }
@@ -171,12 +173,14 @@ function owning(t, ask, alice, bob, id) {
     'active', '2. and so is a read');
   const missing = ask(bob, 'GET', ONE, { id: nodeCrypto.randomUUID() });
   const theirs = ask(bob, 'GET', ONE, { id: id });
-  t.check(theirs.status === 404 && theirs.code === 'STS-AGENT-0411' &&
+  t.check(theirs.status === HttpStatus.NOT_FOUND &&
+    theirs.code === 'STS-AGENT-0411' &&
     JSON.stringify(theirs) === JSON.stringify(missing),
   '2. somebody else\'s reads like one that is not there',
   JSON.stringify(theirs));
   ['suspend', 'revoke', 'resume'].forEach(function (action) {
-    t.equal(ask(bob, 'POST', ONE, { id: id, action: action }).status, 404,
+    t.equal(ask(bob, 'POST', ONE, { id: id, action: action }).status,
+      HttpStatus.NOT_FOUND,
       '2. nor can they ' + action + ' it');
   });
   t.equal(delegations.read(id).relationship.status, 'active',
@@ -201,7 +205,8 @@ function changing(t, ask, alice, id) {
   act('suspend');
   delegations.suspend(id, { actor: ADMIN, through: 'management' });
   const denied = act('resume');
-  t.check(denied.status === 403 && denied.code === 'STS-AGENT-0413' &&
+  t.check(denied.status === HttpStatus.FORBIDDEN &&
+    denied.code === 'STS-AGENT-0413' &&
     delegations.read(id).relationship.status === 'suspended',
   '3. a person does not resume what an administrator suspended',
   JSON.stringify(denied));
@@ -212,7 +217,7 @@ function changing(t, ask, alice, id) {
   agents.act('resume', { id: agentId }, ADMIN);
   t.equal(delegations.read(id).relationship.status, 'suspended',
     'fixture: the agent\'s suspension stays on the relationship');
-  t.equal(act('resume').status, 403,
+  t.equal(act('resume').status, HttpStatus.FORBIDDEN,
     '3. nor what the agent\'s own suspension suspended');
   const history = delegations.read(id).relationship.history;
   t.equal(history.map(function (one) {
@@ -229,6 +234,11 @@ function changing(t, ask, alice, id) {
   t.check(history[0].actor === alice.name && history[4].actor === ADMIN,
     '4. who is the person, or the administrator',
     JSON.stringify(history));
+  const unnamed = ask(alice, 'GET', ONE, {});
+  t.check(unnamed.status === HttpStatus.OK &&
+    unnamed.body.kind === 'delegation' && unnamed.body.delegation === null &&
+    !unnamed.body.onward.length,
+    '4. no id is an empty page', JSON.stringify(unnamed.body));
   const seen = JSON.stringify(ask(alice, 'GET', ONE, { id: id }).body);
   t.check(seen.indexOf(ADMIN) < 0,
     '4. the portal does not name the administrator', seen);
@@ -254,7 +264,8 @@ function ending(t, ask, alice) {
     sponsor: alice.dn, parent: top.body.id, scopes: ['openid'],
     audiences: [AUDIENCE] });
   const other = ask(alice, 'POST', LIST, terms(b));
-  t.check(top.status === 200 && child.ok === true && other.status === 200,
+  t.check(top.status === HttpStatus.OK && child.ok === true &&
+    other.status === HttpStatus.OK,
     'fixture: a chain of two, and the child\'s own delegation',
     JSON.stringify([top, child, other]));
   const open = function (agent, id) {
@@ -320,7 +331,7 @@ function refusing(t, ask, alice) {
   } finally {
     PortalProperties.DELEGATIONS_MAX = real;
   }
-  t.equal(ask(alice, 'POST', LIST, terms(agent)).status, 200,
+  t.equal(ask(alice, 'POST', LIST, terms(agent)).status, HttpStatus.OK,
     '5. and with room it is granted');
   log.debug('Leaving refusing().');
 }

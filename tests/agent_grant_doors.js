@@ -57,6 +57,7 @@ function childMain() {
   const OUT = process.env.AGD_OUT;
   const http = require('http');
   const nodeCrypto = require('crypto');
+  const HttpStatus = require(ROOT_DIR + '/common/http_status');
   const findings = [];
   function note(ok, what, detail) {
     findings.push({ ok: !!ok, what: what,
@@ -185,6 +186,8 @@ function childMain() {
         oauthSamlAssertionSigningCertificate: samlCert.certPem } });
     applications.createApplication({ identifier: 'agd-tool-' + stamp,
       protocols: ['oauth2'], fields: { oauthClientId: ['agd-tool-' + stamp],
+        oauthClientSecret: 'secret-agd-tool-' + stamp,
+        oauthTokenEndpointAuthMethod: 'client_secret_post',
         oauthAudience: [AUDIENCE] } });
     const agentOf = function (name) {
       const client = clientOf(name);
@@ -256,13 +259,14 @@ function childMain() {
     for (const name of Object.keys(bearer)) {
       const ordinary = await bearer[name](plain, {
         sts_agent: bearerAgent.urn, relationshipId: 'invented' });
-      note(ordinary.status === 200 && !!ordinary.json.refresh_token &&
+      note(ordinary.status === HttpStatus.OK && !!ordinary.json.refresh_token &&
         claimsOf(ordinary).sts_agent === undefined &&
         claimsOf(ordinary).relationshipId === undefined,
       '1. ' + name + ': an ordinary client is issued a token, and no ' +
       'agent claim the assertion wrote', brief(ordinary));
       const none = await bearer[name](bearerAgent.client);
-      note(refusedAs(none, 400, 'invalid_grant'), '1. ' + name +
+      note(refusedAs(none, HttpStatus.BAD_REQUEST, 'invalid_grant'),
+        '1. ' + name +
         ': an agent with no delegation from the person is refused',
       brief(none));
     }
@@ -272,12 +276,12 @@ function childMain() {
         subject: 'invented', actor: 'invented', sessionId: 'invented',
         operations: 'invented' });
       const claims = claimsOf(got);
-      note(got.status === 200 && claims.scope === READ &&
+      note(got.status === HttpStatus.OK && claims.scope === READ &&
         [].concat(claims.aud).join() === AUDIENCE &&
         claims.sts_agent === bearerAgent.urn && !got.json.refresh_token,
       '1. ' + name + ': with a delegation it gets the overlap, named as ' +
       'the agent\'s, and no refresh token', brief(got));
-      note(got.status === 200 &&
+      note(got.status === HttpStatus.OK &&
         JSON.stringify(claims).indexOf('invented') < 0,
       '1. ' + name + ': the assertion states nothing of the delegation',
       brief(got));
@@ -310,13 +314,14 @@ function childMain() {
     delegate(asking, { approval: 'ciba' });
     for (const asked of ['access_token', 'wag', 'id-jag']) {
       const got = await exchange(asking.client, asked);
-      note(refusedAs(got, 400, 'invalid_request'), '2. a delegation that ' +
+      note(refusedAs(got, HttpStatus.BAD_REQUEST, 'invalid_request'),
+        '2. a delegation that ' +
         'requires an approval refuses a ' + asked + ' without one',
       brief(got));
     }
     for (const name of Object.keys(bearer)) {
       const got = await bearer[name](asking.client);
-      note(refusedAs(got, 400, 'invalid_grant'),
+      note(refusedAs(got, HttpStatus.BAD_REQUEST, 'invalid_grant'),
         '2. ' + name + ': and an assertion grant', brief(got));
     }
     note(coded('STS-AGENT-0353') === 2, '2. those two are recorded under ' +
@@ -328,7 +333,7 @@ function childMain() {
     alice = await personToken();
     for (const asked of ['wag', 'id-jag']) {
       const got = await exchange(renewing.client, asked);
-      note(got.status === 200 && claimsOf(got).scope === READ &&
+      note(got.status === HttpStatus.OK && claimsOf(got).scope === READ &&
         !got.json.refresh_token, '3. a ' + asked + ' is issued to an ' +
         'agent with a delegation, and is not renewable', brief(got));
     }
@@ -336,31 +341,32 @@ function childMain() {
     const apart = { agent_session: 'no-such-session' };
     for (const asked of ['access_token', 'wag', 'id-jag']) {
       const got = await exchange(renewing.client, asked, apart);
-      note(refusedAs(got, 400, 'invalid_request'), '3. what the exchange ' +
+      note(refusedAs(got, HttpStatus.BAD_REQUEST, 'invalid_request'),
+        '3. what the exchange ' +
         'refuses, a ' + asked + ' is refused', brief(got));
     }
     note(coded('STS-AGENT-0108') === 3, '3. each is recorded under ' +
       'STS-AGENT-0108', coded('STS-AGENT-0108'));
     const hidden = await exchange(renewing.client, 'access_token',
       { exchange_semantics: 'impersonation' });
-    note(refusedAs(hidden, 400, 'invalid_request') &&
+    note(refusedAs(hidden, HttpStatus.BAD_REQUEST, 'invalid_request') &&
       coded('STS-AGENT-0112') === 1, '3. an impersonation the delegation ' +
       'does not allow is refused', brief(hidden));
     const first = await exchange(renewing.client, 'refresh_token');
-    note(first.status === 200 && !!first.json.refresh_token &&
+    note(first.status === HttpStatus.OK && !!first.json.refresh_token &&
       claimsOf(first).scope === READ &&
       claimsOf(first).relationshipId === relationship,
     '3. an exchange may issue a refresh token', brief(first));
     const wider = await as(renewing.client, { grant_type: 'refresh_token',
       refresh_token: first.json.refresh_token, scope: READ + ' ' + WRITE });
-    note(refusedAs(wider, 400, 'invalid_scope'),
+    note(refusedAs(wider, HttpStatus.BAD_REQUEST, 'invalid_scope'),
       '3. a refresh asking wider than the delegation is refused',
       brief(wider));
     const second = await as(renewing.client, { grant_type: 'refresh_token',
       refresh_token: first.json.refresh_token });
     const before = claimsOf(first);
     const after = claimsOf(second);
-    note(second.status === 200 && after.scope === READ &&
+    note(second.status === HttpStatus.OK && after.scope === READ &&
       after.relationshipId === relationship &&
       after.situation === before.situation && !!after.situation &&
       after.subject === before.subject && after.actor === before.actor &&
@@ -371,7 +377,7 @@ function childMain() {
     delegations.revoke(relationship);
     const gone = await as(renewing.client, { grant_type: 'refresh_token',
       refresh_token: next });
-    note(refusedAs(gone, 400, 'invalid_grant'),
+    note(refusedAs(gone, HttpStatus.BAD_REQUEST, 'invalid_grant'),
       '3. and none is issued once the delegation is revoked', brief(gone));
 
     // --- 3b. An agent acting for an agent, on the row between the two.
@@ -394,14 +400,14 @@ function childMain() {
     const heldBy = async function (agent, name) {
       alice = await personToken(name);
       const got = await exchange(agent.client, 'access_token');
-      note(got.status === 200, 'fixture: a token held by an agent',
+      note(got.status === HttpStatus.OK, 'fixture: a token held by an agent',
         brief(got));
       return { subject_token: got.json.access_token };
     };
     const onward = await heldBy(parent);
     const passed = await exchange(child.client, 'access_token', onward);
     const nested = claimsOf(passed);
-    note(passed.status === 200 && nested.relationshipId === below &&
+    note(passed.status === HttpStatus.OK && nested.relationshipId === below &&
       nested.situation === 'agent-for-agent' && nested.scope === READ &&
       (nested.act || {}).sub === child.urn &&
       ((nested.act || {}).act || {}).sub === parent.urn,
@@ -413,25 +419,27 @@ function childMain() {
       child.urn), '3b. and only for the person the chain begins with');
     const other = await exchange(child.client, 'access_token',
       await heldBy(beside));
-    note(refusedAs(other, 400, 'invalid_request'),
+    note(refusedAs(other, HttpStatus.BAD_REQUEST, 'invalid_request'),
       '3b. a token an agent that did not delegate to it holds is refused',
       brief(other));
     const foreign = await exchange(child.client, 'access_token', {
       subject_token: jwtFor({ relationshipId: above, sid: 's-' + stamp }) });
-    note(refusedAs(foreign, 400, 'invalid_request'), '3b. a relationship ' +
+    note(refusedAs(foreign, HttpStatus.BAD_REQUEST, 'invalid_request'),
+      '3b. a relationship ' +
       'named by a token this service did not sign is not used',
     brief(foreign));
     delegate(parent, { delegator: bobDn, sponsor: bobDn, depth: 2,
       delegates: [child.urn] });
     const bobs = await exchange(child.client, 'access_token',
       await heldBy(parent, BOB));
-    note(refusedAs(bobs, 400, 'invalid_request'), '3b. a delegation made ' +
+    note(refusedAs(bobs, HttpStatus.BAD_REQUEST, 'invalid_request'),
+      '3b. a delegation made ' +
       'under one person\'s is not used for another\'s token', brief(bobs));
     const again = await heldBy(parent);
     delegations.revoke(above);
     const ended = await exchange(child.client, 'access_token', again);
-    note(refusedAs(ended, 400, 'invalid_request') ||
-      refusedAs(ended, 400, 'invalid_grant'),
+    note(refusedAs(ended, HttpStatus.BAD_REQUEST, 'invalid_request') ||
+      refusedAs(ended, HttpStatus.BAD_REQUEST, 'invalid_grant'),
     '3b. revoking the first delegation refuses the second agent',
     brief(ended));
 
@@ -467,11 +475,13 @@ function childMain() {
     const INVALID = /invalid_client|unauthorized_client/;
     for (const name of Object.keys(doors)) {
       const got = await doors[name]();
-      note(got.status < 400, '4. ' + name + ': an active credential is ' +
+      note(got.status < HttpStatus.BAD_REQUEST,
+        '4. ' + name + ': an active credential is ' +
         'served', brief(got));
     }
     const open = await send('GET', authorize);
-    note(open.status < 400, '4. the authorization endpoint serves it',
+    note(open.status < HttpStatus.BAD_REQUEST,
+      '4. the authorization endpoint serves it',
       open.status);
     const issued = agents.list({ agent: stopped.id }).agent.credentials[0];
     agents.act('suspendCredential', { id: stopped.id,
@@ -479,7 +489,8 @@ function childMain() {
     const counted = coded('STS-AGENT-0161');
     for (const name of Object.keys(doors)) {
       const got = await doors[name]();
-      note(got.status >= 400 && INVALID.test(String(got.json.error)) &&
+      note(got.status >= HttpStatus.BAD_REQUEST &&
+        INVALID.test(String(got.json.error)) &&
         got.text.indexOf('STS-') < 0,
       '4. ' + name + ': a suspended credential is refused', brief(got));
     }
@@ -487,10 +498,11 @@ function childMain() {
     const looked = await send('POST', '/oauth2/introspect', Object.assign({
       token: alice.json.access_token }, secret),
     'application/token-introspection+jwt');
-    note(looked.status === 401 && looked.json.error === 'invalid_client',
+    note(looked.status === HttpStatus.UNAUTHORIZED &&
+      looked.json.error === 'invalid_client',
       '4. introspection: a suspended credential is refused', brief(looked));
     const shut = await send('GET', authorize);
-    note(shut.status >= 400 && !shut.location,
+    note(shut.status >= HttpStatus.BAD_REQUEST && !shut.location,
       '4. the authorization endpoint refuses it, and does not redirect',
       shut.status + ' ' + shut.location);
     note(coded('STS-AGENT-0161') === counted + 6,
@@ -498,7 +510,7 @@ function childMain() {
       counted + ' then ' + coded('STS-AGENT-0161'));
     const given = await send('POST', '/oauth2/revoke', Object.assign({
       token: 'nothing' }, secret));
-    note(given.status === 200, '4. revoking a token stays possible',
+    note(given.status === HttpStatus.OK, '4. revoking a token stays possible',
       brief(given));
 
     // --- 5. A person's grant to an agent's own client.
@@ -582,7 +594,8 @@ function childMain() {
     const own = agentOf('own');
     for (const name of Object.keys(approved)) {
       const plainly = await (await approved[name](plain))();
-      note(plainly.status === 200 && !claimsOf(plainly).relationshipId,
+      note(plainly.status === HttpStatus.OK &&
+        !claimsOf(plainly).relationshipId,
         '5. ' + name + ': an ordinary client is served as before',
         brief(plainly));
       const before398 = coded('STS-AGENT-0398');
@@ -596,7 +609,8 @@ function childMain() {
       const redeem = await approved[name](own.client);
       delegations.revoke(passing);
       const none = await redeem();
-      note(refusedAs(none, 400, 'invalid_grant'), '5. ' + name +
+      note(refusedAs(none, HttpStatus.BAD_REQUEST, 'invalid_grant'),
+        '5. ' + name +
         ': approved, and refused once the delegation is gone', brief(none));
       const held = delegate(own);
       alice = await personToken();
@@ -604,20 +618,22 @@ function childMain() {
       const again = name === 'an authorization code'
         ? await approved[name](own.client) : redeem;
       const got = await again();
-      note(got.status === 200 && !!model.relationshipId &&
+      note(got.status === HttpStatus.OK && !!model.relationshipId &&
         told(claimsOf(got)) === told(model) && !got.json.id_token,
       '5. ' + name + ': with one it is the exchange\'s token' +
         (again === redeem ? ', and the refusal spent nothing' : ''),
       brief(got) + ' exchange: ' + told(model));
       const renewed = await as(own.client, { grant_type: 'refresh_token',
         refresh_token: got.json.refresh_token });
-      note(renewed.status === 200 && told(claimsOf(renewed)) === told(model),
+      note(renewed.status === HttpStatus.OK &&
+        told(claimsOf(renewed)) === told(model),
         '5. ' + name + ': and is renewed as the same', brief(renewed));
       delegations.revoke(held);
       const late = await as(own.client, { grant_type: 'refresh_token',
         refresh_token: renewed.json.refresh_token ||
           got.json.refresh_token });
-      note(refusedAs(late, 400, 'invalid_grant'), '5. ' + name +
+      note(refusedAs(late, HttpStatus.BAD_REQUEST, 'invalid_grant'),
+        '5. ' + name +
         ': not once the delegation is revoked', brief(late));
     }
     const undelegated = await pushed(own.client);
@@ -662,7 +678,7 @@ function childMain() {
     credentials.agentStore = real;
     note(unread.every(function (one) {
       return !!one.why && !one.claims.sub;
-    }) && asked503.status === 503 && !!unasked,
+    }) && asked503.status === HttpStatus.SERVICE_UNAVAILABLE && !!unasked,
     '5. a register that cannot be read issues nothing, pushed or asked for',
     JSON.stringify(unread) + brief(asked503));
 
@@ -684,7 +700,7 @@ function childMain() {
       await bearer['RFC 7522'](unlisted.client),
       await (await approved['a device code'](unlisted.client))()];
     note(byDoor.every(function (one) {
-      return one.status === 400 && !one.json.access_token;
+      return one.status === HttpStatus.BAD_REQUEST && !one.json.access_token;
     }), '5. a resource the delegation does not list is refused by an ' +
       'exchange, an assertion grant and a person\'s grant alike',
     byDoor.map(brief).join(' | '));
@@ -700,7 +716,7 @@ function childMain() {
     front.status + ' ' + front.location);
     const typed = await as(own.client, { grant_type: 'password',
       username: ALICE, password: 'x', scope: READ, resource: AUDIENCE });
-    note(refusedAs(typed, 400, 'invalid_grant') &&
+    note(refusedAs(typed, HttpStatus.BAD_REQUEST, 'invalid_grant') &&
       /their delegation/.test(typed.text), '5. nor for the person\'s password',
     brief(typed));
     const later = clientOf('later');
@@ -713,14 +729,15 @@ function childMain() {
     const stale = await as(later, { grant_type: 'refresh_token',
       refresh_token: early.json.refresh_token });
     note(!!early.json.refresh_token &&
-      refusedAs(stale, 400, 'invalid_grant'), '5. a refresh token from ' +
+      refusedAs(stale, HttpStatus.BAD_REQUEST, 'invalid_grant'),
+        '5. a refresh token from ' +
       'before the client was an agent\'s names no delegation, and is refused',
     brief(stale));
     const hostClient = clientOf('hostonly');
     hosts.create({ administrator: true, name: 'agd', realm: 'example' },
       { displayName: 'host only', owners: [dn], clientId: hostClient });
     const hosted = await (await approved['a device code'](hostClient))();
-    note(hosted.status === 200 && !claimsOf(hosted).relationshipId,
+    note(hosted.status === HttpStatus.OK && !claimsOf(hosted).relationshipId,
       '5. a person still signs an agent host in by the device grant',
       brief(hosted));
 
@@ -733,7 +750,8 @@ function childMain() {
     for (const client of [own.client, rival.client]) {
       const got = await exchange(client, 'access_token');
       note(!!self.json.access_token &&
-        refusedAs(got, 400, 'invalid_request'), '5. an agent\'s own token ' +
+        refusedAs(got, HttpStatus.BAD_REQUEST, 'invalid_request'),
+          '5. an agent\'s own token ' +
         'is not a subject token, for ' + client.split('-')[1],
       brief(got));
     }
@@ -788,6 +806,25 @@ function childMain() {
         name, was + ' ' + is + ' ' + brief(made.got));
       delegations.revoke(row);
     }
+    // The person's own token, at the tool it is for and at another. The
+    // signed answer is the one that authenticates its caller (RFC 9701).
+    const mine = await personToken();
+    const shownTo = async function (client) {
+      const r = await send('POST', '/oauth2/introspect', {
+        token: mine.json.access_token, client_id: client,
+        client_secret: 'secret-' + client },
+      'application/token-introspection+jwt');
+      const said = r.status === HttpStatus.OK ? JSON.parse(Buffer.from(
+        r.text.split('.')[1], 'base64url')) : {};
+      return said.aud === client ? JSON.stringify(said.token_introspection)
+        : r.status + ' ' + r.text;
+    };
+    const atIts = await shownTo('agd-tool-' + stamp);
+    const atOther = await shownTo(clientOf('far'));
+    note(JSON.parse(atIts).active === true &&
+      atOther === '{"active":false}', '6. the person\'s own token is ' +
+      'active at the tool it is for, and not at another',
+    atIts.slice(0, 200) + ' ' + atOther);
     // What the person has lost since is off the token, and a token with
     // nothing left is not active.
     const keeper = agentOf('keeper');
@@ -865,7 +902,7 @@ async function run(t) {
   } catch (e) {
     log.debug('Caught in run(): ' + ((e && e.message) || e));
   }
-  if (t.check(Array.isArray(findings) && findings.length >= 103,
+  if (t.check(Array.isArray(findings) && findings.length >= 106,
     'the child process reported every finding',
     'exit ' + result.status + ' ' + (findings || []).length + ' ' +
       String(result.stderr || '').slice(-800)) || findings) {

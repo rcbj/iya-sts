@@ -24,6 +24,7 @@ delete process.env.CONFIG_FILE;
 
 const nodeCrypto = require('crypto');
 const errorCodes = require('../common/error_codes');
+const HttpStatus = require('../common/http_status');
 const api = require('../mgmt-api/agent_evidence_api');
 const mail = require('../common/mail');
 const { gated } = require('./tools/agent_callers');
@@ -244,10 +245,10 @@ function address(t) {
   }), res).then(function () {
     const body = jsonOf(res);
     const text = String(res.body || '');
-    const refused = res.statusCode === 400 && body &&
+    const refused = res.statusCode === HttpStatus.BAD_REQUEST && body &&
       body.ok === false && sentence(body) === ADDRESS &&
       codeOf(res) === ADDRESS_CODE;
-    const ignored = res.statusCode === 200 && body &&
+    const ignored = res.statusCode === HttpStatus.OK && body &&
       body.ok === true;
     t.check((refused || ignored) && clean(text) &&
       text.indexOf(MAILBOX) < 0 && uncached(res),
@@ -267,7 +268,7 @@ function revealed(t) {
   const work = post(OFFER, fields(), offered).then(function () {
     const body = jsonOf(offered);
     const id = body && body.offerId;
-    t.check(offered.statusCode === 200 && body && body.ok === true &&
+    t.check(offered.statusCode === HttpStatus.OK && body && body.ok === true &&
       !!id && typeof body.expiresAt === 'number' &&
       !Object.prototype.hasOwnProperty.call(body, 'token') &&
       clean(offered.body) && uncached(offered),
@@ -285,7 +286,7 @@ function revealed(t) {
     const token = body && typeof body.token === 'string' ?
       body.token : '';
     const back = token && offered.body.indexOf(token) >= 0;
-    t.check(once.statusCode === 200 && body && body.ok === true &&
+    t.check(once.statusCode === HttpStatus.OK && body && body.ok === true &&
       token.length > 0 && back === false && clean(once.body) &&
       uncached(once),
       'reveal returns the token once, and the offer did not',
@@ -304,7 +305,8 @@ function revealed(t) {
     }
     const body = jsonOf(again);
     const back = echoed(again, token);
-    t.check(again.statusCode === 400 && body && body.ok === false &&
+    t.check(again.statusCode === HttpStatus.BAD_REQUEST &&
+      body && body.ok === false &&
       sentence(body) === NO_TOKEN && codeOf(again) === REVEAL_CODE &&
       back === false && clean(again.body) && uncached(again),
       'a second reveal does not return the token',
@@ -326,7 +328,7 @@ function submitted(t) {
   const work = post(OFFER, fields(), offered).then(function () {
     const body = jsonOf(offered);
     const id = body && body.offerId;
-    t.check(offered.statusCode === 200 && body && body.ok === true &&
+    t.check(offered.statusCode === HttpStatus.OK && body && body.ok === true &&
       !!id && uncached(offered),
       'a submit starts from an offer',
       'status=' + offered.statusCode);
@@ -340,7 +342,7 @@ function submitted(t) {
     }
     const body = jsonOf(once);
     token = body && typeof body.token === 'string' ? body.token : '';
-    t.check(once.statusCode === 200 && token.length > 0,
+    t.check(once.statusCode === HttpStatus.OK && token.length > 0,
       'the submit uses the revealed token',
       'len=' + token.length);
     if (!token) {
@@ -357,7 +359,7 @@ function submitted(t) {
     }
     const body = jsonOf(missing);
     const back = echoed(missing, token);
-    t.check(missing.statusCode === 400 && body &&
+    t.check(missing.statusCode === HttpStatus.BAD_REQUEST && body &&
       body.ok === false && sentence(body) === NAME_TEXT &&
       codeOf(missing) === TEXT_CODE && clean(missing.body) &&
       back === false && uncached(missing),
@@ -373,7 +375,7 @@ function submitted(t) {
     }
     const body = jsonOf(done);
     const back = echoed(done, token);
-    t.check(done.statusCode === 200 && body && body.ok === true &&
+    t.check(done.statusCode === HttpStatus.OK && body && body.ok === true &&
       body.text === TEXT && body.digest === DIGEST &&
       body.text !== DIGEST && clean(done.body) &&
       back === false && uncached(done),
@@ -390,7 +392,7 @@ function submitted(t) {
     }
     const body = jsonOf(again);
     const back = echoed(again, token);
-    t.check(again.statusCode === 400 && body &&
+    t.check(again.statusCode === HttpStatus.BAD_REQUEST && body &&
       body.ok === false && sentence(body) === SPENT_TEXT &&
       codeOf(again) === SPENT && clean(again.body) &&
       back === false && uncached(again),
@@ -410,7 +412,7 @@ function scopeList(t) {
     addresseeRole: 'operator'
   }), stranger).then(function () {
     const body = jsonOf(stranger);
-    t.check(stranger.statusCode === 403 && body &&
+    t.check(stranger.statusCode === HttpStatus.FORBIDDEN && body &&
       body.ok === false && sentence(body) === NEEDS_WRITE &&
       codeOf(stranger) === WRITE_CODE && clean(stranger.body) &&
       uncached(stranger),
@@ -419,7 +421,8 @@ function scopeList(t) {
     return post(OFFER, fields(), writer);
   }).then(function () {
     const body = jsonOf(writer);
-    t.check(writer.statusCode !== 403 && writer.statusCode === 200 &&
+    t.check(writer.statusCode !== HttpStatus.FORBIDDEN &&
+      writer.statusCode === HttpStatus.OK &&
       body && body.ok === true && clean(writer.body) &&
       uncached(writer),
       'admin:write offers the link',
@@ -447,7 +450,7 @@ function bearer(t) {
     authorization: 'Bearer ' + weak
   }).then(function () {
     const body = jsonOf(read);
-    t.check(read.statusCode === 403 && body &&
+    t.check(read.statusCode === HttpStatus.FORBIDDEN && body &&
       body.ok === false && sentence(body) === NEEDS_WRITE &&
       codeOf(read) === WRITE_CODE && clean(read.body) &&
       uncached(read),
@@ -458,7 +461,7 @@ function bearer(t) {
     });
   }).then(function () {
     const body = jsonOf(garbage);
-    t.check(garbage.statusCode === 403 && body &&
+    t.check(garbage.statusCode === HttpStatus.FORBIDDEN && body &&
       body.ok === false && sentence(body) === NEEDS_WRITE &&
       codeOf(garbage) === WRITE_CODE && clean(garbage.body) &&
       uncached(garbage),
@@ -517,7 +520,7 @@ async function holders(t) {
     const res = asCaller(made[what], ['owner:write']);
     await post(OFFER, fields(), res);
     const body = jsonOf(res);
-    t.check(res.statusCode === 200 && body && body.ok === true &&
+    t.check(res.statusCode === HttpStatus.OK && body && body.ok === true &&
       clean(res.body) && uncached(res),
       'the ' + what + ' offers without admin:write',
       'status=' + res.statusCode);
@@ -532,7 +535,8 @@ async function holders(t) {
   for (const [who, res] of barred) {
     await post(OFFER, fields(), res);
     const body = jsonOf(res);
-    t.check(res.statusCode === 403 && body && body.ok === false &&
+    t.check(res.statusCode === HttpStatus.FORBIDDEN &&
+      body && body.ok === false &&
       sentence(body) === NEEDS_WRITE && codeOf(res) === WRITE_CODE &&
       clean(res.body) && uncached(res),
       who + ' is not an owner or an operator',
@@ -563,7 +567,8 @@ async function derived(t) {
     const res = admin();
     await post(OFFER, fields(over), res);
     const body = jsonOf(res);
-    t.check(res.statusCode === 400 && body && body.ok === false &&
+    t.check(res.statusCode === HttpStatus.BAD_REQUEST &&
+      body && body.ok === false &&
       codeOf(res) === code && clean(res.body) && uncached(res),
       what, 'status=' + res.statusCode + ' code=' + codeOf(res));
   }
@@ -584,14 +589,15 @@ async function derived(t) {
   for (const [what, res] of forged) {
     await post(SUBMIT, { token: token, text: TEXT, actorDn: made.dn },
       res);
-    t.check(res.statusCode === 400 && codeOf(res) === ACTOR_CODE &&
+    t.check(res.statusCode === HttpStatus.BAD_REQUEST &&
+      codeOf(res) === ACTOR_CODE &&
       clean(res.body), what,
       'status=' + res.statusCode + ' code=' + codeOf(res));
   }
   const owner = asCaller(made.owner, ['owner:write']);
   await post(SUBMIT, { token: token, text: TEXT }, owner);
   const body = jsonOf(owner);
-  t.check(owner.statusCode === 200 && body && body.ok === true &&
+  t.check(owner.statusCode === HttpStatus.OK && body && body.ok === true &&
     body.addresseeRole === 'owner' && body.addresseeDn === made.dn &&
     body.realm === 'default',
     'the owner submits, and the role and the realm are the server\'s',
@@ -621,7 +627,7 @@ function readOnly(t) {
   const work = post(OFFER, fields(), offered).then(function () {
     const body = jsonOf(offered);
     id = body && body.offerId ? String(body.offerId) : '';
-    t.check(offered.statusCode === 200 && body && body.ok === true &&
+    t.check(offered.statusCode === HttpStatus.OK && body && body.ok === true &&
       !!id && uncached(offered),
       'the read-token offer is stored before anyone reveals it',
       'status=' + offered.statusCode);
@@ -635,7 +641,7 @@ function readOnly(t) {
     }
     const body = jsonOf(refusedReveal);
     const text = String(refusedReveal.body || '');
-    t.check(refusedReveal.statusCode === 403 && body &&
+    t.check(refusedReveal.statusCode === HttpStatus.FORBIDDEN && body &&
       body.ok === false && sentence(body) === NEEDS_WRITE &&
       codeOf(refusedReveal) === WRITE_CODE &&
       !Object.prototype.hasOwnProperty.call(body, 'token') &&
@@ -652,7 +658,7 @@ function readOnly(t) {
       return null;
     }
     const body = jsonOf(refusedSubmit);
-    t.check(refusedSubmit.statusCode === 403 && body &&
+    t.check(refusedSubmit.statusCode === HttpStatus.FORBIDDEN && body &&
       body.ok === false && sentence(body) === NEEDS_WRITE &&
       codeOf(refusedSubmit) === WRITE_CODE &&
       clean(refusedSubmit.body) && uncached(refusedSubmit),
@@ -667,7 +673,7 @@ function readOnly(t) {
     token = body && typeof body.token === 'string' ? body.token : '';
     const leaked = !!token &&
       String(refusedReveal.body || '').indexOf(token) >= 0;
-    t.check(once.statusCode === 200 && body && body.ok === true &&
+    t.check(once.statusCode === HttpStatus.OK && body && body.ok === true &&
       token.length > 0 && leaked === false && clean(once.body) &&
       uncached(once),
       'no token still reveals that offer once',
@@ -687,7 +693,7 @@ function readOnly(t) {
     const body = jsonOf(done);
     const back = echoed(done, token);
     const spent = String(refusedSubmit.body || '').indexOf(token) >= 0;
-    t.check(done.statusCode === 200 && body && body.ok === true &&
+    t.check(done.statusCode === HttpStatus.OK && body && body.ok === true &&
       body.text === TEXT && body.digest === DIGEST &&
       clean(done.body) && back === false && spent === false &&
       uncached(done),
