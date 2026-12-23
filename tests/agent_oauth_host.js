@@ -30,6 +30,8 @@ const ldap = require('../ldap/ldap_server');
 const hosts = require('../common/agent_hosts');
 const exchange = require('../oauth-oidc/agent_exchange');
 const workload = require('../oauth-oidc/agent_workload_grant');
+const renewal = require('../oauth-oidc/agent_renewal');
+const delegations = require('../common/agent_delegations');
 
 const log = require('bunyan').createLogger({
   name: 'agent_oauth_host',
@@ -41,6 +43,8 @@ const PERSON = 'uid=oauth-host-ada,ou=users,' + BASE;
 // Registered by register(): an agent the register does not hold, or that
 // is not active, is issued nothing (STS-AGENT-0302).
 let AGENT = '';
+// The stored delegation from PERSON to AGENT.
+let STORED = null;
 const CLIENT = 'oauth-host-3028';
 const HOST = 'host-oauth-3028';
 const EVIL = 'evil';
@@ -157,6 +161,7 @@ function exchangeInput(extra) {
     },
     scope: 'read',
     audiences: [PAY],
+    decision: { relationship: STORED },
     hostId: EVIL,
     host: EVIL,
     hosts: [{ id: EVIL }]
@@ -209,7 +214,7 @@ function attempt(fn) {
   return { thrown: thrown, result: result };
 }
 
-function install(server, previousHold) {
+function install(previousHold) {
   log.debug('Entering install().');
   hosts.hostForClient = function (clientId) {
     state.hostCalls.push(clientId);
@@ -219,17 +224,16 @@ function install(server, previousHold) {
     return state.answer;
   };
   // A non-empty host is recorded and is not a missing-host refusal.
-  // No second argument, or a blank one, still runs the real hold, so
+  // No host still runs the real hold, so
   // STS-AGENT-0215 stays a refusal.
-  server.agentGrantHold = function () {
+  renewal.hold = function () {
     const args = argsOf(arguments);
     state.holdCalls.push(args);
-    const named = args.length > 1 && typeof args[1] === 'string' &&
-      args[1].trim();
+    const named = typeof args[2] === 'string' && args[2].trim();
     if (named) {
       return null;
     }
-    return previousHold.apply(this, args);
+    return previousHold.apply(renewal, args);
   };
   exchange.evaluate = function () {
     const args = argsOf(arguments);
@@ -275,8 +279,8 @@ function oneHost(t, server) {
     state.hostCalls[0] === CLIENT &&
     state.hostCalls.indexOf(EVIL) < 0 &&
     state.hostCalls.indexOf(AGENT) < 0 &&
-    hold.length === 2 && hold[0] === AGENT && hold[1] === HOST &&
-    hold[1] !== EVIL && grantedResult &&
+    hold.length === 3 && hold[0] === AGENT && hold[1] === STORED.id &&
+    hold[2] === HOST && grantedResult &&
     grantedResult.applies === true &&
     grantedResult.refused === false &&
     grantedResult.code !== NO_HOST &&
@@ -307,11 +311,10 @@ function oneHost(t, server) {
       hosts: state.hostCalls, args: call.length, host: call[1],
       projected: projected
     }));
-  t.check(hold[1] === HOST && call[1] === HOST &&
-    hold[1] !== EVIL && call[1] !== EVIL &&
+  t.check(hold[2] === HOST && call[1] === HOST &&
     !hasClaim(input, 'hostId'),
     '4. a hostId on the grant and the exchange is not the argument',
-    detail({ hold: hold[1], evaluate: call[1] }));
+    detail({ hold: hold[2], evaluate: call[1] }));
   log.debug('Leaving oneHost().');
 }
 
@@ -335,8 +338,8 @@ function noneHost(t, server) {
   const hold = state.holdCalls[0] || [];
   const grantedResult = granted.result;
   t.check(!granted.thrown && state.hostCalls.length === 1 &&
-    state.hostCalls[0] === CLIENT && hold.length === 2 &&
-    hold[0] === AGENT && hold[1] === '' &&
+    state.hostCalls[0] === CLIENT && hold.length === 3 &&
+    hold[0] === AGENT && hold[2] === '' &&
     grantedResult && grantedResult.applies === true &&
     grantedResult.refused === true &&
     grantedResult.code === NO_HOST &&
@@ -433,8 +436,7 @@ function explicitHost(t, server) {
   const namedHold = state.holdCalls[0] || [];
   const namedResult = named.result;
   t.check(!named.thrown && state.hostCalls.length === 0 &&
-    namedHold.length === 2 && namedHold[1] === EXPLICIT &&
-    namedHold[1] !== EVIL && namedHold[1] !== HOST &&
+    namedHold.length === 3 && namedHold[2] === EXPLICIT &&
     namedResult && namedResult.applies === true &&
     namedResult.refused === false,
     '5. an explicit host is used, and hostForClient is not called',
@@ -448,7 +450,7 @@ function explicitHost(t, server) {
   const blankHold = state.holdCalls[0] || [];
   const blankResult = blank.result;
   t.check(!blank.thrown && state.hostCalls.length === 0 &&
-    blankHold.length === 2 && blankHold[1] === '' &&
+    blankHold.length === 3 && blankHold[2] === '' &&
     blankResult && blankResult.applies === true &&
     blankResult.refused === true &&
     blankResult.code === NO_HOST &&
@@ -615,6 +617,12 @@ function register(t) {
   AGENT = 'cn=' + id + ',ou=agents,' + BASE;
   t.check(on && on.ok === true && agents.lifecycleOf(AGENT) === 'active',
     'fixture: the agent is registered and active', JSON.stringify(on));
+  const granted = delegations.grant({ delegator: PERSON, delegate: AGENT,
+    sponsor: PERSON, scopes: ['read'], heldScopes: ['read'],
+    audiences: [PAY], expiresAt: '2099-01-01T00:00:00Z' });
+  STORED = granted.relationship;
+  t.check(granted.ok === true, 'fixture: the delegation is stored',
+    JSON.stringify(granted));
   log.debug('Leaving register().');
 }
 
@@ -625,9 +633,9 @@ function run(t) {
   const previousEvaluate = exchange.evaluate;
   const previousIssue = workload.issue;
   const server = serverOf();
-  const previousHold = server.agentGrantHold;
+  const previousHold = renewal.hold;
   try {
-    install(server, previousHold);
+    install(previousHold);
     oneHost(t, server);
     noneHost(t, server);
     noParty(t, server);
@@ -639,12 +647,12 @@ function run(t) {
     hosts.hostForClient = previousHost;
     exchange.evaluate = previousEvaluate;
     workload.issue = previousIssue;
-    delete server.agentGrantHold;
+    renewal.hold = previousHold;
   }
   t.check(hosts.hostForClient === previousHost &&
     exchange.evaluate === previousEvaluate &&
     workload.issue === previousIssue &&
-    server.agentGrantHold === previousHold,
+    renewal.hold === previousHold,
     '8. hostForClient, evaluate, issue and the hold are restored',
     'restored');
   log.debug('Leaving run().');

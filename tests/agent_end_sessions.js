@@ -34,47 +34,15 @@ delete process.env.CONFIG_FILE;
 const nodeCrypto = require('crypto');
 const sessions = require('../common/agent_sessions');
 const Agents = require('../common/agents').Agents;
+const registers = require('./tools/agent_session_registers');
 
 const log = require('bunyan').createLogger({
   name: 'agent_end_sessions',
   level: process.env.LOG_LEVEL || 'info'
 });
 
-// The delegate of each delegation opened here, by the delegation's id.
-const DELEGATES = {};
-
-function relation(id) {
-  log.debug('Entering relation().');
-  const out = { ok: true, relationship: { id: id, status: 'active',
-    delegate: 'urn:uuid:' + DELEGATES[id], delegator: 'uid=alice',
-    audiences: ['https://tools.example/' + id.slice(11)], scopes: [],
-    history: [], parent: '', expiresAt: '2099-01-01T00:00:00Z' } };
-  log.debug('Leaving relation().');
-  return out;
-}
-
-const LIVE = {
-  delegations: function () {
-    return { read: relation, liveById: relation };
-  },
-  agents: function () {
-    return {
-      lifecycleOf: function () {
-        return 'active';
-      },
-      issuanceRefusal: function () {
-        return null;
-      },
-      one: function () {
-        return null;
-      }
-    };
-  }
-};
-
 function open(agentId, label, opened) {
   log.debug('Entering open().');
-  DELEGATES['delegation-' + label] = agentId;
   const openedRow = sessions.open({
     agentId: agentId,
     delegationId: 'delegation-' + label,
@@ -338,9 +306,7 @@ function run(t) {
   const realList = sessions.list;
   const realTerminate = sessions.terminate;
   const realForAgent = sessions.forAgent;
-  const registers = { delegations: sessions.deps.delegations,
-    agents: sessions.deps.agents };
-  Object.assign(sessions.deps, LIVE);
+  const putBack = registers.believe(sessions);
   sessions.list = function () {
     state.listCalls += 1;
     return realList.call(sessions);
@@ -360,7 +326,7 @@ function run(t) {
     opened.forEach(function (id) {
       end(id);
     });
-    Object.assign(sessions.deps, registers);
+    putBack();
   }
   t.check(sessions.list === realList &&
     sessions.terminate === realTerminate &&

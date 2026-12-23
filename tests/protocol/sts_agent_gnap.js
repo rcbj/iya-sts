@@ -92,8 +92,8 @@ function rotate(tier, token) {
     { token: token.manage.access_token && token.manage.access_token.value });
 }
 
-async function held(G, cast, agent, person, hostId) {
-  log.debug('Entering held().');
+async function restricted(G, cast, agent, person, hostId) {
+  log.debug('Entering restricted().');
   const tier = cast.gateway;
   // Another person, with the password the harness signs everybody in with.
   const second = Object.assign({}, cast, { user: 'other-' + TAG });
@@ -119,7 +119,7 @@ async function held(G, cast, agent, person, hostId) {
     assert.ok(turned.json.access_token, turned.text.slice(0, 400));
   });
   await kit.admin(G.base, '/agent-holds/restore', { holdId: hold });
-  log.debug('Leaving held().');
+  log.debug('Leaving restricted().');
 }
 
 async function sessions(G, cast, agent, relationship) {
@@ -200,7 +200,7 @@ async function test() {
   });
 
   await sessions(G, cast, agent, relationship);
-  await held(G, cast, agent, person, host.id);
+  await restricted(G, cast, agent, person, host.id);
 
   await kit.admin(G.base, '/agent-delegations/revoke',
     { id: relationship.id });

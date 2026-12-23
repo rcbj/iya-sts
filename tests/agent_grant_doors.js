@@ -313,13 +313,8 @@ function childMain() {
         !got.json.refresh_token, '3. a ' + asked + ' is issued to an ' +
         'agent with a delegation, and is not renewable', brief(got));
     }
-    // A token no sign-on session stands behind: only the exchange's own
-    // projection asks for one.
-    const direct = await as(plain, { grant_type: 'password',
-      username: ALICE, password: 'x', scope: READ });
-    const apart = { subject_token: direct.json.access_token };
-    note(!!direct.json.access_token, 'fixture: a token with no session',
-      brief(direct));
+    // Only the exchange's own projection settles the execution session.
+    const apart = { agent_session: 'no-such-session' };
     for (const asked of ['access_token', 'wag', 'id-jag']) {
       const got = await exchange(renewing.client, asked, apart);
       note(refusedAs(got, 400, 'invalid_request'), '3. what the exchange ' +

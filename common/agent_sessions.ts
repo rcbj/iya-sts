@@ -562,7 +562,7 @@ class AgentSessions {
     log.debug("Entering AgentSessions.correlate().");
     try {
       const urn = 'urn:uuid:' + row.agentId;
-      const agent = this.deps.agents().one(row.agentId);
+      const agent = this.deps.agents().list({ agent: row.agentId }).agent;
       this.deps.correlation().record({
         correlationId: row.id,
         agent: urn,

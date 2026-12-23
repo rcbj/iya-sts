@@ -171,6 +171,9 @@ function world(stamp) {
   const agent = made && made.agent;
   const id = agent && agent.id ? String(agent.id) : '';
   const urn = id ? 'urn:uuid:' + id : '';
+  if (id) {
+    agents.act('activate', { id: id }, 'the-admin');
+  }
   let granted = null;
   let opened = null;
   let recorded = null;

@@ -31,6 +31,7 @@ const assert = require('assert');
 const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const chain = require('./wstrust_chain_kit.js');
+const registry = require('./sts_applications.js');
 
 let appconfig;
 let appconfigProblem = null;
@@ -142,6 +143,7 @@ async function sessions(cast, agent, relationship, audience) {
 async function held(cast, agent, person, hostId, terms) {
   log.debug('Entering held().');
   const second = Object.assign({}, cast, { user: 'other-' + TAG });
+  await registry.ensurePerson(BASE, second.user, cast.password);
   const his = (await chain.signIn(BASE, second)).inner;
   const other = await kit.personDn(BASE, second.user);
   await kit.delegate(BASE, other, agent.urn, other, terms);

@@ -21,6 +21,7 @@ delete process.env.CONFIG_FILE;
 const wstrust = require('../ws-trust/wstrust');
 const ldap = require('../ldap/ldap_server');
 const agents = require('../common/agents');
+const applications = require('../common/applications');
 const delegations = require('../common/agent_delegations');
 const hosts = require('../common/agent_hosts');
 const sessions = require('../common/agent_sessions');
@@ -48,6 +49,7 @@ function agent(t, name, clientId) {
   const urn = 'urn:uuid:' + id;
   let credential = { ok: true };
   if (clientId) {
+    applications.createApplication({ identifier: clientId });
     agents.act('issueCredential', { id: id, kind: 'oauth-client',
       ref: clientId }, 'the-admin');
     const held = agents.list({ agent: id }).agent.credentials[0];

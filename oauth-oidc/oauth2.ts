@@ -20553,7 +20553,7 @@ class OAuth2Server {
         user: subject,
         sub: subjectIsAgent ? stsAgent : undefined,
         sts_agent: stsAgent || undefined,
-        ...(agentGrant.claims || {}),
+        ...agentGrant.claims,
         client_id: client.client_id,
         act: agentGrant.applies === true && tokenAct &&
           typeof tokenAct === 'object' ? tokenAct : undefined,
@@ -20787,7 +20787,7 @@ class OAuth2Server {
         user: subject,
         client_id: client.client_id,
         sts_agent: agentApplies ? agentGrant.stsAgent : undefined,
-        ...(agentGrant.claims || {}),
+        ...agentGrant.claims,
         // No refresh token beside an agent's, as for the JWT profile.
         withRefresh: !agentApplies,
         scope: (agentApplies ? agentGrant.scopes : checked.scope).join(' '),

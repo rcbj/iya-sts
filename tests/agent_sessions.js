@@ -90,8 +90,8 @@ function world() {
       return held === 'active' || held === 'restricted' ? null
         : { ok: false };
     },
-    one: function () {
-      return { sponsor: ALICE };
+    list: function () {
+      return { agent: { sponsor: ALICE } };
     }
   };
   const out = {

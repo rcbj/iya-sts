@@ -291,6 +291,7 @@ function openGrant(t) {
     scopes: [READ, LIST],
     heldScopes: [READ, LIST],
     audiences: [PAY],
+    depth: 1,
     expiresAt: FUTURE
   });
   t.check(made && made.ok === true && made.relationship,
@@ -429,6 +430,8 @@ function stored(t, delegator, delegate, parent) {
     audiences: [PAY], expiresAt: FUTURE };
   if (parent) {
     body.parent = parent;
+  } else {
+    body.depth = 1;
   }
   const made = delegations.grant(body);
   t.check(made && made.ok === true, 'fixture: ' + delegator + ' to ' +

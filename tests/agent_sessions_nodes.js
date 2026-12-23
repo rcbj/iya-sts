@@ -19,6 +19,8 @@
 //      node is not live here; an open row that arrives late revives nothing
 //   C  a token bound at the other node is refused to another agent here
 //   D  two nodes that append to one correlation at once keep both events
+//   E  the scheduler holds the retention job, and its run answers what each
+//      of the three stores did
 // ===========================================================================
 
 const harness = require('./tools/two_node_store');
@@ -29,7 +31,7 @@ const log = require('bunyan').createLogger({ name: 'agent_sessions_nodes',
 const SESSIONS = 'agents.sessions';
 const EXCHANGES = 'agents.exchanges';
 const CORRELATION = 'agents.correlation';
-const ASSERTIONS = 9;
+const ASSERTIONS = 11;
 
 const AGENT = '11111111-1111-4111-8111-111111111111';
 const AUDIENCE = 'https://tools.example/one';
@@ -53,8 +55,8 @@ const LIVE = {
       issuanceRefusal: function () {
         return null;
       },
-      one: function () {
-        return null;
+      list: function () {
+        return { agent: null };
       }
     };
   }
@@ -91,8 +93,13 @@ async function sessionCases(t, node) {
 async function exchangeCases(t, node) {
   log.debug("Entering exchangeCases().");
   const projection = require('../common/agent_projection');
+  // The first to bind the token is the one it belongs to.
+  projection.deps.exchanges.put('token-1', { id: 'token-1', agentId: 'mine',
+    sessionId: 'mine', audience: AUDIENCE, boundAt: Date.now(),
+    expiresAt: Date.now() + 60000 });
+  await node.minted.flush();
   node.write(EXCHANGES, 'token-1', { id: 'token-1', agentId: 'another',
-    sessionId: 'theirs', audience: AUDIENCE, boundAt: Date.now(),
+    sessionId: 'theirs', audience: AUDIENCE, boundAt: Date.now() - 5000,
     expiresAt: Date.now() + 60000 });
   await node.arrives(EXCHANGES, 'token-1');
   const used = projection.accept({ exchangeId: 'token-1', agentId: AGENT,
@@ -124,6 +131,26 @@ async function correlationCases(t, node) {
   log.debug("Leaving correlationCases().");
 }
 
+function retentionCases(t) {
+  log.debug("Entering retentionCases().");
+  const job = require('../cluster/scheduler').job('agents.records-retention');
+  t.check(!!job && job.kind === 'cluster' && job.scope === 'realm',
+          'E. the retention job is on the scheduler', JSON.stringify(job));
+  const sessions = require('../common/agent_sessions');
+  // Opened on a delegation no register holds, and past its own time.
+  sessions.deps.store.put('stale', { id: 'stale', agentId: AGENT,
+    delegationId: 'gone', audience: AUDIENCE, openedAt: 1,
+    expiresAt: Date.now() - 1000,
+    endedAt: 0, endReason: '', mark: '' });
+  const swept = require('../common/agent_retention').sweep();
+  t.check(swept.sessionsEnded === 1 && swept.exchangesRemoved === 0 &&
+          swept.correlationsRemoved === 0 &&
+          sessions.get('stale').session.live === false,
+          'E. a session that died unread is written as ended',
+          JSON.stringify(swept));
+  log.debug("Leaving retentionCases().");
+}
+
 async function body(t, node) {
   log.debug("Entering body().");
   require('../common/protocol_stack');
@@ -138,6 +165,7 @@ async function body(t, node) {
   await sessionCases(t, node);
   await exchangeCases(t, node);
   await correlationCases(t, node);
+  retentionCases(t);
   log.debug("Leaving body().");
 }
 

@@ -3298,7 +3298,8 @@ class GnapGrants {
         'relationshipId', 'sessionId'];
       for (let i = 0; i < names.length; i++) {
         const name = names[i];
-        const value = name === 'actor' && projected.actor
+        const value = name === 'actor' && projected.actor &&
+          typeof projected.actor === 'object'
           ? projected.actor.sub : projected[name];
         if (typeof value === 'string' && value) {
           answer[name] = value;
