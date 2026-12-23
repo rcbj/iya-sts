@@ -18,7 +18,8 @@
 //    sponsor and the assertion all pass on. Each of them is changed alone,
 //    and so is the realm's policy, and the answer changes with it.
 // 7. An agent made at its first use: only where the registration says so,
-//    once however many ask together, and no more than its limit.
+//    once however many ask together, and no more than its limit. What would
+//    refuse the agent refuses first, and none is made.
 //
 // The example is a records service, not the ticket's.
 // ===========================================================================
@@ -47,6 +48,9 @@ function childMain() {
       note(none.error === 'invalid_grant' &&
         none.status === HttpStatus.BAD_REQUEST,
         '1. as an invalid grant', JSON.stringify(none));
+      const Grant = w.load('oauth-oidc/agent_platform_grant');
+      note(Grant.profiles() === undefined, '1. and the realm names no ' +
+        'grant profile', JSON.stringify(Grant.profiles()));
       const platform = w.register({ name: 'Night', profile: 'wag',
         issuer: issuer.issuer, jwks: JSON.stringify(issuer.jwks),
         sponsor: 'alice-' + w.stamp, host: robot.host });
@@ -58,6 +62,9 @@ function childMain() {
       const row = w.delegate(w.alice, robot);
       const first = await w.accepted('1. once registered it is valid',
         wag());
+      note(JSON.stringify(Grant.profiles()) ===
+        '["urn:ietf:params:oauth:grant-profile:wag"]',
+      '1. and the realm names its profile', JSON.stringify(Grant.profiles()));
       note(first && first.sts_agent === robot.urn, '1. and it is the agent ' +
         'that workload was recorded for', JSON.stringify(first));
       const other = w.outside.issuer(issuer.issuer);
@@ -165,9 +172,37 @@ function childMain() {
         wag({ org: 'north' }, {}, shared));
       note(mine && mine.sts_agent === north.urn, '3. as its agent',
         JSON.stringify(mine));
+      note(mine && JSON.stringify(mine.origin) === JSON.stringify({
+        iss: shared.issuer, sub: SUB, tenant: 'north' }),
+      '3. and where it began names the tenant', JSON.stringify(mine));
+      const Agents = w.agents.Agents;
+      const acting = function (iss, tenant) {
+        const parties = Agents.partiesOf({ iss: w.ISSUER,
+          act: { iss: iss, sub: SUB } });
+        return w.agents.actorIsAgent({ name: 'agk', parties: tenant
+          ? [Object.assign({ tenant: tenant }, parties[0])] : parties });
+      };
+      note(acting(shared.issuer, 'north') === true,
+        '3. an actor of that tenant is an agent');
+      note(acting(shared.issuer, 'south') === false,
+        '3. the same subject in another tenant is another actor');
+      note(acting(shared.issuer) === true, '3. an actor whose tenant is not ' +
+        'said is taken for the agent it may be');
+      note(acting('https://other.agk.test') === false,
+        '3. and under another issuer for nobody');
       await w.refusedFor('3. the same subject in another tenant, where it ' +
         'is not that agent,', 'STS-AGENT-0625',
       wag({ org: 'south' }, {}, shared));
+      const south = w.agent('south');
+      w.must(w.agents.act('issueCredential', { id: south.id,
+        kind: 'workload', issuer: shared.issuer, subject: SUB,
+        tenant: 'south' }, 'agk'), 'the same subject in the other tenant');
+      w.delegate(w.alice, south);
+      const theirs = await w.accepted('3. once registered it is valid',
+        wag({ org: 'south' }, {}, shared));
+      note(theirs && theirs.sts_agent === south.urn &&
+        theirs.origin.tenant === 'south' && acting(shared.issuer, 'south'),
+      '3. and the two are two agents', JSON.stringify(theirs));
       await w.refusedFor('3. one naming no tenant', 'STS-AGENT-0600',
         wag({}, {}, shared));
       await w.refusedFor('3. one naming a tenant nobody registered',
@@ -325,7 +360,61 @@ function childMain() {
         '6. a grant after its delegation was revoked is refused',
       JSON.stringify(alone));
 
-      // --- 7. First use.
+      // --- 7. First use. What would refuse the agent makes none.
+      const early = w.outside.issuer('https://early.agk.test/' + w.stamp);
+      const gate = w.register({ name: 'Early', profile: 'wag',
+        issuer: early.issuer, jwks: JSON.stringify(early.jwks),
+        sponsor: 'alice-' + w.stamp, host: robot.host, scopes: [w.READ],
+        firstUse: true, operations: ['read'], agentLimit: 5 });
+      const before = async function (what, code, change, back, claims,
+          extra) {
+        change();
+        await w.refusedFor('7. a first use ' + what, code,
+          wag(Object.assign({ sub: what }, claims), {}, early), extra);
+        note(w.agents.madeBy(gate.id) === 0, '7. and no agent is made of ' +
+          'it', w.agents.madeBy(gate.id));
+        await back();
+      };
+      const operator = { administrator: true, name: 'agk',
+                         realm: 'example' };
+      let early1 = null;
+      await before('while a hold is in force', 'STS-AGENT-0223',
+        function () {
+          early1 = w.must(holds.place({ userId: w.alice,
+            hostId: robot.host, hosts: [{ id: robot.host }] }, operator),
+          'a hold').hold;
+        }, async function () {
+          w.must(await holds.restore({ holdId: early1.id, id: early1.id,
+            hosts: [{ id: robot.host }] }, operator), 'the hold is lifted');
+        });
+      await before('for a scope the registration does not allow',
+        'STS-AGENT-0106', nothing, nothing, {}, { scope: w.WRITE });
+      await before('for a scope the assertion leaves out',
+        'STS-AGENT-0106', nothing, nothing, { scope: w.WRITE });
+      await before('for a resource the registration does not allow',
+        'STS-AGENT-0106', nothing, nothing, {},
+        { resources: ['https://other.example'] });
+      await before('through another agent\'s client', 'STS-AGENT-0352',
+        nothing, nothing, {}, { clientId: beside.client });
+      await before('in another agent\'s session', 'STS-AGENT-0394',
+        nothing, nothing, {}, { agentSession: issued.sessionId });
+      await before('the realm\'s policy denies', 'STS-AGENT-0122',
+        function () {
+          w.policy({ refuseRisk: 'LOW' });
+        }, function () {
+          w.policy();
+        });
+      const config = w.load('common/config');
+      await before('where the realm requires workload evidence',
+        'STS-AGENT-0372', function () {
+          config.setOverride('agents.requireAttestation', true);
+        }, function () {
+          config.clearOverride('agents.requireAttestation');
+        });
+      await w.accepted('7. and it is made when nothing refuses it',
+        wag({ sub: 'last' }, {}, early));
+      note(w.agents.madeBy(gate.id) === 1, '7. as one agent');
+
       const fresh = w.outside.issuer('https://fresh.agk.test/' + w.stamp);
       const site = w.register({ name: 'Fresh', profile: 'wag',
         issuer: fresh.issuer, jwks: JSON.stringify(fresh.jwks),

@@ -34,6 +34,11 @@
 // token, issued to that client or addressed to it, and its scope has to be
 // known. Development's unverified read is not made here.
 //
+// WORK THAT BEGAN AT ANOTHER ISSUER keeps `sts_origin`, as an ordinary
+// exchange does (`agent_platform_grant.ts`, `originOf()`), and the token ends
+// no later than the access token it is made from. The claim is copied off a
+// token this realm signed and off nothing else.
+//
 // A REPLACEMENT keeps `txn`, `sub`, `aud`, `rctx` and `tctx`, narrows `scope`,
 // adds its client to the chain, and never outlives what it replaces. Both
 // questions are asked again. The replacements of one `txn` are numbered and
@@ -72,6 +77,9 @@ const SAID: Record<string, [string, string]> = Object.freeze({
     'The session behind the subject_token has ended.'],
   'STS-AGENT-0655': ['invalid_request',
     'This Transaction Token has been replaced as often as it may be.'],
+  'STS-AGENT-0663': ['invalid_request', 'The work behind the ' +
+    'subject_token began at an issuer this realm issues no Transaction ' +
+    'Token for.'],
   other: ['unauthorized_client',
     'This client may not be issued a Transaction Token.']
 });
@@ -110,6 +118,8 @@ interface Rests {
   audiences: string[];
   approvalId: string;
   transactionId: string;
+  // The other issuer the work began at, or ''.
+  origin: string;
 }
 
 /** What is asked for, and how the client came by its subject token. */
@@ -325,6 +335,11 @@ class TransactionToken {
       return { refused: this.refuse('STS-AGENT-0653', 'invalid_request',
         home) };
     }
+    const origin = this.originOf(subject);
+    if (origin.refused) {
+      log.debug("Leaving TransactionToken.issue(). The originator.");
+      return { refused: origin.refused };
+    }
     const rests: Rests = {
       jti: String(subject.jti || ''),
       signOnSession: String(subject.sid || subject.session_id ||
@@ -335,7 +350,8 @@ class TransactionToken {
       client: String(subject.client_id || ''),
       audiences: [].concat(subject.aud || []).map(String),
       approvalId: '',
-      transactionId: String(read.transactionId || '')
+      transactionId: String(read.transactionId || ''),
+      origin: origin.issuer
     };
     const held = this.decide(asked, rests, { action: 'issue',
       relation: String(read.relation), scope: String(subject.scope || ''),
@@ -347,11 +363,15 @@ class TransactionToken {
     const at = Math.floor(this.deps.now() / 1000);
     const lifetime = this.deps.setting('agents.transactionTokenLifetimeS');
     const payload = {
-      iss: asked.issuer, iat: at, exp: at + lifetime, aud: asked.issuer,
+      iss: asked.issuer, iat: at, exp: origin.issuer
+        ? Math.min(subject.exp, at + lifetime) : at + lifetime,
+      aud: asked.issuer,
       txn: stsCrypto.randomUuid(), sub: String(subject.sub),
       scope: TransactionToken.words(asked.body.scope).join(' '),
       req_wl: asked.clientId, req_wl_chain: [asked.clientId],
       replacements: 0,
+      // Undefined, and so absent, for work that began here.
+      sts_origin: subject.sts_origin,
       rctx: TransactionToken.known({
         client: rests.client, requested: context.rctx }),
       tctx: TransactionToken.known({
@@ -364,6 +384,27 @@ class TransactionToken {
     };
     log.debug("Leaving TransactionToken.issue().");
     return { response: await this.sign(asked, payload, 'issued') };
+  }
+
+  // Which other issuer the work began at, off the claims of a token this
+  // realm signed: an issuer and its own subject, and the tenant where that
+  // issuer has several (`AgentPlatformGrant.origin()`). A claim that is not
+  // exactly those cannot be carried as it stands, and a token without it
+  // would say the work began here.
+  private originOf(claims: Json): { issuer: string,
+      refused: Refusal | null } {
+    log.debug("Entering TransactionToken.originOf().");
+    const held = claims.sts_origin;
+    const names = Object.keys(held || {}).sort().join();
+    const whole = held === undefined ||
+      ((names === 'iss,sub' || names === 'iss,sub,tenant') &&
+      Object.values(held).every(function (one: Json): boolean {
+        return typeof one === 'string' && !!one;
+      }) && Number.isFinite(claims.exp));
+    log.debug("Leaving TransactionToken.originOf(). " + whole);
+    return { issuer: whole && held ? held.iss : '', refused: whole ? null
+      : this.refuse('STS-AGENT-0662', 'invalid_request', 'The ' +
+        'subject_token does not say whole where its work began.') };
   }
 
   // A copy without the members that have nothing to say.
@@ -525,7 +566,8 @@ class TransactionToken {
         const rests: Rests = { jti: '', signOnSession: '',
           agentId: run.agentId, relationshipId: run.relationshipId,
           sessionId: run.sessionId, client: asked.clientId,
-          audiences: run.audiences, approvalId: '', transactionId: '' };
+          audiences: run.audiences, approvalId: '', transactionId: '',
+          origin: '' };
         const own = this.judged(asked, rests, { action: 'issue',
           relation: relation, scope: run.scopes.join(' '), replacement: 0 });
         return own ? { refused: own, risk: '' }
@@ -600,7 +642,7 @@ class TransactionToken {
       scopes: TransactionToken.words(wanted.scope),
       signOn: !rests.signOnSession ? ''
         : (asked.sessionIsLive(rests.signOnSession) ? 'live' : 'ended'),
-      replacement: wanted.replacement });
+      replacement: wanted.replacement, originIssuer: rests.origin });
     let out: Refusal | null = null;
     if (verdict.permit !== true) {
       log.info(errorCodes.tag(verdict.code) + 'oauth2: the client "' +
@@ -712,6 +754,8 @@ class TransactionToken {
         'A replacement keeps the context of the token it replaces. Send ' +
         'neither request_details nor request_context.');
     }
+    const origin = refused ? null : this.originOf(held);
+    refused = refused || origin!.refused;
     if (refused) {
       log.debug("Leaving TransactionToken.replace(). Refused.");
       return { refused: refused };
@@ -726,7 +770,8 @@ class TransactionToken {
       client: String((held.rctx || {}).client || ''),
       audiences: [].concat(about.audience || []).map(String),
       approvalId: String(about.approval || ''),
-      transactionId: ''
+      transactionId: '',
+      origin: origin!.issuer
     };
     const now = (n: number): Refusal | null => {
       return this.decide(asked, rests, { action: 'replace',

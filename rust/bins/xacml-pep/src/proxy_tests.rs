@@ -82,6 +82,8 @@ struct ServiceState {
     /// Sessions signed out at the service whose access tokens the identity
     /// endpoint now refuses (403), before any signal says so.
     ended: HashSet<String>,
+    /// The questions about an agent this PEP sent (#3028).
+    evaluations: Vec<Value>,
     /// Discovery advertises DPoP (ES256), so the library binds its codes
     /// and tokens to a key.
     dpop: bool,
@@ -428,6 +430,10 @@ async fn service(
             Json(match body["token"].as_str().unwrap_or("") {
                 "opaque-good" => json!({ "active": true, "aud": [AUD],
                     "iss": issuer, "sub": "urn:uuid:7", "username": "bob" }),
+                "opaque-agent" => json!({ "active": true, "aud": [AUD],
+                    "iss": issuer, "sub": "urn:uuid:7", "username": "bob",
+                    "relationshipId": "d-no",
+                    "act": { "sub": "refused-bot" } }),
                 "opaque-wrong-aud" => json!({ "active": true,
                     "aud": "https://other", "iss": issuer, "sub": "x" }),
                 "opaque-other-iss" => json!({ "active": true, "aud": AUD,
@@ -436,6 +442,32 @@ async fn service(
                     "iss": issuer, "sub": "x", "cnf": { "jkt": "abc" } }),
                 _ => json!({ "active": false }),
             })
+        }
+    };
+    // The service on an agent (#3028): it knows two, and permits one. A
+    // `false` with no `sts_agent` is about somebody who is none.
+    let s_eval = state.clone();
+    let evaluation = move |Json(body): Json<Value>| {
+        let s = s_eval.clone();
+        async move {
+            s.lock().unwrap().evaluations.push(body.clone());
+            let id = body["subject"]["id"].as_str().unwrap_or("").to_string();
+            if id == "slow-bot" {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+            if id == "unadmitted" {
+                return (StatusCode::FORBIDDEN, Json(json!({})));
+            }
+            let agent = id.ends_with("-bot");
+            (
+                StatusCode::OK,
+                Json(if agent {
+                    json!({ "decision": id == "good-bot",
+                            "context": { "sts_agent": { "decision_id": "1" } } })
+                } else {
+                    json!({ "decision": false })
+                }),
+            )
         }
     };
     let basic = |Json(body): Json<Value>| async move {
@@ -690,6 +722,7 @@ async fn service(
         .route("/ssf/poll", post(poll))
         .route("/jwks", get(jwks))
         .route("/introspect", post(introspect))
+        .route("/access/v1/evaluation", post(evaluation))
         .route("/basic", post(basic))
         .route("/saml", post(saml_check))
         .route("/session", post(session))
@@ -4056,3 +4089,150 @@ async fn a_dropped_harness_polls_no_more() {
 /// the application makes is passed through (`proxy_error_tests.rs`).
 #[path = "proxy_error_tests.rs"]
 mod error_sources;
+
+/// A catalogue of a realm that has an agent, or none (#3028).
+fn realm_with_agents(held: bool) -> Value {
+    json!({ "rows": [], "syncToken": format!("c-{}", held),
+            "agentSubjects": { "held": held, "personTypes": ["user"] } })
+}
+
+/// AN AI AGENT IS THE SERVICE'S TO DECIDE AT THE PROXY (#3028): the pulled
+/// policy permits everybody here, and only what the service permits goes on.
+#[tokio::test]
+async fn an_agent_is_forwarded_only_when_the_service_permits_it() {
+    let h = harness_with(|o| o.authzen_forward_timeout_ms = 400).await;
+    h.sync.load_catalogue_for_test(&realm_with_agents(true));
+    // Headers that a client's own token can fill, which names no person.
+    h.reconfigure(|d| {
+        for route in d["proxy"]["routes"].as_array_mut().unwrap() {
+            if route["id"] == "api" {
+                route["identity"]["headers"] =
+                    json!([{ "name": "X-Remote-User", "claim": "sub" }]);
+            }
+        }
+    })
+    .await;
+    let ask = |edit: Value| {
+        let mut claims = h.claims();
+        for (name, value) in edit.as_object().unwrap() {
+            claims[name] = value.clone();
+        }
+        let token = h.token(claims);
+        h.get("/api/x").bearer_auth(token).send()
+    };
+    let hits = || h.app.lock().unwrap().hits;
+    let asked = || std::mem::take(&mut h.service.lock().unwrap().evaluations);
+    let nobody = Value::Null;
+
+    // A person costs nothing.
+    assert_eq!(ask(json!({})).await.unwrap().status(), 200);
+    assert_eq!((hits(), asked().len()), (1, 0));
+
+    // An agent for a person, permitted: ONE question, about the agent, on
+    // the route's application, resource and action, with its session.
+    let good = json!({ "act": { "sub": "good-bot" }, "relationshipId": "d-1",
+        "sessionId": "s-1", "client_id": "good-bot" });
+    assert_eq!(ask(good).await.unwrap().status(), 200);
+    assert_eq!(hits(), 2);
+    assert_eq!(
+        asked(),
+        [json!({ "subject": { "type": "party", "id": "good-bot" },
+                 "action": { "name": "GET" },
+                 "resource": { "type": "url", "id": "/api/x" },
+                 "context": { "application": "api-app", "sts_agent": {
+                    "delegation": "d-1", "session": "s-1",
+                    "client": "good-bot", "audiences": [AUD] } } })]
+    );
+
+    // And everything that must not reach the application.
+    for (claims, questions, why) in [
+        (json!({ "act": { "sub": "refused-bot" } }), 1, "refused"),
+        (
+            json!({ "username": nobody, "sub": "refused-bot",
+                 "client_id": "refused-bot" }),
+            1,
+            "an agent's own token",
+        ),
+        (
+            json!({ "username": nobody, "sub": "urn:uuid:9",
+                 "client_id": "refused-bot" }),
+            2,
+            "the client is an agent's",
+        ),
+        (
+            json!({ "act": { "sub": "web", "act": { "sub": "refused-bot" } } }),
+            2,
+            "an actor further down",
+        ),
+        (
+            json!({ "sts_agent": "nobody-knows" }),
+            1,
+            "an unknown agent",
+        ),
+        (json!({ "relationshipId": "d-1" }), 1, "a delegation alone"),
+        (
+            json!({ "act": { "sub": "slow-bot" } }),
+            1,
+            "no answer in time",
+        ),
+        (json!({ "act": { "sub": "unadmitted" } }), 1, "not admitted"),
+        (json!({ "act": { "sub": "" } }), 0, "an actor with no name"),
+    ] {
+        let r = ask(claims).await.unwrap();
+        assert_eq!(r.status(), 403, "{}", why);
+        let body = r.text().await.unwrap();
+        assert!(!body.contains("STS-"), "{}: {}", why, body);
+        assert_eq!((hits(), asked().len()), (2, questions), "{}", why);
+    }
+    // An opaque token's actor is the introspection's to say.
+    let r = h.get("/api/x").bearer_auth("opaque-agent").send();
+    assert_eq!(r.await.unwrap().status(), 403);
+    assert_eq!(asked()[0]["context"]["sts_agent"]["delegation"], "d-no");
+
+    // A plain client, or a person another client acts for, is no agent: the
+    // service says so, and the route's own policy stands.
+    for claims in [
+        json!({ "username": nobody, "sub": "job", "client_id": "job" }),
+        json!({ "act": { "sub": "web" } }),
+    ] {
+        let r = ask(claims.clone()).await.unwrap();
+        let status = r.status();
+        let said = (r.text().await.unwrap(), asked());
+        assert_eq!(status, 200, "{}: {:?}", claims, said);
+        assert_eq!(said.1.len(), 1);
+    }
+
+    // The pulled policy still refuses first, and asks nobody.
+    let mallory = json!({ "username": "mallory", "sts_agent": "good-bot" });
+    assert_eq!(ask(mallory).await.unwrap().status(), 403);
+    assert_eq!(asked().len(), 0);
+
+    // In a realm with no agent a client costs nothing, and a token that says
+    // it is an agent's is asked about all the same.
+    h.sync.load_catalogue_for_test(&realm_with_agents(false));
+    let job = json!({ "username": nobody, "sub": "refused-bot" });
+    assert_eq!(ask(job).await.unwrap().status(), 200);
+    assert_eq!(asked().len(), 0);
+    let r = ask(json!({ "sts_agent": "refused-bot" })).await.unwrap();
+    assert_eq!((r.status().as_u16(), asked().len()), (403, 1));
+}
+
+/// Basic and a proxy session name a person, and are asked about only when
+/// the name is no person's.
+#[tokio::test]
+async fn a_person_signed_in_another_way_is_not_asked_about() {
+    let h = harness().await;
+    h.sync.load_catalogue_for_test(&realm_with_agents(true));
+    for (user, questions) in [("alice", 0), ("cn=bot", 1)] {
+        let r = h.get("/api/x").basic_auth(user, Some("right")).send();
+        assert_eq!(r.await.unwrap().status(), 200);
+        let mut g = h.service.lock().unwrap();
+        assert_eq!(std::mem::take(&mut g.evaluations).len(), questions);
+    }
+    let session = |name: &str| {
+        let id = crate::proxy_config::Mechanism::Session;
+        crate::proxy_auth::identity("urn:uuid:7", name, id).actors
+    };
+    assert_eq!(session(""), session("alice"));
+    assert_ne!(session(""), session("urn:uuid:7"));
+}

@@ -27089,6 +27089,17 @@ const CODES = [
     summary: 'A Transaction Token was not replaced because the request ' +
       'tried to change its context (#3028).',
     spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0662',
+    summary: 'A Transaction Token was refused because where its work began ' +
+      'could not be carried: the subject token\'s sts_origin is not an ' +
+      'issuer and a subject, with at most a tenant, or a self-signed subject token named one ' +
+      '(#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0663',
+    summary: 'A Transaction Token was refused because the work began at ' +
+      'another issuer that the transaction-token-issuance policy does not ' +
+      'name (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
   { code: 'STS-AGENT-0670',
     summary: 'A SCIM write of an Agent was refused by the access-control ' +
       'policy: with the built-in one, the caller holds no ADMIN_WRITE and ' +
@@ -30775,6 +30786,20 @@ const CODES = [
       'each kept until its exp) was full (#2397). Nothing was pulled. ' +
       'Logged at warn once per reason, at debug afterwards.',
     spec: 'HTTP 401 `invalid_nudge`; the code is logged, never sent' },
+  { code: 'STS-XPEP-0148',
+    summary: 'The service refused the action of an AI agent that the remote ' +
+      'PEP\'s /protected or reverse proxy asked it about ' +
+      '(POST /access/v1/evaluation), so the request was refused although ' +
+      'the pulled policy permits it. The service\'s own audit row says ' +
+      'why (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-XPEP-0149',
+    summary: 'Whether an AI agent acts could not be told by the remote ' +
+      'PEP\'s /protected or reverse proxy: the credential says that one ' +
+      'does and the service knows none by that name, or the request names ' +
+      'more parties than are asked about, or one with no name. Refused ' +
+      '(#3028).',
+    spec: 'HTTP 403' },
   { code: 'STS-AUTHZEN-0001',
     summary: 'An AuthZEN access evaluation request was not a JSON object.',
     spec: 'HTTP 400, an error message' },

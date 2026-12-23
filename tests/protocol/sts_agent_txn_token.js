@@ -80,7 +80,7 @@ const LONGEST_S = 300;
 const SHORTEST_S = 10;
 const LIMIT = 8;
 const AT_ONCE = 12;
-const CHECKS = 150;
+const CHECKS = 152;
 
 const job = kit.counter(log);
 
@@ -286,6 +286,16 @@ async function whatTheCallerAdds(w, agent) {
   job.check('3. and is carried as what was requested', function () {
     assert.deepStrictEqual(claims.tctx.requested, mine);
     assert.deepStrictEqual(claims.rctx.requested, { req_ip: '192.0.2.7' });
+  });
+  const origin = JSON.stringify({ sts_origin: {
+    iss: 'https://elsewhere.example', sub: 'somebody' } });
+  const here = claimsOf(await ask(w, agent.client, agent.token, {
+    request_details: origin, request_context: origin,
+    sts_origin: origin }));
+  job.check('3. and work that began here cannot be made to say it began ' +
+    'elsewhere', function () {
+    assert.strictEqual(here.sts_origin, undefined);
+    assert.strictEqual(here.tctx.sts_origin, undefined);
   });
   const wrong = {
     'the access token': { note: 'with ' + agent.token },
@@ -1073,10 +1083,9 @@ function signed(key, claims, header) {
 
 async function scheduled(w, alice, keys) {
   log.debug('Entering scheduled().');
-  await kit.admin(BASE, '/policies/save-agentApproval-policy',
-    { profile: REPEAT, standing: true, personChooses: true,
-      administratorChooses: true, maxDays: 90, maxRuns: 3,
-      endOnNewError: true, endAtRisk: 'HIGH' });
+  await kit.admin(BASE, '/xacml/create-from-template',
+    { template: 'agent-approval', name: REPEAT, p_personChooses: 'yes',
+      p_administratorChooses: 'yes', p_maxDays: '90', p_maxRuns: '3' });
   const agent = await careful(w, 'nightly', true);
   const jwk = Object.assign(keys.publicKey.export({ format: 'jwk' }),
                             { kid: 'job', use: 'sig', alg: 'ES256' });
@@ -1160,6 +1169,11 @@ async function scheduled(w, alice, keys) {
         return go(one[1], detailOf(action), one[2]);
       });
   }
+  await refused('10. a subject token that says where the work began is ' +
+    'refused', 'STS-AGENT-0662', 'invalid_request', function () {
+    return go({ sts_origin: { iss: 'https://elsewhere.example',
+      sub: 'somebody' } }, detailOf(action));
+  });
   await kit.admin(BASE, '/agent-standing/revoke',
                   { id: run.tctx.standing_approval });
   await refused('10. a revoked standing approval covers no run',

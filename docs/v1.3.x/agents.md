@@ -441,7 +441,9 @@ You may ask a remote PEP's edge PDP too. It has the realm's policies and not
 its delegations, so it never decides an agent itself: it
 [sends the question to the realm](remote-pep.md#questions-about-an-agent-forwarded)
 and passes the answer back. When the realm cannot be reached, the answer is a
-`403` and never a permit.
+`403` and never a permit. The same holds for an agent's request to an
+application [behind the remote PEP](remote-pep.md#at-protected-and-in-the-reverse-proxy):
+the route's policy and the realm must both permit it.
 
 ### Which delegation
 
@@ -453,6 +455,7 @@ question is about:
 | `session` | An execution session of the agent. The question is decided by the delegation of that session |
 | `delegation` | A delegation to the agent. The newest live session on it is used |
 | `transaction`, `scopes`, `audiences` | The transaction a person approved, when the delegation asks for an approval: the `authorization_details` entry, the scopes and the audiences of the token request |
+| `client` | The client whose token you were shown. A hold on a host of that client refuses the question too. It never counts as the agent's own host |
 
 With neither a session nor a delegation, exactly one delegation has to cover
 the question. When two do, the answer is a denial, because the work of one
