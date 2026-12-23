@@ -60,7 +60,6 @@ macro_rules! not_yet_ported {
         | Operation::GetUserAppPasswords
         | Operation::GetUserSelfIssuedSubjects
         | Operation::GetUserPublishedDids
-        | Operation::GetUserVerifications
         | Operation::IssueActivationLink
         | Operation::ClearUserEmailFactor
         | Operation::SetUserAudSub
@@ -88,8 +87,6 @@ macro_rules! not_yet_ported {
         | Operation::RemoveUserSelfIssuedSubject
         | Operation::SetUserPreferredSelfIssuedSubject
         | Operation::DeactivateUserPublishedDid
-        | Operation::RecordUserVerification
-        | Operation::RemoveUserVerification
         | Operation::LinkUserFederation
         | Operation::UnlinkUserFederation
         | Operation::CreateUserAppPassword

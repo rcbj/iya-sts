@@ -494,6 +494,7 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_launch::Launch::family(shared.clone()),
         crate::family_account::AccountFamily::family(shared.clone()),
         crate::family_devices::Devices::family(shared.clone()),
+        crate::family_verifications::Verifications::family(shared.clone()),
         crate::family_scim::Scim::family(shared.clone()),
         crate::family_ssf::Ssf::family(shared.clone()),
         crate::family_spiffe::Spiffe::new(shared.clone()),

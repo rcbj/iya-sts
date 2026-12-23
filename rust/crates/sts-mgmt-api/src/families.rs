@@ -101,6 +101,9 @@ pub fn family_of(path: &str) -> &'static str {
         }
         // A person's devices, on the users' routes.
         "users/devices" | "users/remove-device" => return "devices",
+        "users/verifications"
+        | "users/record-verification"
+        | "users/remove-verification" => return "identity-verifications",
         "users/certificates"
         | "users/add-certificate"
         | "users/remove-certificate"

@@ -6732,6 +6732,13 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                      return require('./passkey-policy-vectors.js')
                        .build(ROOT);
                    } },
+                 // A person's identity verifications (#444):
+                 // tests/tools/identity-verification-vectors.js.
+                 { file: 'identity-verifications-node.json',
+                   build: function () {
+                     return require('./identity-verification-vectors.js')
+                       .build(ROOT);
+                   } },
                  // The authorization server's core (#444, phase 5):
                  // tests/tools/oauth-vectors.js.
                  { file: 'oauth-node.json',

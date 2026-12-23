@@ -29,6 +29,7 @@ use sts_core::realm::{self, Realm};
 use sts_credentials::js::{string_or, Object};
 use sts_directory::{Directory as Tree, EntryExt as _};
 use sts_ldap::service_dn::normalize_dn;
+use sts_mgmt_api::identity_verifications::LevelChange;
 use sts_registers::claim_rows::SETS;
 use sts_ssf::caep::{
     claims_change_for, AttributeClaim, ClaimFacts, ClaimSource, ClaimsMoved,
@@ -567,6 +568,85 @@ impl Here {
                  tokens already issued carry."
             ),
             "Information about you in tokens already issued changed.",
+        )
+    }
+
+    /// `emitClaimsChange()` of a person's identity verifications, where they
+    /// hold a live token.
+    #[tracing::instrument(level = "debug", skip(self, rt, claims))]
+    pub fn verified_claims(
+        &self,
+        rt: &Handle,
+        username: &str,
+        claims: &Json,
+    ) -> Result<Emitted, StoreError> {
+        if !self.tells_claims()? || !self.holders().contains(username) {
+            return Ok(Emitted::default());
+        }
+        self.claims_event(
+            rt,
+            "Identity assurance",
+            Some(self.person(username)),
+            json!({ "verified_claims": claims }),
+            format!(
+                "The identity verifications recorded for this person changed \
+                 ({username}: verified_claims)"
+            ),
+            "The verified information about you that tokens already issued \
+             may carry changed.",
+        )
+    }
+
+    /// `emitIdentityAssuranceChange()`: the assurance held of a person's
+    /// identity, which is the person's and no session's.
+    #[tracing::instrument(level = "debug", skip(self, rt))]
+    pub fn assurance(
+        &self,
+        rt: &Handle,
+        username: &str,
+        level: &LevelChange,
+    ) -> Result<Emitted, StoreError> {
+        // The act of the `acr` change, which is of the same type.
+        if !self.acts_on("reauthenticated") {
+            tracing::info!(
+                "caep: an assurance-level-change about {username} was NOT \
+                 emitted: caep.enabled, caep.autoEmit or caep.autoEmitTypes \
+                 excludes it."
+            );
+            return Ok(Emitted::default());
+        }
+        let mut values = json!({ "namespace": level.namespace,
+                                 "current_level": level.current });
+        if !level.previous.is_empty() {
+            values["previous_level"] = json!(level.previous);
+        }
+        if !level.direction.is_empty() {
+            values["change_direction"] = json!(level.direction);
+        }
+        let was = match level.previous.as_str() {
+            "" => "an unknown level",
+            was => was,
+        };
+        self.protocol_event(
+            rt,
+            Raising {
+                protocol: "Identity assurance",
+                uri: format!("{CAEP_PREFIX}assurance-level-change"),
+                subject: Some(self.person(username)),
+                values,
+                why: Reasons {
+                    initiating_entity: "admin".into(),
+                    admin: format!(
+                        "The identity assurance of {username} went from \
+                         {was} to {} ({}).",
+                        level.current, level.namespace
+                    ),
+                    user: "The assurance this service holds about your \
+                           identity changed."
+                        .into(),
+                    ..Reasons::default()
+                },
+            },
         )
     }
 

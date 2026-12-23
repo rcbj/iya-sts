@@ -381,6 +381,9 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetDeviceRegistration
         | Operation::GetUserDevices
         | Operation::RemoveUserDevice
+        | Operation::GetUserVerifications
+        | Operation::RecordUserVerification
+        | Operation::RemoveUserVerification
         | Operation::GetNewDeviceForm => Some(Handler::Family),
         not_yet_ported!() => None,
     }

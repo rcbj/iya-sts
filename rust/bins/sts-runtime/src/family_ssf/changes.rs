@@ -42,6 +42,7 @@ use super::observe::{Emitted, Withdrawn, Written};
 use super::stores::object;
 use super::{Json, Ssf};
 use crate::account_events::{Change, Holder, Listener};
+use sts_mgmt_api::identity_verifications::LevelChange;
 
 const OF_ITSELF: &str = "an event of an account is the receivers' and not the \
                          operation's that changed it";
@@ -53,11 +54,22 @@ enum Due {
     Device(Json),
     SessionsRevoked(Json),
     Certificate(Json),
-    ApplicationRemoved { identifier: String, dn: String },
+    ApplicationRemoved {
+        identifier: String,
+        dn: String,
+    },
     Withdrawn(Withdrawn),
     Entry(Written),
     Members(Arc<Members>),
     Claims(FanOut),
+    Verified {
+        username: String,
+        claims: Json,
+    },
+    Assurance {
+        username: String,
+        level: LevelChange,
+    },
 }
 
 impl Due {
@@ -84,6 +96,8 @@ impl Due {
             }
             Due::Withdrawn(of) => format!("a {}", of.identifier),
             Due::Entry(written) => format!("p {}", written.username),
+            Due::Verified { username, .. }
+            | Due::Assurance { username, .. } => format!("p {username}"),
             // About many, each step after the one before it.
             Due::Members(_) => "members".to_string(),
             Due::Claims(_) => "claims".to_string(),
@@ -222,6 +236,12 @@ impl Here {
             }
             Due::Members(of) => self.member_claims(rt, &of),
             Due::Claims(of) => self.reshaped(rt, &of),
+            Due::Verified { username, claims } => {
+                self.verified_claims(rt, &username, &claims)
+            }
+            Due::Assurance { username, level } => {
+                self.assurance(rt, &username, &level)
+            }
         }
     }
 }
@@ -371,6 +391,12 @@ impl Listener for Hearing {
             }
             _ if !on => return,
             Change::Reshaped(of) => Due::Claims(of.into()),
+            Change::Verified { username, claims } => {
+                Due::Verified { username, claims }
+            }
+            Change::Assurance { username, level } => {
+                Due::Assurance { username, level }
+            }
             Change::Credential(change) => Due::Credential(change),
             Change::Compromised(notice) => Due::Compromised(notice),
             Change::Device(notice) => Due::Device(notice),

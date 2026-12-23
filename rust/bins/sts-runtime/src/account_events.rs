@@ -16,6 +16,7 @@ use std::sync::{Arc, OnceLock};
 
 use serde_json::Value as Json;
 use sts_core::settings::Settings;
+use sts_mgmt_api::identity_verifications::LevelChange;
 use sts_registers::port as rp;
 use sts_store::live_directory::{EntryWrite, WriteObserver};
 
@@ -45,6 +46,14 @@ pub(crate) enum Change {
         attribute: String,
         scope: String,
         audience: String,
+    },
+    /// `claimsChanged()` of a person's identity verifications: what a token
+    /// could carry of them now, null for nothing.
+    Verified { username: String, claims: Json },
+    /// `assuranceChanged(notice)`: a person's identity assurance level.
+    Assurance {
+        username: String,
+        level: LevelChange,
     },
     /// The claim sets, or a setting that shapes a claim.
     Reshaped(Reshaped),
