@@ -46,6 +46,7 @@
 mod access_types;
 pub mod actions;
 pub mod checks;
+mod declared_types;
 pub mod env;
 mod launch;
 mod own_claims;

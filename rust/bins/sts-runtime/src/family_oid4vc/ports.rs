@@ -69,6 +69,20 @@ impl Directory {
         }
     }
 
+    /// `personAttributeValues(username, attribute)`.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn attribute(&self, name: &str, attribute: &str) -> Vec<String> {
+        self.ports
+            .person_attribute(name, attribute)
+            .unwrap_or_default()
+    }
+
+    /// `userFor(username)`.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn user_for(&self, name: &str) -> Json {
+        sts_authn::ports::People::user_for(self.ports.as_ref(), name)
+    }
+
     /// `vcClaims.subjectClaimsFor()`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn claims(

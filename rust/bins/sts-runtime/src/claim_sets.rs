@@ -1424,8 +1424,9 @@ impl Issuing {
 }
 
 /// What an act on an application's own claims reads: the catalogue, and what
-/// is selected now. The SAML metadata consumer and the scope policy's
-/// warnings are not in this runtime yet.
+/// is selected now. The SAML metadata consumer is asked in
+/// `application_documents.rs`; the scope policy's warnings are not in this
+/// runtime yet.
 impl ActionPorts for Resolver {
     fn sp_metadata(&self, id: &str, text: &str, by: &str, new: bool) -> Json {
         NoActionPorts.sp_metadata(id, text, by, new)

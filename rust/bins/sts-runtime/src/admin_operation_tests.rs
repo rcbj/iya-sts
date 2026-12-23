@@ -616,3 +616,53 @@ async fn an_owner_of_a_group_is_given_once_and_taken_once() {
     assert_eq!(code, Some(codes::STS_LDAP_0138));
     stack.stop().await;
 }
+
+/// EVERY OPERATION THAT HAS A HANDLER ANSWERS OVER HTTP. The tests above ask
+/// a family by its name, which over HTTP the router has to give; it gave
+/// none, so five families' acts answered 404 with every test passing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_operation_with_a_handler_is_answered_over_http() {
+    use tower::ServiceExt;
+    let stack = started(json!({
+        "persistence": { "mode": "memory" },
+        "adminApi": { "authRequired": false },
+    }))
+    .await;
+    // The whole service's router: building it is what gives the certificate
+    // families the acts they answer.
+    let routes = stack.router();
+    let mut unanswered = Vec::new();
+    let mut asked = 0;
+    // The model's operations less the ones `not_yet_ported.rs` names, so one
+    // that is ported is asked here from then on.
+    for row in sts_mgmt_api::operations::OPERATIONS {
+        if sts_mgmt_api::routing::handler_of(row.operation).is_none() {
+            continue;
+        }
+        asked += 1;
+        let one = axum::http::Request::builder()
+            .method(row.method)
+            .uri(row.path)
+            .header("host", "sts.example.org")
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from("{}"))
+            .unwrap();
+        let answer = routes.clone().oneshot(one).await.unwrap();
+        let status = answer.status().as_u16();
+        let body = axum::body::to_bytes(answer.into_body(), usize::MAX);
+        let body = body.await.unwrap();
+        let text = String::from_utf8_lossy(&body);
+        // An identifier for no operation is refused with 403, as in Node.
+        let own = row.path == "/admin-api/transactions" && status == 403;
+        let refused = [401, 403].contains(&status) && !own;
+        assert!(!refused, "{}: {text}", row.path);
+        // The page of a path nothing answers, and not an operation's own 404.
+        let page = format!("<pre>Cannot {} {}</pre>", row.method, row.path);
+        if status == 404 && text.contains(&page) {
+            unanswered.push(format!("{} {}", row.method, row.path));
+        }
+    }
+    assert!(asked > 200, "{asked}");
+    assert!(unanswered.is_empty(), "{unanswered:#?}");
+    stack.stop().await;
+}

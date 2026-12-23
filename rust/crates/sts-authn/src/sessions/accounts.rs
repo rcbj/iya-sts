@@ -1137,15 +1137,15 @@ impl Sessions {
     }
 
     /// `auditActorSessionOf(req)`: the sid the request acted as, resolved
-    /// with nothing made; '' with the setting off.
+    /// with nothing made and whatever `authn.multipleAccounts` says (#1332):
+    /// the account it named, else the session its cookie holds.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn audit_actor_session_of(&self, request: &Request) -> String {
-        if !self.accounts.enabled() {
-            return String::new();
-        }
-        let r = self.resolve_account(Some(request), false);
-        if !r.fallback {
-            return r.sid;
+        if self.accounts.enabled() {
+            let r = self.resolve_account(Some(request), false);
+            if !r.fallback {
+                return r.sid;
+            }
         }
         self.cookie_session(Some(request), SESSION_COOKIE)
             .map(|f| f.0)

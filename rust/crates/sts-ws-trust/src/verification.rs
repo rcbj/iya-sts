@@ -308,6 +308,12 @@ pub trait Directory: Send + Sync {
     /// S4U_DELEGATION_INFO is.
     fn application_of_transited(&self, service: &str) -> Option<String>;
     fn account_disabled(&self, name: &str) -> bool;
+    /// A [`Record::Authenticated`], as soon as it is made and before the
+    /// subject of whom it names is asked for: where people are made as they
+    /// arrive, this is when. The record is in the answer's too.
+    ///
+    /// [`Record::Authenticated`]: crate::operation::Record::Authenticated
+    fn met(&self, _record: &crate::operation::Record) {}
 }
 
 /// The application that declares an address.
@@ -368,6 +374,10 @@ pub trait OwnKeys: Send + Sync {
     /// at `now`, `oauth2.clockSkewS` allowed.
     fn claims_of(&self, jwt: &str, now: DateTime<Utc>)
         -> Result<Json, NotOurs>;
+    /// Why whoever sent the message may not use a JWT of this realm's as
+    /// their own credential: it is bound to a key or a certificate (RFC 7800)
+    /// that this request does not show.
+    fn unshown_binding(&self, jwt: &str, claims: &Json) -> Option<String>;
 }
 
 /// The entry a certificate belongs to.
@@ -997,6 +1007,17 @@ impl Service<'_> {
             TrustFault::FailedAuthentication,
         )?;
         if self.verifies {
+            let token = claim.token.claimed();
+            let unshown = self.own_keys.unshown_binding(token, &read.claims);
+            if let Some(why) = unshown {
+                return Err(failed(
+                    codes::STS_WSTRUST_0026,
+                    format!(
+                        "The JWT presented as the requester's credential \
+                         cannot be used as one here: {why}."
+                    ),
+                ));
+            }
             let audiences = texts(&read.claims["aud"]);
             let problem = self.audience_problem(&audiences, &read.subject);
             if let Some(refusal) = problem {

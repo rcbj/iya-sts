@@ -80,6 +80,7 @@ mod operation_tests;
 #[path = "admin_register_tests.rs"]
 mod register_tests;
 
+use crate::application_documents::{ApplicationDocuments, DocumentSlot};
 use axum::http::HeaderMap;
 use serde_json::{json, Value as Json};
 use sts_core::mode::Mode;
@@ -157,8 +158,9 @@ const RESERVED: &[&str] = &[
 
 /// What the composition root hands [`AdminStack::declare`].
 pub struct AdminParts {
-    pub signals: crate::account_events::Signals,
     pub trust: Arc<crate::trust::Trust>,
+    pub documents: Arc<DocumentSlot>,
+    pub signals: crate::account_events::Signals,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
@@ -2238,7 +2240,10 @@ impl KeySource for Keys {
 
 /// The setup operations' reads.
 struct Setup {
+    documents: Arc<ApplicationDocuments>,
     node: crate::admin_node::NodeViews,
+    settings: Arc<Settings>,
+    families: Arc<crate::admin_families::AdminFamilies>,
     /// A new realm's subtree, applications and native roles
     /// (`admin_realm_seed.rs`).
     builder: Arc<realm_seed::RealmBuilder>,
@@ -2333,10 +2338,14 @@ impl SetupPorts for Setup {
     fn application_ports(
         &self,
     ) -> Arc<dyn sts_registers::applications::actions::ActionPorts> {
-        self.views.claims.resolver.clone()
+        self.documents.clone()
     }
     fn people(&self) -> Option<Arc<sts_registers::people::People>> {
         Some(self.people.clone())
+    }
+    fn application_credentials(&self, row: &Json) -> Option<Json> {
+        let max = self.settings.value_of("oauth2.clientSecretsMax").as_int();
+        self.families.application_credentials(row, max)
     }
     fn view(
         &self,
@@ -2975,6 +2984,13 @@ impl AdminStack {
             access: Arc::new(owners::OwnerAccess::new(ownership.clone())),
             dpop,
             setup_ports: Arc::new(Setup {
+                documents: Arc::new(ApplicationDocuments {
+                    slot: parts.documents.clone(),
+                    apps: apps.clone(),
+                    claims: console_claims.resolver.clone(),
+                }),
+                settings: settings.clone(),
+                families: families.clone(),
                 node: crate::admin_node::NodeViews::new(
                     settings.clone(),
                     parts.threads.clone(),

@@ -112,7 +112,8 @@ impl<S: Service, M: TokenMint> Grants<'_, S, M> {
         out
     }
 
-    /// `liveHeldGrants()`: every live grant somebody approved.
+    /// `liveHeldGrants()`: the live grants somebody approved,
+    /// the last changed first.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn live_held_grants(&self) -> Vec<Grant> {
         let mut held = self.store.grants();

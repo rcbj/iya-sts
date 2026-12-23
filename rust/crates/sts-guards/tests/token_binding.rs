@@ -22,6 +22,12 @@ use sts_guards::{is_service_code, listed, ratchet, SourceFile, Workspace};
 /// `file|function`, once for each call, and what is verified there.
 const VERIFIES: &[(&str, &str)] = &[
     (
+        "bins/sts-runtime/src/family_ws_trust/ports.rs|claims_of",
+        "a JWT inside a WS-Trust message; as the requester's own credential \
+         its binding is asked next, inside ActAs or OnBehalfOf it is evidence \
+         from an authenticated requester (the token exchange's case)",
+    ),
+    (
         "bins/sts-runtime/src/family_gnap/service.rs|id_token",
         "the ID Token GNAP has just made, to record it",
     ),
@@ -92,10 +98,6 @@ const VERIFIES: &[(&str, &str)] = &[
     (
         "crates/sts-oauth/src/token_endpoint/exchange.rs|token_exchange",
         "the actor, the same",
-    ),
-    (
-        "crates/sts-oauth/src/token_endpoint/exchange.rs|token_exchange",
-        "the actor's kind, in development",
     ),
     (
         "crates/sts-oauth/src/userinfo.rs|answer",

@@ -243,6 +243,10 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         Operation::BuildPkiChain
         | Operation::IssuePkiKeyPair
         | Operation::RevokePkiKeyPair
+        | Operation::IssueUserSigningCertificate
+        | Operation::RevokeUserSigningCertificate
+        | Operation::IssueApplicationSigningCertificate
+        | Operation::RevokeApplicationSigningCertificate
         | Operation::RevokePkiCertificate
         | Operation::ReleasePkiCertificateHold
         | Operation::CreateAcmeEab
@@ -320,6 +324,23 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::UnbanSpiffeAgent
         | Operation::DeleteSpiffeAgent
         | Operation::CreateSpiffeJoinToken
+        | Operation::GetSaml11RelyingParties
+        | Operation::RegisterSaml11RelyingParty
+        | Operation::GetSaml2ServiceProviders
+        | Operation::RegisterSaml2ServiceProvider
+        | Operation::AddSaml2LogoutService
+        | Operation::RemoveSaml2LogoutService
+        | Operation::SetSaml2SigningCertificate
+        | Operation::RemoveSaml2SigningCertificate
+        | Operation::ConfirmSaml2SigningCertificate
+        | Operation::DiscardSaml2SigningCertificate
+        | Operation::SetSaml2MetadataSigningCertificate
+        | Operation::RefreshSaml2Metadata
+        | Operation::ImportSaml2MetadataFromMdq
+        | Operation::UploadSaml2Metadata
+        | Operation::UploadApplicationWsTrustDecryptionKey
+        | Operation::RemoveApplicationWsTrustDecryptionKey
+        | Operation::GetSamlIdpInitiatedApplications
         | Operation::GetCredentialStatus
         | Operation::SuspendCredential
         | Operation::ReinstateCredential
@@ -376,7 +397,9 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/spiffe/:action"
         | "/admin-api/spiffe/entries/:action"
         | "/admin-api/spiffe/brokers/:action"
-        | "/admin-api/spiffe/agents/:action" => Some(Handler::Family),
+        | "/admin-api/spiffe/agents/:action"
+        | "/admin-api/saml11/:action"
+        | "/admin-api/saml2/:action" => Some(Handler::Family),
         _ => None,
     }
 }
