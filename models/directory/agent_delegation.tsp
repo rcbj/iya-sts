@@ -21,7 +21,7 @@ namespace IyaSts.Directory;
   container: "ou=delegations",
   ownContainer: true,
   authored: true,
-  section: "docs/v1.2.x/delegation.md",
+  section: "docs/v1.3.x/delegation.md",
   note: "One delegation relationship. The delegator and the delegate are a person, a group, an application, or an agent. The row is a constraint. It is not a grant of authority.",
   key: "cn",
   naming: #{

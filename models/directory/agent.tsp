@@ -20,7 +20,7 @@ namespace IyaSts.Directory;
   container: "ou=agents",
   ownContainer: true,
   authored: true,
-  section: "docs/v1.2.x/agents.md",
+  section: "docs/v1.3.x/agents.md",
   note: "One entry per agent. An agent is not a person, a client, a service account or a device. The cn is a UUID this service assigns. A client id is never that id.",
   key: "cn",
   naming: #{

@@ -42,9 +42,7 @@ holders. A group is a third holder. The profile lists nobody.
 
 [People](people.md) defines the entry: the subject, the filing name, and a
 sign-in name. A [service account](service-accounts.md) is that entry with
-a flag. An [agent](agents.md) is an entry of its own under `ou=agents`,
-and is not a person. Registering one confers no authority and issues no
-token.
+a flag.
 
 As a holder, a person names an attribute policy, and a service account
 names a service-account policy. The person's groups name the other kinds.

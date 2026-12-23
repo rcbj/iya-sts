@@ -58,7 +58,6 @@ dc=example,dc=com                       domain, dcObject
 │   ├── ou=entries                      applicationProcess + spiffeRegistrationEntry
 │   └── ou=agents                       applicationProcess + spiffeAgent
 ├── ou=devices                          device + stsDevice          (#130, #164)
-├── ou=agents                           stsAgent                    (#3028)
 ├── ou=oidfed                           stsOidfedEntry              (#132)
 ├── ou=claimproviders                   stsClaimProvider            (#147)
 ├── ou=trustAnchors                     stsTrustAnchor              (default realm only)
@@ -424,7 +423,7 @@ The registry is kept in the directory (`spiffe/spiffe_registry.ts`).
 `spiffeEntryExpiresAt`, `spiffeRevisionNumber`, `spiffeCreatedAt`,
 `spiffeOrigin`, `spiffeSvidsIssued`, `spiffeLastSvidAt`.
 
-**Attested agents** (`ou=agents` under `ou=spiffe`, not the realm's `ou=agents` register, `cn=agent-<12 hex>`, `objectClass: top, applicationProcess, spiffeAgent`): `spiffeAgentId`,
+**Attested agents** (`ou=agents`, `cn=agent-<12 hex>`, `objectClass: top, applicationProcess, spiffeAgent`): `spiffeAgentId`,
 `spiffeAttestationType`, `spiffeAgentSelector`, `spiffeAgentSvidHash`,
 `spiffeAgentExpiresAt`, `spiffeAgentBanned`, `spiffeAgentCanReattest`,
 `spiffeAttestations`, `spiffeFirstSeen`, `spiffeLastSeen`.
@@ -473,34 +472,6 @@ a device given to another owner loses it. One person holds at most
 `devices.maxPerPerson` devices: at that limit a Native SSO sign-in replaces the
 least recently used device whose session has ended (or, if none has ended, the
 least recently used one), and an administrator's registration is refused.
-
-## Agents: `ou=agents` (#3028)
-
-An agent is an entry of its own, not a person, an application, a service
-account or a device. This container sits directly under the realm's base.
-The attested SPIFFE agents stay at `ou=agents,ou=spiffe` and are a different
-record. See [Agents](agents.md).
-
-The DN is `cn=<uuid>,ou=agents,<base>`. `common/agents.ts` assigns the id.
-The entry is kept when it is revoked or terminated.
-
-| Attribute | Meaning |
-|---|---|
-| `objectClass` | `top`, `stsAgent` |
-| `cn` | the agent id, a UUID this service assigned. A caller does not choose it |
-| `owner` | the DN of the person who owns it (RFC 4519). An agent is not an owner |
-| `stsAgentSponsor` | the DN of the person who sponsors it. The same person may own it |
-| `stsAgentLifecycle` | the stored lifecycle: `pending`, `active`, `suspended`, `restricted`, `expired`, `revoked` or `terminated`. A create stores `pending` |
-| `stsAgentLifecycleChange` | JSON: the last act — `at`, `actor`, `from`, `to`, and `reason` when one was given |
-| `stsAgentDisplayName` | the name an administrator sees. Absent when none was given |
-| `stsAgentPurpose` | what the agent is for |
-| `stsAgentCreatedBy` | who registered it, the token's subject |
-| `stsAgentCapability` | a declared capability, one value per declaration. It is not a permission, and it is not a client id or a SPIFFE ID. Absent when none was declared |
-| `stsAgentOperator` | the DN of a person recorded on the agent. Not a group. Absent when none was named. Recording one confers no authority |
-| `stsAgentApprovalPolicy` | a policy name stored on the agent. Absent when none was set. The name confers no authority |
-| `stsAgentExpiresAt` | an ISO-8601 instant in UTC. Absent means it does not expire. A reader may see `expired` while this attribute and `stsAgentLifecycle` still say what was stored |
-| `stsAgentCredential` | one JSON value: `credentials` and `attestations`. A credential is `id`, `kind` (`oauth-client`, `certificate` or `spiffe`), `ref`, `status`, `rotatedFrom` and `history`. An attestation is `id`, `credentialId`, `digest`, `presentedAt` and `expiresAt`. Never a secret, and never the attestation bytes. Absent when the agent has none |
-| `description` | a note (RFC 4519) |
 
 ## OpenID Federation: `ou=oidfed` (#132, #136, #137)
 

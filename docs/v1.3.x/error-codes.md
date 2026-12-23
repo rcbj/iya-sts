@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`, in **62** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`, in **63** subsystems.
 
 ## Where a code appears
 
@@ -85,6 +85,7 @@ is an ordinary outcome.
 * [Languages and locales (`STS-I18N`)](#sts-i18n)
 * [GNAP (RFC 9635 / RFC 9767) (`STS-GNAP`)](#sts-gnap)
 * [Device register (`STS-DEVICE`)](#sts-device)
+* [Agent register (`STS-AGENT`)](#sts-agent)
 * [Hardware tokens (`STS-HWTOKEN`)](#sts-hwtoken)
 * [OATH one-time code tokens (`STS-OATH`)](#sts-oath)
 * [Yubico OTP (`STS-YUBIOTP`)](#sts-yubiotp)
@@ -5346,6 +5347,173 @@ Raised from: common/devices.ts, admin-ui/devices_admin.ts.
 | `STS-DEVICE-0053` | A device of a deleted person could not be removed from the register, so a person made again under the name owns it. Remove it on the Devices page. | — |
 | `STS-DEVICE-0054` | A person's credential for the administrative surface — a token to the admin console, or one carrying an admin:* scope — was refused by the issuance policy's device-required-admin rule: the realm requires its administrators to use a compliant registered device (devices.requireCompliantDeviceForAdmin, on in product, armed once an administrator signed in from one) and this did not come from their own (or an application's) compliant, uncompromised device (#2179). | the token endpoint's access_denied, whose description says the admin console requires a compliant registered device |
 
+## STS-AGENT
+
+**Agent register.** The agent register (#3028): an agent as its own directory entry, its owner and sponsor, and the explicit lifecycle acts. An agent is not a person, a client, a service account or a device, and nothing here changes a token.
+
+Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
+
+| Code | What failed | Client sees |
+|---|---|---|
+| `STS-AGENT-0001` | An agent was refused because its owner was missing, empty, or not a person, a group, or an application in this realm. An agent distinguished name is STS-AGENT-0004, and a username that is an agent id is not an owner (#3028). | — |
+| `STS-AGENT-0002` | An agent was refused because its sponsor was missing, empty, or not a person, a group, or an application in this realm. The same principal may also own the agent (#3028). | — |
+| `STS-AGENT-0003` | A lifecycle act was refused because the agent's stored lifecycle does not allow it, or the act's name is not one this register performs (#3028). | — |
+| `STS-AGENT-0004` | An agent was refused as an owner or a sponsor, including itself and the agents container, or the caller administering the register is an agent: a distinguished name under ou=agents, the agent's own id, urn:uuid: of that id, or a stored OAuth client id or SPIFFE ID. An unbound application client is not this (#3028). | — |
+| `STS-AGENT-0005` | No agent in this realm has the id that was asked for. An empty register is not this (#3028). | — |
+| `STS-AGENT-0006` | An agent could not be stored. The directory is full, or it refused the entry. The directory's own code is recorded as well (#3028). | — |
+| `STS-AGENT-0007` | A display name, purpose, description, capability list, expiry or lifecycle reason was rejected: a control character, a value over its length, an empty capability, or an expiry that is not an ISO-8601 instant in UTC (#3028). | — |
+| `STS-AGENT-0008` | An agent in a terminal stored lifecycle (revoked, terminated or expired) cannot be updated or resumed, and resume is also refused when the agent is already effectively expired. A credential is not recorded or activated on such an agent, and an attestation is not stored for one (#3028). | — |
+| `STS-AGENT-0009` | A credential reference was rejected: the kind is not an OAuth client, a certificate fingerprint or a SPIFFE ID; the reference is empty or not that kind; the client is not an application in this realm; the SPIFFE ID is reserved or names only a trust domain; or the attestation text was rejected (#3028). | — |
+| `STS-AGENT-0010` | A live credential reference is already bound to an agent, or the reference presented for one agent is bound to another. A revoked reference does not hold the binding (#3028). | — |
+| `STS-AGENT-0011` | The agent already holds as many credential or attestation records as it can. Nothing was added (#3028). | — |
+| `STS-AGENT-0012` | An attestation digest was already stored, on this agent or another. The bytes are not kept, and the same digest is refused again (#3028). | — |
+| `STS-AGENT-0013` | No credential of this agent has the id that was asked for, or no live credential has the reference that was presented (#3028). | — |
+| `STS-AGENT-0014` | An attestation expiry was rejected because it is not an ISO-8601 instant in UTC, or that instant is not in the future (#3028). | — |
+| `STS-AGENT-0015` | A credential act was refused because the credential's stored status does not allow it (#3028). | — |
+| `STS-AGENT-0063` | A registration, a credential change other than an attestation, or a change that leaves the owner and the sponsor where they are, was refused because the agent's owner is not an active person. A group or an application is accepted. Revoke, terminate, and a change of owner or sponsor are not this refusal (#3028). | — |
+| `STS-AGENT-0064` | An operator changed the owner, the sponsor, or the operators of an agent. Those acts stay with the owner. The operator may still disable and enable the agent and change its other configuration in this realm (#3028). | — |
+| `STS-AGENT-0071` | A presented access token was refused on registration, update, or a lifecycle act because it does not carry admin:write. The refusal is the same in every mode, and the attempt is audited. A request that presents no token is development's open management API and is not this (#3028). | HTTP 403 |
+| `STS-AGENT-0072` | A delegation was refused because there is none in that direction, one already exists in that direction, or the one named is not live. The reverse direction is not a delegation (#3028). | — |
+| `STS-AGENT-0073` | A child delegation was refused because it widens a scope, an audience, a resource, an operation, an approval, a time, or the downstream list, or because a constraint was rejected (#3028). | — |
+| `STS-AGENT-0074` | A delegation was refused because it is deeper than the parent allows. A human-to-agent delegation defaults to one hop (#3028). | — |
+| `STS-AGENT-0075` | A delegation was refused because it would repeat an agent already on the chain (#3028). | — |
+| `STS-AGENT-0076` | A delegation was refused because the delegate is not one the parent delegation names (#3028). | — |
+| `STS-AGENT-0077` | A delegation was refused at use because it is expired or revoked. Resuming an agent does not revive it (#3028). | — |
+| `STS-AGENT-0078` | A delegation was refused because it does not say when it expires (#3028). | — |
+| `STS-AGENT-0079` | A delegation was refused because a scope is not one the delegator holds (#3028). | — |
+| `STS-AGENT-0080` | A use was refused because the requested scopes, audiences, resources, and operations do not overlap the delegation (#3028). | — |
+| `STS-AGENT-0081` | A delegation was refused because a party was not named, is not a person, a group, an application, or an agent, or because the sponsor is not a person, a group, or an application (#3028). | — |
+| `STS-AGENT-0090` | A session was refused because the agent, the delegation, the audience, or the session id was not named (#3028). | — |
+| `STS-AGENT-0091` | A session was refused because no session has that id (#3028). | — |
+| `STS-AGENT-0092` | A session was refused because that session is not live (#3028). | — |
+| `STS-AGENT-0105` | Issuance was refused because the relationship was not named, is not active, or has expired (#3028). | — |
+| `STS-AGENT-0106` | Issuance was refused because the intersection of the request and the relationship is empty (#3028). | — |
+| `STS-AGENT-0107` | Issuance was refused because the agent was not named, is not the delegate, or is not the agent of this exchange (#3028). | — |
+| `STS-AGENT-0108` | Issuance was refused because the session was not named or is not the session of this exchange (#3028). | — |
+| `STS-AGENT-0109` | Issuance was refused because the audience was not named or is not the audience of this exchange (#3028). | — |
+| `STS-AGENT-0110` | A presented act chain was refused as authority. The chain is not the grant (#3028). | — |
+| `STS-AGENT-0111` | A human token was refused at the tool (#3028). | — |
+| `STS-AGENT-0112` | OnBehalfOf was refused because the relationship does not include impersonation (#3028). | — |
+| `STS-AGENT-0113` | A workload grant was refused because the requested scope is outside the relationship (#3028). | — |
+| `STS-AGENT-0120` | An authorization was denied because a capability was treated as a grant. A capability is a description (#3028). | — |
+| `STS-AGENT-0121` | An authorization was denied because the operation or the resource is not in the delegation (#3028). | — |
+| `STS-AGENT-0122` | An authorization was denied because an explicit deny wins over the delegation (#3028). | — |
+| `STS-AGENT-0123` | An authorization was denied because the subject, the operation, the resource, or the relationship was not named (#3028). | — |
+| `STS-AGENT-0124` | An authorization was denied because there is no relationship (#3028). | — |
+| `STS-AGENT-0135` | An approval was refused because a required field was missing, the expiry is not an instant, the approval was already asked, the list is full, or no approval has that id (#3028). | — |
+| `STS-AGENT-0136` | A redeem was refused because the presented approval does not match the transaction. A missing field is not filled from the stored row (#3028). | — |
+| `STS-AGENT-0137` | A redeem was refused because the approval was already spent, or the single-use claim could not confirm it unused (#3028). | — |
+| `STS-AGENT-0138` | A redeem was refused because the approval has expired (#3028). | — |
+| `STS-AGENT-0139` | A redeem was refused because the approval was rejected (#3028). | — |
+| `STS-AGENT-0140` | A redeem was refused because the approver is the agent (#3028). | — |
+| `STS-AGENT-0150` | A risk fact was refused because the subject was not named (#3028). | — |
+| `STS-AGENT-0151` | A risk fact was refused because the caller supplied a level. The level is derived from the score (#3028). | — |
+| `STS-AGENT-0152` | A risk evaluation was refused because the delegation relationship was not named (#3028). | — |
+| `STS-AGENT-0153` | A risk evaluation was refused because the execution session was not named (#3028). | — |
+| `STS-AGENT-0154` | A compromise mark was refused because it could not be stored (#3028). | — |
+| `STS-AGENT-0160` | A restricted agent cannot delegate further (#3028). | — |
+| `STS-AGENT-0161` | That OAuth client credential is suspended or revoked (#3028). | — |
+| `STS-AGENT-0180` | An unknown delegation action was named (#3028). | — |
+| `STS-AGENT-0181` | The delegation could not be stored (#3028). | — |
+| `STS-AGENT-0182` | Name the relationship (#3028). | — |
+| `STS-AGENT-0200` | The approval requires a WebAuthn authentication (#3028). | — |
+| `STS-AGENT-0201` | Standing approval is off (#3028). | — |
+| `STS-AGENT-0202` | Only a security administrator can set standing (#3028). | — |
+| `STS-AGENT-0203` | Name the caller (#3028). | — |
+| `STS-AGENT-0204` | The schedule is longer than 90 days (#3028). | — |
+| `STS-AGENT-0205` | The end must be an ISO-8601 instant in UTC, (#3028). | — |
+| `STS-AGENT-0206` | That standing approval already exists (#3028). | — |
+| `STS-AGENT-0207` | That run is outside the standing approval (#3028). | — |
+| `STS-AGENT-0208` | That run is past the run limit (#3028). | — |
+| `STS-AGENT-0209` | That run is past the end of the standing approval (#3028). | — |
+| `STS-AGENT-0210` | The error class record is full (#3028). | — |
+| `STS-AGENT-0211` | The risk level could not be read (#3028). | — |
+| `STS-AGENT-0212` | The standing approval was revoked (#3028). | — |
+| `STS-AGENT-0213` | The run could not be counted (#3028). | — |
+| `STS-AGENT-0214` | A stored limit cannot be turned off or raised (#3028). | — |
+| `STS-AGENT-0215` | Name the agent host (#3028). | — |
+| `STS-AGENT-0216` | Name the agent hosts (#3028). | — |
+| `STS-AGENT-0217` | That host is not an agent host (#3028). | — |
+| `STS-AGENT-0218` | Name the caller (#3028). | — |
+| `STS-AGENT-0219` | Name the user (#3028). | — |
+| `STS-AGENT-0220` | Name the agent (#3028). | — |
+| `STS-AGENT-0221` | Name the hold (#3028). | — |
+| `STS-AGENT-0222` | No such hold (#3028). | — |
+| `STS-AGENT-0223` | That agent is held on this host (#3028). | — |
+| `STS-AGENT-0224` | A hold names an agent-host id, not free text (#3028). | — |
+| `STS-AGENT-0230` | That event type is not one this emitter sends (#3028). | — |
+| `STS-AGENT-0231` | Name the subject (#3028). | — |
+| `STS-AGENT-0232` | Name the realm (#3028). | — |
+| `STS-AGENT-0233` | Name the sender (#3028). | — |
+| `STS-AGENT-0234` | The sender did not take the event. It stays (#3028). | — |
+| `STS-AGENT-0235` | The event could not be stored. Nothing already (#3028). | — |
+| `STS-AGENT-0236` | Name the subject (#3028). | — |
+| `STS-AGENT-0237` | Name the realm (#3028). | — |
+| `STS-AGENT-0238` | Name when the permit was cached and what time it (#3028). | — |
+| `STS-AGENT-0239` | Name the subject (#3028). | — |
+| `STS-AGENT-0240` | Name the realm (#3028). | — |
+| `STS-AGENT-0241` | The next token use is refused until the (#3028). | — |
+| `STS-AGENT-0242` | Name the subject (#3028). | — |
+| `STS-AGENT-0243` | Name the realm (#3028). | — |
+| `STS-AGENT-0244` | The next authorization is refused until the (#3028). | — |
+| `STS-AGENT-0245` | Name the host (#3028). | — |
+| `STS-AGENT-0246` | Only an administrator can create a host (#3028). | — |
+| `STS-AGENT-0247` | Only an administrator can delete a host (#3028). | — |
+| `STS-AGENT-0248` | No such host (#3028). | — |
+| `STS-AGENT-0249` | Name an owner (#3028). | — |
+| `STS-AGENT-0250` | An operator cannot change the owners (#3028). | — |
+| `STS-AGENT-0251` | An operator cannot change the operators (#3028). | — |
+| `STS-AGENT-0252` | The owners cannot be only the caller (#3028). | — |
+| `STS-AGENT-0253` | The last owner cannot be removed (#3028). | — |
+| `STS-AGENT-0254` | You cannot configure this host (#3028). | — |
+| `STS-AGENT-0255` | Authenticate the host before opening a session (#3028). | — |
+| `STS-AGENT-0256` | A session id from the body is refused when the (#3028). | — |
+| `STS-AGENT-0257` | A session is not opened from a string (#3028). | — |
+| `STS-AGENT-0258` | A client id is not a session (#3028). | — |
+| `STS-AGENT-0259` | This host already has (#3028). | — |
+| `STS-AGENT-0260` | Name the agent (#3028). | — |
+| `STS-AGENT-0261` | Name the workload-evidence digest (#3028). | — |
+| `STS-AGENT-0262` | Name the person the link is for (#3028). | — |
+| `STS-AGENT-0263` | The link goes to the owner, an operator, or (#3028). | — |
+| `STS-AGENT-0264` | The address is not taken from the request (#3028). | — |
+| `STS-AGENT-0265` | The list of workload-evidence links is full (#3028). | — |
+| `STS-AGENT-0266` | That workload-evidence link has no token to reveal (#3028). | — |
+| `STS-AGENT-0267` | Name the link (#3028). | — |
+| `STS-AGENT-0268` | No such workload-evidence link (#3028). | — |
+| `STS-AGENT-0269` | That workload-evidence link has expired (#3028). | — |
+| `STS-AGENT-0270` | Only the person the link was sent to can submit it (#3028). | — |
+| `STS-AGENT-0271` | Submit the evidence text (#3028). | — |
+| `STS-AGENT-0272` | That workload-evidence link was already used (#3028). | — |
+| `STS-AGENT-0273` | The workload-evidence link could not be (#3028). | — |
+| `STS-AGENT-0274` | Name the realm (#3028). | — |
+| `STS-AGENT-0275` | Name the relationship (#3028). | — |
+| `STS-AGENT-0276` | The relationship is not live (#3028). | — |
+| `STS-AGENT-0277` | The requested scope is outside the relationship (#3028). | — |
+| `STS-AGENT-0278` | The requested audience is outside the relationship (#3028). | — |
+| `STS-AGENT-0279` | Name the holder confirmation (#3028). | — |
+| `STS-AGENT-0280` | The clock cannot be read (#3028). | — |
+| `STS-AGENT-0281` | The issued-at time cannot be read (#3028). | — |
+| `STS-AGENT-0282` | Name the agent the grant is for (#3028). | — |
+| `STS-AGENT-0283` | Name the client credential (#3028). | — |
+| `STS-AGENT-0284` | Name the agent (#3028). | — |
+| `STS-AGENT-0285` | Name the relationship (#3028). | — |
+| `STS-AGENT-0286` | The named agent is not the delegate (#3028). | — |
+| `STS-AGENT-0287` | Name the holder confirmation (#3028). | — |
+| `STS-AGENT-0288` | The delegator is not a person (#3028). | — |
+| `STS-AGENT-0289` | The delegate is not an agent (#3028). | — |
+| `STS-AGENT-0290` | Name a script (#3028). | — |
+| `STS-AGENT-0291` | That script is not one of the fixed scripts (#3028). | — |
+| `STS-AGENT-0292` | A tool call that carries a token is not forwarded (#3028). | — |
+| `STS-AGENT-0293` | A tool call that carries a relationship is not forwarded (#3028). | — |
+| `STS-AGENT-0294` | A tool call that carries a permit is not forwarded (#3028). | — |
+| `STS-AGENT-0295` | The lab grants no authority (#3028). | — |
+| `STS-AGENT-0296` | The lab is not an MCP server (#3028). | — |
+| `STS-AGENT-0297` | The lab is not an LLM gateway (#3028). | — |
+| `STS-AGENT-0298` | The lab does not use the network (#3028). | — |
+| `STS-AGENT-0299` | The lab does not start a container (#3028). | — |
+| `STS-AGENT-0300` | The workload-evidence link could not be mailed (#3028). | — |
+| `STS-AGENT-0301` | Name the correlation (#3028). | — |
+
 ## STS-HWTOKEN
 
 **Hardware tokens.** The hardware token register (#1955): one record per physical token (a YubiKey, a smart card) keyed by vendor and serial, the serial taken only from attestation, the credentials on it, and the lost-key act that retires every one of them.
@@ -7355,7 +7523,7 @@ Raised from: report/.
 | `STS-REPORT-0058` | A /report-api request carried a custom header that its operation does not declare and no specification or known proxy, CDN or tracing family defines, and was refused before the operation ran (#1483). | HTTP 400 {error:invalid_query, error_description} |
 | `STS-REPORT-0059` | A token was refused because the person it names no longer exists. | HTTP 401 |
 | `STS-REPORT-0060` | A stored report definition no longer holds to the Reports API model (a filter naming a parameter longer than 64 characters, saved before #1579 bounded it), so it is answered without its document and parameters, and a run of it is refused for its query. | recorded |
-| `STS-REPORT-0061` | A report over a source for report administrators only (auditEvents, authActivity, credentialHolders: the catalog marks them adminOnly) was refused because the caller — or, for a scheduled run, the definition's owner — does not hold REPORT_ADMIN, or the access-control policy refused the source: a query, a job, a definition saved or run, or a result downloaded (#2126, ASVS 5.0.0 8.2.3). A definition saved before stays visible to its owner. | forbidden (HTTP 403); recorded for a scheduled run, whose occurrence is consumed |
+| `STS-REPORT-0061` | A report over a source for report administrators only (auditEvents, authActivity, credentialHolders, agentCorrelation: the catalog marks them adminOnly) was refused because the caller — or, for a scheduled run, the definition's owner — does not hold REPORT_ADMIN, or the access-control policy refused the source: a query, a job, a definition saved or run, or a result downloaded (#2126, ASVS 5.0.0 8.2.3). A definition saved before stays visible to its owner. | forbidden (HTTP 403); recorded for a scheduled run, whose occurrence is consumed |
 | `STS-REPORT-0062` | A caller of the Reports API made more expensive acts (an ad hoc query or preview, a job queued, a saved definition run, a result downloaded) than report.actsPerSubject allows in a report.actWindowS window, counted by the token's subject; further acts are refused until the window passes, and the other operations go on (#2167, ASVS 5.0.0 2.4.2). Also more than report.burstActsPerSubject such acts in a report.burstWindowS window, refused for the seconds left of it. | too_many_requests (HTTP 429) with Retry-After |
 | `STS-REPORT-0063` | A report job was refused, or failed, on its owner's quota (ASVS 5.0.0 5.2.4, #2321): the finished results they hold, with their jobs queued and running, already reach report.artifactsPerPerson, or the bytes those results hold reach report.artifactBytesPerPerson — or, before a result is stored, that result would pass it. A result is released when it expires (report.artifactRetentionS). | quota_exceeded (HTTP 429) at the submission; the job fails with quota_exceeded otherwise |
 

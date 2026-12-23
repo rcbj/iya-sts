@@ -185,6 +185,7 @@
     - { title: "Configuring a policy", url: "/directory.html#configuring-a-policy" }
     - { title: Groups, url: "/admin-console.html#groups--admingroups" }
     - { title: Service accounts, url: /service-accounts.html }
+    - { title: Agents, url: /agents.html }
     - { title: LDAP, url: /ldap.html }
     - { title: LDAP schema, url: /ldap-schema.html }
     - { title: "Video: LDAP over LDAPS, with the protocol debugger", url: /ldap-video.html }
