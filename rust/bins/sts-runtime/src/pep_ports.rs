@@ -406,7 +406,7 @@ impl PepDirectory for Entries {
 // The accounts.
 // ---------------------------------------------------------------------------
 
-const BOUND: &str = "stspepapplication";
+pub(crate) const BOUND: &str = "stspepapplication";
 
 struct Accounts {
     dir: Arc<LiveDir>,

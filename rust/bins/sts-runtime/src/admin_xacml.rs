@@ -23,6 +23,8 @@ use sts_mgmt_api::setup::{Answered, Setup};
 use sts_pap::admin::{Applications, PolicyAdmin, CLUSTER_ACTIONS, PEP_ACTIONS};
 use sts_pap::monitor::Facts;
 use sts_pap::peps::acts::{Acted, PepAdmin};
+use sts_pap::peps::clusters::owner_of;
+use sts_pap::peps::proxy;
 use sts_pap::peps::registry::PepRow;
 use sts_pap::surface;
 use sts_pap::views::PolicyViews;
@@ -32,7 +34,7 @@ use sts_registers::applications::ApplicationRegistry;
 use super::views::text_of;
 use super::{LiveDir, Registers};
 use crate::family_gate::{no_realm, within, Engines};
-use crate::pep_ports::PepShared;
+use crate::pep_ports::{PepShared, BOUND};
 use crate::policy_watch::{self, PolicyWatch};
 
 /// The applications as the register has them.
@@ -268,6 +270,56 @@ impl ConsoleXacml {
             }
             _ => return Ok(None),
         }))
+    }
+
+    /// What an application's page says of the remote points: the routes of
+    /// this realm that front it (`routesFronting()`), and the embedded ones
+    /// bound to it (`boundTo()`).
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn of_application(&self, identifier: &str) -> Asked<Json> {
+        let at = realm::current_id();
+        let clusters = &self.points.clusters;
+        let permits = clusters.permits(&at);
+        let mut routes = Vec::new();
+        for row in self.points.registry.all(&at)? {
+            let row = clusters.effective(&at, row)?;
+            if row.proxy.is_empty() {
+                continue;
+            }
+            let owner = match &row.cluster {
+                Some(cluster) => owner_of(cluster),
+                None => row.name.clone(),
+            };
+            let document = Json::from(row.proxy.as_str());
+            let Ok(read) = proxy::validate(&document, &owner, permits) else {
+                continue;
+            };
+            for route in read["routes"].as_array().into_iter().flatten() {
+                if !proxy::is_public(route)
+                    && route["application"] == identifier
+                {
+                    routes.push(json!({
+                        "pep": row.name, "route": route["id"],
+                        "path": route["path"],
+                        "mechanisms": route["mechanisms"],
+                    }));
+                }
+            }
+        }
+        let bound = self.dir.with(|tree| {
+            let r =
+                LiveDir::realm_index(tree, &at).ok_or_else(|| no_realm(&at))?;
+            let mut names: Vec<String> = tree.realms()[r]
+                .entries
+                .values()
+                .filter(|e| e.first(BOUND) == Some(identifier))
+                .filter(|e| tree.is_person_dn(r, &e.dn))
+                .map(Directory::person_name_of)
+                .collect();
+            names.sort();
+            Ok(names)
+        })?;
+        Ok(json!({ "pepRoutes": routes, "embeddedPeps": bound }))
     }
 
     // `ldapPepsView()`: `ou=peps` as the directory has it, each point's last

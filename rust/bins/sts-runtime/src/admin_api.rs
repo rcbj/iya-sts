@@ -2432,6 +2432,16 @@ impl SetupPorts for Setup {
             .collect();
         Some(self.views.roles.of_application(identifier, &required))
     }
+    fn application_points(&self, row: &Json) -> Option<Json> {
+        let identifier = row["identifier"].as_str()?;
+        self.views
+            .xacml
+            .of_application(identifier)
+            .inspect_err(|e| {
+                tracing::warn!("an application's points are not read: {}", e.0)
+            })
+            .ok()
+    }
     fn view(
         &self,
         asked: &sts_mgmt_api::families::Asked<'_>,
