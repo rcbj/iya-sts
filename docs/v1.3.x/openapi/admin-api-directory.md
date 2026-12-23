@@ -157,7 +157,7 @@ Scope: `admin:read`.
 
 **One delegation relationship (#3028)**
 
-The relationship named by `relationship`, whatever its status. Empty is refused. There is no list of every relationship. `authority` is false: the row is a constraint, not a grant of authority.
+The relationship named by `relationship`, whatever its status, as it was granted, and what it passes on now. Empty is refused. There is no list of every relationship. `authority` is false: the row is a constraint, not a grant of authority.
 
 **Mirrors** `GET /admin/agent-delegations` on the admin console.
 
@@ -177,6 +177,15 @@ Scope: `admin:read`.
 |---|---|---|---|
 | `authority` | boolean | yes |  |
 | `ok` | boolean | yes |  |
+| `passesOn` | object, or null | yes |  |
+| `passesOn.audiences` | list | yes |  |
+| `passesOn.audiences[]` | string |  |  |
+| `passesOn.operations` | list | yes |  |
+| `passesOn.operations[]` | string |  |  |
+| `passesOn.resources` | list | yes |  |
+| `passesOn.resources[]` | string |  |  |
+| `passesOn.scopes` | list | yes |  |
+| `passesOn.scopes[]` | string |  |  |
 | `relationship` | object | yes |  |
 | `relationship.approval` | string | yes |  |
 | `relationship.audiences` | list | yes |  |
@@ -190,8 +199,10 @@ Scope: `admin:read`.
 | `relationship.expiresAt` | string | yes |  |
 | `relationship.history` | list | yes |  |
 | `relationship.history[].act` | string | yes |  |
+| `relationship.history[].actor` | string | yes | Who changed it: the caller's username or client id. Empty where no caller did, and on a change recorded before this was kept. |
 | `relationship.history[].at` | string | yes |  |
 | `relationship.history[].from` | string | yes |  |
+| `relationship.history[].through` | string | yes | By which door: portal, management or lifecycle, which is a suspension or a revocation that followed an agent's or a sponsor's. Empty on a change recorded before this was kept. |
 | `relationship.history[].to` | string | yes |  |
 | `relationship.id` | string | yes |  |
 | `relationship.notBefore` | string, or null | yes |  |
@@ -253,7 +264,7 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `approval` | string |  | none, ciba or webauthn. A child may be stronger and may not be weaker. Omitted copies the parent, or none on a root. |
-| `audiences` | list |  | Audiences the relationship allows. A child cannot add one. |
+| `audiences` | list |  | Audiences the relationship allows. A child cannot add one. Each is one the delegator may use: it holds a role the application behind it requires. In product mode an audience no application registers is refused. |
 | `audiences[]` | string |  |  |
 | `delegate` | string |  | Who receives it, in the same forms. The reverse order is a different relationship. |
 | `delegates` | list |  | Downstream parties a child may name. A child cannot add one. |
@@ -267,7 +278,7 @@ Scope: `admin:write`.
 | `operations` | list |  | Operations the relationship allows. A child cannot add one. |
 | `operations[]` | string |  |  |
 | `parent` | string |  | The parent relationship's id. An agent delegator with none is refused. |
-| `resources` | list |  | Resources the relationship allows. A child cannot add one. |
+| `resources` | list |  | Resources the relationship allows. A child cannot add one. One that is an absolute URI, or that names an application, is asked about as an audience is. |
 | `resources[]` | string |  |  |
 | `scopes` | list |  | Scopes the relationship allows. Omitted on a root allows nothing. A child cannot add one. |
 | `scopes[]` | string |  |  |
@@ -292,8 +303,10 @@ Scope: `admin:write`.
 | `relationship.expiresAt` | string | yes |  |
 | `relationship.history` | list | yes |  |
 | `relationship.history[].act` | string | yes |  |
+| `relationship.history[].actor` | string | yes | Who changed it: the caller's username or client id. Empty where no caller did, and on a change recorded before this was kept. |
 | `relationship.history[].at` | string | yes |  |
 | `relationship.history[].from` | string | yes |  |
+| `relationship.history[].through` | string | yes | By which door: portal, management or lifecycle, which is a suspension or a revocation that followed an agent's or a sponsor's. Empty on a change recorded before this was kept. |
 | `relationship.history[].to` | string | yes |  |
 | `relationship.id` | string | yes |  |
 | `relationship.notBefore` | string, or null | yes |  |
@@ -381,8 +394,10 @@ Scope: `admin:write`.
 | `relationship.expiresAt` | string | yes |  |
 | `relationship.history` | list | yes |  |
 | `relationship.history[].act` | string | yes |  |
+| `relationship.history[].actor` | string | yes | Who changed it: the caller's username or client id. Empty where no caller did, and on a change recorded before this was kept. |
 | `relationship.history[].at` | string | yes |  |
 | `relationship.history[].from` | string | yes |  |
+| `relationship.history[].through` | string | yes | By which door: portal, management or lifecycle, which is a suspension or a revocation that followed an agent's or a sponsor's. Empty on a change recorded before this was kept. |
 | `relationship.history[].to` | string | yes |  |
 | `relationship.id` | string | yes |  |
 | `relationship.notBefore` | string, or null | yes |  |
@@ -431,7 +446,7 @@ Scope: `admin:write`.
 
 **Revoke a delegation relationship (#3028)**
 
-Revokes the relationship named by `id` or `relationship`, and the relationships under it. An agent id is not that id. `authority` is false.
+Revokes the relationship named by `id` or `relationship`, and the relationships under it, and ends the execution sessions opened on any of them. An agent id is not that id. `authority` is false.
 
 **Mirrors** `POST /admin/agent-delegations` on the admin console.
 
@@ -470,8 +485,10 @@ Scope: `admin:write`.
 | `relationship.expiresAt` | string | yes |  |
 | `relationship.history` | list | yes |  |
 | `relationship.history[].act` | string | yes |  |
+| `relationship.history[].actor` | string | yes | Who changed it: the caller's username or client id. Empty where no caller did, and on a change recorded before this was kept. |
 | `relationship.history[].at` | string | yes |  |
 | `relationship.history[].from` | string | yes |  |
+| `relationship.history[].through` | string | yes | By which door: portal, management or lifecycle, which is a suspension or a revocation that followed an agent's or a sponsor's. Empty on a change recorded before this was kept. |
 | `relationship.history[].to` | string | yes |  |
 | `relationship.id` | string | yes |  |
 | `relationship.notBefore` | string, or null | yes |  |
@@ -559,8 +576,10 @@ Scope: `admin:write`.
 | `relationship.expiresAt` | string | yes |  |
 | `relationship.history` | list | yes |  |
 | `relationship.history[].act` | string | yes |  |
+| `relationship.history[].actor` | string | yes | Who changed it: the caller's username or client id. Empty where no caller did, and on a change recorded before this was kept. |
 | `relationship.history[].at` | string | yes |  |
 | `relationship.history[].from` | string | yes |  |
+| `relationship.history[].through` | string | yes | By which door: portal, management or lifecycle, which is a suspension or a revocation that followed an agent's or a sponsor's. Empty on a change recorded before this was kept. |
 | `relationship.history[].to` | string | yes |  |
 | `relationship.id` | string | yes |  |
 | `relationship.notBefore` | string, or null | yes |  |

@@ -292,6 +292,12 @@ const GLOBAL_MINTED = {
   // carries nothing else of theirs.
   'agents.hosts': 'the agent hosts of a realm',
   'agents.holds': 'the restriction holds on a realm\'s agent hosts',
+  // An execution session terminated in one cell must stop its tokens in
+  // every cell, and a token bound at one audience is bound at all of them.
+  // Both rows are ids and an audience. What a session was FOR names a
+  // person, so `agents.correlation` is cell-tier.
+  'agents.sessions': 'the execution sessions of a realm\'s agents',
+  'agents.exchanges': 'the agent, session and audience a token is bound to',
   // Configuration, which every cell must hold the same copy of.
   'authorization_servers.profiles': 'the named authorization servers',
   // The audit export destinations (#641): a URL, a format and a sealed
@@ -442,8 +448,10 @@ const CELL_MINTED = [
   // A workload-evidence link (#3028) is one person's, mailed and used in
   // the cell that offered it, and its claim is that cell's. A host's
   // sessions are what this cell authenticated, as its other sessions are.
-  // Why this cell permitted or refused an agent (#3028) is its own traffic.
-  'agents.evidence', 'agents.explanations', 'agents.hostSessions',
+  // What happened in an execution session names whom it was for. Why this
+  // cell permitted or refused an agent (#3028) is its own traffic.
+  'agents.explanations',
+  'agents.evidence', 'agents.hostSessions', 'agents.correlation',
   'acme.accountKeys', 'acme.accounts', 'acme.authorizations',
   'acme.certificates', 'acme.orders', 'acme.renewalInfo', 'acme.usedNonces',
   // AuthZEN access requests, the denial record an evaluation_id resolves

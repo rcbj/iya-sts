@@ -92,12 +92,12 @@ These checks are made in development mode and in product mode alike.
 |---|---|
 | The agent entry, its lifecycle and credentials | In place |
 | Delegations, made through the management API | In place |
-| A delegator's roles checked at the grant and at each use | In place for scopes. Audiences and resources: planned |
-| A person making a delegation in the user portal | Planned |
+| A delegator's roles checked at the grant and at each use | In place, for scopes, audiences and resources |
+| A person making a delegation in the user portal | In place |
 | Token exchange, GNAP and WS-Trust for an agent | In place |
-| Execution sessions | In place in one process. Shared across a cluster: planned |
+| Execution sessions | In place |
 | Agent hosts | In place |
-| Restriction holds | Partly in place. A hold on one person stops everybody's agents on that host for now, which is wider than intended |
+| Restriction holds | In place at the token endpoints. Approvals and AuthZEN do not yet say whom the agent acts for, so there a hold on one person stops everybody's agents on that host |
 | One-transaction and standing approvals | Partly in place |
 | Authorization through AuthZEN and XACML | Partly in place |
 | Risk facts and security events for agents | Partly in place |
