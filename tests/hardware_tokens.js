@@ -311,7 +311,93 @@ async function checkSameSerial(t) {
     'sameSerial{"keys":"' + other + '"}') > 0 &&
     Page.tokensTable(words, [left], { write: true })
       .indexOf('sameSerial') < 0, '1d-10. the console draws it');
+  t.check(['more', 'unchecked'].every(function (check) {
+    return Page.tokensTable(words, [Object.assign({}, left, {
+      sameSerialCheck: check })], { write: true }).indexOf(
+      check === 'more' ? 'sameSerialMore' : 'sameSerialUnchecked') > 0;
+  }), '1d-11. and what the warning leaves out');
+  await checkSameSerialReads(t, report);
   log.debug("Leaving checkSameSerial().");
+}
+
+// 1d, from the review of #3198: which records count, and what it costs.
+async function checkSameSerialReads(t, report) {
+  log.debug("Entering checkSameSerialReads().");
+  const freed = 'mk9-' + RUN;
+  seed(CAROL, freed, 'Example Keys');
+  const back = seed(BOB, freed, 'Somebody Else').token.key;
+  await report(back);
+  const unblocked = await tokens.unblock({ key: back, actor: 'admin',
+    reason: 'found', via: 'api' });
+  const lost = await report('example-keys/' + freed);
+  t.check(unblocked.ok && lost.token.sameSerial.join() === back,
+          '1d-12. ONE THAT WAS UNBLOCKED IS IN USE, and is named',
+          JSON.stringify([unblocked.errors, lost.token]));
+
+  // The device's second record, filed by another node after the report.
+  const twice = 'mk10-' + RUN;
+  const named = seed(CAROL, twice, 'Example Keys').token.key;
+  const theirs = seed(BOB, twice, 'Somebody Else').token.key;
+  await report(named);
+  realms.handleFor('hardware_tokens.register').restore('default',
+    'example-keys-inc/' + twice, { vendor: 'example-keys-inc',
+      serial: twice, holder: 'nobody', evidence: [], credentials: [],
+      status: 'active', lost: null,
+      registeredAt: '2026-10-01T10:00:00.000Z' });
+  const again = await report(named);
+  t.check(again.ok && again.token.key === named &&
+          again.token.sameSerial.join() === theirs, '1d-13. reported again ' +
+          'for the device\'s other record, the answer still names it',
+          JSON.stringify(again));
+
+  // One number on every unit.
+  const many = 'mk11-' + RUN;
+  for (let i = 0; i < 22; i += 1) {
+    seed(i ? BOB : CAROL, many, 'Maker ' + String.fromCharCode(65 + i) + 'x');
+  }
+  const own = await report('maker-ax/' + many, CAROL);
+  t.check(own.ok && !own.token.sameSerial.length &&
+          own.token.sameSerialCheck === '', '1d-14. A PERSON IS NOT TOLD ' +
+          'THERE ARE MORE when none is theirs', JSON.stringify(own.token));
+  const some = (await tokens.list({ q: many, status: 'lost' })).tokens[0];
+  t.check(some.sameSerialCheck === 'more' && some.sameSerial.length > 0 &&
+          some.sameSerial.length <= 20, '1d-15. A NUMBER ON MANY RECORDS ' +
+          'is read in part, and the row says so',
+          some.sameSerialCheck + ' ' + some.sameSerial.length);
+
+  const Cls = tokens.HardwareTokens;
+  const down = new Cls(Cls.defaultDeps());
+  down.filedUnder = async function () {
+    throw new Error('the store did not answer');
+  };
+  const told = (await down.list({ q: many, status: 'lost' })).tokens[0];
+  t.equal(told.sameSerialCheck, 'unchecked', '1d-16. AND THAT IT COULD NOT ' +
+          'BE CHECKED, where the store cannot be asked');
+  const counted = new Cls(Cls.defaultDeps());
+  const asked = [];
+  let now = 0;
+  let most = 0;
+  counted.filedUnder = async function (index, limit) {
+    asked.push(limit);
+    now += 1;
+    most = Math.max(most, now);
+    await new Promise(setImmediate);
+    now -= 1;
+    return [];
+  };
+  for (let i = 0; i < 9; i += 1) {
+    await report(seed(CAROL, 'mk12-' + i + RUN, 'Example Keys').token.key);
+  }
+  const drawn = (await counted.list({ status: 'lost', limit: 50 })).tokens
+    .filter(function (r) {
+      return r.blocked && r.serial;
+    }).length;
+  t.check(drawn >= 9 && asked.length === drawn && most === 4 &&
+          asked.every(function (limit) {
+            return limit === 21;
+          }), '1d-17. a page asks one small question a blocked row, four at ' +
+          'a time', [drawn, asked.length, most, asked[0]].join(' '));
+  log.debug("Leaving checkSameSerialReads().");
 }
 
 // 1c. A LOSS REPORT REACHES EVERY CREDENTIAL ON THE DEVICE (#3146), and two

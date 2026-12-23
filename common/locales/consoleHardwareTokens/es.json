@@ -18,6 +18,8 @@
   "retired": "retirada",
   "shared": "Compartido por varias personas",
   "sameSerial": "El mismo número de serie está en uso con otro fabricante: {keys}. Si es el mismo dispositivo, notifique también ese.",
+  "sameSerialMore": "Ese número de serie está en más registros de los que se muestran: búsquelo.",
+  "sameSerialUnchecked": "No se ha podido comprobar en este momento si ese número de serie está en uso con otro fabricante.",
   "lostOn": "Perdido {at} (notificado por {by})",
   "reportLost": "Notificar pérdida",
   "lostWhat": "Notificar un token como perdido lo marca como perdido al instante y después elimina cada llave de acceso que contiene, revoca cada uno de sus certificados por compromiso de clave, envía un cambio de credencial CAEP por cada uno y cierra las sesiones que iniciaron. Una credencial que no se pudo retirar se indica en la respuesta y en el registro de auditoría, y sigue activa.",
