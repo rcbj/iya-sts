@@ -1,0 +1,151 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_approvers.js
+//
+// ===========================================================================
+// WHO APPROVES WHAT AN AGENT ASKS (#3028, section 12), in process.
+//
+// The real register, directory, account states and mail addresses. Only what
+// a delegator holds is answered for it.
+//
+//   A  the person who made the delegation, by themselves or through a chain
+//   B  a group, an application: the sponsor when that is a person
+//   C  the group: the one the chain begins with, else the sponsoring one
+//   D  nobody, for a chain that cannot be read or has ended
+//   E  a disabled or unknown person is not available
+//   F  a member without an address, or disabled, is not asked
+// ===========================================================================
+
+delete process.env.CONFIG_FILE;
+
+const AgentApprovers = require('../common/agent_approvers');
+const accountState = require('../common/account_state');
+const agents = require('../common/agents');
+const applications = require('../common/applications');
+const delegations = require('../common/agent_delegations');
+const ldap = require('../ldap/ldap_server');
+
+const log = require('bunyan').createLogger({ name: 'agent_approvers',
+  level: process.env.LOG_LEVEL || 'info' });
+
+const STAMP = Date.now().toString(36);
+const FUTURE = '2099-01-01T00:00:00Z';
+const AUDIENCE = 'https://approvers.example';
+
+function person(name, mail) {
+  log.debug('Entering person(). ' + name);
+  const username = 'apr-' + name + '-' + STAMP;
+  ldap.createUser(username, { invent: false, attributes: Object.assign(
+    { cn: name, sn: name }, mail ? { mail: username + '@a.example' } : {}) });
+  log.debug('Leaving person().');
+  return { name: username, dn: ldap.groupsOfUser(username).dn };
+}
+
+function agent(t, owner, name) {
+  log.debug('Entering agent(). ' + name);
+  const made = agents.act('create', { owner: owner, sponsor: owner,
+    purpose: name + ' ' + STAMP }, 'the-admin');
+  const id = made && made.agent ? made.agent.id : '';
+  const on = agents.act('activate', { id: id }, 'the-admin');
+  t.check(on && on.ok === true, 'fixture: the agent ' + name,
+          JSON.stringify(on));
+  log.debug('Leaving agent().');
+  return 'urn:uuid:' + id;
+}
+
+function delegate(t, from, to, sponsor, more) {
+  log.debug('Entering delegate().');
+  const made = delegations.grant(Object.assign({ delegator: from,
+    delegate: to, sponsor: sponsor, expiresAt: FUTURE, scopes: [],
+    heldScopes: [], audiences: [AUDIENCE], approval: 'ciba' }, more || {}));
+  t.check(made && made.ok === true, 'fixture: ' + from + ' to ' + to,
+          JSON.stringify(made));
+  log.debug('Leaving delegate().');
+  return made && made.relationship ? made.relationship.id : '';
+}
+
+function same(t, id, who, group, what) {
+  log.debug('Entering same().');
+  const got = AgentApprovers.of(id);
+  t.check(got.person === who && ldap.normalizeDn(got.group || '') ===
+    ldap.normalizeDn(group || ''), what, JSON.stringify(got));
+  log.debug('Leaving same().');
+}
+
+async function cases(t) {
+  log.debug('Entering cases().');
+  const alice = person('alice', true);
+  const bob = person('bob', true);
+  const carol = person('carol', true);
+  const dave = person('dave', false);
+  const group = 'apr-group-' + STAMP;
+  ldap.createGroup(group, { members: [bob.name, carol.name, dave.name] });
+  const groupDn = 'cn=' + group + ',' + ldap.groupsDn();
+  const other = 'apr-other-' + STAMP;
+  ldap.createGroup(other, { members: [bob.name] });
+  const otherDn = 'cn=' + other + ',' + ldap.groupsDn();
+  applications.createApplication({ identifier: 'apr-app-' + STAMP });
+  const app = 'cn=apr-app-' + STAMP + ',' +
+    ldap.groupsDn().replace(/^ou=[^,]+/i, 'ou=applications');
+  // A direction holds one delegation, so each case has agents of its own.
+  let made = 0;
+  const next = function () {
+    log.debug('Entering next().');
+    made += 1;
+    log.debug('Leaving next().');
+    return agent(t, alice.name, 'a' + made);
+  };
+  same(t, delegate(t, alice.dn, next(), bob.dn), alice.name, '',
+    'A. the person who made it, and not its sponsor');
+  const upper = next();
+  const lower = next();
+  const first = delegate(t, alice.dn, upper, groupDn, { depth: 2,
+    delegates: [lower] });
+  const below = delegate(t, upper, lower, bob.dn, { parent: first });
+  same(t, below, alice.name, groupDn,
+    'A. below an agent, the person the chain begins with');
+  same(t, delegate(t, groupDn, next(), alice.dn), alice.name, groupDn,
+    'B. a group made it: the sponsor, and then the group');
+  same(t, delegate(t, app, next(), alice.dn), alice.name, '',
+    'B. an application made it: the sponsor');
+  same(t, delegate(t, groupDn, next(), otherDn), '', groupDn,
+    'C. the group the chain begins with goes before the sponsoring one');
+  same(t, delegate(t, app, next(), otherDn), '', otherDn,
+    'C. an application, sponsored by a group: that group');
+  same(t, delegate(t, app, next(), app), '', '',
+    'D. an application and nobody else: nobody');
+  same(t, 'no-such-relationship', '', '', 'D. no relationship: nobody');
+  const revoked = delegations.revoke(first);
+  t.check(revoked && revoked.ok === true, 'fixture: the first is revoked',
+          JSON.stringify(revoked));
+  same(t, below, '', '', 'D. an ended chain: nobody');
+
+  t.equal(AgentApprovers.available(alice.name), true, 'E. she can answer');
+  t.equal(AgentApprovers.available('nobody-' + STAMP), false,
+    'E. a person who is not there cannot');
+  t.equal(AgentApprovers.available(''), false, 'E. nor can no name');
+  t.check(AgentApprovers.memberOf(bob.name, groupDn) &&
+    !AgentApprovers.memberOf(alice.name, groupDn) &&
+    !AgentApprovers.memberOf(bob.name, ''),
+  'F. a member is one the directory lists');
+  t.equal((await AgentApprovers.members(groupDn)).sort().join(),
+    [bob.name, carol.name].sort().join(),
+    'F. a member without an address is not asked');
+  accountState.setDisabled(carol.name, true, { actor: 'the-admin' });
+  t.equal(AgentApprovers.available(carol.name), false,
+    'E. a disabled person cannot answer');
+  t.equal((await AgentApprovers.members(groupDn)).join(), bob.name,
+    'F. nor is one asked');
+  t.equal((await AgentApprovers.members('')).length, 0, 'F. no group: none');
+  log.debug('Leaving cases().');
+}
+
+module.exports = {
+  name: 'agent_approvers',
+  describe: 'who is asked to approve an agent\'s transaction, from the ' +
+            'register and the directory (#3028)',
+  run: require('./tools/delegators_hold_all').during(cases)
+};

@@ -351,6 +351,22 @@
     "en": "1d89a0731fc525e7",
     "text": "一个已见过的签名，因此请求被拒绝"
   },
+  "caches.store.hardware_tokens.blocks.title": {
+    "en": "e663071d35938097",
+    "text": "已阻止的设备和密钥"
+  },
+  "caches.store.hardware_tokens.blocks.description": {
+    "en": "65ecb8204330d2a2",
+    "text": "本领域中报告丢失或被盗的硬件令牌及其上的密钥，在每次注册和登录时都会被拒绝。每一行不指明任何人，也不包含机密。"
+  },
+  "caches.store.hardware_tokens.blocks.bound": {
+    "en": "1b2409611ca2ae53",
+    "text": "强制：进程持有的行是每个领域 5,000 条的缓存，最旧的会被丢弃，下次请求时再从存储中读取。"
+  },
+  "caches.store.hardware_tokens.blocks.lifetime": {
+    "en": "0227c6e3f09eed8f",
+    "text": "保留：设备直到管理员解除阻止，密钥则永久保留。"
+  },
   "caches.store.hardware_tokens.register.title": {
     "en": "f1c8d3f653154823",
     "text": "硬件令牌登记册"

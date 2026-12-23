@@ -351,6 +351,22 @@
     "en": "1d89a0731fc525e7",
     "text": "isang signature na nakita na, kaya tinanggihan ang request"
   },
+  "caches.store.hardware_tokens.blocks.title": {
+    "en": "e663071d35938097",
+    "text": "Mga naka-block na device at key"
+  },
+  "caches.store.hardware_tokens.blocks.description": {
+    "en": "65ecb8204330d2a2",
+    "text": "Ang mga hardware token na iniulat na nawala o ninakaw sa realm na ito at ang mga key na nasa mga iyon, tinatanggihan sa bawat pagrehistro at pag-sign in. Walang pinapangalanang tao ang isang row at walang lihim na laman."
+  },
+  "caches.store.hardware_tokens.blocks.bound": {
+    "en": "1b2409611ca2ae53",
+    "text": "Ipinapatupad: ang mga row na hawak ng isang proseso ay isang cache na 5,000 bawat realm; itinatapon ang pinakaluma at binabasang muli mula sa store kapag hiningi ulit."
+  },
+  "caches.store.hardware_tokens.blocks.lifetime": {
+    "en": "0227c6e3f09eed8f",
+    "text": "Pinananatili: ang device hanggang i-unblock ito ng isang administrator, ang key nang permanente."
+  },
   "caches.store.hardware_tokens.register.title": {
     "en": "f1c8d3f653154823",
     "text": "Rehistro ng mga hardware token"

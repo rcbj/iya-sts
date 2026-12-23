@@ -188,7 +188,7 @@ function readers(t) {
   t.check(WsModel.childNames('wst.RequestSecurityToken', 'inSignedBody')
     .join() === 'RequestType,KeyType,TokenType,AppliesTo,Lifetime,' +
     'OnBehalfOf,ActAs,RenewTarget,ValidateTarget,CancelTarget,' +
-    'Forwardable,Delegatable',
+    'Forwardable,Delegatable,AgentSession',
   'B. the elements a signed request carries in its Body are the model\'s, ' +
   'in the order #521\'s refusal names them');
   t.check(WsModel.relative('wst.action', 'issueFinal', 'urn:t') ===

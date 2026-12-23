@@ -55,6 +55,7 @@ interface AgentSessionsApiDeps {
   verifyOwnJws: typeof helpers.verifyOwnJws;
   closedSets: typeof ClosedSets;
   loadSessions(): Json;
+  loadCorrelation(): Json;
 }
 
 interface AskedSession {
@@ -124,6 +125,9 @@ class AgentSessionsApi {
       closedSets: ClosedSets,
       loadSessions: function (): Json {
         return require('../common/agent_sessions');
+      },
+      loadCorrelation: function (): Json {
+        return require('../common/agent_correlation');
       }
     };
   }
@@ -156,8 +160,7 @@ class AgentSessionsApi {
   }
 
   /**
-   * The store's refusal. An unknown id is 404. A missing id and a
-   * session that is not live are 400. The code stays on the response.
+   * The store's refusal. An unknown id is 404, and every other is 400. The code stays on the response.
    * The JSON does not carry it.
    *
    * @param res - the response
@@ -169,16 +172,9 @@ class AgentSessionsApi {
     const code = codes.codeOf(result) || 'STS-AGENT-0090';
     const errors = (result && result.errors) || ['Name the session.'];
     const body = { ok: false, errors: errors };
-    if (code === 'STS-AGENT-0091') {
-      codes.mark(res, 'STS-AGENT-0091');
-      this.sendJson(res, HttpStatus.NOT_FOUND, body);
-    } else if (code === 'STS-AGENT-0092') {
-      codes.mark(res, 'STS-AGENT-0092');
-      this.sendJson(res, HttpStatus.BAD_REQUEST, body);
-    } else {
-      codes.mark(res, 'STS-AGENT-0090');
-      this.sendJson(res, HttpStatus.BAD_REQUEST, body);
-    }
+    codes.mark(res, code);
+    this.sendJson(res, code === 'STS-AGENT-0091' ? HttpStatus.NOT_FOUND
+      : HttpStatus.BAD_REQUEST, body);
     log.debug("Leaving AgentSessionsApi.sendStore().");
   }
 
@@ -252,6 +248,28 @@ class AgentSessionsApi {
         ((e && (e as Error).message) || e));
     }
     log.debug("Leaving AgentSessionsApi.recorded().");
+  }
+
+  /**
+   * Whom a session was for and what happened in it, from the correlation
+   * store. A session whose row is gone answers empty members.
+   *
+   * @param id - the session id
+   * @returns the correlation
+   */
+  correlationOf(id: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentSessionsApi.correlationOf().");
+    const held = this.deps.loadCorrelation().retrieve(id);
+    const facts = held.ok === true ? held.record : {};
+    const out = {
+      person: String(facts.person || ''),
+      sponsor: String(facts.sponsor || ''),
+      chain: Array.isArray(facts.chain) ? facts.chain : [],
+      events: held.ok === true ? held.events : []
+    };
+    log.debug("Leaving AgentSessionsApi.correlationOf().");
+    return out;
   }
 
   /**
@@ -584,7 +602,8 @@ class AgentSessionsApi {
         }
         this.sendJson(res, HttpStatus.OK, {
           ok: true,
-          session: result.session
+          session: result.session,
+          correlation: this.correlationOf(result.session.id)
         });
         log.debug("Leaving AgentSessionsApi.list(). One.");
         return;

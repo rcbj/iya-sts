@@ -77,6 +77,11 @@ included), a JWT or SAML 2.0 bearer assertion, a GNAP derivation, and
 WS-Trust's ActAs and OnBehalfOf. An agent's GNAP client that presents a user
 assertion with no interaction is refused, and derives its token instead.
 
+**A person cannot sign in to an agent's own client without delegating to that
+agent.** The authorization code flow, the device grant and CIBA are refused
+before consent is asked for. See
+[When a person signs in to the agent](agent-tokens.md#when-a-person-signs-in-to-the-agent).
+
 An agent may exchange a token another agent was issued for a person. The
 delegation it needs is the one from that agent to it, made under the
 delegation the presented token names, and the issued token names it. The
@@ -90,8 +95,9 @@ delegated to it nested inside (RFC 8693 section 4.1). It is read from the
 stored delegation, never copied from the presented token.
 
 A delegation that requires an approval is used by a token exchange, which is
-the one request that can carry the approval. The assertion grants, a GNAP
-derivation and WS-Trust refuse it.
+the one request that can name what is to be approved. The assertion grants, a
+GNAP derivation and WS-Trust refuse it. See
+[Approving one transaction](#approving-one-transaction).
 
 A refresh token issued to an agent in a token exchange stands on that
 delegation. The delegation, the agent, its restriction hold and its client
@@ -395,3 +401,66 @@ The filter is a GET. Register, update, each lifecycle act, and the
 credential acts are posted on the page. One agent shows its credentials
 and its attestation digests. A reader who may not write sees the list
 and the agent, and no form.
+
+## Approving one transaction
+
+A delegation whose `approval` is `ciba` or `webauthn` issues nothing until a
+person has approved the one transaction the agent names. `ciba` is the name of
+the kind only: the realm's CIBA setting does not matter.
+
+**The agent names the transaction in its token exchange**, as the one entry
+of `authorization_details` (RFC 9396):
+
+```json
+[{ "type": "agent_transaction", "payment_id": "invoice-4711",
+   "payee": "Acme Ltd", "amount": "125.00", "currency": "EUR" }]
+```
+
+Every member is required, the amount is a string, and no other member is
+accepted. No claim of the subject token is an approval, or names one. The
+type is accepted in a token exchange for an access token and nowhere else.
+
+**The answer of the token endpoint says where the transaction stands.** The
+agent repeats the same request until it is answered.
+
+| `error` | Meaning |
+|---|---|
+| `authorization_pending` | Somebody was asked, and has not answered |
+| `access_denied` | It was denied, or its approval was withdrawn |
+| `expired_token` | Nobody answered in time, or the approval was not used in time |
+| `invalid_grant` | The approval was already spent |
+| `invalid_request` | No transaction, one that differs from what was asked, nobody to ask, or an agent that may not act |
+
+**An approval covers what the person saw and nothing else**: the agent, the
+delegation, the execution session, the scopes, the audiences and every member
+of the transaction. The same `payment_id` under the same delegation with
+anything changed is refused, and nobody is asked again. A `payment_id` can be
+asked about again a day after its request expired.
+
+**An approval is spent once**, on one access token that carries the
+transaction, lives for at most `agents.approvedTokenLifetimeS` (five minutes)
+and has no refresh token. Of several requests at once, on any node, one is
+issued a token. Everything else is decided first, and the hold, the
+delegation, the agent and its session are read again at that moment, so a
+request that is refused for one of them spends nothing.
+
+**Who is asked.** The person who made the delegation. Where an agent, an
+application or a group made it, the person at the beginning of the chain, or
+else the sponsor when that is a person. When that person is disabled, or has
+not answered in the first half of the time, every member of the group at the
+beginning of the chain, or of the sponsoring group, who has an email address:
+at most 100. With neither, the request is refused. The first answer decides.
+Who may answer is read again when the answer arrives, and an agent never
+answers: a token issued to an agent's client, or through a delegation, is
+refused.
+
+**They answer on [Agent approvals](user-facing-pages.md#agent-approvals)** in
+the portal. The message they are sent says only that something waits. An
+approval needs a sign-in no older than `agents.approvalAuthenticationAgeS`
+(five minutes), and a phishing-resistant one, such as a passkey, where the
+delegation says `webauthn`. A denial needs neither. An approval can be
+withdrawn until it is spent.
+
+A request waits for `agents.approvalLifetimeS` (one hour), at most twenty per
+delegation. The audit log records the request, the group it was put to, the
+answer, the expiry and the spend, each with who was asked and who answered.

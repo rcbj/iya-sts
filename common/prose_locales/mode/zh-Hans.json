@@ -1559,6 +1559,18 @@
     "en": "f55874a104fe39a1",
     "text": "默认相同。开启 devices.androidRevocationRequired 时，未检查的证书链记录为自我声明：此时设备密钥会被拒绝（STS-DEVICE-0024），WebAuthn android-key 声明不被信任。"
   },
+  "mode.requirements.device-reports-heard.what": {
+    "en": "446078cfd5fe1223",
+    "text": "当此节点无法得知哪些设备已在其他节点报告丢失时，拒绝硬件凭据"
+  },
+  "mode.requirements.device-reports-heard.development": {
+    "en": "f507a0f14c8897fc",
+    "text": "已有一分钟未读取其他节点的变更，或变更日志拉取已关闭的节点，会根据其已有的报告作答，因此此后在其他节点报告丢失的设备仍可在此登录。"
+  },
+  "mode.requirements.device-reports-heard.product": {
+    "en": "928ac21f7148b553",
+    "text": "此类节点会拒绝使用通行密钥、客户端证书或导入的验证码令牌进行登录和注册，直到再次读取其他节点的变更 (STS-HWTOKEN-0019)。无法读取的已阻止设备列表在两种模式下都会导致拒绝。"
+  },
   "mode.requirements.fresh-key-attestation.what": {
     "en": "703b4411bf1f7787",
     "text": "设备证书请求中的 TPM 密钥证明必须是新鲜的"

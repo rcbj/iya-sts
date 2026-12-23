@@ -90,6 +90,8 @@ more than one family needs it, not because it felt general.
 | `agents.ts` | **THE AGENT REGISTER (#3028).** One entry under `ou=agents`. `docs/v1.3.x/agents.md`. A lifecycle act stores its effect on each delegation, and one that could not is `STS-AGENT-0373`: the state is stored, the answer is 503, and the same act finishes it. An actor is asked for every party its token names, so an agent acting for its owner is an agent. `tests/agent_stewards.js`. |
 | `agent_store.ts` | **WHERE THE OTHER AGENT REGISTERS KEEP THEIR ROWS (#3028).** `agent_hosts.ts`, `agent_holds.ts` and `agent_evidence_mail.ts`, over `realms.map()`. Its section below. |
 | `agent_delegations.ts` | **DELEGATION RELATIONSHIPS (#3028).** One entry under `ou=delegations`. `live()` and `liveById()` answer what may be used now; `read()`, `directHop()` and the listings answer what is stored, and nothing may be issued or decided from those. |
+| `agent_sessions.ts`, `agent_projection.ts`, `agent_correlation.ts`, `agent_retention.ts` | **EXECUTION SESSIONS, WHAT A TOKEN IS BOUND TO, AND WHAT HAPPENED IN A SESSION (#3028)**, with the job that tidies them. *agent_store.ts* below. |
+| `agent_approvals.ts`, `agent_approvers.ts` | **ONE TRANSACTION, APPROVED BY A PERSON AND SPENT ONCE (#3028)**, and who that person is. *agent_approvals.ts* below. |
 | `agent_delegation_index.ts` | Who a relationship names, and finding it by that. The directory holds the index (`ldap/CLAUDE.md`). |
 | `delegator_authority.ts` | **WHAT A DELEGATOR HOLDS NOW (#3028)**, by kind, from the roles and the scope policy; an audience or a resource by the issuance gate's dry run for the application it names. Fails closed. The exchange policy reads the target's roles only for an impersonation or a self exchange, so this is their one reading for a delegation. |
 | `crypto_impl/` | The crypto engines `crypto.js` rests on; copies of the parent project's files until #1280, this service's own since — see `common/crypto_impl/CLAUDE.md`. |
@@ -2063,6 +2065,7 @@ request worker possible at all.
 | 18j-iii | `common/attestation_revocation` | Inside 18j, after `risk/risk_datasets` (#256). A library: registers scheduler jobs, no route; reached lazily. | `common/CLAUDE.md` (3cf) |
 | 18j-iv | `common/passkey_report` | After 18j-iii, before `ldap/ldap_server` (21), whose require fills its directory slot and whose key-writing doors note there (#942). A library: a scheduler job, no route. | `common/CLAUDE.md` (3cs) |
 | 18j-v | `common/passkey_clients` | After the report (18j-iv), for its reason (#1112): a library whose build registers a scheduler job. The ceremony module and the credential store require it at load and reach its facades only at a ceremony. | `common/CLAUDE.md` 3ch |
+| 18j-v-b | `common/agent_retention` | After the scheduler (#3028): a library whose build registers a scheduler job. The three stores it sweeps are required beside `common/agents`. | `common/CLAUDE.md` (*agent_store.ts*) |
 | 18j-vi | `common/post_login_activities` | Beside the passkey report, after the scheduler (#1111): a library that registers its job when built, and no route. Reaches `ldap/ldap_server` (21), the mail uses and the post-login module LAZILY. | `common/CLAUDE.md` (3ct) |
 | 18j-vi-b | `common/post_login_mail` | After 18j-vi (#2009 P2): a library that registers its job (kept classical OpenPGP keys removed) when built, and no route. Requires `openpgp_keys`, built long before; `post_login.ts` reaches it lazily from the activities' table. | `common/CLAUDE.md` (3ct) |
 | 18j-vi-c | `common/post_login_piv` | After 18j-vi-b (#2009 P3): a library, no route or job, whose `piv.supersedes` store is declared before the minted rows are restored. Reads the certificate records, the PKI and the PIV form lazily; `post_login.ts` and `authn.ts` reach it lazily. | `common/CLAUDE.md` (3ct) |
@@ -14881,6 +14884,51 @@ this directory has to know beside it:
   import answers its inventory key, which is the OATH credential's `ref`,
   so the `c:` index finds the token. The register's key is asked first. A
   refusal names the key the caller gave, never the token it resolved to.
+* **A LOST OR STOLEN DEVICE IS REFUSED IN ITS REALM (#3147, rcbj
+  2026-12-22).** `common/device_blocks.ts` holds the devices and the keys, a
+  GLOBAL store that names no person, because the register is cell tier and
+  goes with the entry. `refusalFor()` is asked by every door that registers a
+  credential (`addKey()`, `cert_enrollment.issue()`, the SSH CA, OpenPGP, the
+  two seed imports and their assignments, `recordAttested()`) and by the
+  sign-ins, for a credential the report could not retire. **A new credential
+  kind owes both questions and its key's identity.** The block is written
+  BEFORE the credentials are read, and a registration asks again after its
+  write and takes the credential back for either code
+  (`DeviceBlocks.isRefusal()`). **Within one process one of the two always
+  sees the other. Between two nodes neither may**, while each write is still
+  uncommitted: there the two writes of the token's record are merged, and the
+  entries job retires what the loss has not dealt with, so the credential
+  lasts until that job's next run. **A register that cannot be read refuses
+  (STS-HWTOKEN-0019), which needs the store to be `strict`** (`realms.map()`'s
+  `onDemand.strict`): an ordinary on-demand store answers a failed read as
+  absent, and until #3161's review this one did, so a database stall let
+  every blocked device in (`tests/device_blocks_store.js`). **It is also
+  key-resident, so "not blocked", nearly every answer at a sign-in, reads
+  nothing**: a new question asked of it must be by key, never by an index.
+  Another node's report is known once its change is applied (the nudge, or one
+  poll), and a process that has heard nothing for a minute, or whose pull is
+  switched off, answers 0019 and says so on the hardware tokens page, **in
+  product mode only** (`mode.refusesWhileDeviceReportsUnheard()`, rcbj
+  2026-12-23); a register that cannot be read refuses in both. **The devices
+  reported lost before the block register are blocked by one paged pass**
+  (`blockOldLosses()`, the job `hardware-tokens.block-old-losses`): the cursor
+  moves only once a page's blocks are committed, since they are in the global
+  tier and it in the cell's, and each block carries its loss's own instant, so
+  a pass made again changes nothing an administrator has done since. A
+  person's reports block at most twenty passkeys with no serial a year
+  (`mayBlockSerialless()`), since anybody can make those in software; past
+  that the passkey is only removed.
+  Two nodes' writes of one device merge by
+  the instant of the loss (`at`), so a release ends that loss and no later
+  one. A report retires EVERY holder's
+  credentials and names only the reporter's (0010 is no longer raised).
+  **`unblock()` is an administrator's, with a reason**, and releases the
+  device, never its keys: they stay refused and new ones are made. A HOTP,
+  TOTP or Yubico OTP secret has no key row, since a factory seed cannot be
+  changed and the token would stay useless; its counter carries on. A device
+  that gave no serial is reported by its passkey (`markPasskeyLost()`), and a
+  new passkey on it cannot be recognized. `tests/device_blocks.js` runs the
+  cycle for each application.
 * **X4**: the authentication event records the credential's token
   (`authn.ts`'s `hardwareTokenOf()`), which is the authentication policy's
   `attested-hardware` mechanism (`authn_mechanisms.ts`) and the issuance
@@ -20065,3 +20113,35 @@ none of these is an identity.
 and a restore lifts the marks it saw, so a restore on one node cannot lift a
 hold another node was placing. **At its cap a realm refuses a hold rather
 than lift one**; only cleared holds make room.
+
+**`agent_sessions.ts`, `agent_projection.ts` and `agent_correlation.ts` are
+on it too, and none of them asks to be told that a delegation ended.** A
+session's liveness is worked out at the read, from the delegation's chain and
+the agent, so a revocation reaches every process with the delegation itself.
+What a resume must not do is bring a session back: a session keeps the
+instant each link was last suspended, and a different one now means it was
+suspended in between. `resolve()` is the one way a token gets its session,
+in RFC 8693, GNAP and WS-Trust. An exchange binding outlives its subject
+token and no longer, and its cap is per agent, so one agent cannot push out
+another's. The caps make room at the write; `agent_retention.ts` only tidies.
+
+**`agent_approvals.ts` has one entry for the token endpoint, `settle()`, and
+it asks or spends in the same call.** The row's key is the delegation and the
+`payment_id`, so the same payment with another amount finds the first request
+and is refused, rather than putting a second question to the person. Until
+#3028's section 12 the exchange asked and redeemed in one breath, from claims
+of the subject token, and nobody was ever asked. Three rules follow:
+
+* **The approval is the last thing an exchange decides.** Whatever else can
+  refuse is decided first, or a person's approval is spent on nothing. The
+  hold, the chain and the session are read once more after the claim, and a
+  refusal there releases it.
+* **A decision that issues nothing asks `isApproved()`**, with the hash of
+  the whole transaction. An operation and a resource do not name one.
+  `matches()` answers false until its last caller is gone.
+* **Two claims, not one**: the answer has its own, so two people cannot both
+  answer, and withdrawing an approval takes the SPEND's, so a payment is
+  withdrawn or spent and never both.
+
+`agent_approvers.ts` reads who may answer from the register and the directory,
+at the ask and again at the answer. A stored name is only who was told.

@@ -8,33 +8,27 @@
 // ===========================================================================
 // WS-TRUST CORRELATES THE TOKEN TO THE EXECUTION SESSION (#3028).
 //
-// projectDelegation and jwtDraft are the real methods. A live
-// session is opened on the agent_sessions singleton and ended in
-// finally. agentSessionId is not stubbed: it reads forAgent. list()
-// answers a decoy for these agents, so a scan of that answer cannot
-// be the claim. evaluate is stubbed to pass, and hostForClient
+// projectDelegation and jwtDraft are the real methods. The session is the
+// one the projection settled: `agent_sessions.resolve()` decides it, and
+// this door carries it. evaluate is stubbed to pass, and hostForClient
 // returns '', so the call has no host and STS-AGENT-0215 is not a
 // success. Nothing is signed. The stubs are restored.
 //
-// 1. One live session is copied onto the confirmation and onto
+// 1. The projection's session is copied onto the confirmation and onto
 //    claims.sessionId. sub and name stay the person. sid is absent.
-//    The four situation strings are copied when they are non-empty.
-//    The projection's own sessionId, the list decoy and the
-//    AppliesTo are not the claim. The facts read is not required.
+//    The four situation strings are copied when they are non-empty. The
+//    risk facts are read once for an agent that is issued to.
 // 2. A skip and a refusal have no confirmation. A draft with no
 //    confirmation has no sessionId. A blank, an object and a missing
 //    sessionId set none either, and spaces are not trimmed.
-// 3. A passed projection whose agent has no live session omits
-//    sessionId on the confirmation and on the claims. A planted id
-//    is not invented in its place.
-// 4. An id planted on the RST and on the auth object is not the
-//    claim. The claim is the id the store opened.
+// 3. A projection that settled no session sets none.
+// 4. The session the RST names is what the projection is asked about, and
+//    an id planted anywhere else on the request is not.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
 const wstrust = require('../ws-trust/wstrust');
-const sessions = require('../common/agent_sessions');
 const hosts = require('../common/agent_hosts');
 const exchange = require('../oauth-oidc/agent_exchange');
 const facts = require('../risk/agent_facts');
@@ -46,9 +40,7 @@ const log = require('bunyan').createLogger({
 
 const BASE = 'dc=example,dc=com';
 const LIVE_ID = 'c3028201-1111-4111-8111-000000000021';
-const QUIET_ID = 'c3028202-2222-4222-8222-000000000022';
 const LIVE_DN = 'cn=' + LIVE_ID + ',ou=agents,' + BASE;
-const QUIET_DN = 'cn=' + QUIET_ID + ',ou=agents,' + BASE;
 const PERSON = 'wstrust-claim-ada';
 const APP = 'wstrust-claim-app';
 const CLIENT = 'wstrust-claim-3028';
@@ -63,10 +55,9 @@ const SESSION_AUD = 'https://tools.example/wstrust-claim-session';
 const RESOURCE = 'res-wstrust-claim';
 const OPERATION = 'op-use';
 const ISSUER = 'https://idp.example/wstrust-claim';
-const DEL = 'delegation-wstrust-claim';
-const DECOY = 'list-scan-not-the-claim';
 const PLANTED = 'rst-session-not-the-store';
-const ANSWER_SESSION = 'answer-session-not-the-store';
+const NAMED = 'session-the-rst-names';
+const SETTLED = 'session-the-projection-settled';
 const NO_HOST = 'STS-AGENT-0215';
 
 const state = {
@@ -74,8 +65,7 @@ const state = {
   hostCalls: [],
   evalArgs: 0,
   seenSession: '',
-  factCalls: 0,
-  listCalls: 0
+  factCalls: 0
 };
 
 function detail(value) {
@@ -122,9 +112,7 @@ function noSessionId(obj) {
 function isStore(obj, id) {
   log.debug('Entering isStore().');
   const yes = !!(obj && id && obj.sessionId === id &&
-    obj.sessionId !== DECOY &&
     obj.sessionId !== PLANTED &&
-    obj.sessionId !== ANSWER_SESSION &&
     obj.sessionId !== SESSION_AUD &&
     obj.sessionId !== AUDIENCE &&
     !hasClaim(obj, 'sid'));
@@ -142,8 +130,7 @@ function leaks(value, text) {
 
 function leaksForeign(value) {
   log.debug('Entering leaksForeign().');
-  const yes = leaks(value, PLANTED) || leaks(value, ANSWER_SESSION) ||
-    leaks(value, DECOY) || leaks(value, SESSION_AUD);
+  const yes = leaks(value, PLANTED) || leaks(value, SESSION_AUD);
   log.debug('Leaving leaksForeign().');
   return yes;
 }
@@ -200,13 +187,12 @@ function samePerson(plain, carried) {
   return same;
 }
 
-function askedOnce() {
+function askedOnce(facts) {
   log.debug('Entering askedOnce().');
   const yes = state.hostCalls.length === 1 &&
     state.hostCalls[0] === CLIENT &&
     state.evalArgs === 1 &&
-    state.factCalls === 0 &&
-    state.listCalls === 0;
+    state.factCalls === facts;
   log.debug('Leaving askedOnce().');
   return yes;
 }
@@ -289,7 +275,7 @@ function passedAnswer(extra) {
     audiences: [AUDIENCE],
     resources: [RESOURCE],
     operations: [OPERATION],
-    sessionId: ANSWER_SESSION
+    sessionId: SETTLED
   };
   const over = extra || {};
   Object.keys(over).forEach(function (key) {
@@ -320,52 +306,6 @@ function project(engine, subject, auth) {
   return { failed: failed, projected: projected };
 }
 
-function openId(agentId, delegationId, audience, ids) {
-  log.debug('Entering openId().');
-  const opened = sessions.open({
-    agentId: agentId,
-    delegationId: delegationId,
-    audience: audience
-  });
-  const id = opened && opened.ok === true && opened.session ?
-    opened.session.id : '';
-  if (id) {
-    ids.push(id);
-  }
-  log.debug('Leaving openId().');
-  return id;
-}
-
-function end(id) {
-  log.debug('Entering end().');
-  if (id) {
-    const row = sessions.get(id);
-    const live = row && row.ok === true && row.session &&
-      row.session.live === true;
-    if (live) {
-      sessions.terminate(id);
-    }
-  }
-  log.debug('Leaving end().');
-}
-
-function countingList() {
-  log.debug('Entering countingList().');
-  state.listCalls += 1;
-  const rows = [];
-  [LIVE_DN, QUIET_DN].forEach(function (agentId) {
-    rows.push({
-      id: DECOY,
-      agentId: agentId,
-      delegationId: DEL,
-      audience: SESSION_AUD,
-      live: true
-    });
-  });
-  log.debug('Leaving countingList().');
-  return { ok: true, sessions: rows };
-}
-
 function liveClaim(t, engine, liveId) {
   log.debug('Entering liveClaim().');
   t.log.info('=== 1. one live session ===');
@@ -386,7 +326,7 @@ function liveClaim(t, engine, liveId) {
     answered.applies === true &&
     answered.errorCode === '' &&
     answered.errorCode !== NO_HOST &&
-    state.seenSession === liveId &&
+    state.seenSession === '' &&
     fourMatch(confirmation) && sameLists(confirmation) &&
     isStore(confirmation, liveId) &&
     fourAbsent(answered) && noSessionId(answered) &&
@@ -397,7 +337,7 @@ function liveClaim(t, engine, liveId) {
     payload.scope === SCOPE &&
     samePerson(plain.payload, payload) &&
     noSessionId(plain.payload) &&
-    askedOnce(),
+    askedOnce(1),
     '1. the live session is on the confirmation and on ' +
       'claims.sessionId, the person is unchanged, and sid is absent',
     detail({
@@ -411,7 +351,6 @@ function liveClaim(t, engine, liveId) {
       hosts: state.hostCalls.slice(),
       evalArgs: state.evalArgs,
       facts: state.factCalls,
-      lists: state.listCalls,
       code: answered && answered.errorCode
     }));
   log.debug('Leaving liveClaim().');
@@ -428,7 +367,7 @@ function skipped(t, engine, liveId) {
     subject: SUBJECT,
     actor: ACTOR,
     relationshipId: REL,
-    sessionId: ANSWER_SESSION
+    sessionId: SETTLED
   };
   const skip = project(engine, LIVE_DN);
   const skipAnswer = skip.projected;
@@ -440,15 +379,14 @@ function skipped(t, engine, liveId) {
     !leaks(skipAnswer, liveId) && !leaksForeign(skipAnswer) &&
     !leaks(skipAnswer, SITUATION) &&
     noSessionId(plain.payload) &&
-    state.seenSession === liveId &&
-    askedOnce(),
+    state.seenSession === '' &&
+    askedOnce(0),
     '2. a skip has no confirmation, and a draft without one has ' +
       'no sessionId',
     detail({
       failed: skip.failed || plain.failed,
       seen: state.seenSession,
-      answer: skipAnswer,
-      lists: state.listCalls
+      answer: skipAnswer
     }));
   state.answer = {
     ok: false,
@@ -458,7 +396,7 @@ function skipped(t, engine, liveId) {
     subject: SUBJECT,
     actor: ACTOR,
     relationshipId: REL,
-    sessionId: ANSWER_SESSION
+    sessionId: SETTLED
   };
   const refused = project(engine, LIVE_DN);
   const refusedAnswer = refused.projected;
@@ -470,8 +408,8 @@ function skipped(t, engine, liveId) {
     !refusedAnswer.confirmation &&
     fourAbsent(refusedAnswer) && noSessionId(refusedAnswer) &&
     !leaks(refusedAnswer, liveId) && !leaksForeign(refusedAnswer) &&
-    state.seenSession === liveId &&
-    askedOnce(),
+    state.seenSession === '' &&
+    askedOnce(0),
     '2. a refusal has no confirmation and no sessionId',
     detail({
       failed: refused.failed,
@@ -510,14 +448,15 @@ function skipped(t, engine, liveId) {
 
 function noSession(t, engine) {
   log.debug('Entering noSession().');
-  t.log.info('=== 3. no live session ===');
+  t.log.info('=== 3. no session settled ===');
   state.answer = passedAnswer({
     situation: SITUATION,
     subject: SUBJECT,
     actor: ACTOR,
-    relationshipId: REL
+    relationshipId: REL,
+    sessionId: undefined
   });
-  const passed = project(engine, QUIET_DN, plantedAuth(QUIET_DN));
+  const passed = project(engine, LIVE_DN, plantedAuth(LIVE_DN));
   const answered = passed.projected;
   const confirmation = answered && answered.confirmation;
   const plain = draft(engine, null);
@@ -532,20 +471,17 @@ function noSession(t, engine) {
     fourMatch(confirmation) && sameLists(confirmation) &&
     noSessionId(confirmation) &&
     !leaks(confirmation, PLANTED) &&
-    !leaks(confirmation, ANSWER_SESSION) &&
-    !leaks(confirmation, DECOY) &&
     fourMatch(payload) && noSessionId(payload) &&
     samePerson(plain.payload, payload) &&
     payload.scope === SCOPE &&
-    askedOnce(),
-    '3. no live session omits sessionId, and a planted id is not ' +
+    askedOnce(1),
+    '3. no session settled omits sessionId, and a planted id is not ' +
       'invented',
     detail({
       failed: passed.failed || plain.failed || full.failed,
       seen: state.seenSession,
       sessionId: confirmation && confirmation.sessionId,
       claim: payload && payload.sessionId,
-      lists: state.listCalls,
       code: answered && answered.errorCode
     }));
   log.debug('Leaving noSession().');
@@ -560,7 +496,9 @@ function planted(t, engine, liveId) {
     actor: ACTOR,
     relationshipId: REL
   });
-  const passed = project(engine, LIVE_DN, plantedAuth(LIVE_DN));
+  const auth = plantedAuth(LIVE_DN);
+  auth.delegation.agentSession = NAMED;
+  const passed = project(engine, LIVE_DN, auth);
   const answered = passed.projected;
   const confirmation = answered && answered.confirmation;
   const plain = draft(engine, null);
@@ -571,21 +509,21 @@ function planted(t, engine, liveId) {
     answered.applies === true &&
     answered.errorCode === '' &&
     answered.errorCode !== NO_HOST &&
-    state.seenSession === liveId &&
+    state.seenSession === NAMED &&
     fourMatch(confirmation) && isStore(confirmation, liveId) &&
     !leaksForeign(confirmation) &&
     fourMatch(payload) && isStore(payload, liveId) &&
     payload.sessionId !== payload.sub &&
     samePerson(plain.payload, payload) &&
     noSessionId(plain.payload) &&
-    askedOnce(),
-    '4. the claim is the store id, not the id planted on the RST',
+    askedOnce(1),
+    '4. the projection is asked about the session the RST names, and ' +
+      'its answer is the claim',
     detail({
       failed: passed.failed || plain.failed || full.failed,
       seen: state.seenSession,
       id: liveId,
-      sessionId: payload && payload.sessionId,
-      lists: state.listCalls
+      sessionId: payload && payload.sessionId
     }));
   log.debug('Leaving planted().');
 }
@@ -617,44 +555,30 @@ function run(t) {
   const previousEvaluate = exchange.evaluate;
   const previousHost = hosts.hostForClient;
   const previousFacts = facts.evaluate;
-  const previousList = sessions.list;
-  const ids = [];
-  state.listCalls = 0;
   state.factCalls = 0;
   const engine = engineOf();
   try {
     install();
-    sessions.list = countingList;
     t.check(typeof engine.jwtDraft === 'function' &&
       typeof engine.projectDelegation === 'function' &&
       typeof previousEvaluate === 'function' &&
       typeof previousHost === 'function' &&
-      typeof previousFacts === 'function' &&
-      typeof previousList === 'function',
+      typeof previousFacts === 'function',
       'fixture: jwtDraft and projectDelegation are on the instance',
       typeof engine.jwtDraft);
-    const liveId = openId(LIVE_DN, DEL, SESSION_AUD, ids);
-    t.check(!!liveId && liveId !== DECOY && state.listCalls === 0,
-      'fixture: a live session opened, and the store was not listed',
-      detail({ id: liveId, lists: state.listCalls }));
-    liveClaim(t, engine, liveId);
-    skipped(t, engine, liveId);
+    liveClaim(t, engine, SETTLED);
+    skipped(t, engine, SETTLED);
     noSession(t, engine);
-    planted(t, engine, liveId);
+    planted(t, engine, SETTLED);
   } finally {
     exchange.evaluate = previousEvaluate;
     hosts.hostForClient = previousHost;
     facts.evaluate = previousFacts;
-    sessions.list = previousList;
-    ids.forEach(function (id) {
-      end(id);
-    });
   }
   t.check(exchange.evaluate === previousEvaluate &&
     hosts.hostForClient === previousHost &&
-    facts.evaluate === previousFacts &&
-    sessions.list === previousList,
-    'evaluate, hostForClient, the facts read and list are restored',
+    facts.evaluate === previousFacts,
+    'evaluate, hostForClient and the facts read are restored',
     'restored');
   log.debug('Leaving run().');
 }

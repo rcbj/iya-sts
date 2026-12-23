@@ -761,6 +761,25 @@ const BUILT_IN: TemplateSpec[] = [
           '<strong>{{host}}</strong>.</p><p>Standing approvals were ' +
           'kept. If you did not expect this, contact whoever manages ' +
           'your account.</p>' },
+  // A transaction an agent asked for waits for this person (#3028). It says
+  // only that: what it is, is shown to somebody who signed in, and there is
+  // no link, so a copy of this message leads nowhere.
+  { id: 'agent-approval-waiting', category: 'security',
+    title: 'An agent\'s transaction waits for approval',
+    values: ['user'],
+    links: [],
+    subject: 'A transaction waits for your approval on {{service}}',
+    text: 'Hello {{user}},\n\nAn agent has asked for the approval of a ' +
+          'transaction, and you are one of the people who can answer. ' +
+          'Sign in to the user portal and open Agent approvals to see ' +
+          'exactly what it asks for, and approve or deny it.\n\nNothing ' +
+          'happens unless somebody approves it.\n',
+    html: '<p>Hello <strong>{{user}}</strong>,</p><p>An agent has asked ' +
+          'for the approval of a transaction, and you are one of the ' +
+          'people who can answer. Sign in to the user portal and open ' +
+          'Agent approvals to see exactly what it asks for, and approve ' +
+          'or deny it.</p><p>Nothing happens unless somebody approves ' +
+          'it.</p>' },
   { id: 'agent-hold-restored', category: 'security',
     title: 'A restriction hold was lifted',
     values: ['user', 'actor', 'host'],

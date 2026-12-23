@@ -11,9 +11,10 @@
 // One id returns the facts the caller supplied. A missing, blank or
 // unknown id is refused without the code in the JSON. Tokens in a
 // tool call are redacted and a name is not. Mutating the answer does
-// not change the next retrieve. The cap drops the oldest. A second
-// instance does not see the first. A replacement drops a field that
-// held a token. Authority is not a fact. The store source does not
+// not change the next retrieve. The cap drops the oldest. Two instances
+// over one store see each other's rows, as two processes do. Events are
+// kept once each, the newest hundred, and two copies of a row become
+// their union. A replacement drops a field that held a token. Authority is not a fact. The store source does not
 // name the audit module.
 // ===========================================================================
 
@@ -49,9 +50,14 @@ function codeOf(result) {
   return code;
 }
 
-function fresh(max) {
+function fresh(max, over) {
   log.debug('Entering fresh().');
-  const store = new correlation.constructor(max);
+  const deps = Object.assign({
+    store: correlation.constructor.localStore() }, over || {});
+  if (max) {
+    deps.max = max;
+  }
+  const store = new correlation.constructor(deps);
   log.debug('Leaving fresh().');
   return store;
 }
@@ -351,23 +357,68 @@ function capped(t) {
   log.debug('Leaving capped().');
 }
 
-function separate(t) {
-  log.debug('Entering separate().');
-  const first = fresh();
-  const second = fresh();
-  const ack = first.record({
-    correlationId: 'only-first',
-    person: 'alice'
-  });
-  const hidden = second.retrieve('only-first');
-  const seen = first.retrieve('only-first');
-  t.check(typeof correlation.record === 'function' &&
-    ack && ack.ok === true && refused(hidden) &&
-    seen && seen.ok === true && seen.record &&
-    seen.record.person === 'alice',
-    '7. a second instance does not see the first',
-    JSON.stringify({ hidden: hidden, seen: seen }));
-  log.debug('Leaving separate().');
+function shared(t) {
+  log.debug('Entering shared().');
+  const rows = correlation.constructor.localStore();
+  const clock = { now: Date.parse('2030-01-01T00:00:00Z') };
+  const over = { store: rows, now: function () {
+    return clock.now;
+  } };
+  const first = fresh(0, over);
+  const second = fresh(0, over);
+  first.record({ correlationId: 'session', person: 'alice' });
+  second.append('session', 'issuance', 'jti-1');
+  clock.now += 1000;
+  first.append('session', 'risk', 'LOW');
+  first.append('session', 'issuance', 'jti-1');
+  const seen = second.retrieve('session');
+  t.check(seen.ok && seen.record.person === 'alice' &&
+    seen.events.length === 2 && seen.events[0].ref === 'jti-1' &&
+    seen.events[0].at === '2030-01-01T00:00:00.000Z' &&
+    seen.events[1].kind === 'risk',
+    '7a. two instances append to one row, and each event is kept once',
+    JSON.stringify(seen));
+  const long = JWT + 'x'.repeat(64);
+  first.record({ correlationId: 'session', person: 'alice' });
+  t.check(second.retrieve('session').events.length === 2 &&
+    second.retrieve('session').record.person === 'alice',
+    '7. and recording its facts keeps the events');
+  t.check(!first.append('session', 'invented', 'x') &&
+    !first.append('', 'issuance', 'x') &&
+    !first.append('session', 'issuance', '') &&
+    first.append('session', 'signal', long) &&
+    JSON.stringify(first.retrieve('session')).indexOf(long) < 0,
+    '7b. an unknown kind, no id and no ref add nothing, and a token is ' +
+      'not kept');
+  const cap = correlation.constructor.EVENT_CAP;
+  for (let i = 0; i <= cap; i += 1) {
+    clock.now += 1;
+    first.append('many', 'issuance', 'jti-' + i);
+  }
+  const many = second.retrieve('many').events;
+  t.check(many.length === cap && many[0].ref === 'jti-1' &&
+    many[cap - 1].ref === 'jti-' + cap,
+    '7c. the newest events are kept', String(many.length));
+  const merge = correlation.constructor.CORRELATION_ROWS.mergeRow;
+  const event = function (at, ref) {
+    return { at: at, kind: 'issuance', ref: ref };
+  };
+  const mine = { id: 's', at: 5, facts: { person: 'a' },
+    events: [event(6, 'x'), event(7, 'y')] };
+  const theirs = { id: 's', at: 4, facts: {},
+    events: [event(5, 'z'), event(8, 'x')] };
+  const one = JSON.stringify(merge(mine, theirs));
+  t.check(one === JSON.stringify(merge(theirs, mine)) &&
+    one === JSON.stringify(merge(JSON.parse(one), theirs)) &&
+    JSON.parse(one).events.length === 3 &&
+    JSON.parse(one).facts.person === 'a',
+    '7d. two copies of a row become their union, from either side', one);
+  clock.now += correlation.constructor.RETAIN_MS + 1;
+  first.append('young', 'risk', 'LOW');
+  t.check(second.sweep().removed === 2 && !first.retrieve('session').ok &&
+    first.retrieve('young').ok,
+    '7e. the sweep deletes what is past its retention');
+  log.debug('Leaving shared().');
 }
 
 function replaced(t) {
@@ -451,8 +502,8 @@ function run(t) {
   mutated(t);
   t.log.info('=== 6. the cap drops the oldest ===');
   capped(t);
-  t.log.info('=== 7. instances do not share rows ===');
-  separate(t);
+  t.log.info('=== 7. two processes, one row ===');
+  shared(t);
   t.log.info('=== 8. replacement drops a token field ===');
   replaced(t);
   t.log.info('=== 9. authority is not a fact ===');

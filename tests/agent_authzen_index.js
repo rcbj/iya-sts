@@ -34,6 +34,7 @@ delete process.env.CONFIG_FILE;
 const authzen = require('../authzen/authzen');
 const delegations = require('../common/agent_delegations');
 const sessions = require('../common/agent_sessions');
+const registers = require('./tools/agent_session_registers');
 
 const log = require('bunyan').createLogger({
   name: 'agent_authzen_index',
@@ -200,7 +201,7 @@ function otherAgent(t, surface, state) {
   const byClient = listed(CLIENT);
   const byClientUrn = listed(CLIENT_URN);
   const byApp = listed(APP);
-  const again = new sessions.constructor();
+  const again = registers.isolated();
   const foreign = again.forAgent(AGENT);
   const firstRow = sessions.get(state.first);
   const secondRow = sessions.get(state.second);
@@ -234,7 +235,8 @@ function otherAgent(t, surface, state) {
     sessions.get(state.app).ok === true &&
     foreign && foreign.ok === true && foreign.authority === false &&
     foreign.sessions.length === 0 &&
-    keys === 'agentId,audience,delegationId,id,live' &&
+    keys === 'agentId,audience,delegationId,endReason,endedAt,' +
+      'expiresAt,id,live,openedAt' &&
     state.delegationLists === 0 && state.sessionLists === 0,
     '2. this agent\'s first live session is selected, another ' +
     'agent is not, a second live session stays, and list is not ' +
@@ -324,6 +326,7 @@ function run(t) {
     client: '',
     app: ''
   };
+  const putBack = registers.believe(sessions);
   try {
     delegations.list = function () {
       state.delegationLists += 1;
@@ -362,6 +365,7 @@ function run(t) {
     end(state.other);
     end(state.client);
     end(state.app);
+    putBack();
   }
   t.check(delegations.delegatorsOf === previousOf &&
     delegations.list === previousList &&

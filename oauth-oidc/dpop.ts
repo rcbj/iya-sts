@@ -1551,6 +1551,22 @@ class Dpop {
       }
     }
 
+    // AN AGENT'S TOKEN IS READ AGAIN AT EVERY USE (#3028): its delegation,
+    // its agent and its execution session. Required here and not at the top:
+    // this file may join no cycle, and any other token asks nothing.
+    const agentCode = verified && claims.relationshipId
+      ? require('./agent_renewal').ended(claims) : null;
+    if (agentCode) {
+      res.set('WWW-Authenticate', 'Bearer error="invalid_token"');
+      log.debug("Leaving Dpop.presentedAccessToken(). An agent's token whose " +
+                "delegation or session has ended.");
+      errorCodes.mark(res, agentCode);
+      // error-code: none — marked on the line above
+      vciError(res, 401, 'invalid_token',
+               'The access token is no longer active.');
+      return null;
+    }
+
     // RFC 8705 section 3.1 — the OTHER sender constraint, checked here for
     // the same reason the DPoP one is: this function is the single check the
     // protected endpoints share, and a second one beside it would be a caller

@@ -17,7 +17,8 @@
 //    called with those three and the realm, and not with a score.
 //    The scopes stay when it returns ok.
 // 2. The same projection, with the session id or the relationship id
-//    missing. facts.evaluate is not called, and the result stays ok.
+//    missing. facts.evaluate is asked all the same: missing input is no
+//    reason to skip the read, and it refuses what it cannot find.
 // 3. facts.evaluate returns ok false. The derivation is refused with
 //    that code. The scopes are not a success.
 // 4. No agent party. facts.evaluate throws if called, and is not.
@@ -42,7 +43,6 @@ const agents = require('../common/agents');
 const exchange = require('../oauth-oidc/agent_exchange');
 const facts = require('../risk/agent_facts');
 const delegations = require('../common/agent_delegations');
-const sessions = require('../common/agent_sessions');
 const realms = require('../common/realms');
 const errorCodes = require('../common/error_codes');
 
@@ -336,19 +336,17 @@ function missing(t, grants, trust, seen) {
   const gnapSession = gnapOf(grants, AGENT_URN);
   const trustSession = trustOf(trust, AGENT_DN);
   t.check(!gnapSession.failed && !trustSession.failed &&
-    seen.length === 0 && sameScopes(gnapSession.projected) &&
+    seen.length === 2 && sameScopes(gnapSession.projected) &&
     sameConfirmation(trustSession.projected),
-    '2. a missing session id does not ask the facts, and the ' +
-      'projection stays ok',
+    '2. a missing session id is asked about all the same',
     String(seen.length));
   prepare(seen, { relationship: false });
   const gnapRel = gnapOf(grants, AGENT_URN);
   const trustRel = trustOf(trust, AGENT_DN);
   t.check(!gnapRel.failed && !trustRel.failed &&
-    seen.length === 0 && sameScopes(gnapRel.projected) &&
+    seen.length === 2 && sameScopes(gnapRel.projected) &&
     sameConfirmation(trustRel.projected),
-    '2. a missing relationship id does not ask the facts, and the ' +
-      'projection stays ok',
+    '2. a missing relationship id is asked about all the same',
     String(seen.length));
   log.debug('Leaving missing().');
 }
@@ -454,8 +452,7 @@ function capture() {
     hostForClient: hosts.hostForClient,
     delegatorsOf: delegations.delegatorsOf,
     liveById: delegations.liveById,
-    live: delegations.live,
-    forAgent: sessions.forAgent
+    live: delegations.live
   };
   log.debug('Leaving capture().');
   return saved;
@@ -473,7 +470,6 @@ function restore(saved) {
   delegations.delegatorsOf = saved.delegatorsOf;
   delegations.liveById = saved.liveById;
   delegations.live = saved.live;
-  sessions.forAgent = saved.forAgent;
   log.debug('Leaving restore().');
 }
 
@@ -483,6 +479,7 @@ function install(seen, calls) {
     const answer = {
       ok: state.exchangeOk,
       applies: state.exchangeApplies,
+      sessionId: state.session ? SESSION : '',
       scopes: [SCOPE],
       audiences: [AUDIENCE],
       resources: [RESOURCE],
@@ -548,26 +545,6 @@ function install(seen, calls) {
     }
     return { ok: true, authority: false, relationship: row() };
   };
-  // The row spells the agent as its urn while WS-Trust asks with the
-  // DN: one agent, so the session is still found and the facts asked.
-  sessions.forAgent = function () {
-    if (!state.session) {
-      return { ok: true, sessions: [] };
-    }
-    return {
-      ok: true,
-      sessions: [{
-        id: SESSION,
-        agentId: AGENT_URN,
-        delegationId: REL,
-        audience: AUDIENCE,
-        live: true,
-        score: EVIL_SCORE,
-        level: EVIL_LEVEL,
-        hostId: EVIL_HOST
-      }]
-    };
-  };
   log.debug('Leaving install().');
 }
 
@@ -607,8 +584,7 @@ function run(t) {
     agents.person === saved.person &&
     hosts.hostForClient === saved.hostForClient &&
     delegations.delegatorsOf === saved.delegatorsOf &&
-    delegations.live === saved.live &&
-    sessions.forAgent === saved.forAgent,
+    delegations.live === saved.live,
     'evaluate, the facts, list, person, hostForClient, the ' +
       'relationship lookups and the session list are restored',
     'restored');

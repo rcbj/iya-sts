@@ -26,7 +26,8 @@
 // 4. A throw from facts.evaluate while an agent is named does not
 //    issue and does not escape.
 // 5. A blank session id, a blank relationship id, or no relationship
-//    does not call facts.evaluate. The acceptance still returns.
+//    is still asked about: missing input is no reason to skip the read,
+//    and one that cannot answer does not issue.
 // 6. No agent party does not call facts.evaluate. The result stays
 //    { skip: true }.
 // 7. A projection that did not pass does not ask the facts.
@@ -477,10 +478,10 @@ function missing(t, server) {
   log.debug('Entering missing().');
   prepare({ factsMode: 'throw' });
   const session = project(server, { subject: blankSubject() });
-  t.check(session.thrown === '' && state.factsCalls.length === 0 &&
-    accepted(session.result),
-    '5. a blank session id does not ask the facts, and the ' +
-      'acceptance still returns',
+  t.check(session.thrown === '' && state.factsCalls.length === 1 &&
+    session.result.refused === true && session.result.code === 'STS-AGENT-0105',
+    '5. a blank session id still asks the facts, and a ' +
+      'read that fails does not issue',
     detail({
       thrown: session.thrown,
       calls: state.factsCalls.length,
@@ -488,10 +489,10 @@ function missing(t, server) {
     }));
   prepare({ factsMode: 'throw', relationshipId: BLANK });
   const spaced = project(server);
-  t.check(spaced.thrown === '' && state.factsCalls.length === 0 &&
-    accepted(spaced.result),
-    '5. a blank relationship id does not ask the facts, and the ' +
-      'acceptance still returns',
+  t.check(spaced.thrown === '' && state.factsCalls.length === 1 &&
+    spaced.result.refused === true && spaced.result.code === 'STS-AGENT-0105',
+    '5. a blank relationship id still asks the facts, and a ' +
+      'read that fails does not issue',
     detail({
       thrown: spaced.thrown,
       calls: state.factsCalls.length,
@@ -499,10 +500,10 @@ function missing(t, server) {
     }));
   prepare({ factsMode: 'throw', live: false });
   const gone = project(server);
-  t.check(gone.thrown === '' && state.factsCalls.length === 0 &&
-    accepted(gone.result),
-    '5. no relationship does not ask the facts, and the ' +
-      'acceptance still returns',
+  t.check(gone.thrown === '' && state.factsCalls.length === 1 &&
+    gone.result.refused === true && gone.result.code === 'STS-AGENT-0105',
+    '5. no relationship still asks the facts, and a ' +
+      'read that fails does not issue',
     detail({
       thrown: gone.thrown,
       calls: state.factsCalls.length,

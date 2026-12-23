@@ -32,7 +32,7 @@ const authz = require('../xacml/agent_authorization');
 const toolPolicy = require('../xacml/agent_tool_policy');
 const errorCodes = require('../common/error_codes');
 const delegations = require('../common/agent_delegations');
-const agentSessions = require('../common/agent_sessions');
+const registers = require('./tools/agent_session_registers');
 const agentFacts = require('../risk/agent_facts');
 const xacmlStore = require('../xacml/xacml_store');
 
@@ -118,7 +118,7 @@ function prepare(t, options) {
   const subject = options.subject;
   const realm = options.realm;
   const relationshipId = grant(t, options);
-  const sessions = new agentSessions.constructor();
+  const sessions = registers.isolated();
   const opened = sessions.open({
     agentId: subject,
     delegationId: relationshipId || 'missing',

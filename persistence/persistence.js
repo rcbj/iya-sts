@@ -10166,6 +10166,16 @@ module.exports = {
   },
   coordinate: coordinate,
   /**
+   * Says whether this process is hearing the GLOBAL tier's changes: that
+   * tier's own log where there is one, and the store's one log otherwise.
+   * @returns `persistence_replication.hearing()`'s answer
+   */
+  globalChangesHeard: function () {
+    log.debug("Entering globalChangesHeard().");
+    log.debug("Leaving globalChangesHeard().");
+    return (globalReplication || replication).hearing();
+  },
+  /**
    * Returns `persistence_replication.status()`.
    * @returns the coordination report
    */

@@ -45,9 +45,17 @@ as its own OAuth client needs a live delegation whatever `actor_token` it
 sends, in every grant that can name somebody else: a JWT or SAML 2.0 bearer
 assertion, a workload grant, an identity assertion, a GNAP derivation and a
 WS-Trust request included. A refresh token and a GNAP rotation are decided
-on the delegation again. **An OAuth client credential that was never
+on the delegation again. **A person cannot sign in to an agent's own client
+without a delegation to that agent**, by authorization code, device grant or
+CIBA; with one the token names the agent.
+**An OAuth client credential that was never
 activated, or whose agent is not active, no longer authenticates** at any
 endpoint that asks a client who it is.
+
+**A delegation can require a person to approve each transaction.** The agent
+names the payment in its token exchange and waits. The person sees it on the
+portal's **Agent approvals** page, with a passkey where the delegation says
+so, and the approval is good for one token for exactly that payment.
 
 An agent runs on an agent host, and one whose host is not known is refused,
 at the token endpoints and by AuthZEN. Administrators manage hosts, hold the
@@ -73,3 +81,9 @@ portal**, at `/portal/agent-delegations`, and suspends, resumes and revokes
 what they granted; `portalPages.agentDelegations` hides the page. Every change
 of a delegation is a row of the audit log and an entry of its history. A token
 an agent is issued for a person names each agent of the delegation in `act`.
+
+An agent's token is issued in an execution session, which a request can name
+and an administrator can end. Ending it, revoking its delegation or suspending
+its agent ends its tokens at introspection, renewal and exchange in every
+process at once. A hold on one person's agents at a host no longer stops
+another person's agents there.
