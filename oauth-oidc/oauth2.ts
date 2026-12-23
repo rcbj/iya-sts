@@ -147,6 +147,7 @@ import clientAuth = require('./client_auth');
 // and never the reverse.
 import assertionGrant = require('./assertion_grant');
 import AgentAssertion = require('./agent_assertion');
+import AgentPlatformGrant = require('./agent_platform_grant');
 // RFC 7591 SECTION 2.3 (2026-09-13). A LIBRARY (rule 3) that registers no
 // route: it decides whether a software statement is trusted and what it fixes,
 // and the registration endpoint below answers.
@@ -20300,6 +20301,24 @@ class OAuth2Server {
     // knowledge that stays where there is a response object.
     // -------------------------------------------------------------------------
     if (grant === assertionGrant.GRANT_TYPE) {
+      // AN AGENT'S PLATFORM SAYS SO IN THE HEADER (#3028), and is verified
+      // against its registration and nothing `verify()` would try.
+      if (assertionGrant.enabled() && AgentAssertion.declares(body.assertion)) {
+        const agentGrant = await AgentPlatformGrant.redeem({
+          assertion: String(body.assertion || ''),
+          issuer: self.issuerOf(base),
+          clientId: String(client.client_id || ''),
+          clientAuthenticated: clientObservation.authenticated === true,
+          scope: String(body.scope || ''), resources: requestedResources,
+          jkt: dpopJkt, x5t: mtls.presentedThumbprint(req) || '',
+          request: req });
+        errorCodes.mark(res, agentGrant.code);
+        log.debug("Leaving OAuth2Server.tokenGrant(). A platform's " +
+                  "assertion.");
+        // error-code: none — marked above, STS-AGENT-0600 to 0625.
+        return self.oauthError(res, agentGrant.status, agentGrant.error,
+                               agentGrant.sentence);
+      }
       const checked = await assertionGrant.verify({
         assertion: String(body.assertion || ''),
         scope: String(body.scope || ''),

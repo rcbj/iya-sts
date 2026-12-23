@@ -7011,7 +7011,8 @@ issuer's word for a name asks `barred()` there. A read of an UNVERIFIED token
 (`agent_platform_grant.ts`). `gather()` verifies it against its
 registration's own keys, spends it, and returns FACTS: a suspended agent, a
 revoked delegation and a hold are answered there and refused by the PDP. A
-check of authority added to that file is a bug. Nothing calls it yet.
+check of authority added to that file is a bug. `redeem()` refuses what is
+valid (`STS-AGENT-0625`) until that policy is here.
 `tests/workload_grant.js`, `tests/identity_assertion_grant.js`.
 
 **The transaction to approve is the request's `authorization_details`, never

@@ -465,7 +465,7 @@ recorded is answered as an error.
 ## Agent platforms
 
 > **Draft for 1.3.0.** A platform can be registered. No assertion of either
-> kind is redeemed yet: the token endpoint refuses both.
+> kind is redeemed yet: the token endpoint checks one and then refuses it.
 
 A **platform** is an outside issuer whose assertions about agents this realm
 is to believe. A registration says who is believed and permits nothing by

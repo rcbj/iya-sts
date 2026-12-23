@@ -26738,6 +26738,10 @@ const CODES = [
     summary: 'A platform\'s assertion was refused because neither it nor ' +
       'the request names one of several audiences (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0625',
+    summary: 'A valid platform\'s assertion was refused because no ' +
+      'policy permits it (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

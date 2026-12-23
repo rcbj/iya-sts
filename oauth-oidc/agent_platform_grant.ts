@@ -76,6 +76,25 @@ class PlatformRefusal extends Error {
  */
 class AgentPlatformGrant {
   /**
+   * Redeems one assertion: valid, then permitted. THE DECISION IS THE
+   * EMBEDDED PDP'S, and until the policy that makes it is here a valid
+   * assertion is refused, never issued on.
+   *
+   * @param input - as for `gather()`
+   * @returns a promise of the refusal. It never rejects.
+   */
+  static async redeem(input: Json): Promise<Refused> {
+    log.debug("Entering AgentPlatformGrant.redeem().");
+    const got = await AgentPlatformGrant.gather(input);
+    const out: Refused = got.ok === false ? got : {
+      ok: false, code: 'STS-AGENT-0625', error: 'access_denied',
+      sentence: 'No policy of this realm permits this grant.',
+      status: HttpStatus.BAD_REQUEST };
+    log.debug("Leaving AgentPlatformGrant.redeem(). " + out.code);
+    return out;
+  }
+
+  /**
    * The facts about one valid assertion, or why it is not valid. A valid
    * assertion has been spent: the history gives it back if the response is
    * a refusal.

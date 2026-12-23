@@ -56,8 +56,18 @@ function issuer(name) {
     return input + '.' + signature.toString('base64url');
   }
 
+  // An RFC 9449 proof by this same key, for one POST.
+  function proof(target) {
+    log.debug('Entering proof().');
+    log.debug('Leaving proof().');
+    return sign({ iss: undefined, exp: undefined, htm: 'POST',
+      htu: target }, { typ: 'dpop+jwt', kid: undefined,
+      jwk: { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y } });
+  }
+
   log.debug('Leaving issuer().');
-  return { issuer: name, kid: kid, jwks: { keys: [jwk] }, sign: sign };
+  return { issuer: name, kid: kid, jwks: { keys: [jwk] }, sign: sign,
+           proof: proof };
 }
 
 module.exports = { issuer: issuer, GRANT: GRANT, WAG: WAG, ID_JAG: ID_JAG };
