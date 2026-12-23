@@ -93,13 +93,19 @@ impl Turn<'_> {
         // decided and written: a cap is counted, and a link looked for,
         // before somebody is made.
         let turn = self.fed.shared.door.turn();
-        let mut decision = self.decided(record, &result, &mapped)?;
+        let first = self.decide(record, &result, &mapped);
         // And at every other node, where somebody is to be made or linked.
-        let mut alone = None;
-        if decision.create || decision.how == How::Matched {
-            alone = Some(self.alone(record)?);
-            decision = self.decided(record, &result, &mapped)?;
-        }
+        // A refusal is asked again too: the directory is read more than once
+        // to decide, and whoever was made in between had no link yet and a
+        // name that was taken.
+        let settled = |one: &Decision| !one.create && one.how != How::Matched;
+        let (alone, decision) = match first {
+            Ok(one) if settled(&one) => (None, one),
+            _ => {
+                let alone = self.alone(record)?;
+                (Some(alone), self.decided(record, &result, &mapped)?)
+            }
+        };
         if decision.how == How::Confirm {
             drop(turn);
             return self.begin_linking(record, result, &decision);
@@ -136,21 +142,30 @@ impl Turn<'_> {
         })
     }
 
-    // `subjectDecision()`, and `refuseSubject()` where it is a refusal.
+    // `subjectDecision()`.
+    fn decide(
+        &self,
+        record: &Record,
+        result: &SignIn,
+        mapped: &Incoming,
+    ) -> Result<Decision, subject::Refusal> {
+        subject::decide(
+            &Rules(self.deps()),
+            &Persons(&self.fed.shared),
+            record,
+            &result.asserted(),
+            mapped,
+        )
+    }
+
+    // The same, and `refuseSubject()` where it is a refusal.
     fn decided(
         &self,
         record: &Record,
         result: &SignIn,
         mapped: &Incoming,
     ) -> Step<Decision> {
-        let decided = subject::decide(
-            &Rules(self.deps()),
-            &Persons(&self.fed.shared),
-            record,
-            &result.asserted(),
-            mapped,
-        );
-        decided.map_err(|no| {
+        self.decide(record, result, mapped).map_err(|no| {
             let issuer = match result.issuer.as_str() {
                 "" => record.text("fedPeer"),
                 issuer => issuer,

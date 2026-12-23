@@ -652,7 +652,7 @@ async fn at_once(units: bool) {
         let run = run.clone();
         tokio::spawn(async move {
             let done = browser.ask(&run, "GET", &back).await;
-            (done.status, done.session().is_some())
+            (done.status, done.session().is_some(), done.text)
         })
     };
     let all: Vec<_> = (0..SENT)
@@ -660,7 +660,7 @@ async fn at_once(units: bool) {
         .collect();
     let mut signed_in = 0;
     for done in all {
-        let (status, session) = done.await.unwrap();
+        let (status, session, _) = done.await.unwrap();
         assert_eq!(status == 303, session, "{status}");
         signed_in += usize::from(session);
     }
@@ -678,7 +678,8 @@ async fn at_once(units: bool) {
         all.push(one(browser, run.back("", &sent, &code)));
     }
     for done in all {
-        assert_eq!(done.await.unwrap(), (303, true));
+        let (status, session, text) = done.await.unwrap();
+        assert_eq!((status, session), (303, true), "{text}");
     }
     assert_eq!(run.linked("default").len(), 2);
     assert_eq!(run.noted("fedAuthentications"), (SENT + 1).to_string());
