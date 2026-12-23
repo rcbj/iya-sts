@@ -137,6 +137,7 @@ interface SessionDeps {
   agents(): Json;
   correlation(): Json;
   audit(): Json;
+  signals(): Json;
 }
 
 interface OpenBody {
@@ -275,6 +276,9 @@ class AgentSessions {
       },
       audit: function (): Json {
         return require('./audit');
+      },
+      signals: function (): Json {
+        return require('../ssf/agent_signals');
       }
     };
   }
@@ -590,7 +594,9 @@ class AgentSessions {
     const { log, store } = this.deps;
     log.debug("Entering AgentSessions.end(). " + reason);
     const at = this.deps.now();
+    let first = false;
     const row = store.change(id, function (one: SessionRow): void {
+      first = !one.endedAt;
       one.endedAt = one.endedAt || at;
       one.endReason = one.endReason || reason;
     }) as SessionRow;
@@ -599,6 +605,10 @@ class AgentSessions {
     if (reason !== 'terminated') {
       this.audited('agent.session.terminated', row,
         'An execution session ended: ' + reason + '.');
+    }
+    if (first) {
+      this.deps.signals().emit({ type: 'session-ended', subject: row.agentId,
+        session: row.id });
     }
     RevokingWrites.note('an agent session ended');
     log.debug("Leaving AgentSessions.end().");

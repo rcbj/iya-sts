@@ -31,6 +31,7 @@
   "credentials": "Credentials",
   "attestations": "Attestations",
   "kind": "Kind",
+  "tenant": "Tenant (workload only)",
   "ref": "Reference",
   "status": "Status",
   "usable": "Usable",

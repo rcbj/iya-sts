@@ -634,6 +634,8 @@ interface AdminApiDeps {
   loadAgentsApi(): typeof import('./agents_api');
   // Directory → Agent delegations' operations (#3028).
   loadAgentDelegationsApi(): typeof import('./agent_delegations_api');
+  // Directory → the platforms whose agent assertions are redeemed (#3028).
+  loadAgentPlatformsApi(): typeof import('./agent_platforms_api');
   // Directory → Agent sessions' operations (#3028). The module
   // exports a route table when it has one. A missing table is no
   // rows, so building this API does not throw.
@@ -988,6 +990,9 @@ class AdminApi {
       },
       loadAgentDelegationsApi: function () {
         return require('./agent_delegations_api');
+      },
+      loadAgentPlatformsApi: function () {
+        return require('./agent_platforms_api');
       },
       loadAgentSessionsApi: function () {
         return require('./agent_sessions_api');
@@ -3406,7 +3411,7 @@ class AdminApi {
             loadHardwareTokensApi, loadRegistrationApi,
             loadOpenPgpApi,
             loadAgentsApi,
-            loadAgentDelegationsApi,
+            loadAgentDelegationsApi, loadAgentPlatformsApi,
             loadAgentSessionsApi, loadAgentDecisionsApi,
             loadAgentAccountabilityApi,
             loadAgentStandingApi, loadAgentHostsApi,
@@ -11925,6 +11930,10 @@ class AdminApi {
       // (`mgmt-api/agent_delegations_api.ts`). A relationship is not
       // authority.
       ...loadAgentDelegationsApi().ROUTES,
+      // DIRECTORY → AGENT PLATFORMS (#3028): the outside issuers whose agent
+      // assertions this realm redeems. Every write is a Security
+      // Administrator's (`mgmt-api/agent_platforms_api.ts`).
+      ...loadAgentPlatformsApi().ROUTES,
       // DIRECTORY → AGENT SESSIONS (#3028): the retained sessions,
       // open and terminate (`mgmt-api/agent_sessions_api.ts`). Ending
       // one session does not end its delegation. No route table is

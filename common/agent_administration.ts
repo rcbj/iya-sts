@@ -63,7 +63,8 @@ interface Question {
   id: string;
   act: string;
   // What of the act is judged, where one act is asked about more than once:
-  // `set-owners`, `bind-credential`, `address`, `answer-link`.
+  // `set-owners`, `bind-credential`, `address`, `answer-link`,
+  // `answer-for-platform`.
   aspect?: string | string[];
   caller: Caller;
   relations?: string[];
@@ -182,6 +183,12 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
     'not-theirs': ['STS-AGENT-0411', 'No such delegation.'],
     'resume': ['STS-AGENT-0413', 'You did not suspend this delegation, so ' +
       'an administrator resumes it.']
+  },
+  'agent-platform': {
+    'security': ['STS-AGENT-0611', 'Only a Security Administrator may ' +
+      'change which platforms this realm believes.'],
+    'platform-sponsor': ['STS-AGENT-0610', 'A person of this realm who can ' +
+      'still sign in must answer for a platform: name one as its sponsor.']
   },
   'agent-evidence': {
     'addressee': ['STS-AGENT-0263', 'The link goes to the owner, an ' +

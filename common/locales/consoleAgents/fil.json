@@ -30,6 +30,7 @@
   "credentials": "Mga kredensyal",
   "attestations": "Mga pagpapatunay",
   "kind": "Uri",
+  "tenant": "Tenant (workload lang)",
   "ref": "Reperensiya",
   "status": "Katayuan",
   "usable": "Magagamit",

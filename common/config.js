@@ -26846,7 +26846,13 @@ const SETTINGS = [
     dflt: 300, min: 30, max: 3600, runtime: true,
     description: 'The longest an access token issued on an approved ' +
                  'transaction lives. No refresh token is issued beside ' +
-                 'it.' }
+                 'it.' },
+  { key: 'agents.transactionTokenLifetimeS', group: 'Agents',
+    label: 'Transaction Token lifetime (seconds)',
+    env: 'STS_AGENTS_TRANSACTION_TOKEN_LIFETIME_S', type: 'int',
+    dflt: 300, min: 10, max: 300, runtime: true,
+    description: 'The longest a Transaction Token lives. A replacement ' +
+                 'never outlives the token it replaces.' }
   // `report.usersGroup` was here until #1030 (2026-10-27): who may be
   // issued `report:use` is the native role REPORT_USE now, held through
   // the seeded group `report-users` or as a member (`common/roles.js`),

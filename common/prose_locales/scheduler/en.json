@@ -9,6 +9,8 @@
   "sched.jobs.agents.approvals.describe": "Puts a transaction its first approver did not answer to the group behind them, records the requests that expired, and deletes those past their retention (#3028).",
   "sched.jobs.agents.decisions-retention.title": "Agent decision retention",
   "sched.jobs.agents.decisions-retention.describe": "Deletes the recorded decisions about agents that are past their retention (#3028).",
+  "sched.jobs.agents.host-counters.title": "Agent host counter retention",
+  "sched.jobs.agents.host-counters.describe": "In every process, for each realm: removes this process's own counter rows of agent hosts that were deleted and of host sessions that are no longer kept (#3028).",
   "sched.jobs.agents.pause.title": "Agent pause rules",
   "sched.jobs.agents.pause.describe": "Suspends or quarantines each agent that has met one of its pause rules (#3028).",
   "sched.jobs.agents.records-retention.title": "Agent session retention",

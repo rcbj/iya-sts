@@ -18,6 +18,7 @@
 //      arrives late does not bring it back
 //   D  two spends at once, one from each node: the claim gives it to one
 //   E  and so it does two answers
+//   F  two nodes asking at once make one request, counted once
 // ===========================================================================
 
 const harness = require('./tools/two_node_store');
@@ -26,7 +27,7 @@ const log = require('bunyan').createLogger({ name: 'agent_approvals_nodes',
   level: process.env.LOG_LEVEL || 'info' });
 
 const HANDLE = 'agents.approvals';
-const ASSERTIONS = 10;
+const ASSERTIONS = 12;
 const AGENT = 'urn:uuid:66666666-6666-4666-8666-666666666666';
 let payment = 0;
 
@@ -143,6 +144,30 @@ async function body(t, node) {
   t.equal(answers.filter(function (answer) {
     return answer.ok === true;
   }).length, 1, 'E. two answers from two nodes: one counts');
+
+  one = asking();
+  const metrics = require('../common/agent_metrics');
+  const record = metrics.record;
+  const counted = [];
+  metrics.record = function (counter) {
+    counted.push(counter);
+  };
+  let told = [];
+  try {
+    told = await Promise.all([here.settle(one), there.settle(one)]);
+  } finally {
+    metrics.record = record;
+  }
+  const about = function (row) {
+    return row.transaction.transaction_id === one.transaction.transaction_id;
+  };
+  t.equal(approvals.deps.store.all().concat(rows.all()).filter(about).length,
+    1, 'F. two nodes asking at once: one request is made');
+  t.check(counted.join() === 'approvalsRequested' &&
+    told.every(function (answer) {
+      return codeOf(answer) === 'STS-AGENT-0492';
+    }), 'F. it is counted once, and both are told to wait',
+    JSON.stringify([counted, told.map(codeOf)]));
   log.debug('Leaving body().');
 }
 

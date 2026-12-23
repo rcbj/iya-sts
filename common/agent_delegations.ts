@@ -228,12 +228,11 @@ interface By {
   through?: string;
 }
 
-// The status changes this module makes, and what follows each. A resume
-// has no signal type of its own.
+// The status changes this module makes, and what follows each.
 const FOLLOWS: Record<string, { action: string, signal: string }> = {
   grant: { action: 'delegation.grant', signal: 'delegation-created' },
   suspend: { action: 'delegation.suspend', signal: 'delegation-suspended' },
-  resume: { action: 'delegation.resume', signal: '' },
+  resume: { action: 'delegation.resume', signal: 'delegation-resumed' },
   sponsor: { action: 'delegation.sponsor', signal: '' },
   complete: { action: 'delegation.complete', signal: '' },
   narrow: { action: 'delegation.narrow', signal: '' },
@@ -1235,12 +1234,13 @@ class AgentDelegations {
         detail: detail
       });
     });
-    if (told.signal) {
-      tell('signal', function (): void {
-        listeners.signal({ type: told.signal, subject: row.id,
-          realm: String(realms.currentId() || '') });
-      });
-    }
+    tell('signal', function (): void {
+      if (!told.signal) {
+        return;
+      }
+      listeners.signal({ type: told.signal, subject: row.id,
+        agent: row.delegate, realm: String(realms.currentId() || '') });
+    });
     if (act === 'revoke') {
       tell('sessions', function (): void {
         listeners.sessionsOf(row.delegate).forEach(function (one): void {

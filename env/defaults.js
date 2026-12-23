@@ -2102,7 +2102,8 @@ var config = {
     decisionsKept: 10000,            // Most decisions about agents kept
     approvalLifetimeS: 3600,         // Approval request lifetime (seconds)
     approvalAuthenticationAgeS: 300, // Oldest sign-in that may approve (seconds)
-    approvedTokenLifetimeS: 300      // Approved transaction token lifetime (seconds)
+    approvedTokenLifetimeS: 300,     // Approved transaction token lifetime (seconds)
+    transactionTokenLifetimeS: 300   // Transaction Token lifetime (seconds)
   },
 
   // --- Listener: Main port ---------------------------------------------

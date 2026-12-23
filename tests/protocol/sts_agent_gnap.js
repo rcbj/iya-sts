@@ -36,6 +36,8 @@
 //    while the delegation lives, and does not stand in for it afterwards.
 // 11. A request that waits for the person on their portal, who is not there,
 //    is not approved there without the delegation, and is with it.
+// 12. The derivation opens a session of the host's: its client proved its
+//    key. In either mode. A request with another key opens none.
 //
 // `local: true`. The chain's entries stay, as its own jobs leave theirs; the
 // agent is terminated.
@@ -185,6 +187,32 @@ async function sessions(G, cast, agent, relationship) {
   }, denied);
   job.check('8. an ended session is not named again', function () {});
   log.debug('Leaving sessions().');
+}
+
+// The host's own session, by the key its client signed with.
+async function opens(G, cast, host) {
+  log.debug('Entering opens().');
+  const rows = await kit.hostSessions(G.base, host.id, function (seen) {
+    return seen.length > 0;
+  });
+  const before = rows.length;
+  // The gateway's key object, signed with another client's key.
+  const forged = await cast.webapp.client.send('POST', G.h.GRANT, { json: {
+    client: { key: cast.gateway.client.keyObject() },
+    existing_access_token: 'none',
+    access_token: { access: chain.rightsFor(cast, cast.esb) } } });
+  const after = await kit.hostSessions(G.base, host.id);
+  job.check('12. a derivation opens a session of its host\'s, and a ' +
+    'request signed with another key does not', function () {
+    assert.ok(before > 0, 'no session was opened');
+    rows.forEach(function (row) {
+      assert.strictEqual(row.how, 'gnap', JSON.stringify(row));
+      assert.strictEqual(row.live, true, JSON.stringify(row));
+    });
+    assert.ok(denied(forged), forged.text.slice(0, 400));
+    assert.strictEqual(after.length, before, JSON.stringify(after));
+  });
+  log.debug('Leaving opens().');
 }
 
 // The trusted client that needs no interaction for a verified person: the
@@ -442,6 +470,7 @@ async function test() {
         cast.webapp.identifier, seen.text);
     });
 
+  await opens(G, cast, host);
   await sessions(G, cast, agent, relationship);
   await restricted(G, cast, agent, person, host.id);
 
@@ -508,7 +537,7 @@ async function test() {
   job.check('5. a suspended credential starts no grant', function () {});
   await kit.admin(G.base, '/agents/terminate', { id: agent.id });
   await absentOwner(G.base);
-  assert.ok(job.checks >= 27, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 28, 'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving test().');
 }

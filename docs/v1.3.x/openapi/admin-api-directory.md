@@ -1775,6 +1775,524 @@ Scope: `admin:write`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
+## GET /admin-api/agent-platforms
+
+`getAgentPlatforms`
+
+**The platforms whose agent assertions this realm redeems (#3028)**
+
+Every registration, or the one `platform` names. With none, no Workload Authorization Grant and no Identity Assertion Authorization Grant is accepted.
+
+**Mirrors** `GET /admin/agent-platforms` on the admin console.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `platform` | query | string |  | One registration, by the id this service assigned. Omitted is all of them. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: The registrations.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `ok` | boolean | yes |  |
+| `platforms` | list | yes |  |
+| `platforms[].agentLimit` | integer | yes |  |
+| `platforms[].audiences` | list | yes |  |
+| `platforms[].audiences[]` | string |  |  |
+| `platforms[].createdBy` | string | yes |  |
+| `platforms[].delegationDays` | integer | yes |  |
+| `platforms[].federation` | string | yes |  |
+| `platforms[].firstUse` | boolean | yes |  |
+| `platforms[].host` | string | yes |  |
+| `platforms[].id` | string | yes |  |
+| `platforms[].issuer` | string | yes |  |
+| `platforms[].jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`. |
+| `platforms[].jwksUri` | string | yes |  |
+| `platforms[].name` | string | yes |  |
+| `platforms[].operations` | list | yes | The operations the delegation made at a first use lists. |
+| `platforms[].operations[]` | string |  |  |
+| `platforms[].profile` | string | yes | Which assertion is redeemed: wag or id-jag. |
+| `platforms[].scopes` | list | yes |  |
+| `platforms[].scopes[]` | string |  |  |
+| `platforms[].sponsor` | string | yes | The person its agents act for, as a distinguished name. Empty for id-jag. |
+| `platforms[].status` | string | yes | active or suspended. |
+| `platforms[].tenantClaim` | string | yes |  |
+| `platforms[].tenantValue` | string | yes |  |
+
+**404**: No such registration.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The register could not be read.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-platforms/register
+
+`registerAgentPlatform`
+
+**Register an agent platform (#3028)**
+
+Registers an outside issuer whose assertions about its agents this realm redeems. An issuer is registered for one grant at a time. Where it serves several tenants, each is a registration of its own, and all of them read the same claim. A registration authorizes nothing by itself: a redeemed grant needs a live delegation. Only a Security Administrator may do this.
+
+**Mirrors** `POST /admin/agent-platforms` on the admin console.
+
+Scope: `admin:security`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agentLimit` | integer |  | How many agents first use may register, 1 to 100. Needed when first use is on. |
+| `audiences` | list |  | The audiences a redeemed grant may be given. |
+| `audiences[]` | string |  |  |
+| `delegationDays` | integer |  | For how many days the delegation made at a first use lasts, 1 to 365. Omitted is 90. |
+| `federation` | string |  | For id-jag, the federation relationship whose links say which person a subject is. |
+| `firstUse` | boolean |  | For wag, whether a workload nobody registered becomes an agent the first time it presents a grant. Off unless set. |
+| `host` | string |  | For wag, the agent host the platform runs its agents on, by the id this service assigned. |
+| `id` | string |  | The registration to change. Ignored when one is registered. |
+| `issuer` | string |  | The platform's issuer identifier, an https URL. Compared exactly. It cannot be changed. |
+| `jwks` | string |  | The issuer's public keys, as a JSON Web Key Set. This or `jwksUri`, not both. |
+| `jwksUri` | string |  | Where the issuer publishes its public keys, an https URL. |
+| `name` | string |  | The name an administrator sees. |
+| `operations` | list |  | For wag, the operations the delegation made at a first use lists. Needed when first use is on. |
+| `operations[]` | string |  |  |
+| `profile` | string |  | wag for a Workload Authorization Grant, or id-jag for an Identity Assertion Authorization Grant. It cannot be changed. |
+| `scopes` | list |  | The scopes a redeemed grant may be given. It takes away from the delegation and adds nothing. |
+| `scopes[]` | string |  |  |
+| `sponsor` | string |  | For wag, the person the platform's agents act for, by username or distinguished name. |
+| `tenantClaim` | string |  | The claim that tells the issuer's tenants apart, where it serves several. It cannot be changed. |
+| `tenantValue` | string |  | The value that claim must have. An assertion with another, or with none, matches nothing. It cannot be changed. |
+
+**200**: The platform was registered.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `ok` | boolean | yes |  |
+| `platform` | object | yes |  |
+| `platform.agentLimit` | integer | yes |  |
+| `platform.audiences` | list | yes |  |
+| `platform.audiences[]` | string |  |  |
+| `platform.createdBy` | string | yes |  |
+| `platform.delegationDays` | integer | yes |  |
+| `platform.federation` | string | yes |  |
+| `platform.firstUse` | boolean | yes |  |
+| `platform.host` | string | yes |  |
+| `platform.id` | string | yes |  |
+| `platform.issuer` | string | yes |  |
+| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`. |
+| `platform.jwksUri` | string | yes |  |
+| `platform.name` | string | yes |  |
+| `platform.operations` | list | yes | The operations the delegation made at a first use lists. |
+| `platform.operations[]` | string |  |  |
+| `platform.profile` | string | yes | Which assertion is redeemed: wag or id-jag. |
+| `platform.scopes` | list | yes |  |
+| `platform.scopes[]` | string |  |  |
+| `platform.sponsor` | string | yes | The person its agents act for, as a distinguished name. Empty for id-jag. |
+| `platform.status` | string | yes | active or suspended. |
+| `platform.tenantClaim` | string | yes |  |
+| `platform.tenantValue` | string | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller is not a Security Administrator.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**503**: The registration could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-platforms/remove
+
+`removeAgentPlatform`
+
+**Remove an agent platform (#3028)**
+
+Removes the registration. Its agents stay in the register, and no assertion of theirs is redeemed. Only a Security Administrator may do this.
+
+**Mirrors** `POST /admin/agent-platforms` on the admin console.
+
+Scope: `admin:security`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string |  | The registration. |
+
+**200**: The registration was removed. The answer is what it was.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `ok` | boolean | yes |  |
+| `platform` | object | yes |  |
+| `platform.agentLimit` | integer | yes |  |
+| `platform.audiences` | list | yes |  |
+| `platform.audiences[]` | string |  |  |
+| `platform.createdBy` | string | yes |  |
+| `platform.delegationDays` | integer | yes |  |
+| `platform.federation` | string | yes |  |
+| `platform.firstUse` | boolean | yes |  |
+| `platform.host` | string | yes |  |
+| `platform.id` | string | yes |  |
+| `platform.issuer` | string | yes |  |
+| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`. |
+| `platform.jwksUri` | string | yes |  |
+| `platform.name` | string | yes |  |
+| `platform.operations` | list | yes | The operations the delegation made at a first use lists. |
+| `platform.operations[]` | string |  |  |
+| `platform.profile` | string | yes | Which assertion is redeemed: wag or id-jag. |
+| `platform.scopes` | list | yes |  |
+| `platform.scopes[]` | string |  |  |
+| `platform.sponsor` | string | yes | The person its agents act for, as a distinguished name. Empty for id-jag. |
+| `platform.status` | string | yes | active or suspended. |
+| `platform.tenantClaim` | string | yes |  |
+| `platform.tenantValue` | string | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller is not a Security Administrator.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**503**: The registration could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-platforms/resume
+
+`resumeAgentPlatform`
+
+**Resume an agent platform (#3028)**
+
+Redeems the platform's assertions again. Only a Security Administrator may do this.
+
+**Mirrors** `POST /admin/agent-platforms` on the admin console.
+
+Scope: `admin:security`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string |  | The registration. |
+
+**200**: The registration is active.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `ok` | boolean | yes |  |
+| `platform` | object | yes |  |
+| `platform.agentLimit` | integer | yes |  |
+| `platform.audiences` | list | yes |  |
+| `platform.audiences[]` | string |  |  |
+| `platform.createdBy` | string | yes |  |
+| `platform.delegationDays` | integer | yes |  |
+| `platform.federation` | string | yes |  |
+| `platform.firstUse` | boolean | yes |  |
+| `platform.host` | string | yes |  |
+| `platform.id` | string | yes |  |
+| `platform.issuer` | string | yes |  |
+| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`. |
+| `platform.jwksUri` | string | yes |  |
+| `platform.name` | string | yes |  |
+| `platform.operations` | list | yes | The operations the delegation made at a first use lists. |
+| `platform.operations[]` | string |  |  |
+| `platform.profile` | string | yes | Which assertion is redeemed: wag or id-jag. |
+| `platform.scopes` | list | yes |  |
+| `platform.scopes[]` | string |  |  |
+| `platform.sponsor` | string | yes | The person its agents act for, as a distinguished name. Empty for id-jag. |
+| `platform.status` | string | yes | active or suspended. |
+| `platform.tenantClaim` | string | yes |  |
+| `platform.tenantValue` | string | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller is not a Security Administrator.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**503**: The registration could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-platforms/suspend
+
+`suspendAgentPlatform`
+
+**Suspend an agent platform (#3028)**
+
+Stops redeeming the platform's assertions. Its agents and their delegations are not changed, and a token already issued is not ended. Only a Security Administrator may do this.
+
+**Mirrors** `POST /admin/agent-platforms` on the admin console.
+
+Scope: `admin:security`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string |  | The registration. |
+
+**200**: The registration is suspended.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `ok` | boolean | yes |  |
+| `platform` | object | yes |  |
+| `platform.agentLimit` | integer | yes |  |
+| `platform.audiences` | list | yes |  |
+| `platform.audiences[]` | string |  |  |
+| `platform.createdBy` | string | yes |  |
+| `platform.delegationDays` | integer | yes |  |
+| `platform.federation` | string | yes |  |
+| `platform.firstUse` | boolean | yes |  |
+| `platform.host` | string | yes |  |
+| `platform.id` | string | yes |  |
+| `platform.issuer` | string | yes |  |
+| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`. |
+| `platform.jwksUri` | string | yes |  |
+| `platform.name` | string | yes |  |
+| `platform.operations` | list | yes | The operations the delegation made at a first use lists. |
+| `platform.operations[]` | string |  |  |
+| `platform.profile` | string | yes | Which assertion is redeemed: wag or id-jag. |
+| `platform.scopes` | list | yes |  |
+| `platform.scopes[]` | string |  |  |
+| `platform.sponsor` | string | yes | The person its agents act for, as a distinguished name. Empty for id-jag. |
+| `platform.status` | string | yes | active or suspended. |
+| `platform.tenantClaim` | string | yes |  |
+| `platform.tenantValue` | string | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller is not a Security Administrator.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**503**: The registration could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agent-platforms/update
+
+`updateAgentPlatform`
+
+**Change an agent platform (#3028)**
+
+Changes the fields that are sent. The grant, the issuer and the tenant cannot be changed. Agents already registered stay, and their delegations are not changed. Only a Security Administrator may do this.
+
+**Mirrors** `POST /admin/agent-platforms` on the admin console.
+
+Scope: `admin:security`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agentLimit` | integer |  | How many agents first use may register, 1 to 100. Needed when first use is on. |
+| `audiences` | list |  | The audiences a redeemed grant may be given. |
+| `audiences[]` | string |  |  |
+| `delegationDays` | integer |  | For how many days the delegation made at a first use lasts, 1 to 365. Omitted is 90. |
+| `federation` | string |  | For id-jag, the federation relationship whose links say which person a subject is. |
+| `firstUse` | boolean |  | For wag, whether a workload nobody registered becomes an agent the first time it presents a grant. Off unless set. |
+| `host` | string |  | For wag, the agent host the platform runs its agents on, by the id this service assigned. |
+| `id` | string |  | The registration to change. Ignored when one is registered. |
+| `issuer` | string |  | The platform's issuer identifier, an https URL. Compared exactly. It cannot be changed. |
+| `jwks` | string |  | The issuer's public keys, as a JSON Web Key Set. This or `jwksUri`, not both. |
+| `jwksUri` | string |  | Where the issuer publishes its public keys, an https URL. |
+| `name` | string |  | The name an administrator sees. |
+| `operations` | list |  | For wag, the operations the delegation made at a first use lists. Needed when first use is on. |
+| `operations[]` | string |  |  |
+| `profile` | string |  | wag for a Workload Authorization Grant, or id-jag for an Identity Assertion Authorization Grant. It cannot be changed. |
+| `scopes` | list |  | The scopes a redeemed grant may be given. It takes away from the delegation and adds nothing. |
+| `scopes[]` | string |  |  |
+| `sponsor` | string |  | For wag, the person the platform's agents act for, by username or distinguished name. |
+| `tenantClaim` | string |  | The claim that tells the issuer's tenants apart, where it serves several. It cannot be changed. |
+| `tenantValue` | string |  | The value that claim must have. An assertion with another, or with none, matches nothing. It cannot be changed. |
+
+**200**: The registration was changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `ok` | boolean | yes |  |
+| `platform` | object | yes |  |
+| `platform.agentLimit` | integer | yes |  |
+| `platform.audiences` | list | yes |  |
+| `platform.audiences[]` | string |  |  |
+| `platform.createdBy` | string | yes |  |
+| `platform.delegationDays` | integer | yes |  |
+| `platform.federation` | string | yes |  |
+| `platform.firstUse` | boolean | yes |  |
+| `platform.host` | string | yes |  |
+| `platform.id` | string | yes |  |
+| `platform.issuer` | string | yes |  |
+| `platform.jwks` | string | yes | The issuer's public keys, as a JSON Web Key Set, or empty when they are read from `jwksUri`. |
+| `platform.jwksUri` | string | yes |  |
+| `platform.name` | string | yes |  |
+| `platform.operations` | list | yes | The operations the delegation made at a first use lists. |
+| `platform.operations[]` | string |  |  |
+| `platform.profile` | string | yes | Which assertion is redeemed: wag or id-jag. |
+| `platform.scopes` | list | yes |  |
+| `platform.scopes[]` | string |  |  |
+| `platform.sponsor` | string | yes | The person its agents act for, as a distinguished name. Empty for id-jag. |
+| `platform.status` | string | yes | active or suspended. |
+| `platform.tenantClaim` | string | yes |  |
+| `platform.tenantValue` | string | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller is not a Security Administrator.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**503**: The registration could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
 ## GET /admin-api/agent-sessions
 
 `getAgentSessions`
@@ -2346,6 +2864,7 @@ Scope: `admin:read`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -2432,6 +2951,7 @@ Scope: `admin:read`.
 | `agents[].credentials[].rotatedFrom` | string, or null | yes |  |
 | `agents[].credentials[].status` | string | yes |  |
 | `agents[].credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agents[].credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agents[].credentials[].usable` | boolean | yes |  |
 | `agents[].deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agents[].description` | string, or null | yes |  |
@@ -2550,6 +3070,7 @@ Scope: `admin:read`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -2673,6 +3194,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent is active.
@@ -2708,6 +3230,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -2846,6 +3369,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The credential is active.
@@ -2881,6 +3405,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -3019,6 +3544,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The person was asked. `sponsorOffer` is the request.
@@ -3054,6 +3580,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -3192,6 +3719,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The attestation digest was recorded.
@@ -3227,6 +3755,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -3365,6 +3894,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent was registered and is pending.
@@ -3400,6 +3930,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -3538,6 +4069,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent is expired.
@@ -3573,6 +4105,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -3711,6 +4244,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The credential was recorded.
@@ -3746,6 +4280,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -3884,6 +4419,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent is in quarantine.
@@ -3919,6 +4455,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -4057,6 +4594,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent is suspended.
@@ -4092,6 +4630,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -4230,6 +4769,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The live reference names this agent.
@@ -4265,6 +4805,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -4403,6 +4944,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent is restricted.
@@ -4438,6 +4980,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -4576,6 +5119,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent is active, or restricted again.
@@ -4611,6 +5155,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -4770,6 +5315,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -4908,6 +5454,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent is revoked.
@@ -4943,6 +5490,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -5081,6 +5629,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The credential is revoked.
@@ -5116,6 +5665,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -5254,6 +5804,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The new credential replaced the old one.
@@ -5289,6 +5840,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -5432,6 +5984,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -5575,6 +6128,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -5713,6 +6267,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent is suspended.
@@ -5748,6 +6303,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -5886,6 +6442,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The credential is suspended.
@@ -5921,6 +6478,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -6059,6 +6617,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent is terminated.
@@ -6094,6 +6653,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -6232,6 +6792,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent is active.
@@ -6267,6 +6828,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
@@ -6405,6 +6967,7 @@ Scope: `admin:write`.
 | `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
 | `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `tenant` | string |  | For a `workload` credential, the value that names its tenant, where the issuer serves several. Compared exactly, case included. |
 | `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent was updated.
@@ -6440,6 +7003,7 @@ Scope: `admin:write`.
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].tenant` | string, or null | yes | The value that names the workload's tenant, where its issuer serves several. Null otherwise. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |

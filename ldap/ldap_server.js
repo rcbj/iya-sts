@@ -903,6 +903,17 @@ function delegationsDn() {
   return 'ou=delegations,' + baseDn();
 }
 
+// ou=agentPlatforms IS ONE PLATFORM REGISTRATION PER ENTRY (#3028): an
+// outside issuer whose agent assertions this realm redeems. It decides whose
+// signature is believed, so a write here over the socket is the Security
+// Administrator's (`securityNeedOf()`). common/agent_platforms.ts owns what
+// an entry means.
+function agentPlatformsDn() {
+  log.debug('Entering agentPlatformsDn().');
+  log.debug('Leaving agentPlatformsDn().');
+  return 'ou=agentPlatforms,' + baseDn();
+}
+
 // ou=claimproviders IS THE REGISTER OF OPENID CONNECT CLAIMS PROVIDERS
 // (#147, 2026-09-24): the other OpenID Providers this realm fetches claims
 // from for a person who linked one, and hands on as aggregated or
@@ -6220,6 +6231,14 @@ function seedTree() {
     description: 'Delegations: one entry per relationship. The row is a ' +
       'constraint, not a grant of authority. The cn is a UUID this ' +
       'service assigns (common/agent_delegations.ts).'
+  }, { origin: 'seed' });
+  putEntry(agentPlatformsDn(), {
+    objectClass: ['top', 'organizationalUnit'],
+    ou: 'agentPlatforms',
+    description: 'Agent platforms: one entry per outside issuer whose agent ' +
+      'assertions this realm redeems. A Security Administrator registers ' +
+      'one. The cn is a UUID this service assigns ' +
+      '(common/agent_platforms.ts).'
   }, { origin: 'seed' });
   // THE KERBEROS TRUST REGISTER (#430), structural like the others, with
   // the development trust with PARTNER.COM in the default realm while it
@@ -13370,6 +13389,7 @@ function boundDnHoldsRealmRole(boundDn, role) {
 //
 //   * an entry under a Directory → Policies container (`ou=passwordPolicies`
 //     and the rest, read off the kinds);
+//   * an agent platform registration (`ou=agentPlatforms`, #3028);
 //   * the Security Administrator's group itself, whatever the operation, and
 //     the role's entry in the register (`cn=SECURITY_ADMIN,ou=roles`);
 //   * a policy REFERENCE attribute (an application's, a group's or a
@@ -13396,6 +13416,11 @@ function securityNeedOf(operation, dn, changedTypes, changedValues,
   if (container) {
     log.debug('Leaving securityNeedOf(). A policy container.');
     return 'it is under ' + container + ', a Directory → Policies container';
+  }
+  if (isUnder(dn, agentPlatformsDn())) {
+    log.debug('Leaving securityNeedOf(). A platform registration.');
+    return 'it is under ou=agentPlatforms, which says whose agents this ' +
+           'realm believes';
   }
   const securityCn = String(config.value(
     SecurityOperations.SECURITY_GROUP_SETTING) || '').trim();
@@ -16972,6 +16997,64 @@ function deleteDelegationEntry(cn) {
   return true;
 }
 
+// THE PLATFORM REGISTER (#3028): every entry under ou=agentPlatforms, and
+// one written or removed by its cn. A realm holds few of them and the
+// listing is cached until one changes, so it is read whole.
+function agentPlatformEntryDn(cn) {
+  log.debug('Entering agentPlatformEntryDn().');
+  log.debug('Leaving agentPlatformEntryDn().');
+  return 'cn=' + escapeDnValue(String(cn)) + ',' + agentPlatformsDn();
+}
+
+function listAgentPlatformEntries() {
+  log.debug('Entering listAgentPlatformEntries().');
+  const container = normalizeDn(agentPlatformsDn());
+  const out = entriesUnder(agentPlatformsDn()).filter(function (stored) {
+    return normalizeDn(stored.dn) !== container;
+  }).map(copiedDeviceEntry);
+  log.debug('Leaving listAgentPlatformEntries(). ' + out.length + '.');
+  return out;
+}
+
+function writeAgentPlatformEntry(cn, attributes) {
+  log.debug('Entering writeAgentPlatformEntry(). cn=' + cn);
+  const dn = agentPlatformEntryDn(cn);
+  const existing = getEntry(dn);
+  if (!existing && cappedEntries() >= maxEntries()) {
+    log.warn(errorCodes.tag('STS-LDAP-0007') +
+             'ldap: not creating ' + dn + '; the directory holds its ' +
+             'maximum of ' + maxEntries() + ' entries.');
+    log.debug('Leaving writeAgentPlatformEntry(). The directory is full.');
+    return false;
+  }
+  const stored = putEntry(dn, attributes, {
+    origin: existing ? existing.origin : 'agent-platform'
+  });
+  if (!stored || stored.ok === false) {
+    log.debug('Leaving writeAgentPlatformEntry(). Not stored.');
+    return false;
+  }
+  const created = existing ? existing.createdAt : stored.createdAt;
+  stored.createdAt = created;
+  stored.attributes.createtimestamp = [created];
+  stored.attributes.modifytimestamp = [generalizedTime()];
+  log.debug('Leaving writeAgentPlatformEntry().');
+  return true;
+}
+
+function deleteAgentPlatformEntry(cn) {
+  log.debug('Entering deleteAgentPlatformEntry(). cn=' + cn);
+  const stored = getEntry(agentPlatformEntryDn(cn));
+  if (!stored) {
+    log.debug('Leaving deleteAgentPlatformEntry(). Not here.');
+    return false;
+  }
+  entries.delete(normalizeDn(stored.dn));
+  touchDirectory(stored.dn);
+  log.debug('Leaving deleteAgentPlatformEntry().');
+  return true;
+}
+
 // True for the container itself and for any DN under it, whether or not
 // an entry is there. A caller uses this to refuse an agent as an owner
 // or a sponsor before asking whether the DN names a person.
@@ -17311,6 +17394,10 @@ if (typeof credentials.setDirectory === 'function') {
     delegationApplicationAt: delegationApplicationAt,
     writeDelegationEntry: writeDelegationEntry,
     deleteDelegationEntry: deleteDelegationEntry,
+    // The platform register (#3028).
+    listAgentPlatformEntries: listAgentPlatformEntries,
+    writeAgentPlatformEntry: writeAgentPlatformEntry,
+    deleteAgentPlatformEntry: deleteAgentPlatformEntry,
     // A person's account ids at clients (#148), checked where used.
     readAudSubs: readAudSubs,
     writeAudSubs: writeAudSubs,

@@ -154,6 +154,29 @@ async function openSession(base, agentUrn, delegationId, audience) {
   return made.session;
 }
 
+// The sessions a host's client has opened, once `ready` accepts them, or as
+// they last were. Another process's arrive with its change log.
+async function hostSessions(base, hostId, ready) {
+  log.debug('Entering hostSessions().');
+  const end = Date.now() + 15000;
+  let rows = [];
+  for (;;) {
+    const r = await call('GET', base + '/admin-api/metrics');
+    assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+    rows = r.json.agents.hostSessions.rows.filter(function (row) {
+      return row.host === hostId;
+    });
+    if (!ready || ready(rows) || Date.now() >= end) {
+      break;
+    }
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 250);
+    });
+  }
+  log.debug('Leaving hostSessions().');
+  return rows;
+}
+
 // One session as the administrator reads it, with what it correlates.
 async function session(base, id) {
   log.debug('Entering session().');
@@ -276,6 +299,7 @@ module.exports = {
   delegate: delegate,
   hold: hold,
   openSession: openSession,
+  hostSessions: hostSessions,
   session: session,
   coded: coded,
   refusedAs: refusedAs,

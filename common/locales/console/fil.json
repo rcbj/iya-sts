@@ -132,6 +132,7 @@
   "nav.applications": "Mga application",
   "nav.devices": "Mga device",
   "nav.agents": "Mga ahente",
+  "nav.agent-platforms": "Mga platform ng agent",
   "nav.hardware-tokens": "Mga hardware token",
   "nav.hardware-tokens-settings": "Mga hardware token",
   "nav.piv": "PIV",

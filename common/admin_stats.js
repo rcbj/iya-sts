@@ -4805,7 +4805,9 @@ const RESERVED_JWT_CLAIMS = [
   // draft-ietf-oauth-status-list section 6.1's reference (#432): where a
   // resource server checking an access token on its own reads whether it was
   // revoked. A settable one would point every token at a list somebody chose.
-  'status'
+  'status',
+  // Who an agent's work began with at another issuer (#3028).
+  'sts_origin'
 ];
 
 // Names a GNAP access-token JWT sets itself, beside the JWT list (#1250).

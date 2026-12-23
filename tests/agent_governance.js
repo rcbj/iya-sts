@@ -381,8 +381,11 @@ function resumed(t, p) {
     '6. a restricted agent is restricted again');
   act('suspend', { id: agent.id });
   act('quarantine', { id: agent.id });
-  t.equal(read(agent).lifecycle, 'quarantined',
-    '6. a suspended one is quarantined');
+  const reported = agents.compromised(agent.id, { actor: 'a report' });
+  t.check(reported.ok && !reported.suspended &&
+    read(agent).lifecycle === 'quarantined',
+  '6. a suspended one is quarantined, and a compromise leaves it so',
+  JSON.stringify(reported));
   t.equal(act('releaseQuarantine', { id: agent.id }).agent.lifecycle,
     'suspended', '6. and released to suspended');
   t.equal(act('resume', { id: agent.id }).agent.lifecycle, 'restricted',
@@ -391,8 +394,9 @@ function resumed(t, p) {
   act('releaseQuarantine', { id: agent.id });
   t.equal(act('resume', { id: agent.id }).agent.lifecycle, 'restricted',
     '6. and so it is when quarantined while restricted');
-  t.equal(agents.stop(agent.id, 'suspend', 'runtime-compromise').agent
-    .lifecycle, 'suspended', '6. a compromise suspends a restricted agent');
+  t.check(agents.compromised(agent.id, { actor: 'a report' }).suspended &&
+    read(agent).lifecycle === 'suspended',
+  '6. a compromise suspends a restricted agent');
   t.equal(act('resume', { id: agent.id }).agent.lifecycle, 'restricted',
     '6. and resuming it leaves the restriction');
   const again = act('resume', { id: agent.id });

@@ -26130,49 +26130,49 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0230',
     summary: 'That event type is not one this emitter sends (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0231',
     summary: 'Name the subject (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0232',
     summary: 'Name the realm (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0233',
     summary: 'Name the sender (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0234',
     summary: 'The sender did not take the event. It stays (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0235',
     summary: 'The event could not be stored. Nothing already (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0236',
     summary: 'Name the subject (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0237',
     summary: 'Name the realm (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0238',
     summary: 'Name when the permit was cached and what time it (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0239',
     summary: 'Name the subject (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0240',
     summary: 'Name the realm (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0241',
     summary: 'The next token use is refused until the (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0242',
     summary: 'Name the subject (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0243',
     summary: 'Name the realm (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0244',
     summary: 'The next authorization is refused until the (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0245',
     summary: 'Name the host (#3028).',
     spec: '' },
@@ -26813,6 +26813,33 @@ const CODES = [
       'the agent\'s owner, an operator of it or an administrator of the ' +
       'realm (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0560',
+    summary: 'An event about an AI agent could not be built or handed to ' +
+      'the Shared Signals transmitter (#3028). What it was about is stored, ' +
+      'and the agent\'s next use is decided from that.',
+    spec: 'none (a log line)' },
+  { code: 'STS-AGENT-0561',
+    summary: 'A runtime compromise was reported for an agent that is not in ' +
+      'this realm\'s register, so nothing was suspended (#3028).',
+    spec: 'none (recorded with the received event)' },
+  { code: 'STS-AGENT-0562',
+    summary: 'One of this service\'s own event types about an AI agent was ' +
+      'not a valid event, or could not be sent to the realm\'s streams ' +
+      '(#3028).',
+    spec: 'none (a log line)' },
+  { code: 'STS-AGENT-0563',
+    summary: 'Whether an event about an AI agent concerns an application ' +
+      'could not be decided, so it was withheld from that application\'s ' +
+      'stream (#3028).',
+    spec: 'none (a log line)' },
+  { code: 'STS-AGENT-0564',
+    summary: 'A federation partner\'s verified event reported an agent ' +
+      'compromised and the agent could not be suspended (#3028).',
+    spec: 'none (recorded with the received event)' },
+  { code: 'STS-AGENT-0565',
+    summary: 'An agent was reported compromised and the mark that says so ' +
+      'could not be stored (#3028). The agent is suspended all the same.',
+    spec: 'none (recorded with the received event)' },
   { code: 'STS-AGENT-0580',
     summary: 'An agent host names an OAuth client another host already ' +
       'has (#3028).',
@@ -26829,6 +26856,240 @@ const CODES = [
     summary: 'An agent host names an owner or an operator the directory ' +
       'does not hold as a person or a group (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0584',
+    summary: 'An agent host was not given a client, because the claim store ' +
+      'could not say whether another host is taking it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0600',
+    summary: 'A workload authorization grant or an identity assertion ' +
+      'authorization grant was refused because no platform registered in ' +
+      'this realm issues it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0601',
+    summary: 'An assertion or a token from another issuer was refused ' +
+      'because it names an agent of this realm, or the register could not ' +
+      'say (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0602',
+    summary: 'An assertion about a person was refused because the client ' +
+      'that presented it is an agent\'s own, or the register could not say ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0603',
+    summary: 'A token exchange was refused because it asked for a workload ' +
+      'authorization grant or an identity assertion authorization grant, ' +
+      'which this service does not issue (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0604',
+    summary: 'A token exchange was refused because its subject_token or its ' +
+      'actor_token is a workload authorization grant or an identity ' +
+      'assertion authorization grant, which only its own grant redeems ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0605',
+    summary: 'An agent platform registration was refused because a field ' +
+      'was not usable (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0606',
+    summary: 'The agent platform register could not be read or written ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0607',
+    summary: 'An act named an agent platform registration that does not ' +
+      'exist (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0608',
+    summary: 'An agent platform registration was refused because its ' +
+      'issuer and tenant are already registered, or would match ' +
+      'two registrations (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0609',
+    summary: 'An agent platform registration was refused because the ' +
+      'realm holds as many as it may (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0610',
+    summary: 'An agent platform registration was refused because its ' +
+      'sponsor is not a person of the realm who can sign in (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0611',
+    summary: 'A write of an agent platform registration was refused ' +
+      'because the caller is not a Security Administrator ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0612',
+    summary: 'An unknown act on an agent platform registration was ' +
+      'refused (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0613',
+    summary: 'A platform\'s assertion was refused because of its ' +
+      'algorithm or a claim its profile requires (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0614',
+    summary: 'A platform\'s assertion was refused because no key of its ' +
+      'registration verifies it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0615',
+    summary: 'A platform\'s assertion was refused because its audience ' +
+      'is not the issuer identifier of the realm alone (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0616',
+    summary: 'A platform\'s assertion was refused because it is expired, ' +
+      'not valid yet or valid for too long (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0617',
+    summary: 'A platform\'s assertion was refused because the request ' +
+      'proved no key, or not the key it names (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0618',
+    summary: 'A platform\'s assertion was refused because it was already ' +
+      'used (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0619',
+    summary: 'A platform\'s assertion could not be judged, because ' +
+      'something it is judged by could not be read (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0620',
+    summary: 'The public keys of a registered agent platform could not ' +
+      'be fetched (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0621',
+    summary: 'An identity assertion authorization grant was refused ' +
+      'because it was issued to another client, or its own did not ' +
+      'authenticate (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0622',
+    summary: 'An identity assertion authorization grant was refused ' +
+      'because no one person is linked to its subject (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0623',
+    summary: 'An identity assertion authorization grant was refused ' +
+      'because it names another actor than the agent presenting ' +
+      'it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0624',
+    summary: 'A platform\'s assertion was refused because neither it nor ' +
+      'the request names one of several audiences (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0625',
+    summary: 'An agent was not made at its first use, because the ' +
+      'registration of its platform does not allow it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0626',
+    summary: 'A platform\'s assertion was refused because the credential ' +
+      'the agent is known by there is not active (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0627',
+    summary: 'An identity assertion authorization grant was refused ' +
+      'because the client presenting it is no agent\'s (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0628',
+    summary: 'A platform\'s assertion was refused because the platform ' +
+      'has as many agents made at first use as its registration ' +
+      'allows (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0629',
+    summary: 'A platform\'s assertion was refused because another ' +
+      'request is making its agent (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0630',
+    summary: 'A platform\'s assertion was refused because its agent ' +
+      'could not be made (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0631',
+    summary: 'A platform\'s assertion was refused because the request ' +
+      'names authorization_details (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0632',
+    summary: 'A WS-Trust request was refused because the JWT it presents is ' +
+      'of work that began at another issuer (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0640',
+    summary: 'A Transaction Token was refused because the client had not ' +
+      'authenticated (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0641',
+    summary: 'A Transaction Token was refused because the realm\'s ' +
+      'transaction-token-issuance policy did not permit the client. By ' +
+      'default it permits only a client bound to an agent host (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0642',
+    summary: 'A Transaction Token was refused because the request had no ' +
+      'subject token, or one of a type that is not taken: a refresh token, ' +
+      'an ID Token, a SAML assertion or an unsigned JSON object among them ' +
+      '(#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0644',
+    summary: 'A Transaction Token was refused because the subject token is ' +
+      'not one this realm issued, or is not what it was declared as ' +
+      '(#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0645',
+    summary: 'A Transaction Token was refused because the subject token has ' +
+      'expired (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0646',
+    summary: 'A Transaction Token was refused because the subject token, or ' +
+      'the access token a Transaction Token was issued from, has been ' +
+      'revoked (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0647',
+    summary: 'A Transaction Token was refused because the scope of the ' +
+      'subject token cannot be determined (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0648',
+    summary: 'A Transaction Token was refused because the request named no ' +
+      'scope, or one the subject token does not have (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0649',
+    summary: 'A Transaction Token was refused because the audience was not ' +
+      'this trust domain alone (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0650',
+    summary: 'A Transaction Token was refused because the request carried ' +
+      'an actor token, or authorization_details beside a subject token that ' +
+      'is not self-signed (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0651',
+    summary: 'A Transaction Token was refused because request_details or ' +
+      'request_context was not a small JSON object, or held a credential ' +
+      '(#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0652',
+    summary: 'A Transaction Token was refused because the subject token was ' +
+      'neither issued to the client nor addressed to it (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0653',
+    summary: 'A Transaction Token was refused because the sign-on session ' +
+      'behind a person\'s own token has ended, or because the cell that ' +
+      'person belongs to refused them (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0655',
+    summary: 'A Transaction Token was not replaced because it has been ' +
+      'replaced as often as the transaction-token-issuance policy permits ' +
+      '(#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0656',
+    summary: 'A Transaction Token was not replaced because the claim store ' +
+      'that counts replacements could not be asked (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0657',
+    summary: 'A Transaction Token was refused where another credential ' +
+      'belongs: as the subject or the actor of an ordinary token exchange, ' +
+      'as a client assertion or as an authorization grant (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0658',
+    summary: 'A Transaction Token was refused because the self-signed ' +
+      'subject token could not be verified under a key the client ' +
+      'registered, or did not carry the claims it needs (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0659',
+    summary: 'A Transaction Token was refused because no standing approval ' +
+      'of that person covers the transaction for this client (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0661',
+    summary: 'A Transaction Token was not replaced because the request ' +
+      'tried to change its context (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
   { code: 'STS-AGENT-0670',
     summary: 'A SCIM write of an Agent was refused by the access-control ' +
       'policy: with the built-in one, the caller holds no ADMIN_WRITE and ' +

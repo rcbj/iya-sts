@@ -210,12 +210,13 @@ async function run(t) {
   // -------------------------------------------------------------------------
   t.log.info('=== RFC 7522 section 3 item 8: what reaches an issued token ===');
   t.equal(grant.PROTOCOL_ATTRIBUTES.join(','),
-          'scope,sts_agent,relationshipId,situation',
+          'scope,sts_agent,relationshipId,situation,sts_origin',
           'ONE protocol name, where RFC 7523\'s list is twelve — a SAML ' +
           'assertion keeps its protocol furniture in ELEMENTS, so there is ' +
           'nothing in the AttributeStatement to strip but the one attribute ' +
-          'this service reads as a constraint — and the three claims by ' +
-          'which this service states an agent\'s delegation (#3028)');
+          'this service reads as a constraint — and the four claims by ' +
+          'which this service states an agent\'s delegation and who a chain ' +
+          'began with (#3028)');
   const claims = grant.extraClaimsFrom({ department: ['engineering'],
                                          groups: ['a', 'b'],
                                          scope: ['openid'] });

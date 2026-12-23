@@ -484,7 +484,9 @@ class AuthzenSurface {
       return null;
     }
     const { verdict, facts } = gate.answer;
-    const out: any = { decision_id: gate.id };
+    // For how many seconds an enforcement point may use this answer again:
+    // none, so a Permit is never held past a revocation.
+    const out: any = { decision_id: gate.id, max_age: 0 };
     if (verdict.policy.id) {
       out.policy = verdict.policy.id;
     }

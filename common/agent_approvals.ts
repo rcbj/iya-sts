@@ -268,6 +268,9 @@ class AgentApprovals {
 
   static readonly ANSWER_SCOPE = 'agent-approval-answer';
 
+  /** The claim one request is made under, so two nodes make one. */
+  static readonly ASK_SCOPE = 'agent-approval-ask';
+
   /** The scheduler job. */
   static readonly JOB = JOB;
 
@@ -586,6 +589,40 @@ class AgentApprovals {
     return this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH);
   }
 
+  /**
+   * The approval a token was issued on, while it is still good: spent, and
+   * within the life of what it was spent on. One a standing approval gave is
+   * gone with that approval, unless it only ran out of days or runs.
+   *
+   * @param query - `relationshipId` and `agentId`, with `transactionId` or
+   *   `approvalId`, and `sessionId` where the caller knows it
+   * @returns `{ approvalId, standingId, transaction }`, or null
+   */
+  evidence(query: Json): Json {
+    const { log, store, now } = this.deps;
+    log.debug("Entering AgentApprovals.evidence().");
+    const party = require('./agent_delegations').AgentDelegations.party;
+    const q = query || {};
+    const key = q.approvalId ? store.keys('id:' + q.approvalId)[0]
+      : (q.transactionId ? stsCrypto.digest('sha256', JSON.stringify(
+        [q.relationshipId, q.transactionId]), 'base64url') : '');
+    const row: Json = key ? store.get(key) : null;
+    const asked = party(q.agentId);
+    const held = row ? party(row.agentId) : null;
+    let good = !!row && !!asked && !!held &&
+      held.identity === asked.identity && row.state === 'spent' &&
+      row.goodUntil > now() && row.relationshipId === q.relationshipId &&
+      (q.sessionId === undefined || row.sessionId === q.sessionId);
+    if (good && row.standingId) {
+      const one = require('./agent_standing').get(row.standingId);
+      good = !!one && (one.state === 'active' || (one.state === 'ended' &&
+        (one.reason === 'date' || one.reason === 'runs')));
+    }
+    log.debug("Leaving AgentApprovals.evidence(). " + good);
+    return good ? { approvalId: row.id, standingId: row.standingId || '',
+      transaction: Object.assign({}, row.transaction) } : null;
+  }
+
   // A refusal. `error` is the token endpoint's, where it is not
   // `invalid_request`. The code is marked and is not a member.
   private refuse(code: string, sentence: string, error?: string): Json {
@@ -799,14 +836,26 @@ class AgentApprovals {
       return this.refuse(AgentApprovals.CODE_NOBODY, NOBODY);
     }
     // The wait above let another request for the same transaction write it.
-    const already = store.get(key);
-    if (already && already.expiresAt + RETAIN_MS > at) {
+    const before = this.askedAlready(key, hash, at);
+    if (before) {
       log.debug("Leaving AgentApprovals.ask(). Asked meanwhile.");
-      return already.hash === hash
-        ? (this.stateRefusal(already) ||
-           this.refuse(AgentApprovals.CODE_PENDING, PENDING,
-                       'authorization_pending'))
-        : this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH);
+      return before;
+    }
+    // Another node may be asking at this moment. One of the two writes the
+    // request, tells the people and is counted.
+    const claimed = await this.claim(AgentApprovals.ASK_SCOPE, key);
+    if (claimed.ok !== true) {
+      log.debug("Leaving AgentApprovals.ask(). Not claimed.");
+      return claimed.reason === 'used'
+        ? this.refuse(AgentApprovals.CODE_PENDING, PENDING,
+                      'authorization_pending')
+        : this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED);
+    }
+    const meanwhile = this.askedAlready(key, hash, at);
+    if (meanwhile) {
+      await this.deps.claims.release(claimed.handle);
+      log.debug("Leaving AgentApprovals.ask(). Asked during the claim.");
+      return meanwhile;
     }
     const lifetime = setting('agents.approvalLifetimeS') * 1000;
     const row: ApprovalRow = {
@@ -829,6 +878,23 @@ class AgentApprovals {
     this.notify(row, people);
     log.debug("Leaving AgentApprovals.ask(). Asked " + people.length + ".");
     return this.stateRefusal(row);
+  }
+
+  // What a request already made for this key answers, or null for none.
+  private askedAlready(key: string, hash: string, at: number): Json {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentApprovals.askedAlready().");
+    const row = store.get(key);
+    let out: Json = null;
+    if (row && row.expiresAt + RETAIN_MS > at) {
+      out = row.hash === hash
+        ? (this.stateRefusal(row) ||
+           this.refuse(AgentApprovals.CODE_PENDING, PENDING,
+                       'authorization_pending'))
+        : this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH);
+    }
+    log.debug("Leaving AgentApprovals.askedAlready(). " + !!out);
+    return out;
   }
 
   /**
@@ -978,7 +1044,9 @@ class AgentApprovals {
     const { log, store, now, claims: claimStore } = this.deps;
     log.debug("Entering AgentApprovals.claim(). " + scope);
     const row = store.get(key);
-    const until = (row ? row.expiresAt : now() +
+    // A row past its keeping is about to be replaced by a new request.
+    const kept = row && row.expiresAt + RETAIN_MS > now();
+    const until = (kept ? row.expiresAt : now() +
       this.deps.setting('agents.approvalLifetimeS') * 1000) + RETAIN_MS;
     let out: Json;
     try {
@@ -1117,6 +1185,8 @@ class AgentApprovals {
       approve ? undefined : AgentApprovals.CODE_DENIED);
     const given = terms ? standing.grant(written, terms, username) : null;
     if (state === 'cancelled') {
+      require('../ssf/agent_signals').emit({ type: 'approval-revoked',
+        subject: written.id, agent: written.agentId });
       // What was let repeat with it goes with it.
       await standing.withdrawn(written.id, username);
     }

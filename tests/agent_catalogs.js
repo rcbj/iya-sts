@@ -43,9 +43,9 @@ const ABOUT = /agent/i;
 
 // The English words a language writes the same way.
 const SAME = {
-  fr: ['Agent', 'Agents', 'Agent / DN', 'Attestation', 'Attestations',
-       'Description', 'Notifications'],
-  es: ['no', 'Roles'],
+  fr: ['Active', 'Agent', 'Agents', 'Agent / DN', 'Attestation',
+       'Attestations', 'Description', 'Notifications'],
+  es: ['no', 'No', 'Roles'],
   fil: ['Agent', 'Agent / DN', 'Digest'],
   sv: ['Agent', 'Agent / DN', 'Id', 'Sponsor', 'Status'],
   de: ['Agent', 'Agent / DN', 'Digest', 'Name', 'Sponsor', 'Status']
@@ -89,6 +89,12 @@ const DELEGATION = {
             { at: '2', act: 'suspend', from: 'active', to: 'suspended',
               yours: false }]
 };
+const PLATFORM = { id: '1', name: '2', profile: 'wag', issuer: '3',
+  tenantClaim: '4', tenantValue: '5', jwks: '6', jwksUri: '', sponsor: '7',
+  scopes: ['8'], audiences: ['9'], operations: ['15'], host: '10',
+  firstUse: true,
+  agentLimit: 11, delegationDays: 12, federation: '13', status: 'active',
+  createdBy: '14' };
 const LISTED = { kind: 'tasks', rows: [{ id: '1', at: '2', summary: '3' }],
                  paging: PAGING };
 const TASK = { id: '1', state: 'pending', agentId: '2', relationshipId: '3',
@@ -184,6 +190,16 @@ const VIEWS = {
           reach: [{ operations: ['9'], approvers: ['1'] }] };
       }) },
     { record: { valid: false }, rows: [] }],
+  '/admin/agent-platforms': [
+    { platforms: [PLATFORM, Object.assign({}, PLATFORM,
+      { profile: 'id-jag', status: 'suspended', tenantClaim: '',
+        tenantValue: '', firstUse: false })] },
+    { platforms: [] },
+    { platforms: [PLATFORM], query: { platform: '1' } },
+    { platforms: [Object.assign({}, PLATFORM, { profile: 'id-jag',
+      jwks: '', jwksUri: '6', status: 'suspended' })],
+      query: { platform: '1' } },
+    { platforms: [], query: { platform: '1' } }],
   '/admin/agent-standing': [
     { standing: ['active', 'revoked', 'ended'].map(function (state) {
       return Object.assign({}, STANDING, { state: state });
@@ -324,7 +340,8 @@ async function run(t) {
       const page = ConsolePages.PAGES.filter(function (one) {
         return one.path === at;
       })[0];
-      return page.render(view, { t: silent(), query: {}, write: true,
+      return page.render(view, { t: silent(), write: true,
+                                 query: view.query || {},
                                  security: true });
     } }
   ];

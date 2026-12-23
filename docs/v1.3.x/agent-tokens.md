@@ -107,7 +107,8 @@ compared with the delegation's `scopes`, and each of its `locations` with its
 passed on. A delegation does not limit `type`, `identifier`, `datatypes` or
 `privileges`.
 
-A delegation that requires an approval cannot be used by WS-Trust.
+A delegation that requires an approval cannot be used by WS-Trust, and nor can
+a token with `sts_origin`.
 
 ## What the token says
 
@@ -118,6 +119,7 @@ A delegation that requires an approval cannot be used by WS-Trust.
 | `situation` | `agent-for-person`, `agent-for-sponsor` or `agent-for-agent`. Absent on a person's own token |
 | `relationshipId` | The delegation it was issued on |
 | `sessionId` | The execution session |
+| `sts_origin` | For work that began at another issuer: that `iss` and its own `sub`. It grants nothing |
 
 In a GNAP token `act` names each client that derived it, an agent's client as
 the agent.
@@ -128,63 +130,145 @@ one that needed a role they have since lost is left out. A token with no scope
 left, or for an API the person may no longer use, is not active. `act`
 describes the chain. It grants nothing to whoever presents it.
 
-## Agents from an outside platform *(planned)*
+## Agents from an outside platform
 
 A platform that runs agents can vouch for them with the
 [Workload Authorization Grant](https://datatracker.ietf.org/doc/draft-carleton-workload-authz-grant/):
 a short-lived JWT that names one agent, presented as an RFC 7523 assertion.
 
-An administrator registers the platform's issuer once, with:
+A Security Administrator [registers the platform](agents.md#agent-platforms)
+first. With none registered, no grant is accepted. Then a request needs:
 
-* how its keys are found;
-* a sponsor for its agents;
-* the most scopes and audiences those agents may have;
-* the claim that tells its tenants apart, when one issuer serves several.
+* `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` and the grant as
+  the `assertion`. Its header has `typ` `oauth-wag+jwt`;
+* `iss`, `sub`, `aud`, `iat`, `exp` and `jti` in the grant. `aud` is this
+  realm's issuer identifier and nothing else, and the grant is good once;
+* a DPoP proof or a client certificate. The token is bound to that key. A
+  grant with a `cnf` names the key that has to be used;
+* one `resource`, unless the grant or the registration names exactly one.
 
-An agent is known by its issuer and its `sub` together, so two platforms can
-use the same name without meeting. By default an agent the realm does not know
-is refused. An option on the issuer creates the agent at its first request,
-with a delegation from the sponsor and within those limits.
+No client authentication is needed. An agent's own client may present a grant
+about that agent and no other.
 
-There is no refresh token. A long-running agent presents a new grant each
-time, so retiring it at the platform takes effect within one grant's lifetime.
-A refusal says who has to act: the realm's administrator or the platform.
+An agent is known by the issuer and the `sub` together, with the tenant where
+the issuer has several. A `sub` that looks like a local name is nobody here.
+An agent the realm does not know is refused, unless the registration creates
+agents at their first use. One it creates gets a delegation from the sponsor,
+within the registration's limits and what the sponsor holds.
 
-## A person from an outside identity provider *(planned)*
+The token's scopes are those the request, the grant, the registration and the
+delegation all allow. The realm's [policy](agents.md#what-an-agent-may-do)
+decides last. A grant with no delegation behind it is refused, and so is one
+whose delegation lists no operations.
+
+There is no refresh token, and the token does not outlive the grant. A
+long-running agent presents a new grant each time, so retiring it at the
+platform takes effect within one grant's lifetime. A token exchanged from it
+keeps `sts_origin` and does not outlive it either. A refusal says who has to
+act: the realm's administrator or the platform.
+
+## A person from an outside identity provider
 
 With the
 [Identity Assertion Authorization Grant](https://datatracker.ietf.org/doc/draft-ietf-oauth-identity-assertion-authz-grant/)
 (ID-JAG), a person signs in at their company, and their assistant reaches a
-tool in another domain. The assertion names the person and the client. The
-realm finds the agent from the client it is bound to.
+tool in another domain. The assertion names the person and the client, and its
+header has `typ` `oauth-id-jag+jwt`. The realm finds the agent from the client,
+which has to be the `client_id` of the assertion.
+
+The person is the one whose account is linked to that `sub` at that issuer, by
+the federation relationship the registration names. A name or a mail address in
+the assertion links nobody. An `act` may only name the agent that presents it.
 
 The person or an administrator has to have made the delegation beforehand.
 Redeeming an assertion never makes one and never shows a consent screen. A
-valid assertion with no delegation behind it is refused with `access_denied`.
+valid assertion with no delegation behind it, or with one that lists no
+operations, is refused with `access_denied`.
 
-## Transaction Tokens *(planned)*
+## Transaction Tokens
 
 One request to a gateway can become a dozen calls between services. A
 [Transaction Token](https://datatracker.ietf.org/doc/draft-ietf-oauth-transaction-tokens/)
-is a signed, short-lived record of why those calls are happening. The gateway
-asks for one with a token exchange:
+is a signed, short-lived record of why those calls are happening. The agent or
+its gateway asks for one with a token exchange:
 
 ```
+POST /oauth2/token
+grant_type=urn:ietf:params:oauth:grant-type:token-exchange
 requested_token_type=urn:ietf:params:oauth:token-type:txn_token
+audience=<the realm's issuer>
+scope=<what the transaction needs>
+subject_token=<the access token>
+subject_token_type=urn:ietf:params:oauth:token-type:access_token
 ```
+
+The answer has `token_type` `N_A`, and no refresh token.
 
 | Claim | Here |
 |---|---|
 | `txn` | A new id for this transaction. The audit log records it beside the session |
 | `sub` | Who the transaction is for |
-| `aud` | The realm. It is not one tool |
-| `scope` | What the transaction is for, never more than the token it was made from |
-| `req_wl` | The gateway or workload that asked |
-| `tctx` | The session, delegation, approval and risk references, from the realm's own records |
+| `aud` | The realm's issuer. It is not one tool |
+| `scope` | What the transaction is for. A scope the subject token does not have is refused |
+| `req_wl` | The client that asked. `req_wl_chain` lists every one since the first |
+| `tctx` | The session, delegation, agent, host, approval and risk, from the realm's own records, and the action that was approved |
+| `rctx` | The client the subject token was issued to |
 
-Services pass it on unchanged in the `Txn-Token` header.
+**It goes beside an access token and does not replace one.** Services pass it
+on unchanged in the `Txn-Token` header, and each tool still gets an access
+token of its own. A Transaction Token is refused wherever an access token, a
+client assertion, an actor token or an ID Token hint is expected.
 
-**It goes beside an access token and does not replace one.** Each tool still
-gets an access token of its own. The Transaction Token is refused as an access
-token and as a way to authenticate. What it adds is context every service can
-check: a payment tool can refuse a payee other than the one in `tctx`.
+**Nobody is issued one until you say who may ask.** By default that is a client
+bound to an [agent host](agents.md). The [policy](xacml.md)
+`transaction-token-issuance` can name other clients, and says how often a token
+may be replaced. A disabled policy refuses everybody. Where an agent acts, the
+realm's `agent-authorization` policy has to permit it too, as it does an access
+token.
+
+`request_details` and `request_context` are JSON objects of at most 4096 bytes.
+They are carried as `tctx.requested` and `rctx.requested`: the caller's word,
+apart from what the realm knows. A credential in either is refused.
+
+### What a tool checks
+
+1. The access token is for this tool.
+2. The `Txn-Token` is signed by the realm, has the type `txntoken+jwt`, names
+   the realm in `aud` and has not expired.
+3. Both are about the same subject and delegation.
+4. The action is the one in `tctx.transaction`: its operation, resource and
+   details, and a payment's payee, amount and currency.
+
+### Replacing one
+
+A service can exchange a Transaction Token for another, for example to pass on
+less. Send it as the `subject_token` with the type `txn_token`. The new one
+keeps `txn`, `sub`, `aud` and the context, may only narrow the scope, and ends
+no later than the one it replaces. One transaction can be replaced eight times,
+unless the policy's `maximumReplacements` says otherwise.
+
+A token lives for at most five minutes (`agents.transactionTokenLifetimeS`).
+None is issued or replaced once the session or the delegation has ended, the
+agent is suspended or held, or the access token behind it was revoked.
+A delegation that lists no operations gets none either.
+
+### A scheduled run
+
+An agent that runs with nobody present has no access token to show. It signs a
+JWT with a key its client registered (`oauthJwks` or `oauthJwksUri`) and sends
+it as the `subject_token`, with the type
+`urn:ietf:params:oauth:token-type:self_signed`. `authorization_details` names
+the one action. In the JWT:
+
+| Claim | Value |
+|---|---|
+| `iss` | The client |
+| `aud` | The realm's issuer |
+| `sub` | The person, as `urn:uuid:` and the id that the realm's access tokens carry |
+| `iat`, `exp` | At most five minutes apart |
+
+The JWT proves which client is asking, not that the person agreed. That comes
+from a [standing approval](agent-approvals.md) the person gave this agent on
+this host. An action it does not cover is refused, and nobody is asked. Each
+new `transaction_id` uses one of the standing approval's runs. Asking again
+with the same one does not.

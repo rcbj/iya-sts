@@ -12,7 +12,9 @@
 //
 //  1. A body and a refused secret open no session.
 //  2. The host's client authenticates with a secret, with a signed
-//     assertion, and by the device grant, and each opens one.
+//     assertion, by the device grant, and with a certificate over mutual
+//     TLS (in either mode), and each opens one. Another certificate, or
+//     none, opens none.
 //  3. Agents registered, at once, by the host: unique and present rise.
 //  4. Terminated: present is back where it started, unique is not.
 //  5. A known id that authenticates again is not another agent.
@@ -30,7 +32,12 @@
 // ===========================================================================
 
 const assert = require('assert');
+const childProcess = require('child_process');
 const crypto = require('crypto');
+const fs = require('fs');
+const https = require('https');
+const os = require('os');
+const path = require('path');
 const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
@@ -68,6 +75,7 @@ const PASSWORD = 'Agent-' + kit.stamp() + '-9a!B';
 const GATEWAY = 'agm-gateway-' + STAMP;
 const SIGNER = 'agm-signer-' + STAMP;
 const DEVICE_APP = 'agm-device-' + STAMP;
+const TLS_APP = 'agm-tls-' + STAMP;
 const WORKER = 'agm-worker-' + STAMP;
 const PLAIN = 'agm-plain-' + STAMP;
 const DEVICE = 'urn:ietf:params:oauth:grant-type:device_code';
@@ -409,6 +417,82 @@ async function mechanisms() {
   log.debug('Leaving mechanisms().');
 }
 
+// A self-signed certificate and its key, made in a directory that is removed.
+function certificate() {
+  log.debug('Entering certificate().');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agm-'));
+  try {
+    childProcess.execFileSync('openssl', ['req', '-x509', '-newkey', 'ec',
+      '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-days', '2',
+      '-subj', '/CN=' + TLS_APP, '-keyout', path.join(dir, 'k.pem'),
+      '-out', path.join(dir, 'c.pem')], { stdio: 'pipe' });
+    log.debug('Leaving certificate().');
+    return { cert: fs.readFileSync(path.join(dir, 'c.pem'), 'utf8'),
+             key: fs.readFileSync(path.join(dir, 'k.pem'), 'utf8') };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// A token request over a connection of its own, with `tls` or without.
+function overTls(tls) {
+  log.debug('Entering overTls(). ' + !!tls);
+  const url = new URL(BASE + '/oauth2/token');
+  const body = new URLSearchParams({ grant_type: 'client_credentials',
+    client_id: TLS_APP, scope: SCOPE }).toString();
+  log.debug('Leaving overTls().');
+  return new Promise(function (resolve, reject) {
+    const req = https.request(Object.assign({ method: 'POST',
+      hostname: url.hostname, port: url.port || 443, path: url.pathname,
+      servername: url.hostname, agent: false,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded',
+                 'Content-Length': Buffer.byteLength(body) } }, tls || {}),
+    function (res) {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', function (part) {
+        text += part;
+      });
+      res.on('end', function () {
+        resolve({ status: res.statusCode, text: text,
+                  json: JSON.parse(text) });
+      });
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+async function mutualTls() {
+  log.debug('Entering mutualTls().');
+  const mine = certificate();
+  const x509 = new crypto.X509Certificate(mine.cert);
+  const jwk = Object.assign(x509.publicKey.export({ format: 'jwk' }),
+    { kid: 'tls', x5c: [x509.raw.toString('base64')] });
+  await application(TLS_APP, { oauthClientSecret: undefined,
+    oauthTokenEndpointAuthMethod: 'self_signed_tls_client_auth',
+    oauthJwks: JSON.stringify({ keys: [jwk] }) }, ['client_credentials']);
+  const host = await kit.host(BASE, world.alice, TLS_APP);
+  const others = [await overTls(certificate()), await overTls(null)];
+  const before = await hostOf(host.id);
+  issued(await overTls(mine), 'the certificate');
+  const rows = await kit.hostSessions(BASE, host.id, function (seen) {
+    return seen.length > 0;
+  });
+  job.check('2. so does a certificate over mutual TLS, and no other one',
+    function () {
+      others.forEach(function (one) {
+        assert.ok(one.status >= HttpStatus.BAD_REQUEST &&
+          !one.json.access_token, one.text.slice(0, 300));
+      });
+      equal(before, { live: 0, unique: 0 }, 'before the certificate');
+      assert.strictEqual(rows.length, 1, JSON.stringify(rows));
+      equal(rows[0], { live: true, how: 'self_signed_tls_client_auth' },
+        'the session');
+    });
+  log.debug('Leaving mutualTls().');
+}
+
 async function second() {
   log.debug('Entering second().');
   const before = await figures();
@@ -417,8 +501,8 @@ async function second() {
   await asHost(world.second, '/agents/activate', { id: id });
   const held = await asHost(world.second, '/agent-delegations/grant', {
     delegator: world.alice, delegate: agent, sponsor: world.bob,
-    scopes: [SCOPE], heldScopes: [SCOPE], approval: 'none',
-    operations: ['read'],
+    scopes: [SCOPE], heldScopes: [SCOPE],
+    operations: ['read'], approval: 'none',
     audiences: ['https://' + PLAIN + '.example.net'],
     expiresAt: '2099-01-01T00:00:00Z' });
   await asHost(world.second, '/agent-delegations/revoke',
@@ -450,8 +534,8 @@ async function acts() {
   await kit.admin(BASE, '/agents/activate', { id: agent.slice(9) });
   const audience = 'https://' + PLAIN + '.example.net';
   const held = await kit.delegate(BASE, world.alice, agent, world.bob, {
-    scopes: [SCOPE], heldScopes: [SCOPE], approval: 'none',
-    operations: ['read'],
+    scopes: [SCOPE], heldScopes: [SCOPE],
+    operations: ['read'], approval: 'none',
     audiences: [audience] });
   // The enforcement point that asks, a client of its own.
   await kit.admin(BASE, '/permissions/grant-permission', { client: PLAIN,
@@ -657,6 +741,18 @@ async function inThePortal() {
       assert.strictEqual(taken.status, HttpStatus.BAD_REQUEST,
         taken.text.slice(0, 300));
     });
+  // Let go of in one act and deleted in the next: each is answered, and the
+  // client may be named again at once.
+  await kit.admin(BASE, '/agent-hosts/update', { host: world.signer.id,
+    clientId: '' });
+  const moved = await kit.host(BASE, world.alice, SIGNER);
+  await kit.admin(BASE, '/agent-hosts/delete', { host: moved.id });
+  const again = await kit.host(BASE, world.alice, SIGNER);
+  job.check('10. and can once that host lets go of it, or is deleted',
+    function () {
+      assert.ok(again.id && again.id !== moved.id &&
+        moved.id !== world.signer.id, JSON.stringify([moved, again]));
+    });
   log.debug('Leaving inThePortal().');
 }
 
@@ -683,12 +779,13 @@ async function main() {
   await known();
   await strangers();
   await mechanisms();
+  await mutualTls();
   await second();
   await acts();
   await ended();
   await powerless();
   await inThePortal();
-  assert.strictEqual(job.checks, 20, job.checks + ' checks ran');
+  assert.strictEqual(job.checks, 22, job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

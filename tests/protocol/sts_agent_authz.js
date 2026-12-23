@@ -34,7 +34,8 @@
 // 9. A batch answers each of its questions.
 // 10. A transaction nobody approved is refused; approved, it is permitted, and
 //     asking spends nothing.
-// 11. A hold on the person refuses. A revoked delegation refuses.
+// 11. A hold on the person refuses. A revoked delegation refuses, and so does
+//     a suspended agent, in a realm that sends nobody an event.
 // 12. Another realm reads none of the decisions, and does not know the agent.
 //
 // `local: true`. The realms and the trust anchor are removed.
@@ -287,6 +288,7 @@ async function permitted() {
     'and the session', function () {
     assert.ok(says.policy, r.text);
     assert.ok(says.policy_revision >= 1, r.text);
+    assert.strictEqual(says.max_age, 0, 'a Permit may be kept: ' + r.text);
     assert.strictEqual(says.delegation, world.a.delegation.id);
     assert.strictEqual(says.session, world.a.session);
   });
@@ -453,6 +455,11 @@ async function twoPeople() {
   answered(await evaluate(world.a, { named: { delegation: theirs.id } }),
     false, '11. a revoked delegation');
   answered(await evaluate(world.a), true, '11. and the other one stands');
+  // Nobody is told of any of it: the realm has no Shared Signals stream.
+  const c = await readyAgent('c', BOB, world.bob);
+  answered(await evaluate(c), true, '11. another agent is permitted');
+  await kit.admin(BASE, '/agents/suspend', { id: c.id });
+  answered(await evaluate(c), false, '11. and suspended, it is not');
   log.debug('Leaving twoPeople().');
 }
 

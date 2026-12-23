@@ -57,6 +57,8 @@ interface Wanted extends Asking {
   actions?: string[];
   // The one action the request names for a person to approve.
   transaction?: { operation: string, resource: string } | null;
+  // Told the policies' refusal, where a protocol has more than one error.
+  onRefusal?: (verdict: Verdict) => void;
 }
 
 interface IssuanceDeps {
@@ -290,6 +292,9 @@ class AgentIssuance {
     }
     if (!verdict.ok) {
       this.record(about, verdict, action, '');
+      if (wanted.onRefusal) {
+        wanted.onRefusal(verdict);
+      }
       log.debug("Leaving AgentIssuance.issue(). Refused.");
       if (wanted.settles && !wanted.transaction &&
           (verdict.refused as Json).reason === CLASS_REASON) {

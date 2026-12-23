@@ -21,15 +21,12 @@
 // agent's id. It is read only to see whether that client id is a
 // stored OAuth credential of some agent.
 //
-// A STORED ACT QUEUES A SIGNAL. Issuing or rotating a credential,
-// granting a delegation, and suspending or revoking a delegation ask
-// ssf/agent_signals to queue the event. The act is already stored.
-// A throw is logged and does not undo it. Only a queued
-// runtime-compromise suspends the agent, and it does so through the
-// lifecycle. That suspend emits delegation-suspended, not
-// runtime-compromise, so it does not suspend again. Activate,
-// resume, a credential and an ordinary suspend do not ask for
-// runtime-compromise. Suspending grants nothing and issues no token.
+// A STORED ACT IS TOLD to ssf/agent_signals: the lifecycle, a new owner
+// or sponsor, and each change of a credential. A throw there is logged and
+// undoes nothing. The register is what refuses the agent, never the event.
+//
+// A COMPROMISED RUNTIME IS ONE CALL, compromised(), for whoever learns of
+// it here: it suspends the agent through the ordinary lifecycle act.
 //
 // THE ENTRY lives under ou=agents, one per agent, cn a UUID this module
 // assigns. A client id is never that id. The container is resident, the
@@ -80,6 +77,7 @@ import spiffeId = require('../spiffe/spiffe_id');
 import errorCodes = require('./error_codes');
 import DomainMap = require('./domain_map');
 import CommonProperties = require('./properties');
+import AgentDelegationIndex = require('./agent_delegation_index');
 import InstanceSlot = require('./instance_slot');
 import ModelTables = require('./model_tables');
 import governance = require('./agent_governance');
@@ -189,12 +187,17 @@ interface Cred {
   // An outside platform's workload only: who named it, and the name.
   issuer?: string;
   subject?: string;
+  // The value that tells the issuer's tenants apart, where it has several,
+  // and the platform registration that made the record, where one did.
+  tenant?: string;
+  platform?: string;
 }
 
 // A name and who gave it: what an outside issuer calls a workload.
 interface Pair {
   issuer: string;
   subject: string;
+  tenant?: string;
 }
 
 interface Attestation {
@@ -293,18 +296,6 @@ const NEXT: Record<string, Record<string, string>> = {
     terminate: 'terminated' }
 };
 
-// The name a stored lifecycle would carry. This cut records nothing.
-// A target with no row has no name. The write has already succeeded.
-const SIGNAL_OF: Record<string, string> = {
-  active: 'agent-activated',
-  suspended: 'agent-suspended',
-  restricted: 'agent-restricted',
-  quarantined: 'agent-quarantined',
-  expired: 'agent-expired',
-  revoked: 'agent-revoked',
-  terminated: 'agent-terminated'
-};
-
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 // The lifecycle passes the entry's cn. party() does not read that
 // bare uuid, so the index is asked with the urn of the same agent.
@@ -376,6 +367,10 @@ const DIGEST_SLOT = 'attestation-digest';
 // The index's kind for the owner and the operators, which is how a person
 // is told they own an agent without the register being read.
 const STEWARD_SLOT = 'steward';
+
+// The index's kind for the platform registration that made an agent, which
+// is how a registration's agents are counted.
+const PLATFORM_SLOT = 'platform';
 
 const NOT_CASCADED = 'its delegations or its sessions could not all be ' +
   'ended. Do the same act again to finish it.';
@@ -1546,6 +1541,10 @@ class Agents {
       return Agents.slotOf(cred.kind, cred.ref);
     }).concat(bundle.attestations.map(function (att: Attestation): string {
       return Agents.slotOf(DIGEST_SLOT, att.digest);
+    })).concat(bundle.credentials.filter(function (cred: Cred): boolean {
+      return !!cred.platform;
+    }).map(function (cred: Cred): string {
+      return Agents.slotOf(PLATFORM_SLOT, String(cred.platform));
     })).concat(this.stewardsOf(held).map(function (dn: string): string {
       return Agents.slotOf(STEWARD_SLOT, dnKey(dn));
     })).concat(governance.filedUnder(held).map(function (one): string {
@@ -1758,20 +1757,20 @@ class Agents {
    * kept out of both, and quoting leaves one reading. Nothing is trimmed or
    * folded, because both are compared as exact strings.
    *
-   * THE MIDDLE MEMBER IS THE TENANT'S, and is empty today. Where one issuer
-   * serves several tenants the namespace is the REGISTRATION, the issuer
-   * and the value of the claim that tells its tenants apart (section 6.3),
-   * and that value goes there. A reference stored without one stays what it
-   * is: the issuer whole.
+   * THE MIDDLE MEMBER IS THE TENANT'S. Where one issuer serves several
+   * tenants the namespace is the REGISTRATION, the issuer and the value of
+   * the claim that tells its tenants apart (section 6.3), and that value goes
+   * there. A reference stored without one is the issuer whole.
    *
    * @param issuer - the issuer identifier
    * @param subject - the subject under it
+   * @param tenant - the tenant's value, where the issuer has several
    * @returns the reference
    */
-  static pairRef(issuer: string, subject: string): string {
+  static pairRef(issuer: string, subject: string, tenant?: string): string {
     helpers.log.debug("Entering Agents.pairRef().");
     helpers.log.debug("Leaving Agents.pairRef().");
-    return JSON.stringify([issuer, '', subject]);
+    return JSON.stringify([issuer, tenant || '', subject]);
   }
 
   /**
@@ -1847,6 +1846,58 @@ class Agents {
     });
     log.debug("Leaving Agents.filed(). " + out.length);
     return out;
+  }
+
+  /**
+   * How many agents a platform registration made that are not at the end of
+   * their lifecycle. Throws as `holders()` does.
+   *
+   * @param platformId - the registration
+   * @returns how many
+   */
+  madeBy(platformId: string): number {
+    const { log } = this.deps;
+    log.debug("Entering Agents.madeBy().");
+    const out = this.holders(PLATFORM_SLOT, platformId).filter(
+      function (held: Held): boolean {
+        return held.lifecycle === 'quarantined' ||
+          UPDATABLE.indexOf(held.lifecycle) >= 0;
+      }).length;
+    log.debug("Leaving Agents.madeBy(). " + out);
+    return out;
+  }
+
+  /**
+   * The agent an outside platform's workload is, from the pair it is known
+   * by. A workload that was ever recorded is KNOWN, whatever became of the
+   * credential or its agent: a retired workload does not come back as a new
+   * one. Throws as `holders()` does.
+   *
+   * @param issuer - the issuer
+   * @param subject - the subject under it
+   * @param tenant - the tenant's value, or ''
+   * @returns whether it is known; the one agent that records it, or '' for
+   *   none or several; and whether the credential is active
+   */
+  workloadOf(issuer: string, subject: string, tenant: string):
+      { known: boolean, agentId: string, active: boolean } {
+    const { log } = this.deps;
+    log.debug("Entering Agents.workloadOf().");
+    const ref = Agents.pairRef(issuer, subject, tenant);
+    const all = this.holders(OUTSIDE, ref);
+    const live = all.filter(function (held: Held): boolean {
+      const bundle = Agents.bundle(held.records);
+      return !!bundle && bundle.credentials.some(function (cred: Cred) {
+        return cred.kind === OUTSIDE && cred.ref === ref &&
+          cred.status === 'active';
+      });
+    });
+    const one = live.length === 1 ? live[0]
+      : (!live.length && all.length === 1 ? all[0] : null);
+    log.debug("Leaving Agents.workloadOf(). " + all.length);
+    return { known: all.length > 0,
+             agentId: one ? 'urn:uuid:' + one.identifier : '',
+             active: live.length === 1 };
   }
 
   /**
@@ -2248,7 +2299,8 @@ class Agents {
    * service, whose standing is what it states.
    *
    * @param actorIn - a caller, `{ name, kind, sub, clientId, administrator,
-   *   steward }`, or a name
+   *   steward, platform }`, or a name. `platform` is the registration that
+   *   is making the agent, and no door sends it
    * @returns the caller
    */
   private callerOf(actorIn: unknown): Caller {
@@ -2266,6 +2318,9 @@ class Agents {
       sub: row.sub, clientId: row.clientId, parties: row.parties,
       standing: row.administrator === true ? ['administrator'] :
         [row.steward === true ? 'owner' : 'internal'] });
+    if (row.platform) {
+      caller.platform = String(row.platform);
+    }
     log.debug("Leaving Agents.callerOf().");
     return caller;
   }
@@ -2807,14 +2862,12 @@ class Agents {
     if (owner.dn !== held.owner) {
       this.recordReassign('owner', held.identifier, held.owner, owner.dn,
         actor.name);
-      this.told('agent-owner-changed', next.dn, '', next.identifier,
-        held.owner, owner.dn);
+      this.told('agent-owner', held.identifier);
     }
     if (sponsor.dn !== held.sponsor) {
       this.recordReassign('sponsor', held.identifier, held.sponsor,
         sponsor.dn, actor.name);
-      this.told('agent-sponsor-changed', next.dn, '',
-        next.identifier, held.sponsor, sponsor.dn);
+      this.told('agent-sponsor', held.identifier);
     }
     if (next.operators.join('\n') !== held.operators.join('\n')) {
       this.recorded('agent.operators', held.identifier, actor.name,
@@ -2974,8 +3027,10 @@ class Agents {
       complete = this.endSessions(next.dn || next.identifier, target) &&
         complete;
     }
-    this.told(SIGNAL_OF[target] || '', next.dn, reason,
-      next.identifier);
+    if (target !== stored) {
+      this.told('agent-status', next.identifier,
+        { current: target, previous: stored });
+    }
     if (target === 'quarantined' || stored === 'quarantined' ||
         !actor.name) {
       governance.tell(next, target, reason, actor.name);
@@ -3126,7 +3181,9 @@ class Agents {
     // disagree names nobody and is not read.
     let bad = row.kind === OUTSIDE && (typeof row.issuer !== 'string' ||
       typeof row.subject !== 'string' ||
-      row.ref !== Agents.pairRef(row.issuer, row.subject));
+      ['undefined', 'string'].indexOf(typeof row.tenant) < 0 ||
+      ['undefined', 'string'].indexOf(typeof row.platform) < 0 ||
+      row.ref !== Agents.pairRef(row.issuer, row.subject, row.tenant));
     row.history.forEach(function (item: Json): void {
       const event = Agents.credEvent(item);
       if (!event) {
@@ -3146,6 +3203,8 @@ class Agents {
     if (row.kind === OUTSIDE) {
       out.issuer = row.issuer;
       out.subject = row.subject;
+      out.tenant = row.tenant;
+      out.platform = row.platform;
     }
     helpers.log.debug("Leaving Agents.cred().");
     return out;
@@ -3256,6 +3315,8 @@ class Agents {
           // Absent, and so not written, for every other kind.
           issuer: cred.issuer,
           subject: cred.subject,
+          tenant: cred.tenant,
+          platform: cred.platform,
           status: cred.status,
           rotatedFrom: cred.rotatedFrom,
           history: cred.history.map(function (event: CredEvent): Json {
@@ -3345,6 +3406,7 @@ class Agents {
         ref: cred.ref,
         issuer: cred.issuer === undefined ? null : cred.issuer,
         subject: cred.subject === undefined ? null : cred.subject,
+        tenant: cred.tenant || null,
         status: cred.status,
         rotatedFrom: cred.rotatedFrom || null,
         usable: Agents.usable(cred.status, effective),
@@ -3477,14 +3539,18 @@ class Agents {
         function (value: unknown): boolean {
           return typeof value !== 'string' || !value.trim() ||
             value.length > properties.AGENT_TEXT_MAX || CONTROL.test(value);
-        });
+        }) || (given(sent.tenant) && (typeof sent.tenant !== 'string' ||
+          sent.tenant.length > properties.AGENT_TEXT_MAX ||
+          CONTROL.test(sent.tenant)));
       log.debug("Leaving Agents.reference(). A pair: " + !bad);
       return bad ? { ok: false, sentence: 'Name the workload by its ' +
         'issuer and its subject.' } :
-        { ok: true, ref: Agents.pairRef(sent.issuer, sent.subject),
-          pair: { issuer: sent.issuer, subject: sent.subject } };
+        { ok: true,
+          ref: Agents.pairRef(sent.issuer, sent.subject, sent.tenant),
+          pair: { issuer: sent.issuer, subject: sent.subject,
+                  tenant: sent.tenant || undefined } };
     }
-    if (given(sent.issuer) || given(sent.subject)) {
+    if (given(sent.issuer) || given(sent.subject) || given(sent.tenant)) {
       log.debug("Leaving Agents.reference(). A pair for another kind.");
       return { ok: false, sentence: 'Only a workload credential has an ' +
         'issuer and a subject.' };
@@ -3702,6 +3768,10 @@ class Agents {
       ref: named.ref,
       issuer: named.pair && named.pair.issuer,
       subject: named.pair && named.pair.subject,
+      tenant: named.pair && named.pair.tenant,
+      // Said by the registration that is making the agent, never by a body
+      // an administrator or an owner sent.
+      platform: who.platform ? String(who.platform) : undefined,
       status: status,
       rotatedFrom: '',
       history: [Agents.event(actor, 'issue', '', status)]
@@ -3712,7 +3782,7 @@ class Agents {
       this.recorded('agent.credential', held.identifier, actor,
         'credential issued', { act: 'issue', credential: id, kind: kind,
           ref: named.ref, to: status });
-      this.signal('credential-issued', held.identifier);
+      this.told('credential-issued', held.identifier, { kind: kind });
     }
     log.debug("Leaving Agents.issue(). " + id);
     return done;
@@ -3785,6 +3855,8 @@ class Agents {
       ref: named.ref,
       issuer: named.pair && named.pair.issuer,
       subject: named.pair && named.pair.subject,
+      tenant: named.pair && named.pair.tenant,
+      platform: current.platform,
       status: status,
       rotatedFrom: current.id,
       history: [Agents.event(actor, 'rotate', '', status)]
@@ -3796,7 +3868,8 @@ class Agents {
         'credential rotated', { act: 'rotate', credential: id,
           kind: current.kind, ref: named.ref, replaced: current.id,
           to: status });
-      this.signal('credential-rotated', held.identifier);
+      this.told('credential-rotated', held.identifier,
+        { kind: current.kind });
     }
     log.debug("Leaving Agents.rotate(). " + id);
     return done;
@@ -3867,9 +3940,8 @@ class Agents {
       this.recorded('agent.credential', held.identifier, actor,
         'credential ' + to, { act: act, credential: current.id,
           kind: current.kind, ref: current.ref, from: from, to: to });
-    }
-    if (done && done.ok === true && to === 'revoked') {
-      this.told('agent-credential-revoked', held.dn, '', current.id);
+      this.told(to === 'active' ? 'credential-activated' :
+        'credential-' + to, held.identifier, { kind: current.kind });
     }
     log.debug("Leaving Agents.moveCredential(). " + to);
     return done;
@@ -5362,36 +5434,24 @@ class Agents {
   }
 
   /**
-   * Queues one event after the act is stored. A throw is logged and
-   * does not undo the act. A runtime-compromise answer suspends that
-   * agent. delegation-suspended does not, so the suspend path, which
-   * emits that type, does not suspend again.
+   * Tells the realm's Shared Signals streams what was stored. A throw
+   * undoes nothing.
    *
-   * @param type - the event
-   * @param subject - the agent, or the relationship
+   * @param type - the event, one of `ssf/agent_signals`'s types
+   * @param identifier - the agent
+   * @param more - what else that event says
    */
-  signal(type: string, subject: string): void {
+  private told(type: string, identifier: string, more?: Json): void {
     const { log } = this.deps;
-    log.debug("Entering Agents.signal().");
+    log.debug("Entering Agents.told(). " + type);
     try {
-      const signals = require('../ssf/agent_signals');
-      const realm = String(require('./realms').currentId() || '');
-      const answer = signals.emit({
-        type: type,
-        subject: subject,
-        realm: realm
-      });
-      if (answer && answer.ok === true &&
-          answer.suspendAgent === true &&
-          answer.type === 'runtime-compromise') {
-        this.stop(String(answer.subject || ''), 'suspend',
-          'runtime-compromise');
-      }
+      require('../ssf/agent_signals').emit(Object.assign({ type: type,
+        subject: identifier }, more || {}));
     } catch (e) {
-      log.debug("Caught in Agents.signal(): " +
+      log.debug("Caught in Agents.told(): " +
         ((e && (e as Error).message) || e));
     }
-    log.debug("Leaving Agents.signal().");
+    log.debug("Leaving Agents.told().");
   }
 
   /**
@@ -5429,22 +5489,105 @@ class Agents {
   }
 
   /**
-   * The write has already succeeded. These names are not events the
-   * signal module accepts, so this hook still records nothing.
-   * Reassigning the owner or the sponsor still returns success.
+   * Marks an agent whose runtime is reported compromised, suspends it through
+   * the ordinary lifecycle act, and tells the realm's streams why. The mark
+   * (`risk/agent_facts.ts`) is what the policy reads as `compromised`. It is
+   * made for a stopped agent as well, and one that could not be made is
+   * answered as a failure after the agent has been suspended.
    *
-   * @param _kind - the event's short name
-   * @param _agentDn - the agent's distinguished name
-   * @param _reason - why, or empty
-   * @param _ref - a credential or the agent id
-   * @param _previous - the person before a reassignment, or empty
-   * @param _current - the person after a reassignment, or empty
+   * WHO MAY SAY SO IS THE CALLER'S QUESTION: a verified event from a trusted
+   * transmitter, or this service's own finding. An agent that is already
+   * stopped is left as it is and nothing is sent, so two services that tell
+   * each other do not go on doing so.
+   *
+   * @param subject - the agent, as its id, its `urn:uuid:` or its DN
+   * @param by - `actor`, the name the audit row gives
+   * @returns `{ ok: true, suspended }`, or a refusal when there is no such
+   *   agent or the mark or the suspension could not be stored
    */
-  told(_kind: string, _agentDn: string, _reason: string,
-      _ref: string, _previous?: string, _current?: string): void {
+  compromised(subject: string, by: { actor: string }): Json {
     const { log } = this.deps;
-    log.debug("Entering Agents.told().");
-    log.debug("Leaving Agents.told().");
+    log.debug("Entering Agents.compromised().");
+    const text = String(subject || '').trim();
+    const party = AgentDelegationIndex.party(text) ||
+      AgentDelegationIndex.party('urn:uuid:' + text);
+    const held = party && party.identity.indexOf('agent:') === 0 ?
+      this.one(party.identity.slice('agent:'.length)) : null;
+    if (!held) {
+      const refused = this.refuse('STS-AGENT-0561', 'No such agent.');
+      log.debug("Leaving Agents.compromised(). No agent.");
+      return refused;
+    }
+    const marked = this.markCompromised(held.identifier,
+      String(by.actor || ''));
+    const seen = this.effective(held, Date.now());
+    if (['suspended', 'quarantined', 'revoked', 'terminated', 'expired']
+      .indexOf(seen) >= 0) {
+      log.debug("Leaving Agents.compromised(). Stopped already.");
+      return marked ? { ok: true, suspended: false } : this.refuse(
+        'STS-AGENT-0565', 'The compromise could not be recorded.');
+    }
+    const moved = this.move(held, 'suspend', { reason: 'runtime-compromise' },
+      // This service's own act, on a report it accepted. Nobody asked.
+      { name: String(by.actor || ''), standing: ['internal'] });
+    // `move()` also refuses when the agent IS stored suspended and a
+    // delegation of it may not be, so the register is asked.
+    const now = this.one(held.identifier);
+    const suspended = !!now && now.lifecycle === 'suspended';
+    if (suspended) {
+      this.told('runtime-compromise', held.identifier);
+    }
+    log.debug("Leaving Agents.compromised(). " + suspended);
+    if (suspended && !marked) {
+      return this.refuse('STS-AGENT-0565', 'The agent is suspended, and ' +
+        'the compromise could not be recorded.');
+    }
+    return suspended ? { ok: true, suspended: true } : moved;
+  }
+
+  // The compromise mark of an agent, in this realm. Resuming the agent does
+  // not clear it.
+  private markCompromised(identifier: string, source: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.markCompromised().");
+    let answer: Json = null;
+    try {
+      answer = require('../risk/agent_facts').compromise({
+        subject: identifier,
+        source: source,
+        reason: 'runtime-compromise',
+        realm: String(require('./realms').currentId() || '') });
+    } catch (e) {
+      log.debug("Caught in Agents.markCompromised(): " +
+        ((e && (e as Error).message) || e));
+    }
+    const marked = !!answer && answer.ok === true;
+    log.debug("Leaving Agents.markCompromised(). " + marked);
+    return marked;
+  }
+
+  /**
+   * The OAuth clients an agent authenticates as, for the streams they own.
+   * One revoked a moment ago is still named, so its client hears of it.
+   *
+   * @param identifier - the agent
+   * @param since - how far back a revoked one counts, in milliseconds
+   * @returns the client ids
+   */
+  clientsOf(identifier: string, since: number): string[] {
+    const { log } = this.deps;
+    log.debug("Entering Agents.clientsOf().");
+    const held = this.one(identifier);
+    const bundle = held ? Agents.bundle(held.records) : null;
+    const out = (bundle ? bundle.credentials : []).filter(function (cred) {
+      const last = cred.history[cred.history.length - 1];
+      return cred.kind === 'oauth-client' && (cred.status !== 'revoked' ||
+        (!!last && Date.parse(last.at) > since));
+    }).map(function (cred) {
+      return cred.ref;
+    });
+    log.debug("Leaving Agents.clientsOf(). " + out.length);
+    return out;
   }
 
   /**
@@ -5542,10 +5685,10 @@ export = {
   one: slot.forward('one'),
   registered: slot.forward('registered'),
   act: slot.forward('act'),
-  actorIsAgent: slot.forward('actorIsAgent'),
   approvalPolicyOf: slot.forward('approvalPolicyOf'),
   anyClient: slot.forward('anyClient'),
   person: slot.forward('person'),
+  actorIsAgent: slot.forward('actorIsAgent'),
   principal: slot.forward('principal'),
   evidenceSubject: slot.forward('evidenceSubject'),
   evidenceRefusal: slot.forward('evidenceRefusal'),
@@ -5558,6 +5701,8 @@ export = {
   stewards: slot.forward('stewards'),
   ownsAny: slot.forward('ownsAny'),
   workload: slot.forward('workload'),
+  workloadOf: slot.forward('workloadOf'),
+  madeBy: slot.forward('madeBy'),
   counted: slot.forward('counted'),
   markCounted: slot.forward('markCounted'),
   presentCount: slot.forward('presentCount'),
@@ -5579,6 +5724,7 @@ export = {
   reassigned: (raw: string, kind: string, actor: string, from: string,
       to: string): string => Agents.appendHistory(raw, { kind: kind,
     at: new Date().toISOString(), actor: actor, from: from, to: to }),
-  signal: slot.forward('signal'),
+  compromised: slot.forward('compromised'),
+  clientsOf: slot.forward('clientsOf'),
   SCHEMA: Agents.SCHEMA
 };
