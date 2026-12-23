@@ -58,6 +58,7 @@
 import bunyan = require('bunyan');
 import errorCodes = require('./error_codes');
 import AgentStore = require('./agent_store');
+import writeScope = require('../persistence/write_scope');
 
 const NO_RELATIONSHIP = 'Name the relationship.';
 
@@ -889,16 +890,20 @@ class AgentProjection {
     const read = this.expiryOf(expiry);
     const last = at + BINDING_MAX_MS;
     this.makeRoom(agentId);
-    exchanges.put(exchangeId, {
-      id: exchangeId,
-      agentId: agentId,
-      sessionId: sessionId,
-      audience: audience,
-      boundAt: at,
-      // An expiry that has passed is a token its door accepted inside a
-      // clock allowance; it is kept as if it said nothing.
-      expiresAt: read.kind === 'at' && read.at > at
-        ? Math.min(read.at + CLOCK_MS, last) : last
+    // Another request with this token relies on the binding while this one is
+    // still open, so it does not go with this one if it is rolled back.
+    writeScope.independent(function (): void {
+      exchanges.put(exchangeId, {
+        id: exchangeId,
+        agentId: agentId,
+        sessionId: sessionId,
+        audience: audience,
+        boundAt: at,
+        // An expiry that has passed is a token its door accepted inside a
+        // clock allowance; it is kept as if it said nothing.
+        expiresAt: read.kind === 'at' && read.at > at
+          ? Math.min(read.at + CLOCK_MS, last) : last
+      });
     });
     log.debug("Leaving AgentProjection.remember(). Stored.");
   }

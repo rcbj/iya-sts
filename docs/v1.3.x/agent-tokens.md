@@ -42,7 +42,9 @@ Ended sessions do not count. They are kept for 30 days.
 
 `GET /admin-api/agent-sessions?session=<id>` adds what the session's id ties
 together: the person, the sponsor, the chain, and the tokens, approvals and
-risk levels of the run. That record is kept for 120 days.
+risk levels of the run. Every token issued in the session is there, and none
+that was not. The record holds the newest 1000 of those events, and is kept
+for 120 days.
 
 ## Token exchange
 
