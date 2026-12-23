@@ -98,11 +98,26 @@ service records a token at the moment it writes the passkey.
 **One device is one record, whoever made it.** The maker comes from the
 attestation certificate's organization name, or from a seed file's
 `Manufacturer`. Two names are the same maker when they differ only in an
-`iana.` prefix or in words such as "Technologies", "Co." and "Ltd.". A
+`iana.` prefix or in the company's legal form, such as "Inc." or "Co., Ltd.".
+A one-word name shorter than six letters is compared as it is written. A
 credential from the same maker with the same serial joins the record that
-exists, which keeps its key. A `Manufacturer` that is an `oath.` prefix code
-is matched only with itself. Records of one device that an earlier release
-filed twice are not merged: report each of them lost.
+exists, which keeps its key. So does one that names the same model (AAGUID),
+unless the two makers' names disagree. A `Manufacturer` that is an `oath.`
+prefix code is matched only with itself.
+
+**Give a seed file the maker's registered name.** A file that says "Example"
+for a device whose certificate says "Example Technologies Co., Ltd." makes a
+second record of the same device.
+
+**A loss report covers every record of the device** that names the same maker
+or model. A record an earlier release filed under a model alone, and one from
+a seed file, share neither: report each of them lost.
+
+**The vendor of a key that is not Yubico's is its maker's name**
+(`example-keys`), in the token's key and in the
+`urn:sts:xacml:hardware-token-vendor` attribute. Before this release it was
+`aaguid:<aaguid>`, and tokens recorded then keep that value. An access policy
+that names such a vendor needs both values.
 
 A key registered without enterprise attestation still works as a passkey. It
 does not appear among the person's hardware tokens.
@@ -118,8 +133,8 @@ with evidence `piv-attestation`.
 registers a credential on the same physical key is recorded as that
 credential's holder; the token's holder does not change (the audit row
 `hardware-token.holder-change` says a second person's credential was
-added). Either person may report the token lost, and each retires only their
-own credentials.
+added). Either person may report the token lost or stolen, and the report
+retires every credential on it, whoever registered it.
 
 **A certificate is recorded by its SHA-256 thumbprint**, with its serial
 beside it. A serial is unique only within one issuer, so a certificate that

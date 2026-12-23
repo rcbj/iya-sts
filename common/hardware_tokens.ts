@@ -184,11 +184,15 @@ const STATUSES = ['active', 'lost'];
 /** What `hardwareTokens.hardwareClaims` may be. */
 const HARDWARE_CLAIMS = ['inference', 'evidence'];
 
-/** Trailing words of a company's name that do not tell two makers apart. */
-const COMPANY_WORDS = ['inc', 'incorporated', 'ltd', 'limited', 'co',
-                       'company', 'corp', 'corporation', 'llc', 'plc',
-                       'gmbh', 'ag', 'ab', 'oy', 'sa', 'sas', 'srl', 'spa',
-                       'bv', 'nv', 'technology', 'technologies'];
+/**
+ * Trailing words of a company's name that say its legal form. Never a word
+ * that is part of what it is called ("Technologies"): without it, two
+ * companies become one.
+ */
+const LEGAL_FORMS = ['inc', 'incorporated', 'ltd', 'limited', 'co',
+                     'company', 'corp', 'corporation', 'llc', 'plc',
+                     'gmbh', 'ag', 'ab', 'oy', 'sa', 'sas', 'srl', 'spa',
+                     'bv', 'nv'];
 
 /** How a token is physically made, where its evidence says. */
 const FORM_FACTORS = ['', 'usb-a', 'usb-c', 'nfc', 'lightning', 'smart-card',
@@ -197,6 +201,7 @@ const FORM_FACTORS = ['', 'usb-a', 'usb-c', 'nfc', 'lightning', 'smart-card',
 import CommonProperties = require('./properties');
 const MAX_CREDENTIALS = CommonProperties.MAX_CREDENTIALS;
 const MAX_EVIDENCE = CommonProperties.MAX_EVIDENCE;
+const MIN_MAKER_LENGTH = CommonProperties.MIN_MAKER_LENGTH;
 const MAX_TEXT = 128;
 // The most rows one console page asks for; the newest-rows question the
 // on-demand store answers is capped at a thousand (`minted.newest`).
@@ -212,6 +217,11 @@ const NEWEST_CAP = CommonProperties.NEWEST_CAP;
 const register = realms.map({
   persist: 'hardware_tokens.register',
   onDemand: { maxEntries: 5000 },
+  // Two nodes' writes of one token, merged (#3146).
+  mergeRow: function (mine: Json, theirs: Json): Json {
+    return HardwareTokens.mergeRecord(mine, theirs);
+  },
+  mergeOnApply: true,
   indexBy: function (record: Json): string[] {
     const out: string[] = [];
     if (!record) {
@@ -421,9 +431,17 @@ class HardwareTokens {
   // a legal name ("Example Technologies Co., Ltd.", WebAuthn Level 3
   // section 8.2.1) and a PSKC seed file's Manufacturer is whatever its
   // writer put there: RFC 6030 section 4.3.1 asks for "iana." and the
-  // registered organization name, and files in use carry a short name. So
-  // two names are COMPARED here without the "iana." prefix and the trailing
-  // words that say what kind of company it is.
+  // registered organization name. So two names are COMPARED here without the
+  // "iana." prefix and the trailing words that say its legal form.
+  //
+  // ONLY THE LEGAL FORM IS DROPPED, AND A SHORT NAME IS NOT SHORTENED (the
+  // #3152 review). A serial is unique to its maker only, and joining two
+  // makers' devices files one person's credentials on another's token, where
+  // either may report the other's lost. "Token Co" and "Token AG" may be two
+  // companies, so a one-word name under MIN_MAKER_LENGTH letters is compared
+  // as it was written. The price is a device whose seed file and certificate
+  // name its maker differently: it stays two records unless the model joins
+  // them, and each has to be reported.
   //
   // FOR COMPARING ONLY: a record keeps the vendor it was filed under, since
   // its key is stored, answered and named in access policies. RFC 6030's
@@ -431,7 +449,7 @@ class HardwareTokens {
   // and matches only itself.
   // -------------------------------------------------------------------------
   /**
-   * A maker's name reduced to what two spellings of it share.
+   * A maker's name without its legal form, for comparing two spellings.
    *
    * @param text - a vendor as evidence named it, or a stored vendor slug
    * @returns the comparable name, or '' when it names no maker
@@ -443,14 +461,64 @@ class HardwareTokens {
       helpers.log.debug("Leaving HardwareTokens.makerOf(). No maker.");
       return '';
     }
-    const words = slug.replace(/^iana-/, '').split('-');
+    const whole = slug.replace(/^iana-/, '');
+    const words = whole.split('-');
     // The first word is never dropped, so a name is never reduced to none.
     while (words.length > 1 &&
-           COMPANY_WORDS.indexOf(words[words.length - 1]) >= 0) {
+           LEGAL_FORMS.indexOf(words[words.length - 1]) >= 0) {
       words.pop();
     }
+    const out = words.length > 1 || words[0].length >= MIN_MAKER_LENGTH
+      ? words.join('-') : whole;
     helpers.log.debug("Leaving HardwareTokens.makerOf().");
-    return words.join('-');
+    return out;
+  }
+
+  // The models a record's evidence names. The all-zero AAGUID names none.
+  private static modelsOf(record: Json): string[] {
+    helpers.log.debug("Entering HardwareTokens.modelsOf().");
+    const out = ((record && record.evidence) || []).map(function (e: Json) {
+      return String((e && e.aaguid) || '').toLowerCase();
+    }).filter(function (one: string, i: number, all: string[]) {
+      return /[1-9a-f]/.test(one) && all.indexOf(one) === i;
+    });
+    helpers.log.debug("Leaving HardwareTokens.modelsOf().");
+    return out;
+  }
+
+  // -------------------------------------------------------------------------
+  // WHETHER TWO RECORDS OF ONE SERIAL ARE ONE DEVICE (#3146). The serial
+  // alone never says so. A device has one model, so:
+  //
+  //   * both name a model: they must name the same one, and their makers must
+  //     not contradict each other. An AAGUID is the authenticator's own word
+  //     unless its certificate carries it, so it does not overrule two
+  //     makers' names. Two names agree here when one begins the other
+  //     ("Example" and "Example Technologies");
+  //   * otherwise their makers are the same (`makerOf()`).
+  // -------------------------------------------------------------------------
+  /**
+   * Whether two records of one serial describe one device.
+   *
+   * @param a - a vendor and the models its evidence names
+   * @param b - the other's
+   * @returns true when they are one device
+   */
+  static oneDevice(a: { vendor: string; models: string[] },
+                   b: { vendor: string; models: string[] }): boolean {
+    helpers.log.debug("Entering HardwareTokens.oneDevice().");
+    const one = HardwareTokens.makerOf(a.vendor);
+    const two = HardwareTokens.makerOf(b.vendor);
+    let out = !!one && one === two;
+    if (a.models.length && b.models.length) {
+      const agree = !one || !two || (one + '-').indexOf(two + '-') === 0 ||
+        (two + '-').indexOf(one + '-') === 0;
+      out = agree && a.models.some(function (m) {
+        return b.models.indexOf(m) >= 0;
+      });
+    }
+    helpers.log.debug("Leaving HardwareTokens.oneDevice(). " + out);
+    return out;
   }
 
   // The FIDO half of the vendor question: the serial's place names Yubico,
@@ -734,41 +802,264 @@ class HardwareTokens {
   // device filed twice is a security matter: reporting it lost retires the
   // credentials of the record that was named and leaves the others live.
   //
-  // One indexed question, by serial. A row is the same device when its maker
-  // is the same (`makerOf()`), or when its evidence names the same AAGUID:
-  // an AAGUID is one maker's, and it is all that a row filed before #3146
-  // as `aaguid:<aaguid>` says. The serial alone never joins two rows, and
-  // the all-zero AAGUID names no model. An active row is preferred.
+  // One indexed question, by serial, judged by `oneDevice()`. Where several
+  // records match, an active one before a lost one and then the oldest, so
+  // every node picks the same.
   // -------------------------------------------------------------------------
   private sameDevice(vendor: string, serial: string, aaguid: unknown):
       { key: string; record: Json } | null {
     const { log } = this.deps;
     log.debug("Entering HardwareTokens.sameDevice().");
-    const maker = HardwareTokens.makerOf(vendor);
-    const model = HardwareTokens.text(aaguid).toLowerCase();
-    const named = /[1-9a-f]/.test(model);
+    const asked = { vendor: vendor, models: HardwareTokens.modelsOf(
+      { evidence: [{ aaguid: HardwareTokens.text(aaguid) }] }) };
     const found: Array<{ key: string; record: Json }> = [];
     for (const key of register.lookup('s:' + serial)) {
       const record = register.get(key);
       // A stale index row answers a record of another serial, or none.
-      if (!record || String(record.serial) !== serial) {
-        continue;
-      }
-      const sameModel = named && (record.evidence || []).some(
-        function (e: Json): boolean {
-          return String((e && e.aaguid) || '').toLowerCase() === model;
-        });
-      if (sameModel ||
-          (maker && HardwareTokens.makerOf(record.vendor) === maker)) {
+      if (record && String(record.serial) === serial &&
+          HardwareTokens.oneDevice(asked, { vendor: String(record.vendor),
+            models: HardwareTokens.modelsOf(record) })) {
         found.push({ key: String(key), record: record });
       }
     }
-    const out = found.filter(function (one) {
-      return one.record.status === 'active';
-    })[0] || found[0] || null;
+    const out = found.sort(HardwareTokens.activeThenOldest)[0] || null;
     log.debug("Leaving HardwareTokens.sameDevice(). " +
               (out ? out.key : 'None') + ".");
     return out;
+  }
+
+  private static activeThenOldest(a: { key: string; record: Json },
+                                  b: { key: string; record: Json }): number {
+    const rank = function (one: { key: string; record: Json }): string {
+      return (one.record.status === 'active' ? '0' : '1') + ' ' +
+        String(one.record.registeredAt || '') + ' ' + one.key;
+    };
+    const x = rank(a);
+    const y = rank(b);
+    return x < y ? -1 : (x > y ? 1 : 0);
+  }
+
+  // The other records of a record's device: registered by two nodes at once,
+  // or filed apart by an earlier release. Read from the store.
+  private async siblingsOf(key: string, record: Json): Promise<string[]> {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.siblingsOf().");
+    const index = 's:' + String(record.serial);
+    let rows: Json[] = [];
+    try {
+      rows = await register.lookupEntriesAsync(index);
+    } catch (e) {
+      log.debug("Caught in HardwareTokens.siblingsOf(): " +
+                ((e && e.message) || e));
+      // The read pool cannot be asked: what this process holds.
+      rows = register.lookup(index).map(function (k: Json) {
+        return { key: k, value: register.get(k) };
+      });
+    }
+    const mine = { vendor: String(record.vendor),
+                   models: HardwareTokens.modelsOf(record) };
+    const out = rows.filter(function (r: Json) {
+      return r && r.value && String(r.key) !== key &&
+        String(r.value.serial) === String(record.serial) &&
+        HardwareTokens.oneDevice(mine, { vendor: String(r.value.vendor),
+          models: HardwareTokens.modelsOf(r.value) });
+    }).map(function (r: Json) {
+      return { key: String(r.key), record: r.value };
+    }).sort(HardwareTokens.activeThenOldest).map(function (one) {
+      return one.key;
+    });
+    log.debug("Leaving HardwareTokens.siblingsOf(). " + out.length);
+    return out;
+  }
+
+  // -------------------------------------------------------------------------
+  // TWO NODES' WRITES OF ONE TOKEN (#3146): the store's `mergeRow`, which
+  // runs on every write against the row stored. Without it two credentials
+  // registered on one token at once left one of them off the record, and a
+  // loss report then left it live.
+  //
+  //   * CREDENTIALS are the union by kind and reference, less those removed
+  //     since (`removed`, kept by `advance()`): a union alone would bring a
+  //     removed credential back.
+  //   * THE LOSS is the later one, and a record registered again after a
+  //     loss (`previousLoss`) is past that loss and no other.
+  //   * EVERY OTHER FIELD is the further write's (`rev`), a tie going to the
+  //     record registered first.
+  //   * What neither writer put on the people's entries is marked pending,
+  //     so the entries job writes them again.
+  //
+  // Pure, and the same whichever side is `mine`: each part is the greater of
+  // two in one order, so merging the answer again changes nothing.
+  // -------------------------------------------------------------------------
+  /**
+   * Two copies of one token's record, merged.
+   *
+   * @param mine - this node's copy, or null
+   * @param theirs - the stored copy, or null
+   * @returns the merged record
+   */
+  static mergeRecord(mine: Json, theirs: Json): Json {
+    const { log } = helpers;
+    log.debug("Entering HardwareTokens.mergeRecord().");
+    if (!mine || !theirs) {
+      log.debug("Leaving HardwareTokens.mergeRecord(). One side.");
+      return mine || theirs;
+    }
+    const greater = function (order: (row: Json) => string[]): Json {
+      const x = order(mine);
+      const y = order(theirs);
+      for (let i = 0; i < x.length; i += 1) {
+        if (x[i] !== y[i]) {
+          return x[i] > y[i] ? mine : theirs;
+        }
+      }
+      return mine;
+    };
+    const digits = function (n: unknown): string {
+      return String(Number(n) || 0).padStart(12, '0');
+    };
+    const main = HardwareTokens.mainOf;
+    // A tie between two writes goes to the record registered first, so the
+    // date is compared the other way round.
+    const further = greater(function (row) {
+      return [digits(row.rev), digits(1e13 -
+                (Date.parse(String(row.registeredAt || '')) || 0)),
+              JSON.stringify(main(row))];
+    });
+    const loss = greater(function (row) {
+      const at = row.status === 'lost' ? row.lost : row.previousLoss;
+      return [String((at && at.at) || ''),
+              at && row.status !== 'lost' ? '2'
+                : (at && at.released ? '1' : '0'),
+              digits(((at && at.retired) || []).length),
+              JSON.stringify([row.status, row.lost || null,
+                              row.previousLoss || null])];
+    });
+    const id = function (one: Json): string {
+      return String(one.kind) + ':' + String(one.ref);
+    };
+    // The later of each, by the time `field` says.
+    const union = function (name: string, field: string): Json[] {
+      const byId = new Map<string, Json>();
+      [mine, theirs].forEach(function (row: Json): void {
+        (row[name] || []).forEach(function (one: Json): void {
+          const was = byId.get(id(one));
+          const rank = function (c: Json): string {
+            return String(c[field] || '') + (c.retired ? '1' : '0') +
+              JSON.stringify(c);
+          };
+          if (!was || rank(one) > rank(was)) {
+            byId.set(id(one), one);
+          }
+        });
+      });
+      return Array.from(byId.values()).sort(function (a, b) {
+        const x = String(a[field] || '') + id(a);
+        const y = String(b[field] || '') + id(b);
+        return x < y ? -1 : (x > y ? 1 : 0);
+      }).slice(-MAX_CREDENTIALS);
+    };
+    const removed = union('removed', 'at');
+    const goneAt: Record<string, string> = {};
+    removed.forEach(function (one: Json): void {
+      goneAt[id(one)] = String(one.at);
+    });
+    const seen: Record<string, boolean> = {};
+    const evidence = [].concat(mine.evidence || [], theirs.evidence || [])
+      .map(function (one: Json): string {
+        return JSON.stringify(one);
+      }).filter(function (text: string) {
+        const first = !seen[text];
+        seen[text] = true;
+        return first;
+      }).map(function (text: string): Json {
+        return JSON.parse(text);
+      }).sort(function (a: Json, b: Json): number {
+        const x = String(a.at) + JSON.stringify(a);
+        const y = String(b.at) + JSON.stringify(b);
+        return x < y ? -1 : (x > y ? 1 : 0);
+      }).slice(-MAX_EVIDENCE);
+    const out: Json = Object.assign({}, further, {
+      credentials: union('credentials', 'addedAt').filter(function (c) {
+        return !goneAt[id(c)] || String(c.addedAt || '') > goneAt[id(c)];
+      }),
+      evidence: evidence, status: loss.status, lost: loss.lost || null,
+      rev: Math.max(Number(mine.rev) || 0, Number(theirs.rev) || 0) });
+    if (loss.previousLoss) {
+      out.previousLoss = loss.previousLoss;
+    } else {
+      delete out.previousLoss;
+    }
+    if (removed.length) {
+      out.removed = removed;
+    }
+    const said = function (row: Json): string {
+      return JSON.stringify([main(row), row.status, row.lost || null,
+        (row.credentials || []).map(function (c: Json): string {
+          return JSON.stringify(c);
+        }).sort()]);
+    };
+    if (said(out) !== said(further)) {
+      out.entrySync = 'pending';
+    }
+    log.debug("Leaving HardwareTokens.mergeRecord().");
+    return out;
+  }
+
+  // The fields a merge takes whole from one side, in one order.
+  private static mainOf(row: Json): Json[] {
+    return ['vendor', 'serial', 'holder', 'model', 'firmware', 'formFactor',
+            'fips', 'registeredAt', 'updatedAt'].map(function (name) {
+      return row[name] === undefined ? '' : row[name];
+    });
+  }
+
+  // What a write adds for the merge above: one more than the write before
+  // it, and the credentials it took off, each with when. A credential put
+  // back is dated after its removal, so the merge keeps it.
+  private advance(next: Json, previous: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.advance().");
+    const was = previous || {};
+    const row = Object.assign({}, next, {
+      rev: Math.max(Number(was.rev) || 0, Number(next.rev) || 0) + 1 });
+    const has = function (list: Json[], c: Json): boolean {
+      return (list || []).some(function (one: Json) {
+        return one.kind === c.kind && one.ref === c.ref;
+      });
+    };
+    const now = this.nowIso();
+    const before: Json[] = (was.removed || []).concat(
+      (next.removed || []).filter(function (c: Json) {
+        return !has(was.removed, c);
+      }));
+    const gone: Json[] = before.concat(
+      (was.credentials || []).filter(function (c: Json) {
+        return !has(next.credentials, c) && !has(before, c);
+      }).map(function (c: Json): Json {
+        return { kind: c.kind, ref: c.ref, at: now };
+      })).map(function (one: Json): Json {
+      // Removed again: dated now.
+      return has(was.credentials, one) && !has(next.credentials, one)
+        ? Object.assign({}, one, { at: now }) : one;
+    });
+    row.credentials = (next.credentials || []).map(function (c: Json): Json {
+      const at = gone.filter(function (one: Json) {
+        return one.kind === c.kind && one.ref === c.ref;
+      }).map(function (one: Json): string {
+        return String(one.at);
+      })[0];
+      return at && !(String(c.addedAt || '') > at)
+        ? Object.assign({}, c, { addedAt:
+            new Date(Date.parse(at) + 1).toISOString() }) : c;
+    });
+    if (gone.length) {
+      row.removed = gone.slice(-MAX_CREDENTIALS);
+    } else {
+      delete row.removed;
+    }
+    log.debug("Leaving HardwareTokens.advance().");
+    return row;
   }
 
   // -------------------------------------------------------------------------
@@ -1599,6 +1890,20 @@ class HardwareTokens {
     this.put(key, next, record);
     this.deps.loadBlocks().release(String(record.vendor),
                                    String(record.serial));
+    // And every other record of the device (#3146), or one of them would go
+    // on refusing it.
+    for (const other of await this.siblingsOf(key, record)) {
+      const held: Json = await this.rowAsync(other);
+      if (held && held.status === 'lost' && !(held.lost || {}).released) {
+        const freed = JSON.parse(JSON.stringify(held));
+        freed.lost = Object.assign({}, freed.lost,
+                                   { released: next.lost.released });
+        freed.updatedAt = now;
+        this.put(other, freed, held);
+        this.deps.loadBlocks().release(String(held.vendor),
+                                       String(held.serial));
+      }
+    }
     this.recordAudit('hardware-token.unblock', actor,
       this.nameOfHolder(record.holder), 'Hardware token ' + key + ', ' +
       'reported ' + String((record.lost || {}).reason || 'lost') + ', was ' +
@@ -1620,6 +1925,41 @@ class HardwareTokens {
     const { log } = this.deps;
     log.debug("Entering HardwareTokens.markLost().");
     const s = spec || {};
+    const key = await this.tokenKeyOf(String(s.key || ''));
+    const record = await this.rowAsync(key);
+    let out = await this.markRecordLost(s);
+    // EVERY RECORD OF THE DEVICE (#3146): one device may be on two, and the
+    // credentials of the one nobody named would stay live. The person was
+    // judged on the record they named, and the device is gone whoever holds
+    // the others (#3147); the answer still names only what is theirs. One
+    // already reported does not stop the others.
+    if (record && (out.ok || errorCodes.codeOf(out) ===
+          'STS-HWTOKEN-0006')) {
+      for (const other of await this.siblingsOf(key, record)) {
+        const more = await this.markRecordLost(
+          Object.assign({}, s, { key: other }), true);
+        if (more.ok) {
+          out = out.ok ? Object.assign({}, out, {
+            retired: out.retired.concat(more.retired),
+            notRetired: out.notRetired.concat(more.notRetired) })
+            // The record they named, never one that is somebody else's.
+            : Object.assign({}, more, { token: this.view(key, record,
+              s.onlyHolder ? this.holderOf(String(s.onlyHolder))
+                           : undefined) });
+        }
+      }
+    }
+    log.debug("Leaving HardwareTokens.markLost(). " + !!out.ok);
+    return out;
+  }
+
+  // One record's part of the act above; `sibling` for one the caller did
+  // not name.
+  private async markRecordLost(spec: Json, sibling?: boolean):
+      Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.markRecordLost().");
+    const s = spec || {};
     const given = String(s.key || '');
     const key = await this.tokenKeyOf(given);
     // Read from the store when this process does not hold it: a token
@@ -1636,8 +1976,8 @@ class HardwareTokens {
        (record.credentials || []).some(function (c: Json) {
          return c && c.holder === onlyHolder;
        }));
-    if (!record || (s.onlyHolder && !holds)) {
-      log.debug("Leaving HardwareTokens.markLost(). Unknown.");
+    if (!record || (s.onlyHolder && !holds && !sibling)) {
+      log.debug("Leaving HardwareTokens.markRecordLost(). Unknown.");
       // The key the caller gave, never the token it resolved to: a token
       // somebody else holds is not named to this caller.
       return this.refuse('STS-HWTOKEN-0005', 'No hardware token "' +
@@ -1646,14 +1986,14 @@ class HardwareTokens {
     }
     const reason = this.reasonOf(s.reason);
     if (!reason) {
-      log.debug("Leaving HardwareTokens.markLost(). Reason.");
+      log.debug("Leaving HardwareTokens.markRecordLost(). Reason.");
       return this.refuse('STS-HWTOKEN-0020',
         'reason must be "lost" or "stolen".');
     }
     // One unblocked and lost again, before anything new was registered on
     // it, is reported as any other.
     if (record.status === 'lost' && !(record.lost || {}).released) {
-      log.debug("Leaving HardwareTokens.markLost(). Already.");
+      log.debug("Leaving HardwareTokens.markRecordLost(). Already.");
       return this.refuse('STS-HWTOKEN-0006', 'Hardware token ' + key +
         ' was already reported lost on ' + String((record.lost || {}).at) +
         '.');
@@ -1729,7 +2069,7 @@ class HardwareTokens {
           answer = await retirer.retire(marked, c, Object.assign({}, ctx, {
             username: this.nameOfHolder(c.holder || record.holder) }));
         } catch (e) {
-          log.debug("Caught in HardwareTokens.markLost(): " +
+          log.debug("Caught in HardwareTokens.markRecordLost(): " +
                     ((e && e.message) || e));
           answer = { ok: false, errorCode: 'STS-HWTOKEN-0007',
                      why: String((e && e.message) || e) };
@@ -1749,7 +2089,7 @@ class HardwareTokens {
     try {
       signals = this.deps.loadSignals();
     } catch (e) {
-      log.debug("Caught in HardwareTokens.markLost(): " +
+      log.debug("Caught in HardwareTokens.markRecordLost(): " +
                 ((e && e.message) || e));
       signals = null;
     }
@@ -1792,7 +2132,7 @@ class HardwareTokens {
                 notRetired.length + ' credential(s) on it were not ' +
                 'retired.');
     }
-    log.debug("Leaving HardwareTokens.markLost(). " + retired.length +
+    log.debug("Leaving HardwareTokens.markRecordLost(). " + retired.length +
               ' retired, ' + notRetired.length + ' not.');
     const theirs = function (r: Json): boolean {
       return !onlyHolder || (marked.credentials || []).some(
@@ -2256,8 +2596,8 @@ class HardwareTokens {
   private put(key: string, next: Json, previous: Json): void {
     const { log } = this.deps;
     log.debug("Entering HardwareTokens.put().");
-    const failed = this.projectRecord(key, next, previous);
-    const row = Object.assign({}, next);
+    const row = this.advance(next, previous);
+    const failed = this.projectRecord(key, row, previous);
     if (failed) {
       row.entrySync = 'pending';
     } else {
@@ -2301,7 +2641,7 @@ class HardwareTokens {
         written += 1;
       }
       if (failed !== was) {
-        const row = Object.assign({}, one.value);
+        const row = this.advance(one.value, one.value);
         if (failed) {
           row.entrySync = 'pending';
         } else {
@@ -2421,6 +2761,7 @@ class HardwareTokens {
       });
     }
     let rebuilt = 0;
+    const self = this;
     Object.keys(byKey).forEach(function (key: string) {
       const parts = byKey[key];
       const main = parts.filter(function (p: Json) {
@@ -2448,8 +2789,10 @@ class HardwareTokens {
       }
       const held = Object.assign({}, register.get(key) || {});
       delete held.entrySync;
+      delete held.rev;
+      delete held.removed;
       if (entries.stored(held) !== entries.stored(record)) {
-        register.set(key, record);
+        register.set(key, self.advance(record, register.get(key)));
         rebuilt += 1;
       }
     });
