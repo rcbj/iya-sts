@@ -822,7 +822,8 @@ impl Persistence {
     /// The batch's secret settings sealed, and the data keys they were
     /// sealed under stored. The marks keep the plaintext, which is what the
     /// shadow compares.
-    async fn seal_settings(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn seal_settings(
         &self,
         batch: &mut FlushBatch,
     ) -> Result<(), String> {

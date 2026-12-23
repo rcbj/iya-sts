@@ -17,7 +17,15 @@
 //!     listeners, the scheduler, the membership and the flushes, none of
 //!     them a part of an operation, and `unit.rs` itself. `sts-pdp`'s
 //!     numbering of revisions is one task for every request that waits for
-//!     it, and `sts-threads`' probe writes nothing.
+//!     it, `sts-store`'s unwrapping of a data key fills the key it holds,
+//!     and `sts-threads`' probe writes nothing. A runtime's handle spawns
+//!     the same way and is read too.
+//!
+//!   * a scheduler's job: its body is nobody's unit, so one that changes
+//!     several rows for one thing says how they are kept together, on JOBS;
+//!   * a connection to another party: OUTBOUND says why it may be made where
+//!     it is. A write there is never sent from inside a unit, which could
+//!     not take it back (`unit::outside()`, `unit::held_back()`).
 //!
 //! EACH LIST IS COMPARED BOTH WAYS: a new one fails until it is listed, and
 //! so is seen in review, and a line whose code has gone fails until it is
@@ -84,16 +92,111 @@ const SPAWNS: &[&str] = &[
     "crates/sts-cluster/src/scheduler.rs|spawn_leader_loop",
     "crates/sts-cluster/src/scheduler.rs|spawn_process_loop",
     "crates/sts-core/src/unit.rs|background",
+    "crates/sts-core/src/unit.rs|drop",
     "crates/sts-core/src/unit.rs|finish",
     "crates/sts-core/src/unit.rs|savepoint",
     "crates/sts-core/src/unit.rs|within",
     "crates/sts-core/src/unit.rs|within",
     "crates/sts-pdp/src/revisions.rs|start",
+    "crates/sts-store/src/keystore.rs|unwrap_later",
     "crates/sts-store/src/persistence.rs|directory_through",
     "crates/sts-store/src/persistence.rs|flush",
     "crates/sts-store/src/persistence.rs|retry_after_failure",
     "crates/sts-store/src/persistence.rs|schedule",
     "crates/sts-threads/src/request.rs|probe",
+];
+
+/// `file|function`, once for each job, and how it writes.
+const JOBS: &[(&str, &str)] = &[
+    (
+        "bins/sts-runtime/src/main.rs|register_renew_job",
+        "certificates of this process, in no store",
+    ),
+    (
+        "bins/sts-runtime/src/stack.rs|build",
+        "the pull applies what others have committed",
+    ),
+    (
+        "bins/sts-runtime/src/stack.rs|build",
+        "the two purges are the store's own statements",
+    ),
+    (
+        "bins/sts-runtime/src/store.rs|renew_job",
+        "one row of the store's, by its own statement",
+    ),
+    (
+        "bins/sts-runtime/src/threads.rs|lateness_job",
+        "writes nothing",
+    ),
+    (
+        "crates/sts-audit/src/export/mod.rs|job_spec",
+        "a cursor for each destination, moved after delivery",
+    ),
+    (
+        "crates/sts-authn/src/job.rs|account_set_expiry_job",
+        "in steps: Units::in_steps()",
+    ),
+    (
+        "crates/sts-authn/src/job.rs|session_expiry_job",
+        "in steps: Units::in_steps()",
+    ),
+    (
+        "crates/sts-cache/src/jobs.rs|cache_report_job",
+        "a snapshot for the heartbeat, replaced whole",
+    ),
+    (
+        "crates/sts-cache/src/jobs.rs|eject_job",
+        "entries of a cache, in no store",
+    ),
+    (
+        "crates/sts-cluster/src/scheduler/history.rs|register_history_job",
+        "each old run row goes by itself",
+    ),
+    (
+        "crates/sts-mail/src/channel.rs|register_jobs",
+        "a row for each message, claimed and fenced",
+    ),
+    (
+        "crates/sts-store/src/clean_up.rs|claims_job",
+        "the store's own statement",
+    ),
+    (
+        "crates/sts-store/src/clean_up.rs|windows_job",
+        "the store's own statement",
+    ),
+    (
+        "crates/sts-trust/src/pins.rs|job",
+        "one row for a realm, replaced whole",
+    ),
+];
+
+/// `file|function`, once for each connection made outwards, and why it may
+/// be made there.
+const OUTBOUND: &[(&str, &str)] = &[
+    (
+        "crates/sts-audit/src/export/transport.rs|open",
+        "the export job, of rows in the log already",
+    ),
+    (
+        "crates/sts-audit/src/export/transport.rs|real_post",
+        "the export job, of rows in the log already",
+    ),
+    (
+        "crates/sts-audit/src/export/transport.rs|send_udp",
+        "the export job, of rows in the log already",
+    ),
+    (
+        "crates/sts-core/src/secrets.rs|vault_connect",
+        "reads, and a key rotation nothing in the runtime asks for",
+    ),
+    (
+        "crates/sts-core/src/secrets/aws.rs|kms",
+        "a read: a key unwrapped",
+    ),
+    (
+        "crates/sts-core/src/secrets/aws.rs|secret_value",
+        "a read: a secret",
+    ),
 ];
 
 fn sources() -> Vec<SourceFile> {
@@ -192,7 +295,9 @@ fn only_a_committer_changes_the_shared_copy_or_the_store() {
 
 #[test]
 fn a_request_starts_no_task_its_unit_does_not_know() {
-    let spawn = Regex::new(r"\btokio::spawn\s*\(").unwrap();
+    let spawn =
+        Regex::new(r"\btokio::spawn\s*\(|\b(?:runtime|rt|handle)\.spawn\s*\(")
+            .unwrap();
     let mut found = Vec::new();
     for f in sources() {
         for m in spawn.find_iter(&f.code) {
@@ -203,5 +308,36 @@ fn a_request_starts_no_task_its_unit_does_not_know() {
         found,
         SPAWNS,
         "work a request starts is unit::within() or unit::background()",
+    );
+}
+
+/// Compares what a pattern finds with a list that gives reasons.
+fn compare_reasoned(what: &str, allowed: &[(&str, &str)], rule: &str) {
+    let pattern = Regex::new(what).unwrap();
+    let mut found = Vec::new();
+    for f in sources() {
+        for m in pattern.find_iter(&f.code) {
+            found.push(format!("{}|{}", f.rel, within(&f, m.start())));
+        }
+    }
+    let places: Vec<&str> = allowed.iter().map(|(place, _)| *place).collect();
+    compare(found, &places, rule);
+}
+
+#[test]
+fn a_job_says_how_what_it_writes_is_kept_together() {
+    compare_reasoned(
+        r"\bJobSpec::new\s*\(",
+        JOBS,
+        "a job's body is nobody's unit: say how it writes",
+    );
+}
+
+#[test]
+fn a_connection_to_another_party_says_why_it_may_be_made_there() {
+    compare_reasoned(
+        r"\breqwest::Client::(?:builder|new)\(|\baws_sdk_\w+::Client::new\(|\bTcpStream::connect\(|\bUdpSocket::bind\(",
+        OUTBOUND,
+        "a write to another party is never made inside a unit",
     );
 }

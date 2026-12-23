@@ -1290,3 +1290,44 @@ async fn every_build_is_nodes() {
     );
     eprintln!("builds: {} checks", checked + 1);
 }
+
+/// A rollback could not take a message back, so one handed over from inside
+/// a unit of work stays queued, claimed by nobody, and leaves when it is
+/// asked for with no unit open. It needs no vectors.
+#[tokio::test]
+async fn a_message_is_not_sent_from_inside_a_unit() {
+    let w = world(&serde_json::json!({
+        "t0": 1_766_000_000_000_i64,
+        "keys": { "rsa": { "privateKeyPem": "" } },
+        "entries": { "ann": { "mail": ["ann@example.com"],
+            "stsMailVerified": ["ann@example.com"], "cn": ["ann"] } },
+        "groups": {},
+        "realm": { "id": "default", "name": "Default",
+                   "domain": "example.com", "prefix": "" },
+        "retry": { "dead": { "holder": "test" } },
+    }));
+    w.ids.lock().unwrap().push_back("message-1".into());
+    w.resolver.0.lock().unwrap().push(serde_json::json!({
+        "given": {}, "langs": ["en"], "made": {}
+    }));
+    let sent = w.mail.send(&SendRequest::from_json(&serde_json::json!({
+        "username": "ann", "template": "test-message"
+    })));
+    assert_eq!(sent.queued.len(), 1, "{:?}", sent.to_json());
+    let settings = sts_core::settings::Settings::new(
+        serde_json::json!({ "persistence": { "atomicUnits": true } }),
+        Default::default(),
+    );
+    let units = sts_core::unit::Units::new(Arc::new(settings));
+    let id = s(&sent.queued[0]["id"]).to_string();
+    let asked = units
+        .run("a request", w.mail.attempt("default", &id), |_| true)
+        .await;
+    assert!(
+        matches!(&asked, sts_core::unit::Ended::Committed(a) if a == "deferred"),
+        "{asked:?}"
+    );
+    assert_eq!(w.handed.lock().unwrap().len(), 0);
+    assert_eq!(w.mail.attempt("default", &id).await, "captured");
+    assert_eq!(w.handed.lock().unwrap().len(), 1);
+}
