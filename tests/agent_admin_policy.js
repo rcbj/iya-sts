@@ -36,6 +36,8 @@ const holds = require('../common/agent_holds');
 const hosts = require('../common/agent_hosts');
 const HttpStatus = require('../common/http_status');
 const ldap = require('../ldap/ldap_server');
+const links = require('../common/agent_evidence_mail');
+const mail = require('../common/mail');
 const templates = require('../xacml/xacml_templates');
 const { gated } = require('./tools/agent_callers');
 const TABLES = [
@@ -50,6 +52,7 @@ const TABLES = [
 const PAGES = [
   require('../portal/portal_agent_approvals'),
   require('../portal/portal_agent_delegations'),
+  require('../portal/portal_agent_evidence'),
   require('../portal/portal_agent_hosts')
 ];
 
@@ -266,10 +269,26 @@ const RULES = [
     addressee: ['owner'] }, 'Permit'],
   ['agent-evidence', 'offer', ADMIN, { aspect: 'address',
     addressee: ['sponsor'] }, 'STS-AGENT-0263'],
-  ['agent-evidence', 'submit', ADMIN, { aspect: 'answer-link',
-    relations: ['addressee'] }, 'Permit'],
+  ['agent-evidence', 'offer', OWNER, { aspect: 'address',
+    addressee: ['owner'] }, WRITE],
+  ['agent-evidence', 'offer', OWNER, { aspect: 'address',
+    relations: ['operator'], addressee: ['owner'] }, 'Permit'],
+  ['agent-evidence', 'offer', ADMIN, { aspect: 'address' },
+   'STS-AGENT-0263'],
+  ['agent-evidence', 'read', PERSON, { aspect: ['answer-link', 'address'],
+    relations: ['addressee'], addressee: ['administrator'] }, 'Permit'],
+  ['agent-evidence', 'submit', PERSON, { aspect: ['answer-link', 'address'],
+    relations: ['addressee'], addressee: ['operator'] }, 'Permit'],
+  ['agent-evidence', 'submit', PERSON, { aspect: ['answer-link', 'address'],
+    relations: ['addressee'] }, 'STS-AGENT-0263'],
+  ['agent-evidence', 'submit', PERSON, { aspect: ['answer-link', 'address'],
+    relations: ['owner'], addressee: ['owner'] }, 'STS-AGENT-0270'],
   ['agent-evidence', 'submit', ADMIN, { aspect: 'answer-link' },
    'STS-AGENT-0270'],
+  ['agent-evidence', 'submit', PERSON, { relations: ['addressee'],
+    addressee: ['owner'], state: ['quarantined'] }, WRITE, 'quarantine'],
+  ['agent-evidence', 'submit', PERSON, { relations: ['addressee'],
+    addressee: ['administrator'], state: ['quarantined'] }, 'Permit'],
   // An approval, and what repeats.
   ['agent-approval', 'approve', PERSON, { relations: ['approver'],
     state: ['pending'], approval: 'webauthn', signIn: FRESH }, 'Permit'],
@@ -483,11 +502,26 @@ function world(t) {
     delegate: 'urn:uuid:' + id, sponsor: owner.dn, scopes: ['a.read'],
     heldScopes: ['a.read'], audiences: ['https://a.example'],
     expiresAt: '2099-01-01T00:00:00Z' });
-  t.check(agent.ok && host.ok && hold.ok && given.ok,
-    'fixture: an agent, a host, a hold and a delegation',
-    JSON.stringify([agent, host, hold, given]));
+  const bound = agents.act('issueCredential', { id: id, kind: 'spiffe',
+    ref: 'spiffe://a.example/' + id }, ROOT);
+  let token = '';
+  const queue = mail.send;
+  mail.send = function (req) {
+    token = decodeURIComponent(String(req.links.link).split('#token=')[1]);
+    return { ok: true };
+  };
+  try {
+    links.offer({ agentId: id, addresseeDn: owner.dn }, 'the-admin');
+  } finally {
+    mail.send = queue;
+  }
+  t.check(agent.ok && host.ok && hold.ok && given.ok && bound.ok && !!token,
+    'fixture: an agent, a host, a hold, a delegation and a link',
+    JSON.stringify([agent, host, hold, given, bound]));
   log.debug('Leaving world().');
   return { owner: owner, other: other, agent: id, host: hostId,
+           token: token, credential: bound.ok ?
+             bound.agent.credentials[0].id : '',
            hold: hold.ok ? hold.hold.id : '',
            delegation: given.ok ? given.relationship.id : '' };
 }
@@ -584,7 +618,7 @@ async function doors(t, w) {
         them.code === NO_POLICY,
       '4. and the owner is refused ' + one.path, JSON.stringify(them));
     }
-    portals(t, w);
+    await portals(t, w);
     elsewhere(t);
   } finally {
     config.clearOverride('xacml.enforceAccess');
@@ -595,7 +629,7 @@ async function doors(t, w) {
   log.debug('Leaving doors().');
 }
 
-function portals(t, w) {
+async function portals(t, w) {
   log.debug('Entering portals().');
   const said = { status: 0, code: '' };
   const ctx = { BASE: '/account-api', PORTAL: '/portal',
@@ -613,23 +647,25 @@ function portals(t, w) {
       return { ok: false, errors: errors };
     } };
   let asked = 0;
-  PAGES.forEach(function (page) {
-    page.accountOperations(ctx).forEach(function (op) {
+  for (const page of PAGES) {
+    for (const op of page.accountOperations(ctx)) {
       const input = { query: { id: w.host },
+        headers: { 'x-link-token': w.token },
         body: { id: /host/.test(op.path) ? w.host : w.delegation,
-          action: 'revoke', roles: ['reader'],
+          action: 'revoke', roles: ['reader'], token: w.token,
+          credential: w.credential, text: 'policy', expiresInDays: 1,
           delegate: 'urn:uuid:' + w.agent, agent: w.agent } };
       said.code = '';
-      op.handler(input, { locals: {} }, { username: w.owner.name,
+      await op.handler(input, { locals: {} }, { username: w.owner.name,
         realm: 'default', clientId: 'sts-user-portal', delegated: false },
       input);
       asked += 1;
       t.check(said.code === NO_POLICY && said.status ===
         HttpStatus.FORBIDDEN, '4. the portal is refused ' + op.method + ' ' +
         op.path, JSON.stringify(said));
-    });
-  });
-  t.check(asked >= 8, 'fixture: the portal\'s operations', String(asked));
+    }
+  }
+  t.check(asked >= 10, 'fixture: the portal\'s operations', String(asked));
   log.debug('Leaving portals().');
 }
 

@@ -115,9 +115,9 @@ const PARAMETERS = [
     label: 'What an operator may not change',
     dflt: DEFAULTS.operator, type: 'list',
     help: 'Comma- or newline-separated: `owner`, `sponsor` and ' +
-          '`operators` of an agent; `owners`, `operators` and `roles` of ' +
-          'an agent host. An operator is a person listed as one who is neither its ' +
-          'owner nor an administrator.' },
+          '`operators` of an agent, and `owners`, `operators` and ' +
+          '`roles` of an agent host. An operator is a person listed as ' +
+          'one who is neither its owner nor an administrator.' },
   { name: 'agentCredentialRelations',
     label: 'Who is issued a credential about an agent',
     dflt: DEFAULTS.credential, type: 'list',
@@ -272,7 +272,7 @@ class AgentAdminRules {
         and(kind('agent'),
           act(...listed('ownerAgentActions', DEFAULTS.agent)),
           not(act('create', 'setApprovalPolicy', 'releaseQuarantine'))),
-        and(kind('agent-evidence'), act('offer', 'reveal', 'submit')),
+        and(kind('agent-evidence'), act('offer')),
         and(kind('agent-hold'),
           act(...listed('ownerAgentHostActions', DEFAULTS.host))),
         and(kind('agent-host'), standing('person'),
@@ -292,6 +292,9 @@ class AgentAdminRules {
           and(act('endSession'), state('session-of-request')))),
         and(kind('agent-standing'), relation('giver', 'held-person'),
           act('revoke')),
+        // The person a workload-evidence link was sent to.
+        and(kind('agent-evidence'), relation('addressee'),
+          act('read', 'submit')),
         and(kind('agent-sponsorship'), relation('offered'),
           act('accept', 'decline')))));
 
@@ -328,11 +331,16 @@ class AgentAdminRules {
         'or bind an agent host.',
         and(portal, kind('agent-host'), or(act('create', 'delete'),
           writes('displayName', 'clientId', 'spiffeIds')))],
+      ['not-addressee', 'A workload-evidence link is opened and submitted ' +
+        'by the person it was sent to.',
+        and(or(act('answer-link'), and(portal, kind('agent-evidence'))),
+          not(relation('addressee')))],
       ['not-theirs', 'The object is not this person\'s.',
         and(portal, not(act('list', 'grant')),
           not(kind('agent-accountability')),
           not(or(steward,
-            relation('delegator', 'approver', 'giver', 'offered'),
+            relation('delegator', 'approver', 'giver', 'offered',
+              'addressee'),
             and(kind('agent-standing'), relation('held-person')))))],
       ['security', 'Only a Security Administrator names an approval ' +
         'policy.',
@@ -347,9 +355,11 @@ class AgentAdminRules {
           standing('open', 'internal', 'person'), not(admitted))],
       ['quarantine', 'An administrator releases an agent from quarantine, ' +
         'and nobody else changes one that is in it.',
-        and(kind('agent'), not(administrator), not(trusted),
+        or(and(kind('agent'), not(administrator), not(trusted),
           or(act('releaseQuarantine'),
-            and(state('quarantined'), not(act('read')))))],
+            and(state('quarantined'), not(act('read'))))),
+        and(kind('agent-evidence'), act('submit'), state('quarantined'),
+          not(addressee('administrator'))))],
       ['not-accountable', 'The accountability record is signed by the ' +
         'person the realm names.',
         and(kind('agent-accountability'), not(admitted))],
@@ -360,8 +370,8 @@ class AgentAdminRules {
         and(operatorOnly, guards('owner', 'sponsor', 'owners'))],
       ['operator-operators', 'An operator does not change the operators.',
         and(operatorOnly, guards('operators'))],
-      ['operator-roles', 'An operator does not change what an agent host ' +
-        'may do.', and(operatorOnly, guards('roles'))],
+      ['operator-roles', 'An operator does not change the roles.',
+        and(operatorOnly, guards('roles'))],
       ['owner-only', 'An operator does not run a shutdown drill.',
         and(operatorOnly, act('runDrill'))],
       ['last-owner', 'The last owner is not taken off.',
@@ -386,9 +396,6 @@ class AgentAdminRules {
         'owner, an operator, or an administrator.',
         and(act('address'),
           not(addressee('owner', 'operator', 'administrator')))],
-      ['not-addressee', 'A workload-evidence link is submitted by the ' +
-        'person it was sent to.',
-        and(act('answer-link'), not(relation('addressee')))],
       ['resume', 'A delegation is resumed in the portal by the person who ' +
         'suspended it there, while its sponsor stands.',
         and(portal, kind('agent-delegation'), act('resume'),
