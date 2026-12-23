@@ -131,6 +131,7 @@ import scopePolicy = require('../common/scope_policy');
 // Kerberos rows where something is. A library like the two above: it registers
 // no route.
 import delegation = require('../common/delegation');
+import TokenParty = require('../common/token_party');
 // WHO MAY ACT FOR WHOM (#108, 2026-09-23): the policy `OnBehalfOf` and
 // `ActAs` are now decided by. A library (rule 3) requiring only libraries.
 import delegationPolicy = require('../common/delegation_policy');
@@ -3957,7 +3958,8 @@ class WsTrust {
     log.debug("Leaving WsTrust.delegatedJwt(). " + (read.subject ||
               'delegated-subject') + ".");
     return { subject: read.subject || 'delegated-subject', element: element,
-             tokenKind: 'JWT',
+             tokenKind: 'JWT', subjectKind: !read.subject ? ''
+               : (read.isClient ? 'application' : 'person'),
              tokenId: String(claims.jti || ''), audiences: audiences,
              delegates: this.delegatesInAct(claims.act),
              mayAct: this.verifiedMayAct(String(jwtEl.textContent || '')
@@ -4373,6 +4375,10 @@ class WsTrust {
           both: !!delegatedBy.both,
           requester: credential ? credential.subject : '',
           requesterMethod: credential ? credential.method : '',
+          // #3028: a person or an application, where the token said which.
+          requesterKind: credential && credential.isClient &&
+            credential.kind !== 'assertion' ? 'application' : '',
+          subjectKind: delegatedBy.subjectKind || '',
           // #519: the identifier of the requester's own token, where its
           // credential was one this STS issued (an assertion or a JWT).
           requesterTokenId: credential ? String(credential.tokenId || '') :
@@ -4686,10 +4692,11 @@ class WsTrust {
     let delegator = '';
     let delegate = '';
     if (agentId && agentId === subject) {
-      delegator = this.partyName(requester, requesterAgent);
+      delegator = this.partyName(requester, requesterAgent,
+                                 held.requesterKind);
       delegate = subject;
     } else if (agentId) {
-      delegator = this.partyName(subject, subjectAgent);
+      delegator = this.partyName(subject, subjectAgent, held.subjectKind);
       delegate = agentId;
     }
     const input: Record<string, unknown> = {
@@ -4700,8 +4707,8 @@ class WsTrust {
       expiresAt: Number(held.agentToken && held.agentToken.exp) || undefined
     };
     const namedSubject = subjectAgent ? subject
-      : this.partyName(subject, false);
-    if (namedSubject) {
+      : this.partyName(subject, false, held.subjectKind) || subject;
+    if (namedSubject && !/^urn:uuid:/i.test(namedSubject)) {
       input[element] = namedSubject;
     }
     if (clientId) {
@@ -5052,38 +5059,38 @@ class WsTrust {
    * The name the projection may be shown for a party that is not an
    * agent.
    *
-   * An agent is passed as given. A person is their directory DN. A
-   * leftover `urn:uuid:` is dropped: the exchange treats every such
+   * An agent is passed as given, and anybody else is their directory DN. A
+   * person and an application may have one name: the token says which it is
+   * about, and a name with no kind is a party only when one has it. Nobody
+   * is '', and a `urn:uuid:` is never shown: the exchange treats every such
    * urn as an agent, and a person's subject must not become one.
    *
    * @param text - the subject or the requester
    * @param agent - whether `agentParty` said this text is an agent
+   * @param kind - `person`, `application`, or nothing where the token did
+   *   not say
    * @returns the name to hand to the projection, or ''
    */
-  private partyName(text: string, agent: boolean): string {
-    const { log, credentials } = this.deps;
+  private partyName(text: string, agent: boolean, kind?: string): string {
+    const { log } = this.deps;
     log.debug("Entering WsTrust.partyName().");
     const raw = String(text || '').trim();
     if (!raw || agent) {
       log.debug("Leaving WsTrust.partyName(). As given.");
       return raw;
     }
-    let named = '';
+    let out = '';
     try {
-      const facts = credentials.delegationFactsFor(raw) || {};
-      if (typeof facts.dn === 'string') {
-        named = facts.dn.trim();
+      if (/^urn:uuid:/i.test(raw)) {
+        out = TokenParty.dnOf(TokenParty.of({ sub: raw }));
+      } else {
+        out = kind ? TokenParty.dnOf({ kind: kind, name: raw })
+          : TokenParty.named(raw);
       }
     } catch (e) {
+      // Nobody, and so no relationship: an agent party is refused.
       log.debug("Caught in WsTrust.partyName(): " +
         ((e && e.message) || e));
-      named = '';
-    }
-    if (!named) {
-      named = raw;
-    }
-    let out = named;
-    if (named.toLowerCase().indexOf('urn:uuid:') === 0) {
       out = '';
     }
     log.debug("Leaving WsTrust.partyName().");

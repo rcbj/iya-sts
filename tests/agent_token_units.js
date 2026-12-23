@@ -76,7 +76,7 @@ function world() {
     sponsor: dn, scopes: [SCOPE], heldScopes: [SCOPE],
     operations: ['read'], audiences: [AUDIENCE], expiresAt: FUTURE });
   log.debug('Leaving world().');
-  return { dn: dn, agent: id, client: client,
+  return { name: name, dn: dn, agent: id, client: client,
     server: new oauth2.OAuth2Server(oauth2.OAuth2Server.defaultDeps()) };
 }
 
@@ -128,7 +128,7 @@ async function exchanges(t, w) {
         grant: 'urn:ietf:params:oauth:grant-type:token-exchange',
         clientId: w.client, scope: SCOPE, audiences: [AUDIENCE],
         // The first two present one token.
-        subject: { sub: w.dn, sid: 'sid-' + STAMP,
+        subject: { sub: w.dn, username: w.name, sid: 'sid-' + STAMP,
                    jti: 'subject-' + Math.max(1, got.length) } });
     }));
   }

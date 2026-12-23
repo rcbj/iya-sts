@@ -219,7 +219,8 @@ function copyCredential(fromId, toId) {
 
 function exchangeOf(spec) {
   log.debug('Entering exchangeOf().');
-  const subject = { sub: spec.personDn };
+  const subject = { sub: spec.personDn,
+    username: /^uid=([^,]+)/.exec(spec.personDn)[1] };
   if (spec.sid) {
     subject.sid = spec.sid;
   }
@@ -329,7 +330,7 @@ function liveOverlap(t, ctx) {
     result.skip === false && result.refused === false &&
     result.code !== HOLD && scope === SCOPE &&
     String(scope).indexOf(EXTRA) < 0 &&
-    result.subject === ctx.personDn &&
+    ctx.personDn.indexOf('uid=' + result.subject + ',') === 0 &&
     result.subject !== ctx.urn &&
     result.subject !== CLIENT &&
     result.agentId !== CLIENT &&

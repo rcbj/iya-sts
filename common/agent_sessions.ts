@@ -913,6 +913,29 @@ class AgentSessions {
   }
 
   /**
+   * The newest live session of one delegation. Ended ones are not read.
+   *
+   * @param agentId - the agent, in any of its spellings
+   * @param delegationId - the delegation
+   * @returns the session's id, or '' when it has none
+   */
+  newestOf(agentId: unknown, delegationId: string): string {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentSessions.newestOf().");
+    const agent = this.agentQuery(agentId) ? this.agentKey(agentId) : '';
+    const rows = agent ? this.ordered(store.keys('open:' + delegationId))
+      : [];
+    let id = '';
+    for (let i = rows.length - 1; i >= 0 && !id; i -= 1) {
+      if (rows[i].agentId === agent && this.view(rows[i]).live) {
+        id = rows[i].id;
+      }
+    }
+    log.debug("Leaving AgentSessions.newestOf(). " + !!id);
+    return id;
+  }
+
+  /**
    * The session an issuance runs in. OAuth token exchange, GNAP and
    * WS-Trust all ask here, so one request gets one answer from each.
    *

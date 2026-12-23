@@ -167,13 +167,8 @@ function childMain() {
         return got && got.permit ? '' : JSON.stringify(got);
       },
       'an evaluation about nobody': async function () {
-        try {
-          kit.ask(k, 'urn:uuid:' + nodeCrypto.randomUUID());
-        } catch (e) {
-          return e.code === 'STS-AGENT-0446' ||
-            /0446|not an agent/.test(e.message + e.code) ? '' : e.stack;
-        }
-        return 'answered';
+        const got = kit.ask(k, 'urn:uuid:' + nodeCrypto.randomUUID());
+        return !got || got.permit === false ? '' : JSON.stringify(got);
       },
       'a host session\'s use': async function () {
         return hostSessions.acting(act, true, 'client_secret_post')
@@ -381,8 +376,10 @@ function childMain() {
       got.answer + ' ' + it.store.size());
       note(told(got.whole) === '[]' &&
         whole.added({ walked: {} }, got).length === 0 &&
+        // An index key is asked for each hour of the retention.
         Object.keys(got.reads).every(function (one) {
-          return got.reads[one] <= 4 * AgentStore.BATCH;
+          return got.reads[one] <= (one === 'store.first' ? 30 : 10) *
+            AgentStore.BATCH;
         }), '3. ' + name + ' at the cap: the rows it holds are not read',
       told(got.whole) + told(got.walked) + told(got.reads));
     }

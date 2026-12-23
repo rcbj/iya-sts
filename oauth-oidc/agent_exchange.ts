@@ -63,6 +63,7 @@ import bunyan = require('bunyan');
 import agentProjection = require('../common/agent_projection');
 import agentIssuance = require('../common/agent_issuance');
 import agentCorrelation = require('../common/agent_correlation');
+import TokenParty = require('../common/token_party');
 
 const log = bunyan.createLogger({
   name: 'sts-agent-exchange',
@@ -212,10 +213,9 @@ class AgentExchange {
     log.debug("Entering AgentExchange.beganWith().");
     const party = require('../common/agent_delegations').AgentDelegations
       .party;
-    const person = this.text(token.username) || this.text(token.sub);
+    const about = TokenParty.dnOf(TokenParty.of(token));
     const first = party(require('./agent_renewal').root(relationshipId));
-    const named = person ? party(require('../common/delegation_policy')
-      .canonicalParty(person, false)) : null;
+    const named = about ? party(about) : null;
     const out = !!first && !!named && first.identity === named.identity;
     log.debug("Leaving AgentExchange.beganWith(). " + out);
     return out;

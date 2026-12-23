@@ -5190,6 +5190,7 @@ export = {
   approvalPolicyOf: slot.forward('approvalPolicyOf'),
   anyClient: slot.forward('anyClient'),
   person: slot.forward('person'),
+  applicationDn: slot.forward('applicationDn'),
   principal: slot.forward('principal'),
   evidenceSubject: slot.forward('evidenceSubject'),
   evidenceRefusal: slot.forward('evidenceRefusal'),

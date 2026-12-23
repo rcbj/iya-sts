@@ -749,12 +749,13 @@ class AgentHosts {
    * session ids are not in it.
    *
    * @param row - the stored host
+   * @param counted - false to leave the counters 0
    * @returns a copy
    */
-  private view(row: HostRow): HostView {
+  private view(row: HostRow, counted: boolean = true): HostView {
     const { log } = this.deps;
     log.debug("Entering AgentHosts.view().");
-    const counts = this.countsOf(row.id);
+    const counts = counted ? this.countsOf(row.id) : { live: 0, ended: 0 };
     const out = {
       id: row.id,
       displayName: row.displayName,
@@ -1180,9 +1181,11 @@ class AgentHosts {
    * One host. An unknown id is a refusal, not a live record.
    *
    * @param idIn - the host id
+   * @param counted - false on a request, which leaves `live` and `unique` 0:
+   *   counting them reads every session of the host
    * @returns the host, or a refusal
    */
-  get(idIn: unknown): HostOk | Refused {
+  get(idIn: unknown, counted: boolean = true): HostOk | Refused {
     const { log } = this.deps;
     log.debug("Entering AgentHosts.get().");
     const id = this.text(idIn);
@@ -1197,7 +1200,7 @@ class AgentHosts {
       log.debug("Leaving AgentHosts.get(). Missing.");
       return refused;
     }
-    const out = { ok: true as const, host: this.view(row) };
+    const out = { ok: true as const, host: this.view(row, counted) };
     log.debug("Leaving AgentHosts.get().");
     return out;
   }

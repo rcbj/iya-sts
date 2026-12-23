@@ -3309,7 +3309,8 @@ function noteUsernameIndexPut(stored, hadNames, wasCurrent) {
 //
 // So the clock is PER CONTAINER: a write records the version against every
 // ancestor of the DN it landed on, and a listing of `ou=policies` is current
-// until something is written under `ou=policies`. Creating five thousand people
+// until something is written under `ou=policies`, and is then brought up to
+// date by that entry alone (`currentListing()`, #3028). Creating five thousand people
 // bumps `ou=users` and the realm root five thousand times and does not touch
 // the policy container once.
 //
@@ -3361,15 +3362,62 @@ function noteAgentIndexTouched(key) {
   log.debug("Leaving noteAgentIndexTouched().");
 }
 
+// One entry under a container that has a listing was written. The listing is
+// brought up to date by it at the next read (`currentListing()`), so a write
+// under `ou=applications` costs that entry and not a walk of the directory.
+function noteListingChange(listings, container, key) {
+  log.debug("Entering noteListingChange().");
+  const held = listings.get(container);
+  if (held) {
+    held.changed.add(key);
+    if (held.changed.size > LdapProperties.MAX_LISTING_CHANGES) {
+      listings.delete(container);
+    }
+  }
+  log.debug("Leaving noteListingChange().");
+}
+
+// The rows of a listing, with the entries written since it was read taken
+// from the store again. Null when a write since then did not say where, and
+// the container is walked. The array handed out is not changed afterwards.
+function currentListing(held, version, everywhere) {
+  log.debug("Entering currentListing().");
+  if (!held || everywhere > held.version) {
+    log.debug("Leaving currentListing(). To be walked.");
+    return null;
+  }
+  if (held.version !== version) {
+    let moved = false;
+    held.changed.forEach(function (key) {
+      const stored = entries.get(key);
+      if (stored !== held.byKey.get(key)) {
+        moved = true;
+        if (stored) {
+          held.byKey.set(key, stored);
+        } else {
+          held.byKey.delete(key);
+        }
+      }
+    });
+    held.changed.clear();
+    held.rows = moved ? Array.from(held.byKey.values()) : held.rows;
+    held.version = version;
+  }
+  log.debug("Leaving currentListing(). " + held.rows.length);
+  return held.rows;
+}
+
 function noteWriteUnder(dn) {
   log.debug("Entering noteWriteUnder().");
   const clock = subtreeClocks();
-  let key = normalizeDn(dn);
+  const written = normalizeDn(dn);
+  let key = written;
   noteAgentIndexTouched(key);
   let comma = key.indexOf(',');
   while (comma >= 0) {
     key = key.slice(comma + 1);
     clock.containers.set(key, directoryVersion);
+    noteListingChange(clock.listings, key, written);
     comma = key.indexOf(',');
   }
   log.debug("Leaving noteWriteUnder().");
@@ -3433,24 +3481,28 @@ function entriesUnder(containerDn) {
   }
   const clock = subtreeClocks();
   const version = subtreeVersion(containerDn);
-  const hit = clock.listings.get(key);
-  if (hit && hit.version === version) {
+  const kept = currentListing(clock.listings.get(key), version,
+                              clock.everywhere);
+  if (kept) {
     listingCount.hit();
-    log.debug('Leaving entriesUnder(). ' + hit.rows.length + ' cached row(s).');
-    return hit.rows;
+    log.debug('Leaving entriesUnder(). ' + kept.length + ' cached row(s).');
+    return kept;
   }
   listingCount.miss();
-  const rows = [];
+  const byKey = new Map();
   eachResidentEntry(function (stored) {
-    if (isUnder(stored.dn, containerDn) && normalizeDn(stored.dn) !== key) {
-      rows.push(stored);
+    const at = normalizeDn(stored.dn);
+    if (at !== key && isUnder(stored.dn, containerDn)) {
+      byKey.set(at, stored);
     }
   });
+  const rows = Array.from(byKey.values());
   if (!clock.listings.has(key)) {
     cacheRegistry.makeRoom(clock.listings, MAX_SUBTREE_LISTINGS,
                            { counter: listingCount });
   }
-  clock.listings.set(key, { version: version, rows: rows });
+  clock.listings.set(key, { version: version, rows: rows, byKey: byKey,
+                            changed: new Set() });
   log.debug('Leaving entriesUnder(). ' + rows.length + ' row(s), walked.');
   return rows;
 }
@@ -3510,11 +3562,12 @@ function countUnderContainer(containerDn) {
       return counted;
     }
   }
-  const held = subtreeClocks().listings.get(key);
-  if (held && held.version === subtreeVersion(containerDn)) {
-    log.debug('Leaving countUnderContainer(). ' + held.rows.length +
+  const held = currentListing(subtreeClocks().listings.get(key),
+    subtreeVersion(containerDn), subtreeClocks().everywhere);
+  if (held) {
+    log.debug('Leaving countUnderContainer(). ' + held.length +
               ', the cached listing.');
-    return held.rows.length;
+    return held.length;
   }
   const suffix = ',' + key;
   let n = 0;
@@ -36560,8 +36613,8 @@ function describeDirectoryCaches() {
     bound: 'Enforced: ' + MAX_SUBTREE_LISTINGS + ' container listings per ' +
       'realm, the oldest dropped and walked again when next asked for.',
     lifetime: function () {
-      return 'Until an entry under the container is added, removed or ' +
-        'written without naming where; one entry per container listed.';
+      return 'Until something is written without naming where. An entry ' +
+        'written under the container is read again on its own.';
     },
     entries: function () {
       const out = [];
@@ -36572,7 +36625,7 @@ function describeDirectoryCaches() {
             key: container + ' (' + held.rows.length + ' entries)',
             validUntil: null,
             valid: inRealmById(id, function () {
-              return held.version === subtreeVersion(container);
+              return held.version >= clock.everywhere;
             }),
             basis: 'subtree version'
           });

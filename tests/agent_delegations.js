@@ -22,9 +22,9 @@
 //   8. intersection returns the overlap or refuses;
 //   9. a scope the delegator no longer holds is refused at use;
 //  10. the internal map evicts dead rows and keeps a live one;
-//  11. an issuance decision requires that one direction, then the
-//      overlap. A party that is not an agent leaves the decision as
-//      the policy built it.
+//  11. which text is an agent: the exchange policy's answer is the same for
+//      one and for anybody else, the agent policies being asked after it.
+//      What an agent has is that one direction's hop, then the overlap.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -845,58 +845,57 @@ function policyHook(t) {
     }
   });
 
+  // The exchange policy's own answer, whoever the parties are.
+  function unchanged(what) {
+    log.debug('Entering unchanged().');
+    [{ actor: 'payroll-client' }, { actor: urnA }, { actor: dnA },
+      { subject: urnA, actor: urnB }].forEach(function (one) {
+      const decision = policy.decide(Object.assign({
+        protocol: 'OAuth 2.0', subject: 'alice', targets: ['aud'],
+        targetKind: 'audience' }, one));
+      t.check(decision.allowed === (verdict === 'allow') &&
+        decision.enforced === false && codeOf(decision) === '' &&
+        !Object.prototype.hasOwnProperty.call(decision, 'scopes'),
+      what, JSON.stringify([one, decision]));
+    });
+    log.debug('Leaving unchanged().');
+  }
+
+  // One hop as an issuance reads it: live in that direction, then the
+  // overlap with what is asked.
   function ask(extra) {
     log.debug('Entering ask().');
-    const decision = policy.decide(Object.assign({
-      protocol: 'OAuth 2.0',
-      actor: 'payroll-client',
-      subject: 'alice',
-      targets: ['aud'],
-      targetKind: 'audience'
-    }, extra || {}));
+    const asked = Object.assign({ subject: personDn }, extra);
+    const hop = delegations.live(asked.subject, asked.actor);
+    const lists = Object.assign({}, asked);
+    delete lists.subject;
+    delete lists.actor;
+    const hit = hop.ok === true
+      ? delegations.intersect(hop.relationship, lists) : hop;
     log.debug('Leaving ask().');
-    return decision;
+    return hit.ok === true ? Object.assign({ hop: hop.relationship.id }, hit)
+      : hit;
   }
 
-  function plain(decision, what) {
-    log.debug('Entering plain().');
-    t.check(decision.allowed === true && decision.enforced === false &&
-      !Object.prototype.hasOwnProperty.call(decision, 'scopes') &&
-      !Object.prototype.hasOwnProperty.call(decision, 'delegation') &&
-      !Object.prototype.hasOwnProperty.call(decision, 'approval') &&
-      codeOf(decision) === '',
-      what, JSON.stringify(decision));
-    log.debug('Leaving plain().');
-  }
-
-  function refused(decision, code, sentence, what) {
+  function refused(answer, code, sentence, what) {
     log.debug('Entering refused().');
-    t.check(decision.allowed === false && decision.enforced === true &&
-      !Object.prototype.hasOwnProperty.call(decision, 'scopes') &&
-      codeOf(decision) === code && decision.why === sentence &&
-      clean(decision),
-      what, JSON.stringify(decision));
+    expect(t, answer, code, sentence, what);
     log.debug('Leaving refused().');
   }
 
-  const asked = {
-    scopes: ['payroll.read'],
-    heldScopes: ['payroll.read']
-  };
-  plain(ask(asked),
-    '11. a client id is not an agent, so the decision is unchanged');
-  plain(ask(Object.assign({ actor: idA }, asked)),
-    '11. a bare UUID equal to an agent id is not an agent');
-  plain(ask(Object.assign({ actor: secret }, asked)),
-    '11. ou=secret-agents is not an agent');
-  plain(ask(Object.assign({ actor: smith }, asked)),
-    '11. ou=agentsmith is not an agent');
-  plain(ask(Object.assign({ actor: nested }, asked)),
-    '11. a person under ou=agents is not an agent');
-  plain(ask(Object.assign({
-    actor: 'urn:uuid:00000000-0000-4000-8000-0000000000aa'
-  }, asked)),
-    '11. a urn the register does not hold is not an agent');
+  [['payroll-client', false, 'a client id is not an agent'],
+    [idA, false, 'a bare UUID equal to an agent id is not an agent'],
+    [secret, false, 'ou=secret-agents is not an agent'],
+    [smith, false, 'ou=agentsmith is not an agent'],
+    [nested, false, 'a person under ou=agents is not an agent'],
+    ['urn:uuid:00000000-0000-4000-8000-0000000000aa', false,
+      'a urn the register does not hold is not an agent'],
+    [urnA, true, 'a urn the register holds is an agent'],
+    [dnA, true, 'and so is a DN directly under ou=agents']
+  ].forEach(function (one) {
+    t.check(policy.agentParty(one[0]) === one[1], '11. ' + one[2], one[0]);
+  });
+  unchanged('11. the exchange policy says the same of an agent');
   refused(ask({ actor: urnA, scopes: ['payroll.read'] }),
     DIRECTION_CODE, DIRECTION,
     '11. a registered agent with no hop is refused');
@@ -924,44 +923,16 @@ function policyHook(t) {
     if (parent.ok === true) {
       parentId = parent.relationship.id;
     }
-    const allowed = ask({
-      subject: 'alice',
-      actor: urnA,
-      scopes: ['payroll.read']
+    const allowed = ask({ actor: urnA, scopes: ['payroll.read'] });
+    t.check(allowed.ok === true && allowed.hop === parentId &&
+      allowed.scopes.join(',') === 'payroll.read' && clean(allowed),
+      '11. the allowed scope is the overlap', JSON.stringify(allowed));
+    [dnA, urnA.toUpperCase()].forEach(function (one) {
+      const same = ask({ actor: one, scopes: ['payroll.read'] });
+      t.check(same.ok === true && same.hop === parentId,
+        '11. the agent DN, and the urn in either case, is the same hop',
+        JSON.stringify([one, same]));
     });
-    t.check(parent.ok === true && allowed.allowed === true &&
-      allowed.enforced === false && allowed.authority === undefined &&
-      allowed.scopes.join(',') === 'payroll.read' &&
-      allowed.audiences === undefined &&
-      allowed.delegation === parentId && allowed.approval === 'none' &&
-      clean(allowed),
-      '11. the allowed scope is the overlap, and the target is not ' +
-        'an audience',
-      JSON.stringify(allowed));
-    const byDn = ask({ actor: dnA, scopes: ['payroll.read'] });
-    t.check(byDn.allowed === true && byDn.delegation === parentId &&
-      byDn.scopes.join(',') === 'payroll.read',
-      '11. the agent DN is the same hop as the urn',
-      JSON.stringify(byDn));
-    const folded = ask({
-      actor: urnA.toUpperCase(),
-      scopes: ['payroll.read']
-    });
-    t.check(folded.allowed === true && folded.delegation === parentId,
-      '11. the urn is the same hop in either case',
-      JSON.stringify(folded));
-    const implied = policy.decide({
-      protocol: 'OAuth 2.0',
-      subject: 'alice',
-      actor: urnA,
-      targets: ['https://not-the-audience.example'],
-      targetKind: 'audience'
-    });
-    t.check(implied.allowed === true &&
-      implied.scopes.join(',') === 'payroll.read' &&
-      implied.audiences === undefined,
-      '11. an omitted scope is the relationship\'s scope',
-      JSON.stringify(implied));
     refused(ask({ actor: urnA, scopes: ['payroll.pay'] }),
       EMPTY_CODE, EMPTY,
       '11. payroll.pay does not overlap payroll.read');
@@ -982,18 +953,17 @@ function policyHook(t) {
       scopes: ['payroll.read'],
       audiences: [audience]
     });
-    t.check(namedAudience.allowed === true &&
+    t.check(namedAudience.ok === true &&
       namedAudience.audiences.join(',') === audience &&
       namedAudience.scopes.join(',') === 'payroll.read',
       '11. a named audience is the overlap',
       JSON.stringify(namedAudience));
     refused(ask({
       subject: urnA,
-      actor: 'alice',
-      scopes: ['payroll.read'],
-      act: { sub: personDn, actor: urnA }
+      actor: personDn,
+      scopes: ['payroll.read']
     }), DIRECTION_CODE, DIRECTION,
-      '11. the reverse is refused, and an act chain is not the grant');
+      '11. the reverse is refused');
     refused(ask({ actor: urnB, scopes: ['payroll.read'] }),
       DIRECTION_CODE, DIRECTION,
       '11. the parent hop does not cover a skipped delegate');
@@ -1005,15 +975,7 @@ function policyHook(t) {
       '11. a client id is not the agent on the other side of the hop');
 
     verdict = 'deny';
-    const soft = ask({ actor: urnA, scopes: ['payroll.read'] });
-    t.check(soft.allowed === false && soft.enforced === false &&
-      soft.refusal === 'policy' && codeOf(soft) === '' &&
-      !Object.prototype.hasOwnProperty.call(soft, 'scopes'),
-      '11. a live hop does not overturn a policy refusal',
-      JSON.stringify(soft));
-    refused(ask({ actor: urnA, scopes: ['payroll.pay'] }),
-      EMPTY_CODE, EMPTY,
-      '11. an empty overlap is enforced even when the policy refused');
+    unchanged('11. and nor does an agent change a refusal of its');
     verdict = 'allow';
 
     const child = delegations.grant({
@@ -1034,8 +996,8 @@ function policyHook(t) {
       actor: urnB,
       scopes: ['payroll.read']
     });
-    t.check(child.ok === true && forward.allowed === true &&
-      forward.delegation === childId &&
+    t.check(child.ok === true && forward.ok === true &&
+      forward.hop === childId &&
       forward.scopes.join(',') === 'payroll.read',
       '11. the child hop is allowed in that direction',
       JSON.stringify(forward));
@@ -1075,7 +1037,7 @@ function policyHook(t) {
       actor: urnB,
       scopes: ['payroll.read']
     });
-    t.check(again.allowed === true && again.delegation === childId,
+    t.check(again.ok === true && again.hop === childId,
       '11. the resumed relationship is live again',
       JSON.stringify(again));
 

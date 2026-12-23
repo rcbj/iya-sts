@@ -66,7 +66,7 @@ const DEFAULT_CAP = 100000;
 const EVENT_CAP = 1000;
 
 /** How many of the oldest rows a full realm looks at to make room. */
-const LOOKED_AT = 500;
+const LOOKED_AT = 300;
 
 /** And at how many sessions, each of which may have `EVENT_CAP` events. */
 const IDS_AT = 100;
@@ -660,7 +660,9 @@ class AgentCorrelation {
         const event = { kind: kind,
                         ref: JWT.test(text) && text.length >= 64
                           ? '[redacted]' : text };
-        const known = store.keys(eventKey(key, event)).some(
+        // The first of them is the oldest: one row is read, however often
+        // the event was recorded before it settled.
+        const known = store.first(eventKey(key, event), 1).some(
           function (one): boolean {
             const row = store.get(one);
             return !!row && row.at + SETTLED_MS <= at;
@@ -689,14 +691,10 @@ class AgentCorrelation {
   private trim(id: string): void {
     log.debug("Entering AgentCorrelation.trim().");
     const { store } = this.deps;
-    const keys = store.keys('of:' + id);
-    if (keys.length > EVENT_CAP) {
-      keys.map(function (key) {
-        return { key: key, at: (store.get(key) || { at: 0 }).at };
-      }).sort(function (a, b): number {
-        return a.at - b.at || (a.key < b.key ? -1 : 1);
-      }).slice(0, keys.length - EVENT_CAP).forEach(function (one): void {
-        store.remove(one.key);
+    const over = store.count('of:' + id) - EVENT_CAP;
+    if (over > 0) {
+      store.first('of:' + id, over).forEach(function (key): void {
+        store.remove(key);
       });
     }
     log.debug("Leaving AgentCorrelation.trim().");

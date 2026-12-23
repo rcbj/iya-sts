@@ -118,6 +118,10 @@ kept with its reason and the policy's revision, and read at
 A remote PEP's edge PDP never decides an agent: it sends the question to the
 service, and refuses when the service cannot answer.
 
+**An application can delegate to an agent as a person can.** The agent
+exchanges the application's own token, and the delegation used is always the
+one made by the party that token is about.
+
 **The same policy decides an agent's tokens**, with one built into the service
 that holds an agent to its delegation: every issue, renewal and use, in every
 grant, GNAP and WS-Trust. A hold, a denial by the policy, a HIGH risk or a

@@ -2156,6 +2156,14 @@ slower cache and never a wrong answer. Only the two writers on the hot path
 (`putEntry()` and `applyVcAttributes()`) are annotated at all; the other
 twenty-eight behave exactly as they did.
 
+**A write that names its DN costs a kept listing that entry, and no walk**
+(#3028, 2026-12-23): `noteWriteUnder()` notes the key on each ancestor's
+listing and `currentListing()` takes it from the store at the next read. Every
+token request writes an application's counter, so until then every one walked
+the whole realm, its agents and delegations included. It holds because a
+`touchDirectory(dn)` is about that one entry: a writer that changes several
+touches each, or names none.
+
 Only ANCESTORS are recorded, never the DN written to: `subtreeVersion()` is only
 ever asked about containers, and recording leaves would put one key in that map
 per entry in the directory for nothing.
