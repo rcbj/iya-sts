@@ -237,5 +237,6 @@ module.exports = {
   name: 'agent_token_units',
   describe: 'many token requests of one agent at once write no row in ' +
             'common, so none is rolled back over another (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('read=read,openid=read',
+    run)
 };

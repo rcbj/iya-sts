@@ -1138,6 +1138,29 @@ function longLists(t) {
       delegate: AGENT_B, sponsor: SPONSOR, [name]: lists[name](65) }),
     LONG_CODE, LONG, '12. 65 ' + name + ' passed on');
   });
+  // grant() itself refuses, whatever the policy would say: here it permits
+  // everything, and a list of 64 is stored.
+  const open = function () {
+    const one = engine();
+    one.top = grant(one.eng, { depth: 2, delegates: [AGENT_B] }).relationship;
+    one.eng.judge = () => ({ ok: true, kept: [{}], dropped: [] });
+    return one;
+  };
+  Object.keys(lists).forEach(function (name) {
+    [false, true].forEach(function (passed) {
+      const one = open();
+      const what = name + (passed ? ' passed on' : '');
+      const before = one.store.stats.writes;
+      const got = grant(one.eng, Object.assign({ [name]: lists[name](65) },
+        passed ? { parent: one.top.id, delegator: AGENT_A, delegate: AGENT_B }
+          : { delegate: AGENT_C }));
+      expect(t, got, LONG_CODE, LONG, '12. grant() refuses 65 ' + what);
+      t.equal(one.store.stats.writes, before,
+        '12. and stores nothing: ' + what);
+    });
+  });
+  t.equal(grant(open().eng, { delegate: AGENT_C, scopes: words(64) }).ok,
+    true, '12. which that policy lets through at 64');
   expect(t, grant(eng, { delegate: AGENT_C, resources: ['x'.repeat(1025)] }),
     LONG_CODE, LONG, '12. one value that is too long');
   const most = grant(eng, { delegate: AGENT_C, scopes: words(64),

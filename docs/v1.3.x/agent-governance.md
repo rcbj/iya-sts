@@ -158,6 +158,8 @@ agent suspended for `seconds` (5 unless you say, at most 30) and restores it.
 The doors are the token endpoint, introspection and AuthZEN. The record holds
 who ran it, when, the time to the first refusal at each door and the longest.
 The times are those of the node that ran the drill.
+A door that already refused the agent before the drill is not measured and
+not listed: AuthZEN refuses an agent that has no live session.
 
 One drill of an agent runs at a time, on any node. Only what the drill took is
 given back: an agent somebody stopped meanwhile stays stopped, and a

@@ -79,7 +79,7 @@ const log = require('bunyan').createLogger({ name: 'agents',
   level: process.env.LOG_LEVEL || 'info' });
 
 const NAME_OWNER = 'Name an owner. The owner is a person.';
-const NAME_SPONSOR = 'Name a sponsor. The sponsor is a person.';
+const NAME_SPONSOR = 'Name a sponsor. The sponsor is one person.';
 const NOT_OWNER = 'The owner is not a person, a group, or an ' +
   'application in this realm.';
 const NOT_SPONSOR = 'The sponsor is one enabled person in this realm.';
@@ -121,8 +121,8 @@ const CRED_ACT = 'That credential act is not allowed from the ' +
 const NOT_ACTIVE_CRED = 'That credential cannot be activated while ' +
   'the agent is not active.';
 const OPERATOR = 'An operator cannot change the owner, the deputy, the ' +
-  'sponsor, the operators, or what the agent may never do or needs an ' +
-  'approval for.';
+  'sponsor, the operators, or what the agent may never do, needs an ' +
+  'approval for or is stopped for.';
 const CANNOT_DELEGATE = 'A restricted agent cannot delegate further.';
 const CLIENT_BLOCKED = 'That OAuth client credential is suspended or ' +
   'revoked.';
@@ -1441,11 +1441,12 @@ async function sections(t, alice, bob, stamp) {
 
     const lockName = 'agt-lock-' + stamp;
     const madeLock = userOf(lockName);
-    const locked = make(lockName, lockName, {
+    // Another sponsor: one who leaves suspends the agent.
+    const locked = make(lockName, alice, {
       purpose: 'lock ' + stamp });
     const lockedId = locked.agent.id;
     move(lockedId, 'activate');
-    const otherLocked = make(lockName, lockName, {
+    const otherLocked = make(lockName, alice, {
       purpose: 'lock-revoke ' + stamp });
     const accounts = require('../common/account_state');
     const off = accounts.setDisabled(lockName, true, {

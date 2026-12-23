@@ -313,6 +313,8 @@ async function drills(t, k) {
     const w = world.ready(k);
     if (state === 'restricted') {
       world.must(k.agents.act('restrict', { id: w.agent.id }, ADMIN), 'act');
+      // That ended its session, and AuthZEN asks for a live one.
+      world.session(k, w.agent.urn, w.relationship);
     }
     const before = shape(k, w);
     const both = await Promise.all([1, 2].map(() => k.agents.act('runDrill',
