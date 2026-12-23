@@ -3,12 +3,11 @@
 
 'use strict';
 //
-// portal/portal_agent_approvals.ts — APPROVAL TASKS AND NOTIFICATIONS
-// (#3028).
+// portal/portal_agent_approvals.ts — APPROVAL TASKS (#3028).
 //
-// Two lists, not one page and not CIBA. `/portal/agent-approvals` is
-// the work waiting for the signed-in person. `/portal/agent-notifications`
-// is what they are told. Each page is twenty rows, the same size as
+// `/portal/agent-approvals` is the work waiting for the signed-in
+// person. What they were told is `portal_agent_notices.ts`. A page is
+// twenty rows, the same size as
 // Resources I own (`PortalProperties.PER_PAGE`). CIBA stays on
 // `/portal/ciba`. AuthZEN access requests stay on
 // `/portal/access-requests`.
@@ -69,12 +68,10 @@ function querySchema(operationId: string): Json {
 }
 
 /**
- * The approval tasks and the notifications of the signed-in person
- * (#3028). Each list is its own account operation.
+ * The approval tasks of the signed-in person (#3028).
  */
 class PortalAgentApprovals {
   private readonly tasks: ApprovalRow[] = [];
-  private readonly notices: ApprovalRow[] = [];
 
   /**
    * Builds the module over its logger.
@@ -104,7 +101,7 @@ class PortalAgentApprovals {
    * subject is not stored: it would match a caller the gate did not
    * resolve.
    *
-   * @param list - the tasks or the notices
+   * @param list - the tasks
    * @param subject - the username or the token subject
    * @param fields - `id` and `summary`, when the caller has them
    * @returns the row that was kept, or an empty row
@@ -143,21 +140,6 @@ class PortalAgentApprovals {
     log.debug("Entering PortalAgentApprovals.recordTask().");
     const row = this.keep(this.tasks, subject, fields || {});
     log.debug("Leaving PortalAgentApprovals.recordTask().");
-    return row;
-  }
-
-  /**
-   * Records one notification for a person. Not an HTTP door.
-   *
-   * @param subject - the username or the token subject
-   * @param fields - `id` and `summary`
-   * @returns the row
-   */
-  recordNotice(subject: string, fields: Json): ApprovalRow {
-    const { log } = this.deps;
-    log.debug("Entering PortalAgentApprovals.recordNotice().");
-    const row = this.keep(this.notices, subject, fields || {});
-    log.debug("Leaving PortalAgentApprovals.recordNotice().");
     return row;
   }
 
@@ -253,7 +235,7 @@ class PortalAgentApprovals {
   /**
    * One page of the rows that name this person, and nobody else.
    *
-   * @param kind - `tasks` or `notices`
+   * @param kind - `tasks`
    * @param caller - the signed-in person
    * @param query - `page`
    * @returns `{ kind, rows, paging }`
@@ -264,10 +246,9 @@ class PortalAgentApprovals {
     log.debug("Entering PortalAgentApprovals.page(). " + kind);
     const username = caller ? String(caller.username || '') : '';
     const sub = caller ? String(caller.sub || '') : '';
-    const source = kind === 'notices' ? this.notices : this.tasks;
     let mine: ApprovalRow[] = [];
     if (username || sub) {
-      mine = source.filter(function (row: ApprovalRow): boolean {
+      mine = this.tasks.filter(function (row: ApprovalRow): boolean {
         return row.subject === username ||
           (sub !== '' && row.subject === sub);
       });
@@ -307,17 +288,6 @@ class PortalAgentApprovals {
             (req && req.query) || {};
           return ctx.json(res, 200,
             self.page('tasks', caller, query));
-        } },
-      { method: 'GET', path: ctx.BASE + '/agent-notifications',
-        operationId: 'getAgentNotifications',
-        tag: 'Notifications', access: 'person',
-        mirrors: 'GET ' + ctx.PORTAL + '/agent-notifications',
-        query: querySchema('getAgentNotifications'),
-        handler: function (req, res, caller, input): unknown {
-          const query = (input && input.query) ||
-            (req && req.query) || {};
-          return ctx.json(res, 200,
-            self.page('notices', caller, query));
         } }
     ];
     log.debug("Leaving PortalAgentApprovals.accountOperations().");
@@ -334,7 +304,7 @@ const slot = new InstanceSlot<PortalAgentApprovals>(
 slot.buildNowUnlessDeferred();
 
 /**
- * Approval tasks and notifications for the signed-in person (#3028).
+ * Approval tasks for the signed-in person (#3028).
  * @namespace
  */
 export = {

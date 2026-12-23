@@ -292,6 +292,10 @@ const GLOBAL_MINTED = {
   // carries nothing else of theirs.
   'agents.hosts': 'the agent hosts of a realm',
   'agents.holds': 'the restriction holds on a realm\'s agent hosts',
+  // A notice about one, for the person and the administrators, each of whom
+  // reads it in the cell they are homed in and not where the hold was
+  // placed. It carries what the hold does, and who acted.
+  'agents.notices': 'what a realm\'s people were told about their agents',
   // An execution session terminated in one cell must stop its tokens in
   // every cell, and a token bound at one audience is bound at all of them.
   // Both rows are ids and an audience. What a session was FOR names a

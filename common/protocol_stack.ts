@@ -366,6 +366,7 @@ class ProtocolStack {
     // hold placed before a restart would be gone after it.
     require('./agent_hosts');
     require('./agent_holds');
+    require('./agent_notices');
     require('./agent_evidence_mail');
     // Their execution sessions, what each exchange is bound to and what
     // happened in each session, for the same reason.
@@ -636,6 +637,9 @@ class ProtocolStack {
     this.build('portal/portal_agent_approvals',
                require('../portal/portal_agent_approvals'),
                'PortalAgentApprovals');
+    this.build('portal/portal_agent_notices',
+               require('../portal/portal_agent_notices'),
+               'PortalAgentNotices');
     this.build('portal/portal_agent_hosts',
                require('../portal/portal_agent_hosts'),
                'PortalAgentHosts');

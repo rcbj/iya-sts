@@ -1294,6 +1294,8 @@ const ACTIONS = [
     label: 'An agent was held on a host' },
   { action: 'agent.hold.restored', category: 'admin',
     label: 'An agent hold was lifted' },
+  { action: 'agent.notice.failed', category: 'admin',
+    label: 'Somebody was not told about an agent hold' },
   { action: 'agent.session.administration.refused', category: 'admin',
     label: 'A write to an agent session was refused' },
   { action: 'agent.host.administration.refused', category: 'admin',

@@ -33779,6 +33779,9 @@ function forgetPersonHoldings(name, dn, door, also) {
     { what: 'mail preferences', act: function () {
       require('../common/mail').forgetPerson(name);
     } },
+    { what: 'agent notices', act: function () {
+      require('../common/agent_notices').forgetPerson(dn);
+    } },
     { what: 'federation blocks', act: function () {
       const federations = require('../federation/federation').list()
         .map(function (one) {
