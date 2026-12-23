@@ -12,10 +12,11 @@
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use serde_json::Value as Json;
 use sts_core::mode::Mode;
 use sts_core::realm::{self, RealmRegistry};
 use sts_core::realm_lifecycle::RealmLifecycle;
-use sts_core::realm_store::StoreHandles;
+use sts_core::realm_store::{RealmMap, StoreHandles};
 use sts_core::settings::Settings;
 use sts_core::unit::Around;
 use sts_directory::Directory;
@@ -24,6 +25,7 @@ use sts_mgmt_api::setup::{Answered, Retiring};
 use sts_store::persistence::{MemoryDirectory, Persistence};
 
 use crate::admin_api::{LiveDir, RegisterParts, Registers};
+use crate::serial_turn::{self, SerialTurn};
 
 /// A socket of a family's own, bound by `SocketOwners` and never by a
 /// constructor: binding can fail, and a failure is the family's to report.
@@ -129,9 +131,13 @@ pub struct FamilyDeps {
     /// The issuance policy and the registers it reads, which the token
     /// endpoint asks too: one copy of the directory for both.
     pub policies: Arc<crate::family_kerberos::policy::Policies>,
+    /// What is counted of every decision, and who numbers a policy change.
+    pub watch: Arc<crate::policy_watch::PolicyWatch>,
     /// The claims one node of the cluster at a time may hold.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     pub oauth: Arc<crate::oauth::OAuthStack>,
+    /// The realms' signing keys, with their certificates.
+    pub certifier: Arc<crate::key_certification::Certifier>,
     pub sessions: Arc<sts_authn::Sessions>,
     /// The sign-in screen's logic, for a door that answers one.
     pub signin: Arc<sts_authn_api::flow::SignIn>,
@@ -147,6 +153,10 @@ pub struct FamilyDeps {
     pub logout: Arc<sts_logout::Logout>,
     /// Where SAML 2.0 says whom a sign-out tells.
     pub logout_saml2: Arc<sts_logout::wiring::Saml2Slot>,
+    /// And federation's, filled by its family.
+    pub logout_federation: Arc<sts_logout::wiring::FederationSlot>,
+    /// Where the sign-in asks whether a session may start.
+    pub signin_gate: Arc<crate::family_issuance::SignInGateSlot>,
     /// Where a metadata document written on an application's page goes.
     pub application_documents: Arc<crate::application_documents::DocumentSlot>,
     pub saml: Arc<crate::saml::SamlStack>,
@@ -159,6 +169,8 @@ pub struct FamilyDeps {
     pub selected: crate::family_oid4vc::SelectedClaims,
     /// Who else holds something in a person's name.
     pub forgetters: sts_registers::cascade::Forgetters,
+    /// The transaction registry, asked before a marked operation.
+    pub transactions: Arc<sts_transactions::Transactions>,
     /// Certificate trust, and the one way out (`outbound`).
     pub trust: Arc<crate::trust::Trust>,
     /// Whether several nodes share the store.
@@ -208,7 +220,7 @@ impl Door {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn refresh(&self) {
         let _one = self.one.lock().unwrap_or_else(PoisonError::into_inner);
-        self.dir.reload();
+        self.dir.refresh();
     }
 
     /// Reads the ambient realm's directory; `None` where the realm has
@@ -225,10 +237,11 @@ impl Door {
     /// An operation that also waits for a name takes this FIRST ([`Names`]):
     /// whoever has the name may be waiting for this.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn turn(&self) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+    pub fn turn(&self) -> Option<Arc<dyn sts_core::unit::Turn>> {
         let serial = &self.serial;
-        sts_core::unit::hold_once(Arc::as_ptr(serial) as usize, || {
-            serial.clone().blocking_lock_owned()
+        sts_core::unit::hold_turn(serial_turn::at(serial), || {
+            let one = serial.clone().blocking_lock_owned();
+            SerialTurn::new(self.dir.clone(), serial.clone(), one)
         })
     }
 
@@ -373,6 +386,10 @@ pub struct Shared {
     pub names: Names,
     /// Filled by OpenID4VC, for the portal's own wallet page.
     pub(crate) wallet: OnceLock<crate::family_oid4vc::wallet::Wallet>,
+    /// The accounts a partner's Shared Signals said are not to be let in
+    /// through it (`federation.signalBlocks`): that family's store, which
+    /// federation reads. Unset until the family declares it.
+    pub partner_blocks: OnceLock<RealmMap<Json>>,
 }
 
 impl Shared {
@@ -388,6 +405,7 @@ impl Shared {
             persistence: deps.persistence.clone(),
             live: deps.live.clone(),
             audit: deps.audit.clone(),
+            trust: deps.trust.door.clone(),
             forgetters: deps.forgetters.clone(),
             gnap: deps.oauth.gnap.clone(),
         });
@@ -399,8 +417,16 @@ impl Shared {
             &deps.registry,
             &deps.audit,
             &registers,
+            &deps.watch,
         ));
         deps.lifecycle.forgotten_by(&engines.store);
+        deps.watch.number(crate::policy_watch::Numbering {
+            store: engines.store.clone(),
+            door: door.clone(),
+            persistence: deps.persistence.clone(),
+            claims: deps.claims.clone(),
+            threads: deps.threads.clone(),
+        });
         let access = crate::family_gate::Access::new(&engines);
         let issuance =
             crate::family_issuance::Issuance::new(&deps, &registers, engines);
@@ -412,19 +438,22 @@ impl Shared {
             issuance,
             names: Names::default(),
             wallet: OnceLock::new(),
+            partner_blocks: OnceLock::new(),
         });
         let seen =
             Arc::new(crate::sightings::ApplicationSightings(shared.clone()));
         if shared.deps.oauth.tokens.sightings.set(seen).is_err() {
             tracing::debug!("the token endpoint writes its clients already");
         }
+        shared.deps.signin_gate.set(&shared);
         shared
     }
 
     /// Runs a request's work on the blocking pool, where it may wait: for
     /// [`Door::act`], and for what is asynchronous. What is the request's
-    /// goes with it: its unit of work, its realm, its call-log row, and
-    /// `address`, which its audit rows carry. The copy is brought up to
+    /// goes with it: its unit of work, its realm, its call-log row, the
+    /// exchange its transaction identifier is settled in, and `address`,
+    /// which its audit rows carry. The copy is brought up to
     /// date first. An `Err` says why there is no answer.
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn waiting<T: Send + 'static>(
@@ -435,6 +464,7 @@ impl Shared {
         let around = [
             sts_core::unit::carried(),
             sts_http::call_log::carried(),
+            sts_transactions::exchange::carried(),
             Some(from(address)),
             Some(in_realm(realm::current())),
         ];
@@ -505,7 +535,8 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_spiffe::Spiffe::new(shared.clone()),
         kerberos,
         crate::family_oid4vc::Vc::family(shared.clone()),
-        crate::family_gnap::Gnap::family(shared),
+        crate::family_gnap::Gnap::family(shared.clone()),
+        crate::family_federation::Federation::family(shared),
     ]))
 }
 

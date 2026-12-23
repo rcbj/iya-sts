@@ -54,6 +54,10 @@ pub enum Handler {
     /// A family's own act or view (`families.rs`): the certificate
     /// authority's and the enrollment protocols', with their monitors.
     Family,
+    /// `POST /admin-api/transactions` and its four actions, answered by the
+    /// transaction registry before anything else acts
+    /// (`transactions.rs`).
+    Transactions,
 }
 
 include!("not_yet_ported.rs");
@@ -286,7 +290,53 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetBranding
         | Operation::GetApiExplorer
         | Operation::GetAccountApi
-        | Operation::GetConfigDump => Some(Handler::View),
+        | Operation::GetConfigDump
+        | Operation::GetXacml
+        | Operation::GetXacmlPolicies
+        | Operation::GetXacmlEditor
+        | Operation::GetXacmlDecision
+        | Operation::GetXacmlMonitor
+        | Operation::CreateXacmlPolicy
+        | Operation::ImportXacmlAlfa
+        | Operation::EnableXacmlPolicy
+        | Operation::DisableXacmlPolicy
+        | Operation::SetXacmlRootPolicy
+        | Operation::DeleteXacmlPolicy
+        | Operation::EditXacmlPolicy
+        | Operation::AddXacmlRule
+        | Operation::EditXacmlMatch
+        | Operation::RemoveXacmlNode
+        | Operation::AddXacmlTargetClause
+        | Operation::AddXacmlAlternative
+        | Operation::AddXacmlMatch
+        | Operation::EditXacmlRule
+        | Operation::AddXacmlCondition
+        | Operation::SetXacmlApply
+        | Operation::SetXacmlValue
+        | Operation::SetXacmlDesignator
+        | Operation::SetXacmlVariable
+        | Operation::AddXacmlArgument
+        | Operation::EditXacmlApply
+        | Operation::EditXacmlValue
+        | Operation::EditXacmlDesignator
+        | Operation::AddXacmlRuleObligation
+        | Operation::AddXacmlPolicyObligation
+        | Operation::AddXacmlRuleAdvice
+        | Operation::AddXacmlPolicyAdvice
+        | Operation::EditXacmlObligation
+        | Operation::AddXacmlAssignment
+        | Operation::AddXacmlPolicyToSet
+        | Operation::AddXacmlPolicySetToSet
+        | Operation::AddXacmlPolicyReference
+        | Operation::AddXacmlPolicySetReference
+        | Operation::EditXacmlReference
+        | Operation::AddXacmlVariable
+        | Operation::RenameXacmlVariable
+        | Operation::SetXacmlExpressionSelector
+        | Operation::EditXacmlSelector
+        | Operation::SetXacmlExpressionFunction
+        | Operation::EditXacmlFunctionReference
+        | Operation::EditXacmlAssignment => Some(Handler::View),
         Operation::GetUsedAssertions
         | Operation::GetMdocIaca
         | Operation::TestMalwareScanning
@@ -401,6 +451,19 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::UnbanSpiffeAgent
         | Operation::DeleteSpiffeAgent
         | Operation::CreateSpiffeJoinToken
+        | Operation::GetFederationRelationships
+        | Operation::LinkUserFederation
+        | Operation::UnlinkUserFederation
+        | Operation::CreateFederationRelationship
+        | Operation::SetFederationField
+        | Operation::AddFederationValue
+        | Operation::RemoveFederationValue
+        | Operation::EnableFederationRelationship
+        | Operation::DisableFederationRelationship
+        | Operation::CheckFederationPartner
+        | Operation::RegisterAtFederationPartner
+        | Operation::RotateFederationKey
+        | Operation::DeleteFederationRelationship
         | Operation::GetSaml11RelyingParties
         | Operation::RegisterSaml11RelyingParty
         | Operation::GetSaml2ServiceProviders
@@ -429,6 +492,13 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::RemoveCredentialClaim
         | Operation::ResetCredentialClaims
         | Operation::PopulateDirectory => Some(Handler::Family),
+        Operation::PostAdminTransactions
+        | Operation::PostAdminTransactionsStatus
+        | Operation::PostAdminTransactionsRevoke
+        | Operation::PostAdminTransactionsProbe
+        | Operation::PostAdminTransactionsProbeNavigation => {
+            Some(Handler::Transactions)
+        }
         not_yet_ported!() => None,
     }
 }
@@ -443,6 +513,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         "/admin-api/applications/:action" => Some(Handler::ApplicationsAction),
         "/admin-api/users/:action" => Some(Handler::UsersAction),
         "/admin-api/groups/:action" => Some(Handler::GroupsAction),
+        "/admin-api/transactions/:action" => Some(Handler::Transactions),
         "/admin-api/roles/:action"
         | "/admin-api/permissions/:action"
         | "/admin-api/ownership/:action"
@@ -451,7 +522,8 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/sessions/:action"
         | "/admin-api/logout/:action"
         | "/admin-api/mail/:action"
-        | "/admin-api/userinfo-claims/:action" => Some(Handler::View),
+        | "/admin-api/userinfo-claims/:action"
+        | "/admin-api/xacml/:action" => Some(Handler::View),
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"
         | "/admin-api/gnap/:action"
@@ -469,6 +541,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/spiffe/entries/:action"
         | "/admin-api/spiffe/brokers/:action"
         | "/admin-api/spiffe/agents/:action"
+        | "/admin-api/federation/:action"
         | "/admin-api/saml11/:action"
         | "/admin-api/saml2/:action" => Some(Handler::Family),
         _ => None,

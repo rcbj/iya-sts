@@ -46,6 +46,7 @@ pub mod ports;
 pub mod protected;
 pub mod read_policy;
 pub mod roster;
+pub mod shared;
 pub mod uuid;
 
 pub use account_lock::AccountLock;

@@ -353,7 +353,7 @@ impl KerberosFamily {
         // Each layer keeps the one inside it: boxed, so that a connection's
         // task stays small.
         let answered = Box::pin(async move {
-            family.answer(message, via, pinned.is_some()).await
+            Box::pin(family.answer(message, via, pinned.is_some())).await
         });
         let answered = Box::pin(ambient::run(realm, answered));
         AuditLog::scope_source(peer, answered).await
@@ -395,7 +395,7 @@ impl KerberosFamily {
         let answered = {
             let (family, message) = (self.clone(), message.clone());
             on_pool(&self.shared.deps.threads.crypto, async move {
-                family.ask(&message, Ask::Answer { pinned }).await
+                Box::pin(family.ask(&message, Ask::Answer { pinned })).await
             })
             .await
         };

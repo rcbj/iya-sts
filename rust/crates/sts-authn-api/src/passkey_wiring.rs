@@ -41,7 +41,6 @@ use sts_policy::kinds::authn::AuthnPolicy;
 use sts_policy::kinds::locale::LocalePolicy;
 use sts_policy::kinds::passkey::PasskeyPolicy;
 use sts_policy::kinds::password::PasswordPolicy;
-use sts_policy::kinds::service_account::ServiceAccountPolicy;
 use sts_policy::ports::{
     ApplicationRegister, Container, GroupReference, OfferedRow, PeopleNaming,
     PolicyDirectory, PolicyEntry, PolicyEnvironment, Ports, RealmFacts,
@@ -111,16 +110,6 @@ impl PasskeyProfiles {
     // HOT PATH: a hash's strength is asked at every sign-in, so no span.
     pub(crate) fn password(&self) -> PasswordPolicy<'_> {
         PasswordPolicy::new(Ports {
-            directory: self,
-            applications: self,
-            env: self,
-        })
-    }
-
-    /// The service-account policy kind over the stored entries.
-    // HOT PATH: a service account's doors are asked at every sign-in.
-    pub(crate) fn service_account(&self) -> ServiceAccountPolicy<'_> {
-        ServiceAccountPolicy::new(Ports {
             directory: self,
             applications: self,
             env: self,
@@ -283,9 +272,9 @@ impl PolicyDirectory for PasskeyProfiles {
         let ou = match container {
             Container::Passkey => "passkeypolicies",
             Container::Password => "passwordpolicies",
-            Container::Authn => "authnpolicies",
             Container::ServiceAccount => "serviceaccountpolicies",
             Container::Locale => "localepolicies",
+            Container::Authn => "authnpolicies",
             _ => return None,
         };
         // By the index of containers, never a walk of the realm: this is

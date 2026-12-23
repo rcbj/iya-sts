@@ -53,6 +53,9 @@
 //! to tell.
 
 #![forbid(unsafe_code)]
+// A future is on the stack of whoever polls it, and once more at every step
+// down to it. A stack that runs out ends the process, not the request.
+#![cfg_attr(not(test), deny(clippy::large_futures))]
 
 mod account_events;
 mod account_review;
@@ -72,6 +75,7 @@ mod certificates;
 mod claim_sets;
 mod family;
 mod family_account;
+mod family_federation;
 mod family_gate;
 mod family_gnap;
 mod family_home;
@@ -98,18 +102,24 @@ mod listeners;
 mod live_copy;
 mod mail;
 mod malware;
+mod minted_index;
+#[cfg(test)]
+mod minted_index_tests;
 mod oauth;
 mod outbound;
+mod own_rows;
 mod passkey_trust;
 mod person_editing;
 mod person_rules;
 #[cfg(test)]
 mod person_rules_tests;
 mod pki;
+mod policy_watch;
 mod realm_removal;
 #[cfg(test)]
 mod realm_removal_tests;
 mod saml;
+mod serial_turn;
 mod sightings;
 #[cfg(test)]
 mod signature_policy_tests;
@@ -118,10 +128,17 @@ mod solo;
 mod stack;
 #[cfg(test)]
 mod stack_slots_tests;
+#[cfg(test)]
+mod standing_tests;
 mod store;
 mod surface_callbacks;
 mod threads;
+mod transactions;
+#[cfg(test)]
+mod transactions_tests;
 mod trust;
+#[cfg(test)]
+mod turn_tests;
 #[cfg(test)]
 mod unit_tests;
 mod value_sources;
@@ -702,7 +719,10 @@ fn main() {
             &format!("runtime: could not start: {}", e),
         ),
     };
-    if let Err(e) = runtime.block_on(run(settings)) {
+    let ended = runtime.block_on(run(settings));
+    // Dropped, it would wait for work on a blocking thread for ever.
+    runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+    if let Err(e) = ended {
         tracing::error!("{}", e);
         std::process::exit(1);
     }

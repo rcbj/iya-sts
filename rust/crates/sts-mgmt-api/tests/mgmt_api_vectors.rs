@@ -569,6 +569,9 @@ async fn admin_api_answers_as_node_does() {
         setup_ports: fake.clone(),
         console: fake.clone(),
         families: Arc::new(sts_mgmt_api::families::NoFamilies),
+        transactions: sts_transactions::Transactions::new(
+            sts_transactions::Parts::alone(settings.clone()),
+        ),
         acts: Arc::new(sts_mgmt_api::acts::ProcessCounter::default()),
         connections: Arc::new(sts_mgmt_api::tls_connection::NoConnections),
         facts,

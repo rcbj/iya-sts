@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use sts_core::realm;
 use sts_crypto::jws::{generate_key, sign_jws, SignOptions};
+use sts_guards::databases::Database;
 use sts_oauth::authorize::GatedScopes;
 
 use super::role_tests::PATIENCE;
@@ -166,7 +167,14 @@ impl<'a> Browser<'a> {
         assert!(!id.is_empty(), "{screen}");
         let page = format!("/authn-api/pending/{id}");
         let body = json!({ "username": who, "password": "any" });
-        self.act(&page, "/password", body).await
+        let done = self.act(&page, "/password", body).await;
+        // An administrator is asked to set up a second factor, and may say
+        // later.
+        if done["step"] != "enrol" {
+            return done;
+        }
+        let page = format!("/authn-api/mfa/{}", done["id"].as_str().unwrap());
+        self.act(&page, "/skip", json!({})).await
     }
 
     /// The scopes of the token a signed-in person's console gets.
@@ -427,8 +435,7 @@ async fn claims_that_overlap_are_recorded_once() {
 /// Two nodes of one cluster, on the store `STS_TEST_SSF_DATABASE_URL` names
 /// (unset: this says so and passes).
 async fn claimed_at_two_nodes(units: bool, at_once: bool) {
-    let Ok(url) = std::env::var("STS_TEST_SSF_DATABASE_URL") else {
-        eprintln!("STS_TEST_SSF_DATABASE_URL is not set: not checked");
+    let Some(url) = Database::Services.address() else {
         return;
     };
     let id = a_realm();
@@ -447,8 +454,11 @@ async fn claimed_at_two_nodes(units: bool, at_once: bool) {
                       "kekFile": kek.to_str().unwrap() },
             "global": { "publicBaseUrl": "http://sts.example" },
             "adminApi": { "authRequired": false },
-            // The store keeps the realms of every run before this one.
+            // The store keeps the realms of every run before this one, and
+            // their entries: over the ceiling, a realm is made without its
+            // administrator.
             "realms": { "maxCount": 100_000 },
+            "ldap": { "maxEntries": 1_000_000 },
         })
     };
     let here = Service::start(more("one")).await;

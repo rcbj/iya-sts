@@ -208,6 +208,32 @@ There is **no wait between units, so no cycle and no deadlock** inside a
 process. The first to END wins (section 10). In the
 database the committer writes in one fixed order, as now.
 
+**Whether somebody may act** is asked in one place for a lock, a sign-out, a
+revoked token and a role, and not by each family. Two things can hide a
+refusal that is committed, and each has its answer:
+
+- *The unit's own version of the row.* A sign-in writes to the person's entry
+  and asks later whether the person is locked. The directory's rows are
+  several facts each, so a unit reading an entry it wrote sees what others
+  have committed of it since, settled as its commit would settle the two
+  (`Settle::shows_others()`, and the copies the doors work in with it).
+- *The time from the question to the commit.* Whoever was let in because
+  nothing stopped them is asked about again when the unit commits, over the
+  committed rows (`unit::provided()`, at every step of a bulk operation). If
+  something stops them by then, the unit is refused as a conflict; sent
+  again, the request finds the refusal itself. `MemoryDirectory::stops()`,
+  `RealmView::provided()` and the two register directories
+  (`act_while_member()`, `act_while_listed()`) say so, at the reads the
+  doors share.
+
+What the unit itself writes does not count: an administrator may lock their
+own account. A unit that wrote nothing is not asked again. With units off
+there is no end to ask at, as in Node, and a lock committed on another node is
+seen once its change arrives. With units on, a unit that is asked this reads
+the change log before its commit (`Persistence::sync_now()`, one pull, shared
+by the units that wait together), so a lock another node had committed by then
+stops it too; where the log cannot be read, the unit is not kept.
+
 ### 5.4 What is not in the write set
 
 * **Independent stores** keep Node's declaration, at the store: replay caches,
@@ -216,6 +242,23 @@ database the committer writes in one fixed order, as now.
 * **Claims** (`cluster_claims`) are settled in the database at once, as now.
   They remain what makes a value single-use ACROSS nodes. A unit registers the
   release of its claim as a compensation.
+  **CLAIM FIRST, AND ONLY THE WINNER WRITES OR DELETES.** A loser that took the
+  used-once row out before it claimed has little left to do, so it commits
+  first, and the winner, still signing, is refused for a row that moved: of 32
+  requests with one nonce nobody got a credential. The loser writes nothing.
+  Where a row has to be written before the claim is asked, both are in a
+  savepoint that a lost claim rolls back. Where the
+  claim could not be asked, the row is left alone too: who holds it is not
+  known. Two things enforce it. `StoreSpec::spent_by` names the claim that
+  spends a store's rows, and a unit that deletes one without having won that
+  claim is refused at its end (STS-STORE-0183), whoever else is about, so the
+  first test that spends a value finds the wrong order, not a race
+  (`unit::won()`, said by whatever answers claims). It is for a store whose
+  rows are deleted for no other reason; expired rows go by `retain()` or
+  `evict()`. And `unit_rules.rs` finds a delete written before the claim in
+  one function, with a two-way list of the reasoned ones. Neither sees a WRITE
+  before the claim, nor an order spread over functions of a store that does
+  not declare `spent_by`.
 * **Key sets** are replaced whole and are nobody's unit, as in Node.
 * **A realm's creation** opens sockets and builds a hierarchy. It keeps a
   compensation: the realm is defined at once, and removed if the unit fails.
@@ -264,6 +307,15 @@ write set. **It is not refused for its size: it commits in steps it declares.**
   steps already committed stand, and the answer says how far it got.
 * A step must be safe to repeat, because a client that was told 503 starts
   again. An import keyed by name already is.
+* **An item another operation was faster with is done again** (`unit::item()`),
+  over the rows as they are by then. The client of a request with one item
+  sends it again after a 503; the client of a bulk request can only send all of
+  it again. An item that asked another party on its way is not repeated, and
+  its refusal is its own answer. A SCIM Bulk is such an operation: RFC 7644
+  section 3.7 makes each of its operations succeed or fail by itself.
+* **A whole request is not repeated by the service.** Its body was read, a
+  peer may have been asked, and what stands after a rollback (an audit row, a
+  counted attempt) would be there twice. The 503 says that nothing was done.
 * An operation that passes the bound without declaring steps is a defect. It
   still commits whole, and is logged under a code so that it is found.
 
@@ -366,15 +418,42 @@ operation as it is and every store writes at once, as before.
   creation (5.4), with a compensation that puts back, key by key, what nobody
   changed since. So they can be seen before the commit. Moving them into the
   write set is open.
-* **The registers' directory** (`LiveDir`) is a copy that shows a request's
-  writes before they are committed. Requests that write it wait for each
-  other's end. A reader outside `/admin-api` (the scopes a role gates) can see
-  them early. **The protocol families have one copy between them** (`Door`,
-  `sts-runtime/src/family.rs`) and take turns with `/admin-api`: the first
-  act of an operation takes the turn and keeps it to the end
-  (`unit::hold_once()`), and a read in another request can see it early too.
-  A decision made from a copy is not kept while the copy differs from what is
-  committed (`LiveCopy::differs()`).
+* **The registers' directory** (`LiveDir`) is a copy an operation works in, so
+  its writes are in the copy before they are committed. **It alone reads them
+  there** (`sts-runtime/src/own_rows.rs`): the copy shows each operation its
+  own uncommitted rows over the committed ones, and is changed over where its
+  lock is taken (`sts_directory::shared`), so no reader can forget to ask. A
+  refill takes a unit whole or not at all (`MemoryDirectory::view()`). Work
+  on another thread sees its operation's rows only if it carries the unit
+  (`unit::carried()`). A decision made from a copy is not kept while the copy
+  differs from what is committed (`OwnRows::differs()`). With units off there
+  is nobody to tell apart, and a copy shows everybody everything, as before.
+* **Operations that write that copy take turns** (`serial_turn.rs`):
+  `/admin-api` for a request, and the protocol families, which have one copy
+  between them (`Door`), from an operation's first act to its end
+  (`unit::hold_turn()`).
+* **NO TURN IS KEPT WHILE ITS HOLDER WAITS FOR SOMEBODY OUTSIDE THE PROCESS**
+  (`unit::waiting()`). The outbound door does it for every name it looks up,
+  every connection and every whole request; a caller that talks over a
+  connection it was given puts the conversation in `unit::waiting()` itself,
+  and a request's body is read before the turn is taken. The turn is given up
+  with the request's writes in its unit, and is taken again, over a refilled
+  copy, when the peer has answered. An operation that had written something
+  before it waited, and not committed it, is refused at its end (503, nothing
+  kept) if somebody else committed the same entry meanwhile. With units off
+  what it wrote is everybody's before the wait, as in Node. **Whoever waits
+  holds no name, claim or lock that the next one in the turn may want.**
+  One such wait was the revocation cache's, where everybody who wants an answer
+  waits for whoever is fetching it: it is a wait outside too, or the fetcher
+  could not have its turn back. `unit_rules.rs` holds the door to the rule
+  (every way through it), and a family that talks over a connection of its own.
+* **Who has no turn refills the copy as well**: a sweep, or a door that only
+  reads. Such a refill (`LiveCopy::refresh()`) takes nothing away that is
+  written in the copy and not yet taken back. Outside a unit nothing says whose
+  that is, so it is the turn that tells: `reload()`, which clears what somebody
+  left, is for whoever has it. The turn is kept until the request's writes are
+  taken back, and a request that ended in the middle has its own cleared with
+  its turn. **Locks: the tree's first, then the count the copy was made at.**
 * **What a copy's writer decided from other entries** is held in one of two
   ways, both in `MemoryDirectory::write_all_over()`: `/admin-api` merges its
   writes with what was written since; a family's act is refused where anybody

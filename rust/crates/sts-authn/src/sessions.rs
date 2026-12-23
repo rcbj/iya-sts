@@ -1551,6 +1551,13 @@ impl Sessions {
                 };
                 detail.insert("refusedWith".into(), json!(code.as_str()));
                 detail.insert("refusedWhy".into(), why);
+                // The catalog's key for that sentence, where it has one.
+                if js::truthy(answer.get("message")) {
+                    detail.insert(
+                        "refusedMessage".into(),
+                        answer["message"].clone(),
+                    );
+                }
                 return None;
             }
         } else if !keyed
@@ -2477,6 +2484,9 @@ impl Sessions {
             );
             return None;
         }
+        if !to_end {
+            self.act_while_live(id);
+        }
         self.deps.binding.note_skipped(&session, Some(request));
         if !ignore_binding
             && !self.deps.binding.honours(&session, Some(request))
@@ -2513,6 +2523,13 @@ impl Sessions {
         session["lastSeenAt"] = js::num(now);
         self.here().set(id, session.clone());
         session
+    }
+
+    /// An operation let in by this session is refused at its end where the
+    /// session has been ended by then ([`sts_core::unit::provided`]).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn act_while_live(&self, id: &str) {
+        self.here().provided(id, |row| row.is_some());
     }
 
     /// `sessionById(id)`: the ambient realm's row, expiring nothing.

@@ -72,6 +72,31 @@ pub fn problem_of(
     media: &str,
     body: &[u8],
 ) -> Option<String> {
+    problem_as(method, path, status, media, body, false)
+}
+
+/// The same for a refusal of the transaction registry's, which is held to
+/// the operation's `default` refusal and not to what the operation itself
+/// answers with at that status (`res.locals.transactionRefusal`, #2491).
+#[tracing::instrument(level = "debug", skip(body))]
+pub fn registry_problem_of(
+    method: &str,
+    path: &str,
+    status: u16,
+    media: &str,
+    body: &[u8],
+) -> Option<String> {
+    problem_as(method, path, status, media, body, true)
+}
+
+fn problem_as(
+    method: &str,
+    path: &str,
+    status: u16,
+    media: &str,
+    body: &[u8],
+    registry: bool,
+) -> Option<String> {
     let trimmed = if path.len() > 1 {
         path.trim_end_matches('/')
     } else {
@@ -109,6 +134,7 @@ pub fn problem_of(
     let responses = op.get("responses")?;
     let declared = responses
         .get(status.to_string())
+        .filter(|_| !registry)
         .or_else(|| responses.get("default"));
     let Some(declared) = declared else {
         return Some(format!(
@@ -139,7 +165,8 @@ pub fn problem_of(
         .get("schema")
         .cloned()
         .unwrap_or(Json::Object(Map::new()));
-    let key = format!("{} {} {}", row.id, status, media);
+    let of = if registry { "registry" } else { "answer" };
+    let key = format!("{} {} {} {}", row.id, status, media, of);
     let Some(v) = validator(key, row.kind, &schema) else {
         return Some(format!(
             "{} answered {}: the model does not compile",

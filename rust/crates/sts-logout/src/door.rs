@@ -576,7 +576,7 @@ impl SignOutDoor {
         let partners = logout
             .deps
             .federation_slo
-            .render_partner_logouts(&rows("partnerLogouts"));
+            .render_partner_logouts(&rows("partnerLogouts"), &t);
         let sign_out = format!(
             "{}{}<p><strong>{}</strong></p><p class=\"sub\">{}</p><p><a \
              class=\"btn\" href=\"/portal\">{}</a></p>",

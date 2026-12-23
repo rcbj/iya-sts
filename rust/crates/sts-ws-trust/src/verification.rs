@@ -875,7 +875,12 @@ impl Service<'_> {
         let header: Json = serde_json::from_str(&String::from_utf8_lossy(
             &node_base64(header),
         ))
-        .unwrap_or_default();
+        .map_err(|e| {
+            (
+                codes::STS_WSTRUST_0026,
+                format!("The {what}'s header could not be read: {e}."),
+            )
+        })?;
         let typ = text(&header["typ"]).to_ascii_lowercase();
         if claims.get("events").is_some()
             || typ.contains("logout+jwt")

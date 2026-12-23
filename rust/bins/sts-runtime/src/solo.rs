@@ -21,7 +21,9 @@ use sts_cluster::schedule::{compare_rows, BoxFuture};
 use sts_cluster::scheduler::{
     Audit, Claim, ClaimRefused, Claims, Clock, Cluster, LeaseHandler, RunRows,
 };
+use sts_core::mode::Mode;
 use sts_core::realm_store::RealmMap;
+use sts_core::settings::Settings;
 
 use crate::account_events::{Change, Signals};
 
@@ -73,6 +75,7 @@ impl Claims for LocalClaims {
             Err(ClaimRefused::Held)
         } else {
             held.insert(key.clone(), now + ttl_ms);
+            sts_core::unit::won(scope);
             Ok(Claim {
                 claimed_at: now,
                 handle: Json::String(key),
@@ -174,6 +177,9 @@ pub type ScopeKept = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
 /// Weak, because the application register holds this and that one it.
 pub struct AuditedEffects {
     audit: Arc<sts_audit::AuditLog>,
+    trust: Arc<sts_trust::door::Door>,
+    settings: Arc<Settings>,
+    mode: Arc<Mode>,
     signals: Signals,
     /// `scope_policy.judge()` over the same register, which is made after
     /// it. Left empty by a register no act of which removes a scope.
@@ -191,11 +197,17 @@ impl AuditedEffects {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(
         audit: Arc<sts_audit::AuditLog>,
+        trust: Arc<sts_trust::door::Door>,
+        settings: Arc<Settings>,
+        mode: Arc<Mode>,
         signals: Signals,
         gnap: crate::family_gnap::Seam,
     ) -> Arc<AuditedEffects> {
         Arc::new(AuditedEffects {
             audit,
+            trust,
+            settings,
+            mode,
             signals,
             kept: OnceLock::new(),
             gnap,
@@ -286,7 +298,15 @@ impl AppEffects for AuditedEffects {
         usage: &str,
         der: &[u8],
     ) -> Option<(String, sts_core::errors::ErrorCode)> {
-        NoAppEffects.certificate_registration_problem(usage, der)
+        // `certificateTrust.registrationProblem()`, in the ambient realm.
+        let cert = sts_trust::material::Cert::Der(der.to_vec());
+        let ask = sts_trust::checks::Ask::default();
+        let found = self.trust.registration_problem(usage, &cert, &ask)?;
+        Some((found.why, found.code))
+    }
+    fn xml_rsa_floor_problem(&self, der: &[u8]) -> Option<String> {
+        let policy = crate::saml::xml_policy(&self.settings, &self.mode);
+        sts_crypto::xmldsig::rsa_floor_registration_problem(der, &policy)
     }
     fn dial_problem(&self, url: &str) -> String {
         NoAppEffects.dial_problem(url)

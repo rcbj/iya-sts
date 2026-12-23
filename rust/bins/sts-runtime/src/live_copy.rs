@@ -13,17 +13,22 @@
 //!
 //! **IT IS MADE OF WHAT IS COMMITTED** (`rust/UNITS_OF_WORK.md`), being more
 //! than one request's: what a request's unit wrote into the live directory
-//! comes by the change log once it is stored, as another's does.
+//! comes by the change log once it is stored, as another's does. What the
+//! request wrote into the copy before that, it alone sees
+//! ([`crate::own_rows`]).
 
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use sts_core::realm::{self, RealmRegistry};
 use sts_core::settings::Settings;
 use sts_directory::ports::DirectoryJournal;
+use sts_directory::shared::SharedDirectory;
 use sts_directory::Directory;
 use sts_store::model::StoredEntry;
 use sts_store::persistence::MemoryDirectory;
+
+use crate::own_rows::{place, At, OwnRows};
 
 /// The journal of a copy's own writes: `(realm, key)` of every entry the
 /// directory's handlers touched (`touchDirectory()`).
@@ -38,6 +43,15 @@ impl Touched {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .extend(more);
+    }
+
+    // A hot path (asked by every refresh), so it carries no span.
+    /// The writes so far.
+    pub fn all(&self) -> Vec<(String, String)> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     // A hot path (asked by every refill), so it carries no span.
@@ -75,29 +89,20 @@ impl DirectoryJournal for Touched {
 /// realms with their bases.
 type MadeAt = (u64, Vec<(String, String)>);
 
-/// Every entry as it was read into a copy, by realm and key. The rows are
-/// the live directory's own, shared.
-type Bases = HashMap<(String, String), Arc<StoredEntry>>;
-
 /// The copy.
 pub struct LiveCopy {
     pub settings: Arc<Settings>,
     pub registry: Arc<RealmRegistry>,
     pub live: Arc<MemoryDirectory>,
-    pub tree: Arc<Mutex<Directory>>,
+    pub tree: Arc<SharedDirectory>,
     pub touched: Arc<Touched>,
+    /// Taken after the tree's lock, by everybody who takes both.
     made_at: Mutex<Option<MadeAt>>,
-    /// What a write of an entry is merged against when somebody else wrote
-    /// it since; `None` for a copy nothing is written back from.
-    bases: Option<Mutex<Bases>>,
-    /// What an operation wrote into the copy before it was rolled back: put
-    /// back at the next refill. Apart from `touched`, which the request
-    /// then running would take for its own writes.
-    undone: Arc<Touched>,
-    /// What the copy shows of an operation that is not committed yet, until
-    /// a refill has put it back as it is.
-    // realm: gone at the next refill.
-    uncommitted: Mutex<HashSet<(String, String)>>,
+    /// Changed by others while somebody had a write there that was not
+    /// taken back yet ([`LiveCopy::refresh`]): brought up to date by the
+    /// next refill that finds it so no more.
+    passed_over: Mutex<HashSet<At>>,
+    own: Arc<OwnRows>,
 }
 
 impl LiveCopy {
@@ -108,82 +113,50 @@ impl LiveCopy {
         settings: Arc<Settings>,
         registry: Arc<RealmRegistry>,
         live: Arc<MemoryDirectory>,
-        tree: Arc<Mutex<Directory>>,
+        tree: Arc<SharedDirectory>,
     ) -> LiveCopy {
+        LiveCopy::over(settings, registry, live, tree, false)
+    }
+
+    /// The same, keeping what each entry was when it was read, for a copy
+    /// that is written back from.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn written_back(
+        settings: Arc<Settings>,
+        registry: Arc<RealmRegistry>,
+        live: Arc<MemoryDirectory>,
+        tree: Arc<SharedDirectory>,
+    ) -> LiveCopy {
+        LiveCopy::over(settings, registry, live, tree, true)
+    }
+
+    fn over(
+        settings: Arc<Settings>,
+        registry: Arc<RealmRegistry>,
+        live: Arc<MemoryDirectory>,
+        tree: Arc<SharedDirectory>,
+        back: bool,
+    ) -> LiveCopy {
+        let touched = Arc::new(Touched::default());
+        let own = OwnRows::new(touched.clone(), back);
+        let own = Arc::new(own);
+        tree.layered(own.clone());
         LiveCopy {
             settings,
             registry,
             live,
             tree,
-            touched: Arc::new(Touched::default()),
+            touched,
             made_at: Mutex::new(None),
-            bases: None,
-            undone: Arc::new(Touched::default()),
-            uncommitted: Mutex::default(),
+            passed_over: Mutex::default(),
+            own,
         }
     }
 
-    /// The same copy, keeping what each entry was when it was read.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn written_back(self) -> LiveCopy {
-        LiveCopy {
-            bases: Some(Mutex::default()),
-            ..self
-        }
-    }
-
-    fn bases(&self) -> Option<MutexGuard<'_, Bases>> {
-        let bases = self.bases.as_ref()?;
-        Some(bases.lock().unwrap_or_else(PoisonError::into_inner))
-    }
-
-    /// The entry as it was read into the copy.
+    /// The caller's own rows in it.
     // A hot path (every write), so it carries no span.
-    pub fn base(&self, realm: &str, key: &str) -> Option<Arc<StoredEntry>> {
-        let at = (realm.to_string(), key.to_string());
-        self.bases()?.get(&at).cloned()
-    }
-
-    /// The entry is this one in the copy from now on.
-    // A hot path (every write), so it carries no span.
-    pub fn set_base(
-        &self,
-        realm: &str,
-        key: &str,
-        entry: Option<Arc<StoredEntry>>,
-    ) {
-        if let Some(mut bases) = self.bases() {
-            let at = (realm.to_string(), key.to_string());
-            match entry {
-                Some(e) => bases.insert(at, e),
-                None => bases.remove(&at),
-            };
-        }
-    }
-
-    fn uncommitted(&self) -> MutexGuard<'_, HashSet<(String, String)>> {
-        self.uncommitted
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Has the next refill put back everything the copy shows of an
-    /// operation that has not ended, before it lays the caller's own over
-    /// it. For a copy several operations look at in turn, none of which may
-    /// see what another has not committed.
-    // A hot path (every token issued), so it carries no span.
-    pub fn forget_uncommitted(&self) {
-        let shown: Vec<_> = self.uncommitted().iter().cloned().collect();
-        self.undone.add(shown);
-    }
-
-    // A hot path (every access decision), so it carries no span.
-    /// Whether any entry a test holds of, by realm and key, is not as it is
-    /// committed: written here and not yet taken back, or by an operation
-    /// that has not ended.
-    pub fn differs(&self, test: impl Fn(&str, &str) -> bool) -> bool {
-        self.touched.any(&test)
-            || self.uncommitted().iter().any(|(id, key)| test(id, key))
+    pub fn own(&self) -> &OwnRows {
+        &self.own
     }
 
     // A hot path (every access decision), so it carries no span.
@@ -219,9 +192,7 @@ impl LiveCopy {
                 .with_settings(self.settings.clone())
                 .telling_registers()
                 .with_journal(self.touched.clone());
-        if let Some(mut bases) = self.bases() {
-            bases.clear();
-        }
+        self.own.emptied();
         for (id, base) in realms {
             if id != realm::DEFAULT_ID {
                 fresh.add_realm(id, base);
@@ -230,123 +201,143 @@ impl LiveCopy {
             let entries =
                 rows.iter().map(|(_, e)| StoredEntry::clone(e)).collect();
             fresh.restore(id, entries);
-            if let Some(mut bases) = self.bases() {
-                bases.extend(
-                    rows.into_iter().map(|(k, e)| ((id.clone(), k), e)),
-                );
+            for (key, e) in rows {
+                self.own.set_base(&(id.clone(), key), Some(e));
             }
         }
         fresh
     }
 
     /// Brings the copy up to date with the live directory, before a request
-    /// reads it.
+    /// that HAS THE TURN at writing it reads it: what is written in it and
+    /// not taken back was left by somebody who gave up, and goes.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn reload(&self) {
+        // All of a unit of work or nothing of it.
+        self.live.view(|| self.refill(false));
+    }
+
+    /// The same for whoever has no turn. Somebody else may be in the middle
+    /// of a request, with writes in the copy that it has not taken back:
+    /// those stay. Outside a unit of work nothing else tells whose they are,
+    /// and a sweep's refill took an administrator's change away between the
+    /// change and its writing back, with 200 for an answer.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn refresh(&self) {
+        self.live.view(|| self.refill(true));
+    }
+
+    fn refill(&self, beside: bool) {
         let realms = self.realms();
+        // The tree first: who writes back has it when it comes for the count
+        // ([`LiveCopy::wrote`]).
+        let mut tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
         let mut at =
             self.made_at.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut passed = self
+            .passed_over
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let kept = if beside {
+            self.own.unwritten()
+        } else {
+            HashSet::new()
+        };
         let now = self.live.changes();
         let changed = at
             .as_ref()
             .filter(|(_, r)| *r == realms)
             .and_then(|(seen, _)| self.live.changed_since(*seen));
-        let mut own = self.touched.take();
-        own.append(&mut self.undone.take());
+        let mut own = self.own.to_refill(beside);
+        own.extend(std::mem::take(&mut *passed));
         match changed {
             // What others wrote since — a password set, a sign-in's entry —
-            // entry by entry, and what this copy wrote and nobody took back
+            // entry by entry, and what the caller wrote and never took back
             // to the live directory put back as the live directory has it.
             Some(changed) => {
-                let mut tree =
-                    self.tree.lock().unwrap_or_else(PoisonError::into_inner);
-                for (id, key) in changed.iter().chain(&own) {
-                    let held = self.live.committed_row(id, key);
-                    match &held {
-                        Some(e) => {
-                            tree.restore(id, vec![StoredEntry::clone(e)])
-                        }
-                        None => tree.forget(id, key),
-                    }
-                    self.set_base(id, key, held);
+                let all = || changed.iter().chain(&own);
+                for one in all().filter(|at| !kept.contains(at)) {
+                    let held = self.live.committed_row(&one.0, &one.1);
+                    place(&mut tree, one, held.as_deref().cloned());
+                    self.own.set_base(one, held);
                 }
-                let mut shown = self.uncommitted();
-                if !shown.is_empty() {
-                    for one in changed.iter().chain(&own) {
-                        shown.remove(one);
-                    }
-                }
+                self.own.refilled(all().filter(|at| !kept.contains(at)));
+                passed.extend(all().filter(|at| kept.contains(at)).cloned());
             }
             // The first copy, a realm made, removed or replaced whole, or a
             // log that no longer reaches back.
             None => {
-                let fresh = self.fresh(&realms);
-                let mut tree =
-                    self.tree.lock().unwrap_or_else(PoisonError::into_inner);
+                let rows = kept.iter().map(|at| {
+                    let r = tree.realms().iter().position(|t| t.id == at.0);
+                    let entry = r.and_then(|r| tree.get(r, &at.1).cloned());
+                    (at.clone(), entry, self.own.base(at))
+                });
+                let rows: Vec<_> = rows.collect();
                 // The copy before this one says what a write is held to.
-                *tree = fresh.with_rules(tree.rules_held());
-                drop(tree);
-                self.uncommitted().clear();
+                *tree = self.fresh(&realms).with_rules(tree.rules_held());
+                // Not in a realm that is no more.
+                let held = |at: &At| realms.iter().any(|(id, _)| *id == at.0);
+                for (at, entry, base) in rows {
+                    if held(&at) {
+                        place(&mut tree, &at, entry);
+                        self.own.set_base(&at, base);
+                        passed.insert(at);
+                    }
+                }
             }
         }
-        if self.bases.is_some() {
-            self.lay_over(&realms);
+        if self.own.written_back() {
+            self.lay_over(&mut tree, &realms);
         }
         *at = Some((now, realms));
     }
 
-    /// What the caller's unit wrote into the live directory so far, shown by
-    /// a copy that one request at a time works on: a realm made in it is
-    /// given its first entries through the copy, over those it was made
-    /// with. Taken out again where the unit is rolled back.
-    fn lay_over(&self, realms: &[(String, String)]) {
+    /// What the caller's unit wrote into the live directory so far, shown to
+    /// it by a copy it works in: a realm made in it is given its first
+    /// entries through the copy, over those it was made with.
+    fn lay_over(&self, tree: &mut Directory, realms: &[(String, String)]) {
         let mut shown = Vec::new();
         for (id, _) in realms {
             for (key, entry) in self.live.own_changes(id) {
-                if self.shows(id, &key, entry.as_ref()) {
+                let at = (id.clone(), key);
+                if self.shows(&at, entry.as_ref()) {
                     continue;
                 }
-                let mut tree =
-                    self.tree.lock().unwrap_or_else(PoisonError::into_inner);
-                match &entry {
-                    Some(e) => tree.restore(id, vec![StoredEntry::clone(e)]),
-                    None => tree.forget(id, &key),
-                }
-                drop(tree);
-                self.set_base(id, &key, entry);
-                shown.push((id.clone(), key));
+                self.own.cover(&at);
+                place(tree, &at, entry.as_deref().cloned());
+                self.own.set_base(&at, entry);
+                shown.push(at);
             }
         }
-        self.undone_unless_committed(shown);
+        if !shown.is_empty() {
+            self.own.undone_unless_committed(shown);
+        }
     }
 
     // Whether the copy was given this row already.
-    fn shows(
-        &self,
-        realm: &str,
-        key: &str,
-        entry: Option<&Arc<StoredEntry>>,
-    ) -> bool {
-        match (self.base(realm, key), entry) {
+    fn shows(&self, at: &At, entry: Option<&Arc<StoredEntry>>) -> bool {
+        match (self.own.base(at), entry) {
             (Some(base), Some(entry)) => Arc::ptr_eq(&base, entry),
             (None, None) => true,
             _ => false,
         }
     }
 
-    /// Has the next refill put these back as they are committed, where the
-    /// caller's unit is rolled back.
-    // A hot path (every write), so it carries no span.
-    pub fn undone_unless_committed(&self, shown: Vec<(String, String)>) {
-        if shown.is_empty() {
-            return;
-        }
-        self.uncommitted().extend(shown.iter().cloned());
-        let undone = self.undone.clone();
-        sts_core::unit::compensate(move || async move {
-            undone.add(shown);
-            Ok(())
-        });
+    /// Whether somebody else has committed one of the entries the caller's
+    /// unit wrote and has not committed, since the live directory's change
+    /// count was `since`.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn overtaken(&self, since: u64) -> Option<At> {
+        let changed = self.live.changed_since(since);
+        self.realms().into_iter().find_map(|(id, _)| {
+            let mut mine = self.live.own_changes(&id).into_iter();
+            mine.find_map(|(key, _)| {
+                let at = (id.clone(), key);
+                // A log that no longer reaches back may have held it.
+                let new = changed.as_ref().is_none_or(|c| c.contains(&at));
+                new.then_some(at)
+            })
+        })
     }
 
     /// The copy's own writes are in the live directory now, `applied` of

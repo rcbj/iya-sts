@@ -24,6 +24,7 @@ sts-mgmt-api.workspace = true
 sts-authn.workspace = true
 sts-credentials.workspace = true
 sts-policy.workspace = true
+sts-transactions.workspace = true
 axum.workspace = true
 chrono.workspace = true
 indexmap.workspace = true
@@ -37,6 +38,8 @@ unicode-normalization.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+# Where a test's database is (`sts_guards::databases`).
+sts-guards.workspace = true
 tower = { version = "0.5", features = ["util"] }
 
 [build-dependencies]

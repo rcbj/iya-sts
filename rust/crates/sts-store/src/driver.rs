@@ -195,6 +195,14 @@ pub trait Driver: Send + Sync {
         None
     }
 
+    /// The transaction registry's rows (#2447); `None` for a store that has
+    /// no such table, whose process keeps them itself.
+    fn transactions(
+        &self,
+    ) -> Option<&dyn crate::transactions::TransactionRows> {
+        None
+    }
+
     /// The process's data keys, handed over the moment the keystore has
     /// started (`persistence.start()`): a driver that seals what it writes
     /// (the postgres driver's directory entries, #391) takes them; the rest

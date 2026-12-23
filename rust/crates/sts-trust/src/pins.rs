@@ -243,7 +243,7 @@ impl Pins {
         let now = now_ms.unwrap_or_else(|| self.door.clock.now_ms());
         self.door
             .rules
-            .within_async(&id, self.certificates_in(&id, now))
+            .within_async(&id, Box::pin(self.certificates_in(&id, now)))
             .await
             .map_err(|_| Pins::no_such_realm())?
     }
@@ -312,7 +312,7 @@ impl Pins {
         let now = now_ms.unwrap_or_else(|| self.door.clock.now_ms());
         self.door
             .rules
-            .within_async(&id, self.audit_in(&id, now))
+            .within_async(&id, Box::pin(self.audit_in(&id, now)))
             .await
             .map_err(|_| Pins::no_such_realm())?
     }

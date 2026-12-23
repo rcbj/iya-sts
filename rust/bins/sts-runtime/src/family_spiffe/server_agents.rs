@@ -352,7 +352,8 @@ async fn attest(
         })
         .await
         .map_err(Failed::Pool)??;
-    let svid = match method.as_unit(me.admit(&kind, csr, &verified)).await {
+    let admit = Box::pin(me.admit(&kind, csr, &verified));
+    let svid = match method.as_unit(admit).await {
         Ok(svid) => svid,
         Err(fault) => {
             if let Some(evidence) = &verified.evidence {

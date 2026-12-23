@@ -625,7 +625,7 @@ impl KeySets {
             if !self.keys.ensure_dek(LABEL, realm) {
                 return Err("no key-encryption key is held".into());
             }
-            self.keys.settle().await;
+            self.keys.settle().await?;
             let keys = self.keys.clone();
             let mine = offered.clone();
             let realm_owned = realm.to_string();
@@ -663,7 +663,7 @@ impl KeySets {
                 .keys
                 .seal(&offered.to_string(), LABEL, realm)
                 .ok_or_else(|| "no key-encryption key is held".to_string())?;
-            self.keys.settle().await;
+            self.keys.settle().await?;
             driver
                 .save_keys(&id, &cipher)
                 .await
@@ -954,7 +954,7 @@ impl KeySets {
             .ok_or_else(|| "no key-encryption key is held".to_string())?;
         // The data key first: nothing is stored before the key it was
         // sealed under.
-        self.keys.settle().await;
+        self.keys.settle().await?;
         let stored = if driver.merges_keys() {
             // THE OTHER PROCESSES' DATA KEYS FIRST (`writeAfterDeks()`): the
             // stored set may be sealed under one made a moment ago, and a set
@@ -1087,7 +1087,7 @@ impl KeySets {
                     scope
                 )
             })?;
-        self.keys.settle().await;
+        self.keys.settle().await?;
         let base_cipher = self.hierarchies().get(scope).cloned();
         let stored = if driver.merges_keys() && row.is_some() {
             self.keys.load(false).await?;

@@ -87,9 +87,14 @@ pub fn current_id() -> String {
         .unwrap_or_else(|_| DEFAULT_ID.to_string())
 }
 
-/// Runs a future with a realm ambient, for it and everything it awaits.
-pub async fn run<F: Future>(realm: Arc<Realm>, work: F) -> F::Output {
-    AMBIENT.scope(realm, work).await
+/// Runs a future with a realm ambient, for it and everything it awaits. It
+/// goes on the heap: whoever waits for this has it in their own future, and
+/// on the stack once more at every step of the way here.
+pub fn run<F: Future>(
+    realm: Arc<Realm>,
+    work: F,
+) -> impl Future<Output = F::Output> {
+    AMBIENT.scope(realm, Box::pin(work))
 }
 
 /// Runs a synchronous function with a realm ambient.

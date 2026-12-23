@@ -12,7 +12,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // a test file
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::Request;
@@ -23,6 +23,7 @@ use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::StoreHandles;
 use sts_core::settings::Settings;
 use sts_core::version::VersionInfo;
+use sts_directory::shared::SharedDirectory;
 use sts_directory::Directory;
 use sts_mgmt_api::config_view::ProcessFacts;
 use sts_mgmt_api::families::{Asked, FamilyPorts};
@@ -197,7 +198,8 @@ fn app_with(
         settings.clone(),
         Arc::new(|| NOW),
     );
-    let directory = Arc::new(Mutex::new(Directory::new("dc=example,dc=com")));
+    let directory =
+        Arc::new(SharedDirectory::from(Directory::new("dc=example,dc=com")));
     let applications = Arc::new(ApplicationRegistry::new(
         Some(directory),
         Arc::new(CoreEnv {
@@ -222,6 +224,9 @@ fn app_with(
         setup_ports: fake.clone(),
         console: Arc::new(sts_mgmt_api::console::NoConsole),
         families,
+        transactions: sts_transactions::Transactions::new(
+            sts_transactions::Parts::alone(settings.clone()),
+        ),
         acts: Arc::new(sts_mgmt_api::acts::ProcessCounter::default()),
         connections: Arc::new(sts_mgmt_api::tls_connection::NoConnections),
         facts: ProcessFacts {

@@ -28,6 +28,7 @@ use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 use sts_core::errors::ErrorCode;
 use sts_directory::ports::{generalized_time_of, Clock};
+use sts_directory::shared::SharedDirectory;
 use sts_directory::{Directory, Entry};
 use sts_registers::applications::actions::{ActionPorts, NoActionPorts};
 use sts_registers::applications::{
@@ -228,6 +229,10 @@ impl AppEffects for Effects {
         None
     }
 
+    fn xml_rsa_floor_problem(&self, _der: &[u8]) -> Option<String> {
+        None
+    }
+
     fn dial_problem(&self, _url: &str) -> String {
         String::new()
     }
@@ -347,7 +352,7 @@ fn s(v: &Value) -> String {
 
 fn run_step(
     reg: &ApplicationRegistry,
-    dir: &Arc<Mutex<Directory>>,
+    dir: &Arc<SharedDirectory>,
     ports: &dyn ActionPorts,
     op: &str,
     a: &[Value],
@@ -492,7 +497,7 @@ fn the_application_register_answers_as_node_does() {
             .map(entry_of)
             .collect(),
     );
-    let dir = Arc::new(Mutex::new(directory));
+    let dir = Arc::new(SharedDirectory::from(directory));
     let replay = Arc::new(Replay {
         now: now.clone(),
         v: v.clone(),

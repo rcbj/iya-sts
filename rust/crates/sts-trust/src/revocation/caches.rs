@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use sts_cache::{BoundedMap, Counter, Policy};
@@ -126,6 +127,11 @@ impl<V: Clone> Counted<V> {
 /// `once()`: one piece of work per key at a time, its answer shared by
 /// everybody who asked while it ran.
 ///
+/// WHO WAITS HERE HAS NO TURN ([`sts_core::unit::waiting`]): the one doing
+/// the work gives its turn up while it asks another party, and wants it back
+/// before its answer is anybody's. With somebody who had taken that turn
+/// waiting here for the answer, each waited for the other.
+///
 /// CANCELLATION-SAFE, which a promise need not be: where the caller doing
 /// the work goes away, the next one waiting takes the work over, and the
 /// seat is given up when nobody is left at it.
@@ -155,6 +161,12 @@ impl<T> Drop for Seat<'_, T> {
     }
 }
 
+/// Makes a future on the heap, in a frame that is gone by the time it runs.
+#[inline(never)]
+fn boxed<W: Future>(work: impl FnOnce() -> W) -> Pin<Box<W>> {
+    Box::pin(work())
+}
+
 impl<T: Clone> Flights<T> {
     pub(crate) fn new() -> Flights<T> {
         Flights {
@@ -176,7 +188,10 @@ impl<T: Clone> Flights<T> {
             key,
             cell,
         };
-        seat.cell.get_or_init(work).await.clone()
+        // On the heap, all of it: a question asks others from in here, one
+        // in the other, and a stack that runs out ends the process.
+        let done = seat.cell.get_or_init(|| boxed(work));
+        sts_core::unit::waiting(done).await.clone()
     }
 
     #[cfg(test)]
@@ -214,6 +229,59 @@ mod tests {
         }
         assert_eq!(made.load(Ordering::SeqCst), 1);
         assert_eq!(flights.in_flight(), 0);
+    }
+
+    /// One turn, which whoever takes it back waits for.
+    struct Turn(Arc<tokio::sync::Semaphore>);
+
+    impl sts_core::unit::Turn for Turn {
+        fn settle(&self) {}
+        fn give_up(&self) {
+            self.0.add_permits(1);
+        }
+        fn take_back(
+            self: Arc<Self>,
+        ) -> sts_core::unit::Later<Result<(), sts_core::unit::Refusal>>
+        {
+            Box::pin(async move {
+                self.0.acquire().await.unwrap().forget();
+                Ok(())
+            })
+        }
+    }
+
+    /// The one that asks gives its turn up, another takes the turn and wants
+    /// the same answer: neither waits for the other.
+    #[tokio::test]
+    async fn who_waits_for_an_answer_keeps_no_turn_from_who_gets_it() {
+        use sts_core::unit::{in_turn, waiting};
+        let flights = Arc::new(Flights::<usize>::new());
+        let free = Arc::new(tokio::sync::Semaphore::new(1));
+        let go = Arc::new(tokio::sync::Notify::new());
+        let one = |free: Arc<tokio::sync::Semaphore>| {
+            let (flights, go) = (flights.clone(), go.clone());
+            async move {
+                free.acquire().await.unwrap().forget();
+                let ask = flights.once("a", || async move {
+                    waiting(go.notified()).await;
+                    7
+                });
+                let said = in_turn(Arc::new(Turn(free.clone())), ask).await;
+                free.add_permits(1);
+                said
+            }
+        };
+        let both = async {
+            let first = tokio::spawn(one(free.clone()));
+            let second = tokio::spawn(one(free.clone()));
+            for _ in 0..20 {
+                tokio::task::yield_now().await;
+            }
+            go.notify_one();
+            (first.await.unwrap(), second.await.unwrap())
+        };
+        let said = tokio::time::timeout(Duration::from_secs(5), both).await;
+        assert_eq!(said.expect("each waited for the other"), (7, 7));
     }
 
     #[tokio::test]

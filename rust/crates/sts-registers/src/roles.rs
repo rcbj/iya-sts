@@ -1709,10 +1709,20 @@ impl Roles {
             .into_iter()
             .filter(|role| !role.is_dynamic())
             .filter(|role| {
-                if !who.is_user() {
-                    return contains(&role.applications, &who.name);
+                let listed = if who.is_user() {
+                    names.iter().any(|one| contains(&role.users, one))
+                } else {
+                    contains(&role.applications, &who.name)
+                };
+                if listed {
+                    if let Some(directory) = self.directory.as_ref() {
+                        directory.act_while_listed(&role.dn, &names);
+                    }
                 }
-                names.iter().any(|one| contains(&role.users, one))
+                if !who.is_user() {
+                    return listed;
+                }
+                listed
                     || role
                         .groups
                         .iter()

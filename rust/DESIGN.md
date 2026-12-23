@@ -970,6 +970,15 @@ for byte. Where a scheme is randomised, the test is cross-verification.
 this repository commits no key material (`tests/tools/crypto-vectors.js`
 writes them into a gitignored directory or `STS_CRYPTO_VECTORS`).
 
+**A test without its vectors or its database passes and checks nothing**, so
+that a crate can be tested on any machine. A run that is to prove something
+sets `STS_TEST_REQUIRE_VECTORS=1` (every file of Node's answers any test names
+is there: `sts-guards`, `test_inputs.rs`, so that crate is in the run) and
+`STS_TEST_REQUIRE_DATABASES=1` (a database test with no address fails:
+`sts_guards::databases`, the only reader of the addresses
+`STS_TEST_DATABASE_URL`, `STS_TEST_MARIADB_URL` and
+`STS_TEST_SSF_DATABASE_URL`).
+
 ## 7. Libraries
 
 | Need | Crate | Why this one |
@@ -1063,6 +1072,7 @@ here; what the proxy needs from it and it lacks is in `xacml-pep/CLAUDE.md`.
 | **D20** | **What a compiled binary does about the optional SDKs (`sdk/`, `STS_CLOUD_SDKS`), PKCS#11, OpenPGP and the native Biscuit engine.** | **Proposed:** cloud SDKs compiled in (they already are for the key providers); PKCS#11 loaded at run time inside `sts-crypto`; Biscuit's C engine linked; OpenPGP a phase 6 choice of crate |
 | **D21** | **What release the cutover is.** | **Decided, 2026-12-22 (the owner, as the planning assumption): a future LTS release that IS the Rust cutover**, functionally equivalent, mostly, to whatever release came immediately before it. It adds no features of its own. "Mostly" is a list: every deliberate difference is written down and goes in its release notes, and anything not on the list is a defect. The catch-up of D16 ends at that preceding release |
 | **D22** | **Threads instead of an event loop, as an operator sees it.** | **Decided, 2026-12-22 (the owner): the console gets thread-pool settings, and the monitoring pages change.** Section 4.6.1 is the proposed shape: `threads.*` settings, retired `workers.*` settings accepted and ignored, Worker pools becoming Thread pools, and no garbage collection. All of it is on D21's list of deliberate differences |
+| **D23** | **The language a new test is written in.** | **Decided, 2026-12-23 (the owner). The first rule that matches decides:** (1) the test exists in JavaScript already: it stays JavaScript, never converted and never replaced by a copy in Rust (D6). (2) It can be checked from outside a running service (HTTP, LDAP, Kerberos, TLS, a browser): JavaScript, a job in `tests/protocol/`, and the same job runs against the Node and the Rust service (D6). (3) It needs Node service code loaded in the test: JavaScript, in `tests/`, removed at the cutover with the module it tests (D12). (4) It compares Node's output with Rust's: both; the vectors are shared files, and each language checks the other's output with its own code. (5) It needs Rust code that cannot be seen from outside (a function, a parser, an error path, concurrency, memory): Rust, in that crate. (6) Anything else: JavaScript. **Limits on Rust tests:** one never stands in for a protocol job: behaviour visible from outside needs the job, whatever Rust tests exist. One may check the same rule as a JavaScript test only where it tests Rust code directly, and is never the reason a JavaScript test is removed. An in-process JavaScript test goes only at the cutover, and only once what can be checked from outside has a protocol job (D12). In short: a test that does not call Rust code directly is JavaScript |
 
 ## 10. How each phase is proved
 
@@ -1198,3 +1208,15 @@ meets one asserts Rust's answer and names this section.
   V8's `Date.parse()` accepts.
 * **The wording of a parser's own error** differs. The refusal, its status and
   its code do not.
+
+### 11.4 A deliberate difference in a pre-authorized code
+
+On the cutover release's list (D21) as well.
+
+* **A pre-authorized code whose redemption could not be claimed is kept.** In
+  product mode a code is redeemed by winning its claim in the shared store.
+  Where the store cannot be asked, both runtimes refuse with `STS-VC-0051`.
+  Node has removed the code by then, so the holder's next attempt is refused
+  with `STS-OAUTH-0207` although nobody was given anything. Rust removes it
+  only for whoever won it, so the holder may try again once the store answers.
+  It is still redeemed once: the claim decides that, not the removal.

@@ -62,7 +62,7 @@ use sts_oauth::sender_constraints::access_token_refusal;
 
 use crate::router::KeySource;
 
-pub use run::{document, Arrived, Asked};
+pub use run::{document, Admitted, Arrived, Asked};
 
 /// The API's path.
 pub const BASE: &str = "/account-api";
@@ -212,6 +212,8 @@ pub struct AccountServices {
     pub keys: Arc<dyn KeySource>,
     pub dpop: Arc<dyn ProofContext + Send + Sync>,
     pub version: VersionInfo,
+    /// The transaction registry.
+    pub transactions: Arc<sts_transactions::Transactions>,
 }
 
 /// The API.
@@ -355,12 +357,22 @@ pub fn problem_of(
     status: u16,
     body: &Json,
 ) -> Option<String> {
+    problem_as(method, path, status, body, false)
+}
+
+fn problem_as(
+    method: &str,
+    path: &str,
+    status: u16,
+    body: &Json,
+    registry: bool,
+) -> Option<String> {
     let (id, entry) = operation_of(method, path)?;
     let responses = entry.get("responses")?;
-    let Some(declared) = responses
-        .get(status.to_string())
-        .or_else(|| responses.get("default"))
-    else {
+    // The registry's refusal is the operation's `default` one, and not what
+    // the operation itself answers with at that status (#2491).
+    let own = responses.get(status.to_string()).filter(|_| !registry);
+    let Some(declared) = own.or_else(|| responses.get("default")) else {
         return Some(format!(
             "{} answered {}: a status the operation does not declare",
             id, status
@@ -370,7 +382,7 @@ pub fn problem_of(
         .pointer("/content/application~1json/schema")
         .cloned()
         .unwrap_or(json!({}));
-    let v = validator(format!("{} {}", id, status), &schema)?;
+    let v = validator(format!("{id} {status} {registry}"), &schema)?;
     (!v.is_valid(body)).then(|| {
         let at: Vec<String> = v
             .iter_errors(body)
@@ -970,10 +982,17 @@ fn row_for(row: &Json, attributes: &Json) -> Json {
 }
 
 fn send(method: &Method, path: &str, out: Out) -> Response {
+    send_as(method, path, out, false)
+}
+
+/// [`send`], for `registry` an answer that is the transaction registry's
+/// refusal of a marked operation.
+fn send_as(method: &Method, path: &str, out: Out, registry: bool) -> Response {
     let mut status = out.status;
     let mut body = out.body;
     let mut code = out.code;
-    if let Some(problem) = problem_of(method.as_str(), path, status, &body) {
+    let problem = problem_as(method.as_str(), path, status, &body, registry);
+    if let Some(problem) = problem {
         tracing::error!(
             "{}account-api: an answer its model refuses: {}",
             sts_core::log::tag(codes::STS_API_0139),

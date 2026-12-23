@@ -191,7 +191,7 @@ pub fn json_number(n: f64) -> Value {
 
 /// Whether `String.prototype.trim()` removes the character. It is not
 /// `char::is_whitespace`: U+FEFF is removed, U+0085 is not.
-fn is_space(c: char) -> bool {
+pub fn is_space(c: char) -> bool {
     matches!(
         c,
         '\u{9}'..='\u{d}' | ' ' | '\u{a0}' | '\u{1680}'

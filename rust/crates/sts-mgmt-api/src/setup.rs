@@ -97,9 +97,6 @@ pub struct Later {
     pub actor: String,
     /// The body as it arrived, for an operation that is given a file.
     pub bytes: axum::body::Bytes,
-    /// The request's turn, which nobody is kept waiting in for an answer
-    /// from outside.
-    pub turn: Option<crate::router::InTurn>,
 }
 
 /// The member by which [`Setup::realms_action`] says that a realm may be

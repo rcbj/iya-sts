@@ -95,7 +95,9 @@ impl Here {
                 ended.await;
             }
         };
-        let waited = async { tokio::time::timeout(WAITS, turn).await };
+        // The one taking it may want the turn this one has.
+        let waited =
+            unit::waiting(async { tokio::time::timeout(WAITS, turn).await });
         let mine = rt
             .block_on(waited)
             .map_err(|_| "another copy of it is being taken".to_string())?;

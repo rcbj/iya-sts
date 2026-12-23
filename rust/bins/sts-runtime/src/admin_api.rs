@@ -88,6 +88,8 @@ mod used_assertions;
 #[path = "admin_views.rs"]
 mod views;
 pub(crate) use views::text_of;
+#[path = "admin_xacml.rs"]
+mod xacml;
 
 #[cfg(test)]
 #[path = "admin_create_cost.rs"]
@@ -104,6 +106,9 @@ mod person_tests;
 #[cfg(test)]
 #[path = "admin_register_tests.rs"]
 mod register_tests;
+#[cfg(test)]
+#[path = "admin_xacml_tests.rs"]
+mod xacml_tests;
 
 use crate::application_documents::{ApplicationDocuments, DocumentSlot};
 use axum::http::HeaderMap;
@@ -113,7 +118,10 @@ use sts_core::realm::{self, RealmRegistry};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
+use sts_core::unit;
+use sts_directory::shared::SharedDirectory;
 use sts_directory::{Directory, EntryExt, Grant};
+use sts_ldap::service_dn::normalize_dn;
 use sts_mgmt_api::config_view::ProcessFacts;
 use sts_mgmt_api::console::ConsolePorts;
 use sts_mgmt_api::gate::{Caller, ConsoleOperation, Effective, GatePorts};
@@ -128,6 +136,7 @@ use sts_store::model::StoredEntry;
 use sts_store::persistence::{MemoryDirectory, Persistence, WriteOver};
 
 use crate::live_copy::LiveCopy;
+use crate::serial_turn::{self, SerialTurn};
 
 /// The first path segment of every route Node's router serves
 /// (`realms.reserved()`, as `GET /admin-api/realms` answers it): a realm
@@ -210,6 +219,8 @@ pub struct AdminParts {
     pub identities: Arc<identity::IdentityRecords>,
     /// The audit log (`sts-audit`), for `GET /admin-api/audit`.
     pub audit: Arc<sts_audit::AuditLog>,
+    /// What is counted of every decision, and who numbers a policy change.
+    pub watch: Arc<crate::policy_watch::PolicyWatch>,
     /// The cluster's claims, which the console roster takes one of.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     /// This process's threads: the work the acts are done on, and what
@@ -230,13 +241,15 @@ pub struct AdminParts {
     pub breached: Arc<sts_authn_api::breached::BreachedPasswords>,
     /// The realms' sign-in appearance, whose logos are held here.
     pub branding: Arc<sts_http::branding::Branding>,
+    /// The transaction registry, asked before a marked operation.
+    pub transactions: Arc<sts_transactions::Transactions>,
 }
 
 /// The registers' directory, over the live one.
 pub struct LiveDir {
     settings: Arc<Settings>,
     persistence: Arc<Persistence>,
-    pub(crate) tree: Arc<Mutex<Directory>>,
+    pub(crate) tree: Arc<SharedDirectory>,
     copy: LiveCopy,
     // The small containers read on every request, by realm and `ou`.
     // realm: forgotten with it.
@@ -252,6 +265,8 @@ impl sts_core::realm_lifecycle::ForgetsRealm for LiveDir {
             .retain(|(realm, _), _| realm != id);
     }
 }
+/// The attributes a group lists people in.
+const MEMBERS: &[&str] = &["member", "uniquemember", "memberuid"];
 
 /// What was under a container: as of which change it was looked at, the
 /// change it was last different after, and its entries.
@@ -267,15 +282,61 @@ impl LiveDir {
         registry: Arc<RealmRegistry>,
         live: Arc<MemoryDirectory>,
         persistence: Arc<Persistence>,
-        tree: Arc<Mutex<Directory>>,
+        tree: Arc<SharedDirectory>,
     ) -> Arc<LiveDir> {
         Arc::new(LiveDir {
             settings: settings.clone(),
             persistence,
             tree: tree.clone(),
-            copy: LiveCopy::new(settings, registry, live, tree).written_back(),
+            copy: LiveCopy::written_back(settings, registry, live, tree),
             containers: Mutex::default(),
         })
+    }
+
+    /// Whoever asks which groups a person is in decides something by the
+    /// answer: the operation is refused at its end where the person has been
+    /// taken out of one by then (`unit::provided()`). `found` is
+    /// [`groups_of_user`]'s.
+    fn act_while_member(&self, realm_id: &str, found: &Json) {
+        if !sts_core::unit::inside() {
+            return;
+        }
+        let key_of = |dn: &Json| normalize_dn(dn.as_str());
+        let person = key_of(&found["dn"]);
+        for group in found["groups"].as_array().into_iter().flatten() {
+            let names = [&found["dn"], &found["key"]];
+            let names: Vec<String> = names
+                .into_iter()
+                .filter_map(Json::as_str)
+                .map(str::to_lowercase)
+                .collect();
+            let of = key_of(&group["dn"]);
+            if of != person {
+                self.act_while_listed(realm_id, &of, MEMBERS, names);
+            }
+        }
+    }
+
+    /// Whoever acts by being listed in an entry acts while it lists them.
+    /// Where it does not now, by one of these names, nothing is asked: they
+    /// are let in by something else.
+    fn act_while_listed(
+        &self,
+        realm_id: &str,
+        key: &str,
+        attributes: &'static [&'static str],
+        names: Vec<String>,
+    ) {
+        let what = names.join(" ");
+        let listed = move |e: Option<&StoredEntry>| {
+            attributes.iter().any(|a| {
+                let held = e.and_then(|e| e.attributes.get(*a));
+                let mut held = held.into_iter().flatten();
+                held.any(|v| names.contains(&v.to_lowercase()))
+            })
+        };
+        let live = &self.copy.live;
+        live.stops(realm_id, key, &what, move |e| !listed(e));
     }
 
     /// The copy itself, held until the guard is dropped.
@@ -287,7 +348,7 @@ impl LiveDir {
     /// Whether the copy shows something of a realm that is not committed.
     #[cfg(test)]
     pub(crate) fn differs_in(&self, realm_id: &str) -> bool {
-        self.copy.differs(|id, _| id == realm_id)
+        self.copy.own().differs(|id, _| id == realm_id)
     }
 
     /// Refills the registers' directory from the live one, before a
@@ -295,6 +356,27 @@ impl LiveDir {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn reload(&self) {
         self.copy.reload();
+    }
+
+    /// The same for whoever has no turn at writing it
+    /// ([`LiveCopy::refresh`]).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn refresh(&self) {
+        self.copy.refresh();
+    }
+
+    /// Takes out what somebody wrote and will not take back any more. For
+    /// whoever has the turn.
+    // A hot path (the end of every turn), so it carries no span.
+    pub(crate) fn drop_unwritten(&self) {
+        let left = {
+            let _tree =
+                self.tree.lock().unwrap_or_else(PoisonError::into_inner);
+            self.copy.touched.any(&|_, _| true)
+        };
+        if left {
+            self.reload();
+        }
     }
 
     /// Puts every entry the request wrote back into the live directory and
@@ -322,6 +404,8 @@ impl LiveDir {
 
     fn put_back(&self, unmoved: bool) -> bool {
         let as_of = unmoved.then(|| self.copy.seen());
+        // The lock first: it is what makes the writes noted the caller's.
+        let mut tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
         let touched = self.copy.touched.take();
         if touched.is_empty() {
             return true;
@@ -335,7 +419,6 @@ impl LiveDir {
                 .or_default()
                 .push(key.clone());
         }
-        let mut tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
         let before = self.copy.live.changes();
         let mut applied: u64 = 0;
         for (realm_id, keys) in by_realm {
@@ -345,7 +428,7 @@ impl LiveDir {
             let writes: Vec<WriteOver> = keys
                 .into_iter()
                 .map(|key| WriteOver {
-                    was: self.copy.base(&realm_id, &key),
+                    was: self.copy.own().base(&(realm_id.clone(), key.clone())),
                     mine: tree.get(r, &key).cloned(),
                     key,
                 })
@@ -356,7 +439,6 @@ impl LiveDir {
             let live = &self.copy.live;
             let over = live.write_all_over(&realm_id, as_of, writes.clone());
             let Some(over) = over else {
-                drop(tree);
                 self.copy.touched.add(touched);
                 return false;
             };
@@ -375,20 +457,32 @@ impl LiveDir {
                         None => tree.forget(&realm_id, &key),
                     }
                 }
-                self.copy.set_base(&realm_id, &key, over.held);
+                let at = (realm_id.clone(), key);
+                self.copy.own().cover(&at);
+                self.copy.own().set_base(&at, over.held);
             }
         }
-        drop(tree);
         if in_a_unit {
-            // The copy shows these before they are committed, and is to
-            // show them no longer where they never are. In a unit nothing
+            // The copy shows these to the caller alone. In a unit nothing
             // is in the live directory yet: the commit logs each entry
             // there, and the next refill takes them from the log.
-            self.copy.undone_unless_committed(touched);
+            self.copy.own().undone_unless_committed(touched);
         } else {
             self.copy.wrote(before, applied);
         }
         true
+    }
+
+    /// The live directory's change count.
+    // A hot path (every wait outside), so it carries no span.
+    pub(crate) fn changes(&self) -> u64 {
+        self.copy.live.changes()
+    }
+
+    /// [`LiveCopy::overtaken`].
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn overtaken(&self, since: u64) -> Option<(String, String)> {
+        self.copy.overtaken(since)
     }
 
     /// The entries under `ou=<ou>` of a realm, and a number that moves on
@@ -405,24 +499,21 @@ impl LiveDir {
         realm_id: &str,
         ou: &str,
     ) -> Option<(Option<u64>, Arc<Vec<sts_directory::Entry>>)> {
-        use sts_ldap::service_dn::normalize_dn;
         let seen = self.copy.seen();
-        let base = self.with(|t| {
-            Self::realm_index(t, realm_id).map(|r| t.realms()[r].base.clone())
-        })?;
+        // One look at the tree: between two of them it may be changed over
+        // to another operation's.
+        let t = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
+        let r = Self::realm_index(&t, realm_id)?;
+        let base = &t.realms()[r].base;
         let under = normalize_dn(Some(&format!("ou={ou},{base}")));
         let under = format!(",{under}");
         let read = || {
-            Arc::new(self.with(|t| {
-                Self::realm_index(t, realm_id)
-                    .map(|r| t.in_container(r, ou).into_iter().cloned())
-                    .into_iter()
-                    .flatten()
-                    .collect()
-            }))
+            let held = t.in_container(r, ou);
+            Arc::new(held.into_iter().cloned().collect::<Vec<_>>())
         };
         if self
             .copy
+            .own()
             .differs(|id, key| id == realm_id && key.ends_with(&under))
         {
             return Some((None, read()));
@@ -583,7 +674,9 @@ impl rp::RosterDirectory for Roster {
         })
     }
     fn groups_of_user(&self, name: &str) -> Json {
-        self.dir.with(|t| groups_of_user(t, self.r(t), name))
+        let found = self.dir.with(|t| groups_of_user(t, self.r(t), name));
+        self.dir.act_while_member(&self.realm, &found);
+        found
     }
 }
 
@@ -593,6 +686,13 @@ impl rp::RosterDirectory for Roster {
 pub(crate) struct RoleDir(Arc<LiveDir>, Arc<Settings>);
 
 impl rp::RoleDirectory for RoleDir {
+    fn act_while_listed(&self, dn: &str, names: &[String]) {
+        let names = names.iter().map(|n| n.to_lowercase()).collect();
+        let key = normalize_dn(Some(dn));
+        let here = realm::current_id();
+        let listed = &["rolememberuser", "rolememberapplication"];
+        self.0.act_while_listed(&here, &key, listed, names);
+    }
     fn all_roles(&self) -> Vec<Json> {
         self.0.with(|t| {
             let Some(r) = LiveDir::realm_index(t, &realm::current_id()) else {
@@ -753,7 +853,9 @@ impl rp::RoleDirectory for RoleDir {
             let Some(r) = LiveDir::realm_index(t, &realm::current_id()) else {
                 return Vec::new();
             };
-            groups_of_user(t, r, name)["groups"]
+            let found = groups_of_user(t, r, name);
+            self.0.act_while_member(&realm::current_id(), &found);
+            found["groups"]
                 .as_array()
                 .map(|g| {
                     g.iter()
@@ -1024,6 +1126,13 @@ impl RosterRoles {
             )),
             self.claims(realm_id),
         )
+    }
+
+    /// `BootstrapName.current()`, in the ambient realm's mode.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn bootstrap_name(&self) -> String {
+        let secrets = self.dir.persistence.cluster_secrets();
+        bootstrap::known_name(&self.settings, &self.mode.mode, &secrets)
     }
 
     /// What keeps two removals of a realm's last Security Administrators
@@ -2054,7 +2163,13 @@ impl GatePorts for Gate {
         })
     }
     fn revoked(&self, realm_id: &str, jti: &str) -> bool {
-        self.in_realm(realm_id, || self.tokens.is_revoked(jti))
+        self.in_realm(realm_id, || {
+            let revoked = self.tokens.is_revoked(jti);
+            if !revoked {
+                self.tokens.act_while_not_revoked(jti);
+            }
+            revoked
+        })
     }
     fn disabled(&self, realm_id: &str, sub: &str) -> bool {
         self.in_realm(realm_id, || self.credentials.account_disabled(sub))
@@ -2066,12 +2181,17 @@ impl GatePorts for Gate {
                 .get(realm_id, jti)
                 .and_then(|row| row["sessionId"].as_str().map(str::to_string))
                 .unwrap_or_default();
-            !sid.is_empty()
-                && !sts_oauth::token_endpoint::GrantSessions::ended(
-                    self.sessions.as_ref(),
-                    &sid,
-                )
-                .is_empty()
+            if sid.is_empty() {
+                return false;
+            }
+            let why = sts_oauth::token_endpoint::GrantSessions::ended(
+                self.sessions.as_ref(),
+                &sid,
+            );
+            if why.is_empty() {
+                self.sessions.act_while_live(&sid);
+            }
+            !why.is_empty()
         })
     }
     fn client_method(&self, realm_id: &str, client: &str) -> String {
@@ -2335,8 +2455,7 @@ impl SetupPorts for Setup {
             match asked.operation_id {
                 "getUsedAssertions" => self.used_assertions(&asked.query).await,
                 "testMalwareScanning" => {
-                    branding::scanner_test(&self.appearance.malware, &asked)
-                        .await
+                    branding::scanner_test(&self.appearance.malware).await
                 }
                 "uploadBrandingLogo" => self.appearance.upload(&asked).await,
                 id => match self.families.waits(id, &asked.base) {
@@ -2582,6 +2701,8 @@ pub(crate) struct RegisterParts {
     pub persistence: Arc<Persistence>,
     pub live: Arc<MemoryDirectory>,
     pub audit: Arc<sts_audit::AuditLog>,
+    /// Which certificates an application may register.
+    pub trust: Arc<sts_trust::door::Door>,
     pub forgetters: sts_registers::cascade::Forgetters,
     pub gnap: crate::family_gnap::Seam,
 }
@@ -2608,7 +2729,9 @@ impl Registers {
         let settings = parts.settings.clone();
         let mode = parts.mode.clone();
         let domain = settings.value_of("global.domain");
-        let tree = Arc::new(Mutex::new(
+        // The settings say who the bootstrap administrator is, whom no
+        // delete removes.
+        let tree = Arc::new(SharedDirectory::from(
             Directory::new(&realm::base_dn_of_domain(domain.as_str()))
                 .with_settings(settings.clone())
                 .with_rules(Arc::new(crate::person_rules::RealmRules {
@@ -2626,6 +2749,9 @@ impl Registers {
         parts.lifecycle.forgotten_by(&dir);
         let effects = crate::solo::AuditedEffects::new(
             parts.audit.clone(),
+            parts.trust.clone(),
+            settings.clone(),
+            parts.mode.clone(),
             parts.signals.clone(),
             parts.gnap.clone(),
         );
@@ -2840,6 +2966,19 @@ pub struct AdminStack {
     pub mail: Arc<crate::mail::MailChannel>,
 }
 
+/// The request with its body here in full, before it takes the turn: a
+/// client may take its time over it. One that is too long, or that breaks
+/// off, is none, as the handlers read it.
+async fn received(request: axum::extract::Request) -> axum::extract::Request {
+    let (head, body) = request.into_parts();
+    let body = axum::body::to_bytes(body, sts_http::body::LIMIT).await;
+    let body = body.unwrap_or_else(|e| {
+        tracing::debug!("the body could not be read: {e}");
+        axum::body::Bytes::new()
+    });
+    axum::extract::Request::from_parts(head, body.into())
+}
+
 impl AdminStack {
     /// Builds the API over the runtime, declaring its one store (the
     /// announcements a broadcast leaves) before the store opens.
@@ -2859,6 +2998,7 @@ impl AdminStack {
             persistence: parts.persistence.clone(),
             live: parts.live.clone(),
             audit: parts.audit.clone(),
+            trust: parts.trust.door.clone(),
             forgetters: parts.forgetters.clone(),
             gnap: parts.oauth.gnap.clone(),
         };
@@ -2893,13 +3033,29 @@ impl AdminStack {
             resolver,
             people: parts.directory_ports.clone(),
         };
-        let console_roles = Arc::new(roles::ConsoleRoles::new(
+        let engines = crate::family_gate::Engines::over(
             &settings,
             &mode,
             &parts.registry,
             &parts.audit,
             &registers,
-        ));
+            &parts.watch,
+        );
+        let console_roles =
+            Arc::new(roles::ConsoleRoles::new(&settings, &registers, &engines));
+        let console_xacml = xacml::ConsoleXacml::new(
+            &engines,
+            &registers,
+            &parts.registry,
+            &mode,
+            &parts.watch,
+        );
+        let reg_mode = Arc::new(RegMode {
+            mode: mode.clone(),
+            registry: parts.registry.clone(),
+        });
+        let permissions =
+            registers.permissions(reg_mode.clone(), parts.audit.clone());
         registers
             .apps
             .set_fga_lifecycle(Some(Arc::new(fga::FgaPolicies {
@@ -2908,12 +3064,6 @@ impl AdminStack {
                 audit: parts.audit.clone(),
                 apps: Arc::downgrade(&registers.apps),
             })));
-        let reg_mode = Arc::new(RegMode {
-            mode: mode.clone(),
-            registry: parts.registry.clone(),
-        });
-        let permissions =
-            registers.permissions(reg_mode.clone(), parts.audit.clone());
         let Registers {
             dir,
             apps,
@@ -3072,6 +3222,7 @@ impl AdminStack {
             claims: parts.claims.clone(),
             persistence: parts.persistence.clone(),
             crypto: parts.threads.crypto.clone(),
+            policies: engines.store.clone(),
         };
         // WHAT THE ROLES GRANT AT THE AUTHORIZATION AND TOKEN ENDPOINTS
         // (rule 3bq), and the claim the console's sign-in makes, over
@@ -3128,6 +3279,7 @@ impl AdminStack {
                 apps: apps.clone(),
             }),
             acts: Arc::new(sts_mgmt_api::acts::ProcessCounter::default()),
+            transactions: parts.transactions.clone(),
             access: Arc::new(owners::OwnerAccess::new(ownership.clone())),
             dpop,
             setup_ports: Arc::new(Setup {
@@ -3186,6 +3338,7 @@ impl AdminStack {
                             settings: settings.clone(),
                             mode: mode.clone(),
                         },
+                    xacml: console_xacml,
                     policies: policies::ConsolePolicies {
                         mail: mail.mail.clone(),
                         dir: dir.clone(),
@@ -3310,67 +3463,26 @@ impl AdminStack {
                   next: axum::middleware::Next| {
                 let (dir, serial) = (dir.clone(), serial.clone());
                 async move {
-                    let turn = Arc::new(MyTurn {
-                        held: Mutex::new(Some(
-                            serial.clone().lock_owned().await,
-                        )),
-                        dir: dir.clone(),
-                        serial,
-                    });
-                    let mut request = request;
-                    request
-                        .extensions_mut()
-                        .insert(sts_mgmt_api::router::InTurn(turn.clone()));
+                    let request = received(request).await;
+                    let one = serial.clone().lock_owned().await;
+                    let of = serial_turn::at(&serial);
+                    let turn = SerialTurn::new(dir.clone(), serial, one);
                     dir.reload();
-                    let response = next.run(request).await;
+                    // In a unit it is the unit's, to its end: the next
+                    // request works on what this one committed.
+                    let run = next.run(request);
+                    // Outside one it is this function's, until what the
+                    // request wrote is taken back.
+                    let mine = unit::hold_turn(of, || turn);
+                    let response = match &mine {
+                        None => run.await,
+                        Some(turn) => unit::in_turn(turn.clone(), run).await,
+                    };
                     dir.write_back();
-                    // To the unit's end: the copy shows what the request
-                    // wrote, and the next one may read it once that is
-                    // committed or put back.
-                    if let Some(one) = turn.taken() {
-                        sts_core::unit::hold(one);
-                    }
+                    drop(mine);
                     response
                 }
             },
         ))
-    }
-}
-
-/// One request's turn at the registers' directory.
-struct MyTurn {
-    held: Mutex<Option<tokio::sync::OwnedMutexGuard<()>>>,
-    dir: Arc<LiveDir>,
-    serial: Arc<tokio::sync::Mutex<()>>,
-}
-
-impl MyTurn {
-    fn taken(&self) -> Option<tokio::sync::OwnedMutexGuard<()>> {
-        self.held
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take()
-    }
-}
-
-impl sts_mgmt_api::router::Turn for MyTurn {
-    #[tracing::instrument(level = "debug", skip_all)]
-    fn aside<'a>(
-        &'a self,
-        wait: sts_mgmt_api::router::Waited<'a>,
-    ) -> sts_mgmt_api::router::Waited<'a> {
-        Box::pin(async move {
-            self.dir.write_back();
-            drop(self.taken());
-            wait.await;
-            let again = self.serial.clone().lock_owned().await;
-            *self
-                .held
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                Some(again);
-            // What the others wrote meanwhile.
-            self.dir.reload();
-        })
     }
 }

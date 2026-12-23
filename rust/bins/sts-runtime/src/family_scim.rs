@@ -1316,10 +1316,9 @@ impl Authority for People {
             .iter()
             .any(|r| r == "SECURITY_ADMIN"))
     }
-    // By the name given and by the key it is filed under; and in the entry
-    // as it is committed too. An operation that signed the caller in wrote
-    // to that entry, and reads its own version until it ends, which does
-    // not show a lock somebody else has put there since.
+    // By the name given and by the key it is filed under. The directory
+    // answers for a lock somebody else committed since, and for one that
+    // comes before the operation ends.
     fn is_disabled(&self, user_name: &str) -> Result<bool, String> {
         let raw = user_name.trim();
         let key = sts_registers::persona::plain_identity_key(raw);
@@ -1327,10 +1326,9 @@ impl Authority for People {
         Ok([raw, &key].iter().any(|name| {
             self.person_named(name).is_some_and(|e| {
                 let at = normalize_dn(Some(&e.dn));
-                let committed = live.committed_row(&realm::current_id(), &at);
-                !first(&e.attributes, LOCK).is_empty()
-                    || committed
-                        .is_some_and(|c| !first(&c.attributes, LOCK).is_empty())
+                live.stops(&realm::current_id(), &at, "lock", |e| {
+                    e.is_none_or(|e| !first(&e.attributes, LOCK).is_empty())
+                })
             })
         }))
     }

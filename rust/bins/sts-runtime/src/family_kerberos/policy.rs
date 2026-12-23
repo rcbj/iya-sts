@@ -66,6 +66,7 @@ pub struct World {
     pub lifecycle: Arc<RealmLifecycle>,
     pub register: Arc<Register>,
     pub audit: Arc<AuditLog>,
+    pub watch: Arc<crate::policy_watch::PolicyWatch>,
 }
 
 impl World {
@@ -188,14 +189,8 @@ impl Journal for World {
     fn audit(&self, _realm: &str, row: Object) {
         self.audit.audit(&Json::Object(row));
     }
-    // The XACML monitor's counts (`monitor.record()`) are not kept in this
-    // runtime yet.
     fn record(&self, realm: &str, asker: &str, decision: &str, allowed: bool) {
-        tracing::debug!(
-            "issuance: the PDP answered {asker} {decision} (allowed: \
-             {allowed}) \
-             in {realm}"
-        );
+        self.watch.monitor.record(realm, asker, decision, allowed);
     }
 }
 
@@ -220,10 +215,17 @@ impl IssuanceFacts for World {
         Ok(None)
     }
     fn admin_device_in_force(&self, _realm: &str) -> bool {
-        false
+        let key = "devices.requireCompliantDeviceForAdmin";
+        match self.settings.value_of(key).as_str() {
+            "on" => true,
+            "off" => false,
+            _ => self.mode.requires_compliant_device_for_admin(),
+        }
     }
-    fn admin_device_enforced(&self, _realm: &str) -> bool {
-        false
+    // Without the device register the requirement holds wherever it is
+    // asked for.
+    fn admin_device_enforced(&self, realm: &str) -> bool {
+        self.admin_device_in_force(realm)
     }
     fn note_admin_allowed(&self, _: &str, _: &Json, _: Option<&Json>) {}
     fn is_application(&self, _realm: &str, name: &str) -> Asked<bool> {

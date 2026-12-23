@@ -45,6 +45,9 @@ impl AppEffects for Rows {
     ) -> Option<(String, ErrorCode)> {
         NoEffects.certificate_registration_problem(usage, der)
     }
+    fn xml_rsa_floor_problem(&self, der: &[u8]) -> Option<String> {
+        NoEffects.xml_rsa_floor_problem(der)
+    }
     fn dial_problem(&self, url: &str) -> String {
         NoEffects.dial_problem(url)
     }
@@ -62,7 +65,7 @@ fn a_credential_is_revealed_by_its_name_and_a_withheld_one_never() {
     let directory = Directory::new("dc=example,dc=com");
     let rows = Arc::new(Rows::default());
     let register = ApplicationRegistry::new(
-        Some(Arc::new(Mutex::new(directory))),
+        Some(Arc::new(directory.into())),
         Arc::new(CoreEnv {
             settings: settings.clone(),
             mode: Mode::shared(settings),

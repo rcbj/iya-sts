@@ -396,8 +396,8 @@ impl ApplicationRegister for PolicyReads<'_> {
     }
 }
 
-// The attribute kind asks three of these; the others are the other kinds'
-// questions and are answered with nothing.
+// What the policies read here ask; the others are questions of the kinds
+// that are not, and are answered with nothing.
 impl PolicyEnvironment for PolicyReads<'_> {
     fn setting(&self, _: &str, key: &str) -> Json {
         RegSettings((*self.settings).clone()).value(key)

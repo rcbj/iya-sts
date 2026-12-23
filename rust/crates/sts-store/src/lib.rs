@@ -44,6 +44,7 @@ pub mod schema;
 pub mod sealed_settings;
 pub mod shadow;
 pub mod side;
+pub mod transactions;
 pub mod unit_commit;
 pub mod windows;
 

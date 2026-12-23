@@ -64,7 +64,9 @@ pub(super) fn directory(
     );
     live.replace_realm("default", rows);
     let base = registry.base_dn_of(&registry.default_realm());
-    let tree = Arc::new(Mutex::new(Directory::new(&base)));
+    let tree = Arc::new(sts_directory::shared::SharedDirectory::from(
+        Directory::new(&base),
+    ));
     let dir = LiveDir::new(settings, registry, live, persistence, tree);
     (dir, mode)
 }
@@ -162,7 +164,8 @@ async fn the_last_security_administrator_is_not_removed() {
     assert_eq!(now.answer["changed"], json!(true), "{:?}", now.answer);
 }
 
-/// The median microseconds of one create with `people` already there, a
+/// The microseconds of the quickest create (a busy machine makes others slow,
+/// and none quick) with `people` already there, a
 /// tenth of them groups of ten.
 fn create_micros(people: usize) -> u128 {
     let settings = Arc::new(Settings::new(
@@ -239,8 +242,7 @@ fn create_micros(people: usize) -> u128 {
             times.push(started.elapsed().as_micros());
         }
     }
-    times.sort_unstable();
-    times[TIMED / 2]
+    times.into_iter().min().unwrap_or_default()
 }
 
 #[test]

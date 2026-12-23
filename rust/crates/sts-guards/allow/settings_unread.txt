@@ -574,8 +574,6 @@ xacml.pepRequireCertificate
 xacml.pepStaleAfterS
 xacml.pipMaxDesignators
 xacml.pipMaxPerWindow
-xacml.remotePeps
-xacml.returnPolicyIdList
 
 [feature] Villanelle | announcements
 ssf.announcementMaxChars
@@ -824,38 +822,6 @@ mode.usesUnvalidatedImplementations
 [feature] directory agent | files of token seeds
 mode.refusesPlaintextSeedFiles
 mode.refusesPlaintextYubiCsv
-
-[feature] nobody | not merged here yet
-mode.matchesFederatedNames
-mode.defaultsFederatedAutocreate
-mode.acceptsUnsignedFederatedLogout
-mode.acceptsUnencryptedFederatedAssertions
-mode.refusesAssertionWithoutAudience
-mode.requiresTypedLogoutToken
-federation.maxPartnerAuthAgeS
-federation.max
-federation.usernamePrefix
-federation.loginButtons
-federation.consumerProviders
-federation.consumerProvisionCap
-federation.requestTtlMin
-federation.maxContexts
-federation.maxApplicationLength
-federation.maxApplicationUse
-federation.jwtAlgorithms
-federation.spNameIdFormat
-federation.atprotoPlcDirectory
-federation.encryptionKeyGraceS
-federation.clientCertificateRenewDays
-transactions.defaultTtlS
-transactions.maxTtlS
-transactions.bodyRetentionS
-transactions.tombstoneRetentionS
-transactions.maxLive
-transactions.maxTombstones
-transactions.pendingRetireS
-transactions.createsPerSubject
-transactions.createWindowS
 
 [shown] directory agent | the account review: no job deletes anybody in this runtime yet
 account.deleteDormantAfterDays

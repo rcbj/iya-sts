@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use indexmap::IndexMap;
 use serde_json::{Map, Value as Json};
-use sts_core::cells::{check, publish, Kind, Part, Staged};
+use sts_core::cells::{publish, Kind, Part, Staged};
 use sts_core::realm::DEFAULT_ID;
 use sts_core::unit::{tell_overtaken, Committer, Later, Refusal, Work};
 use tokio::sync::oneshot;
@@ -78,10 +78,21 @@ impl Committer for Commits {
         let me = self.0.clone();
         Box::pin(async move {
             let (tell, told) = oneshot::channel();
-            me.waiting().push(Waiting { work, tell });
             let Some(persistence) = me.persistence.upgrade() else {
                 return Err(Refusal::not_stored("the store has stopped"));
             };
+            // Whether somebody may still act is asked of what every node has
+            // committed, not of what has reached this one by its next pull.
+            // Before the turn, which applying a change takes.
+            if !work.provided.is_empty() {
+                let read = persistence.sync_now().await;
+                if read.is_some_and(|r| r.coordinating && !r.caught_up) {
+                    return Err(Refusal::not_stored(
+                        "what other nodes committed could not be read",
+                    ));
+                }
+            }
+            me.waiting().push(Waiting { work, tell });
             // Whoever has the turn first commits for everybody waiting; the
             // others find their answer there.
             {
@@ -173,7 +184,7 @@ impl Persistence {
         while !waiting.is_empty() {
             let Some(driver) = self.driver_writing() else {
                 for one in waiting {
-                    let done = check(&one.work.parts).map_err(Refusal::from);
+                    let done = one.work.check();
                     if done.is_ok() {
                         self.publish_unit(&one.work);
                     }
@@ -201,11 +212,13 @@ impl Persistence {
             let mut group: Vec<(Waiting, Prepared)> = Vec::new();
             let mut next: Vec<Waiting> = Vec::new();
             for one in waiting {
-                if one.work.parts.iter().any(|p| {
-                    p.touched()
-                        .iter()
-                        .any(|k| written.contains(&(p.over(), k.clone())))
-                }) {
+                let asks = |at: &(usize, String)| written.contains(at);
+                if one.work.provided.iter().any(|(at, _)| asks(at))
+                    || one.work.parts.iter().any(|p| {
+                        let mut all = p.touched().into_iter();
+                        all.any(|k| asks(&(p.over(), k)))
+                    })
+                {
                     next.push(one);
                     continue;
                 }
@@ -242,15 +255,18 @@ impl Persistence {
             }
             let mut batch = together(&group);
             self.whole_files(&group, &mut batch);
-            // Nothing is stored before the keys it was sealed under, and a
-            // whole file has what others sealed as well.
-            keys.settle().await;
             let fate = if batch.is_empty() {
                 Fate::Stored(FlushAnswer::default())
             } else {
-                // The one place a unit's secret settings are sealed: what
-                // is published and what the shadow compares are not.
-                match self.seal_settings(&mut batch).await {
+                // Nothing is stored before the keys it was sealed under, and
+                // a whole file has what others sealed as well. The one place
+                // a unit's secret settings are sealed: what is published and
+                // what the shadow compares are not.
+                let sealed = match keys.settle().await {
+                    Ok(()) => self.seal_settings(&mut batch).await,
+                    Err(why) => Err(why),
+                };
+                match sealed {
                     Ok(()) => store.commit(batch, Poison::Refuse).await,
                     Err(why) => Fate::NotStored(StoreError::new(why)),
                 }
@@ -303,7 +319,7 @@ impl Persistence {
         minted: Option<&Minted>,
         keys: &Arc<DataKeys>,
     ) -> Result<Prepared, Refusal> {
-        check(&work.parts)?;
+        work.check()?;
         let mut out = Prepared::default();
         for part in &work.parts {
             let realm = &part.place().realm;

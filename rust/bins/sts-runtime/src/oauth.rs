@@ -46,6 +46,7 @@ use sts_core::realm::RealmRegistry;
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, StoreHandles};
 use sts_core::settings::Settings;
+use sts_directory::shared::SharedDirectory;
 use sts_directory::Directory;
 use sts_oauth::authorization_servers::{self as named, AuthorizationServers};
 use sts_oauth::authorize::{AuthorizationEndpoint, AuthorizeAsk, CatalogPages};
@@ -120,6 +121,7 @@ pub struct OAuthParts {
     pub crypto: Arc<CryptoPool>,
     /// The realm's claim sets, as a token is issued from them.
     pub custom: Arc<crate::claim_sets::Issuing>,
+    pub gnap: crate::family_gnap::Seam,
 }
 
 /// The authorization server, built.
@@ -149,6 +151,8 @@ pub struct OAuthStack {
     pub pairwise: Arc<sts_oauth::pairwise::PairwiseSubjects>,
     /// What the rest of the service asks of GNAP, declared after it.
     pub gnap: crate::family_gnap::Seam,
+    /// The realm's claim sets, as every token is issued from them.
+    pub custom: Arc<crate::claim_sets::Issuing>,
     /// The shared used-assertion history (`common/used_assertions.js`).
     pub used: Arc<sts_oauth::used_assertions::UsedAssertions>,
     /// The pushed authorization requests (RFC 9126).
@@ -433,7 +437,7 @@ impl AppEnv for SealingEnv {
 /// `ldap_server.js`'s `readDelegationFacts()` reads them.
 struct DelegationEntries {
     apps: Arc<ApplicationRegistry>,
-    tree: Arc<Mutex<Directory>>,
+    tree: Arc<SharedDirectory>,
     roles: Arc<sts_registers::roles::Roles>,
 }
 
@@ -547,7 +551,7 @@ impl sts_oauth::delegation_policy::DelegationDirectory for DelegationEntries {
 
 /// `ou=roles` read off the stack's directory, for `roles.rolesOf()`: the
 /// token endpoint reads roles and writes none.
-struct RoleEntries(Arc<Mutex<Directory>>);
+struct RoleEntries(Arc<SharedDirectory>);
 
 impl sts_registers::port::RoleDirectory for RoleEntries {
     fn all_roles(&self) -> Vec<Json> {
@@ -887,7 +891,8 @@ fn header_of(headers: &HeaderMap, name: &str) -> String {
 }
 
 /// The random identifiers Node's `randomId()` mints: base64url.
-fn random_id(n: usize) -> String {
+// A hot path: no span.
+pub(crate) fn random_id(n: usize) -> String {
     sts_crypto::b64::encode(&sts_crypto::random::or_stop(
         sts_crypto::random::random_bytes(n),
     ))
@@ -903,8 +908,8 @@ impl OAuthStack {
         let mode = parts.mode.clone();
         let domain = settings.value_of("global.domain");
         let root = sts_core::realm::base_dn_of_domain(domain.as_str());
-        let directory = Arc::new(Mutex::new(Directory::new(&root)));
-        let gnap = crate::family_gnap::Seam::default();
+        let directory = Arc::new(SharedDirectory::from(Directory::new(&root)));
+        let gnap = parts.gnap.clone();
         let apps = Arc::new(ApplicationRegistry::new(
             Some(directory.clone()),
             Arc::new(SealingEnv {
@@ -916,6 +921,9 @@ impl OAuthStack {
             }),
             crate::solo::AuditedEffects::new(
                 parts.audit.clone(),
+                parts.trust.door.clone(),
+                settings.clone(),
+                mode.clone(),
                 parts.signals.clone(),
                 gnap.clone(),
             ),
@@ -1180,6 +1188,9 @@ impl OAuthStack {
                 Arc::new(UserCodeOf(parts.directory_ports.clone())),
                 crate::solo::AuditedEffects::new(
                     parts.audit.clone(),
+                    parts.trust.door.clone(),
+                    settings.clone(),
+                    mode.clone(),
                     parts.signals.clone(),
                     gnap.clone(),
                 ),
@@ -1312,6 +1323,7 @@ impl OAuthStack {
             logout,
             pairwise,
             gnap,
+            custom: parts.custom,
             used,
             pushed,
             settings,
@@ -2413,7 +2425,10 @@ impl OAuthStack {
         // A NAMED SERVER'S OWN FAPI PROFILE (#138): in force for its
         // requests, the realm's where it names none.
         let own = self.servers.fapi_of(&id);
-        named::run(id, named::with_fapi(own, handler())).await
+        // Boxed: what handles it is the largest thing here, and each layer
+        // around it would have it once more.
+        let work = Box::pin(handler());
+        named::run(id, named::with_fapi(own, work)).await
     }
 }
 

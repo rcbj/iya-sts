@@ -30,7 +30,7 @@ use sts_ssf::transmitters::Question;
 use tokio::runtime::Handle;
 
 use super::here::Here;
-use super::stores::Object;
+use super::stores::{make_room_when_kept, Object};
 
 /// The shared secret the three surfaces' credentials are derived from.
 const RECEIVER_SECRET: &str = "ssf-receiver";
@@ -455,9 +455,10 @@ impl SurfaceRealm for Here {
         surface: &str,
         keep: usize,
     ) -> Result<(), StoreError> {
-        let view = self.stores.inbox.in_realm(&realm::current_id());
         let under = format!("{surface}|");
-        keep_newest(&view, keep, |key| key.starts_with(&under));
+        make_room_when_kept(&self.stores.inbox, move |view| {
+            keep_newest(view, keep, |key| key.starts_with(&under));
+        });
         Ok(())
     }
     fn put_announcement(

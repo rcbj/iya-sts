@@ -527,22 +527,6 @@ impl WsFedPort for Unported {
     }
 }
 
-impl FederationSloPort for Unported {
-    fn can_tell_partner(&self, _held: &Value) -> Value {
-        json!({ "ok": false,
-                "why": "this runtime has no federation sign-out yet" })
-    }
-
-    fn partner_logout_for(&self, _session: &Value, _base: &str) -> Value {
-        json!({ "ok": false,
-                "why": "this runtime has no federation sign-out yet" })
-    }
-
-    fn render_partner_logouts(&self, _targets: &[Value]) -> String {
-        String::new()
-    }
-}
-
 impl OAuth2Port for Unported {
     fn outstanding_codes_for(&self, _key: &str) -> Vec<Value> {
         Vec::new()
@@ -790,6 +774,52 @@ impl Saml2Port for Saml2Slot {
     }
 }
 
+/// Federation's port, filled as SAML 2.0's is. Until then no partner can be
+/// told, and that is said.
+#[derive(Default)]
+pub struct FederationSlot(OnceLock<Weak<dyn FederationSloPort>>);
+
+impl FederationSlot {
+    /// The family's port. The first one given stands.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set(&self, port: &Arc<dyn FederationSloPort>) {
+        if self.0.set(Arc::downgrade(port)).is_err() {
+            tracing::debug!("logout: federation's port was already set.");
+        }
+    }
+
+    fn port(&self) -> Option<Arc<dyn FederationSloPort>> {
+        self.0.get()?.upgrade()
+    }
+}
+
+fn no_federation() -> Value {
+    json!({ "ok": false, "why": "federation is not in this process" })
+}
+
+impl FederationSloPort for FederationSlot {
+    fn can_tell_partner(&self, held: &Value) -> Value {
+        self.port()
+            .map_or_else(no_federation, |port| port.can_tell_partner(held))
+    }
+
+    fn partner_logout_for(&self, session: &Value, base: &str) -> Value {
+        self.port().map_or_else(no_federation, |port| {
+            port.partner_logout_for(session, base)
+        })
+    }
+
+    fn render_partner_logouts(
+        &self,
+        targets: &[Value],
+        t: &sts_http::i18n::Translator<'_>,
+    ) -> String {
+        self.port()
+            .map(|port| port.render_partner_logouts(targets, t))
+            .unwrap_or_default()
+    }
+}
+
 /// What the composition root hands [`LogoutStack::build`].
 pub struct LogoutParts {
     pub settings: Arc<Settings>,
@@ -804,6 +834,7 @@ pub struct LogoutParts {
     pub http: Arc<sts_http::HttpLayer>,
     pub surfaces: Arc<sts_http::surfaces::SurfaceHost>,
     pub saml2: Arc<Saml2Slot>,
+    pub federation: Arc<FederationSlot>,
     /// The GNAP grants a person gave; `None` in a process without GNAP.
     pub gnap: Option<Arc<dyn GnapPort>>,
 }
@@ -892,7 +923,7 @@ impl LogoutStack {
             backchannel: unported.clone(),
             wsfed: unported.clone(),
             saml2: parts.saml2,
-            federation_slo: unported.clone(),
+            federation_slo: parts.federation,
             oauth2: unported.clone(),
             oid4vc: unported.clone(),
             krb5: unported.clone(),

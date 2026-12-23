@@ -33,7 +33,7 @@
 //! (SSF, RISC, the identity register, mail verification), which goes to the
 //! [`DirectoryObserver`] as a [`DirectoryNotice`] instead.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, PoisonError};
 
 use sts_core::errors::{codes, ErrorCode};
 use sts_ldap::filter::Filter;
@@ -58,6 +58,7 @@ use crate::protected::ProtectedFields;
 use crate::read_policy::{
     self, AttributeRule, EntryFacts, EntryKind, Reader, ReaderKind,
 };
+use crate::shared::SharedDirectory;
 use crate::uuid::backfilled_entry_uuid;
 
 mod back_links;
@@ -654,7 +655,7 @@ impl Directory {
     /// once it is let go, and here it is: [`Owed`] has no other maker.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn act<R>(
-        shared: &Mutex<Directory>,
+        shared: &SharedDirectory,
         work: impl FnOnce(&mut Directory) -> R,
     ) -> (R, Owed) {
         let mut tree = shared.lock().unwrap_or_else(PoisonError::into_inner);

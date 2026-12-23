@@ -19,13 +19,12 @@
 //! families later phases port, answered as Node answers them where that
 //! family has nothing configured, each said at its port below:
 //!
-//! * the issuance gate allows (rule 3v: an empty decider means issue — the
-//!   XACML engine is not armed in this runtime yet);
 //! * the authentication policy is the realm's own
 //!   (`cn=default,ou=authnPolicies`, else the default realm's, else the
 //!   built-in profile), with product mode's "everybody" (#1490) and
-//!   `authn.allowOptionalSecondFactor`; no NAMED policy is resolved, an
-//!   application's or a group's, and the emailed factors are off;
+//!   `authn.allowOptionalSecondFactor`; what a NAMED policy allows, an
+//!   application's or a group's, is `RuntimeParts::gate`'s to say, as the
+//!   issuance policy is; the emailed factors are off;
 //! * no device is recognised, no risk is assessed, no attribute source is
 //!   read, no browser is remembered, no client display is registered, no
 //!   service account and no console role is known;
@@ -65,7 +64,7 @@ use crate::breached::BreachedPasswords;
 use crate::door::AuthnApi;
 use crate::flow::SignIn;
 use crate::pending::PendingStores;
-use crate::ports::SignInFacts;
+use crate::ports::{SignInFacts, SignInGate};
 
 /// A setting as Node's `config.value()` answers it.
 #[tracing::instrument(level = "trace", skip_all)]
@@ -186,7 +185,9 @@ pub struct DirectoryPorts {
     pub mode: Arc<Mode>,
 }
 
-fn first(entry: &StoredEntry, attribute: &str) -> Option<String> {
+/// The first value of an attribute.
+// A hot path (each door's look at an entry): no span.
+pub(crate) fn first(entry: &StoredEntry, attribute: &str) -> Option<String> {
     entry
         .attributes
         .get(&attribute.to_ascii_lowercase())
@@ -194,7 +195,8 @@ fn first(entry: &StoredEntry, attribute: &str) -> Option<String> {
         .cloned()
 }
 
-fn is_true(entry: &StoredEntry, attribute: &str) -> bool {
+// A hot path (each door's look at an entry): no span.
+pub(crate) fn is_true(entry: &StoredEntry, attribute: &str) -> bool {
     first(entry, attribute).is_some_and(|v| v.eq_ignore_ascii_case("true"))
 }
 
@@ -217,7 +219,11 @@ impl DirectoryPorts {
     /// by the `uid` DN. Until #444's phase 2b a subject was looked up as a
     /// NAME and never found, so a disabled person's live session and their
     /// `/admin-api` token were both honoured.
-    fn person(&self, name: &str) -> Option<(String, String, StoredEntry)> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn person(
+        &self,
+        name: &str,
+    ) -> Option<(String, String, StoredEntry)> {
         if name.trim().is_empty() {
             return None;
         }
@@ -447,13 +453,14 @@ impl authn_ports::People for DirectoryPorts {
 /// "locked until an administrator unlocks it".
 const ADMINISTRATIVE_LOCK: &str = "000001010000Z";
 
-impl authn_ports::Accounts for DirectoryPorts {
+impl DirectoryPorts {
     /// `accountState.disabledState(who)`: asked of the name a door holds —
     /// a username, a token's `sub`, a `name@REALM` — and then of the key it
     /// is filed under. THE LIVE DIRECTORY IS THIS PROCESS'S MEMORY and its
     /// read cannot fail today, so `Unknown` is what a directory read through
     /// the store will answer here; the doors above treat it already.
-    fn disabled_state(&self, who: &str) -> AccountLock {
+    // HOT PATH: asked at every door, so no span.
+    pub fn disabled_state(&self, who: &str) -> AccountLock {
         let raw = who.trim();
         if raw.is_empty() || raw == "anonymous" {
             return AccountLock::Enabled;
@@ -474,14 +481,6 @@ impl authn_ports::Accounts for DirectoryPorts {
                 read(&key)
             }
         })
-    }
-
-    fn service_account_refuses_door(
-        &self,
-        _username: &str,
-        _door: &str,
-    ) -> bool {
-        false
     }
 }
 
@@ -646,8 +645,13 @@ impl cred_ports::CredentialDirectory for DirectoryPorts {
     }
 
     fn read_account_disabled(&self, name: &str) -> Hook<bool> {
-        Ok(self.person(name).is_some_and(|(_, _, e)| {
-            first(&e, "pwdAccountLockedTime").is_some()
+        // Of the committed entry too, now and when the operation ends: what
+        // it wrote to the entry itself, signing the person in, does not
+        // hide a lock set meanwhile. An account deleted since may not act.
+        Ok(self.person(name).is_some_and(|(realm, key, _)| {
+            self.directory.stops(&realm, &key, "lock", |e| {
+                e.is_none_or(|e| first(e, "pwdAccountLockedTime").is_some())
+            })
         }))
     }
 
@@ -874,6 +878,8 @@ pub struct Unconfigured {
     pub signals: Arc<dyn cred_ports::AccountSignals>,
     /// The breached passwords.
     pub breached: Arc<BreachedPasswords>,
+    /// The issuance policy: not one of those answered here.
+    pub gate: Arc<dyn SignInGate>,
 }
 
 impl Unconfigured {
@@ -927,41 +933,17 @@ impl authn_ports::SignInPolicy for Unconfigured {
     }
 }
 
-impl authn_ports::Gate for Unconfigured {
-    /// The default policy's two rules about HOW somebody signed in, which
-    /// the named authentication policy sets; no other is asked here.
+/// [`SignInGate`] as the session core has it.
+struct SessionGate(Arc<dyn SignInGate>);
+
+// Hot path (every session's start, twice): no span; the gate has its own.
+impl authn_ports::Gate for SessionGate {
     fn check(&self, ask: &Json) -> Json {
-        let text = |at: &str| ask.pointer(at).and_then(Json::as_str);
-        let event = ask.get("authenticationEvent");
-        let application = text("/application").unwrap_or("").trim();
-        if let (Some(event), false) =
-            (event.filter(|e| e.is_object()), application.is_empty())
-        {
-            let allowed = self.profiles.mechanisms_for(
-                application,
-                text("/subject/name").unwrap_or(""),
-            );
-            let say = |key: &str, name: &str, value: &str| {
-                let said = sts_core::sentence::Sentence::say(
-                    key,
-                    &[(name, value.into())],
-                );
-                json!(said.text())
-            };
-            if let Some(no) = sts_authn::mechanisms::refusal(
-                event,
-                &allowed.mechanisms,
-                &allowed.second_factors,
-                &say,
-            ) {
-                return no;
-            }
-        }
-        json!({ "allowed": true, "why": "" })
+        self.0.check(ask)
     }
 
     fn device_requirement(&self) -> Vec<String> {
-        Vec::new()
+        self.0.device_requirement()
     }
 }
 
@@ -1120,12 +1102,12 @@ impl cred_ports::Policies for Unconfigured {
 }
 
 impl cred_ports::People for Unconfigured {
-    fn console_roles_of(&self, _name: &str) -> (bool, bool) {
-        (false, false)
+    fn console_roles_of(&self, name: &str) -> (bool, bool) {
+        self.gate.console_roles_of(name)
     }
 
     fn bootstrap_name(&self) -> String {
-        "admin".into()
+        self.gate.bootstrap_name()
     }
 }
 
@@ -1274,11 +1256,18 @@ impl SignInFacts for Facts {
 
     fn gate_session(
         &self,
-        _application: &str,
-        _username: &str,
-        _authenticated: bool,
+        application: &str,
+        username: &str,
+        authenticated: bool,
     ) -> Json {
-        json!({ "allowed": true, "why": "" })
+        // Not the device, yet: the key that may name it has not been
+        // presented, and the session's start asks about it.
+        self.unconfigured.gate.check(&json!({
+            "application": application, "kind": "start-session",
+            "subject": { "kind": "user", "name": username,
+                         "authenticated": authenticated },
+            "claims": null, "deviceDeferred": true,
+        }))
     }
 
     fn mfa_allowed_for(
@@ -1423,11 +1412,16 @@ pub struct RuntimeParts {
     /// Who hears of a changed or compromised credential: every door of
     /// this surface says it here.
     pub signals: Arc<dyn cred_ports::AccountSignals>,
+    /// Whether an application may have a session for a person: asked at the
+    /// screen, and of every door's session where it starts.
+    pub gate: Arc<dyn SignInGate>,
     /// The threads passwords are hashed on.
     pub crypto: Arc<sts_threads::crypto::CryptoPool>,
     /// The lists and the revocation check a passkey's attestation is held
     /// to.
     pub attested: Arc<dyn crate::passkey_wiring::Outside>,
+    /// The transaction registry, one for the process.
+    pub transactions: Arc<sts_transactions::Transactions>,
 }
 
 impl SignInStack {
@@ -1475,19 +1469,20 @@ impl SignInStack {
             profiles: profiles.clone(),
             signals: parts.signals.clone(),
             breached: breached.clone(),
+            gate: parts.gate.clone(),
         });
+        let service_accounts =
+            Arc::new(crate::service_accounts::ServiceAccounts {
+                directory: directory.clone(),
+                profiles: profiles.clone(),
+            });
         let credentials = Arc::new(Credentials::new(CredentialsDeps {
             env: env.clone(),
             policies: unconfigured.clone(),
             keystore: Arc::new(KeystorePort {
                 persistence: parts.persistence.clone(),
             }),
-            service_accounts: Arc::new(
-                crate::service_accounts::EntryServiceAccounts {
-                    directory: directory.clone(),
-                    profiles: profiles.clone(),
-                },
-            ),
+            service_accounts: service_accounts.clone(),
             people: unconfigured.clone(),
             observers: unconfigured.clone(),
             directory: Some(directory.clone()),
@@ -1507,9 +1502,9 @@ impl SignInStack {
                 mode: env.clone(),
                 realms: env.clone(),
                 people: directory.clone(),
-                accounts: directory.clone(),
+                accounts: service_accounts,
                 policy: unconfigured.clone(),
-                gate: unconfigured.clone(),
+                gate: Arc::new(SessionGate(parts.gate)),
                 credentials: checks,
                 devices: unconfigured.clone(),
                 records: match &parts.records {
@@ -1579,6 +1574,7 @@ impl SignInStack {
             https: parts.settings.value_of("global.https").as_bool(),
             sign_out: std::sync::OnceLock::new(),
             consent: std::sync::OnceLock::new(),
+            transactions: parts.transactions,
         });
         SignInStack {
             sessions,

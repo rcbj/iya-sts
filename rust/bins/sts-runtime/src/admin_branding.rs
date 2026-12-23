@@ -25,7 +25,6 @@ use sts_http::branding::{
 };
 use sts_http::image_metadata::{sniff, stripped};
 use sts_mgmt_api::families::Asked;
-use sts_mgmt_api::router::InTurn;
 use sts_mgmt_api::setup::{Answered, Later};
 
 use super::AdminParts;
@@ -104,18 +103,11 @@ impl WriteRule for AltRule {
 
 /// `testMalwareScanning`: whether the scanner flags the test file.
 #[tracing::instrument(level = "debug", skip_all)]
-pub async fn scanner_test(malware: &MalwareScan, asked: &Later) -> Answered {
-    let mut tested = Err(String::new());
-    let test = sts_core::unit::outside(async {
-        let test = Box::pin(async { tested = malware.test().await });
-        match &asked.turn {
-            Some(InTurn(turn)) => turn.aside(test).await,
-            None => test.await,
-        }
-    });
-    if let Err(why) = test.await {
-        return refused(503, why.code, why.to_string());
-    }
+pub async fn scanner_test(malware: &MalwareScan) -> Answered {
+    let tested = match sts_core::unit::outside(malware.test()).await {
+        Ok(tested) => tested,
+        Err(why) => return refused(503, why.code, why.to_string()),
+    };
     match tested {
         Ok(()) => Answered::ok(json!({
             "ok": true, "message": "The service flagged the EICAR test file, \
@@ -308,19 +300,13 @@ impl Appearance {
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn upload(&self, asked: &Later) -> Answered {
         if self.malware.enabled() {
-            let mut found = None;
-            let scan = sts_core::unit::outside(async {
-                let scanned = Box::pin(async {
-                    found = self.malware.refusal(&asked.bytes).await;
-                });
-                match &asked.turn {
-                    Some(InTurn(turn)) => turn.aside(scanned).await,
-                    None => scanned.await,
+            let scan = self.malware.refusal(&asked.bytes);
+            let found = match sts_core::unit::outside(scan).await {
+                Ok(found) => found,
+                Err(why) => {
+                    return refused(503, why.code, why.to_string());
                 }
-            });
-            if let Err(why) = scan.await {
-                return refused(503, why.code, why.to_string());
-            }
+            };
             if let Some(why) = found {
                 return why.into();
             }

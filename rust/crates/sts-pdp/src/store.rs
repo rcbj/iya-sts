@@ -107,28 +107,6 @@ fn flag_of(attributes: &Object, name: &str) -> Option<bool> {
     })
 }
 
-/// A GeneralizedTime as `DomainMap.typed()` spells it, or nothing.
-fn time_of(attributes: &Object, name: &str) -> Option<String> {
-    values_of(attributes, name).iter().find_map(|v| {
-        let body = v.strip_suffix('Z')?;
-        let digits = body.split('.').next().unwrap_or(body);
-        let plain = digits.bytes().all(|b| b.is_ascii_digit());
-        if !plain || !matches!(digits.len(), 12 | 14) {
-            return None;
-        }
-        let seconds = digits.get(12..14).unwrap_or("00");
-        Some(format!(
-            "{}-{}-{}T{}:{}:{}Z",
-            &digits[..4],
-            &digits[4..6],
-            &digits[6..8],
-            &digits[8..10],
-            &digits[10..12],
-            seconds
-        ))
-    })
-}
-
 impl PolicyRow {
     /// A row out of its directory entry.
     /// A hot path, so it carries no span (the logging rule's exemption).
@@ -153,7 +131,7 @@ impl PolicyRow {
             is_root: flag_of(a, "xacmlIsRoot") == Some(true),
             document: or("xacmlPolicyDocument", ""),
             application: text_of(a, "xacmlApplication"),
-            orphaned_at: time_of(a, "xacmlOrphanedAt"),
+            orphaned_at: text_of(a, "xacmlOrphanedAt"),
             pep_route: text_of(a, "xacmlPepRoute"),
             role: text_of(a, "xacmlRole"),
             revision,
@@ -193,6 +171,14 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    fn of(generation: Option<String>, entries: &[StoredPolicy]) -> Snapshot {
+        Snapshot {
+            generation,
+            rows: entries.iter().map(PolicyRow::from_entry).collect(),
+            repository: OnceLock::new(),
+        }
+    }
+
     /// The generation it was read at, where the directory keeps one.
     pub const fn generation(&self) -> Option<&String> {
         self.generation.as_ref()
@@ -255,7 +241,8 @@ pub struct Refused {
 }
 
 impl Refused {
-    fn new(code: ErrorCode, why: impl Into<String>) -> Refused {
+    /// A hot path, so it carries no span (the logging rule's exemption).
+    pub fn new(code: ErrorCode, why: impl Into<String>) -> Refused {
         Refused {
             code,
             why: why.into(),
@@ -332,12 +319,12 @@ impl PolicyStore {
                 return Ok(held);
             }
         }
-        let entries = self.directory.all(realm)?;
-        let taken = Arc::new(Snapshot {
-            generation: generation.clone(),
-            rows: entries.iter().map(PolicyRow::from_entry).collect(),
-            repository: OnceLock::new(),
-        });
+        let entries = {
+            // A change of several policies is seen whole: see `change()`.
+            let _nothing_half_done = locked(&self.writing);
+            self.directory.all(realm)?
+        };
+        let taken = Arc::new(Snapshot::of(generation.clone(), &entries));
         if generation.is_some() {
             locked(&self.snapshots).insert(realm.to_string(), taken.clone());
         }
@@ -409,14 +396,33 @@ impl PolicyStore {
         document: &str,
         options: &WriteOptions,
     ) -> Asked<Result<Written, Refused>> {
-        let done = {
+        self.change(realm, |changing| changing.write(name, document, options))
+    }
+
+    /// One change made of reads and writes: what `act` reads is what it
+    /// writes over, and nobody decides from half of it. **`act` may not ask
+    /// this store anything but through [`Changing`]**, which holds its lock.
+    #[tracing::instrument(level = "debug", skip(self, act))]
+    pub fn change<T>(
+        &self,
+        realm: &str,
+        act: impl FnOnce(&mut Changing<'_>) -> Asked<T>,
+    ) -> Asked<T> {
+        let (done, told) = {
             let _one_at_a_time = locked(&self.writing);
-            self.write_now(realm, name, document, options)?
+            let mut changing = Changing {
+                store: self,
+                realm,
+                told: Vec::new(),
+            };
+            let done = act(&mut changing);
+            (done, changing.told)
         };
-        if done.is_ok() {
-            self.changed(realm, &format!("policy \"{name}\" was written"));
+        // What was written was written, whatever became of the rest.
+        for what in told {
+            self.changed(realm, &what);
         }
-        Ok(done)
+        done
     }
 
     fn write_now(
@@ -526,14 +532,7 @@ impl PolicyStore {
     /// `remove()`: whether there was one.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn remove(&self, realm: &str, name: &str) -> Asked<bool> {
-        let removed = {
-            let _one_at_a_time = locked(&self.writing);
-            self.directory.delete(realm, name)?
-        };
-        if removed {
-            self.changed(realm, &format!("policy \"{name}\" was removed"));
-        }
-        Ok(removed)
+        self.change(realm, |changing| changing.remove(name))
     }
 
     /// `seed()`: the policy a new default realm starts with. A refusal is
@@ -577,6 +576,57 @@ impl PolicyStore {
                 why
             );
         }
+    }
+}
+
+/// The repository while one act changes it ([`PolicyStore::change`]).
+pub struct Changing<'s> {
+    store: &'s PolicyStore,
+    realm: &'s str,
+    told: Vec<String>,
+}
+
+impl Changing<'_> {
+    /// The rows as they are now, this act's own writes with them.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn rows(&self) -> Asked<Snapshot> {
+        let entries = self.store.directory.all(self.realm)?;
+        Ok(Snapshot::of(None, &entries))
+    }
+
+    /// [`PolicyStore::write`].
+    #[tracing::instrument(level = "debug", skip(self, document, options))]
+    pub fn write(
+        &mut self,
+        name: &str,
+        document: &str,
+        options: &WriteOptions,
+    ) -> Asked<Result<Written, Refused>> {
+        let done = self.store.write_now(self.realm, name, document, options)?;
+        if done.is_ok() {
+            self.told.push(format!("policy \"{name}\" was written"));
+        }
+        Ok(done)
+    }
+
+    /// [`PolicyStore::remove`].
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn remove(&mut self, name: &str) -> Asked<bool> {
+        let removed = self.store.directory.delete(self.realm, name)?;
+        if removed {
+            self.told.push(format!("policy \"{name}\" was removed"));
+        }
+        Ok(removed)
+    }
+
+    /// Why this policy could not be made the root beside `others`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn refuse_as_root(
+        row: &PolicyRow,
+        others: &[PolicyRow],
+    ) -> Option<Refused> {
+        Marks::of(&WriteOptions::default(), Some(row))
+            .refuse_root(&row.name, others)
     }
 }
 
