@@ -133,6 +133,7 @@ const RESERVED: &[&str] = &[
 
 /// What the composition root hands [`AdminStack::declare`].
 pub struct AdminParts {
+    pub signals: crate::account_events::Signals,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
@@ -1563,12 +1564,14 @@ impl rp::Credentials for PeopleCredentials {
         &self,
         name: &str,
         disabled: bool,
-        _options: &Json,
+        options: &Json,
     ) -> rp::Marked {
-        // `credentials.setAccountDisabled()`: the lock on the entry. The
-        // RISC reason in `options` is the signal's, and this runtime has no
-        // transmitter to carry it.
-        let v = self.0.set_account_disabled(name, disabled);
+        // `credentials.setAccountDisabled()`: the lock on the entry, and
+        // the reason for the event that tells of it.
+        let reason = options["riscReason"].as_str().unwrap_or("");
+        let v = crate::account_events::because(reason, || {
+            self.0.set_account_disabled(name, disabled)
+        });
         rp::Marked {
             value: v.value,
             code: v.code,
@@ -1634,13 +1637,6 @@ impl rp::RolePolicies for NoRolePolicies {
     fn remove_policy(&self, _: &str, _: &str, _: &str) -> bool {
         false
     }
-}
-
-/// The CAEP and RISC signals of a credential change: SSF is not ported.
-struct NoSignals;
-
-impl rp::AccountSignals for NoSignals {
-    fn credential_changed(&self, _change: &Json) {}
 }
 
 /// No mail channel in this runtime: a link is never mailed.
@@ -2469,6 +2465,7 @@ impl sts_mgmt_api::account::AccountPorts for Account {
 
 /// What a set of registers is made over.
 pub(crate) struct RegisterParts {
+    pub signals: crate::account_events::Signals,
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
@@ -2509,6 +2506,11 @@ impl Registers {
             parts.persistence.clone(),
             tree.clone(),
         );
+        let effects = crate::solo::AuditedEffects::new(
+            parts.audit.clone(),
+            parts.signals.clone(),
+        );
+        let kept = effects.kept.clone();
         let apps = Arc::new(ApplicationRegistry::new(
             Some(tree),
             Arc::new(crate::oauth::SealingEnv {
@@ -2518,7 +2520,7 @@ impl Registers {
                 },
                 persistence: parts.persistence.clone(),
             }),
-            Arc::new(crate::solo::AuditedEffects(parts.audit.clone())),
+            Arc::new(effects),
         ));
         let accepts = mode.clone();
         let clients: Arc<dyn Clients> =
@@ -2535,6 +2537,17 @@ impl Registers {
             clients: clients.clone(),
             credential_scopes: Vec::new(),
         });
+        // Weakly: the policy holds the register that asks it.
+        let judge = Arc::downgrade(&scopes);
+        let judge: crate::solo::ScopeKept = Arc::new(move |scope, id| {
+            judge.upgrade().is_none_or(|scopes| {
+                let kept = scopes.judge(scope, id).kept;
+                kept.iter().any(|one| one == scope)
+            })
+        });
+        if kept.set(judge).is_err() {
+            tracing::warn!("the scope policy was given twice");
+        }
         let reg_mode = Arc::new(RegMode {
             mode: mode.clone(),
             registry: parts.registry.clone(),
@@ -2612,6 +2625,7 @@ impl AdminStack {
             ownership,
             roster,
         } = Registers::over(&RegisterParts {
+            signals: parts.signals.clone(),
             claims: parts.claims.clone(),
             settings: settings.clone(),
             mode: mode.clone(),
@@ -2661,7 +2675,7 @@ impl AdminStack {
                 })),
                 credentials: credentials.clone(),
                 service_accounts: Arc::new(NoServiceAccounts),
-                signals: Arc::new(NoSignals),
+                signals: Arc::new(parts.signals.clone()),
                 mailer: Arc::new(NoMailer),
                 mode: Arc::new(RegMode {
                     mode: mode.clone(),

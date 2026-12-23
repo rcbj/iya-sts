@@ -34,6 +34,7 @@ use sts_ssf::register::StoreError;
 use sts_ssf::risc::Risc;
 use sts_ssf::set::{OwnKeys, SetSigner, Signing, SET_TYPE};
 
+use super::changes::Lines;
 use super::dial::Partners;
 use super::once::Taking;
 use super::send::Pushes;
@@ -52,6 +53,7 @@ pub(super) struct Here {
     pub pushes: Arc<Pushes>,
     pub partners: Arc<Partners>,
     pub taking: Arc<Taking>,
+    pub lines: Arc<Lines>,
     /// `http`, `poll` or `internal`.
     pub channel: &'static str,
 }

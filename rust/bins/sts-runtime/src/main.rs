@@ -54,6 +54,7 @@
 
 #![forbid(unsafe_code)]
 
+mod account_events;
 mod admin_api;
 mod admin_families;
 mod admin_node;

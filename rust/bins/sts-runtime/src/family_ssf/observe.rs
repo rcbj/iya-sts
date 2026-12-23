@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! WHAT THIS SERVICE SAYS OF ITSELF: CAEP's events of a session
-//! (`caepAutoEmit()`) and RISC's of an account (`emitRiscAccountAct()`),
-//! each sent to every stream that asked for its type and covers whom it is
-//! about.
+//! (`caepAutoEmit()`), of a credential (`emitCredentialChange()`) and of the
+//! claims in tokens already issued (`claimsFanOut()`), and RISC's of an
+//! account (`emitRiscAccountAct()`, `riscAutoEmit()`), each sent to every
+//! stream that asked for its type and covers whom it is about.
 //!
 //! A session's change is written to the register once it is kept and before
 //! it is answered; the events are built and signed after it, on the
@@ -12,21 +13,31 @@
 
 use std::sync::{Arc, Weak};
 
+use indexmap::IndexMap;
 use serde_json::{json, Value as Json};
 use sts_authn::ports::{Request, SessionObserver};
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::realm;
 use sts_core::unit;
+use sts_credentials::js::string_or;
+use sts_directory::{DomainMap, FromOptions};
+use sts_registers::applications::record::values_of;
 use sts_ssf::application_sessions;
 use sts_ssf::caep::{self, Principal, SessionDue, SessionNotice};
-use sts_ssf::events::{CAEP_PREFIX, RISC_PREFIX};
-use sts_ssf::ports::Random as _;
-use sts_ssf::register::{self, Payload, StoreError};
-use sts_ssf::risc::{AccountDue, AccountNotice, ActContext, Risc};
+use sts_ssf::events::{validate_event, CAEP_PREFIX, RISC_PREFIX};
+use sts_ssf::ports::{Clock, People as _, Random as _};
+use sts_ssf::register::{self, Payload, Reasons, StoreError};
+use sts_ssf::risc::{
+    AccountDue, AccountNotice, ActContext, EntryNotice, EntryReader, Risc,
+    Write,
+};
 use sts_ssf::streams::StreamStore as _;
-use sts_ssf::subjects::describe_subject;
+use sts_ssf::subjects::{
+    application_subject, complex_subject, describe_subject, workload_subject,
+};
 use sts_ssf::transmit::Event;
+use sts_store::model::StoredEntry;
 use tokio::runtime::Handle;
 
 use super::here::Here;
@@ -283,6 +294,49 @@ impl Here {
         Ok(all)
     }
 
+    /// `riscAutoEmit(notice)`: one entry a door of this process wrote. A
+    /// name taken again starts fresh in the register whether or not
+    /// anything is sent.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn entry_written(
+        &self,
+        rt: &Handle,
+        written: &Written,
+    ) -> Result<Emitted, StoreError> {
+        let world = self.world();
+        let here = realm::current_id();
+        let issuer = self.issuer(None);
+        let notice = EntryNotice {
+            write: written.write,
+            username: &written.username,
+            dn: &written.dn,
+            realm: &here,
+            issuer: &issuer,
+            before: attributes(written.before.as_deref()),
+            after: attributes(written.after.as_deref()),
+            context: ActContext {
+                reason: &written.reason,
+                ..ActContext::default()
+            },
+        };
+        let on = self.on("ssf.enabled");
+        let due = register::change(&self.stores.risc(), |rows| {
+            let mut risc = Risc::new(world, rows);
+            if on {
+                return risc.observe(self, &notice);
+            }
+            risc.retire_namesake(self, &notice);
+            Vec::new()
+        })?;
+        let mut all = Emitted::default();
+        for one in due {
+            let done = self.account_event(rt, one)?;
+            all.sent += done.sent;
+            all.streams += done.streams;
+        }
+        Ok(all)
+    }
+
     // `sendOneRiscEvent(due)`.
     fn account_event(
         &self,
@@ -331,6 +385,370 @@ impl Here {
             done.streams
         );
         Ok(done)
+    }
+}
+
+/// One entry of a person's before and after a write.
+pub(super) struct Written {
+    pub write: Write,
+    pub username: String,
+    pub dn: String,
+    pub before: Option<Arc<StoredEntry>>,
+    pub after: Option<Arc<StoredEntry>>,
+    pub reason: String,
+}
+
+fn attributes(entry: Option<&StoredEntry>) -> Object {
+    let all = entry.into_iter().flat_map(|e| &e.attributes);
+    all.map(|(name, values)| (name.to_lowercase(), json!(values)))
+        .collect()
+}
+
+// `DomainMap.fieldOf(concept, field, attributes)`.
+fn field_of(concept: &str, field: &str, attributes: &Object) -> Option<Json> {
+    let held = attributes
+        .iter()
+        .map(|(name, values)| (name.clone(), values_of(Some(values))))
+        .collect();
+    DomainMap::default()
+        .field_of(concept, field, &held, &FromOptions::default())
+        .inspect_err(|e| tracing::warn!("ssf: {concept}.{field}: {e}"))
+        .ok()
+        .flatten()
+}
+
+impl EntryReader for Here {
+    fn entry_uuid(&self, attributes: &Object) -> String {
+        let held = values_of(attributes.get("entryuuid"));
+        held.into_iter().next().unwrap_or_default()
+    }
+    fn locked(&self, attributes: &Object) -> bool {
+        field_of("Credential", "lockedSince", attributes).is_some()
+    }
+    fn service_account(&self, attributes: &Object) -> bool {
+        field_of("ServiceAccount", "serviceAccount", attributes)
+            == Some(json!(true))
+    }
+}
+
+/// `SET_OF_KIND`'s one kind the removal of a scope reaches: a scope is a
+/// claim of an access token alone.
+const ACCESS_TOKEN: &str = "access_token";
+
+/// `announceScopeRemoval()`'s notice.
+pub(super) struct Withdrawn {
+    /// The application whose entry lost the value.
+    pub identifier: String,
+    pub attribute: String,
+    pub scope: String,
+    /// The tokens' audience, '' for any.
+    pub audience: String,
+}
+
+fn words(value: &Json) -> impl Iterator<Item = &str> {
+    value.as_str().unwrap_or("").split_whitespace()
+}
+
+impl Withdrawn {
+    // `match(token)`: a permission that no longer exists is every client's,
+    // the others the application's own.
+    fn reaches(&self, token: &Json) -> bool {
+        token["kind"] == ACCESS_TOKEN
+            && (self.attribute == "oauthPermission"
+                || token["client_id"] == self.identifier.as_str())
+            && (self.audience.is_empty()
+                || words(&token["audience"]).any(|one| one == self.audience))
+            && words(&token["scope"]).any(|one| one == self.scope)
+    }
+
+    // `claimsFor(bearer)`.
+    fn left_of(&self, token: &Json) -> Json {
+        let left: Vec<&str> = words(&token["scope"])
+            .filter(|one| *one != self.scope)
+            .collect();
+        json!({ "scope": left.join(" ") })
+    }
+}
+
+/// Who holds a token, a person and an application of one name being two.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Bearer {
+    Person(String),
+    Application(String),
+}
+
+/// An event a door of this service raised (`emitProtocolEvent(asked)`).
+struct Raising<'a> {
+    protocol: &'a str,
+    uri: String,
+    subject: Option<Json>,
+    values: Json,
+    why: Reasons,
+}
+
+impl Here {
+    fn acts_on(&self, act: &str) -> bool {
+        self.on("ssf.enabled")
+            && caep::auto_emit_acts(self.world()).contains(&act)
+    }
+
+    // The complex subject of a person, as every token names them.
+    fn person(&self, username: &str) -> Json {
+        let sub = match self.subject_for_name(username) {
+            sub if sub.is_empty() => username.to_string(),
+            sub => sub,
+        };
+        let user = json!({ "format": "iss_sub", "iss": self.issuer(None),
+                           "sub": sub });
+        complex_subject(vec![("user", Some(user))])
+    }
+
+    // ---- a credential ----------------------------------------------------
+
+    /// `emitCredentialChange(asked)`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn credential_event(
+        &self,
+        rt: &Handle,
+        asked: &Object,
+    ) -> Result<Emitted, StoreError> {
+        let text = |name: &str| string_or(asked.get(name), "");
+        let (application, workload) = (text("application"), text("workload"));
+        let username =
+            [text("username"), application.clone(), workload.clone()]
+                .into_iter()
+                .find(|one| !one.is_empty())
+                .unwrap_or_default();
+        if username.is_empty() || !self.acts_on("credential") {
+            return Ok(Emitted::default());
+        }
+        let uri = format!("{CAEP_PREFIX}credential-change");
+        let values = json!({
+            "credential_type": string_or(
+                asked.get("credentialType"), "password"),
+            "change_type": string_or(asked.get("changeType"), "update"),
+            "friendly_name": text("friendlyName"),
+            "x509_issuer": text("x509Issuer"),
+            "x509_serial": text("x509Serial"),
+            "fido2_aaguid": text("fido2Aaguid"),
+        });
+        let why = Reasons {
+            event_timestamp: asked
+                .get("eventTimestamp")
+                .and_then(Json::as_f64)
+                .filter(|at| *at > 0.0),
+            initiating_entity: string_or(
+                asked.get("initiatingEntity"),
+                "admin",
+            ),
+            admin: text("reasonAdmin"),
+            user: text("reasonUser"),
+        };
+        let payload = caep::build_payload(self.world(), &uri, &values, &why);
+        let body = Json::Object(payload.body.clone());
+        let verdict = validate_event(&uri, &body);
+        if !verdict.ok() {
+            tracing::error!(
+                "{}caep: a credential-change about {username} is not a valid \
+                 event: {}",
+                tag(codes::STS_SSF_0091),
+                verdict.errors.join(" ")
+            );
+            return Ok(Emitted::default());
+        }
+        let subject = if !application.is_empty() {
+            application_subject(&application, "")
+        } else if !workload.is_empty() {
+            workload_subject(&workload, "")
+        } else {
+            Some(self.person(&username))
+        };
+        let to = self.takers(&uri, subject.as_ref())?;
+        let (kind, change) = (
+            string_or(body.get("credential_type"), ""),
+            string_or(body.get("change_type"), ""),
+        );
+        self.audit(json!({
+            "action": "caep.event.auto", "protocol": "CAEP",
+            "target": username,
+            "summary": format!(
+                "A CAEP credential-change ({kind}, {change}) is due for \
+                 {username}"),
+            "detail": { "type": uri, "streams": to.len(),
+                        "via": text("via") },
+        }));
+        if to.is_empty() {
+            tracing::info!(
+                "caep: a credential-change about {username} is due and NO \
+                 STREAM takes it \u{2014} none both delivers that type and \
+                 covers {}.",
+                subject.as_ref().map(describe_subject).unwrap_or_default()
+            );
+            return Ok(Emitted::default());
+        }
+        let event = self.event_of(&uri, &payload, subject.as_ref());
+        let done = self.send_all(rt, &to, &event);
+        tracing::info!(
+            "caep: credential-change ({kind}, {change}) about {username} \
+             went to {} of {} stream(s).",
+            done.sent,
+            done.streams
+        );
+        Ok(done)
+    }
+
+    // ---- the claims of tokens already issued -----------------------------
+
+    // `liveClaimBearers(match)`: whoever holds a live token the change
+    // reaches, with the newest such token of each. The records of issued
+    // tokens hold no token.
+    fn bearers(&self, of: &Withdrawn) -> Vec<(Bearer, Json)> {
+        let register = &self.shared.deps.oauth.tokens.register;
+        let skew = self.number("oauth2.clockSkewS") as f64;
+        let now = Clock::now_ms(self) as f64 / 1000.0;
+        let at = |token: &Json, name: &str| token[name].as_f64().unwrap_or(0.0);
+        let live = |token: &Json| {
+            let (exp, nbf) = (at(token, "exp"), at(token, "nbf"));
+            token["revoked"] != json!(true)
+                && (exp == 0.0 || exp + skew > now)
+                && (nbf == 0.0 || nbf - skew <= now)
+                && !register.is_revoked(token["jti"].as_str().unwrap_or(""))
+        };
+        let mut newest: IndexMap<Bearer, Json> = IndexMap::new();
+        for token in register.records_in(&realm::current_id()) {
+            let text = |name: &str| token[name].as_str().unwrap_or("");
+            let username = text("username").to_string();
+            if username.is_empty() || !of.reaches(&token) || !live(&token) {
+                continue;
+            }
+            // `applicationOfToken()`: the client of a client_credentials
+            // grant holds the token itself.
+            let who = if text("grant") == "client_credentials" {
+                match text("client_id") {
+                    "" => Bearer::Application(username),
+                    client => Bearer::Application(client.to_string()),
+                }
+            } else {
+                Bearer::Person(username)
+            };
+            let older = newest
+                .get(&who)
+                .is_some_and(|held| at(&token, "iat") <= at(held, "iat"));
+            if !older {
+                newest.insert(who, token);
+            }
+        }
+        newest.into_iter().collect()
+    }
+
+    /// `claimsFanOut()` of a scope that is granted no more: a
+    /// token-claims-change about each holder of a token that carries it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn scope_withdrawn(
+        &self,
+        rt: &Handle,
+        of: &Withdrawn,
+    ) -> Result<Emitted, StoreError> {
+        let mut all = Emitted::default();
+        let uri = format!("{CAEP_PREFIX}token-claims-change");
+        if !self.acts_on("claims") || self.takers_of(&uri)?.is_empty() {
+            return Ok(all);
+        }
+        let what = format!(
+            "\"{}\" is no longer granted through {} on \"{}\"",
+            of.scope, of.attribute, of.identifier
+        );
+        for (who, token) in self.bearers(of) {
+            let (subject, admin, user) = match &who {
+                Bearer::Person(name) => (
+                    Some(self.person(name)),
+                    format!("{what} ({name}: scope)"),
+                    "A permission that tokens already issued to you carry \
+                     was withdrawn.",
+                ),
+                Bearer::Application(id) => (
+                    application_subject(id, ""),
+                    format!("{what} (the application {id}'s own token: scope)"),
+                    "Claims in an access token already issued to this \
+                     application changed.",
+                ),
+            };
+            let done = self.protocol_event(
+                rt,
+                Raising {
+                    protocol: "Applications",
+                    uri: uri.clone(),
+                    subject,
+                    values: json!({ "claims": of.left_of(&token) }),
+                    why: Reasons {
+                        initiating_entity: "admin".into(),
+                        admin,
+                        user: user.into(),
+                        ..Reasons::default()
+                    },
+                },
+            )?;
+            all.sent += done.sent;
+            all.streams += done.streams;
+        }
+        Ok(all)
+    }
+
+    // The streams that deliver a type, whomever they cover.
+    fn takers_of(&self, uri: &str) -> Result<Vec<Object>, StoreError> {
+        let mut out = Vec::new();
+        for record in self.stores.records()? {
+            let owner = self.owner_of(&record).map_err(StoreError)?;
+            if owner.delivered(&record).iter().any(|one| one == uri) {
+                out.push(record);
+            }
+        }
+        Ok(out)
+    }
+
+    // `emitProtocolEvent(asked)`.
+    fn protocol_event(
+        &self,
+        rt: &Handle,
+        asked: Raising<'_>,
+    ) -> Result<Emitted, StoreError> {
+        let Raising {
+            protocol,
+            uri,
+            subject,
+            values,
+            why,
+        } = asked;
+        let short = uri.strip_prefix(CAEP_PREFIX).unwrap_or(&uri).to_string();
+        let payload = caep::build_payload(self.world(), &uri, &values, &why);
+        let verdict = validate_event(&uri, &Json::Object(payload.body.clone()));
+        if !verdict.ok() {
+            tracing::warn!(
+                "{}ssf: a CAEP {short} from {protocol} is not a valid event \
+                 and was not sent: {}",
+                tag(codes::STS_SSF_0074),
+                verdict.errors.join(" ")
+            );
+            return Ok(Emitted::default());
+        }
+        let to = self.takers(&uri, subject.as_ref())?;
+        if to.is_empty() {
+            tracing::info!(
+                "ssf: a {short} from {protocol} is due about {} and NO \
+                 STREAM takes it.",
+                subject.as_ref().map(describe_subject).unwrap_or_default()
+            );
+            return Ok(Emitted::default());
+        }
+        let session = subject.as_ref().map(caep::session_id_of);
+        self.audit(json!({
+            "action": "caep.event.emit", "protocol": "CAEP",
+            "target": session.unwrap_or(""),
+            "summary": format!("A CAEP {short} was emitted for {protocol}"),
+            "detail": { "type": uri, "streams": to.len(), "via": protocol },
+        }));
+        let event = self.event_of(&uri, &payload, subject.as_ref());
+        Ok(self.send_all(rt, &to, &event))
     }
 }
 

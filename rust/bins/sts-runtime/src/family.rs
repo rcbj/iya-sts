@@ -94,6 +94,8 @@ pub struct Opened {
 
 /// What every family is built over: the runtime's own instances.
 pub struct FamilyDeps {
+    /// Where the registers say what changed; Shared Signals hears it.
+    pub signals: crate::account_events::Signals,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
@@ -285,6 +287,7 @@ impl Shared {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(deps: FamilyDeps) -> Arc<Shared> {
         let registers = Registers::over(&RegisterParts {
+            signals: deps.signals.clone(),
             claims: deps.claims.clone(),
             settings: deps.settings.clone(),
             mode: deps.mode.clone(),

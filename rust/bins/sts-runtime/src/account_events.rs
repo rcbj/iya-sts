@@ -1,0 +1,116 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! WHAT CHANGED ABOUT AN ACCOUNT, SAID TO WHOEVER TELLS THE RECEIVERS
+//! (`ssf/account_signals.ts` and the directory's account observer). The
+//! registers and the directory say it through a [`Signals`]; the Shared
+//! Signals family fills it, and is the one module that knows what an event
+//! is. A runtime without that family says it to nobody, as Node does where
+//! `ssf/ssf.ts` is not loaded.
+//!
+//! It is filled late because the order is so: the registers are made before
+//! the families, whose own registers are made of the same parts.
+
+use std::cell::RefCell;
+use std::sync::{Arc, OnceLock};
+
+use serde_json::Value as Json;
+use sts_registers::port as rp;
+use sts_store::live_directory::{EntryWrite, WriteObserver};
+
+/// One change, as the door that made it says it.
+#[derive(Clone, Debug)]
+pub(crate) enum Change {
+    /// `credentialChanged(change)`.
+    Credential(Json),
+    /// `certificateChanged(change)`.
+    Certificate(Json),
+    /// `noteApplicationRemoved()`: an application's entry is gone.
+    ApplicationRemoved {
+        identifier: String,
+        dn: String,
+        via: String,
+    },
+    /// `announceScopeRemoval()`: a scope tokens may carry is granted no
+    /// more. `audience` is '' where the tokens are not told by it.
+    ScopeRemoved {
+        identifier: String,
+        attribute: String,
+        scope: String,
+        audience: String,
+    },
+    /// `noteAccountChange()`: entries one step of a realm's directory wrote,
+    /// and RISC's reason, or ''.
+    Entries {
+        realm: String,
+        writes: Vec<EntryWrite>,
+        reason: String,
+    },
+}
+
+/// Whoever tells the receivers. It is called where the change is made,
+/// perhaps under a lock of the writer's and inside a unit of work that may
+/// yet be put back: it keeps what it is told and works on it later.
+pub(crate) trait Listener: Send + Sync {
+    fn changed(&self, change: Change);
+}
+
+/// The one place every register and the directory say it.
+#[derive(Clone, Default)]
+pub struct Signals(Arc<OnceLock<Arc<dyn Listener>>>);
+
+impl Signals {
+    /// Installs the listener, at start; the first one stays.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn heard_by(&self, listener: Arc<dyn Listener>) {
+        if self.0.set(listener).is_err() {
+            tracing::warn!("the account signals have their listener already");
+        }
+    }
+
+    // A hot path (every write of the directory), so it carries no span.
+    pub(crate) fn say(&self, change: Change) {
+        if let Some(listener) = self.0.get() {
+            listener.changed(change);
+        }
+    }
+}
+
+thread_local! {
+    static REASON: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Gives the reason back that stood before, however the work ends.
+struct Before(String);
+
+impl Drop for Before {
+    fn drop(&mut self) {
+        REASON.set(std::mem::take(&mut self.0));
+    }
+}
+
+/// Runs a write of the directory with RISC's reason for it
+/// (`options.riscReason`): the write goes through the credential module,
+/// whose port has no room for one. The work is synchronous, so the thread's
+/// is this operation's.
+#[tracing::instrument(level = "debug", skip(work))]
+pub(crate) fn because<R>(reason: &str, work: impl FnOnce() -> R) -> R {
+    let _before = Before(REASON.replace(reason.to_string()));
+    work()
+}
+
+impl WriteObserver for Signals {
+    fn wrote(&self, realm: &str, writes: Vec<EntryWrite>) {
+        self.say(Change::Entries {
+            realm: realm.to_string(),
+            writes,
+            reason: REASON.with_borrow(String::clone),
+        });
+    }
+}
+
+impl rp::AccountSignals for Signals {
+    fn credential_changed(&self, change: &Json) {
+        self.say(Change::Credential(change.clone()));
+    }
+}

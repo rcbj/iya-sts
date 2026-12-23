@@ -137,7 +137,10 @@ impl KerberosFamily {
             parts.registry.clone(),
             parts.live.clone(),
             parts.persistence.clone(),
-            parts.audit.clone(),
+            crate::solo::AuditedEffects::new(
+                parts.audit.clone(),
+                parts.signals.clone(),
+            ),
         ));
         let principals = Arc::new(Principals::declare(
             contexts,

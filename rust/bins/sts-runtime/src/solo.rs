@@ -11,7 +11,7 @@
 //! pieces, and replace these one for one.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use sts_registers::applications::env::NoEffects as NoAppEffects;
 use sts_registers::applications::AppEffects;
@@ -22,6 +22,8 @@ use sts_cluster::scheduler::{
     Audit, Claim, ClaimRefused, Claims, Clock, Cluster, LeaseHandler, RunRows,
 };
 use sts_core::realm_store::RealmMap;
+
+use crate::account_events::{Change, Signals};
 
 /// A service of one process: the lease is granted at once, token 0.
 pub struct SoloCluster {
@@ -141,35 +143,70 @@ impl RunRows for RunStore {
     }
 }
 
+/// Whether a scope would still be granted to an application.
+pub type ScopeKept = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
+
 /// The application register's side effects (`AppEffects`): its audit rows
-/// into the audit log, every other effect the not-yet-loaded families'
-/// answer (`NoEffects`).
-pub struct AuditedEffects(pub Arc<sts_audit::AuditLog>);
+/// into the audit log, what changed to the account signals, every other
+/// effect the not-yet-loaded families' answer (`NoEffects`).
+pub struct AuditedEffects {
+    pub audit: Arc<sts_audit::AuditLog>,
+    pub signals: Signals,
+    /// `scope_policy.judge()` over the same register, which is made after
+    /// it. Left empty by a register no act of which removes a scope.
+    pub kept: Arc<OnceLock<ScopeKept>>,
+}
+
+impl AuditedEffects {
+    /// A hot path (an accessor), so it carries no span.
+    pub fn new(
+        audit: Arc<sts_audit::AuditLog>,
+        signals: Signals,
+    ) -> AuditedEffects {
+        AuditedEffects {
+            audit,
+            signals,
+            kept: Arc::default(),
+        }
+    }
+}
 
 impl AppEffects for AuditedEffects {
     fn audit(&self, row: &Json) {
-        self.0.audit(row);
+        self.audit.audit(row);
     }
     fn failure(&self, code: sts_core::errors::ErrorCode, row: &Json) {
-        self.0.failure(code.as_str(), row);
+        self.audit.failure(code.as_str(), row);
     }
     fn credential_changed(&self, notice: &Json) {
-        NoAppEffects.credential_changed(notice)
+        self.signals.say(Change::Credential(notice.clone()));
     }
     fn certificate_changed(&self, notice: &Json) {
-        NoAppEffects.certificate_changed(notice)
+        self.signals.say(Change::Certificate(notice.clone()));
     }
     fn application_removed(&self, identifier: &str, dn: &str, via: &str) {
-        NoAppEffects.application_removed(identifier, dn, via)
+        self.signals.say(Change::ApplicationRemoved {
+            identifier: identifier.to_string(),
+            dn: dn.to_string(),
+            via: via.to_string(),
+        });
     }
     fn end_gnap_grants(&self, id: &str, changed: bool, how: &Json) -> i64 {
         NoAppEffects.end_gnap_grants(id, changed, how)
     }
     fn claims_fan_out(&self, id: &str, a: &str, removed: &str, aud: &str) {
-        NoAppEffects.claims_fan_out(id, a, removed, aud)
+        self.signals.say(Change::ScopeRemoved {
+            identifier: id.to_string(),
+            attribute: a.to_string(),
+            scope: removed.to_string(),
+            audience: aud.to_string(),
+        });
     }
     fn scope_kept(&self, scope: &str, identifier: &str) -> bool {
-        NoAppEffects.scope_kept(scope, identifier)
+        match self.kept.get() {
+            Some(kept) => kept(scope, identifier),
+            None => NoAppEffects.scope_kept(scope, identifier),
+        }
     }
     fn certificate_registration_problem(
         &self,

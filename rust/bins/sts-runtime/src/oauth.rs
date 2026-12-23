@@ -61,6 +61,7 @@ use sts_threads::crypto::{CryptoPool, PoolError};
 
 /// What the composition root hands [`OAuthStack::declare`].
 pub struct OAuthParts {
+    pub signals: crate::account_events::Signals,
     /// Who a request's TLS client certificate is (RFC 8705).
     pub trust: Arc<crate::trust::Trust>,
     pub settings: Arc<Settings>,
@@ -854,7 +855,10 @@ impl OAuthStack {
                 },
                 persistence: parts.persistence.clone(),
             }),
-            Arc::new(crate::solo::AuditedEffects(parts.audit.clone())),
+            Arc::new(crate::solo::AuditedEffects::new(
+                parts.audit.clone(),
+                parts.signals.clone(),
+            )),
         ));
         let accepts = mode.clone();
         let clients: Arc<dyn sts_oauth::clients::Clients> =

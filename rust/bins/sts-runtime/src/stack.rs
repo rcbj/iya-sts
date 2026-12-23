@@ -406,6 +406,9 @@ impl Stack {
         );
         let handles = StoreHandles::new();
         let directory = Arc::new(MemoryDirectory::default());
+        // What changes an account, said to the receivers (`family_ssf`).
+        let signals = crate::account_events::Signals::default();
+        directory.observed_by(Arc::new(signals.clone()));
         let index = sts_directory::LiveIndex::new(directory.clone());
 
         let chosen = store_mode(&settings)?;
@@ -948,6 +951,7 @@ impl Stack {
         });
         let oauth =
             crate::oauth::OAuthStack::declare(crate::oauth::OAuthParts {
+                signals: signals.clone(),
                 trust: trust.clone(),
                 audit: audit.clone(),
                 settings: settings.clone(),
@@ -1006,6 +1010,7 @@ impl Stack {
         // before the store opens.
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
+                signals: signals.clone(),
                 claims: enroll_claims.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
@@ -1037,6 +1042,7 @@ impl Stack {
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
+            signals: signals.clone(),
             trust: trust.clone(),
             settings: settings.clone(),
             mode: mode.clone(),
