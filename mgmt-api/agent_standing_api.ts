@@ -20,8 +20,9 @@
 // GNAP request. What a realm allows is the agent approval policy's, which
 // only a security administrator changes.
 //
-// `admin_api.ts` spreads `ROUTES` behind its gate, which asks for
-// admin:read or admin:write. The actor is the gate's caller.
+// `admin_api.ts` spreads `ROUTES` behind its gate. Who may write is the
+// access-control policy's (`agent_door.ts`). The actor is the gate's
+// caller.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');

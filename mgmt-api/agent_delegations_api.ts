@@ -15,17 +15,12 @@
 //     `suspend`, `resume`, `revoke`. Resume and revoke take the
 //     relationship id. An agent id is not that id.
 //
-// THE CALLER is the subject of the presented token, and only for
-// `admin:write`. The delegator, the delegate and the sponsor stay in
+// WHO MAY is the access-control policy's (`agent_door.ts`). The caller
+// is the subject of the presented token. The delegator, the delegate and the sponsor stay in
 // the body. What the delegator holds is the engine's to find out;
 // `heldScopes` in the body only takes away. The engine's `authority` is
 // forwarded
 // and is false: a relationship is not a grant of authority.
-//
-// A presented token without admin:write is refused here, in every mode,
-// the same way `/admin-api/agents` refuses it (`STS-AGENT-0071`). A
-// request that presents no token stays development's open API. GET
-// does not require admin:write.
 //
 // This module registers nothing at load. `registerRoutes(app)` is what
 // a later composition-root change calls. The paths are the realm's

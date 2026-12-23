@@ -32,18 +32,14 @@
 // or an application, and the sponsor is one person. A credential is a reference
 // and confers no authority. None of these acts changes a token.
 //
-// A presented token with admin:write is a realm administrator, including
-// one who is also an operator. A presented token without admin:write is
-// admitted here only when its subject is the owner or an operator of the
-// named agent, and that caller is not an administrator. Create, and an
-// act on an agent that person does not hold, stay refused. The management
-// API's own gate checks scopes only when the mode checks them, and
-// development's open API does not. A request that presents no token stays
-// that open API and is not an administrator. A token the gate already
-// verified is read from `res.locals.apiCaller.scopes`. A token the gate
-// did not look at is verified here, against this realm's key and then the
-// default realm's, so a service-wide token under a realm prefix is the
-// same caller.
+// WHO MAY IS THE ACCESS-CONTROL POLICY'S, which `common/agents.ts` asks:
+// it knows which attributes an update changes. This file describes the
+// caller (`common/agent_administration.ts`, `fromManagement()`) from what
+// the gate verified. A token the gate did not look at, which development's
+// open API allows, is verified there, against this realm's key and then the
+// default realm's, so a service-wide token under a realm prefix is the same
+// caller. A request that presents no token stays that open API and is not
+// an administrator.
 // ---------------------------------------------------------------------------
 
 import ApiRows = require('../common/api_rows');

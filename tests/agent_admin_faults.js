@@ -218,6 +218,17 @@ async function people(t) {
   });
   t.check(other.ok === false && errorCodes.codeOf(other) !== 'STS-AGENT-0224',
     '1. nor does it say they are held', String(errorCodes.codeOf(other)));
+  const empty = hostOf([owner.dn]);
+  const nobodyHeld = await withDoor('resolveAgentPerson', down, function () {
+    return holds.check({ agentId: 'urn:uuid:x', userId: owner.name,
+      hostId: empty, hosts: [{ id: empty }] });
+  });
+  t.equal(errorCodes.codeOf(nobodyHeld), 'STS-AGENT-0522',
+    '1. nor on a host where nobody is held');
+  const unplaced = holds.place({ userId: 'nobody-' + STAMP, hostId: empty,
+    hosts: [{ id: empty }] }, 'the-admin');
+  t.equal(errorCodes.codeOf(unplaced), 'STS-AGENT-0522',
+    '1. and no hold is placed on a name nobody has');
 
   const admin = { name: owner.name };
   const alone = { id: host, owners: [owner.dn] };
@@ -241,6 +252,18 @@ async function people(t) {
     hosts.get(two).host.owners.length === 2,
   '2. nor when the directory cannot say who they are',
   JSON.stringify(unseen));
+  const ordinary = await withDoor('resolveAgentPerson',
+    function (real, value) {
+      if (String(value).indexOf('=') < 0) {
+        down();
+      }
+      return real(value);
+    }, function () {
+      return call('/agent-hosts/update', { id: two, roles: ['x'] }, admin);
+    });
+  t.check(ordinary.code === 'STS-AGENT-0519' &&
+    hosts.get(two).host.roles.length === 0,
+  '2. and then they change nothing else', JSON.stringify(ordinary));
   log.debug('Leaving people().');
 }
 
