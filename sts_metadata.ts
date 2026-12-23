@@ -7981,12 +7981,6 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'NON-SPEC (#3028). Its sessions and holds go with it, ' +
           'and its agents are refused for want of a host. Mirrors ' +
           'POST /admin/agent-hosts/delete.' },
-  { path: '/admin-api/agent-hosts/open-session', group: 'Management API',
-    name: 'Open an agent-host session', specs: ['openapi'],
-    what: 'NON-SPEC (#3028). Always refused: a host session is ' +
-          'opened by the host\'s own authentication, never by a ' +
-          'request body. Mirrors POST ' +
-          '/admin/agent-hosts/open-session.' },
   { path: '/admin-api/agent-hosts/end-session', group: 'Management API',
     name: 'End an agent-host session', specs: ['openapi'],
     effect: 'ends one agent-host session',

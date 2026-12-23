@@ -397,11 +397,10 @@ async function hostRules(cast) {
       assert.strictEqual(one.body.host.displayName, 'Gateway West');
       assert.strictEqual(one.body.host.operators.length, 1);
     });
-  const opened = await call('POST', HOSTS + '/open-session', {
-    host: id, authenticated: true, sessionId: 'from-the-body' });
+  await done(HOSTS + '/update', { host: id, displayName: 'Gateway West',
+    authenticated: true, sessionId: 'from-the-body' });
   const after = await call('GET', HOSTS + '?host=' + id);
-  check('a request body opens no session', function () {
-    refused(opened, HttpStatus.BAD_REQUEST);
+  check('a request body that claims a session opens none', function () {
     assert.strictEqual(after.body.host.live, 0);
     assert.strictEqual(after.body.host.unique, 0);
   });

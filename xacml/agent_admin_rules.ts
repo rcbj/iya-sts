@@ -254,7 +254,7 @@ class AgentAdminRules {
       and(standing('security-administrator'), secured),
       // An agent host is an administrator's, with no token too.
       and(trusted, not(personal),
-        or(not(kind('agent-host')), act('open-session', 'end-session'))),
+        or(not(kind('agent-host')), act('end-session'))),
       // The person the realm names signs its accountability record, by
       // whichever door.
       and(kind('agent-accountability'), act('sign'), caller('person'),

@@ -591,8 +591,8 @@ A realm holds at most 1000 hosts.
 method the client may use: a secret, a signed assertion, a client
 certificate, GNAP's key proof, or a WS-Trust credential in product mode. A
 client registered as public opens one with the device grant, where the
-person who approves the device is who authenticates. Nothing a request says
-opens one, so `open-session` always refuses.
+person who approves the device is who authenticates. Nothing else a
+request says opens one, and no `/admin-api` operation does.
 
 There is one session for each grant. A refresh continues it. It ends when
 its refresh token expires or is revoked. A grant with no refresh token ends
