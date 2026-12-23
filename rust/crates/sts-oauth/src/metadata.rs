@@ -889,8 +889,9 @@ fn trust_frameworks(settings: &Settings) -> Vec<String> {
 ///
 /// WHAT IS NOT HERE: the
 /// FAPI profile's narrowing (FAPI's slice), and the OP iframe's member
-/// (`oauth2.sessionManagement`, off by default) — each absent, as Node's
-/// document is with its feature off.
+/// (`check_session_iframe`), which is published once `/oauth2/check_session`
+/// is routed and not before — each absent, as Node's document is with its
+/// feature off.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn oidc_metadata(
     inputs: &MetadataInputs<'_>,
@@ -976,12 +977,6 @@ pub fn oidc_metadata(
         "end_session_endpoint",
         json!(format!("{}/oauth2/logout", at)),
     );
-    if settings.value_of("oauth2.sessionManagement").as_bool() {
-        put(
-            "check_session_iframe",
-            json!(format!("{}/oauth2/check_session", inputs.realm_base)),
-        );
-    }
     put("frontchannel_logout_supported", json!(front));
     put("frontchannel_logout_session_supported", json!(front));
     put("backchannel_logout_supported", json!(back));
