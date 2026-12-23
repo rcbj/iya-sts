@@ -671,4 +671,5 @@ async fn a_permission_stands_while_its_role_is_held() {
     on.stop().await;
 }
 
+mod change_tests;
 mod door_tests;

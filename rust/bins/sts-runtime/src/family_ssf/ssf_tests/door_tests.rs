@@ -304,7 +304,7 @@ async fn the_push_switch_stops_every_push_and_no_partner() {
 }
 
 /// The store, taken away.
-struct Gone;
+pub(super) struct Gone;
 
 impl sts_core::unit::Committer for Gone {
     fn commit(
