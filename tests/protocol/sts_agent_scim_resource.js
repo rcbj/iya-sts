@@ -3,7 +3,7 @@
 
 'use strict';
 //
-// File: sts_agent_scim.js
+// File: sts_agent_scim_resource.js
 //
 // ===========================================================================
 // THE SCIM AGENT RESOURCE (#3028, section 20), OVER HTTP.
@@ -25,7 +25,7 @@ const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const door = require('./agent_door_kit.js');
 
-const log = require('bunyan').createLogger({ name: 'sts_agent_scim',
+const log = require('bunyan').createLogger({ name: 'sts_agent_scim_resource',
   level: process.env.LOG_LEVEL || 'info' });
 
 const stsUrl = process.env.WSTRUST_STS_URL || 'https://localhost:8081/sts';

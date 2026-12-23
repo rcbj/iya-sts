@@ -312,7 +312,7 @@ const JOBS = [
   // changes the one agent, and an agent holding ADMIN_WRITE changes neither
   // itself nor its owner and sponsor. `local: true`: the resource and its
   // rule are ours. The realm is removed.
-  { file: 'sts_agent_scim.js',           browser: false, local: true },
+  { file: 'sts_agent_scim_resource.js',  browser: false, local: true },
   // AN AGENT'S CREDENTIAL OVER OPENID4VCI AND OPENID4VP (#3028, section
   // 20). Issued to the agent, its owner or an administrator; refused by the
   // Verifier, and by the published status list, once the agent is suspended

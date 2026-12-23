@@ -433,7 +433,8 @@ of an agent entry stays refused, the section above.
 * The names are `draft-wzdk-scim-agent-resource-00`'s, an expired individual
   draft (checked 2026-12-23). No conformance is claimed.
 
-`tests/agent_scim_resource.js`, `tests/protocol/sts_agent_scim.js`.
+`tests/agent_scim_resource.js`,
+`tests/protocol/sts_agent_scim_resource.js`.
 
 ---
 
