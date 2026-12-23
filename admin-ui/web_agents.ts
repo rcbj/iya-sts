@@ -311,10 +311,14 @@ class AgentsPage {
         t.html('consoleAgents.activate')) +
       AgentsPage.form(id, 'suspend', reason,
         t.html('consoleAgents.suspend')) +
-      AgentsPage.form(id, 'resume', reason,
-        t.html('consoleAgents.resume')) +
-      AgentsPage.form(id, 'restrict', reason,
-        t.html('consoleAgents.restrict')) +
+      // Lifting a restriction is an act of its own, never a resume.
+      (agent.lifecycle === 'restricted' ?
+        AgentsPage.form(id, 'unrestrict', reason,
+          t.html('consoleAgents.unrestrict')) :
+        AgentsPage.form(id, 'resume', reason,
+          t.html('consoleAgents.resume')) +
+        AgentsPage.form(id, 'restrict', reason,
+          t.html('consoleAgents.restrict'))) +
       AgentsPage.form(id, 'expire', reason,
         t.html('consoleAgents.expire')) +
       AgentsPage.form(id, 'revoke', reason,

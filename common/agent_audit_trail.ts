@@ -306,7 +306,8 @@ class AgentAuditTrail {
       const to = String(detail.to || '');
       said.event = action === 'agent.paused' || (action ===
         'agent.lifecycle' && /^(suspended|quarantined)$/.test(to)) ? 'pause'
-        : action === 'agent.lifecycle' && to === 'active' ? 'resume'
+        : action === 'agent.lifecycle' && detail.from === 'suspended' &&
+          /^(active|restricted)$/.test(to) ? 'resume'
           : action === 'agent.credential' ? 'key_rotation'
             : 'configuration_change';
       if (action === 'agent.lifecycle') {

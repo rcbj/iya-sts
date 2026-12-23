@@ -308,10 +308,16 @@ function body(t) {
   t.check(restricted.ok === true &&
     restricted.agent.lifecycle === 'restricted',
     '3d. restrict stores restricted', JSON.stringify(restricted));
-  const resumedAgain = move(id, 'resume');
+  const notStopped = move(id, 'resume');
+  t.check(notStopped.ok === false &&
+    /use unrestrict/.test(JSON.stringify(notStopped)) &&
+    agents.one(id).lifecycle === 'restricted',
+    '3e. resume does not lift a restriction, and says what does',
+    JSON.stringify(notStopped));
+  const resumedAgain = move(id, 'unrestrict');
   t.check(resumedAgain.ok === true &&
     resumedAgain.agent.lifecycle === 'active',
-    '3e. resume from restricted stores active',
+    '3e. unrestrict stores active',
     JSON.stringify(resumedAgain));
   const expired = move(id, 'expire');
   t.check(expired.ok === true && expired.agent.lifecycle === 'expired' &&
@@ -418,6 +424,8 @@ function body(t) {
     JSON.stringify(boxedPast));
   expect(t, move(boxedId, 'resume'), 'STS-AGENT-0008', TERMINAL,
     '4k. that agent cannot be resumed');
+  expect(t, move(boxedId, 'unrestrict'), 'STS-AGENT-0008', TERMINAL,
+    '4k. nor its restriction lifted');
 
   t.log.info('=== 5. update ===');
   const edited = make(alice, bob, { displayName: 'Keep',
@@ -2699,6 +2707,12 @@ function drawn(t) {
     notFound,
     '8. the page escapes an id and posts its acts',
     html.slice(0, 200) + ' | ' + missing.slice(0, 200));
+  const offers = (lifecycle, action) => AgentsPage.acts(ctx.t || ctx,
+    { id: 'x', lifecycle: lifecycle }).indexOf('value="' + action + '"') >= 0;
+  t.check(offers('restricted', 'unrestrict') &&
+    !offers('restricted', 'resume') && offers('suspended', 'resume') &&
+    !offers('suspended', 'unrestrict'),
+  '8. a restriction is lifted by a button of its own');
   log.debug('Leaving drawn().');
 }
 

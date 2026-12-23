@@ -1374,8 +1374,8 @@ async function main() {
       says(bare, NOT_OWNER);
     });
 
-  const steps = ['activate', 'suspend', 'resume', 'restrict', 'resume',
-    'expire'];
+  const steps = ['activate', 'suspend', 'resume', 'restrict',
+    'unrestrict', 'expire'];
   const expect = ['active', 'suspended', 'active', 'restricted', 'active',
     'expired'];
   for (let i = 0; i < steps.length; i += 1) {

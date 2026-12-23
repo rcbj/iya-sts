@@ -16,6 +16,7 @@
   "suspend": "Suspend",
   "resume": "Resume",
   "restrict": "Restrict",
+  "unrestrict": "Lift the restriction",
   "expire": "Expire",
   "revoke": "Revoke",
   "terminate": "Terminate",

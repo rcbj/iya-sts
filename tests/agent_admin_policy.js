@@ -171,6 +171,9 @@ const RULES = [
   ['agent', 'update', OWNER, { relations: ['operator'],
     attributes: ['operationClasses'] }, 'STS-AGENT-0064'],
   ['agent', 'runDrill', OWNER, { relations: ['owner'] }, 'Permit'],
+  // Lifting a restriction is asked by its own name.
+  ['agent', 'unrestrict', OWNER, { relations: ['owner'] }, 'Permit'],
+  ['agent', 'unrestrict', OWNER, {}, WRITE],
   ['agent', 'runDrill', OWNER, { relations: ['operator'] },
    'STS-AGENT-0064', 'owner-only'],
   // A review is somebody else's, and how often is an administrator's.

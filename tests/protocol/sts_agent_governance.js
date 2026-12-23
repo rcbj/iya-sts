@@ -611,7 +611,23 @@ async function restricted(c) {
   }
   await act('runDrill', { id: agent.id, seconds: 0 });
   const drilled = await read(agent);
-  seen.push(drilled.lifecycle, await at('resume'));
+  seen.push(drilled.lifecycle);
+  // A double click, or a retry after a lost answer.
+  const resume = () => kit.call('POST', BASE + '/admin-api/agents/resume',
+                                { id: agent.id });
+  const again = await resume();
+  await act('suspend', { id: agent.id });
+  const together = await Promise.all(Array.from({ length: AT_ONCE }, resume));
+  const kept = await read(agent);
+  job.check('10. a resume sent again, or eight at once, lifts no ' +
+    'restriction', function () {
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST);
+    assert.ok(/use unrestrict/.test(again.text), again.text.slice(0, 300));
+    assert.ok(together.some((r) => r.status === HttpStatus.OK),
+              together.map((r) => r.status).join());
+    assert.strictEqual(kept.lifecycle, 'restricted');
+  });
+  seen.push(await at('unrestrict'));
   job.check('10. a restriction outlives a suspension, a quarantine and a ' +
     'drill, and only its own act lifts it', function () {
     assert.strictEqual(drilled.lastDrill.state, 'restored');

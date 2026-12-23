@@ -48,7 +48,7 @@ An agent starts **pending**. Nothing moves it except an explicit act:
 | pending | activate, revoke |
 | active | suspend, restrict, expire, revoke, quarantine |
 | suspended | suspend, resume, expire, revoke, quarantine |
-| restricted | suspend, resume, expire, revoke, quarantine |
+| restricted | suspend, unrestrict, expire, revoke, quarantine |
 | quarantined | releaseQuarantine, revoke |
 | revoked | terminate |
 | terminated | none |
@@ -56,7 +56,9 @@ An agent starts **pending**. Nothing moves it except an explicit act:
 
 Resume returns the agent to **active**, or to **restricted** when it was
 suspended or quarantined while restricted, whoever or whatever stopped it: a
-person, a pause rule or a drill. Lifting the restriction is a second resume. `releaseQuarantine` returns it to **suspended**.
+person, a pause rule or a drill. `unrestrict` lifts the restriction, and only
+from restricted: a resume of a restricted agent is refused, so a resume sent
+twice lifts nothing. `releaseQuarantine` returns it to **suspended**.
 Only an administrator takes an agent out of
 [quarantine](agent-governance.md#quarantine).
 
@@ -354,8 +356,8 @@ clamped to the last page. `?agent=<id>` reads one agent.
 
 `POST /admin-api/agents/<action>` is the act. The lifecycle actions are
 `create`, `update`, `activate`, `suspend`, `resume`, `restrict`,
-`expire`, `revoke`, `terminate`, `quarantine` and `releaseQuarantine`.
-`askSponsor`, `review` and `runDrill` are described under
+`unrestrict`, `expire`, `revoke`, `terminate`, `quarantine` and
+`releaseQuarantine`. `askSponsor`, `review` and `runDrill` are described under
 [Governance of agents](agent-governance.md). The credential actions are
 `issueCredential`, `rotateCredential`, `activateCredential`,
 `suspendCredential`, `revokeCredential`, `attestWorkload` and

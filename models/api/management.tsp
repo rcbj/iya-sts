@@ -53469,11 +53469,11 @@ op `suspendAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody
   "post",
   #{
     `operationId`:"resumeAgent",
-    `summary`:"Resume a suspended or restricted agent (#3028)",
-    `description`:"Moves a suspended or restricted agent to active. An agent that was restricted before it was suspended goes back to restricted. Its sponsor must be an enabled person. Credentials stay as they are. Refused when the agent is revoked, terminated, stored expired, or already effectively expired.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `summary`:"Resume a suspended agent (#3028)",
+    `description`:"Moves a suspended agent to active, or to restricted where it was restricted when it was stopped. Refused for a restricted agent: `unrestrict` lifts a restriction. Its sponsor must be an enabled person. Credentials stay as they are. Refused when the agent is revoked, terminated, stored expired, or already effectively expired.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
-      `200`:#{`description`:"The agent is active.",`content`:#{`application/json`:#{`schema`:null}}},
+      `200`:#{`description`:"The agent is active, or restricted again.",`content`:#{`application/json`:#{`schema`:null}}},
       `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
       `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
       `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -53495,7 +53495,7 @@ op `resumeAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
   #{
     `operationId`:"restrictAgent",
     `summary`:"Restrict an active agent (#3028)",
-    `description`:"Moves an active agent to restricted. Credentials stay as they are. Resume returns it to active, unless its expiry is already past.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `description`:"Moves an active agent to restricted. Credentials stay as they are. `unrestrict` returns it to active, unless its expiry is already past.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The agent is restricted.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -53509,6 +53509,31 @@ op `resumeAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
     `x-mirrors`:"POST /admin/agents"
   })
 op `restrictAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/unrestrict",
+  "post",
+  #{
+    `operationId`:"unrestrictAgent",
+    `summary`:"Lift the restriction of an agent (#3028)",
+    `description`:"Moves a restricted agent to active. Its sponsor must be an enabled person. Credentials stay as they are. Refused from every other state, a suspended agent included: resume it first.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is active.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `unrestrictAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
   `responses/200/content/application~1json/schema`: AgentActOk,
   `responses/400/content/application~1json/schema`: AgentActNo,
   `responses/404/content/application~1json/schema`: AgentActNo,

@@ -6,8 +6,8 @@ issue: 3028
 
 An agent is an entry under `ou=agents`. It is not a person, an application,
 a service account or a device. It starts pending. An administrator moves it
-with an explicit act: activate, suspend, resume, restrict, expire, revoke
-or terminate. The owner and the sponsor are a person, a group, or an
+with an explicit act: activate, suspend, resume, restrict, unrestrict,
+expire, revoke or terminate. The owner and the sponsor are a person, a group, or an
 application in the same realm. An agent cannot own or sponsor an agent.
 A disabled owner can still be replaced by an active person, a group, or
 an application, and the agent can still be revoked or terminated.
@@ -40,7 +40,7 @@ GNAP derived token's `act` still names the client that derived it, and names
 an agent's client as the agent. The chain does not grant anything.
 
 A restricted agent can be suspended or quarantined, and resuming it leaves it
-restricted.
+restricted. Only `unrestrict` lifts the restriction.
 
 Only an active or restricted agent is issued a token, and the same is asked
 of every agent above it on its delegation chain. An agent that authenticates

@@ -14,8 +14,8 @@
 //   * `GET /admin-api/agents` — the register, paged, filtered by a
 //     substring, a lifecycle and an owner. `?agent=<id>` is one agent.
 //   * `POST /admin-api/agents/<action>` — `create`, `update`, `activate`,
-//     `suspend`, `resume`, `restrict`, `expire`, `revoke`, `terminate`,
-//     `quarantine`, `releaseQuarantine`, `askSponsor`, `review`,
+//     `suspend`, `resume`, `restrict`, `unrestrict`, `expire`, `revoke`,
+//     `terminate`, `quarantine`, `releaseQuarantine`, `askSponsor`, `review`,
 //     `runDrill`,
 //     and the credential acts `issueCredential`, `rotateCredential`,
 //     `activateCredential`, `suspendCredential`, `revokeCredential`,
@@ -83,6 +83,7 @@ const OPERATION: Record<string, string> = {
   suspend: 'suspendAgent',
   resume: 'resumeAgent',
   restrict: 'restrictAgent',
+  unrestrict: 'unrestrictAgent',
   expire: 'expireAgent',
   revoke: 'revokeAgent',
   terminate: 'terminateAgent',

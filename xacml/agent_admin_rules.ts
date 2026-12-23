@@ -92,9 +92,9 @@ const ADMIN_ACTION = 'urn:sts:xacml:admin-action';
 /** What a list of this policy's parameters is when nobody changed it. */
 const DEFAULTS = {
   agent: 'read, runDrill, update, activate, suspend, resume, restrict, ' +
-    'expire, revoke, terminate, issueCredential, rotateCredential, ' +
-    'activateCredential, suspendCredential, revokeCredential, ' +
-    'attestWorkload, quarantine, askSponsor',
+    'unrestrict, expire, revoke, terminate, issueCredential, ' +
+    'rotateCredential, activateCredential, suspendCredential, ' +
+    'revokeCredential, attestWorkload, quarantine, askSponsor',
   host: 'read, place, restore, update',
   operator: 'owner, deputy, sponsor, operators, owners, ' +
     'forbiddenOperations, forbiddenResources, operationClasses, ' +

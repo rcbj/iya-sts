@@ -391,8 +391,17 @@ function resumed(t, p) {
   act('releaseQuarantine', { id: agent.id });
   t.equal(act('resume', { id: agent.id }).agent.lifecycle, 'restricted',
     '6. and so it is when quarantined while restricted');
-  t.equal(act('resume', { id: agent.id }).agent.lifecycle, 'active',
-    '6. lifting the restriction is a second act');
+  const again = act('resume', { id: agent.id });
+  t.check(codeOf(again) === 'STS-AGENT-0003' &&
+    /use unrestrict/.test(JSON.stringify(again)) &&
+    read(agent).lifecycle === 'restricted',
+  '6. a resume sent twice leaves it restricted', JSON.stringify(again));
+  act('suspend', { id: agent.id });
+  t.equal(codeOf(act('unrestrict', { id: agent.id })), 'STS-AGENT-0003',
+    '6. the restriction of a suspended one is not lifted');
+  act('resume', { id: agent.id });
+  t.equal(act('unrestrict', { id: agent.id }).agent.lifecycle, 'active',
+    '6. lifting the restriction is an act of its own');
   const plain = agentOf(p.owner, p.sponsor);
   act('suspend', { id: plain.id });
   t.equal(act('resume', { id: plain.id }).agent.lifecycle, 'active',

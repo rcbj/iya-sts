@@ -231,12 +231,15 @@ interface CascadeNo {
   result: Json;
 }
 
+const NOT_STOPPED = 'The agent is restricted, not suspended, so there is ' +
+  'nothing to resume. To lift the restriction, use unrestrict.';
+
 const CREDENTIAL_ACTS = ['issueCredential', 'rotateCredential',
   'activateCredential', 'suspendCredential', 'revokeCredential',
   'attestWorkload', 'resolveCredential'];
 
 const ACTIONS = ['create', 'update', 'activate', 'suspend', 'resume',
-  'restrict', 'expire', 'revoke', 'terminate', 'quarantine',
+  'restrict', 'unrestrict', 'expire', 'revoke', 'terminate', 'quarantine',
   'releaseQuarantine', 'askSponsor', 'review', 'runDrill',
   'setApprovalPolicy']
   .concat(CREDENTIAL_ACTS);
@@ -256,9 +259,12 @@ const UPDATABLE = ['pending', 'active', 'suspended', 'restricted'];
 // Any stored state may go to expired, revoked or terminated,
 // including the same state again. Revoked and terminated never
 // return to active: resume and activate are not in those rows.
-// Resume from restricted still returns to active. What is not in a
-// row is refused. Effective expiry is a second check, applied at
-// the read and on resume, and it does not add a row.
+// LIFTING A RESTRICTION IS `unrestrict`, AN ACT OF ITS OWN: were it a
+// resume, a resume sent twice (a double click, a retry after a lost
+// answer) would give a suspended, restricted agent all its rights back.
+// What is not in a row is refused. Effective expiry is a second check,
+// applied at the read, on resume and on unrestrict, and it does not add a
+// row.
 const NEXT: Record<string, Record<string, string>> = {
   pending: { activate: 'active', expire: 'expired', revoke: 'revoked',
     terminate: 'terminated' },
@@ -271,7 +277,7 @@ const NEXT: Record<string, Record<string, string>> = {
   suspended: { suspend: 'suspended', resume: 'active',
     quarantine: 'quarantined', revoke: 'revoked', expire: 'expired',
     terminate: 'terminated' },
-  restricted: { suspend: 'suspended', resume: 'active',
+  restricted: { suspend: 'suspended', unrestrict: 'active',
     quarantine: 'quarantined', revoke: 'revoked', expire: 'expired',
     terminate: 'terminated' },
   // Every act but the first is a way out, and an administrator's by the
@@ -2803,8 +2809,8 @@ class Agents {
    *
    * Any stored state may expire, be revoked, or be terminated,
    * including the same state again. Revoked and terminated never
-   * return to active. Resume of a revoked, terminated or
-   * stored-expired agent is a terminal refusal, and so is resume of
+   * return to active. Resume or unrestrict of a revoked, terminated
+   * or stored-expired agent is a terminal refusal, and so is either of
    * an agent a reader already sees as expired. Any other act the
    * stored lifecycle does not allow is an unknown transition.
    * Suspend, revoke and terminate still proceed when the owner is
@@ -2827,7 +2833,8 @@ class Agents {
       (stored === 'suspended') && Agents.wasRestricted(held.lifecycleChange) ?
       'restricted' : row[action] || '';
     const now = Date.now();
-    if (action === 'resume' && (terminal ||
+    const gives = action === 'resume' || action === 'unrestrict';
+    if (gives && (terminal ||
         this.effective(held, now) === 'expired')) {
       const refused = this.refuse('STS-AGENT-0008',
         'The agent is in a terminal state, so it cannot be changed ' +
@@ -2837,8 +2844,9 @@ class Agents {
     }
     if (!target) {
       const refused = this.refuse('STS-AGENT-0003',
-        'That lifecycle act is not allowed from the agent\'s ' +
-        'current state.');
+        action === 'resume' && stored === 'restricted' ? NOT_STOPPED :
+          'That lifecycle act is not allowed from the agent\'s ' +
+          'current state.');
       log.debug("Leaving Agents.move(). Not allowed.");
       return refused;
     }
@@ -2849,8 +2857,7 @@ class Agents {
       log.debug("Leaving Agents.move(). Owner.");
       return refused;
     }
-    // Resuming what is only restricted gives it more, too.
-    if ((action === 'activate' || action === 'resume') &&
+    if ((action === 'activate' || gives) &&
         !governance.stands(held.sponsor)) {
       const refused = this.refuse('STS-AGENT-0702', NOT_SPONSORED);
       log.debug("Leaving Agents.move(). No sponsor.");
