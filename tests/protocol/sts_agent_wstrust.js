@@ -194,7 +194,9 @@ async function hostSession(mode) {
   const id = (TAG + mode[0]).replace(/[^a-z0-9]/g, '').slice(0, 30);
   await kit.admin(BASE, '/realms/create', { id: id,
     domain: id + '.example.net', name: 'agent WS-Trust (#3028)',
-    overrides: { 'mail.transport': 'off', 'global.mode': mode } });
+    overrides: { 'mail.transport': 'off', 'global.mode': mode,
+      // The kits call the marked operations bare.
+      'transactions.enforce': 'warn' } });
   const base = BASE + '/realm/' + id;
   const cast = chain.castFor(TAG + mode[0], 'jwt');
   const tier = cast.webapp;

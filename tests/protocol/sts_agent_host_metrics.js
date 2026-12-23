@@ -741,6 +741,18 @@ async function inThePortal() {
       assert.strictEqual(taken.status, HttpStatus.BAD_REQUEST,
         taken.text.slice(0, 300));
     });
+  // Let go of in one act and deleted in the next: each is answered, and the
+  // client may be named again at once.
+  await kit.admin(BASE, '/agent-hosts/update', { host: world.signer.id,
+    clientId: '' });
+  const moved = await kit.host(BASE, world.alice, SIGNER);
+  await kit.admin(BASE, '/agent-hosts/delete', { host: moved.id });
+  const again = await kit.host(BASE, world.alice, SIGNER);
+  job.check('10. and can once that host lets go of it, or is deleted',
+    function () {
+      assert.ok(again.id && again.id !== moved.id &&
+        moved.id !== world.signer.id, JSON.stringify([moved, again]));
+    });
   log.debug('Leaving inThePortal().');
 }
 
@@ -773,7 +785,7 @@ async function main() {
   await ended();
   await powerless();
   await inThePortal();
-  assert.strictEqual(job.checks, 21, job.checks + ' checks ran');
+  assert.strictEqual(job.checks, 22, job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

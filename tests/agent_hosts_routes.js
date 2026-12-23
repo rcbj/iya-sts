@@ -26,6 +26,7 @@ const hosts = require('../common/agent_hosts');
 const api = require('../mgmt-api/agent_hosts_api');
 const errorCodes = require('../common/error_codes');
 const HttpStatus = require('../common/http_status');
+const writeScope = require('../persistence/write_scope');
 
 const log = require('bunyan').createLogger({ name: 'agent_hosts_routes',
   level: process.env.LOG_LEVEL || 'info' });
@@ -40,6 +41,7 @@ const CLIENT = 'sts-agent-gateway';
 const NEEDS_WRITE = 'This operation needs admin:write.';
 const ADMIN_CREATE = 'Only an administrator can create a host.';
 const NO_HOST = 'No such host.';
+const CLIENT_TAKEN = 'Another agent host already has that client.';
 const LAST_OWNER = 'The last owner cannot be removed.';
 const NO_CONFIGURE = 'You cannot configure this host.';
 const NOT_AUTH = 'Authenticate the host before opening a session.';
@@ -53,6 +55,7 @@ const LIST = '/admin-api/agent-hosts';
 
 const WRITE = 'STS-AGENT-0071';
 const MISSING = 'STS-AGENT-0248';
+const TAKEN_CODE = 'STS-AGENT-0580';
 const LAST_CODE = 'STS-AGENT-0253';
 const CONFIG_CODE = 'STS-AGENT-0254';
 const AUTH_CODE = 'STS-AGENT-0255';
@@ -515,6 +518,57 @@ async function sessions(t, store, table, id) {
   log.debug('Leaving sessions().');
 }
 
+// Another node has just taken a client: only the claim says so.
+async function claimed(t, store, table) {
+  log.debug('Entering claimed().');
+  const claims = require('../cluster/cluster_claims');
+  const take = function (client) {
+    return claims.claim({ scope: 'agent-host-client', value: client,
+                          ttlMs: 60000 });
+  };
+  await take(CLIENT + '-away');
+  const made = await call(handler(table, 'POST', CREATE), {
+    caller: adminCaller(),
+    body: { displayName: 'Late', owners: [OPS], clientId: CLIENT + '-away' }
+  });
+  refused(t, made, HttpStatus.BAD_REQUEST, TAKEN_CODE, CLIENT_TAKEN,
+    '10a. a client another node is giving a host is refused at create');
+  const own = await call(handler(table, 'POST', CREATE), {
+    caller: adminCaller(),
+    body: { displayName: 'Own', owners: [OPS], clientId: CLIENT + '-own' }
+  });
+  const id = own.body.host.id;
+  const moved = await call(handler(table, 'POST', UPDATE), {
+    caller: adminCaller(), body: { host: id, clientId: CLIENT + '-away' }
+  });
+  refused(t, moved, HttpStatus.BAD_REQUEST, TAKEN_CODE, CLIENT_TAKEN,
+    '10b. and at update');
+  const before = await take(CLIENT + '-own');
+  // In a unit of writes, as a request is: the act ends before the claim is
+  // given back, or it would wait for itself.
+  const unit = writeScope.begin('agent_hosts_routes');
+  const gone = await Promise.race([
+    writeScope.run(unit, function () {
+      return call(handler(table, 'POST', DELETE), {
+        caller: adminCaller(), body: { host: id } });
+    }),
+    new Promise(function (resolve) {
+      setTimeout(resolve, 5000, { body: {} });
+    })]);
+  writeScope.end(unit, 'commit');
+  let after = { ok: false };
+  for (let i = 0; i < 50 && !after.ok; i += 1) {
+    after = await take(CLIENT + '-own');
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 20);
+    });
+  }
+  t.check(!before.ok && gone.body.ok === true && after.ok === true,
+    '10c. a delete is answered, and gives the client back',
+    JSON.stringify([before, gone.body, after.ok]));
+  log.debug('Leaving claimed().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   t.log.info('=== 1. the route table is not a second list ===');
@@ -572,6 +626,7 @@ async function run(t) {
     '8. ending a session the body names, and that was not opened, ' +
     'is the module\'s refusal');
   await deleted(t, store, made.table, id);
+  await claimed(t, store, made.table);
   log.debug('Leaving run().');
 }
 

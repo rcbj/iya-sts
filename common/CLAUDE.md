@@ -20227,5 +20227,6 @@ a host another node is making at this moment, so a door calls
 `createClaimed()`, `updateClaimed()` and `deleteClaimed()`, never the plain
 methods with a client id: the client id is a cluster claim until every process
 has the row. The claim is on the row (`clientClaim`), to be released with the
-client. Two edits of ONE host that set two clients leave the losing claim
+client after the commit, which no act may wait for: a request that waited for
+its own commit would never end. Two edits of ONE host that set two clients leave the losing claim
 until it expires, an hour at most. `tests/agent_hosts_client_nodes.js`.

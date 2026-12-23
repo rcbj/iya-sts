@@ -467,6 +467,7 @@ function orphanCases(t) {
   t.check(two.metrics.deps.sessions.size === 0 &&
           two.metrics.dropped(two.id) === 0,
           '10. and here, with the host');
+  require('../common/agent_retention');
   const job = require('../cluster/scheduler').job('agents.host-counters');
   t.check(!!job && job.kind === 'per-process' && job.scope === 'realm',
           '10. each process has the job', JSON.stringify(job));

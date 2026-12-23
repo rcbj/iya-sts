@@ -159,6 +159,11 @@ const CLIENT_SCOPE = 'agent-host-client';
 /** Long enough for every process to have applied the host's row. */
 const CLIENT_CLAIM_MS = 60 * 60 * 1000;
 
+/** How often, and how far apart, a claim that is taken is asked for again. */
+const CLIENT_RETRIES = 5;
+
+const CLIENT_RETRY_MS = 100;
+
 /** How long after its end a session's agent ids are counted for good. */
 const SETTLED_MS = 60 * 60 * 1000;
 
@@ -1391,8 +1396,20 @@ class AgentHosts {
       return this.refuse('STS-AGENT-0580', CLIENT_TAKEN);
     }
     const store = claims();
-    const claimed = await store.claim({ scope: CLIENT_SCOPE,
-      value: clientId, ttlMs: CLIENT_CLAIM_MS });
+    const ask = function (): Promise<any> {
+      return store.claim({ scope: CLIENT_SCOPE, value: clientId,
+                           ttlMs: CLIENT_CLAIM_MS });
+    };
+    let claimed = await ask();
+    // A host that has just let go of the client gives its claim back once
+    // its write has committed, which may be a moment after it was answered.
+    for (let i = 0; i < CLIENT_RETRIES && claimed.reason === 'used' &&
+         !hosts.keys('client:' + clientId).length; i += 1) {
+      await new Promise(function (resolve) {
+        setTimeout(resolve, CLIENT_RETRY_MS);
+      });
+      claimed = await ask();
+    }
     if (claimed.ok !== true) {
       log.debug("Leaving AgentHosts.withClient(). Not claimed.");
       return claimed.reason === 'used'
@@ -1434,15 +1451,18 @@ class AgentHosts {
 
   /**
    * Gives back the claim of a client a host no longer has, once the host's
-   * own write has committed.
+   * own write has committed. **Not waited for**: that write commits when the
+   * request is over, so a request that waited would never end.
    *
    * @param handle - the claim, or nothing
    */
-  private async letGo(handle?: ClaimHandle | null): Promise<void> {
+  private letGo(handle?: ClaimHandle | null): void {
     const { log, claims } = this.deps;
     log.debug("Entering AgentHosts.letGo().");
     if (handle) {
-      await claims().releaseAtCommit([handle]);
+      writeScope.afterCommit(function () {
+        return claims().releaseAtCommit([handle]);
+      });
     }
     log.debug("Leaving AgentHosts.letGo(). " + !!handle);
   }
@@ -1489,7 +1509,7 @@ class AgentHosts {
       });
     const old = before as HostRow | null;
     if (out.ok === true && old && old.clientId !== out.host.clientId) {
-      await this.letGo(old.clientClaim);
+      this.letGo(old.clientClaim);
     }
     log.debug("Leaving AgentHosts.updateClaimed(). " + out.ok);
     return out;
@@ -1509,7 +1529,7 @@ class AgentHosts {
     const held = hosts.get(this.text(idIn));
     const out = this.delete(callerIn, idIn);
     if (out.ok === true && held) {
-      await this.letGo(held.clientClaim);
+      this.letGo(held.clientClaim);
     }
     log.debug("Leaving AgentHosts.deleteClaimed(). " + out.ok);
     return out;
