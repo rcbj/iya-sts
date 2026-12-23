@@ -13465,7 +13465,12 @@ function securityNeedOf(operation, dn, changedTypes, changedValues,
 // ---------------------------------------------------------------------------
 function protectedLdapRefusal(req, operation, dn, before, after) {
   log.debug('Entering protectedLdapRefusal(). ' + operation + ' ' + dn);
-  const fields = ProtectedFields.changed(dn, before, after);
+  // An agent's two that are a Security Administrator's were asked about by
+  // agentFieldRefusal(), and Admin Write is not what they need.
+  const fields = ProtectedFields.changed(dn, before, after)
+    .filter(function (name) {
+      return !SecurityOperations.agentAttributesIn([name]).length;
+    });
   if (!fields.length) {
     log.debug('Leaving protectedLdapRefusal(). No protected field changes.');
     return null;
@@ -13487,6 +13492,32 @@ function protectedLdapRefusal(req, operation, dn, before, after) {
     new ldap.InsufficientAccessRightsError(
       'only an administrator may change ' + fields.join(', ') + ' on ' + dn +
       ': protected fields, in every mode'), dn);
+}
+
+// ---------------------------------------------------------------------------
+// WHAT ONLY A SECURITY ADMINISTRATOR SAYS OF AN AGENT (#3028), IN EVERY MODE,
+// on an add and a modify: its approval policy, and what it counts as while
+// nobody has assessed its risk (`SecurityOperations.AGENT_ATTRIBUTES`).
+// Taking a value away is a change too: the agent is then what the realm says.
+// ---------------------------------------------------------------------------
+function agentFieldRefusal(req, operation, dn, types) {
+  log.debug('Entering agentFieldRefusal(). ' + operation + ' ' + dn);
+  const named = SecurityOperations.agentAttributesIn(types);
+  const boundDn = boundDnOf(req);
+  if (!named.length || (boundDn && (boundDnHoldsRole(boundDn, 'security') ||
+      boundDnHoldsRealmRole(boundDn, 'security')))) {
+    log.debug('Leaving agentFieldRefusal(). ' + named.length + ' named.');
+    return null;
+  }
+  const who = boundDn || 'an anonymous connection';
+  log.info('ldap: refusing a ' + operation + ' of ' + dn + ' by ' + who +
+           ': it writes ' + named.join(', ') + '.');
+  log.debug('Leaving agentFieldRefusal(). Refused.');
+  return ldapRefusal(req, 'STS-LDAP-0203', who + ' asked for a ' +
+    operation + ' of ' + dn + ' writing ' + named.join(', ') + ' without ' +
+    'holding the Security Administrator\'s role',
+    new ldap.InsufficientAccessRightsError(
+      'only a Security Administrator may write ' + named.join(', ')), dn);
 }
 
 // `movedTo` is a rename's new DN: what the entry would be there is asked as
@@ -24078,10 +24109,12 @@ function ldapAddNow(req, res, next) {
   const dn = req.dn.toString();
   // At debug (2026-09-21): one line per entry, and a bulk load is thousands.
   log.debug('ldap: ADD ' + dn);
-  const addRefusal = directoryWriteRefusal(req, 'add', dn,
-    (req.attributes || []).map(function (attr) {
-      return String(attr.type || '').toLowerCase();
-    }), ldapValuesByType((req.attributes || []).map(function (attr) {
+  const addTypes = (req.attributes || []).map(function (attr) {
+    return String(attr.type || '').toLowerCase();
+  });
+  const addRefusal = agentFieldRefusal(req, 'add', dn, addTypes) ||
+    directoryWriteRefusal(req, 'add', dn, addTypes,
+    ldapValuesByType((req.attributes || []).map(function (attr) {
       return { type: attr.type, values: attr.values };
     })));
   if (addRefusal) {
@@ -24906,10 +24939,12 @@ function ldapModifyNow(req, res, next) {
   const dn = req.dn.toString();
   log.info('ldap: MODIFY ' + dn + ' with ' + req.changes.length +
            ' change(s).');
-  const modifyRefusal = directoryWriteRefusal(req, 'modify', dn,
-    req.changes.map(function (change) {
-      return String(change.modification.type || '').toLowerCase();
-    }), ldapValuesByType(req.changes.filter(function (change) {
+  const modifyTypes = req.changes.map(function (change) {
+    return String(change.modification.type || '').toLowerCase();
+  });
+  const modifyRefusal = agentFieldRefusal(req, 'modify', dn, modifyTypes) ||
+    directoryWriteRefusal(req, 'modify', dn, modifyTypes,
+    ldapValuesByType(req.changes.filter(function (change) {
       // A delete of a value takes it away, which grants nothing.
       return String(change.operation || '').toLowerCase() !== 'delete';
     }).map(function (change) {

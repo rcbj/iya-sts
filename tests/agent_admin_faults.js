@@ -320,6 +320,62 @@ function modify(boundDn, dn, type, values) {
       modification: { type: type, values: [].concat(values) } }] });
 }
 
+// The two an administrator does not write and a Security Administrator does.
+async function securityFields(t, mode, agent) {
+  log.debug('Entering securityFields(). ' + mode);
+  const writer = personOf('writer-' + mode);
+  const keeper = personOf('keeper-' + mode);
+  const valueOf = function (dn, type) {
+    log.debug('Entering valueOf().');
+    const held = ldap.entries.get(ldap.normalizeDn(dn));
+    log.debug('Leaving valueOf().');
+    return String((held && held.attributes[type.toLowerCase()]) || '');
+  };
+  const add = async function (who, tag) {
+    log.debug('Entering add().');
+    const dn = 'cn=' + tag + ',ou=agents,' + ldap.baseDn();
+    await ldap.performOperation('add', { dn: dn, boundDn: who,
+      channel: 'ldaps', attributes: [
+        { type: 'objectClass', values: ['stsAgent'] },
+        { type: 'cn', values: [tag] },
+        { type: 'stsAgentUnassessedRisk', values: ['LOW'] }] });
+    log.debug('Leaving add().');
+    return ldap.entries.has(ldap.normalizeDn(dn));
+  };
+  adminRbac.grant(writer.name, 'write', { via: 'test' });
+  adminRbac.grant(keeper.name, 'security', { via: 'test' });
+  try {
+    const plain = await modify(writer.dn, agent.dn, 'description',
+                               'written ' + mode);
+    t.equal(valueOf(agent.dn, 'description'), 'written ' + mode,
+      'fixture: (' + mode + ') Admin Write writes the entry ' +
+      JSON.stringify(plain));
+    for (const row of [['stsAgentUnassessedRisk', 'HIGH'],
+      ['stsAgentApprovalPolicy', 'open']]) {
+      await modify(writer.dn, agent.dn, row[0], row[1]);
+      t.equal(valueOf(agent.dn, row[0]), '',
+        '6. (' + mode + ') Admin Write does not set ' + row[0]);
+      const said = await modify(keeper.dn, agent.dn, row[0], row[1]);
+      t.equal(valueOf(agent.dn, row[0]), row[1],
+        '6. (' + mode + ') a Security Administrator does ' +
+        JSON.stringify(said));
+      await modify(writer.dn, agent.dn, row[0], []);
+      await modify(writer.dn, agent.dn, row[0] + ';x-other', 'LOW');
+      t.equal(valueOf(agent.dn, row[0]), row[1],
+        '6. (' + mode + ') and Admin Write does not take it away');
+      await modify(keeper.dn, agent.dn, row[0], []);
+    }
+    t.equal(await add(writer.dn, 'slipped-' + mode), false,
+      '6. (' + mode + ') nor adds an entry that has it');
+    t.equal(await add(keeper.dn, 'kept-' + mode), true,
+      '6. (' + mode + ') where a Security Administrator does');
+  } finally {
+    adminRbac.revoke(keeper.name, 'security', { via: 'test' });
+    adminRbac.revoke(writer.name, 'write', { via: 'test' });
+  }
+  log.debug('Leaving securityFields().');
+}
+
 async function directory(t, mode) {
   log.debug('Entering directory(). ' + mode);
   config.setOverride('global.mode', 'development');
@@ -339,6 +395,7 @@ async function directory(t, mode) {
     [agent.dn, 'stsAgentExpiresAt', FUTURE],
     [agent.dn, 'stsAgentCredential', '{}'],
     [agent.dn, 'stsAgentApprovalPolicy', 'open'],
+    [agent.dn, 'stsAgentUnassessedRisk', 'LOW'],
     [relation, 'stsDelegationScope', 'faults.write'],
     [relation, 'stsDelegationStatus', 'suspended'],
     [relation, 'stsDelegationExpiresAt', '2099-06-01T00:00:00Z'],
@@ -358,6 +415,7 @@ async function directory(t, mode) {
         ' does not change ' + row[1], JSON.stringify(answer));
     }
   }
+  await securityFields(t, mode, agent);
   // The register's own writes still land, by an owner who is no
   // administrator as by one who is.
   const changed = agents.act('update', { id: agent.id, purpose: 'kept ' +

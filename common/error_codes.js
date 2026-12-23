@@ -18851,7 +18851,9 @@ const CODES = [
       'Policies container, the Security Administrator\'s group, a policy ' +
       'reference attribute, a memberOf naming that group, or the entry of a ' +
       'person who holds the role — was asked by a bound DN that does not ' +
-      'hold it. Admin Write does not reach these.',
+      'hold it. In every mode, one that writes an AI agent\'s ' +
+      'stsAgentApprovalPolicy or stsAgentUnassessedRisk. Admin Write does ' +
+      'not reach these.',
     spec: 'LDAP insufficientAccessRights (50)' },
   // ===== ATTR ==============================================================
   { code: 'STS-LDAP-0204',

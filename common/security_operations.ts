@@ -158,9 +158,35 @@ class SecurityOperations {
    */
   static readonly AGENT_SETTINGS = Object.freeze([ATTESTATION_SETTING,
                                                   UNASSESSED_SETTING]);
+  /**
+   * The attributes of an agent's entry that only a Security Administrator
+   * changes, lower-cased: its approval policy, and what it counts as while
+   * nobody has assessed its risk.
+   */
+  static readonly AGENT_ATTRIBUTES = Object.freeze(
+    ['stsagentapprovalpolicy', 'stsagentunassessedrisk']);
   static readonly PATHS = PATHS;
   static readonly ROSTER_ROLE = ROSTER_ROLE;
   static readonly REGISTER_ROLE = REGISTER_ROLE;
+
+  /**
+   * Which of the attributes a write names are `AGENT_ATTRIBUTES`.
+   *
+   * @param types - the attribute types, any case, with or without options
+   * @returns those that are, lower-cased, each once
+   */
+  static agentAttributesIn(types: string[]): string[] {
+    log.debug("Entering SecurityOperations.agentAttributesIn().");
+    const out = (types || []).map(function (type) {
+      return String(type || '').split(';')[0].trim().toLowerCase();
+    }).filter(function (type, n, all) {
+      return SecurityOperations.AGENT_ATTRIBUTES.indexOf(type) >= 0 &&
+        all.indexOf(type) === n;
+    });
+    log.debug("Leaving SecurityOperations.agentAttributesIn(). " +
+              out.length + ".");
+    return out;
+  }
 
   // ---------------------------------------------------------------------------
   // THE REFERENCE ATTRIBUTES, per holder. Read each time: a kind's module

@@ -198,6 +198,27 @@ function classifier(t) {
   }), null, 'B8f. a reset of everything where it is not set');
   t.equal(all(undefined), 'role',
           'B8g. a reset of everything where nothing says');
+  // What an agent nobody assessed counts as (#3028), by every write of it.
+  const RISK = 'agents.unassessedRisk';
+  [['/admin/config', 'set', { key: RISK, value: 'LOW' }],
+   ['/admin/config', 'reset', { key: RISK }],
+   ['/admin/config', 'reset', { reset: RISK }],
+   ['/admin/config', 'set-many', { 'admin.writeGroup': 'x', [RISK]: 'LOW' }],
+   ['/admin/config', 'set', { key: 'admin.writeGroup', value: 'x',
+                              reset: RISK }],
+   ['/admin/realms', 'set', { id: 'r', key: RISK, value: 'LOW' }],
+   ['/admin/realms', 'unset', { id: 'r', key: RISK }],
+   ['/admin/realms', 'create', { id: 'r', overrides: { [RISK]: 'LOW' } }],
+   ['/admin/agents', 'setUnassessedRisk', { id: 'a', risk: 'LOW' }]
+  ].forEach(function (row) {
+    t.equal(kindOf('POST', row[0], row[1], row[2]), 'risk',
+            'B8h. ' + row[0] + ' ' + row[1] + ' ' + JSON.stringify(row[2]));
+  });
+  t.equal(all(function (setting) {
+    return setting === RISK;
+  }), 'risk', 'B8i. a reset of everything that would clear it');
+  t.equal(kindOf('POST', '/admin/agents', 'update', { id: 'a' }), null,
+          'B8j. another act on an agent is Admin Write\'s');
   t.equal(kindOf('POST', '/admin/rbac', 'grant',
                  { username: 'x', role: 'security' }), 'role',
           'B9. a roster grant of the role');

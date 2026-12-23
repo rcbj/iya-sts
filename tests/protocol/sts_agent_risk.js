@@ -25,15 +25,20 @@
 // 9. Refused credentials raise it to MEDIUM, by this service, and no
 //    further.
 // 10. What is not an agent, and what is no score, is refused.
+// 11. What an agent nobody assessed counts as is a Security Administrator's,
+//     at every door that writes it, and Admin Write's policy does not lift
+//     `refuse`.
 //
 // `local: true`. The realm is left standing; its agents are terminated.
 // ===========================================================================
 
 const assert = require('assert');
+const ldapjs = require('ldapjs');
 const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const worlds = require('./agent_exchange_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
+const registry = require('./sts_applications.js');
 
 let appconfig;
 let appconfigProblem = null;
@@ -61,6 +66,7 @@ const UNASSESSED = 'STS-AGENT-0537';
 const SETTING = 'agents.unassessedRisk';
 // More than an agent keeps.
 const MANY = 130;
+const NO_ACCESS = 50;
 
 const job = kit.counter(log);
 
@@ -264,6 +270,127 @@ async function nobody(w) {
   return one;
 }
 
+// A token of the machine client with these scopes and no others.
+async function machine(scope) {
+  log.debug('Entering machine(). ' + scope);
+  const secret = process.env.STS_ADMIN_API_CLIENT_SECRET ||
+    process.env.ADMIN_API_CLIENT_SECRET || '';
+  assert.ok(secret, 'STS_ADMIN_API_CLIENT_SECRET is set');
+  const minted = await kit.call('POST', ROOT + '/oauth2/token',
+    new URLSearchParams({ grant_type: 'client_credentials',
+      client_id: 'sts-api-client', client_secret: secret,
+      scope: scope, resource: ROOT + '/admin-api' }));
+  assert.ok(minted.json.access_token, minted.text.slice(0, 300));
+  log.debug('Leaving machine().');
+  return { Authorization: 'Bearer ' + minted.json.access_token };
+}
+
+function overLdaps(client, how, args) {
+  log.debug('Entering overLdaps(). ' + how);
+  log.debug('Leaving overLdaps().');
+  return new Promise(function (resolve) {
+    client[how].apply(client, args.concat(function (e) {
+      resolve(e ? e.code || String(e.message) : 0);
+    }));
+  });
+}
+
+// One agent's own over the directory's socket, by a holder of Admin Write.
+async function overTheSocket(agent) {
+  log.debug('Entering overTheSocket().');
+  const name = 'agr-writer-' + kit.stamp();
+  const password = 'Agr-' + kit.stamp() + '-Writer-1';
+  await registry.ensurePerson(BASE, name, password);
+  await kit.admin(BASE, '/rbac/grant', { username: name, role: 'write' });
+  const dn = await kit.personDn(BASE, name);
+  const target = 'cn=' + agent.id + ',ou=agents,' +
+    dn.split(',').slice(2).join(',');
+  const host = new URL(ROOT).hostname;
+  const client = ldapjs.createClient({ url: process.env.STS_LDAPS_URL ||
+    'ldaps://' + host + ':' + (process.env.STS_LDAPS_PORT || 636),
+  reconnect: false, timeout: 20000, connectTimeout: 15000,
+  // Verified where the launcher has the run verify; `sts_ldaps.js` asserts it.
+  tlsOptions: { servername: host, rejectUnauthorized:
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED !== '0' } });
+  client.on('error', function (e) {
+    // The operation in flight reports it.
+    log.debug('The LDAP client emitted an error: ' + e.message);
+  });
+  const write = function (type, value) {
+    log.debug('Entering write(). ' + type);
+    log.debug('Leaving write().');
+    return overLdaps(client, 'modify', [target, new ldapjs.Change({
+      operation: 'replace', modification: new ldapjs.Attribute({
+        type: type, values: [value] }) })]);
+  };
+  try {
+    const bound = await overLdaps(client, 'bind', [dn, password]);
+    assert.strictEqual(bound, 0, 'the bind over LDAPS: ' + bound);
+    const plain = await write('description', 'a note');
+    const risky = await write('stsAgentUnassessedRisk', 'LOW');
+    job.check('11. over LDAPS Admin Write writes a note, and not what the ' +
+      'agent counts as', function () {
+      assert.deepStrictEqual([plain, risky], [0, NO_ACCESS]);
+    });
+  } finally {
+    client.destroy();
+  }
+  log.debug('Leaving overTheSocket().');
+}
+
+async function whoSays(w) {
+  log.debug('Entering whoSays().');
+  const weak = await machine('admin:read admin:write');
+  const strong = await machine('admin:read admin:security');
+  const fresh = await w.agent('unscored');
+  // Realms are the service's.
+  const post = (path, body, who) => kit.call('POST',
+    (/^\/realms/.test(path) ? ROOT : BASE) + '/admin-api' + path, body, who);
+  const rows = [
+    ['/config/set', { key: SETTING, value: 'HIGH' }],
+    ['/config/reset', { key: SETTING }],
+    ['/config/set-many', { [SETTING]: 'refuse' }],
+    ['/config/reset-all', {}],
+    ['/realms/set', { id: REALM, key: SETTING, value: 'refuse' }],
+    ['/realms/unset', { id: REALM, key: SETTING }],
+    ['/agents/setUnassessedRisk', { id: fresh.id, risk: 'HIGH' }]];
+  for (const row of rows) {
+    // For the two resets there is something to clear.
+    if (/reset/.test(row[0])) {
+      await kit.admin(BASE, '/config/set', { key: SETTING, value: 'HIGH' });
+    }
+    const no = await post(row[0], row[1], weak);
+    const yes = row[0] === '/config/reset-all' ? null :
+      await post(row[0], row[1], strong);
+    job.check('11. ' + row[0] + ' needs admin:security', function () {
+      assert.strictEqual(no.status, HttpStatus.FORBIDDEN,
+                         no.text.slice(0, 300));
+      assert.ok(!yes || yes.status === HttpStatus.OK,
+                yes && yes.text.slice(0, 300));
+    });
+  }
+  const made = await post('/realms/create', { id: REALM + 'x',
+    domain: REALM + 'x.example.net', overrides: { [SETTING]: 'LOW' } }, weak);
+  job.check('11. and so does a new realm that sets it', function () {
+    assert.strictEqual(made.status, HttpStatus.FORBIDDEN,
+                       made.text.slice(0, 300));
+  });
+  await overTheSocket(fresh);
+
+  // Admin Write's own policy does not take the refusal away.
+  await kit.admin(BASE, '/agents/setUnassessedRisk',
+    { id: fresh.id, risk: 'refuse' });
+  const eased = await kit.call('POST', BASE +
+    '/admin-api/xacml/create-from-template', { template: POLICY,
+    name: POLICY, p_refuseRisk: 'none' }, weak);
+  assert.strictEqual(eased.status, HttpStatus.OK, eased.text.slice(0, 300));
+  await denied(w, fresh, UNASSESSED, '11. a policy of Admin Write\'s that ' +
+    'refuses no risk does not lift refuse');
+  await policy();
+  log.debug('Leaving whoSays().');
+  return fresh;
+}
+
 async function compromised(w, agent) {
   log.debug('Entering compromised().');
   const token = await gets(w, agent, '7. (a token to refuse)');
@@ -366,6 +493,7 @@ async function test() {
   made.push(await permitsNothing(w, agent));
   await sessions(w, agent);
   made.push(await nobody(w));
+  made.push(await whoSays(w));
   await compromised(w, agent);
   await many(agent);
   made.push(await refusals(w));
@@ -373,7 +501,7 @@ async function test() {
   for (const one of made) {
     await kit.admin(BASE, '/agents/terminate', { id: one.id });
   }
-  assert.ok(job.checks >= 30, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 45, 'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving test().');
 }
