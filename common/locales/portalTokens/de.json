@@ -21,6 +21,7 @@
   "device.lost": "Ich habe das Gerät mit diesem Passkey verloren",
   "device.stolen": "Dieses Gerät wurde gestohlen",
   "done.notAll": "{n} konnten nicht zurückgezogen werden: Bitten Sie Ihren Administrator, sie zu entfernen.",
+  "done.sameSerial": "Ein weiteres Ihrer Geräte hat dieselbe Seriennummer: {keys}. Wenn es dasselbe Gerät ist, melden Sie auch dieses.",
   "done.sessionsEnded": "{n} damit angemeldete Sitzungen wurden beendet.",
   "done.recovery": "Bei Ihrer nächsten Anmeldung ohne Passkey werden Sie gebeten, einen neuen zu registrieren, bevor Sie eine Anwendung verwenden können.",
   "done.noWayIn": "Das war Ihre einzige Möglichkeit, sich anzumelden: Bitten Sie Ihren Administrator um einen Aktivierungslink, oder verwenden Sie Ihre Wiederherstellungscodes.",

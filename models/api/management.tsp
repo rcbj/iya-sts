@@ -48408,6 +48408,8 @@ op `recountPasskeyReport`(@js(#{`examples`:#[#{}]}) `requestBody/content/applica
   @js(#{`description`:"When an administrator unblocked it, or empty."}) `unblockedAt`: string;
   @js(#{`description`:"Who unblocked it, or empty."}) `unblockedBy`: string;
   @js(#{`description`:"The reason they gave, or empty."}) `unblockReason`: string;
+  @js(#{`description`:"For a blocked token, the tokens in use that have the same serial number under another maker (#3182), by `key`. They are not blocked: two makers can use one number. If one is the same device, report it too."}) `sameSerial`: (string)[];
+  @js(#{`description`:"What `sameSerial` leaves out: empty for nothing, `more` where the serial number is on more records than were read, `unchecked` where the register could not be read just now."}) `sameSerialCheck`: "" | "more" | "unchecked";
   `registeredAt`: string;
   `updatedAt`: string;
   `credentials`: (HardwareTokenAdminCredential)[]
