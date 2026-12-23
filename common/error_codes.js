@@ -26828,6 +26828,10 @@ const CODES = [
     summary: 'An agent host names an owner or an operator the directory ' +
       'does not hold as a person or a group (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0584',
+    summary: 'An agent host was not given a client, because the claim store ' +
+      'could not say whether another host is taking it (#3028).',
+    spec: '' },
   { code: 'STS-AGENT-0670',
     summary: 'A SCIM write of an Agent was refused by the access-control ' +
       'policy: with the built-in one, the caller holds no ADMIN_WRITE and ' +

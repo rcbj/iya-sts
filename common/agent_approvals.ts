@@ -266,6 +266,9 @@ class AgentApprovals {
 
   static readonly ANSWER_SCOPE = 'agent-approval-answer';
 
+  /** The claim one request is made under, so two nodes make one. */
+  static readonly ASK_SCOPE = 'agent-approval-ask';
+
   /** The scheduler job. */
   static readonly JOB = JOB;
 
@@ -782,14 +785,26 @@ class AgentApprovals {
       return this.refuse(AgentApprovals.CODE_NOBODY, NOBODY);
     }
     // The wait above let another request for the same transaction write it.
-    const already = store.get(key);
-    if (already && already.expiresAt + RETAIN_MS > at) {
+    const before = this.askedAlready(key, hash, at);
+    if (before) {
       log.debug("Leaving AgentApprovals.ask(). Asked meanwhile.");
-      return already.hash === hash
-        ? (this.stateRefusal(already) ||
-           this.refuse(AgentApprovals.CODE_PENDING, PENDING,
-                       'authorization_pending'))
-        : this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH);
+      return before;
+    }
+    // Another node may be asking at this moment. One of the two writes the
+    // request, tells the people and is counted.
+    const claimed = await this.claim(AgentApprovals.ASK_SCOPE, key);
+    if (claimed.ok !== true) {
+      log.debug("Leaving AgentApprovals.ask(). Not claimed.");
+      return claimed.reason === 'used'
+        ? this.refuse(AgentApprovals.CODE_PENDING, PENDING,
+                      'authorization_pending')
+        : this.refuse(AgentApprovals.CODE_UNCONFIRMED, UNCONFIRMED);
+    }
+    const meanwhile = this.askedAlready(key, hash, at);
+    if (meanwhile) {
+      await this.deps.claims.release(claimed.handle);
+      log.debug("Leaving AgentApprovals.ask(). Asked during the claim.");
+      return meanwhile;
     }
     const lifetime = setting('agents.approvalLifetimeS') * 1000;
     const row: ApprovalRow = {
@@ -812,6 +827,23 @@ class AgentApprovals {
     this.notify(row, people);
     log.debug("Leaving AgentApprovals.ask(). Asked " + people.length + ".");
     return this.stateRefusal(row);
+  }
+
+  // What a request already made for this key answers, or null for none.
+  private askedAlready(key: string, hash: string, at: number): Json {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentApprovals.askedAlready().");
+    const row = store.get(key);
+    let out: Json = null;
+    if (row && row.expiresAt + RETAIN_MS > at) {
+      out = row.hash === hash
+        ? (this.stateRefusal(row) ||
+           this.refuse(AgentApprovals.CODE_PENDING, PENDING,
+                       'authorization_pending'))
+        : this.refuse(AgentApprovals.CODE_MISMATCH, MISMATCH);
+    }
+    log.debug("Leaving AgentApprovals.askedAlready(). " + !!out);
+    return out;
   }
 
   /**
@@ -961,7 +993,9 @@ class AgentApprovals {
     const { log, store, now, claims: claimStore } = this.deps;
     log.debug("Entering AgentApprovals.claim(). " + scope);
     const row = store.get(key);
-    const until = (row ? row.expiresAt : now() +
+    // A row past its keeping is about to be replaced by a new request.
+    const kept = row && row.expiresAt + RETAIN_MS > now();
+    const until = (kept ? row.expiresAt : now() +
       this.deps.setting('agents.approvalLifetimeS') * 1000) + RETAIN_MS;
     let out: Json;
     try {

@@ -5615,6 +5615,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0581` | An operator of an agent host asked to change its roles, which its owners and an administrator may (#3028). | — |
 | `STS-AGENT-0582` | An agent host's session was ended, and its refresh family could not be marked revoked on every node (#3028). | — |
 | `STS-AGENT-0583` | An agent host names an owner or an operator the directory does not hold as a person or a group (#3028). | — |
+| `STS-AGENT-0584` | An agent host was not given a client, because the claim store could not say whether another host is taking it (#3028). | — |
 | `STS-AGENT-0670` | A SCIM write of an Agent was refused by the access-control policy: with the built-in one, the caller holds no ADMIN_WRITE and does not own or operate that agent. scim:write alone does not reach the agent register. Nothing was written (#3028). | RFC 7644 section 3.12 |
 | `STS-AGENT-0671` | A SCIM read of Agents was refused: the caller holds neither ADMIN_READ nor ADMIN_WRITE, and does not own or operate the one agent it asked for (#3028). | RFC 7644 section 3.12 |
 | `STS-AGENT-0672` | The SCIM Agent resource was asked for in a realm where scim.agents is off (#3028). | RFC 7644 section 3.12 |

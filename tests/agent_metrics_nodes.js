@@ -135,6 +135,23 @@ async function third(t, node, handed) {
   t.check(JSON.stringify(after) === JSON.stringify(handed.figures),
           '3. a process started later answers the same figures',
           JSON.stringify([after, handed.figures]));
+  // What this process counted goes when it hears the host is gone.
+  const hosts = require('../common/agent_hosts');
+  const own = metrics.deps.sessions;
+  const id = hosts.reports().hosts[0].id;
+  metrics.dropped(id, 2);
+  metrics.record('tokensIssued', 'agent-1');
+  const had = own.size;
+  hosts.deps.hosts.remove(id);
+  hosts.deps.sessions.keys('live:' + id).forEach(function (key) {
+    hosts.deps.sessions.remove(key);
+  });
+  metrics.sweep();
+  metrics.sweep();
+  await node.minted.flush();
+  t.check(had === 2 && own.size === 0,
+          '3. and forgets a host\'s counters once the host is gone',
+          JSON.stringify([had, own.size]));
   log.debug("Leaving third().");
 }
 
@@ -151,7 +168,7 @@ async function body(t, node) {
 function run(t) {
   log.debug("Entering run().");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sts-agent-metrics-'));
-  [1, 5, 1].forEach(function (count, step) {
+  [1, 5, 2].forEach(function (count, step) {
     harness.runInChild(t, __filename, count,
       { [STEP]: String(step), [FILE]: path.join(dir, 'handed.json') });
   });
