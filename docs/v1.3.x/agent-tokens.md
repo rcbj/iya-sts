@@ -54,8 +54,7 @@ refresh.
 The same delegation decides in both. An agent that presents a token to derive
 another one with [GNAP](gnap.md) gets no more than the exchange would have
 given it. [WS-Trust](ws-trust.md)'s `ActAs` follows the same rule.
-`OnBehalfOf` hides the actor, so it is refused for an agent unless the
-delegation allows impersonation.
+`OnBehalfOf` hides the actor, so it is refused for an agent.
 
 A delegation that requires an approval can be used by a token exchange only.
 
