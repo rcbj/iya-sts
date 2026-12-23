@@ -227,6 +227,56 @@ impl Listeners {
         }
     }
 
+    /// What a listener verifies a client with beside the truststore's own
+    /// anchors (`collisionCandidates()`).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn also_trusted(&self) -> Vec<String> {
+        let mut out = self.trust.client_issuers();
+        match self.trust.assigned_client_ca() {
+            Ok(assigned) => out.extend(assigned.unwrap_or_default()),
+            Err(why) => tracing::debug!("tls: {why}"),
+        }
+        let kinds: Vec<ListenerKind> = self
+            .entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|e| e.kind.clone())
+            .collect();
+        for kind in &kinds {
+            let file = self.policy_of(kind).trust_anchors_file;
+            if !file.is_empty() {
+                out.extend(listener_file_anchors(&file));
+            }
+        }
+        out
+    }
+
+    /// `reloadTrustAnchorsQuietly()` and `reloadTruststoresQuietly()`: the
+    /// listeners follow the client truststore and the named ones as the
+    /// directory holds them, whichever node changed them. It ends with the
+    /// process.
+    // A hot path in no sense, and a span that never ends: none.
+    pub async fn follow_directory(self: Arc<Self>) {
+        let written = self.trust.directory_changed();
+        let (_, mut seen) = self.trust.client_anchors_moved(0);
+        // What another node changed since this one read it at its start.
+        if self.truststore.reload() {
+            self.reapply(false);
+        }
+        loop {
+            written.notified().await;
+            // A build writes several entries in one go.
+            tokio::task::yield_now().await;
+            let (moved, now) = self.trust.client_anchors_moved(seen);
+            seen = now;
+            if moved {
+                self.truststore.reload();
+                self.reapply(false);
+            }
+        }
+    }
+
     /// `applyAnchors()` / `reapplyPolicy()`: every registered listener
     /// gets a context built now — the current certificate, truststore and
     /// policy. A context that does not build leaves the listener on the one

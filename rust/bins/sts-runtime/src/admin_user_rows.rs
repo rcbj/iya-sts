@@ -19,7 +19,7 @@ use super::views::IdentityRegister;
 pub(crate) struct UserRows<'a> {
     pub register: &'a IdentityRegister,
     pub settings: &'a Settings,
-    pub artifacts: &'a crate::artifacts::Artifacts,
+    pub artifacts: &'a sts_registers::issued_artifacts::IssuedArtifacts,
 }
 
 /// `countedRows(counts, nameKey)`: one row per name, by count, highest
@@ -184,7 +184,7 @@ impl UserRows<'_> {
         }
         // Every process's: a count from this one alone would leave out
         // whoever another served.
-        for record in self.artifacts.every() {
+        for record in self.artifacts.list().into_iter().rev() {
             let text = |k: &str| record[k].as_str().unwrap_or("");
             let (key, _) = self.register.identity_of(text("subject"));
             if key.is_empty() || !wanted(&key) {
@@ -246,8 +246,8 @@ impl UserRows<'_> {
             row["order"] = json!(0);
             return Some(row);
         }
-        let families = &sts_mgmt_api::tables::tables().issued["families"];
-        let all = self.artifacts.issued(families).into_iter().enumerate();
+        let all = crate::admin_api::tokens::artifact_rows(self.artifacts);
+        let all = all.into_iter().enumerate();
         let mut found = all.filter(|(_, row)| row["identifier"] == wanted);
         found.next_back().map(|(at, mut row)| {
             row["order"] = json!(at);
@@ -284,15 +284,8 @@ impl UserRows<'_> {
             let name = name.as_str().filter(|name| !name.is_empty());
             name.is_some_and(|name| self.register.identity_of(name).0 == key)
         };
-        let mut held: Vec<Json> = self
-            .artifacts
-            .every()
-            .into_iter()
-            .filter(|row| names(&row["subject"]) || names(&row["person"]))
-            .map(|row| self.artifacts.stated(row))
-            .collect();
-        let at = |v: &Json| v["issuedAt"].as_f64().unwrap_or(0.0);
-        held.sort_by(|a, b| at(b).total_cmp(&at(a)));
+        let mut held = self.artifacts.list();
+        held.retain(|row| names(&row["subject"]) || names(&row["person"]));
         held
     }
 }

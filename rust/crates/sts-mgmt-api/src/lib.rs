@@ -41,6 +41,7 @@ pub mod console;
 pub mod document;
 pub mod families;
 pub mod gate;
+pub mod identity_verifications;
 pub mod operations;
 pub mod paging;
 pub mod prose;

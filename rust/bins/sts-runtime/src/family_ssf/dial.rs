@@ -28,6 +28,7 @@ use sts_trust::outbound::policy::{FEDERATION, SSF};
 use super::here::Here;
 use super::send::Outbound;
 use crate::outbound::{Answer, Ask, Effect, How, OutboundDoor, Unanswered};
+use crate::remote_intents::Told;
 
 /// `MAX_CACHED_KEY_SETS` of `oauth-oidc/properties`, and as many tokens.
 const MOST_KEPT: usize = 256;
@@ -172,6 +173,77 @@ fn said(status: u16, body: &Json) -> String {
     }
 }
 
+/// What a partner answered, or why it did not.
+pub(super) struct Heard {
+    /// `None` where no answer came.
+    pub status: Option<u16>,
+    /// Whether it may have arrived.
+    sent: bool,
+    /// What went wrong; '' of a success.
+    pub why: String,
+    pub json: Json,
+}
+
+impl Heard {
+    fn unsent(why: impl Into<String>) -> Heard {
+        Heard {
+            status: None,
+            sent: false,
+            why: why.into(),
+            json: Json::Null,
+        }
+    }
+
+    fn of(answer: Result<Answer, Unanswered>) -> Heard {
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(no) => {
+                let unsent = matches!(
+                    no.how,
+                    How::Off | How::Url | How::Host | How::Build | How::InUnit
+                );
+                return Heard {
+                    sent: !unsent,
+                    ..Heard::unsent(no.why)
+                };
+            }
+        };
+        let json = read(&answer.body);
+        let good = (200..300).contains(&answer.status);
+        Heard {
+            status: Some(answer.status),
+            sent: true,
+            why: if good {
+                String::new()
+            } else {
+                said(answer.status, &json)
+            },
+            json,
+        }
+    }
+
+    // A hot path, so it carries no span.
+    pub fn ok(&self) -> bool {
+        self.why.is_empty()
+    }
+
+    /// Whether the partner says there is no such thing.
+    // A hot path, so it carries no span.
+    pub fn gone(&self) -> bool {
+        self.status == Some(404)
+    }
+
+    /// What it did there, of an answer that is no success.
+    // A hot path, so it carries no span.
+    pub fn told(&self) -> Told {
+        if self.sent {
+            Told::failed(self.status)
+        } else {
+            Told::Nothing
+        }
+    }
+}
+
 impl Here {
     fn unsealed(&self, entry: &Entry, name: &str, label: &str) -> String {
         let text = entry.first(name).unwrap_or("");
@@ -234,7 +306,7 @@ impl Here {
         headers: Vec<(&str, String)>,
         body: Vec<u8>,
         timeout: &str,
-    ) -> Result<Answer, String> {
+    ) -> Result<Answer, Unanswered> {
         let millis = u64::try_from(self.number(timeout)).unwrap_or(0).max(1);
         let cap = self.number("federation.maxResponseBytes");
         let asked = Ask {
@@ -254,7 +326,7 @@ impl Here {
         };
         let door = &self.shared.deps.trust.outbound;
         let sent: BoxFuture<'_, _> = Box::pin(door.send(asked));
-        sent.await.map_err(|no| no.why)
+        sent.await
     }
 
     // The key a token is kept under: the realm's, and gone from where the
@@ -316,7 +388,7 @@ impl Here {
                 "ssf.foreignTimeoutMs",
             )
             .await
-            .map_err(none)?;
+            .map_err(|no| none(no.why))?;
         let body = read(&answer.body);
         let token = body["access_token"].as_str().unwrap_or("");
         if !(200..300).contains(&answer.status) || token.is_empty() {
@@ -337,51 +409,87 @@ impl Here {
         Ok(token.to_string())
     }
 
-    /// `call()`: JSON to an endpoint of the partner's, with this realm's
-    /// token there, and the JSON it answered. A token the partner no longer
-    /// knows is asked for again, once.
+    /// `call()`: one request to an endpoint of the partner's, with this
+    /// realm's token there. A token the partner no longer knows is asked for
+    /// again, once.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn call_partner(
+    pub async fn ask_partner(
         &self,
         fed_id: &str,
         by: &Credential,
+        method: Method,
         url: &str,
-        body: &Json,
-    ) -> Result<Json, String> {
+        body: Option<&Json>,
+    ) -> Heard {
+        if url.is_empty() {
+            return Heard::unsent(
+                "the partner's configuration names no such endpoint",
+            );
+        }
+        let effect = match method {
+            Method::GET => Effect::Asks,
+            _ => Effect::Changes,
+        };
         let mut again = matches!(by, Credential::Client { .. });
         loop {
-            let token = self.partner_token(fed_id, by).await?;
-            let headers = vec![
+            let token = match self.partner_token(fed_id, by).await {
+                Ok(token) => token,
+                Err(why) => return Heard::unsent(why),
+            };
+            let mut headers = vec![
                 ("accept", "application/json".to_string()),
-                ("content-type", "application/json".to_string()),
                 ("authorization", format!("Bearer {token}")),
             ];
+            if body.is_some() {
+                headers.push(("content-type", "application/json".into()));
+            }
+            let sent = body.map(|body| body.to_string().into_bytes());
             let answer = self
                 .ask(
-                    // It acknowledges what was taken before.
-                    Effect::Changes,
-                    Method::POST,
+                    effect,
+                    method.clone(),
                     url,
                     headers,
-                    body.to_string().into_bytes(),
+                    sent.unwrap_or_default(),
                     "ssf.foreignTimeoutMs",
                 )
-                .await?;
-            if answer.status == 401 && again {
-                again = false;
-                if let Credential::Client { endpoint, id, .. } = by {
-                    let key = Self::token_key(fed_id, endpoint, id);
-                    let dropped = self.partners.tokens.remove(&key);
-                    tracing::debug!(dropped, "ssf: a partner refused a token");
+                .await;
+            match answer {
+                Ok(answer) if answer.status == 401 && again => {
+                    again = false;
+                    self.drop_token(fed_id, by);
                 }
-                continue;
+                other => return Heard::of(other),
             }
-            let read = read(&answer.body);
-            return match answer.status {
-                200..=299 => Ok(read),
-                status => Err(said(status, &read)),
-            };
         }
+    }
+
+    /// Lets go of the token held for a partner's stream.
+    #[tracing::instrument(level = "debug", skip(self, by))]
+    pub fn drop_token(&self, fed_id: &str, by: &Credential) {
+        if let Credential::Client { endpoint, id, .. } = by {
+            let key = Self::token_key(fed_id, endpoint, id);
+            let dropped = self.partners.tokens.remove(&key);
+            tracing::debug!(dropped, "ssf: a partner's token let go of");
+        }
+    }
+
+    /// The document at a partner's discovery URL.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn partner_document(&self, url: &str) -> Heard {
+        let accept = vec![("accept", "application/json".to_string())];
+        let timeout = "ssf.foreignTimeoutMs";
+        Heard::of(
+            self.ask(
+                Effect::Asks,
+                Method::GET,
+                url,
+                accept,
+                Vec::new(),
+                timeout,
+            )
+            .await,
+        )
     }
 
     /// `ensure(uri, kid)`: the keys at a `jwks_uri`, fetched again where the
@@ -399,21 +507,8 @@ impl Here {
                 return held.keys.clone();
             }
         }
-        match self.fetch_keys(uri).await {
-            Ok(keys) => {
-                let keys = Arc::new(keys);
-                let now = now_ms();
-                let lives = self.number("oauth2.clientJwksCacheS") * 1000;
-                self.partners.keys.insert(
-                    key,
-                    KeysHeld {
-                        keys: keys.clone(),
-                        fetched_at: now,
-                        until: now + lives.max(1000),
-                    },
-                );
-                keys
-            }
+        match self.keys_afresh(uri).await {
+            Ok(keys) => keys,
             Err(why) => {
                 tracing::warn!(
                     "{}ssf: a partner's jwks_uri {uri} could not be read: \
@@ -423,6 +518,26 @@ impl Here {
                 held.map(|one| one.keys).unwrap_or_default()
             }
         }
+    }
+
+    /// The keys at a `jwks_uri` as they are now, whatever was held of them.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn keys_afresh(
+        &self,
+        uri: &str,
+    ) -> Result<Arc<Vec<Json>>, String> {
+        let keys = Arc::new(self.fetch_keys(uri).await?);
+        let now = now_ms();
+        let lives = self.number("oauth2.clientJwksCacheS") * 1000;
+        self.partners.keys.insert(
+            format!("{}|{uri}", realm::current_id()),
+            KeysHeld {
+                keys: keys.clone(),
+                fetched_at: now,
+                until: now + lives.max(1000),
+            },
+        );
+        Ok(keys)
     }
 
     async fn fetch_keys(&self, uri: &str) -> Result<Vec<Json>, String> {
@@ -436,7 +551,8 @@ impl Here {
                 Vec::new(),
                 "federation.outboundTimeoutMs",
             )
-            .await?;
+            .await
+            .map_err(|no| no.why)?;
         if answer.status != 200 {
             return Err(format!("the jwks_uri answered {}", answer.status));
         }

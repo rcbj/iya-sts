@@ -64,6 +64,16 @@ const VERIFIES: &[(&str, &str)] = &[
         "revoked, and opens nothing",
     ),
     (
+        "crates/sts-oauth/src/software_statement.rs|describe",
+        "whether a stored statement still verifies: yes or no is used, and \
+         no claim",
+    ),
+    (
+        "crates/sts-oauth/src/software_statement.rs|own",
+        "a software statement, whose `typ` is asked before its signature, \
+         and then nbf and exp",
+    ),
+    (
         "crates/sts-oauth/src/token_endpoint.rs|refresh_grant",
         "a refresh token, whose binding the grant checks",
     ),

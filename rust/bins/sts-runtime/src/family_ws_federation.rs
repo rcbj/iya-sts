@@ -57,6 +57,7 @@ use crate::family::Family;
 use crate::family_oid4vc::{answer, now_ms, plain};
 use crate::family_saml::issue::no_store;
 use crate::family_saml::{at, Saml, Served};
+use crate::saml::note_assertion;
 use crate::saml_claims::{About, SamlClaims};
 
 mod metadata_upload;
@@ -589,12 +590,12 @@ impl WsFederation {
             })
             .map_err(|e| Refusal::not_signed(&issue.realm, &e))??;
         let version = if saml2 { "2.0" } else { "1.1" };
-        deps.artifacts.assertion(
+        note_assertion(
+            &deps.artifacts,
             version,
             &at,
             &person.username,
             &issue.realm,
-            true,
         );
         let noted = deps.sessions.note_session_changed(&session.id, |held| {
             let there = held.entry("wsfedRealms").or_insert_with(|| json!({}));

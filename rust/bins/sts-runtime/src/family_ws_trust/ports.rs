@@ -56,6 +56,7 @@ use sts_ws_trust::verification::{
 use super::{WsTrust, PROTOCOL};
 use crate::browser_sso::Visit;
 use crate::family_oid4vc::now_ms;
+use crate::saml::note_assertion;
 use crate::saml_claims::{About, SamlClaims};
 use crate::trust::{
     alone, hex_of, Identity, NamedBy, SignedBy, StoredOn, Trust, Unknown,
@@ -723,11 +724,11 @@ impl Asking<'_> {
         let held = entry
             .first("wstrustdecryptionprivatekey")
             .filter(|one| !one.is_empty())?;
-        let Some(sealed) = held.strip_prefix("sealed:") else {
+        if !sts_crypto::secrets::is_encrypted_with_kek(held) {
             return Some(DecryptionKey::from_pem(held));
-        };
+        }
         let keys = self.ws.deps().persistence.data_keys();
-        let opened = keys.open(sealed, "wstrust-decryption-key");
+        let opened = keys.open(held, "wstrust-decryption-key");
         if opened.is_none() {
             tracing::warn!(
                 "{}applications: the WS-Trust decryption key on {} is sealed \
@@ -970,7 +971,7 @@ impl Claims for Asking<'_> {
         audience: &str,
     ) {
         let register = &self.ws.deps().artifacts;
-        register.assertion(version, at, subject, audience, true);
+        note_assertion(register, version, at, subject, audience);
     }
 
     fn saml2(

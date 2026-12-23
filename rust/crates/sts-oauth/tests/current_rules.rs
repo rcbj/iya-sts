@@ -347,6 +347,7 @@ fn endpoint(w: &World, people: Arc<Dora>) -> TokenEndpoint {
         ciba: None,
         consents: None,
         offers: none_offered(),
+        servers: None,
         sightings: Default::default(),
     }
 }
@@ -526,6 +527,17 @@ async fn a_withdrawn_consent_takes_the_tokens_issued_under_it() {
     let all = Withdrawing::Everything;
     let all = tokens.withdraw_consent("dora", all, "hank").await.unwrap();
     assert_eq!((all.removed, all.revoked), (2, 1));
+    // A global consent withdrawn: hank never agreed to it themselves.
+    let noted = std::sync::Mutex::new(String::new());
+    let note = |at: &str| {
+        *noted.lock().unwrap() = at.to_string();
+        true
+    };
+    let done = tokens
+        .withdraw_global_consent("rp", "api", "an-admin", &note)
+        .await;
+    assert_eq!(*noted.lock().unwrap(), done.at);
+    assert!(!done.message.contains("own surfaces"));
 }
 
 /// Everything may be issued: what these vectors are about is asked after.

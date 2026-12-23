@@ -174,14 +174,17 @@ impl Saml11 {
             true => Some(self.saml.key("saml11", code, WHAT)?),
             false => None,
         };
-        let (when, subject) = (at.clone(), options.subject.clone());
-        let signed = key.is_some();
+        let id = at.id.clone();
+        let row = json!({
+            "id": id, "subject": options.subject, "audience": rp,
+            "expiresAt": now_ms() as f64 + lifetime * 60_000.0,
+            "signed": key.is_some(),
+        });
         let (xml, _) = self.saml.sign(code, WHAT, move || {
-            saml11::build(&when, &options, key.as_ref())
+            saml11::build(&at, &options, key.as_ref())
         })?;
-        let register = &self.saml.deps().artifacts;
-        register.assertion("1.1", &at, &subject, &rp, signed);
-        self.remember(&at.id, &xml, lifetime);
+        self.saml.note_assertion("1.1", row);
+        self.remember(&id, &xml, lifetime);
         Ok(xml)
     }
 

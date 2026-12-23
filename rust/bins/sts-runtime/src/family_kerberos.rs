@@ -59,7 +59,7 @@ use sts_core::realm::{self as ambient, Realm, DEFAULT_ID};
 use sts_core::realm_store::{RealmMap, StoreSpec};
 use sts_credentials::limits::RateLimiter;
 use sts_kdc::claims::{claim_type, ClaimInput, ClaimSpec};
-use sts_kdc::kdc::events::{ActKind, IssuedTicket, KdcEvent};
+use sts_kdc::kdc::events::{ActKind, KdcEvent};
 use sts_kdc::kdc::ports::{
     Database, KdcFuture, KdcRecords, PacClaims, SecondFactor, Unusable,
 };
@@ -127,6 +127,8 @@ pub struct KerberosFamily {
     grace: RealmMap<Json>,
     counted: S2kGrace,
     failures: Failures,
+    /// What the sign-out asks of it.
+    ends: OnceLock<Arc<dyn sts_logout::ports::Krb5Port>>,
     /// What the acceptor and SPNEGO keep.
     spnego: spnego::Stores,
     /// The realms made ready, by the context they were ready for.
@@ -204,13 +206,19 @@ impl KerberosFamily {
             grace,
             counted: S2kGrace::new(),
             failures,
+            ends: OnceLock::new(),
             spnego,
             ready: Mutex::default(),
             preparing: tokio::sync::Mutex::new(()),
         });
         let hearing = person_keys::Hearing(Arc::downgrade(&family));
         family.shared.deps.passwords.fill(Arc::new(hearing));
-        sign_out::connect(&family);
+        let ends: Arc<dyn sts_logout::ports::Krb5Port> =
+            Arc::new(sign_out::Tickets(Arc::downgrade(&family)));
+        family.shared.deps.logout_kerberos.set(&ends);
+        if family.ends.set(ends).is_err() {
+            tracing::debug!("krb5: the sign-out had its port already.");
+        }
         let watched = Arc::downgrade(&family);
         lifecycle.on_remove(Arc::new(move |id: &str| {
             if let Some(family) = watched.upgrade() {
@@ -1236,15 +1244,27 @@ impl KdcRecords for Asked {
                     },
                 }));
             }
+            // `recordTicket()`.
             KdcEvent::Ticket(ticket) => {
+                let mut detail = json!({
+                    "subject": ticket.client, "realm": ticket.realm,
+                    "service": ticket.service, "etype": ticket.etype,
+                    "expiresAt": ticket.expires_at,
+                });
+                if !ticket.claim_set.is_empty() {
+                    detail["claimSet"] = json!(ticket.claim_set);
+                    detail["username"] = json!(ticket.username);
+                    detail["pacClaims"] = json!(ticket.pac_claims);
+                }
+                let kind = format!("Kerberos {}", ticket.kind);
+                let key = p.artifacts.record(&kind, detail);
                 tracing::info!(
-                    "krb5: {} for {} to {} ({})",
+                    "krb5: {} for {} to {} ({}), as {key}",
                     ticket.kind,
                     ticket.client,
                     ticket.service,
                     ticket.etype
                 );
-                self.family.record_ticket(&ticket);
             }
             KdcEvent::Delegation(record) => {
                 let act = match record.r#type {
@@ -1311,24 +1331,7 @@ struct Grace {
     family: Arc<KerberosFamily>,
     ctx: Arc<Context>,
 }
-
 impl KerberosFamily {
-    // `recordTicket()`: never the ticket.
-    fn record_ticket(&self, ticket: &IssuedTicket) {
-        let mut row = json!({
-            "subject": ticket.client, "realm": ticket.realm,
-            "service": ticket.service, "etype": ticket.etype,
-            "expiresAt": ticket.expires_at,
-        });
-        if !ticket.claim_set.is_empty() {
-            row["claimSet"] = json!(ticket.claim_set);
-            row["username"] = json!(ticket.username);
-            row["pacClaims"] = json!(ticket.pac_claims);
-        }
-        let kind = format!("Kerberos {}", ticket.kind);
-        self.shared.deps.artifacts.record(&kind, row);
-    }
-
     // `wantedIterations()`: the count a key made now gets. A cluster's
     // nodes must all read a raised count first, and this runtime does not
     // read their versions, so a cluster stays at the default.

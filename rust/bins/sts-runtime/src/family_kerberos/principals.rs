@@ -37,7 +37,9 @@ const MAX_DERIVED_KEYS: usize = 4096 * 5;
 const RUNTIME_FIELDS: [&str; 3] =
     ["signedOutAt", "signOutHorizon", "signOutClearedAt"];
 
-fn iso(ms: Option<i64>) -> Json {
+/// An instant as a row holds one; `null` for none.
+// A hot path, once for each instant of a row: no span.
+pub(super) fn iso(ms: Option<i64>) -> Json {
     ms.and_then(chrono::DateTime::from_timestamp_millis)
         .map_or(Json::Null, |t| {
             json!(t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))

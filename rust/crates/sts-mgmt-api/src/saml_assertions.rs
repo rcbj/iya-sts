@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
 use sts_core::settings::SettingValue;
 
-use crate::setup::{Answered, Setup};
+use crate::setup::{override_durability, Answered, Setup};
 
 /// One setting of the page.
 struct Row {
@@ -313,7 +313,10 @@ impl Setup<'_> {
         let kept = if changed.is_empty() {
             String::new()
         } else {
-            format!(" {}", self.durability(&changed))
+            format!(
+                " {}",
+                override_durability(self.facts, self.realm, &changed)
+            )
         };
         Answered::ok(json!({
             "ok": true, "applied": wanted, "changed": changed,

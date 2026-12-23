@@ -62,7 +62,6 @@ mod admin_api;
 mod admin_families;
 mod admin_node;
 mod application_documents;
-mod artifacts;
 mod assertion_issuers;
 mod assertion_keys;
 #[cfg(test)]
@@ -70,9 +69,12 @@ mod assertion_keys_tests;
 mod browser_sso;
 mod certificates;
 mod claim_sets;
+mod client_registration;
+mod devices;
 mod family;
 mod family_account;
 mod family_delegation;
+mod family_devices;
 mod family_federation;
 mod family_gate;
 mod family_gnap;
@@ -89,6 +91,7 @@ mod family_spiffe;
 mod family_ssf;
 #[cfg(test)]
 mod family_tests;
+mod family_verifications;
 mod family_ws_federation;
 mod family_ws_trust;
 mod identity_funnel;
@@ -96,6 +99,7 @@ mod issuance;
 mod key_certification;
 mod launch_links;
 mod ldap_listener;
+mod let_go;
 mod listener;
 mod listeners;
 mod live_copy;
@@ -111,6 +115,8 @@ mod person_rules;
 mod person_rules_tests;
 mod pki;
 mod policy_watch;
+mod remote_intents;
+mod request_uris;
 mod saml;
 mod saml_claims;
 mod serial_turn;
@@ -471,6 +477,20 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
     if stack.listeners.set(listeners.clone()).is_err() {
         tracing::debug!("tls: the listeners were already handed over.");
     }
+    {
+        // Weakly: the listeners hold the truststore that asks them.
+        let asked = Arc::downgrade(&listeners);
+        stack.trust.keep_client_anchors(
+            &listeners.truststore,
+            Box::new(move || {
+                asked
+                    .upgrade()
+                    .map(|all| all.also_trusted())
+                    .unwrap_or_default()
+            }),
+        );
+    }
+    stack.admin.families.set_listeners(listeners.clone());
     check_every_policy(&settings, &listeners);
     // 5.
     let custom = match sts_tls::definitions::service_listeners(&settings) {
@@ -509,6 +529,7 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
     let router = stack.router();
     let mut tasks = tokio::task::JoinSet::new();
     tasks.spawn(listeners.clone().follow_authorities());
+    tasks.spawn(listeners.clone().follow_directory());
     let label = format!("the main port ({})", port);
     if https {
         let applied =

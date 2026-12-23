@@ -131,9 +131,6 @@ impl KerberosFamily {
     /// what is not here.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn administer(&self, asked: &Asked<'_>) -> Option<Answered> {
-        if asked.operation_id == "clearKerberosSignOut" {
-            return Some(self.restore_sign_out(asked));
-        }
         let trusts = asked.path.contains("/kerberos/trusts");
         if !trusts && !asked.path.contains("/kerberos/principals") {
             return None;

@@ -29,6 +29,7 @@ pub mod key_files;
 pub mod keys;
 pub mod krb5;
 pub mod krb5_prf;
+mod mac;
 pub mod pkcs7;
 pub mod pq;
 pub mod pq_x509;

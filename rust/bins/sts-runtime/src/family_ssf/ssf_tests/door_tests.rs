@@ -115,7 +115,8 @@ impl Drop for Peer {
     }
 }
 
-fn plain(atomic: bool) -> Json {
+#[tracing::instrument(level = "debug")]
+pub(super) fn plain(atomic: bool) -> Json {
     let mut out = json!({
         "persistence": { "mode": "memory" },
         // The machine may be busy: a request is given all the time there is,
@@ -139,7 +140,8 @@ fn claims_of(token: &str) -> Json {
 }
 
 impl Service {
-    fn rows(&self, handle: &str) -> Vec<(String, Json)> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn rows(&self, handle: &str) -> Vec<(String, Json)> {
         self.stack
             .handles
             .handle_for(handle)
@@ -151,7 +153,8 @@ impl Service {
     /// Runs a job here and now. The scheduler runs none from then on: it runs
     /// every job once soon after a start, and that run would be beside this
     /// one, which no claim keeps apart.
-    async fn run_job(&self, name: &str) -> Json {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn run_job(&self, name: &str) -> Json {
         self.stack.scheduler.stop();
         let ssf = self.stack.families.jobs();
         let job = ssf.into_iter().find(|job| job.id == name).unwrap();

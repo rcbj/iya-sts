@@ -42,6 +42,9 @@ pub(super) struct Fetched {
     pub url: String,
     pub code: Option<ErrorCode>,
     pub why: String,
+    /// Whether it is certain that nothing was done there: it was not sent,
+    /// or was sent elsewhere.
+    pub undone: bool,
     /// The DPoP nonce it gave, and its challenge.
     pub nonce: String,
     pub challenge: String,
@@ -93,6 +96,8 @@ struct With {
     form: Option<String>,
     /// A JSON document, which changes something there.
     registers: Option<String>,
+    /// Whether what is at the address is to be deleted.
+    deletes: bool,
     /// What is accepted, where it is not JSON.
     accept: Option<&'static str>,
     authorization: Option<String>,
@@ -124,15 +129,18 @@ impl Dial<'_> {
             (None, Some(_)) => "application/json",
             (None, None) => "",
         };
-        let method = if kind.is_empty() {
+        let method = if with.deletes {
+            Method::DELETE
+        } else if kind.is_empty() {
             Method::GET
         } else {
             headers.push(("content-type", kind.to_string()));
             Method::POST
         };
-        let effect = match with.registers {
-            Some(_) => Effect::Changes,
-            None => Effect::Asks,
+        let effect = if with.deletes || with.registers.is_some() {
+            Effect::Changes
+        } else {
+            Effect::Asks
         };
         let body = with.form.or(with.registers);
         if let Some(value) = with.authorization {
@@ -310,6 +318,18 @@ impl Dial<'_> {
             ..With::default()
         };
         self.dial("fedRegistrationUrl", url, with)
+    }
+
+    /// A client's registration deleted (RFC 7592 section 2.3). In no unit
+    /// of work.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn unregister(&self, url: &str, token: &str) -> Fetched {
+        let with = With {
+            deletes: true,
+            authorization: Some(format!("Bearer {token}")),
+            ..With::default()
+        };
+        self.dial("registration_client_uri", url, with)
     }
 
     /// `discovered(record, issuer)`: the endpoints the partner's document names, as
@@ -520,7 +540,7 @@ fn read(url: &str, answer: &Answer) -> Fetched {
     let status = answer.status;
     let location = answer.header("location");
     if (300..400).contains(&status) && !location.is_empty() {
-        return Fetched::failed(
+        let failed = Fetched::failed(
             url,
             codes::STS_FED_0049,
             format!(
@@ -530,6 +550,10 @@ fn read(url: &str, answer: &Answer) -> Fetched {
                  go wherever that pointed"
             ),
         );
+        return Fetched {
+            undone: true,
+            ..failed
+        };
     }
     let opened = opened(&answer.body);
     let body = opened.as_deref().unwrap_or(&answer.body);
@@ -600,5 +624,12 @@ fn unanswered(
         ),
         How::Peer | How::Network => (codes::STS_FED_0055, no.why.clone()),
     };
-    Fetched::failed(url, no.code.unwrap_or(own), why)
+    let undone = matches!(
+        no.how,
+        How::Off | How::Url | How::Host | How::Build | How::InUnit
+    );
+    Fetched {
+        undone,
+        ..Fetched::failed(url, no.code.unwrap_or(own), why)
+    }
 }

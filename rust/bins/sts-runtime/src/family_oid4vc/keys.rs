@@ -1047,8 +1047,8 @@ impl Keys {
             self.certificate(&slot).filter(|held| {
                 let ends = ms_of(text(held, "notAfter")).unwrap_or(0);
                 let left = ends - sts_core::time::now_ms_f64() as i64;
-                text(held, "subjectKeyFingerprint")
-                    == thumbprint_of(&public_key_pem)
+                Some(text(held, "subjectKeyFingerprint"))
+                    == thumbprint_of(&public_key_pem).as_deref()
                     && left > VERIFIER_RENEW_BEFORE_MS
             })
         };
@@ -1297,7 +1297,8 @@ fn is_current(
     });
     let issuing = &row["issuing"]["jose"]["certificatePem"];
     !text(held, "certificatePem").is_empty()
-        && text(held, "subjectKeyFingerprint") == thumbprint_of(public_key_pem)
+        && Some(text(held, "subjectKeyFingerprint"))
+            == thumbprint_of(public_key_pem).as_deref()
         && authority
             .is_revoked(realm, "jose", text(held, "serialHex"))
             .is_none()

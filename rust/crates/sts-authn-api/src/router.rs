@@ -153,6 +153,7 @@ async fn serve(
             over_tls,
         ),
         address: mounted.http.client_address_of(&headers, peer.as_ref()),
+        certificate: request.extensions().get().cloned(),
         headers,
         body: body_text,
     };
@@ -352,7 +353,7 @@ impl SignInShells {
             Err(why) => return oauth_error(&why, codes::STS_AUTHN_0001),
         };
         let id = value.get("authn").and_then(Json::as_str).unwrap_or("");
-        let Some(record) = self.signin.pending_for(id) else {
+        let Some(mut record) = self.signin.pending_for(id) else {
             return oauth_error(
                 "There is no sign-in waiting under that id, or it has expired. \
                  Start the request again from the application that sent you \
@@ -360,21 +361,16 @@ impl SignInShells {
                 codes::STS_AUTHN_0003,
             );
         };
-        if path == "/authn/select-idp" {
-            let partners = record
-                .get("federation")
-                .and_then(|f| f.get("partners"))
-                .and_then(Json::as_array)
-                .map_or(0, Vec::len);
-            if partners < 2 {
-                return sts_http::redirect_with(
-                    StatusCode::SEE_OTHER,
-                    &format!(
-                        "/authn/login?authn={}",
-                        sts_credentials::totp::encode_uri_component(id)
-                    ),
-                );
-            }
+        if path == "/authn/select-idp"
+            && self.signin.refresh_partners(&mut record) < 2
+        {
+            return sts_http::redirect_with(
+                StatusCode::SEE_OTHER,
+                &format!(
+                    "/authn/login?authn={}",
+                    sts_credentials::totp::encode_uri_component(id)
+                ),
+            );
         }
         let application =
             record["application"].as_str().unwrap_or("").to_string();

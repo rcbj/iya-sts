@@ -57,7 +57,7 @@ const log = K.log;
 const ISSUER = "https://fsc-partner-" + K.STAMP + ".invalid";
 const CLIENT = "fsc-client-" + K.STAMP;
 const REL = "fsc-oidc";
-const KEY = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const KEY = nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 3072 });
 
 function b64uJson(value) {
   log.debug("Entering b64uJson().");

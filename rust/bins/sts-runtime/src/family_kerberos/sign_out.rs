@@ -11,22 +11,18 @@
 //! from. Two nodes' instants merge to the later one, so nothing takes one
 //! back but a later instant that clears it, which development alone has.
 
-use std::sync::{Arc, Weak};
+use std::sync::Weak;
 
 use serde_json::{json, Value as Json};
-use sts_core::errors::{codes, ErrorCode};
 use sts_core::realm as ambient;
 use sts_kdc::ports::kdc_now_ms;
 use sts_kdc::principals::{sign_out_horizon, Principal};
 use sts_logout::ports::Krb5Port;
-use sts_mgmt_api::families::Asked;
-use sts_mgmt_api::setup::Answered;
 
 use super::basics::{KdcConfig, KdcRules, WallClock};
 use super::person_keys::iso;
 use super::principals::RealmPrincipals;
 use super::KerberosFamily;
-use crate::family_saml::admin::said;
 
 /// The KDC as a sign-out asks it. Held weakly: the family holds the
 /// sign-out.
@@ -85,48 +81,6 @@ impl KerberosFamily {
             iso(signed_out.sign_out.horizon.unwrap_or(horizon))
         );
         Some(signed_out)
-    }
-
-    /// `restore-kerberos` of `/admin-api/logout`: development's undo.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub(super) fn restore_sign_out(&self, asked: &Asked<'_>) -> Answered {
-        if !self.shared.deps.mode.opens_test_controls() {
-            return refused(
-                codes::STS_ADMIN_0804,
-                "restore-kerberos is a development-only test control and is \
-                 refused in product mode. A sign-out instant stands until \
-                 its horizon — the latest a ticket from before it could \
-                 still be valid; authenticate again (a fresh AS-REQ) for a \
-                 ticket newer than it.",
-            );
-        }
-        let user = said(asked.body, "user");
-        if user.is_empty() {
-            return refused(
-                codes::STS_ADMIN_0512,
-                "Name the identity to act on in `user`. This page always \
-                 acts on somebody by name — it is the operator's door, and \
-                 /logout is the one that defaults to whoever is signed in.",
-            );
-        }
-        let key = crate::claim_sets::named(&self.shared.registers.dir, &user);
-        let of_realm = self.principals_here();
-        let realm = of_realm.ctx.kerberos.realm.clone();
-        let was = self.clear(&of_realm, std::slice::from_ref(&key), &realm);
-        let done = match was {
-            Some(was) => format!(
-                " ({}) is cleared, so tickets issued before it are accepted \
-                 again.",
-                iso(was)
-            ),
-            None => " was not set, so nothing changed.".to_string(),
-        };
-        Answered::ok(json!({ "ok": true, "message": format!(
-            "NON-SPEC: the sign-out instant on {key}@{realm}{done} A real \
-             KDC has no such operation, and this one refuses it in product \
-             mode. A fresh AS-REQ gets a ticket newer than the instant but \
-             does NOT clear it: tickets from before it stay refused."
-        ) }))
     }
 
     // `clearSignOut()`: the instant that was in force. An instant and no
@@ -192,15 +146,10 @@ impl Krb5Port for Tickets {
                         "signedOutAt": p.sign_out.signed_out_at.map(iso) })
             })
     }
-}
 
-/// Tells the sign-out where the KDC is.
-#[tracing::instrument(level = "debug", skip_all)]
-pub(super) fn connect(family: &Arc<KerberosFamily>) {
-    let tickets = Arc::new(Tickets(Arc::downgrade(family)));
-    family.shared.deps.logout_krb5.set(tickets);
-}
-
-fn refused(code: ErrorCode, why: &str) -> Answered {
-    Answered::refused(code, vec![why.to_string()])
+    fn clear_sign_out(&self, names: &[String], realm: &str) -> Json {
+        self.ask(|family, here| family.clear(&here, names, realm))
+            .flatten()
+            .map_or(Json::Null, |at| json!(iso(at)))
+    }
 }

@@ -17,9 +17,11 @@
 //! including a security key; any other value only by a sign-in reporting
 //! exactly that acr.
 //!
-//! NOT HERE YET: the resource server's half (`ownResourceRequirement()`,
-//! `tokenRefusal()`, `challengeHeader()`), the authorization-detail types'
-//! required levels (#432 phase 6, `detailAcrsOf()` — no Rust door issues
+//! The resource server's half is here too: [`own_resource_requirement`],
+//! [`token_refusal`] and [`challenge_header`], asked where an access token
+//! is presented.
+//!
+//! NOT HERE YET: the authorization-detail types' required levels (#432 phase 6, `detailAcrsOf()` — no Rust door issues
 //! RFC 9396 details yet), the compliant-device class (the device register
 //! is not in this runtime: `urn:sts:acr:compliant-device` is never met),
 //! and the monitor's counters (`record()`).
@@ -121,6 +123,138 @@ pub fn parse_acr_values(text: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// `ownResourceRequirement()`: what this service's own resource server
+/// asks of a token, from the realm's two settings. `-1` asks nothing of the
+/// age, because `0` is an age.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn own_resource_requirement(
+    settings: &sts_core::settings::Settings,
+) -> Requirement {
+    let text = settings.value_of("oauth2.stepUpAcrValues");
+    let text = text.as_str();
+    let acr_values = parse_acr_values(text);
+    let dropped: Vec<String> = text
+        .split_whitespace()
+        .filter(|one| !acr_value_ok(one))
+        .map(|one| format!("{:?}", one.chars().take(60).collect::<String>()))
+        .collect();
+    if !dropped.is_empty() {
+        tracing::warn!(
+            "{}oauth2.stepUpAcrValues: {} cannot be an acr value (a double \
+             quote, a backslash or a control character) and was ignored.",
+            sts_core::log::tag(codes::STS_OAUTH_0508),
+            dropped.join(", ")
+        );
+    }
+    let age = settings.value_of("oauth2.stepUpMaxAgeS").as_int();
+    let max_age = (age >= 0).then_some(age);
+    Requirement {
+        present: !acr_values.is_empty() || max_age.is_some(),
+        acr_values,
+        max_age,
+        required: Vec::new(),
+    }
+}
+
+/// `tokenRefusal()`: the code and the description where a token's
+/// authentication does not meet `need`. A token with no `auth_time` or no
+/// `acr` does not: not known is not recent enough. No clock skew: this
+/// service's own clock wrote `auth_time`.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn token_refusal(
+    need: &Requirement,
+    claims: &Json,
+    now: i64,
+) -> Option<(ErrorCode, String)> {
+    if let Some(most) = need.max_age {
+        let at = claims["auth_time"].as_f64().unwrap_or(0.0) as i64;
+        if at == 0 {
+            return Some((
+                codes::STS_OAUTH_0504,
+                "More recent authentication is required, and this token \
+                 carries no auth_time — no authentication event is behind it."
+                    .into(),
+            ));
+        }
+        if now - at > most {
+            return Some((
+                codes::STS_OAUTH_0504,
+                format!(
+                    "More recent authentication is required: this resource \
+                     accepts an authentication at most {most} seconds old, \
+                     and this token's was {} seconds ago.",
+                    now - at
+                ),
+            ));
+        }
+    }
+    let facts = serde_json::json!({ "acr": claims["acr"],
+                                    "amr": claims["amr"] });
+    if need.acr_values.is_empty()
+        || satisfied_acr(&need.acr_values, &facts).is_some()
+    {
+        return None;
+    }
+    let had = s(claims.get("acr"));
+    Some((
+        codes::STS_OAUTH_0503,
+        format!(
+            "A different authentication level is required: this resource \
+             accepts {}, and this token's acr is {}.",
+            need.acr_values.join(", "),
+            if had.is_empty() {
+                "absent".to_string()
+            } else {
+                format!("\"{had}\"")
+            }
+        ),
+    ))
+}
+
+/// `challengeHeader()`: section 3's `WWW-Authenticate`, naming every
+/// requirement the resource has.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn challenge_header(
+    scheme: &str,
+    need: &Requirement,
+    description: &str,
+) -> String {
+    let quoted = |text: &str| {
+        let mut out = String::from("\"");
+        let mut broke = false;
+        for c in text.chars() {
+            let breaks = matches!(c, '\r' | '\n');
+            match c {
+                _ if breaks && broke => {}
+                _ if breaks => out.push(' '),
+                '\\' => out.push_str("\\\\"),
+                '"' => out.push('\''),
+                c => out.push(c),
+            }
+            broke = breaks;
+        }
+        out.push('"');
+        out
+    };
+    let mut parts = vec!["error=\"insufficient_user_authentication\"".into()];
+    if !description.is_empty() {
+        parts.push(format!("error_description={}", quoted(description)));
+    }
+    if !need.acr_values.is_empty() {
+        parts
+            .push(format!("acr_values={}", quoted(&need.acr_values.join(" "))));
+    }
+    if let Some(most) = need.max_age {
+        parts.push(format!("max_age={}", quoted(&most.to_string())));
+    }
+    let scheme = if scheme.eq_ignore_ascii_case("dpop") {
+        "DPoP"
+    } else {
+        "Bearer"
+    };
+    format!("{scheme} {}", parts.join(", "))
 }
 
 /// `parseMaxAge(value)`: whole seconds, at most ten years, or `None`.

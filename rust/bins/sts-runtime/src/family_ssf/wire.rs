@@ -32,6 +32,8 @@ pub(super) struct Arrived {
     pub body: String,
     /// The connection's client certificate, DER.
     pub certificate: Option<Vec<u8>>,
+    /// The connection itself, which says whether that certificate verified.
+    pub connection: Option<sts_tls::ConnectionFacts>,
 }
 
 impl Arrived {
@@ -65,6 +67,7 @@ impl Arrived {
                 .and_then(|b| b.text.clone())
                 .unwrap_or_default(),
             certificate: crate::family::presented_certificate(found),
+            connection: found.get::<sts_tls::ConnectionFacts>().cloned(),
         }
     }
 

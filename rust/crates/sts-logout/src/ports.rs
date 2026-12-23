@@ -163,17 +163,6 @@ pub trait StatsPort: Send + Sync {
     fn issued_artifacts_of_kind(&self, kind: &str) -> Vec<Value>;
 }
 
-/// `admin_stats.js`' register of what was issued that is no JWT, in the
-/// ambient realm and over every process.
-pub trait ArtifactPort: Send + Sync {
-    /// `artifactList()`: every row with its `state`, newest first.
-    fn list(&self) -> Vec<Value>;
-    /// `artifactByKey(key)`.
-    fn by_key(&self, key: &str) -> Option<Value>;
-    /// `revokeArtifact(record, why)`: true the first time.
-    fn revoke(&self, record: &Value, why: &str) -> bool;
-}
-
 /// `oauth-oidc/frontchannel_logout.ts`.
 pub trait FrontChannelPort: Send + Sync {
     /// `clientsOf(session)`: the relying parties on the session.
@@ -280,6 +269,9 @@ pub trait Krb5Port: Send + Sync {
     fn find(&self, names: &[String], realm: &str) -> Value;
     /// `signOut(names, realm)`: `{ name, realm, signedOutAt }`, or null.
     fn sign_out(&self, names: &[String], realm: &str) -> Value;
+    /// `clearSignOut(names, realm)`: the instant that was undone, or null.
+    /// Development's alone, which the caller holds.
+    fn clear_sign_out(&self, names: &[String], realm: &str) -> Value;
 }
 
 /// `ldap/ldap_server.js`: the bound connections, which may be another
