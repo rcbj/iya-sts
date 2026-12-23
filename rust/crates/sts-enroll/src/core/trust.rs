@@ -11,15 +11,10 @@
 //! as a TLS client credential; and its `urn:sts:` subjectAltName names an
 //! entry that HOLDS this serial unrevoked.
 //!
-//! `verifyLeaf()` here is Node's for a path this service issued: the
-//! presented path completed by following issuer to subject through the
-//! realm's own tiers, every link's signature, names and validity, the
-//! anchor, the Intermediate, RFC 5280's issuer rules (`sts-pki`'s
-//! `path_rule_problem()`), and the register — each certificate looked up
-//! at the authority that signed it. Paranoid PKI mode's field checks are
-//! asked through a port ([`crate::ports::CertificateFields`]) once the path
-//! holds. NOT here: the alternative-signature (hybrid) checks, which a
-//! classical enrolled certificate does not reach.
+//! The first is the certificate trust door's
+//! ([`crate::ports::CertificateFields`]): one place builds a path and reads
+//! revocation, and an enrollment endpoint asks it as every other reader
+//! does.
 
 use serde_json::Value as Json;
 use sts_core::errors::codes;
@@ -79,238 +74,7 @@ pub fn entry_named_by_certificate(der: &[u8]) -> Option<Entry> {
     (named.len() == 1).then(|| named[0].clone())
 }
 
-fn strip(pem: &str) -> Vec<u8> {
-    pem_to_der(pem).unwrap_or_default()
-}
-
 impl Core {
-    /// `pki.verifyLeaf(realm, leafPem, chain)` for the ambient realm.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn verify_leaf(
-        &self,
-        leaf_pem: &str,
-        presented: &[String],
-    ) -> Outcome<()> {
-        let id = realm::current_id();
-        let authority = self.authority();
-        let anchors = authority.trust_anchors_for(&id);
-        if anchors.is_empty() {
-            return Err(Refusal::new(
-                codes::STS_PKI_0014,
-                401,
-                format!(
-                    "The \"{}\" realm has no certificate authority, so there is no anchor to \
-                     build a path to.",
-                    id
-                ),
-            ));
-        }
-        let mut path: Vec<String> = vec![leaf_pem.to_string()];
-        path.extend(presented.iter().cloned());
-        let row = authority.raw_row_for(&id).unwrap_or(Json::Null);
-        let read = |pem: &str| Certificate::from_pem(pem).ok();
-        let terminates = path
-            .last()
-            .and_then(|p| read(p))
-            .is_some_and(|c| c.subject() == c.issuer());
-        // The tiers that may continue the path: every Issuing CA, the
-        // Intermediate, the Root — each named with the CA id it is.
-        let mut candidates: Vec<(String, String)> = Vec::new();
-        if let Some(issuing) = row.get("issuing").and_then(Json::as_object) {
-            for (ca, tier) in issuing {
-                candidates.push((
-                    ca.clone(),
-                    str_of(tier, "certificatePem").to_string(),
-                ));
-            }
-        }
-        if let Some(i) = row.get("intermediate").filter(|i| !i.is_null()) {
-            candidates.push((
-                "intermediate".into(),
-                str_of(i, "certificatePem").to_string(),
-            ));
-        }
-        if let Some(root) = authority.service_root() {
-            candidates.push((
-                "root".into(),
-                str_of(&root, "certificatePem").to_string(),
-            ));
-        }
-        if !terminates {
-            for _ in 0..8 {
-                let Some(top) = path.last().and_then(|p| read(p)) else {
-                    break;
-                };
-                if top.subject() == top.issuer() {
-                    break;
-                }
-                let next = candidates.iter().find(|(_, pem)| {
-                    read(pem).is_some_and(|c| c.subject() == top.issuer())
-                        && !path.iter().any(|had| strip(had) == strip(pem))
-                });
-                let Some((_, pem)) = next else {
-                    break;
-                };
-                path.push(pem.clone());
-            }
-        }
-        let refs: Vec<&str> = path.iter().map(String::as_str).collect();
-        let links = sts_pki::x509::read::verify_chain(&refs).map_err(|e| {
-            Refusal::new(
-                codes::STS_PKI_0015,
-                401,
-                format!("The certificate path could not be read: {}", e.0),
-            )
-        })?;
-        for link in &links {
-            let flag =
-                |k: &str| link.get(k).and_then(Json::as_bool).unwrap_or(false);
-            if !flag("signatureValid") {
-                let error = str_of(link, "error");
-                return Err(Refusal::new(
-                    codes::STS_PKI_0016,
-                    401,
-                    format!(
-                        "The certificate \"{}\" is not signed by \"{}\"{}.",
-                        str_of(link, "subject"),
-                        str_of(link, "signedBy"),
-                        if error.is_empty() {
-                            String::new()
-                        } else {
-                            format!(" ({})", error)
-                        }
-                    ),
-                ));
-            }
-            if !flag("namesMatch") {
-                return Err(Refusal::new(
-                    codes::STS_PKI_0017,
-                    401,
-                    format!(
-                        "The certificate \"{}\" names \"{}\" as its issuer and the next \
-                         certificate in the path is \"{}\".",
-                        str_of(link, "subject"),
-                        str_of(link, "issuer"),
-                        str_of(link, "signedBy")
-                    ),
-                ));
-            }
-            if flag("expired") {
-                return Err(Refusal::new(
-                    codes::STS_PKI_0018,
-                    401,
-                    format!(
-                        "The certificate \"{}\" has expired.",
-                        str_of(link, "subject")
-                    ),
-                ));
-            }
-            if flag("notYetValid") {
-                return Err(Refusal::new(
-                    codes::STS_PKI_0019,
-                    401,
-                    format!(
-                        "The certificate \"{}\" is not valid yet.",
-                        str_of(link, "subject")
-                    ),
-                ));
-            }
-        }
-        let top = path.last().map(|p| strip(p)).unwrap_or_default();
-        if !anchors.iter().any(|a| strip(a) == top) {
-            return Err(Refusal::new(
-                codes::STS_PKI_0020,
-                401,
-                "The path is internally consistent and does not end at this service's Root CA. \
-                 A chain to somebody else's anchor verifies every link and proves nothing here.",
-            ));
-        }
-        let ours = row
-            .get("intermediate")
-            .map(|i| strip(str_of(i, "certificatePem")))
-            .unwrap_or_default();
-        if ours.is_empty() || !path.iter().any(|p| strip(p) == ours) {
-            return Err(Refusal::new(
-                codes::STS_PKI_0021,
-                401,
-                format!(
-                    "The path ends at this service's Root CA and does NOT pass through the \
-                     \"{}\" realm's own Intermediate CA, so it was issued somewhere else in this \
-                     service. One Root is shared by every realm — the Intermediate is what a \
-                     realm has of its own, and it is the boundary.",
-                    id
-                ),
-            ));
-        }
-        let entries: Vec<sts_pki::path::entry::Entry> = path
-            .iter()
-            .filter_map(|p| sts_pki::path::entry::Entry::from_der(&strip(p)))
-            .collect();
-        let refs: Vec<&sts_pki::path::entry::Entry> = entries.iter().collect();
-        if let Some(problem) =
-            sts_pki::path::rules::path_rule_problem(&refs, &Default::default())
-        {
-            let subject = links
-                .get(problem.index)
-                .map(|l| str_of(l, "subject").to_string())
-                .unwrap_or_default();
-            let why = match problem.check {
-                "not-ca" => format!(
-                    "The certificate \"{}\" signs the one below it and is not a certificate \
-                     authority (it carries no basicConstraints cA=TRUE). A chain through an \
-                     end-entity certificate verifies every signature and vouches for nothing.",
-                    subject
-                ),
-                "key-cert-sign" => format!(
-                    "The certificate \"{}\" carries a KeyUsage that does not permit \
-                     keyCertSign, so it may not sign the certificate below it.",
-                    subject
-                ),
-                _ => format!("The certificate path breaks RFC 5280: {}.", problem.why),
-            };
-            return Err(Refusal::new(
-                problem.code.unwrap_or(codes::STS_PKI_0158),
-                401,
-                why,
-            ));
-        }
-        // The register: each certificate at the authority that signed it.
-        for (i, pem) in
-            path.iter().enumerate().take(path.len().saturating_sub(1))
-        {
-            let issuer = strip(&path[i + 1]);
-            let Some((ca, _)) =
-                candidates.iter().find(|(_, p)| strip(p) == issuer)
-            else {
-                continue;
-            };
-            let Some(cert) = read(pem) else {
-                continue;
-            };
-            let serial = sts_pki::der::hex(&cert.serial);
-            let scope = if ca == "root" {
-                sts_pki::authority::catalog::SERVICE_SCOPE.to_string()
-            } else {
-                id.clone()
-            };
-            if let Some(hit) = authority.is_revoked(&scope, ca, &serial) {
-                return Err(Refusal::new(
-                    codes::STS_PKI_0118,
-                    401,
-                    format!(
-                        "The path anchors at this realm and was REFUSED ON REVOCATION \
-                         (pki.revocationCheck is {}): the certificate serial {} was revoked \
-                         ({}).",
-                        self.setting_text("pki.revocationCheck"),
-                        normal_serial(&serial),
-                        str_of(&hit, "reason")
-                    ),
-                ));
-            }
-        }
-        Ok(())
-    }
-
     /// `authenticatePresentedCertificate(pem, via, { clientAuth })`.
     #[tracing::instrument(level = "debug", skip(self, pem))]
     pub fn authenticate_presented_certificate(
@@ -319,16 +83,8 @@ impl Core {
         via: &str,
         client_auth: bool,
     ) -> Outcome<Principal> {
-        let verified = self
-            .verify_leaf(pem, &[])
-            .map_err(|r| r.sentence)
-            .and_then(|()| {
-                self.d
-                    .fields
-                    .credential(&strip(pem), !client_auth)
-                    .map_err(|(_, why)| why)
-            });
-        if let Err(why) = verified {
+        let der = pem_to_der(pem).unwrap_or_default();
+        if let Err((_, why)) = self.d.fields.credential(&der, !client_auth) {
             return Err(Refusal::new(
                 codes::STS_ENROLL_0018,
                 401,

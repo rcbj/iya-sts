@@ -306,7 +306,8 @@ SOFTWARE.
 
 ### The bundled list of common passwords (SecLists)
 
-`common/common_passwords.txt` is the list breached-password screening checks
+`common/common_passwords.txt` (and its copy in
+`rust/crates/sts-credentials/tables/`) is the list breached-password screening checks
 without a network (#3040): [SecLists](https://github.com/danielmiessler/SecLists)'
 `Passwords/Common-Credentials/10k-most-common.txt`, copied byte for byte from
 commit `e43bcbec4a09ceb4ddadc5e689993d3f5e5fbba9`, and shipped in the image.

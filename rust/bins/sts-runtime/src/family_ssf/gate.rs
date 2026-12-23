@@ -100,9 +100,7 @@ impl Credentials for Asking<'_> {
                 .query
                 .iter()
                 .any(|(k, _)| k == "access_token" || k == "token"),
-            // No certificate reaches here, so a token bound to one is
-            // refused.
-            peer_der: None,
+            peer_der: sent.certificate.clone(),
         };
         let oauth = &self.here.shared.deps.oauth;
         match oauth.userinfo.presented(&ask, "the SSF endpoints").await {

@@ -44,7 +44,7 @@ mod bootstrap;
 
 pub use bootstrap::ConsoleClaim;
 #[path = "admin_first_start.rs"]
-mod first_start;
+pub(crate) mod first_start;
 #[path = "admin_groups.rs"]
 pub(crate) mod groups;
 #[path = "admin_identity.rs"]
@@ -53,12 +53,17 @@ pub mod identity;
 mod owners;
 #[path = "admin_realm_seed.rs"]
 mod realm_seed;
+#[path = "admin_roles.rs"]
+mod roles;
 #[path = "admin_views.rs"]
 mod views;
 
 #[cfg(test)]
 #[path = "admin_create_cost.rs"]
 mod create_cost;
+#[cfg(test)]
+#[path = "admin_operation_tests.rs"]
+mod operation_tests;
 #[cfg(test)]
 #[path = "admin_register_tests.rs"]
 mod register_tests;
@@ -151,6 +156,8 @@ pub struct AdminParts {
     pub oauth: Arc<crate::oauth::OAuthStack>,
     pub sessions: Arc<sts_authn::Sessions>,
     pub credentials: Arc<sts_credentials::credentials::Credentials>,
+    /// The passkey policy, which says when a recovery is held to a passkey.
+    pub webauthn: Arc<sts_credentials::webauthn::policy::WebauthnPolicy>,
     /// The sign-in surface's facts: whether a passkey may be a first or a
     /// second factor here (`webauthnPolicy.useAllowed()`).
     pub facts: Arc<dyn sts_authn_api::ports::SignInFacts>,
@@ -172,6 +179,10 @@ pub struct AdminParts {
     /// This node's name, and whether it is one of several.
     pub node_name: String,
     pub clustered: bool,
+    /// What the realm's credentials assert (`/admin/vc`).
+    pub selected: crate::family_oid4vc::SelectedClaims,
+    /// Who else holds something in a person's name.
+    pub forgetters: sts_registers::cascade::Forgetters,
 }
 
 /// The registers' directory, over the live one.
@@ -213,6 +224,12 @@ impl LiveDir {
     #[cfg(test)]
     pub(crate) fn tree(&self) -> std::sync::MutexGuard<'_, Directory> {
         self.tree.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether the copy shows something of a realm that is not committed.
+    #[cfg(test)]
+    pub(crate) fn differs_in(&self, realm_id: &str) -> bool {
+        self.copy.differs(|id, _| id == realm_id)
     }
 
     /// Refills the registers' directory from the live one, before a
@@ -1029,6 +1046,8 @@ impl rp::RosterRoles for RosterRoles {
 pub(crate) struct PersonWriter {
     pub(crate) dir: Arc<LiveDir>,
     pub(crate) mode: Arc<Mode>,
+    /// What the realm's credentials assert, which an entry is given.
+    pub(crate) selected: crate::family_oid4vc::SelectedClaims,
 }
 
 impl PersonWriter {
@@ -1252,7 +1271,10 @@ impl PersonWriter {
             // credential claim set asks for and the entry does not hold.
             if invent {
                 for (attribute, value) in
-                    sts_registers::persona::Persona::generated_for(&key)
+                    sts_registers::persona::Persona::generated_for(
+                        &key,
+                        &self.selected.names(),
+                    )
                 {
                     if attributes.get(&attribute).is_none_or(Vec::is_empty) {
                         attributes.insert(attribute, vec![value]);
@@ -1277,8 +1299,14 @@ impl PersonWriter {
                 Err(e) => Err(e),
                 Ok(_) => Ok((
                     dn.clone(),
+                    // The entry as it is stored, names in lower case.
                     tree.get(r, &dn).map(|e| {
-                        sts_registers::applications::store::StoredApplication::of(e)
+                        json!({
+                            "dn": e.dn,
+                            "origin": e.origin.as_deref()
+                                .unwrap_or("unstated"),
+                            "attributes": e.attributes,
+                        })
                     }),
                     typed,
                     invent,
@@ -1299,12 +1327,9 @@ impl PersonWriter {
             dn,
             options["note"].as_str().unwrap_or("")
         );
-        let entry = stored.map(|s| {
-            json!({ "dn": s.dn, "origin": s.origin, "attributes": s.attributes })
-        });
         rp::Marked::plain(json!({ "ok": true, "dn": dn, "username": wanted,
                                   "typed": typed, "invented": invent,
-                                  "entry": entry }))
+                                  "entry": stored }))
     }
 
     fn refused(code: sts_core::errors::ErrorCode, why: String) -> rp::Marked {
@@ -1596,11 +1621,14 @@ fn regex_lite_did(fold: &str) -> bool {
 }
 
 /// `common/credentials.ts` as the users acts ask it, over `sts-credentials`.
-struct PeopleCredentials(Arc<sts_credentials::credentials::Credentials>);
+struct PeopleCredentials {
+    credentials: Arc<sts_credentials::credentials::Credentials>,
+    webauthn: Arc<sts_credentials::webauthn::policy::WebauthnPolicy>,
+}
 
 impl rp::Credentials for PeopleCredentials {
     fn account_disabled_state(&self, name: &str) -> sts_directory::AccountLock {
-        self.0.account_disabled_state(name)
+        self.credentials.account_disabled_state(name)
     }
     fn set_account_disabled(
         &self,
@@ -1612,26 +1640,35 @@ impl rp::Credentials for PeopleCredentials {
         // the reason for the event that tells of it.
         let reason = options["riscReason"].as_str().unwrap_or("");
         let v = crate::account_events::because(reason, || {
-            self.0.set_account_disabled(name, disabled)
+            self.credentials.set_account_disabled(name, disabled)
         });
         rp::Marked {
             value: v.value,
             code: v.code,
         }
     }
-    fn generate_password(&self, _name: &str) -> String {
-        // `generatePassword()` is the password policy's; until it is in the
-        // runtime, a random token of 192 bits.
-        sts_crypto::random::random_token(Some(192)).unwrap_or_default()
+    fn generate_password(&self, name: &str) -> Result<String, String> {
+        self.credentials.generate_password(name)
     }
-    fn set_password(&self, name: &str, password: &str, options: &Json) -> Json {
-        match self.0.set_password(name, password, options) {
-            Ok(v) => v.value,
-            Err(e) => json!({ "ok": false, "errors": [e] }),
+    fn set_password(
+        &self,
+        name: &str,
+        password: &str,
+        options: &Json,
+    ) -> rp::Marked {
+        match self.credentials.set_password(name, password, options) {
+            Ok(v) => rp::Marked {
+                value: v.value,
+                code: v.code,
+            },
+            Err(e) => rp::Marked::plain(json!({ "ok": false, "errors": [e] })),
         }
     }
-    fn set_password_reset_required(&self, _name: &str, _flag: bool) -> Json {
-        json!({ "ok": false })
+    fn set_password_reset_required(&self, name: &str, flag: bool) -> Json {
+        json!(self.credentials.set_password_reset_required(name, flag))
+    }
+    fn note_recovery(&self, name: &str, door: &str) -> bool {
+        self.credentials.note_recovery(&self.webauthn, name, door)
     }
     fn issue_activation(&self, _name: &str) -> Json {
         json!({ "ok": false,
@@ -1663,20 +1700,6 @@ impl rp::ServiceAccounts for NoServiceAccounts {
         rp::Marked::plain(json!({ "ok": false }))
     }
     fn is_service_account_name(&self, _name: &str) -> bool {
-        false
-    }
-}
-
-/// A dynamic role's eligibility policy: the policy store is not in this
-/// runtime yet, so none is written and none is removed.
-struct NoRolePolicies;
-
-impl rp::RolePolicies for NoRolePolicies {
-    fn set_policy(&self, _: &str, _: &Json, _: &str) -> rp::Marked {
-        rp::Marked::plain(json!({ "ok": false,
-            "why": "Eligibility policies are not ported to this runtime yet." }))
-    }
-    fn remove_policy(&self, _: &str, _: &str, _: &str) -> bool {
         false
     }
 }
@@ -2400,6 +2423,7 @@ struct Account {
     credentials: Arc<sts_credentials::credentials::Credentials>,
     facts: Arc<dyn sts_authn_api::ports::SignInFacts>,
     catalogs: Arc<sts_http::i18n::Catalogs>,
+    selected: crate::family_oid4vc::SelectedClaims,
 }
 
 impl sts_mgmt_api::account::AccountPorts for Account {
@@ -2521,6 +2545,7 @@ impl sts_mgmt_api::account::AccountPorts for Account {
             &PersonWriter {
                 dir: self.dir.clone(),
                 mode: self.mode.clone(),
+                selected: self.selected.clone(),
             },
             username,
             op,
@@ -2576,6 +2601,7 @@ pub(crate) struct RegisterParts {
     pub persistence: Arc<Persistence>,
     pub live: Arc<MemoryDirectory>,
     pub audit: Arc<sts_audit::AuditLog>,
+    pub forgetters: sts_registers::cascade::Forgetters,
 }
 
 /// The registers over one copy of the live directory: the applications, the
@@ -2588,6 +2614,7 @@ pub(crate) struct Registers {
     pub roles: Arc<sts_registers::roles::Roles>,
     pub ownership: Arc<sts_registers::ownership::Ownership>,
     pub roster: Arc<RosterRoles>,
+    forgetters: sts_registers::cascade::Forgetters,
 }
 
 impl Registers {
@@ -2611,7 +2638,6 @@ impl Registers {
             parts.audit.clone(),
             parts.signals.clone(),
         );
-        let kept = effects.kept.clone();
         let apps = Arc::new(ApplicationRegistry::new(
             Some(tree),
             Arc::new(crate::oauth::SealingEnv {
@@ -2621,7 +2647,7 @@ impl Registers {
                 },
                 persistence: parts.persistence.clone(),
             }),
-            Arc::new(effects),
+            effects.clone(),
         ));
         let accepts = mode.clone();
         let clients: Arc<dyn Clients> =
@@ -2646,7 +2672,7 @@ impl Registers {
                 kept.iter().any(|one| one == scope)
             })
         });
-        if kept.set(judge).is_err() {
+        if effects.kept.set(judge).is_err() {
             tracing::warn!("the scope policy was given twice");
         }
         let reg_mode = Arc::new(RegMode {
@@ -2679,7 +2705,15 @@ impl Registers {
                 }),
             },
         ));
+        // An application removed leaves no role that names it.
+        effects.told(&sts_registers::cascade::Registers {
+            roles: roles.clone(),
+            applications: apps.clone(),
+            audit: Arc::new(LogAudit(parts.audit.clone())),
+            forgetters: parts.forgetters.clone(),
+        });
         Registers {
+            forgetters: parts.forgetters.clone(),
             dir,
             apps,
             clients,
@@ -2733,6 +2767,7 @@ impl Registers {
             roles: self.roles.clone(),
             applications: self.apps.clone(),
             audit: kept.clone(),
+            forgetters: self.forgetters.clone(),
         };
         let realms = &self.dir.copy.registry;
         let out = registers.act(&self.dir.tree, realms, work);
@@ -2788,7 +2823,7 @@ pub struct AdminStack {
     /// What a start finds missing.
     first: first_start::FirstStart,
     /// The roles and applications that name who is deleted or renamed.
-    registers: sts_registers::cascade::Registers,
+    pub(crate) registers: sts_registers::cascade::Registers,
 }
 
 impl AdminStack {
@@ -2809,8 +2844,16 @@ impl AdminStack {
             persistence: parts.persistence.clone(),
             live: parts.live.clone(),
             audit: parts.audit.clone(),
+            forgetters: parts.forgetters.clone(),
         };
         let registers = Registers::over(&register_parts);
+        let console_roles = Arc::new(roles::ConsoleRoles::new(
+            &settings,
+            &mode,
+            &parts.registry,
+            &parts.audit,
+            &registers,
+        ));
         let reg_mode = Arc::new(RegMode {
             mode: mode.clone(),
             registry: parts.registry.clone(),
@@ -2825,6 +2868,7 @@ impl AdminStack {
             roles,
             ownership,
             roster,
+            forgetters,
         } = registers;
         let builder = Arc::new(realm_seed::RealmBuilder {
             dir: dir.clone(),
@@ -2837,12 +2881,16 @@ impl AdminStack {
         let register = parts.oauth.tokens.register.clone();
         let dpop = parts.oauth.tokens.dpop.clone();
         let credentials: Arc<dyn rp::Credentials> =
-            Arc::new(PeopleCredentials(parts.credentials.clone()));
+            Arc::new(PeopleCredentials {
+                credentials: parts.credentials.clone(),
+                webauthn: parts.webauthn.clone(),
+            });
         let people = Arc::new(sts_registers::people::People::new(
             sts_registers::people::PeopleDeps {
                 people: Some(Arc::new(PersonWriter {
                     dir: dir.clone(),
                     mode: mode.clone(),
+                    selected: parts.selected.clone(),
                 })),
                 groups: Some(Arc::new(groups::GroupWriter {
                     dir: dir.clone(),
@@ -2881,11 +2929,13 @@ impl AdminStack {
             credentials: parts.credentials.clone(),
             secrets: parts.persistence.cluster_secrets(),
             audit: parts.audit.clone(),
+            selected: parts.selected.clone(),
         });
         let registers = sts_registers::cascade::Registers {
             roles: roles.clone(),
             applications: apps.clone(),
             audit: Arc::new(LogAudit(parts.audit.clone())),
+            forgetters,
         };
         let first = first_start::FirstStart {
             builder: builder.clone(),
@@ -2908,8 +2958,10 @@ impl AdminStack {
                 credentials: parts.credentials.clone(),
                 secrets: parts.persistence.cluster_secrets(),
                 audit: parts.audit.clone(),
+                selected: parts.selected.clone(),
             },
             one: Mutex::default(),
+            recorded: Arc::default(),
         });
         let families =
             Arc::new(crate::admin_families::AdminFamilies::default());
@@ -2962,9 +3014,10 @@ impl AdminStack {
                             roles.clone(),
                             Arc::new(RegApps(apps.clone())),
                             Arc::new(LogAudit(parts.audit.clone())),
-                            Arc::new(NoRolePolicies),
+                            console_roles.clone(),
                         ),
                     ),
+                    roles: console_roles,
                     app_permissions: Arc::new(
                         sts_registers::app_permissions::AppPermissions::new(
                             Arc::new(RegApps(apps.clone())),
@@ -3029,6 +3082,7 @@ impl AdminStack {
         let account = Arc::new(sts_mgmt_api::account::AccountApi {
             services: services.clone(),
             ports: Arc::new(Account {
+                selected: parts.selected.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
                 dir: dir.clone(),

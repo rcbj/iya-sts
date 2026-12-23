@@ -65,7 +65,7 @@ use sts_scim::service::{Deps, Method, Request};
 use sts_scim::store::{
     Audit, Authority, Configuration, Create, DeleteRefused, Directory, Done,
     FederationLinks, GroupEntry, Held, Link, Member, NewPerson, NotCreated,
-    NotHeld, PersonPolicy, Reason, Settings, WriteRefused, Writing,
+    NotHeld, PersonPolicy, Reason, Settings, Still, WriteRefused, Writing,
 };
 use tokio::runtime::Handle;
 
@@ -82,6 +82,9 @@ const JSON_TYPE: &str = "application/json; charset=utf-8";
 const BASIC_DOOR: &str = "scim-basic";
 /// `federation_links.ts`'s `LINK_MAX`.
 const LINK_MAX: usize = 2048;
+
+// The password policy's lock on an entry: the account is disabled.
+const LOCK: &str = "pwdAccountLockedTime";
 
 fn text_of(value: Option<&Json>) -> String {
     match value {
@@ -203,6 +206,7 @@ impl People {
         id: &str,
         read: Option<&Entry>,
         kind: Create<'_>,
+        still: Still<'_>,
     ) -> Result<Entry, DeleteRefused> {
         let person = matches!(kind, Create::Person(_));
         let via = if person {
@@ -213,6 +217,9 @@ impl People {
         let absent = || DeleteRefused::Absent(Some(codes::STS_LDAP_0013));
         let (stored, rows) = self.door().act(
             |_| {
+                if !still() {
+                    return Err(DeleteRefused::Changed);
+                }
                 let (gone, rows) = self.shared.registers.act(via, |tree| {
                     let r = LiveDir::realm_index(tree, &realm::current_id())
                         .ok_or_else(absent)?;
@@ -623,6 +630,7 @@ impl Directory for People {
     fn create_person(
         &self,
         person: &NewPerson<'_>,
+        still: Still<'_>,
     ) -> Result<String, NotCreated> {
         let mut options = json!({ "invent": person.invent });
         match person.by {
@@ -646,9 +654,14 @@ impl Directory for People {
         };
         self.door().act(
             |dir| {
+                if !still() {
+                    // The service has its own words for it.
+                    return Err(refused(codes::STS_AUTHN_0200, String::new()));
+                }
                 let made = PersonWriter {
                     dir: dir.clone(),
                     mode: self.shared.deps.mode.clone(),
+                    selected: self.shared.deps.selected.clone(),
                 }
                 .create(person.user_name, &options);
                 match made.value["dn"].as_str() {
@@ -691,7 +704,7 @@ impl Directory for People {
             // `whole()` takes it back, with everything written since.
             return Ok(());
         }
-        match self.remove(dn, None, Create::Person(dn)) {
+        match self.remove(dn, None, Create::Person(dn), &|| true) {
             Ok(_) => Ok(()),
             Err(why) => Err(format!("{why:?}")),
         }
@@ -720,7 +733,10 @@ impl Directory for People {
                 );
                 let mut held = stored.attributes.clone();
                 for (name, value) in
-                    sts_registers::persona::Persona::generated_for(&key)
+                    sts_registers::persona::Persona::generated_for(
+                        &key,
+                        &self.shared.deps.selected.names(),
+                    )
                 {
                     if held.get(&name).is_none_or(Vec::is_empty) {
                         held.insert(name, vec![value]);
@@ -754,8 +770,9 @@ impl Directory for People {
         read: &Entry,
         attributes: &Attributes,
         writing: Writing<'_>,
+        still: Still<'_>,
     ) -> Result<(), WriteRefused> {
-        let principal = match writing.by {
+        let writer = || match writing.by {
             Some(by) if !writing.completes_create => {
                 let mut one = self.principal(by);
                 if writing.derived_name {
@@ -769,6 +786,10 @@ impl Directory for People {
         };
         let verified = self.door().act(
             |dir| {
+                if !still() {
+                    return Err(WriteRefused::Changed);
+                }
+                let principal = writer();
                 let mut tree =
                     dir.tree.lock().unwrap_or_else(PoisonError::into_inner);
                 let r = LiveDir::realm_index(&tree, &realm::current_id())
@@ -851,7 +872,6 @@ impl Directory for People {
                 "detail": { "source": "scim" },
             }));
         }
-        const LOCK: &str = "pwdAccountLockedTime";
         let was = !first(&read.attributes, LOCK).is_empty();
         let now = !first(attributes, LOCK).is_empty();
         if was != now {
@@ -864,9 +884,9 @@ impl Directory for People {
         &self,
         id: &str,
         read: Option<&Entry>,
-        _by: &Caller,
+        still: Still<'_>,
     ) -> Result<(), DeleteRefused> {
-        let gone = self.remove(id, read, Create::Person(id))?;
+        let gone = self.remove(id, read, Create::Person(id), still)?;
         self.end_everything(&Tree::person_name_of(&gone), "a SCIM DELETE");
         Ok(())
     }
@@ -898,11 +918,15 @@ impl Directory for People {
         read: Option<&Entry>,
         attributes: &Attributes,
         by: &Caller,
+        still: Still<'_>,
     ) -> Result<bool, WriteRefused> {
-        let principal = self.principal(by);
         let write = |claimed: &str| {
             self.door().act(
                 |dir| {
+                    if !still() {
+                        return Err(NotWritten::Refused(WriteRefused::Changed));
+                    }
+                    let principal = self.principal(by);
                     let mut tree =
                         dir.tree.lock().unwrap_or_else(PoisonError::into_inner);
                     let r = LiveDir::realm_index(&tree, &realm::current_id())
@@ -916,7 +940,7 @@ impl Directory for People {
                         return Err(NotWritten::Refused(WriteRefused::Changed));
                     }
                     let made = stored.is_none();
-                    let _who = ProtectedFields::enter(principal.clone());
+                    let _who = ProtectedFields::enter(principal);
                     let _claim = (!claimed.is_empty())
                         .then(|| RosterClaim::hold(claimed));
                     groups::write_group(
@@ -964,9 +988,9 @@ impl Directory for People {
         &self,
         id: &str,
         read: Option<&Entry>,
-        _by: &Caller,
+        still: Still<'_>,
     ) -> Result<(), DeleteRefused> {
-        self.remove(id, read, Create::Group(id)).map(|_| ())
+        self.remove(id, read, Create::Group(id), still).map(|_| ())
     }
 
     fn id_of_dn(&self, dn: &str) -> String {
@@ -1288,6 +1312,24 @@ impl Authority for People {
             .iter()
             .any(|r| r == "SECURITY_ADMIN"))
     }
+    // By the name given and by the key it is filed under; and in the entry
+    // as it is committed too. An operation that signed the caller in wrote
+    // to that entry, and reads its own version until it ends, which does
+    // not show a lock somebody else has put there since.
+    fn is_disabled(&self, user_name: &str) -> Result<bool, String> {
+        let raw = user_name.trim();
+        let key = sts_registers::persona::plain_identity_key(raw);
+        let live = &self.shared.deps.live;
+        Ok([raw, &key].iter().any(|name| {
+            self.person_named(name).is_some_and(|e| {
+                let at = normalize_dn(Some(&e.dn));
+                let committed = live.committed_row(&realm::current_id(), &at);
+                !first(&e.attributes, LOCK).is_empty()
+                    || committed
+                        .is_some_and(|c| !first(&c.attributes, LOCK).is_empty())
+            })
+        }))
+    }
     // `adminRbac.administers()`: a console role by a group, or the realm's
     // bootstrap administrator.
     fn administers(&self, user_name: &str) -> Result<bool, String> {
@@ -1426,9 +1468,10 @@ impl Tokens for Credentials {
             content_type: String::new(),
             body: String::new(),
             token_in_query: in_query,
-            // No certificate reaches here, so a token bound to one is
-            // refused.
-            peer_der: None,
+            peer_der: sent
+                .connection
+                .presented_certificate()
+                .map(<[u8]>::to_vec),
         };
         let userinfo = &self.shared.deps.oauth.userinfo;
         match self
@@ -1840,13 +1883,16 @@ impl Ledger for Spending {
     }
 }
 
-/// The certificate on the connection. There is no gate for one here, so
-/// none is ever taken as a credential.
-struct NoGate;
+/// The certificate on the connection, which a token may be bound to. There
+/// is no gate for one here, so none is ever taken as a credential.
+struct NoGate<'a>(Option<&'a [u8]>);
 
-impl Connection for NoGate {
+impl Connection for NoGate<'_> {
     fn certificate(&self) -> Certificate {
         Certificate::None
+    }
+    fn presented_certificate(&self) -> Option<&[u8]> {
+        self.0
     }
 }
 
@@ -1865,6 +1911,8 @@ struct Arrived {
     headers: HeaderMap,
     address: String,
     body: String,
+    /// The connection's client certificate, DER.
+    certificate: Option<Vec<u8>>,
 }
 
 impl Arrived {
@@ -2047,6 +2095,7 @@ impl Scim {
             address: http.client_address_of(&headers, peer.as_ref()),
             headers,
             body,
+            certificate: crate::family::presented_certificate(found),
         }
     }
 
@@ -2081,7 +2130,7 @@ impl Scim {
             cookie: arrived.header("cookie"),
             dpop: arrived.header("dpop"),
             address: Some(&arrived.address),
-            connection: &NoGate,
+            connection: &NoGate(arrived.certificate.as_deref()),
         };
         let request = Request {
             method,
@@ -2247,7 +2296,7 @@ impl Scim {
             cookie: arrived.header("cookie"),
             dpop: None,
             address: Some(&arrived.address),
-            connection: &NoGate,
+            connection: &NoGate(arrived.certificate.as_deref()),
         };
         let endpoint = self.endpoint(runtime);
         let settings = self.auth_settings();

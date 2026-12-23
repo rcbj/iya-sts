@@ -58,6 +58,7 @@ use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 
 use crate::answer::{Answer, Body};
+use crate::presented::{AccessToken, Shown, Unproved};
 use crate::token_endpoint::TokenEndpoint;
 
 /// The directory a person's claims are read from.
@@ -218,6 +219,24 @@ fn vci_error(
     out.marked(code)
 }
 
+/// A token bound to a key, sent as a bearer token.
+fn sent_as_bearer() -> Answer {
+    let mut a = vci_error(
+        codes::STS_OAUTH_0117,
+        401,
+        "invalid_token",
+        "This access token is DPoP-bound (it carries cnf.jkt), so it \
+         must be presented as \"Authorization: DPoP <token>\" with a \
+         DPoP proof — not as a Bearer token.",
+    );
+    a.set(
+        "WWW-Authenticate",
+        "DPoP error=\"invalid_token\", error_description=\"the token \
+         is DPoP-bound and must be presented with the DPoP scheme\"",
+    );
+    a
+}
+
 /// The UserInfo endpoint.
 pub struct UserInfo {
     pub tokens: Arc<TokenEndpoint>,
@@ -320,19 +339,22 @@ impl UserInfo {
             return Err(a);
         };
         let now = self.tokens.clock.now_s();
-        let (claims, verified) =
-            match self.tokens.signer.verify_own(&token, now) {
-                Ok(c) => (c, true),
-                Err(e) => {
+        let ours = AccessToken::verified(&token, |jws| {
+            self.tokens
+                .signer
+                .verify_own(jws, now)
+                .inspect_err(|e| {
                     tracing::debug!(
-                    "This access token is not one of ours, so its claims are \
-                     read unverified: {}",
-                    e
-                );
-                    (unverified_claims(&token), false)
-                }
-            };
-        let bound = jkt_of(&claims);
+                        "This access token is not one of ours, so its claims \
+                         are read unverified: {e}"
+                    );
+                })
+                .ok()
+        });
+        let verified = ours.is_some();
+        let held = ours.unwrap_or_else(|| {
+            AccessToken::foreign(&token, unverified_claims(&token))
+        });
         let invalid = |refusal_code: ErrorCode, error: &str, d: &str| {
             let mut a = vci_error(refusal_code, 401, error, d);
             a.set("WWW-Authenticate", "Bearer error=\"invalid_token\"");
@@ -342,63 +364,29 @@ impl UserInfo {
             let rule = crate::jwt_access_token::JwtAccessTokens::new(
                 self.tokens.settings.clone(),
             );
-            if let Some(p) =
-                rule.resource_server_refusal(&token, &claims, &ask.base, None)
-            {
+            if let Some(p) = held.refused(|claims| {
+                rule.resource_server_refusal(&token, claims, &ask.base, None)
+            }) {
                 return Err(invalid(p.code, p.error, &p.description));
             }
         }
-        if let Some(p) = crate::mtls::check_binding(
-            &claims,
-            ask.peer_der.as_deref(),
-            verified,
-            None,
-        ) {
-            return Err(invalid(p.code, p.error, &p.description));
+        let held = held
+            .certificate(ask.peer_der.as_deref())
+            .map_err(|p| invalid(p.code, p.error, &p.description))?;
+        if held.wants_dpop(&scheme) {
+            return Err(sent_as_bearer());
         }
-        if !bound.is_empty() && scheme != "dpop" {
-            let mut a = vci_error(
-                codes::STS_OAUTH_0117,
-                401,
-                "invalid_token",
-                "This access token is DPoP-bound (it carries cnf.jkt), so it \
-                 must be presented as \"Authorization: DPoP <token>\" with a \
-                 DPoP proof — not as a Bearer token.",
-            );
-            a.set(
-                "WWW-Authenticate",
-                "DPoP error=\"invalid_token\", error_description=\"the token \
-                 is DPoP-bound and must be presented with the DPoP scheme\"",
-            );
-            return Err(a);
-        }
-        let bound_thumbprint = crate::mtls::bound_thumbprint_of(&claims);
-        let presented_thumbprint = ask
-            .peer_der
-            .as_deref()
-            .map(crate::mtls::certificate_thumbprint)
-            .unwrap_or_default();
         let required = crate::sender_constraints::access_token_refusal(
             &self.tokens.settings,
-            &crate::sender_constraints::Presented {
-                where_: r#where,
-                bound_jkt: &bound,
-                proof_ok: ask.dpop.is_some(),
-                bound_thumbprint: &bound_thumbprint,
-                certificate: ask.peer_der.is_some(),
-                certificate_matches: !bound_thumbprint.is_empty()
-                    && presented_thumbprint == bound_thumbprint,
-                mtls_available: self
-                    .tokens
-                    .settings
-                    .value_of("global.https")
-                    .as_bool(),
-                client_bound:
-                    crate::sender_constraints::dpop_bound_public_client(
-                        &s(claims.get("client_id")),
-                        "",
-                    ),
-            },
+            &held.binding().constraints(
+                r#where,
+                ask.dpop.is_some(),
+                self.tokens.settings.value_of("global.https").as_bool(),
+                crate::sender_constraints::dpop_bound_public_client(
+                    held.client_id(),
+                    "",
+                ),
+            ),
         );
         if let Some(r) = required {
             let scheme_word =
@@ -416,25 +404,36 @@ impl UserInfo {
             );
             return Err(a);
         }
-        if bound.is_empty() && ask.dpop.is_none() {
-            return Ok(PresentedToken {
-                access_token: token,
-                claims,
-                scheme,
-                jkt: String::new(),
-                verified,
-            });
-        }
-        let checked = self.proof(ask, &token, &bound).await;
-        match checked {
-            Ok(proof) => Ok(PresentedToken {
-                access_token: token,
-                claims,
-                scheme,
-                jkt: proof.jkt,
-                verified,
-            }),
-            Err(f) if f.need_nonce => {
+        let shown = Shown {
+            scheme: &scheme,
+            dpop: ask.dpop.as_deref(),
+            htm: &ask.method,
+            htu: &ask.htu,
+            now: self.tokens.clock.now_s(),
+            unbound_proof_too: true,
+        };
+        let failed = match held
+            .proof_reserved(
+                &shown,
+                self.tokens.claims.as_ref(),
+                self.tokens.dpop.as_ref(),
+            )
+            .await
+        {
+            Ok(bound) => {
+                return Ok(PresentedToken {
+                    access_token: token,
+                    claims: bound.claims,
+                    scheme,
+                    jkt: bound.jkt,
+                    verified,
+                })
+            }
+            Err(Unproved::Scheme) => return Err(sent_as_bearer()),
+            Err(Unproved::Proof(f)) => f,
+        };
+        match failed {
+            f if f.need_nonce => {
                 let mut a = vci_error(
                     f.code,
                     401,
@@ -451,7 +450,7 @@ impl UserInfo {
                 );
                 Err(a)
             }
-            Err(f) => {
+            f => {
                 let mut a = vci_error(
                     f.code,
                     401,
@@ -462,29 +461,6 @@ impl UserInfo {
                 Err(a)
             }
         }
-    }
-
-    /// `verifyProof()` for a resource request, its `jti` reserved first.
-    async fn proof(
-        &self,
-        ask: &UserinfoAsk,
-        token: &str,
-        bound: &str,
-    ) -> Result<crate::dpop::Proof, crate::dpop::Failure> {
-        let tokens = &self.tokens;
-        crate::dpop_reservation::verify_reserved(
-            tokens.claims.as_ref(),
-            tokens.dpop.as_ref(),
-            ask.dpop.as_deref(),
-            &crate::dpop::ProofRequest {
-                htm: &ask.method,
-                htu: &ask.htu,
-                access_token: Some(token),
-                expected_jkt: (!bound.is_empty()).then_some(bound),
-                now: tokens.clock.now_s(),
-            },
-        )
-        .await
     }
 
     /// `tokenFailure(token)`: why a token did not verify.
@@ -969,14 +945,6 @@ fn scheme_and_token(auth: &str) -> Option<(String, String)> {
     }
     let lower = scheme.to_ascii_lowercase();
     (lower == "bearer" || lower == "dpop").then(|| (lower, token.to_string()))
-}
-
-/// `jktOf(claims)`: the token's `cnf.jkt`, or `""`.
-fn jkt_of(claims: &Json) -> String {
-    match claims.get("cnf").and_then(|c| c.get("jkt")) {
-        Some(Json::String(t)) => t.clone(),
-        _ => String::new(),
-    }
 }
 
 /// The payload of a JWT read without verifying it, or `{}`.

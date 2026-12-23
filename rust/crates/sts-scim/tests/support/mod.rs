@@ -27,7 +27,7 @@ use sts_scim::service::Deps;
 use sts_scim::store::{
     Audit, Authority, Configuration, Create, DeleteRefused, Directory, Done,
     FederationLinks, GroupEntry, Held, Link, Member, NewPerson, NotCreated,
-    NotHeld, PersonPolicy, Reason, Settings, WriteRefused, Writing,
+    NotHeld, PersonPolicy, Reason, Settings, Still, WriteRefused, Writing,
 };
 
 const PEOPLE: &str = "ou=users,dc=x";
@@ -44,6 +44,13 @@ pub struct State {
     /// The names held for a rename and how each ended. Node holds none, so
     /// they are apart from what is compared with it.
     pub renames: Vec<String>,
+    /// The application that is a Security Administrator loses the role between the service's
+    /// look and its write.
+    pub loses_role: bool,
+    pub lost_role: bool,
+    /// The person called `admin` is disabled then too.
+    pub is_locked_out: bool,
+    pub disabled: bool,
     /// Another node is making every name a rename asks for.
     pub renames_taken: bool,
 }
@@ -184,6 +191,17 @@ impl Held for Name {
     }
 }
 
+impl World {
+    // The start of an act, where the service is asked again.
+    fn acting(&self, still: Still<'_>) -> bool {
+        let mut state = lock(&self.state);
+        state.lost_role = state.loses_role;
+        state.disabled = state.is_locked_out;
+        drop(state);
+        still()
+    }
+}
+
 impl Directory for World {
     fn users_dn(&self) -> String {
         PEOPLE.to_string()
@@ -238,7 +256,11 @@ impl Directory for World {
     fn create_person(
         &self,
         asked: &NewPerson<'_>,
+        still: Still<'_>,
     ) -> Result<String, NotCreated> {
+        if !self.acting(still) {
+            return Err(NotCreated::default());
+        }
         let dn = person(asked.user_name);
         let refused = |existing, errors: &[&str]| {
             Err(NotCreated {
@@ -280,7 +302,11 @@ impl Directory for World {
         read: &Entry,
         attributes: &Attributes,
         _writing: Writing<'_>,
+        still: Still<'_>,
     ) -> Result<(), WriteRefused> {
+        if !self.acting(still) {
+            return Err(WriteRefused::Changed);
+        }
         lock(&self.state)
             .write(&read.dn, Some(read), attributes)
             .map(|_| ())
@@ -289,8 +315,11 @@ impl Directory for World {
         &self,
         id: &str,
         _read: Option<&Entry>,
-        _by: &Caller,
+        still: Still<'_>,
     ) -> Result<(), DeleteRefused> {
+        if !self.acting(still) {
+            return Err(DeleteRefused::Changed);
+        }
         lock(&self.state).remove(id, PEOPLE)
     }
     fn group(&self, id: &str) -> Option<GroupEntry> {
@@ -329,7 +358,11 @@ impl Directory for World {
         read: Option<&Entry>,
         attributes: &Attributes,
         _by: &Caller,
+        still: Still<'_>,
     ) -> Result<bool, WriteRefused> {
+        if !self.acting(still) {
+            return Err(WriteRefused::Changed);
+        }
         let mut state = lock(&self.state);
         let members = attributes.get("member").cloned().unwrap_or_default();
         let gone: Vec<String> = members
@@ -345,8 +378,11 @@ impl Directory for World {
         &self,
         id: &str,
         _read: Option<&Entry>,
-        _by: &Caller,
+        still: Still<'_>,
     ) -> Result<(), DeleteRefused> {
+        if !self.acting(still) {
+            return Err(DeleteRefused::Changed);
+        }
         lock(&self.state).remove(id, GROUPS)
     }
     fn id_of_dn(&self, dn: &str) -> String {
@@ -461,7 +497,10 @@ impl Authority for World {
         Ok(name == "sec")
     }
     fn application_holds_security(&self, name: &str) -> Result<bool, String> {
-        Ok(name == "secapp")
+        Ok(name == "secapp" && !lock(&self.state).lost_role)
+    }
+    fn is_disabled(&self, name: &str) -> Result<bool, String> {
+        Ok(name == "admin" && lock(&self.state).disabled)
     }
     fn administers(&self, name: &str) -> Result<bool, String> {
         Ok(["admin", "sec"].contains(&name))
@@ -597,6 +636,9 @@ impl Records for Open {
 pub struct Plain;
 
 impl Connection for Plain {
+    fn presented_certificate(&self) -> Option<&[u8]> {
+        None
+    }
     fn certificate(&self) -> Certificate {
         Certificate::None
     }

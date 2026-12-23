@@ -132,6 +132,17 @@ pub struct Tables {
     /// page and groups its block is drawn from.
     #[serde(default)]
     pub settings_operations: Json,
+    /// Each directory object's create fields and which are required
+    /// (`admin-core/create_forms.ts`).
+    #[serde(default)]
+    pub create_forms: Json,
+    /// `GET /admin-api/applications/new`'s constant members; a field that
+    /// overrides a setting has `described: null`.
+    #[serde(default)]
+    pub new_application_form: Json,
+    /// `ROLE_MEMBER_KINDS` (`admin-core/admin_actions.ts`).
+    #[serde(default)]
+    pub role_member_kinds: Json,
 }
 
 /// What the frames write for the base URL and the version.
@@ -173,6 +184,9 @@ static TABLES: LazyLock<Tables> = LazyLock::new(|| {
             new_user_form: Json::Object(Default::default()),
             issued: Json::Object(Default::default()),
             settings_operations: Json::Object(Default::default()),
+            create_forms: Json::Object(Default::default()),
+            new_application_form: Json::Object(Default::default()),
+            role_member_kinds: Json::Array(Vec::new()),
         }
     })
 });

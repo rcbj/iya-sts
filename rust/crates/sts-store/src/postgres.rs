@@ -2836,6 +2836,32 @@ impl ClusterStore for PostgresDriver {
             Ok(n > 0)
         })
     }
+
+    fn claim_held(
+        &self,
+        scope: &str,
+        realm: &str,
+        key: &str,
+    ) -> BoxFuture<'_, Result<bool, String>> {
+        let args = [scope, realm, key].map(str::to_string);
+        self.pending(async move {
+            let [scope, realm, key] = args;
+            let held = self
+                .client()
+                .await?
+                .query_opt(
+                    &format!(
+                        "SELECT 1 FROM sts_cluster_claims WHERE scope = $1 \
+                         AND realm = $2 AND key = $3 AND expires_at > {}",
+                        DB_NOW
+                    ),
+                    &[&scope, &realm, &key],
+                )
+                .await
+                .map_err(err)?;
+            Ok(held.is_some())
+        })
+    }
 }
 
 /// A shared handle to the driver, as both the store and the cluster's.

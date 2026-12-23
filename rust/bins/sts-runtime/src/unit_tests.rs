@@ -231,6 +231,31 @@ async fn a_code_presented_by_many_at_once_is_redeemed_once() {
     stack.stop().await;
 }
 
+/// Claimed first, and only the winner writes. A loser that took the code's
+/// row away could be stored before the winner, whose own commit was then
+/// undone: the code was spent and nobody had a token for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_code_that_another_node_holds_is_left_to_it() {
+    for atomic in [false, true] {
+        let (stack, _) = stack(atomic).await;
+        let code = "held-elsewhere";
+        a_code(&stack, code);
+        let tokens = &stack.oauth.tokens;
+        let realm = sts_core::realm::current_id();
+        tokens
+            .claims
+            .claim("oauth.code", code, &realm, 60_000.0)
+            .await
+            .unwrap();
+        let (status, _) = redeem(&stack, code).await;
+        assert_eq!(status, 400, "atomicUnits {atomic}");
+        let key = sts_crypto::secrets::credential_digest(code).unwrap();
+        assert!(tokens.grants.codes.has(&key), "atomicUnits {atomic}");
+        assert!(!tokens.grants.redeemed.has(&key), "atomicUnits {atomic}");
+        stack.stop().await;
+    }
+}
+
 /// THE CODE'S TOKENS COULD NOT BE SIGNED: the crypto threads refused, after
 /// the code was spent. The client is told to send it again, and it can.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -574,6 +599,10 @@ async fn first_sign_ins_at_once_make_one_person() {
         registry: stack.registry.clone(),
         settings: stack.settings.clone(),
         mode: stack.mode.clone(),
+        selected: crate::family_oid4vc::SelectedClaims::new(
+            &stack.lifecycle,
+            &sts_core::realm_store::StoreHandles::new(),
+        ),
         inner: None,
     });
     for round in 0..40 {

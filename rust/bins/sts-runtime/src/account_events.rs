@@ -23,6 +23,8 @@ use sts_store::live_directory::{EntryWrite, WriteObserver};
 pub(crate) enum Change {
     /// `credentialChanged(change)`.
     Credential(Json),
+    /// `credentialCompromised(notice)`.
+    Compromised(Json),
     /// `certificateChanged(change)`.
     Certificate(Json),
     /// `noteApplicationRemoved()`: an application's entry is gone.
@@ -106,6 +108,24 @@ impl WriteObserver for Signals {
             writes,
             reason: REASON.with_borrow(String::clone),
         });
+    }
+}
+
+/// What a sign-in and the credentials themselves change: the doors that do
+/// not go through a register.
+impl sts_credentials::ports::AccountSignals for Signals {
+    fn credential_changed(&self, facts: &Json) {
+        self.say(Change::Credential(facts.clone()));
+    }
+    // Whether it was handed over, which is what Node answers with the
+    // events switched off too.
+    fn credential_compromised(&self, facts: &Json) -> bool {
+        self.say(Change::Compromised(facts.clone()));
+        self.0.get().is_some()
+    }
+    // A hot path (an accessor), so it carries no span.
+    fn heard(&self) -> bool {
+        self.0.get().is_some()
     }
 }
 

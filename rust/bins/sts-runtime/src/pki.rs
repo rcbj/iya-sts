@@ -15,6 +15,7 @@
 //! built at every start, as Node's is in development.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::body::Body;
@@ -204,6 +205,9 @@ impl RowStore for StoreRows {
 struct Followed {
     rows: Arc<dyn RowStore>,
     changed: Arc<Notify>,
+    /// Moved on when a scope's Issuing CAs are other ones than before
+    /// (`key_certification.rs`).
+    branches: Arc<AtomicU64>,
 }
 
 impl RowStore for Followed {
@@ -212,7 +216,13 @@ impl RowStore for Followed {
     }
 
     fn attach(&self, scope: &str, row: Option<&Json>) {
+        let issuing =
+            |r: Option<&Json>| r.and_then(|r| r.get("issuing")).cloned();
+        let before = issuing(self.rows.get(scope).as_ref());
         self.rows.attach(scope, row);
+        if before != issuing(row) {
+            self.branches.fetch_add(1, Ordering::AcqRel);
+        }
         self.changed.notify_one();
     }
 
@@ -233,6 +243,7 @@ pub fn authority(
     sets: Option<Arc<KeySets>>,
     realm_domains: Vec<(String, String)>,
     changed: Arc<Notify>,
+    branches: Arc<AtomicU64>,
 ) -> Arc<Authority> {
     let mut config = PkiConfig::from_settings(settings, mode);
     for (id, domain) in realm_domains {
@@ -245,7 +256,14 @@ pub fn authority(
         Some(sets) => StoreRows::new(sets),
         None => Arc::new(MemoryRows::new()),
     };
-    Authority::new(Arc::new(Followed { rows, changed }), config)
+    Authority::new(
+        Arc::new(Followed {
+            rows,
+            changed,
+            branches,
+        }),
+        config,
+    )
 }
 
 /// An answer as axum sends it, its code marked for the log.
@@ -397,7 +415,14 @@ mod tests {
     async fn the_public_surface_answers_from_the_hierarchy() {
         let settings = Arc::new(Settings::new(json!({}), HashMap::new()));
         let mode = Mode::new(settings.clone());
-        let a = authority(&settings, &mode, None, Vec::new(), Arc::default());
+        let a = authority(
+            &settings,
+            &mode,
+            None,
+            Vec::new(),
+            Arc::default(),
+            Arc::default(),
+        );
         let started = a.start(&[]);
         assert!(started.built, "{:?}", started);
         let router = revocation_listener(routes(

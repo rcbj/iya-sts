@@ -17,14 +17,14 @@ const VERIFIER: &str = "a-verifier-of-this-test-which-is-long-enough";
 const CLAIMED: &str = "stsconsoleclaimedat";
 
 /// A browser: its cookies, and where a redirect took it.
-struct Browser<'a> {
+pub(super) struct Browser<'a> {
     on: &'a Service,
     realm: String,
     cookies: HashMap<String, String>,
 }
 
 /// The value of a query's parameter.
-fn parameter(url: &str, name: &str) -> String {
+pub(super) fn parameter(url: &str, name: &str) -> String {
     let (_, query) = url.split_once('?').unwrap_or_default();
     url::form_urlencoded::parse(query.as_bytes())
         .find(|(k, _)| k == name)
@@ -56,7 +56,7 @@ fn form(pairs: &[(&str, &str)]) -> String {
 }
 
 impl<'a> Browser<'a> {
-    fn new(on: &'a Service, realm: &str) -> Browser<'a> {
+    pub(super) fn new(on: &'a Service, realm: &str) -> Browser<'a> {
         Browser {
             on,
             realm: realm.to_string(),
@@ -72,7 +72,7 @@ impl<'a> Browser<'a> {
         more: &[(&str, &str)],
         body: &str,
     ) -> Answer {
-        let path = format!("/realm/{}{path}", self.realm);
+        let path = format!("{}{path}", self.prefix());
         let held: Vec<String> = self
             .cookies
             .iter()
@@ -119,21 +119,29 @@ impl<'a> Browser<'a> {
     }
 
     fn base(&self) -> String {
-        format!("http://sts.example/realm/{}", self.realm)
+        format!("http://sts.example{}", self.prefix())
+    }
+
+    /// The default realm has none.
+    fn prefix(&self) -> String {
+        match self.realm.as_str() {
+            "default" => String::new(),
+            realm => format!("/realm/{realm}"),
+        }
     }
 
     fn console(&self) -> String {
         format!("{}/admin/callback", self.base())
     }
 
-    /// The password at the sign-in screen, which leaves a session and has
-    /// not been back to the authorization endpoint.
-    async fn password(&mut self, who: &str) {
-        let screen = self.authorize().await;
-        let id = parameter(&screen, "authn");
-        assert!(!id.is_empty(), "{screen}");
-        let path = format!("/authn-api/pending/{id}");
-        let shown = self.send("GET", &path, &[], "").await;
+    /// Posts an act of a sign-in's page, with the token the page was given.
+    pub(super) async fn act(
+        &mut self,
+        page: &str,
+        act: &str,
+        body: Json,
+    ) -> Json {
+        let shown = self.send("GET", page, &[], "").await;
         assert_eq!(shown.status, 200, "{}", shown.text);
         let token = shown.json()["csrf"].as_str().unwrap().to_string();
         let headers = [
@@ -141,10 +149,21 @@ impl<'a> Browser<'a> {
             ("X-CSRF-Token", token.as_str()),
             ("Origin", "http://sts.example"),
         ];
-        let body = json!({ "username": who, "password": "any" }).to_string();
-        let path = format!("{path}/password");
-        let done = self.send("POST", &path, &headers, &body).await;
+        let path = format!("{page}{act}");
+        let done = self.send("POST", &path, &headers, &body.to_string()).await;
         assert_eq!(done.status, 200, "{}", done.text);
+        done.json()
+    }
+
+    /// The password at the sign-in screen, which leaves a session and has
+    /// not been back to the authorization endpoint.
+    pub(super) async fn password(&mut self, who: &str) -> Json {
+        let screen = self.authorize().await;
+        let id = parameter(&screen, "authn");
+        assert!(!id.is_empty(), "{screen}");
+        let page = format!("/authn-api/pending/{id}");
+        let body = json!({ "username": who, "password": "any" });
+        self.act(&page, "/password", body).await
     }
 
     /// The scopes of the token a signed-in person's console gets.
@@ -210,6 +229,19 @@ impl Service {
         entry
             .and_then(|e| e.attributes.get(attribute).cloned())
             .unwrap_or_default()
+    }
+
+    /// The claims in the realm's audit log.
+    fn recorded(&self, id: &str) -> Vec<Json> {
+        let realm = self.stack.registry.get(id).unwrap();
+        let rows = realm::run_sync(realm, || self.stack.audit.list());
+        rows.iter()
+            .map(|row| serde_json::to_value(row).unwrap())
+            .filter(|row| {
+                row["action"] == "admin.console.bootstrap"
+                    && row["detail"]["event"] == "claimed"
+            })
+            .collect()
     }
 
     fn claimed(&self, id: &str) -> Vec<String> {
@@ -305,6 +337,10 @@ async fn claimed_once(units: bool) {
     }
     assert!(on.dismissed(&id));
     assert_eq!(on.claimed(&id), claimed);
+    let recorded = on.recorded(&id);
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert_eq!(recorded[0]["actor"], "admin");
+    assert_eq!(recorded[0]["outcome"], "success");
     on.stop().await;
 }
 
@@ -347,6 +383,41 @@ async fn of_many_sign_ins_at_once_one_writes_the_claim() {
     let written = on.stack.directory.changed_since(before).unwrap();
     assert_eq!(written, [(id.clone(), key)]);
     assert_eq!(on.claimed(&id).len(), 1);
+    assert_eq!(on.recorded(&id).len(), 1);
+    on.stop().await;
+}
+
+/// Two operations that each claim it before either is stored: one row, and
+/// none for an operation that was put back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn claims_that_overlap_are_recorded_once() {
+    let on = Service::start(in_units(true, without_a_token())).await;
+    let id = a_realm();
+    on.administered(&id).await;
+    let realm = on.stack.registry.get(&id).unwrap();
+    let gate = on.stack.oauth.console_claim.clone();
+    let units = &on.stack.units;
+    let claim = || {
+        let amr = ["pwd".to_string()];
+        let console = "sts-admin-console";
+        gate.note_console_sign_in("admin", true, console, &amr, "local");
+    };
+    let undone = units.run("undone", async { claim() }, |_| false);
+    realm::run(realm.clone(), undone).await;
+    assert!(on.claimed(&id).is_empty() && on.recorded(&id).is_empty());
+    let both = tokio::sync::Barrier::new(2);
+    let one = || {
+        let act = async {
+            claim();
+            assert_eq!(on.claimed(&id).len(), 1, "its own");
+            both.wait().await;
+        };
+        realm::run(realm.clone(), units.run("a sign-in", act, |_| true))
+    };
+    tokio::join!(one(), one());
+    assert_eq!(on.claimed(&id).len(), 1);
+    let recorded = on.recorded(&id);
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
     on.stop().await;
 }
 

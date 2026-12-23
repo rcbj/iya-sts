@@ -45,6 +45,8 @@ use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::settings::Settings;
 
+use crate::token_endpoint::Awaited;
+
 /// `DEFAULT_CAP`.
 pub const DEFAULT_CAP: i64 = 1000;
 /// `MAX_SHOWN`: what a row draws of an issuer or identifier.
@@ -520,6 +522,39 @@ impl UsedAssertions {
         }
     }
 
+    /// A document a verifier accepts: the claim made for it on arrival, or
+    /// one made now, held in the request's arrival either way, so that it
+    /// is kept or given back with the response. Outside a request that
+    /// settles its claims it is spent at once.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn accept(
+        &self,
+        mut ask: ClaimAsk,
+    ) -> Result<Handle, NotClaimed> {
+        let arrival = arrival();
+        if let Some(found) = arrival
+            .as_ref()
+            .and_then(|a| a.take(&ask.issuer, &ask.identifier))
+        {
+            return found;
+        }
+        ask.reserve = arrival.is_some();
+        let answer = self.claim(&ask).await;
+        if let Some(arrival) = arrival {
+            arrival
+                .held
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(Reserved {
+                    issuer: ask.issuer,
+                    identifier: ask.identifier,
+                    answer: answer.clone(),
+                    accepted: true,
+                });
+        }
+        answer
+    }
+
     /// `summary().live`, of what this process holds in memory.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn live_here(&self, now_ms: i64) -> usize {
@@ -641,34 +676,46 @@ pub fn unverified_claims(jwt: &str) -> Option<Json> {
     crate::js::segment_json(jwt, 1).ok()
 }
 
-/// The client-assertion verifier's history over the shared one: the
-/// claim made on arrival, where the door made one ([`reserve_for_token`]);
-/// this process's own history otherwise.
-pub struct SharedAssertionHistory {
-    pub local: crate::client_auth::MemoryAssertionHistory,
-}
+/// The client-assertion verifier's history over the shared one: the claim
+/// made on arrival ([`reserve_for_token`]), or one made now, for a door
+/// that claims nothing on arrival and for an encrypted assertion, which
+/// nobody could read then.
+pub struct SharedAssertionHistory(pub Arc<UsedAssertions>);
 
 impl crate::client_auth::AssertionHistory for SharedAssertionHistory {
-    fn claim(
-        &self,
-        claim: &crate::client_auth::AssertionClaim,
-    ) -> crate::client_auth::Spent {
+    fn claim<'a>(
+        &'a self,
+        claim: &'a crate::client_auth::AssertionClaim,
+    ) -> Awaited<'a, crate::client_auth::Spent> {
         use crate::client_auth::Spent;
-        let Some(found) =
-            arrival().and_then(|a| a.take(&claim.issuer, &claim.identifier))
-        else {
-            return self.local.claim(claim);
-        };
-        match found {
-            Ok(_) => Spent::Ok,
-            Err(NotClaimed::Replay(row)) => Spent::Replay(used_as(&row)),
-            Err(NotClaimed::Full { live, .. }) => Spent::Full(live),
-            Err(NotClaimed::Store(_)) => Spent::Failed,
-        }
+        Box::pin(async move {
+            let ask = ClaimAsk {
+                format: "jwt".into(),
+                use_: "client-authentication".into(),
+                issuer: claim.issuer.clone(),
+                identifier: claim.identifier.clone(),
+                expires_at: claim.expires_at,
+                client_id: claim.client_id.clone(),
+                subject: claim.client_id.clone(),
+                reserve: false,
+            };
+            match self.0.accept(ask).await {
+                Ok(_) => Spent::Ok,
+                Err(NotClaimed::Replay(row)) => Spent::Replay(used_as(&row)),
+                Err(NotClaimed::Full { live, .. }) => Spent::Full(live),
+                Err(NotClaimed::Store(why)) => {
+                    tracing::warn!(
+                        "client_auth: a client assertion's use could not be \
+                         recorded: {why}"
+                    );
+                    Spent::Failed
+                }
+            }
+        })
     }
 
     fn live(&self, now_ms: i64) -> usize {
-        self.local.live(now_ms)
+        self.0.live_here(now_ms)
     }
 }
 
@@ -742,7 +789,7 @@ pub async fn reserve_for_token(
 /// THE AUTHORIZATION ENDPOINT'S AND PAR'S ARRIVAL CLAIM for an RFC 9101
 /// request object passed by value: its `jti`, read unverified, claimed
 /// RESERVED as `request-object` under its client (`iss`, else the
-/// request's `client_id`) until its `exp` (ten minutes where it has none).
+/// request's `client_id`) until its `exp` and the skew.
 /// The verifier's `lookUp()` refuses a replay from it, and `spend()` keeps
 /// it.
 #[tracing::instrument(level = "debug", skip_all)]
@@ -764,11 +811,15 @@ pub async fn reserve_request_object(
         return out;
     }
     let now = (history.now_ms)();
+    // Until the object could no longer be accepted, which is its `exp` plus
+    // the skew the verifier allows (`onceOf()`).
+    let seconds = |key: &str| history.settings.value_of(key).as_int() * 1000;
     let expires = match claims.get("exp") {
         Some(exp) if !exp.is_null() => {
             (crate::js::to_number(exp) * 1000.0) as i64
+                + seconds("oauth2.clientAssertionSkewS")
         }
-        _ => now + 600_000,
+        _ => now + seconds("oauth2.requestObjectJtiRetentionS"),
     };
     let answer = history
         .claim(&ClaimAsk {

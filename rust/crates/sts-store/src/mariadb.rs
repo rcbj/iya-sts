@@ -3839,6 +3839,32 @@ impl ClusterStore for MariadbDriver {
             Ok(conn.affected_rows() > 0)
         })
     }
+
+    fn claim_held(
+        &self,
+        scope: &str,
+        realm: &str,
+        key: &str,
+    ) -> BoxFuture<'_, Result<bool, String>> {
+        let args = [scope, realm, key].map(str::to_string);
+        self.pending(async move {
+            let [scope, realm, key] = args;
+            let mut conn = self.conn().await?;
+            let held: Option<Row> = conn
+                .exec_first(
+                    format!(
+                        "SELECT 1 AS held FROM sts_cluster_claims WHERE \
+                         scope = ? AND realm = ? AND `key` = ? AND \
+                         expires_at > {}",
+                        NOW
+                    ),
+                    (scope.as_str(), realm.as_str(), key.as_str()),
+                )
+                .await
+                .map_err(err)?;
+            Ok(held.is_some())
+        })
+    }
 }
 
 impl OriginEngine for MariadbDriver {

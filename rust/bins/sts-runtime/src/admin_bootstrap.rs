@@ -31,6 +31,7 @@
 //! NOT PORTED: CAEP's `credential-change` for the bootstrap password
 //! (`noteBootstrapPassword()` — no transmitter in this runtime).
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Value as Json};
@@ -95,6 +96,7 @@ pub struct Seeder {
     pub credentials: Arc<sts_credentials::credentials::Credentials>,
     pub secrets: Arc<ClusterSecrets>,
     pub audit: Arc<sts_audit::AuditLog>,
+    pub selected: crate::family_oid4vc::SelectedClaims,
 }
 
 impl Seeder {
@@ -252,8 +254,10 @@ impl Seeder {
         // In product nobody's password is accepted unchecked: a generated
         // one, handed back ONCE, and changed at the first sign-in.
         let password = realm::run_sync(one, || {
-            let generated =
-                sts_crypto::random::random_token(Some(192)).unwrap_or_default();
+            let generated = self
+                .credentials
+                .generate_password(&seeded.username)
+                .unwrap_or_default();
             match self.credentials.set_password(
                 &seeded.username,
                 &generated,
@@ -350,6 +354,7 @@ impl Seeder {
             let writer = super::PersonWriter {
                 dir: self.dir.clone(),
                 mode: self.mode.clone(),
+                selected: self.selected.clone(),
             };
             let made = writer.create_user(
                 &name,
@@ -510,6 +515,16 @@ pub(crate) struct Gating {
     /// Over the same registers.
     pub(crate) seeder: Seeder,
     pub(crate) one: Mutex<()>,
+    /// The administrators whose claim this process has recorded, by the
+    /// identity of their entry: one for each realm.
+    pub(crate) recorded: Arc<Mutex<HashSet<String>>>,
+}
+
+/// The bootstrap administrator's claim, as a sign-in made it.
+struct Claimed {
+    dn: String,
+    uuid: String,
+    at: String,
 }
 
 impl Gating {
@@ -534,6 +549,42 @@ impl Gating {
             return None;
         }
         Some(ask(self))
+    }
+}
+
+impl Gating {
+    /// `noteConsoleSignIn()` and its audit row, ONE FOR EACH CLAIM. Two
+    /// sign-ins whose units overlap each find the console unclaimed and
+    /// each claim it, so the row is written once the claim is stored, and
+    /// by the first of them to be. Two nodes that are signed in to at once
+    /// each record what was done there, as Node's do.
+    fn claim(&self, username: &str, amr: &[String], authority: &str) {
+        let seeder = &self.seeder;
+        let Some(made) = seeder.note_console_sign_in(username, amr, authority)
+        else {
+            return;
+        };
+        let (audit, recorded) = (seeder.audit.clone(), self.recorded.clone());
+        let name = username.to_string();
+        sts_core::unit::after_commit(move || {
+            let first = recorded
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(format!("{} {}", made.dn, made.uuid));
+            if !first {
+                return;
+            }
+            super::LogAudit(audit).audit(&json!({
+                "action": "admin.console.bootstrap", "outcome": "success",
+                "actor": name, "target": made.dn, "channel": "internal",
+                "summary": format!(
+                    "The bootstrap administrator \"{name}\" signed in to the \
+                     console; it is enforced from now on"
+                ),
+                "detail": { "event": "claimed", "username": name,
+                            "at": made.at },
+            }));
+        });
     }
 }
 
@@ -606,10 +657,7 @@ impl sts_oauth::authorize::GatedScopes for ConsoleClaim {
         {
             return;
         }
-        self.look(|g| {
-            g.seeder
-                .note_console_sign_in(username.trim(), amr, authority)
-        });
+        self.look(|g| g.claim(username.trim(), amr, authority));
     }
 }
 
@@ -618,18 +666,18 @@ impl Seeder {
     /// one the sign-in came from): the bootstrap administrator closes the
     /// window by signing in to the console — in product, only with a
     /// password verified here (`passwordSignIn()`: a local authority, `pwd`
-    /// and no `federated`). True when this call closed it.
+    /// and no `federated`). What it wrote, when this call closed it.
     #[tracing::instrument(level = "debug", skip(self, amr))]
-    pub fn note_console_sign_in(
+    fn note_console_sign_in(
         &self,
         username: &str,
         amr: &[String],
         authority: &str,
-    ) -> bool {
+    ) -> Option<Claimed> {
         let wanted = bootstrap_name(&self.settings, &self.mode, &self.secrets);
         if wanted.is_empty() || username.to_lowercase() != wanted.to_lowercase()
         {
-            return false;
+            return None;
         }
         let realm_id = realm::current_id();
         let opens =
@@ -642,13 +690,13 @@ impl Seeder {
                 "A sign-in as the bootstrap administrator that is not a \
                  password verified here claims nothing in product mode."
             );
-            return false;
+            return None;
         }
-        let Some((_, true, claimed)) = self.flags(&realm_id, &wanted) else {
-            return false;
+        let Some((dn, true, claimed)) = self.flags(&realm_id, &wanted) else {
+            return None;
         };
         if !claimed.is_empty() {
-            return false;
+            return None;
         }
         let now = chrono::Utc::now().format("%Y%m%d%H%M%SZ").to_string();
         self.write_flag(&realm_id, &wanted, "stsConsoleClaimedAt", &now);
@@ -659,7 +707,15 @@ impl Seeder {
             username,
             realm_id
         );
-        true
+        let uuid = self.dir.with(|t| {
+            let r = LiveDir::realm_index(t, &realm_id)?;
+            Some(t.locate(r, &wanted)?.entry_uuid())
+        });
+        Some(Claimed {
+            dn,
+            uuid: uuid.unwrap_or_default(),
+            at: now,
+        })
     }
 }
 

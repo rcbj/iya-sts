@@ -48,7 +48,9 @@ impl Cluster for SoloCluster {
     }
 }
 
-/// Claims held in this process, each until its time-to-live passes.
+/// Claims held in this process, each until its time-to-live passes: for a
+/// service with no database, which is one process
+/// (`cluster_claims.js`'s `memory`).
 #[derive(Default)]
 pub struct LocalClaims {
     held: Mutex<HashMap<String, f64>>,
@@ -86,6 +88,22 @@ impl Claims for LocalClaims {
                 .remove(key);
         }
         Box::pin(async {})
+    }
+
+    fn is_claimed(
+        &self,
+        scope: &str,
+        value: &str,
+        realm: &str,
+    ) -> BoxFuture<'_, Result<bool, String>> {
+        let key = format!("{}|{}|{}", scope, realm, value);
+        let held = self
+            .held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+            .is_some_and(|until| *until > sts_core::time::now_ms_f64());
+        Box::pin(async move { Ok(held) })
     }
 }
 
@@ -149,24 +167,58 @@ pub type ScopeKept = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
 /// The application register's side effects (`AppEffects`): its audit rows
 /// into the audit log, what changed to the account signals, every other
 /// effect the not-yet-loaded families' answer (`NoEffects`).
+///
+/// An application removed takes the roles it owned, and itself off every
+/// other one, once [`AuditedEffects::told`] says which register holds them.
+/// Weak, because the application register holds this and that one it.
 pub struct AuditedEffects {
-    pub audit: Arc<sts_audit::AuditLog>,
-    pub signals: Signals,
+    audit: Arc<sts_audit::AuditLog>,
+    signals: Signals,
     /// `scope_policy.judge()` over the same register, which is made after
     /// it. Left empty by a register no act of which removes a scope.
-    pub kept: Arc<OnceLock<ScopeKept>>,
+    pub kept: OnceLock<ScopeKept>,
+    gone: OnceLock<ApplicationGone>,
 }
 
+type ApplicationGone = Box<dyn Fn(&str, &str) + Send + Sync>;
+
 impl AuditedEffects {
-    /// A hot path (an accessor), so it carries no span.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(
         audit: Arc<sts_audit::AuditLog>,
         signals: Signals,
-    ) -> AuditedEffects {
-        AuditedEffects {
+    ) -> Arc<AuditedEffects> {
+        Arc::new(AuditedEffects {
             audit,
             signals,
-            kept: Arc::default(),
+            kept: OnceLock::new(),
+            gone: OnceLock::new(),
+        })
+    }
+
+    /// Names the registers an application removed is taken out of, once.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn told(&self, registers: &sts_registers::cascade::Registers) {
+        let roles = Arc::downgrade(&registers.roles);
+        let applications = Arc::downgrade(&registers.applications);
+        let audit = registers.audit.clone();
+        let forgetters = registers.forgetters.clone();
+        let filled = self.gone.set(Box::new(move |identifier, via| {
+            let (Some(roles), Some(applications)) =
+                (roles.upgrade(), applications.upgrade())
+            else {
+                return;
+            };
+            sts_registers::cascade::Registers {
+                roles,
+                applications,
+                audit: audit.clone(),
+                forgetters: forgetters.clone(),
+            }
+            .application_gone(identifier, via);
+        }));
+        if filled.is_err() {
+            tracing::debug!("the registers were named already");
         }
     }
 }
@@ -185,6 +237,9 @@ impl AppEffects for AuditedEffects {
         self.signals.say(Change::Certificate(notice.clone()));
     }
     fn application_removed(&self, identifier: &str, dn: &str, via: &str) {
+        if let Some(gone) = self.gone.get() {
+            gone(identifier, via);
+        }
         self.signals.say(Change::ApplicationRemoved {
             identifier: identifier.to_string(),
             dn: dn.to_string(),

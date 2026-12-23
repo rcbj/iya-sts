@@ -122,6 +122,29 @@ impl Listeners {
         }
     }
 
+    /// `GET /tls/server-certificate`: every certificate this service
+    /// presents, its chain and what they are verified against, for a
+    /// caller's truststore. `no-store`, as every document that carries a
+    /// key is.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn published_certificate(&self) -> axum::response::Response {
+        use axum::http::header;
+        use axum::response::IntoResponse;
+        let pem = self
+            .material
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .published_pem();
+        (
+            [
+                (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            pem,
+        )
+            .into_response()
+    }
+
     /// The context a listener of this kind gets now.
     #[tracing::instrument(level = "debug", skip(self, own))]
     pub fn context_for(

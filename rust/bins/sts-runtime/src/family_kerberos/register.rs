@@ -107,7 +107,7 @@ impl Register {
         registry: Arc<RealmRegistry>,
         live: Arc<MemoryDirectory>,
         persistence: Arc<Persistence>,
-        effects: crate::solo::AuditedEffects,
+        effects: Arc<crate::solo::AuditedEffects>,
     ) -> Register {
         let domain = settings.value_of("global.domain");
         let tree = Arc::new(Mutex::new(Directory::new(
@@ -123,7 +123,7 @@ impl Register {
         let apps = Arc::new(ApplicationRegistry::new(
             Some(tree.clone()),
             env,
-            Arc::new(effects),
+            effects,
         ));
         let roles = Arc::new(Roles::new(
             Some(Arc::new(RoleEntries(tree.clone()))),

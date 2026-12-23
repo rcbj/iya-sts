@@ -26,9 +26,11 @@ use sts_credentials::js::string_or;
 use sts_directory::{Directory as Tree, EntryExt as _};
 use sts_pki::fields::certificate_identifiers;
 use sts_pki::x509::keys::pem_to_der;
-use sts_ssf::account_signals::{certificate_changed, CertificateNames};
+use sts_ssf::account_signals::{
+    certificate_changed, credential_compromised, CertificateNames,
+};
 use sts_ssf::register::StoreError;
-use sts_ssf::risc::{AccountNotice, Write};
+use sts_ssf::risc::{AccountNotice, ActContext, Write};
 use sts_store::live_directory::EntryWrite;
 use tokio::runtime::Handle;
 
@@ -44,6 +46,7 @@ const OF_ITSELF: &str = "an event of an account is the receivers' and not the \
 /// One event to be worked out.
 enum Due {
     Credential(Json),
+    Compromised(Json),
     Certificate(Json),
     ApplicationRemoved { identifier: String, dn: String },
     Withdrawn(Withdrawn),
@@ -64,7 +67,9 @@ impl Due {
             }
         };
         match self {
-            Due::Credential(change) | Due::Certificate(change) => of(change),
+            Due::Credential(change)
+            | Due::Compromised(change)
+            | Due::Certificate(change) => of(change),
             Due::ApplicationRemoved { identifier, .. } => {
                 format!("a {identifier}")
             }
@@ -141,6 +146,26 @@ impl Here {
         match due {
             Due::Credential(change) => {
                 self.credential_event(rt, &object(change))
+            }
+            // `accountSignals.credentialCompromised()`.
+            Due::Compromised(notice) => {
+                let raised = credential_compromised(&object(notice)).notice;
+                let text = |name: &str| string_or(raised.get(name), "");
+                self.account_act(
+                    rt,
+                    &AccountNotice {
+                        act: &text("act"),
+                        username: &text("username"),
+                        application: &text("application"),
+                        values: raised["values"].clone(),
+                        context: ActContext {
+                            initiating_entity: &text("initiatingEntity"),
+                            reason_admin: &text("reasonAdmin"),
+                            ..ActContext::default()
+                        },
+                        ..AccountNotice::default()
+                    },
+                )
             }
             Due::Certificate(change) => {
                 let change = object(change);
@@ -287,6 +312,7 @@ impl Listener for Hearing {
             }
             _ if !on => return,
             Change::Credential(change) => Due::Credential(change),
+            Change::Compromised(notice) => Due::Compromised(notice),
             Change::Certificate(change) => Due::Certificate(change),
             Change::ApplicationRemoved {
                 identifier,

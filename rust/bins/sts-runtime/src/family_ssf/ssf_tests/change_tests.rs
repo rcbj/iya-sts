@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use sts_store::live_directory::WriteOver;
 
+use super::claim_tests::Browser;
 use super::door_tests::Gone;
 use super::*;
 
@@ -135,6 +136,7 @@ impl Service {
             "account-enabled",
             "account-purged",
             "identifier-changed",
+            "credential-compromise",
         ] {
             types.push(format!("{RISC}{name}"));
         }
@@ -196,6 +198,73 @@ fn application(id: &str) -> Json {
 fn of_application(id: &str) -> Json {
     json!({ "format": "complex",
             "application": { "format": "opaque", "id": id } })
+}
+
+// ---- a credential, at a sign-in ---------------------------------------------
+
+/// What the sign-in and the credential module say, through their own port.
+async fn a_credential_at_a_sign_in(units: bool) {
+    use sts_credentials::ports::AccountSignals as _;
+    let mut more = hears_all(units);
+    more["global"] = json!({ "publicBaseUrl": "http://sts.example" });
+    let on = Service::start(more).await;
+    on.person("pat").await;
+    let base = on
+        .stack
+        .registry
+        .base_dn_of(&on.stack.registry.default_realm());
+    let key = format!("uid=pat,ou=users,{base}").to_lowercase();
+    on.stack
+        .directory
+        .update_entry("default", &key, &mut |held| {
+            let mut entry = held.unwrap().clone();
+            let owed = vec!["TRUE".to_string()];
+            entry.attributes.insert("pwdreset".into(), owed);
+            Some(Some(entry))
+        });
+    let ear = on.ear("ann").await;
+    let mut pat = Browser::new(&on, "default");
+    let next = pat.password("pat").await;
+    assert_eq!(next["step"], "password-change", "{next}");
+    let change = next["id"].as_str().unwrap();
+    assert!(ear.quiet().await.is_empty());
+    let page = format!("/authn-api/password-change/{change}");
+    let new = "A-new-Password-of-pats-1";
+    let body = json!({ "new_password": new, "confirm_password": new });
+    pat.act(&page, "", body).await;
+    // Told once, though the entry was written too.
+    let told = ear.one().await;
+    assert_eq!(told.kind, "credential-change", "{told:?}");
+    assert_eq!(told.body["credential_type"], "password");
+    assert_eq!(told.body["change_type"], "update");
+    assert_eq!(told.body["initiating_entity"], "user");
+
+    // An operation that is put back says nothing of a compromise.
+    let facts = json!({ "username": "pat", "credentialType": "fido2-roaming",
+                        "initiatingEntity": "system", "via": "sign-in",
+                        "reasonAdmin": "a counter that did not go up" });
+    for kept in [false, true] {
+        let act = async { on.stack.signals.credential_compromised(&facts) };
+        let done = on.stack.units.run("a sign-in", act, |_| kept).await;
+        drop(done);
+        if units && !kept {
+            assert!(ear.quiet().await.is_empty());
+        }
+    }
+    let told = ear.next(if units { 1 } else { 2 }).await;
+    for one in told {
+        assert_eq!(one.kind, "credential-compromise");
+        assert_eq!(one.body["credential_type"], "fido2-roaming");
+        assert_eq!(one.subject["format"], "iss_sub");
+    }
+    on.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_a_sign_in_changes_of_a_credential_is_told_once() {
+    for units in [false, true] {
+        a_credential_at_a_sign_in(units).await;
+    }
 }
 
 // ---- an application ---------------------------------------------------------

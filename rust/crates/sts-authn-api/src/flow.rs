@@ -2398,26 +2398,9 @@ impl SignIn {
             text(r.get("code")) == codes::STS_AUTHN_0380.as_str()
         });
         if !outright {
-            self.note_recovery(username, door);
+            self.credentials
+                .note_recovery(&self.webauthn, username, door);
         }
-    }
-
-    /// `credentials.noteRecovery(username, door)` with
-    /// `recoveryHoldRequired()`: a pending recovery written only for a
-    /// person who holds a passkey under a passkey policy that is not
-    /// `any`; true when one was written.
-    fn note_recovery(&self, username: &str, door: &str) -> bool {
-        let name = username.trim();
-        if name.is_empty() || !self.credentials.holds_passkey(name) {
-            return false;
-        }
-        if !self.webauthn.has_selection() {
-            self.webauthn.select(name, "");
-        }
-        if self.webauthn.recovery_assurance(None) == "any" {
-            return false;
-        }
-        self.credentials.set_recovery_pending(name, door)
     }
 
     fn step_verdict_refused(
@@ -2772,6 +2755,13 @@ impl SignIn {
             "authn: \"{}\" chose a new password; the sign-in continues.",
             username
         );
+        self.facts.credential_changed(&json!({
+            "username": username, "credentialType": "password",
+            "changeType": "update", "initiatingEntity": "user",
+            "via": "sign-in",
+            "reasonAdmin": format!("{username} changed a password they were \
+                required to change at sign-in."),
+            "reasonUser": "You changed your password." }));
         let record = step.get("authn").cloned().unwrap_or(Json::Null);
         self.finish_password_sign_in(
             call,
