@@ -114,6 +114,8 @@ interface SecurityHooks {
   // An application write's covered attributes, read the way its handler
   // reads them (`admin_actions.fieldsCoveredBy()`); optional.
   fieldsCoveredBy?(body: Record<string, any>): string[];
+  // Whether a `reset-all` here would clear this setting; absent is yes.
+  resetAllClears?(setting: string): boolean;
 }
 
 /**
@@ -344,7 +346,7 @@ class SecurityOperations {
         answer = SecurityOperations.policyChange(action);
         break;
       case '/admin/config':
-        answer = SecurityOperations.settingChange(body);
+        answer = SecurityOperations.settingChange(action, body, hooks);
         break;
       case '/admin/rbac':
         answer = SecurityOperations.rosterChange(action, body);
@@ -402,13 +404,37 @@ class SecurityOperations {
                      detail: '"' + action + '" changes the ' + label } : null;
   }
 
-  // The setting that names the role's group, by `set`/`reset`'s `key` or as
-  // a field of `set-many` — `admin_scope.ts`'s `serviceSettingsIn()` reading.
-  private static settingChange(body: Record<string, any>):
-      SecurityChange | null {
+  /**
+   * Every name a write of settings may be naming a setting by (#3175): each
+   * member (`set-many`), `key` (`set`, `reset`), and `reset`, which
+   * `configAction()` reads whatever the action says. THE ONE READING, for
+   * every check of which setting a request changes: this file's,
+   * `admin_scope.ts`'s and `dual_control.ts`'s.
+   *
+   * @param body - the parsed body
+   * @returns the names; some are not settings
+   */
+  static settingsNamedIn(body: Record<string, any> | null): string[] {
+    log.debug("Entering SecurityOperations.settingsNamedIn().");
+    const given = body || {};
+    const names = Object.keys(given)
+      .concat([given.key, given.reset].map(function (one: unknown): string {
+        return String(one || '').trim();
+      }));
+    log.debug("Leaving SecurityOperations.settingsNamedIn().");
+    return names.filter(Boolean);
+  }
+
+  // The setting that names the role's group, by any name a write gives it,
+  // or by a `reset-all` that would clear it.
+  private static settingChange(action: string, body: Record<string, any>,
+                               hooks: SecurityHooks): SecurityChange | null {
     log.debug("Entering SecurityOperations.settingChange().");
-    const named = Object.keys(body).indexOf(SECURITY_GROUP_SETTING) >= 0 ||
-      String(body.key || '').trim() === SECURITY_GROUP_SETTING;
+    const named = SecurityOperations.settingsNamedIn(body)
+      .indexOf(SECURITY_GROUP_SETTING) >= 0 ||
+      (action === 'reset-all' &&
+       (typeof hooks.resetAllClears !== 'function' ||
+        hooks.resetAllClears(SECURITY_GROUP_SETTING) !== false));
     log.debug("Leaving SecurityOperations.settingChange(). " + named);
     return named ? { kind: 'role', detail: SECURITY_GROUP_SETTING + ' names ' +
                      'the Security Administrator\'s group, so changing it ' +

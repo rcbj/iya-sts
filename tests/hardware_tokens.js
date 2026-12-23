@@ -13,7 +13,8 @@
 //      no entry; an attested one is recorded, and a second credential on the
 //      same physical token joins the same record. 1b and 1c (#3146): one
 //      device is one record whoever made it and two makers' devices are
-//      never one, a loss reaches every credential on every record of the
+//      never one, the same serial under another maker is named and not
+//      blocked (#3182), a loss reaches every credential on every record of the
 //      device, and two nodes writing one token at once keep both writes.
 //   2. THE ATTESTATION WIRING: a passkey written by `credentials.addKey()`
 //      whose trusted enterprise attestation named a serial makes a token, one
@@ -34,6 +35,7 @@
 // `/account-api/tokens` — is `tests/protocol/sts_hardware_tokens.js`.
 // ---------------------------------------------------------------------------
 
+const audit = require('../common/audit');
 const config = require('../common/config');
 const realms = require('../common/realms');
 const pki = require('../common/pki');
@@ -240,7 +242,76 @@ async function checkMakers(t) {
             { vendor: 'example-technologies', models: [AAGUID] }),
           '1o. two models are two devices, and names that agree in part ' +
           'join on the model');
+  await checkSameSerial(t);
   log.debug("Leaving checkMakers().");
+}
+
+// 1d. THE SAME SERIAL UNDER ANOTHER MAKER (#3182) is named, not blocked.
+async function checkSameSerial(t) {
+  log.debug("Entering checkSameSerial().");
+  const serial = 'mk7-' + RUN;
+  const one = seed(CAROL, serial, 'Example Keys').token.key;
+  const other = seed(BOB, serial, 'Somebody Else').token.key;
+  const lone = seed(CAROL, 'mk8-' + RUN, 'Example Keys').token.key;
+  const rowOf = async function (key) {
+    log.debug("Entering rowOf().");
+    log.debug("Leaving rowOf().");
+    return (await tokens.list({ q: serial, limit: 50 })).tokens.filter(
+      function (r) {
+        return r.key === key;
+      })[0];
+  };
+  const report = function (key, name) {
+    log.debug("Entering report().");
+    log.debug("Leaving report().");
+    return tokens.markLost(Object.assign({ key: key, reason: 'lost',
+      actor: name || 'admin', username: name || '',
+      via: name ? 'portal' : 'api' }, name ? { onlyHolder: name } : {}));
+  };
+  t.equal(JSON.stringify((await rowOf(one)).sameSerial), '[]',
+          '1d-1. a token in use is drawn with no warning');
+  const said = await report(one, CAROL);
+  t.check(said.ok && JSON.stringify(said).indexOf(other) < 0 &&
+          !said.token.sameSerial.length, '1d-2. A PERSON REPORTING THEIR OWN ' +
+          'IS NOT TOLD that somebody else holds one of that serial',
+          JSON.stringify(said));
+  t.equal((await rowOf(one)).sameSerial.join(), other, '1d-3. AN ' +
+          'ADMINISTRATOR IS: the list names it on the lost one');
+  const audited = audit.list({}).filter(function (row) {
+    return row.action === 'hardware-token.lost' &&
+      (row.detail || {}).key === one;
+  })[0];
+  t.equal(String(((audited || {}).detail || {}).sameSerial || ''), other,
+          '1d-4. and so does the report\'s audit row');
+  const left = await rowOf(other);
+  t.check(left.status === 'active' && !left.blocked, '1d-5. it stays in use',
+          JSON.stringify(left));
+  seed(CAROL, serial, 'Third Maker');
+  const third = 'third-maker/' + serial;
+  const both = await report(third, CAROL);
+  t.check(both.ok && !both.token.sameSerial.length, '1d-6. nor is a person ' +
+          'told of one of theirs already reported',
+          JSON.stringify(both.token));
+  seed(BOB, serial, 'Fourth Maker');
+  const own = await report(other, BOB);
+  t.equal(own.token.sameSerial.join(), 'fourth-maker/' + serial,
+          '1d-7. A PERSON IS TOLD OF ANOTHER OF THEIR OWN');
+  await report('fourth-maker/' + serial);
+  t.equal((await rowOf(one)).sameSerial.length, 0,
+          '1d-8. and nothing is named once every one is reported');
+  t.check(!(await report(lone)).token.sameSerial.length,
+          '1d-9. nor for a serial on one record');
+  const page = require('../admin-ui/web_hardware_tokens');
+  const Page = page.HardwareTokensPage || page;
+  const words = { html: function (key, values) {
+    return key + JSON.stringify(values || {});
+  }, text: String };
+  t.check(Page.tokensTable(words, [Object.assign({}, left, {
+    sameSerial: [other] })], { write: true }).indexOf(
+    'sameSerial{"keys":"' + other + '"}') > 0 &&
+    Page.tokensTable(words, [left], { write: true })
+      .indexOf('sameSerial') < 0, '1d-10. the console draws it');
+  log.debug("Leaving checkSameSerial().");
 }
 
 // 1c. A LOSS REPORT REACHES EVERY CREDENTIAL ON THE DEVICE (#3146), and two
@@ -296,6 +367,8 @@ async function checkTogether(t) {
           tokens.byKey('example-keys-inc/' + s2).status === 'lost',
           '1q. A DEVICE ON TWO RECORDS IS REPORTED LOST ON BOTH',
           JSON.stringify([both, b.gone]));
+  t.equal(both.token.sameSerial.length, 0, '1q-ii. and neither is named as ' +
+          'another maker\'s (#3182)');
   t.equal(code(await b.own.markLost({ key: 'example-keys/' + s2,
                                       actor: CAROL })), 'STS-HWTOKEN-0006',
           '1r. and a second report is refused as before');

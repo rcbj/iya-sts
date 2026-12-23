@@ -851,8 +851,11 @@ class HardwareTokensApi {
             description: 'A serial, matched exactly, or a username for ' +
                          'that person\'s tokens; empty for every token.' },
           { name: 'status', in: 'query', required: false,
-            schema: { type: 'string', enum: ['', 'active', 'lost'] },
-            description: '`active` or `lost`; empty for both.' },
+            schema: { type: 'string', enum: ['', 'active', 'lost',
+                                             'shared'] },
+            description: '`active` or `lost`, or `shared` for the devices ' +
+                         'more than one person has a credential on (#3168); ' +
+                         'empty for every token.' },
           { name: 'page', in: 'query', required: false,
             schema: { type: 'integer', minimum: 1, examples: [1] },
             description: 'Which page; a page past the end answers the ' +
@@ -1033,7 +1036,12 @@ class HardwareTokensApi {
                   ? ' A recovery is now pending for ' +
                     result.recoveryNoted.join(', ') + ': their next ' +
                     'sign-in a passkey does not answer is held to the ' +
-                    'passkey policy\'s recoveryAssurance.' : ''),
+                    'passkey policy\'s recoveryAssurance.' : '') +
+                ((result.token.sameSerial || []).length
+                  ? ' The same serial number is also recorded, in use, ' +
+                    'under another maker: ' +
+                    result.token.sameSerial.join(', ') + '. If it is the ' +
+                    'same device, report that one too.' : ''),
               token: result.token,
               // NO ERROR CODE IN THE ANSWER (the root CLAUDE.md's rule): a
               // credential not retired says why in English; its code is on

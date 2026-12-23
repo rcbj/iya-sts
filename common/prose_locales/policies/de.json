@@ -1379,6 +1379,14 @@
     "en": "52a07dbeabc876c9",
     "text": "STANDARDMÄSSIG AUS. Eingeschaltet wird der Browser gebeten, die Zeile darüber durchzusetzen (enforceCredentialProtectionPolicy), und eine Registrierung, deren Authentifikator eine niedrigere Stufe meldet, als die Zeile darüber verlangt, wird abgelehnt; ein Schlüssel, der nichts meldet, ist auf Stufe 1. Benötigt die Zeile darüber auf einer anderen Stufe als none. Bei einem Speichern weggelassen, bleibt der eingebaute Standardwert erhalten."
   },
+  "passkey.FIELDS.allowSharedDevices.label": {
+    "en": "82b16396def93a42",
+    "text": "Eine Hardware-Einrichtung mehreren Personen erlauben"
+  },
+  "passkey.FIELDS.allowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "STANDARDMÄSSIG AUS. Im Produktmodus wird ein Sicherheitsschlüssel oder eine Smartcard, auf der ein Credential einer Person liegt (ein Passkey, ein Zertifikat, ein SSH- oder OpenPGP-Schlüssel, ein Code-Token), jeder anderen Person in diesem Realm verweigert. Ein: Mehrere Personen dürfen Credentials auf einem Gerät registrieren; meldet eine von ihnen es verloren oder gestohlen, werden die Credentials aller entfernt. Ein Gerät wird nur erkannt, wenn seine Attestierung die Seriennummer nennt. Geräte, die bereits mehrere Personen nutzen, funktionieren weiter und nehmen keine neue Person auf, solange dies aus ist. Der Entwicklungsmodus verweigert niemanden. Nur im Standardprofil, für den ganzen Realm. Fehlt der Wert beim Speichern, bleibt der gespeicherte erhalten."
+  },
   "passkey.SCHEMA.objectClasses.stsPasskeyPolicy.what": {
     "en": "44bab556bd6240cc",
     "text": "Die Klasse dieses Dienstes für eine Passkey-Richtlinie: wie sich Passkeys in diesem Bereich verhalten. Der Eintrag wird durch das PROFIL benannt (`cn=default`)."
@@ -1494,6 +1502,10 @@
   "passkey.SCHEMA.attributes.stsPasskeyEnforceCredProtect.what": {
     "en": "52a07dbeabc876c9",
     "text": "STANDARDMÄSSIG AUS. Eingeschaltet wird der Browser gebeten, die Zeile darüber durchzusetzen (enforceCredentialProtectionPolicy), und eine Registrierung, deren Authentifikator eine niedrigere Stufe meldet, als die Zeile darüber verlangt, wird abgelehnt; ein Schlüssel, der nichts meldet, ist auf Stufe 1. Benötigt die Zeile darüber auf einer anderen Stufe als none. Bei einem Speichern weggelassen, bleibt der eingebaute Standardwert erhalten."
+  },
+  "passkey.SCHEMA.attributes.stsPasskeyAllowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "STANDARDMÄSSIG AUS. Im Produktmodus wird ein Sicherheitsschlüssel oder eine Smartcard, auf der ein Credential einer Person liegt (ein Passkey, ein Zertifikat, ein SSH- oder OpenPGP-Schlüssel, ein Code-Token), jeder anderen Person in diesem Realm verweigert. Ein: Mehrere Personen dürfen Credentials auf einem Gerät registrieren; meldet eine von ihnen es verloren oder gestohlen, werden die Credentials aller entfernt. Ein Gerät wird nur erkannt, wenn seine Attestierung die Seriennummer nennt. Geräte, die bereits mehrere Personen nutzen, funktionieren weiter und nehmen keine neue Person auf, solange dies aus ist. Der Entwicklungsmodus verweigert niemanden. Nur im Standardprofil, für den ganzen Realm. Fehlt der Wert beim Speichern, bleibt der gespeicherte erhalten."
   },
   "passkey.SCHEMA.attributes.stsPasskeyPrecedence.what": {
     "en": "cd02467de702ad24",
@@ -1666,6 +1678,10 @@
   "passkey.sentences.adminEnrolment": {
     "en": "41023a55f549b1cd",
     "text": "ein Administrator darf für eine Person einen Passkey registrieren, im eigenen Browser des Administrators, geprüft wie der eigene der Person"
+  },
+  "passkey.sentences.allowSharedDevices": {
+    "en": "67cae1dc32b89668",
+    "text": "ein Hardware-Gerät darf die Credentials mehrerer Personen tragen"
   },
   "passkey.sentences.clientRules": {
     "en": "1081afaa606e937a",

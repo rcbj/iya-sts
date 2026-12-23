@@ -16,6 +16,8 @@
   "thStatus": "Status",
   "smartCard": "på ett smart kort",
   "retired": "återkallad",
+  "shared": "Delas av flera personer",
+  "sameSerial": "Samma serienummer används under en annan tillverkare: {keys}. Om det är samma enhet ska du anmäla även den.",
   "lostOn": "Förlorad {at} (anmäld av {by})",
   "reportLost": "Anmäl förlorad",
   "lostWhat": "När en token anmäls som förlorad markeras den direkt, därefter tas varje nyckel på den bort, varje certifikat återkallas för nyckelkompromettering, en CAEP-ändring av inloggningsuppgift skickas för var och en och de sessioner de loggade in avslutas. En inloggningsuppgift som inte kunde återkallas anges i svaret och i granskningsloggen och är fortfarande aktiv.",

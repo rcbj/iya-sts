@@ -1571,6 +1571,18 @@
     "en": "928ac21f7148b553",
     "text": "Ese nodo rechaza los inicios de sesión y registros con una llave de acceso, un certificado de cliente o un token de código importado hasta que vuelva a leer los cambios de los demás (STS-HWTOKEN-0019). Una lista de dispositivos bloqueados que no se puede leer causa el rechazo en ambos modos."
   },
+  "mode.requirements.one-person-per-device.what": {
+    "en": "818fc5c3ca42ec87",
+    "text": "Un dispositivo de hardware contiene las credenciales de una sola persona"
+  },
+  "mode.requirements.one-person-per-device.development": {
+    "en": "5ab447a59535ae93",
+    "text": "Varias personas pueden registrar credenciales en una misma llave de seguridad o tarjeta inteligente."
+  },
+  "mode.requirements.one-person-per-device.product": {
+    "en": "68ed74db661e8181",
+    "text": "Un dispositivo cuya atestación indica su número de serie se rechaza a una segunda persona mientras contenga la credencial de otra (STS-HWTOKEN-0026), salvo que allowSharedDevices esté activado en la política de passkeys predeterminada del realm. Un dispositivo que ya compartían varias personas sigue funcionando para ellas y no acepta a nadie más."
+  },
   "mode.requirements.fresh-key-attestation.what": {
     "en": "703b4411bf1f7787",
     "text": "Una atestación de clave TPM en una solicitud de certificado de dispositivo debe ser reciente"

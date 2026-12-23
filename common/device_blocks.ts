@@ -396,18 +396,20 @@ class DeviceBlocks {
   }
 
   /**
-   * Whether a refusal is this register's: the device or key is blocked, or
-   * whether it is could not be read. A door that has already written the
-   * credential takes it back for either.
+   * Whether a refusal is of the DEVICE: it or the key is blocked, or holds
+   * another person's credential (#3168), or whether it does could not be
+   * told. A door that has already written the credential takes it back for
+   * any of them.
    *
    * @param refusal - a refusal, or anything else
-   * @returns true for one of the two
+   * @returns true for one of the four
    */
   static isRefusal(refusal: Json): boolean {
     helpers.log.debug("Entering DeviceBlocks.isRefusal().");
     const code = refusal ? String(errorCodes.codeOf(refusal) || '') : '';
     helpers.log.debug("Leaving DeviceBlocks.isRefusal(). " + code);
-    return code === 'STS-HWTOKEN-0018' || code === 'STS-HWTOKEN-0019';
+    return ['STS-HWTOKEN-0018', 'STS-HWTOKEN-0019', 'STS-HWTOKEN-0026',
+            'STS-HWTOKEN-0027'].indexOf(code) >= 0;
   }
 
   // The blocked device this question names, by its serial's row.

@@ -4814,7 +4814,7 @@ class Credentials {
     return claims.claim({
       scope: WEBAUTHN_REGISTRATION_SCOPE, value: credentialId,
       ttlMs: WEBAUTHN_REGISTRATION_CLAIM_MS, realm: realms.currentId()
-    }).then((claimed) => {
+    }).then(async (claimed) => {
       if (!claimed.ok && claimed.reason === 'used') {
         log.warn('credentials: a security key registration for ' + name +
                  ' was REFUSED: its credential id is being registered, or ' +
@@ -4831,7 +4831,18 @@ class Credentials {
         return coded('STS-AUTHN-0194', { ok: false, reason: 'store',
           errors: [Sentence.say('refusals.passkey.notRegisteredNow')] });
       }
-      const stored = this.addKey(username, credential, opts);
+      // The device alone, where it may hold one person's credentials only
+      // (#3168): `addKey()` records it, and takes the key back when the
+      // register refuses it.
+      const att = credential.attestation || {};
+      const named = att.verified === true && att.trusted === true;
+      const tokens = require('./hardware_tokens');
+      const stored = await tokens.underDevice({ username: name,
+        vendor: named ? tokens.HardwareTokens.fidoVendor(att) : '',
+        serial: named ? String(att.deviceSerial || '') : '',
+        aaguid: String(att.aaguid || credential.aaguid || '') }, () => {
+        return this.addKey(username, credential, opts);
+      });
       if (!stored.ok) {
         claims.release(claimed.handle);
       }

@@ -16,6 +16,8 @@
   "thStatus": "État",
   "smartCard": "sur une carte à puce",
   "retired": "retiré",
+  "shared": "Partagé par plusieurs personnes",
+  "sameSerial": "Le même numéro de série est utilisé sous un autre fabricant : {keys}. S’il s’agit du même appareil, signalez-le aussi.",
   "lostOn": "Perdu {at} (signalé par {by})",
   "reportLost": "Déclarer perdu",
   "lostWhat": "Déclarer un jeton perdu le marque aussitôt comme perdu, puis supprime chaque clé d'accès qu'il porte, révoque chacun de ses certificats pour compromission de clé, envoie un changement d'identifiant CAEP pour chacun et ferme les sessions qu'ils ont ouvertes. Un identifiant qui n'a pas pu être retiré est indiqué dans la réponse et dans le journal d'audit, et reste actif.",

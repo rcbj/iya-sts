@@ -3067,6 +3067,16 @@ class CertEnrollment {
       log.debug("Leaving CertEnrollment.issue(). A blocked device.");
       return auditRefusal(refusedDevice);
     }
+    // Or one that is another person's (#3168).
+    const tokens = require('./hardware_tokens');
+    const device = { username: resolved.entry.id, vendor: 'yubico',
+      serial: piv.facts && resolved.entry.kind === 'person'
+        ? String(piv.facts.serial || '') : '' };
+    const others = await tokens.sharedRefusalFor(device);
+    if (others) {
+      log.debug("Leaving CertEnrollment.issue(). Another person's device.");
+      return auditRefusal(others);
+    }
     const nowMs = Date.now();
     const existing = self.parseJsonValues(
       self.heldValues(resolved, 'certificate'));
@@ -3252,13 +3262,15 @@ class CertEnrollment {
     // PIV profile for an application; a non-PIV profile's attestation is
     // still the person's key).
     if (piv.facts && kind === 'person') {
-      const noted = pivAttestation.recordToken({
-        username: resolved.entry.id,
-        serialHex: record.serialHex, thumbprint: record.thumbprint,
-        family: family,
-        profile: record.profile, facts: piv.facts,
-        actor: asked.principal ? String(asked.principal.id) : '',
-        via: record.via });
+      const noted = await tokens.underDevice(device, function () {
+        return pivAttestation.recordToken({
+          username: resolved.entry.id,
+          serialHex: record.serialHex, thumbprint: record.thumbprint,
+          family: family,
+          profile: record.profile, facts: piv.facts,
+          actor: asked.principal ? String(asked.principal.id) : '',
+          via: record.via });
+      });
       // REPORTED LOST SINCE THE CHECK ABOVE (#3147), or before the block
       // register existed: the certificate is taken back and the request
       // refused.
