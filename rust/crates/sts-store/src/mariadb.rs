@@ -175,7 +175,9 @@ pub const ASKED_ATTRIBUTES: &[&str] = &[
 /// `COUNTED_ATTRIBUTES`: the attributes whose holders are counted.
 pub const COUNTED_ATTRIBUTES: &[&str] = &["userpassword"];
 
-/// The connection settings every session takes (`MARIADB_SESSION`).
+/// The connection settings every session takes (`MARIADB_SESSION`), once: a
+/// pool that reset a connection between two uses would put the server's own
+/// back, and its isolation is REPEATABLE READ.
 const SESSION: &[&str] = &[
     "SET NAMES utf8mb4 COLLATE utf8mb4_nopad_bin",
     "SET time_zone = '+00:00'",
@@ -881,6 +883,9 @@ pub struct MariadbDriver {
 
 type Tx = mysql_async::Transaction<'static>;
 
+/// `persistence.idleTimeoutMs`'s default.
+const IDLE: Duration = Duration::from_secs(30);
+
 impl MariadbDriver {
     /// A pool of at most `pool_max` connections to `url`, over TLS; `ca` is
     /// the PEM of the database's own trust anchors, or empty for the
@@ -901,7 +906,16 @@ impl MariadbDriver {
         }
         let of_at_most = |n| {
             PoolConstraints::new(0, n)
-                .map(|c| PoolOpts::default().with_constraints(c))
+                .map(|c| {
+                    // As Node's pool. What is left open is rolled back
+                    // before another has the connection all the same. Without
+                    // an idle time the pool closes each one as it is given
+                    // back, and every query pays for a new session.
+                    PoolOpts::default()
+                        .with_constraints(c)
+                        .with_reset_connection(false)
+                        .with_inactive_connection_ttl(IDLE)
+                })
                 .ok_or_else(|| err("the pool's bounds are not a range"))
         };
         let opts = OptsBuilder::default()
@@ -4134,6 +4148,10 @@ impl OriginEngine for MariadbDriver {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "mariadb_session_tests.rs"]
+mod session_tests;
 
 #[cfg(test)]
 mod tests {
