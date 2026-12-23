@@ -1187,6 +1187,7 @@ impl Stack {
             clustered,
             selected,
             forgetters: forgetters.clone(),
+            transactions: transactions.clone(),
         })?;
         for job in families.jobs() {
             scheduler.register(job)?;

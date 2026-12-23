@@ -140,6 +140,8 @@ pub struct FamilyDeps {
     pub selected: crate::family_oid4vc::SelectedClaims,
     /// Who else holds something in a person's name.
     pub forgetters: sts_registers::cascade::Forgetters,
+    /// The transaction registry, asked before a marked operation.
+    pub transactions: Arc<sts_transactions::Transactions>,
     /// Certificate trust, and the one way out (`outbound`).
     pub trust: Arc<crate::trust::Trust>,
     /// Whether several nodes share the store.
