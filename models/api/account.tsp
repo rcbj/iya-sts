@@ -5268,6 +5268,9 @@ op `actOnDevices`(`requestBody/content/application~1json/schema`: {
   @js(#{`description`:"Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation)."}) `attested`: boolean;
   @js(#{`description`:"`active` or `lost`."}) `status`: string;
   @js(#{`description`:"When it was reported lost, or empty."}) `lostAt`: string;
+  @js(#{`description`:"What was reported: `lost` or `stolen`; empty where nothing was (#3147)."}) `lossReason`: string;
+  @js(#{`description`:"Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since."}) `blocked`: boolean;
+  @js(#{`description`:"When an administrator unblocked it, or empty."}) `unblockedAt`: string;
   `registeredAt`: string;
   @js(#{`description`:"The caller's own credentials on it."}) `credentials`: (HardwareTokenPortalCredential)[]
 }
@@ -5503,7 +5506,7 @@ op `getTokensAndKeys`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`
     `operationId`:"actOnTokens",
     `tags`:#["Devices"],
 `summary`:"Reports one of your hardware tokens lost, claims an imported token, enrols a PIV certificate, or recovers an escrowed key",
-    `description`:"`claim` (#1955 P4) takes a one-time code token an administrator imported from its vendor's PSKC file: give the `serial` printed on it and a `code` it shows now (rate limited, one refusal for a wrong serial and a wrong code alike), and it becomes your second factor with that code spent. `lost` marks the token lost and retires every credential of yours on it: its passkeys are removed, its certificates revoked (keyCompromise), a CAEP credential-change is sent for each, and the sign-on sessions they signed in end. `enrol-piv` issues you a PIV slot certificate (`profile`) from a certificate request (`csr`) and, optionally, its YubiKey PIV attestation: the slot's attestation certificate (`attestationCertificate`) and the f9 attestation certificate (`attestationIssuer`). `recover-key` answers your escrowed piv-key-management key for certificate `serial`. `attach-key` notes which of your tokens (`key`) the escrowed key of certificate `serial` was loaded on, so reporting the token lost revokes it. Each asks for a recent sign-in. A refusal carries the page's `view`.\n\nThe door of the portal's `POST /portal/tokens`.",
+    `description`:"`claim` (#1955 P4) takes a one-time code token an administrator imported from its vendor's PSKC file: give the `serial` printed on it and a `code` it shows now (rate limited, one refusal for a wrong serial and a wrong code alike), and it becomes your second factor with that code spent. `lost` reports the token lost or stolen (`reason`), blocks it in this realm so that nobody can register or sign in with it until an administrator unblocks it, and retires every credential on it: its passkeys are removed, its certificates revoked (keyCompromise), a CAEP credential-change is sent for each, and the sign-on sessions they signed in end. `enrol-piv` issues you a PIV slot certificate (`profile`) from a certificate request (`csr`) and, optionally, its YubiKey PIV attestation: the slot's attestation certificate (`attestationCertificate`) and the f9 attestation certificate (`attestationIssuer`). `recover-key` answers your escrowed piv-key-management key for certificate `serial`. `attach-key` notes which of your tokens (`key`) the escrowed key of certificate `serial` was loaded on, so reporting the token lost revokes it. Each asks for a recent sign-in. A refusal carries the page's `view`.\n\nThe door of the portal's `POST /portal/tokens`.",
     `parameters`:#[
 
     ],
@@ -5549,6 +5552,8 @@ op `getTokensAndKeys`(@js(#{`$raw`:#{`anyOf`:#[#{`type`:"string",`const`:""},#{`
 op `actOnTokens`(`requestBody/content/application~1json/schema`: {
     `action`?: post_account_api_tokens_b_application_json_action;
     @js(#{`description`:"`lost` and `attach-key`: the token's key, `<vendor>/<serial>`. `lost` also takes the key its OATH import was given, `<vendor>/<serial>/<key id>`.",`maxLength`:200}) `key`?: string;
+    @js(#{`description`:"`lost`: what happened to it; `lost` where none is given."}) `reason`?: "lost" | "stolen";
+    @js(#{`description`:"`lost`, with no `key`: one of your passkeys whose device gave no serial, by its credential id.",`maxLength`:2048}) `credentialId`?: string;
     @js(#{`description`:"`claim`: the serial printed on the token. `recover-key` and `attach-key`: the escrowed certificate's serial, hex.",`maxLength`:64}) `serial`?: string;
     @js(#{`description`:"`claim`: a code the token shows now.",`maxLength`:32}) `code`?: string;
     @js(#{`description`:"`enrol-piv`: piv-auth, piv-sign, piv-key-management or piv-card-auth.",`maxLength`:64}) `profile`?: string;

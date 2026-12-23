@@ -5273,6 +5273,8 @@ export = {
   findRun: scheduler.findRun.bind(scheduler) as Scheduler['findRun'],
   recentRuns: scheduler.recentRuns.bind(scheduler) as Scheduler['recentRuns'],
   job: scheduler.job.bind(scheduler) as Scheduler['job'],
+  serviceOffReason: scheduler.serviceOffReason.bind(scheduler) as
+    Scheduler['serviceOffReason'],
   runDelegated: scheduler.runDelegated.bind(scheduler) as
     Scheduler['runDelegated'],
   fenceDelegated: scheduler.fenceDelegated.bind(scheduler) as

@@ -191,6 +191,22 @@
     "en": "71471822b228b1b8",
     "text": "Supprime les totaux cumulés conservés pour les limites de chaque autorisation GNAP une fois l’autorisation terminée, lorsqu’aucun de ses jetons ne peut plus être présenté (#432)."
   },
+  "sched.jobs.hardware-tokens.block-old-losses.title": {
+    "en": "3914f70dcb4684df",
+    "text": "Appareils déclarés perdus avant la 1.3.0"
+  },
+  "sched.jobs.hardware-tokens.block-old-losses.describe": {
+    "en": "aafc541751e41951",
+    "text": "Bloque les appareils déclarés perdus avant la 1.3.0 et les clés qui s'y trouvaient, comme le fait une déclaration actuelle. Lit une fois le registre des jetons matériels, page par page, puis est désactivée."
+  },
+  "sched.jobs.hardware-tokens.block-old-losses-again.title": {
+    "en": "75fc45720b1c7b91",
+    "text": "Appareils déclarés perdus pendant la mise à niveau vers la 1.3.0"
+  },
+  "sched.jobs.hardware-tokens.block-old-losses-again.describe": {
+    "en": "1507866cc0b93b04",
+    "text": "Relit depuis le début le registre des jetons matériels et bloque les appareils déclarés perdus sur un nœud encore à une version antérieure. À lancer à la main une fois tous les nœuds mis à niveau."
+  },
   "sched.jobs.hardware-tokens.entries.title": {
     "en": "9d8b09e882eac9f4",
     "text": "Jetons matériels sur les entrées"

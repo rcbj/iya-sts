@@ -6,13 +6,14 @@
 // ---------------------------------------------------------------------------
 // DIRECTORY → HARDWARE TOKENS OVER HTTP (#1955 P1).
 //
-//   a. the console page answers its shell, both operations are in the
+//   a. the console page answers its shell, the operations are in the
 //      management API's document, and the view refuses a caller with no
 //      token;
 //   b. the view answers `tokens`, `paging` and `capped`, filtered by status
 //      and searched by a serial nobody holds;
-//   c. the lost-key act refuses a token nobody holds (404) and an unknown
-//      action (400), and records nothing;
+//   c. the lost-key act and the unblock (#3147) refuse a token nobody holds
+//      (404), an unblock with no reason (400) or no access token (401), and
+//      an unknown action, and record nothing;
 //   d. the account API publishes `/account-api/tokens` (GET and POST).
 //
 // A token is recorded only from attestation, so nothing here can make one:
@@ -154,13 +155,14 @@ async function test() {
                            { headers: { accept: "text/html" } });
   const doc = await send("GET", "/admin-api/openapi.json");
   const anonymous = await send("GET", OPERATION, { bare: true });
-  check("the console page answers its shell, both operations are " +
+  check("the console page answers its shell, the operations are " +
         "published, and the view refuses a caller with no token",
         function () {
     assert.strictEqual(shell.status, HttpStatus.OK, shell.raw.slice(0, 200));
     assert.ok(/<html/i.test(shell.raw), shell.raw.slice(0, 200));
     const paths = Object.keys((doc.json && doc.json.paths) || {});
-    [OPERATION, OPERATION + "/lost"].forEach(function (p) {
+    [OPERATION, OPERATION + "/lost",
+     OPERATION + "/unblock"].forEach(function (p) {
       assert.ok(paths.indexOf(p) >= 0, p + " is not in the document");
     });
     assert.strictEqual(anonymous.status, HttpStatus.UNAUTHORIZED, anonymous.raw
@@ -204,6 +206,25 @@ async function test() {
               unknown.raw.slice(0, 300));
     assert.ok(!/STS-[A-Z]+-\d{4}/.test(missing.raw + unknown.raw),
               missing.raw + unknown.raw);
+  });
+
+  const nobody = "yubico/no-such-serial-" + STAMP;
+  const unblockUnknown = await send("POST", OPERATION + "/unblock",
+    { json: { key: nobody, reason: "found" } });
+  const unblockNoReason = await send("POST", OPERATION + "/unblock",
+    { json: { key: nobody, reason: "  " } });
+  const unblockBare = await send("POST", OPERATION + "/unblock",
+    { bare: true, json: { key: nobody, reason: "found" } });
+  check("an unblock is an administrator's, needs a reason, and refuses a " +
+        "token nobody holds, naming no error code", function () {
+    assert.strictEqual(unblockUnknown.status, HttpStatus.NOT_FOUND,
+                       unblockUnknown.raw.slice(0, 300));
+    assert.strictEqual(unblockNoReason.status, HttpStatus.BAD_REQUEST,
+                       unblockNoReason.raw.slice(0, 300));
+    assert.strictEqual(unblockBare.status, HttpStatus.UNAUTHORIZED,
+                       unblockBare.raw.slice(0, 300));
+    assert.ok(!/STS-[A-Z]+-\d{4}/.test(unblockUnknown.raw +
+              unblockNoReason.raw), unblockUnknown.raw + unblockNoReason.raw);
   });
 
   log.info("=== d. the account API's operations ===");
