@@ -77,7 +77,7 @@ mod views;
 mod create_cost;
 #[cfg(test)]
 #[path = "admin_operation_tests.rs"]
-mod operation_tests;
+pub(crate) mod operation_tests;
 #[cfg(test)]
 #[path = "admin_register_tests.rs"]
 mod register_tests;

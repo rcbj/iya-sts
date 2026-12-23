@@ -13,6 +13,7 @@ use sts_core::errors::codes;
 use tower::ServiceExt;
 
 use crate::admin_api::first_start::tests::started;
+use crate::admin_api::operation_tests::view;
 use crate::stack::Stack;
 
 struct World {
@@ -286,7 +287,10 @@ async fn an_applications_page_says_which_roles_it_holds_and_requires() {
     }
     let held = json!({ "role": "reader", "kind": "application",
                        "member": "c-one" });
-    w.ok("roles/add-member", held).await;
+    // A membership is a protected field, which nobody asking without a
+    // token may change, so this one is given by the act itself.
+    let given = view(&w.stack, "addRoleMember", "add-member", &held);
+    assert_eq!(given.status, 200, "{}", given.body);
     let need = json!({ "application": "c-one",
                        "attribute": "appRequiredRole", "value": "local" });
     w.ok("applications/add", need).await;

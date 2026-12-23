@@ -45,7 +45,12 @@ fn users(stack: &Stack, body: Json) -> (Json, Option<ErrorCode>) {
 }
 
 /// One operation; `action` is `family/action` where the family answers it.
-fn view(stack: &Stack, id: &str, action: &str, body: &Json) -> Answered {
+pub(crate) fn view(
+    stack: &Stack,
+    id: &str,
+    action: &str,
+    body: &Json,
+) -> Answered {
     let (family, action) = action.split_once('/').unwrap_or(("", action));
     let services = &stack.admin.services;
     let one = sts_mgmt_api::router::setup(services, realm::DEFAULT_ID);
