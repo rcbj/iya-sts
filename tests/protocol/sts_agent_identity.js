@@ -29,6 +29,7 @@
 const assert = require('assert');
 const crypto = require('crypto');
 const HttpStatus = require('../../common/http_status');
+const kit = require('./agent_job_kit.js');
 const ownPassword = require('./own_password');
 
 let appconfig;
@@ -547,9 +548,9 @@ async function withPassword(username, password) {
   log.debug('Leaving withPassword().');
 }
 
-async function passwordClient() {
+async function passwordClient(name) {
   log.debug('Entering passwordClient().');
-  const id = ('agt-pw-' + STAMP).slice(0, 48);
+  const id = ('agt-' + (name || 'pw') + '-' + STAMP).slice(0, 48);
   const secret = crypto.randomBytes(24).toString('hex');
   const made = await call('POST', '/admin-api/applications/create', {
     identifier: id, kind: 'oauth2-client', name: id,
@@ -559,11 +560,14 @@ async function passwordClient() {
       oauthClientSecret: secret,
       oauthTokenEndpointAuthMethod: 'client_secret_post',
       oauthGrantType: ['password'],
-      oauthAllowedScope: ['openid', 'admin:read', 'admin:write'],
+      oauthAllowedScope: ['openid', 'admin:read', 'admin:write',
+        'owner:read', 'owner:write'],
       oauthRedirectUri: ['https://' + id + '.example.net/cb'],
       oauthDelegatedPermission: [
         'urn:sts:admin-api:admin:read',
-        'urn:sts:admin-api:admin:write'
+        'urn:sts:admin-api:admin:write',
+        'urn:sts:admin-api:owner:read',
+        'urn:sts:admin-api:owner:write'
       ]
     }
   });
@@ -573,7 +577,7 @@ async function passwordClient() {
   return { id: id, secret: secret };
 }
 
-async function personToken(username, password, client) {
+async function personToken(username, password, client, scope) {
   log.debug('Entering personToken(). ' + username);
   const form = new URLSearchParams({
     grant_type: 'password',
@@ -581,7 +585,7 @@ async function personToken(username, password, client) {
     password: password,
     client_id: client.id,
     client_secret: client.secret,
-    scope: 'openid admin:read admin:write',
+    scope: scope || 'openid admin:read admin:write',
     resource: site() + '/admin-api'
   });
   const response = await fetch(site() + '/oauth2/token', {
@@ -875,6 +879,367 @@ async function laterLife() {
   await deletedOwner();
   await passwordActors();
   log.debug('Leaving laterLife().');
+}
+
+// Every write there is, on a token without admin:write, and the audit row
+// each refusal leaves.
+async function everyAct(id) {
+  log.debug('Entering everyAct().');
+  const before = (await one(id)).body.agent;
+  const names = ACTIONS.split(', ').filter(function (name) {
+    return name !== 'resolveCredential';
+  });
+  for (const name of names) {
+    const answer = await act(name, name === 'create'
+      ? Object.assign(people(), { purpose: 'no ' + STAMP }) : { id: id },
+    bearer(reader));
+    const rows = await call('GET', '/admin-api/audit?per=20&q=' +
+      encodeURIComponent('/admin-api/agents/' + name));
+    check('without admin:write ' + name + ' is refused and audited',
+      function () {
+        needsWrite(answer);
+        const found = ((rows.body && (rows.body.rows || rows.body.events)) ||
+          []).filter(function (row) {
+          return row.outcome === 'refused' && !!row.errorCode &&
+            String(row.target).split('/').pop() === name;
+        });
+        assert.ok(found.length > 0, rows.text.slice(0, 400));
+      });
+  }
+  const after = (await one(id)).body.agent;
+  check('and none of them changed the agent', function () {
+    assert.deepStrictEqual(after, before);
+  });
+  log.debug('Leaving everyAct().');
+}
+
+async function dnOf(username) {
+  log.debug('Entering dnOf().');
+  log.debug('Leaving dnOf().');
+  return kit.personDn(site(), username);
+}
+
+// A delegation from ALICE, and its stored record.
+async function delegation(id, sponsor, extra) {
+  log.debug('Entering delegation().');
+  const made = await kit.delegate(site(), await dnOf(ALICE),
+    'urn:uuid:' + id, sponsor, Object.assign({ scopes: ['agt.read'],
+      heldScopes: ['agt.read'], audiences: ['https://agt.example.com'] },
+    extra || {}));
+  log.debug('Leaving delegation().');
+  return made.id;
+}
+
+async function relationship(id) {
+  log.debug('Entering relationship().');
+  const answer = await call('GET',
+    '/admin-api/agent-delegations?relationship=' + encodeURIComponent(id));
+  assert.strictEqual(answer.status, HttpStatus.OK,
+    answer.text.slice(0, 300));
+  log.debug('Leaving relationship().');
+  return answer.body.relationship;
+}
+
+// AN OWNER, AN OPERATOR AND A STRANGER, NONE AN ADMINISTRATOR, each on an
+// access token of their own carrying the owner scopes and no other.
+async function stewards() {
+  log.debug('Entering stewards().');
+  const secret = 'Agt-' + crypto.randomBytes(18).toString('base64url');
+  const names = {};
+  for (const role of ['own', 'opr', 'str']) {
+    names[role] = ('agt' + role + 'x' + STAMP).slice(0, 32);
+    await withPassword(names[role], secret);
+  }
+  const made = await act('create', { owner: names.own, sponsor: ALICE,
+    operators: [names.opr], purpose: 'steward ' + STAMP });
+  const id = made.body.agent.id;
+  await act('activate', { id: id });
+  // The stranger owns another agent, so the token is an owner's token.
+  await act('create', { owner: names.str, sponsor: ALICE,
+    purpose: 'stranger ' + STAMP });
+  const client = await passwordClient('own');
+  const token = {};
+  for (const role of Object.keys(names)) {
+    token[role] = bearer(await personToken(names[role], secret, client,
+      'openid owner:read owner:write'));
+  }
+  const readOnly = bearer(await personToken(names.own, secret, client,
+    'openid owner:read'));
+  const read = await call('GET', '/admin-api/agents?agent=' + id, undefined,
+    token.opr);
+  const listed = await call('GET', '/admin-api/agents', undefined,
+    token.own);
+  check('an operator reads the agent, and an owner lists no register',
+    function () {
+      assert.strictEqual(read.status, HttpStatus.OK,
+        read.text.slice(0, 300));
+      assert.strictEqual(read.body.agent.id, id);
+      assert.strictEqual(listed.status, HttpStatus.FORBIDDEN,
+        listed.text.slice(0, 300));
+    });
+  const sponsored = await act('update', { id: id, sponsor: BOB,
+    operators: [names.opr, BOB] }, token.own);
+  check('an owner who is no administrator changes the sponsor and adds an ' +
+    'operator', function () {
+    assert.strictEqual(sponsored.status, HttpStatus.OK,
+      sponsored.text.slice(0, 400));
+    assert.ok(sponsored.body.agent.sponsor.indexOf(BOB) >= 0);
+    assert.strictEqual(sponsored.body.agent.operators.length, 2);
+  });
+  for (const row of [['sponsor', { sponsor: ALICE }],
+    ['owner', { owner: names.opr }], ['operators', { operators: [] }]]) {
+    await kit.refusedAs(site(), 'STS-AGENT-0064', function () {
+      return kit.call('POST', site() + '/admin-api/agents/update',
+        Object.assign({ id: id }, row[1]), token.opr);
+    }, function (r) {
+      return r.status >= HttpStatus.BAD_REQUEST && r.json.ok !== true;
+    });
+    check('an operator does not change the ' + row[0], function () {});
+  }
+  const held = await act('suspend', { id: id }, token.opr);
+  const back = await act('resume', { id: id }, token.opr);
+  check('and suspends and resumes the agent', function () {
+    assert.strictEqual(held.status, HttpStatus.OK, held.text.slice(0, 400));
+    assert.strictEqual(held.body.agent.lifecycle, 'suspended');
+    assert.strictEqual(back.body.agent.lifecycle, 'active');
+  });
+  const foreign = [await act('suspend', { id: id }, token.str),
+    await act('update', { id: id, purpose: 'taken' }, token.str),
+    await call('GET', '/admin-api/agents?agent=' + id, undefined,
+      token.str),
+    await act('suspend', { id: id }, readOnly),
+    await act('create', { owner: names.own, sponsor: names.own,
+      purpose: 'by an owner ' + STAMP }, token.own)];
+  const after = await one(id);
+  check('another agent\'s owner, an owner\'s read token, and an owner who ' +
+    'would register one are refused', function () {
+    foreign.forEach(function (answer) {
+      assert.strictEqual(answer.status, HttpStatus.FORBIDDEN,
+        answer.text.slice(0, 300));
+    });
+    assert.strictEqual(after.body.agent.lifecycle, 'active');
+    assert.strictEqual(after.body.agent.owner.indexOf(names.own) >= 0, true);
+  });
+  await kit.refusedAs(site(), 'STS-AGENT-0370', function () {
+    return kit.call('POST', site() + '/admin-api/agents/issueCredential',
+      { id: id, kind: 'oauth-client', ref: client.id }, token.own);
+  }, function (r) {
+    return r.status >= HttpStatus.BAD_REQUEST && r.json.ok !== true;
+  });
+  check('an owner does not bind a client that is not theirs',
+    function () {});
+  const stored = storedHistory(await directoryEntry(id)).history;
+  check('the sponsor\'s change is in the history with both names',
+    function () {
+      const event = stored.filter(function (row) {
+        return row.kind === 'reassign-sponsor';
+      })[0];
+      assert.ok(event && event.from.indexOf(ALICE) >= 0 &&
+        event.to.indexOf(BOB) >= 0, JSON.stringify(stored).slice(0, 500));
+    });
+  log.debug('Leaving stewards().');
+}
+
+// WHAT A LIFECYCLE ACT STORES on the delegations and the credentials.
+async function cascades() {
+  log.debug('Entering cascades().');
+  const sponsor = await dnOf(BOB);
+  const id = await fresh('cascade ' + STAMP);
+  const below = await fresh('below ' + STAMP);
+  await act('activate', { id: id });
+  await act('activate', { id: below });
+  const issued = await act('issueCredential', { id: id, kind: 'spiffe',
+    ref: 'spiffe://example.test/cascade/' + STAMP });
+  const credential = issued.body.agent.credentials[0].id;
+  const parent = await delegation(id, sponsor, { depth: 2,
+    delegates: ['urn:uuid:' + below] });
+  const childBody = { delegator: 'urn:uuid:' + id,
+    delegate: 'urn:uuid:' + below, sponsor: sponsor, parent: parent,
+    scopes: ['agt.read'], audiences: ['https://agt.example.com'],
+    resources: ['https://agt.example.com'],
+    expiresAt: '2098-01-01T00:00:00Z', depth: 1 };
+  const child = (await kit.admin(site(), '/agent-delegations/grant',
+    childBody)).relationship.id;
+  const states = async function () {
+    const agent = (await one(id)).body.agent;
+    return [agent.lifecycle, agent.credentials.filter(function (row) {
+      return row.id === credential;
+    })[0].status, (await relationship(parent)).status].join(' ');
+  };
+  await act('suspend', { id: id });
+  const suspended = await states();
+  await act('resume', { id: id });
+  const resumed = await states();
+  check('suspending stores the delegation and the credential suspended, ' +
+    'and resuming the agent resumes neither', function () {
+    assert.ok(/^suspended \S+ suspended$/.test(suspended), suspended);
+    assert.notStrictEqual(suspended.split(' ')[1], 'active');
+    assert.strictEqual(resumed, suspended.replace('suspended', 'active'));
+  });
+  await kit.admin(site(), '/agent-delegations/resume', { id: parent });
+  await act('activateCredential', { id: id, credential: credential });
+  const explicit = await states();
+  check('each is brought back by an act of its own', function () {
+    assert.strictEqual(explicit, 'active active active');
+  });
+  await act('restrict', { id: id });
+  const further = await call('POST', '/admin-api/agent-delegations/grant',
+    Object.assign({}, childBody, { scopes: ['agt.read'] }));
+  check('a restricted agent delegates no further', function () {
+    noCode(further.text);
+    assert.strictEqual(further.status, HttpStatus.BAD_REQUEST,
+      further.text.slice(0, 300));
+  });
+  await act('revoke', { id: id });
+  const ended = [(await relationship(parent)).status,
+    (await relationship(child)).status];
+  const again = await act('activate', { id: id });
+  check('revoking stores the delegation revoked and the one below it, and ' +
+    'the agent never comes back', function () {
+    assert.deepStrictEqual(ended, ['revoked', 'revoked']);
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST,
+      again.text.slice(0, 300));
+  });
+  const rows = await call('GET', '/admin-api/audit?per=50&action=' +
+    'agent.delegation.cascaded&q=' + encodeURIComponent(parent));
+  check('each delegation the agent\'s act changed has an audit row',
+    function () {
+      const found = rows.body.rows || rows.body.events || [];
+      assert.ok(found.length >= 2, rows.text.slice(0, 400));
+    });
+  for (const row of [['terminate', 'revoked'], ['expire', 'suspended']]) {
+    const other = await fresh(row[0] + ' cascade ' + STAMP);
+    await act('activate', { id: other });
+    const held = await delegation(other, sponsor);
+    await act(row[0], { id: other });
+    const status = (await relationship(held)).status;
+    check(row[0] + ' stores the delegation ' + row[1], function () {
+      assert.strictEqual(status, row[1]);
+    });
+  }
+  log.debug('Leaving cascades().');
+}
+
+// A SPONSOR WHO GOES, AND A SPONSOR WHO GAINS A ROLE.
+async function sponsors() {
+  log.debug('Entering sponsors().');
+  for (const how of ['disable', 'delete']) {
+    const name = ('agtsp' + how.slice(0, 3) + STAMP).slice(0, 32);
+    await person(name);
+    const dn = await dnOf(name);
+    const id = await fresh('sponsor ' + how + ' ' + STAMP);
+    await act('activate', { id: id });
+    const theirs = await delegation(id, dn);
+    const other = await fresh('other sponsor ' + how + ' ' + STAMP);
+    await act('activate', { id: other });
+    const kept = await delegation(other, await dnOf(BOB));
+    const role = 'agt-role-' + how + '-' + STAMP;
+    const before = await relationship(theirs);
+    await kit.admin(site(), '/roles/create-role', { role: role });
+    await kit.admin(site(), '/roles/add-member', { role: role, kind: 'user',
+      member: name });
+    await kit.admin(site(), '/roles/add-member', { role: role, kind: 'user',
+      member: ALICE });
+    const after = await relationship(theirs);
+    check('a role given to the owner and the sponsor changes no delegation',
+      function () {
+        ['scopes', 'audiences', 'resources', 'status'].forEach(
+          function (key) {
+            assert.deepStrictEqual(after[key], before[key], key);
+          });
+      });
+    await kit.admin(site(), '/users/' + how, { user: name });
+    let states = [];
+    for (let i = 0; i < 20 && states[0] !== 'suspended'; i += 1) {
+      states = [(await relationship(theirs)).status,
+        (await relationship(kept)).status];
+      if (states[0] !== 'suspended') {
+        await new Promise(function (resolve) {
+          setTimeout(resolve, 250);
+        });
+      }
+    }
+    check('to ' + how + ' the sponsor suspends the delegation naming them ' +
+      'and no other', function () {
+      assert.deepStrictEqual(states, ['suspended', 'active']);
+    });
+    if (how === 'disable') {
+      await kit.admin(site(), '/users/enable', { user: name });
+      const enabled = (await relationship(theirs)).status;
+      check('and enabling them again resumes nothing', function () {
+        assert.strictEqual(enabled, 'suspended');
+      });
+    }
+  }
+  log.debug('Leaving sponsors().');
+}
+
+// Realm A's id offered to every write in realm B, where an agent of the
+// same display name lives.
+async function otherRealmWrites(agentId) {
+  log.debug('Entering otherRealmWrites().');
+  const before = (await one(agentId)).body.agent;
+  const saved = prefix;
+  prefix = '/realm/' + REALM_B;
+  const answers = [];
+  for (const row of [['update', { owner: BOB }], ['activate', {}],
+    ['suspend', {}], ['revoke', {}], ['terminate', {}],
+    ['issueCredential', { kind: 'spiffe',
+      ref: 'spiffe://example.test/b/' + STAMP }]]) {
+    answers.push([row[0], await act(row[0], Object.assign({ id: agentId },
+      row[1]))]);
+  }
+  prefix = saved;
+  const after = (await one(agentId)).body.agent;
+  check('realm B refuses every write to realm A\'s agent', function () {
+    answers.forEach(function (row) {
+      assert.ok(row[1].status === HttpStatus.BAD_REQUEST ||
+        row[1].status === HttpStatus.NOT_FOUND,
+      row[0] + ' ' + row[1].status + ' ' + row[1].text.slice(0, 200));
+      assert.notStrictEqual(row[1].body && row[1].body.ok, true);
+    });
+    assert.deepStrictEqual(after, before);
+  });
+  log.debug('Leaving otherRealmWrites().');
+}
+
+// A THOUSAND IN ONE REALM. The last ones are registered, read and moved in
+// about the time the first ones were: an act that listed the register would
+// grow with it.
+async function thousand() {
+  log.debug('Entering thousand().');
+  const total = 1000;
+  const at = 20;
+  const ids = [];
+  const started = Date.now();
+  for (let i = 0; i < total; i += at) {
+    const made = await Promise.all(Array.from({ length: at },
+      function (_none, n) {
+        return act('create', Object.assign(people(), {
+          purpose: 'many ' + (i + n) + ' ' + STAMP }));
+      }));
+    made.forEach(function (answer) {
+      assert.strictEqual(answer.status, HttpStatus.OK,
+        answer.text.slice(0, 300));
+      ids.push(answer.body.agent.id);
+    });
+  }
+  const tookMs = Date.now() - started;
+  const last = ids[ids.length - 1];
+  const from = Date.now();
+  const read = await one(last);
+  const active = await act('activate', { id: last });
+  const actsMs = Date.now() - from;
+  log.info('  ' + total + ' agents in ' + tookMs + ' ms; then a read and ' +
+    'an activation in ' + actsMs + ' ms');
+  check('a thousand agents are registered, and the last is read and ' +
+    'activated', function () {
+    assert.strictEqual(new Set(ids).size, total);
+    assert.strictEqual(read.body.agent.purpose,
+      'many ' + (total - 1) + ' ' + STAMP);
+    assert.strictEqual(active.body.agent.lifecycle, 'active');
+  });
+  log.debug('Leaving thousand().');
 }
 
 async function main() {
@@ -1426,8 +1791,14 @@ async function main() {
   await otherPrincipals();
   await otherRealm(hostId, 'Shared ' + STAMP);
   await laterLife();
+  await everyAct(hostId);
+  await stewards();
+  await cascades();
+  await sponsors();
+  await otherRealmWrites(hostId);
+  await thousand();
 
-  assert.ok(checks >= 38, 'only ' + checks + ' checks ran');
+  assert.ok(checks >= 70, 'only ' + checks + ' checks ran');
   log.info('sts_agent_identity: ' + checks + ' check(s) passed.');
   log.debug('Leaving main().');
 }

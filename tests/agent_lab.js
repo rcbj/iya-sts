@@ -22,23 +22,22 @@
 delete process.env.CONFIG_FILE;
 
 const lab = require('../companion/agent_lab');
-const errorCodes = require('../common/error_codes');
 
 const log = require('bunyan').createLogger({
   name: 'agent_lab',
   level: process.env.LOG_LEVEL || 'info'
 });
 
-const EMPTY = 'STS-AGENT-0290';
-const UNKNOWN = 'STS-AGENT-0291';
-const TOKEN = 'STS-AGENT-0292';
-const RELATIONSHIP = 'STS-AGENT-0293';
-const PERMIT = 'STS-AGENT-0294';
-const GRANT = 'STS-AGENT-0295';
-const MCP = 'STS-AGENT-0296';
-const LLM = 'STS-AGENT-0297';
-const NETWORK = 'STS-AGENT-0298';
-const CONTAINER = 'STS-AGENT-0299';
+const EMPTY = 'empty';
+const UNKNOWN = 'unknown';
+const TOKEN = 'token';
+const RELATIONSHIP = 'relationship';
+const PERMIT = 'permit';
+const GRANT = 'grant';
+const MCP = 'mcp';
+const LLM = 'llm';
+const NETWORK = 'network';
+const CONTAINER = 'container';
 
 const EMPTY_SENTENCE = 'Name a script.';
 const UNKNOWN_SENTENCE = 'That script is not one of the fixed scripts.';
@@ -67,7 +66,7 @@ const HEADER = 'Bearer header-human';
 
 function codeOf(result) {
   log.debug('Entering codeOf().');
-  const code = errorCodes.codeOf(result);
+  const code = (result && result.refusal) || '';
   log.debug('Leaving codeOf().');
   return code;
 }
@@ -509,9 +508,8 @@ function requires(t) {
       network = true;
     }
   }
-  t.check(ids.length === 2 && network === false,
-    '7. the lab requires the companion logger and the error codes, ' +
-      'not the network',
+  t.check(ids.length === 1 && network === false,
+    '7. the lab requires the companion logger and nothing else',
     ids.join(', '));
   log.debug('Leaving requires().');
 }

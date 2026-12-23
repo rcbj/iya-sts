@@ -110,6 +110,8 @@ function xacmlOwners(suffixes) {
 }
 
 const BUILT = {
+  // ---- common/agents.ts: the register's one audit helper, `recorded()`.
+  'common/agents.ts|action': { via: { call: 'this.recorded', arg: 0 } },
   // ---- admin-core
   // The local `audited(name, …)` of credentialAdminAction() and the local
   // `audit(name, …)` of the passkey upgrade.

@@ -41,7 +41,10 @@
 // THE OWNER AND THE SPONSOR ARE A PERSON, A GROUP, OR AN APPLICATION
 // in this realm. An agent does not own or sponsor an agent, including
 // itself, and the agents container does not either. The same principal
-// may be both. The actor is the subject of the token the gate
+// may be both. The owner and the operators reach their agent with
+// `owner:write` (#607's owner rule, `common/ownership.ts`), and an
+// operator changes none of the owner, the sponsor and the operators.
+// The actor is the subject of the token the gate
 // verified, never a field of the body. An agent does not administer
 // the register. The caller is an agent when a distinguished name is
 // under ou=agents, when the name or the subject is urn:uuid: of an
@@ -149,6 +152,13 @@ interface Actor {
   // The management API sets it from admin:write. A string actor has
   // none, so the operator gate does not treat that actor as one.
   administrator?: boolean;
+  // Admitted by owning or operating the agent, not by admin:write.
+  steward?: boolean;
+  // Every other party the caller's token names: each `act.sub`, and the
+  // agent a delegated token carries. An agent among them is an agent
+  // calling, whoever the token's subject is. A pair is a party another
+  // issuer named.
+  parties?: (string | Pair)[];
 }
 
 interface CredEvent {
@@ -166,6 +176,15 @@ interface Cred {
   status: string;
   rotatedFrom: string;
   history: CredEvent[];
+  // An outside platform's workload only: who named it, and the name.
+  issuer?: string;
+  subject?: string;
+}
+
+// A name and who gave it: what an outside issuer calls a workload.
+interface Pair {
+  issuer: string;
+  subject: string;
 }
 
 interface Attestation {
@@ -184,6 +203,7 @@ interface Bundle {
 interface RefOk {
   ok: true;
   ref: string;
+  pair?: Pair;
 }
 
 interface RefNo {
@@ -208,7 +228,9 @@ const CREDENTIAL_ACTS = ['issueCredential', 'rotateCredential',
 const ACTIONS = ['create', 'update', 'activate', 'suspend', 'resume',
   'restrict', 'expire', 'revoke', 'terminate'].concat(CREDENTIAL_ACTS);
 
-const KINDS = ['oauth-client', 'certificate', 'spiffe'];
+const KINDS = ['oauth-client', 'certificate', 'spiffe', 'workload'];
+// A credential whose subject means something only under its issuer.
+const OUTSIDE = 'workload';
 
 const CERT_REF = /^certificate-sha256:[0-9a-f]{64}$/;
 
@@ -229,8 +251,10 @@ const NEXT: Record<string, Record<string, string>> = {
     terminate: 'terminated' },
   active: { suspend: 'suspended', restrict: 'restricted',
     revoke: 'revoked', expire: 'expired', terminate: 'terminated' },
-  suspended: { resume: 'active', revoke: 'revoked', expire: 'expired',
-    terminate: 'terminated' },
+  // Suspending again is how an act whose delegations could not all be
+  // stored suspended (STS-AGENT-0373) is finished.
+  suspended: { suspend: 'suspended', resume: 'active', revoke: 'revoked',
+    expire: 'expired', terminate: 'terminated' },
   restricted: { resume: 'active', revoke: 'revoked', expire: 'expired',
     terminate: 'terminated' },
   revoked: { expire: 'expired', revoke: 'revoked',
@@ -314,9 +338,35 @@ const UNREADABLE_CODE = 'STS-AGENT-0350';
 // The index's kind for an attestation digest, which is no credential kind.
 const DIGEST_SLOT = 'attestation-digest';
 
+// The index's kind for the owner and the operators, which is how a person
+// is told they own an agent without the register being read.
+const STEWARD_SLOT = 'steward';
+
+const NOT_STEWARDS = 'Only an administrator may bind that credential, ' +
+  'except an OAuth client whose application you own.';
+
+const INTERNAL_CLIENT = 'This service\'s own application is not an ' +
+  'agent\'s credential.';
+
+const NOT_CASCADED = 'its delegations or its sessions could not all be ' +
+  'ended. Do the same act again to finish it.';
+
+const NOT_RESUMED = 'The agent is still suspended: its delegations could ' +
+  'not all be stored suspended first.';
+
+const STALE_USE = 'The agent has no current attestation.';
+
 const REGISTER_UNREADABLE = 'The agent register could not be read.';
 
 const DIGEST = /^[0-9a-f]{64}$/;
+
+// A distinguished name as it is compared: case and the spaces around a comma
+// do not matter. `common/ownership.ts`'s rule, which loads after this one.
+const dnKey = function (dn: string): string {
+  helpers.log.debug("Entering dnKey().");
+  helpers.log.debug("Leaving dnKey().");
+  return String(dn || '').toLowerCase().replace(/\s*,\s*/g, ',').trim();
+};
 
 /**
  * The agent register: one directory entry under `ou=agents` per agent.
@@ -1027,10 +1077,10 @@ class Agents {
   }
 
   /**
-   * Whether this actor is an operator of the agent and is not its
-   * owner. A realm administrator is not held to the operator gate,
-   * including one who is also listed as an operator. A subject that
-   * is not a person is not an operator.
+   * Whether this actor is held to what an operator may do: they operate the
+   * agent and do not own it. A realm administrator is not, one who is also
+   * listed as an operator included. The owner may be a group, so the groups
+   * the person is in are asked too; a steward who is neither is held to it.
    *
    * @param actor - the token's subject
    * @param held - the agent
@@ -1043,13 +1093,13 @@ class Agents {
       log.debug("Leaving Agents.operatorOnly(). Administrator.");
       return false;
     }
-    const found = this.person(actor.name);
-    let yes = false;
-    if (found.kind === 'person' && found.dn &&
-        found.dn !== held.owner &&
-        held.operators.indexOf(found.dn) >= 0) {
-      yes = true;
-    }
+    const ownership = require('./ownership');
+    const keys: string[] = ownership.identityOf(actor.name).keys;
+    const mine = function (dn: string): boolean {
+      return keys.indexOf(ownership.dnKey(dn)) >= 0;
+    };
+    const yes = !mine(held.owner) &&
+      (actor.steward === true || held.operators.some(mine));
     log.debug("Leaving Agents.operatorOnly(). " + yes);
     return yes;
   }
@@ -1348,9 +1398,58 @@ class Agents {
       return Agents.slotOf(cred.kind, cred.ref);
     }).concat(bundle.attestations.map(function (att: Attestation): string {
       return Agents.slotOf(DIGEST_SLOT, att.digest);
+    })).concat(this.stewardsOf(held).map(function (dn: string): string {
+      return Agents.slotOf(STEWARD_SLOT, dnKey(dn));
     }));
     log.debug("Leaving Agents.recordedSlots(). " + slots.length);
     return { slots: slots };
+  }
+
+  /**
+   * Who may administer this agent besides an administrator: its owner and
+   * its operators.
+   *
+   * @param held - the agent
+   * @returns their distinguished names
+   */
+  private stewardsOf(held: Held): string[] {
+    const { log } = this.deps;
+    log.debug("Entering Agents.stewardsOf().");
+    log.debug("Leaving Agents.stewardsOf().");
+    return [held.owner].concat(held.operators).filter(Boolean);
+  }
+
+  /**
+   * An agent's ownership, for `common/ownership.ts`: the owners it answers
+   * are the owner and the operators, and what an operator may not do is
+   * this register's own rule (`operatorOnly()`).
+   *
+   * @param id - the agent's id
+   * @returns `{ id, dn, owners }`, or null when there is no such agent
+   */
+  ownership(id: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.ownership().");
+    const held = this.one(String(id || ''));
+    log.debug("Leaving Agents.ownership(). " + !!held);
+    return held ? { id: held.identifier, dn: held.dn,
+      owners: this.stewardsOf(held) } : null;
+  }
+
+  /**
+   * Whether any of these distinguished names owns or operates an agent,
+   * from the directory's index.
+   *
+   * @param dns - a person's distinguished name and their groups'
+   * @returns whether one does
+   */
+  ownsAny(dns: string[]): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.ownsAny().");
+    const yes = dns.some((dn) =>
+      this.holders(STEWARD_SLOT, dnKey(dn)).length > 0);
+    log.debug("Leaving Agents.ownsAny(). " + yes);
+    return yes;
   }
 
   /**
@@ -1364,6 +1463,31 @@ class Agents {
     helpers.log.debug("Entering Agents.slotOf().");
     helpers.log.debug("Leaving Agents.slotOf().");
     return kind + '\u0000' + ref;
+  }
+
+  /**
+   * An outside platform's workload as ONE reference (#3028).
+   *
+   * `sub` is unique only under the issuer that minted it
+   * (draft-carleton-workload-authz-grant-02 section 4), so the two are one
+   * name. It is a JSON array and not the two joined: no separator can be
+   * kept out of both, and quoting leaves one reading. Nothing is trimmed or
+   * folded, because both are compared as exact strings.
+   *
+   * THE MIDDLE MEMBER IS THE TENANT'S, and is empty today. Where one issuer
+   * serves several tenants the namespace is the REGISTRATION, the issuer
+   * and the value of the claim that tells its tenants apart (section 6.3),
+   * and that value goes there. A reference stored without one stays what it
+   * is: the issuer whole.
+   *
+   * @param issuer - the issuer identifier
+   * @param subject - the subject under it
+   * @returns the reference
+   */
+  static pairRef(issuer: string, subject: string): string {
+    helpers.log.debug("Entering Agents.pairRef().");
+    helpers.log.debug("Leaving Agents.pairRef().");
+    return JSON.stringify([issuer, '', subject]);
   }
 
   /**
@@ -1628,75 +1752,83 @@ class Agents {
    * Whether this actor is an agent and therefore does not administer
    * the register.
    *
-   * A distinguished name under ou=agents is one. So is `urn:uuid:` of
-   * an agent's id, the id itself in the name, a client id stored as
-   * an OAuth credential, and a SPIFFE ID stored as a SPIFFE
-   * credential. A bare username is not an agent. An application whose
-   * client id is stored on no agent is not one. A client id is never
-   * read as an agent id. An empty name is nobody.
+   * EVERY PARTY THE TOKEN NAMES IS ASKED, not its subject alone: an agent
+   * acting for the person who owns it presents a token whose subject is
+   * that person, and is an agent still. A client id is matched only as a
+   * stored OAuth credential and is never read as an agent id. An empty
+   * name is nobody.
    *
-   * @param actor - the token's subject
+   * @param actor - the token's subject, client and other parties
    * @returns true when the act is refused
    */
   actorIsAgent(actor: Actor): boolean {
     const { log } = this.deps;
     log.debug("Entering Agents.actorIsAgent().");
-    let yes = false;
-    if (this.person(actor.name).kind === 'agent') {
-      yes = true;
-    }
-    if (!yes && this.person(actor.sub).kind === 'agent') {
-      yes = true;
-    }
-    const prefix = 'urn:uuid:';
-    if (!yes && actor.name.indexOf(prefix) === 0 &&
-        this.one(actor.name.slice(prefix.length))) {
-      yes = true;
-    }
-    if (!yes && actor.sub.indexOf(prefix) === 0 &&
-        this.one(actor.sub.slice(prefix.length))) {
-      yes = true;
-    }
-    if (!yes && actor.name && this.one(actor.name)) {
-      yes = true;
-    }
-    if (!yes && actor.clientId &&
-        this.credentialHeld('oauth-client', actor.clientId)) {
-      yes = true;
-    }
-    const spiffe = yes ? '' : this.spiffeSubject(actor);
-    if (!yes && spiffe && this.credentialHeld('spiffe', spiffe)) {
-      yes = true;
-    }
+    const named: (string | Pair)[] = [actor.name, actor.sub];
+    const yes = named.concat(actor.parties || [])
+      .some((party) => this.partyIsAgent(party)) ||
+      (!!actor.clientId &&
+        this.credentialHeld('oauth-client', actor.clientId));
     log.debug("Leaving Agents.actorIsAgent(). " + yes);
     return yes;
   }
 
   /**
-   * The SPIFFE ID this actor presents, or empty.
+   * Whether one name a token carries is an agent: a distinguished name
+   * under ou=agents, `urn:uuid:` of an agent's id, the id itself, a stored
+   * SPIFFE ID, or `urn:sts:client:` of a stored OAuth client. A bare
+   * username is not one. A name another issuer gave is an agent when the
+   * pair of issuer and subject is stored.
    *
-   * The name and the subject are tried. The stored form is the
-   * parsed identifier, which is what a credential records.
+   * @param party - the name
+   * @returns whether it is an agent
+   */
+  private partyIsAgent(party: string | Pair): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.partyIsAgent().");
+    if (typeof party === 'object') {
+      // Another issuer's name is asked with its issuer and never alone.
+      const outside = this.credentialHeld(OUTSIDE,
+        Agents.pairRef(party.issuer, party.subject));
+      log.debug("Leaving Agents.partyIsAgent(). A pair: " + outside);
+      return outside;
+    }
+    const text = String(party || '').trim();
+    const after = function (prefix: string): string {
+      return text.toLowerCase().indexOf(prefix) === 0 ?
+        text.slice(prefix.length) : '';
+    };
+    const client = after('urn:sts:client:');
+    const uuid = after('urn:uuid:').toLowerCase();
+    const parsed = after('spiffe://') ? spiffeId.parse(text) : null;
+    const yes = !!text && (this.person(text).kind === 'agent' ||
+      !!this.one(uuid || text) ||
+      (!!client && this.credentialHeld('oauth-client', client)) ||
+      (!!parsed && parsed.ok === true &&
+        this.credentialHeld('spiffe', String(parsed.id))));
+    log.debug("Leaving Agents.partyIsAgent(). " + yes);
+    return yes;
+  }
+
+  /**
+   * The SPIFFE ID this actor presents, canonical, or empty. SCIM's own
+   * guard (`scim/scim.ts` `callerIsAgent()`) asks it.
    *
    * @param actor - the token's subject
-   * @returns the canonical SPIFFE ID, or empty
+   * @returns the SPIFFE ID, or empty
    */
-  spiffeSubject(actor: Actor): string {
+  spiffeSubject(actor: { name: string, sub: string }): string {
     const { log } = this.deps;
     log.debug("Entering Agents.spiffeSubject().");
-    const candidates = [actor.name, actor.sub];
     let found = '';
-    candidates.forEach(function (raw: string): void {
-      if (found || raw.indexOf('spiffe://') !== 0) {
-        return;
-      }
-      const parsed = spiffeId.parse(raw);
+    [actor.name, actor.sub].forEach(function (raw: string): void {
+      const parsed = found || raw.indexOf('spiffe://') !== 0 ? null :
+        spiffeId.parse(raw);
       if (parsed && parsed.ok && parsed.id) {
         found = String(parsed.id);
       }
     });
-    log.debug("Leaving Agents.spiffeSubject(). " +
-      (found ? 'A SPIFFE ID.' : 'None.'));
+    log.debug("Leaving Agents.spiffeSubject(). " + !!found);
     return found;
   }
 
@@ -1772,6 +1904,8 @@ class Agents {
     let rawSub = '';
     let rawClient = '';
     let administrator = false;
+    let steward = false;
+    let parties: (string | Pair)[] = [];
     if (actorIn && typeof actorIn === 'object' &&
         !Array.isArray(actorIn)) {
       const row: Json = actorIn;
@@ -1780,6 +1914,13 @@ class Agents {
       rawSub = String(row.sub == null ? '' : row.sub);
       rawClient = String(row.clientId == null ? '' : row.clientId);
       administrator = row.administrator === true;
+      steward = row.steward === true;
+      parties = (Array.isArray(row.parties) ? row.parties : []).map(
+        function (one: Json): string | Pair {
+          return one && typeof one === 'object' ?
+            { issuer: String(one.issuer), subject: String(one.subject) } :
+            String(one);
+        });
     } else {
       rawName = String(actorIn == null ? '' : actorIn);
     }
@@ -1788,7 +1929,9 @@ class Agents {
       kind: rawKind || 'person',
       sub: rawSub.trim().slice(0, 256),
       clientId: rawClient.trim().slice(0, 256),
-      administrator: administrator
+      administrator: administrator,
+      steward: steward,
+      parties: parties
     };
     const asked = String(action || '');
     const form = body && typeof body === 'object' ? body : {};
@@ -1942,7 +2085,7 @@ class Agents {
       log.debug("Leaving Agents.create(). Not stored.");
       return refused;
     }
-    this.recordLifecycle(id, '', 'pending', '');
+    this.recordLifecycle(id, '', 'pending', '', actor.name);
     this.noted(id, form, 'registered');
     const stored = this.one(id) || held;
     const out = {
@@ -2110,6 +2253,16 @@ class Agents {
           to: owner.dn
         });
     }
+    if (sponsor.dn !== held.sponsor) {
+      next.lifecycleChange = Agents.appendHistory(
+        next.lifecycleChange, {
+          kind: 'reassign-sponsor',
+          at: new Date().toISOString(),
+          actor: actor.name,
+          from: held.sponsor,
+          to: sponsor.dn
+        });
+    }
     if (!this.write(next)) {
       const refused = this.refuse('STS-AGENT-0006',
         'The agent could not be stored.');
@@ -2118,13 +2271,30 @@ class Agents {
     }
     const stored = this.one(held.identifier) || next;
     if (owner.dn !== held.owner) {
-      this.recordReassign(held.identifier, held.owner, owner.dn);
+      this.recordReassign('owner', held.identifier, held.owner, owner.dn,
+        actor.name);
       this.told('agent-owner-changed', next.dn, '', next.identifier,
         held.owner, owner.dn);
     }
     if (sponsor.dn !== held.sponsor) {
+      this.recordReassign('sponsor', held.identifier, held.sponsor,
+        sponsor.dn, actor.name);
       this.told('agent-sponsor-changed', next.dn, '',
         next.identifier, held.sponsor, sponsor.dn);
+    }
+    if (next.operators.join('\n') !== held.operators.join('\n')) {
+      this.recorded('agent.operators', held.identifier, actor.name,
+        'operators changed',
+        { previous: held.operators, next: next.operators });
+    }
+    const changed = ['displayName', 'purpose', 'description', 'expiresAt',
+      'capabilities'].filter(function (field): boolean {
+        return String((next as Json)[field]) !==
+          String((held as Json)[field]);
+      });
+    if (changed.length) {
+      this.recorded('agent.update', held.identifier, actor.name,
+        'changed ' + changed.join(', '), { changed: changed });
     }
     const out = {
       ok: true,
@@ -2200,6 +2370,15 @@ class Agents {
       }
       reason = read.value;
     }
+    // A RESUME FINISHES THE SUSPENSION FIRST. A delegation is active again
+    // when somebody resumes it and never because its agent was, and a
+    // suspension that could not reach the register left rows active.
+    if (action === 'resume' && stored === 'suspended' &&
+        !this.suspendDelegations(held.identifier, actor.name)) {
+      const refused = this.refuse('STS-AGENT-0373', NOT_RESUMED);
+      log.debug("Leaving Agents.move(). The suspension is unfinished.");
+      return refused;
+    }
     const cascaded = this.cascade(held, action, actor.name);
     if (Agents.isCascadeNo(cascaded)) {
       log.debug("Leaving Agents.move(). Credentials.");
@@ -2230,12 +2409,15 @@ class Agents {
       log.debug("Leaving Agents.move(). Not stored.");
       return refused;
     }
-    this.recordLifecycle(next.identifier, stored, target, reason);
-    if (action === 'suspend') {
-      this.suspendDelegations(next.identifier);
+    this.recordLifecycle(next.identifier, stored, target, reason, actor.name);
+    // An expired agent's rows are stored suspended: a delegation has no
+    // expired state of its own to store, and nothing resumes this agent.
+    let complete = true;
+    if (action === 'suspend' || action === 'expire') {
+      complete = this.suspendDelegations(next.identifier, actor.name);
     }
     if (action === 'revoke' || action === 'terminate') {
-      this.revokeDelegations(next.identifier);
+      complete = this.revokeDelegations(next.identifier, actor.name);
     }
     if (target === 'revoked' || target === 'terminated') {
       this.noted(next.identifier, form, 'destroyed');
@@ -2245,10 +2427,19 @@ class Agents {
     if (target === 'suspended' || target === 'restricted' ||
         target === 'expired' || target === 'revoked' ||
         target === 'terminated') {
-      this.endSessions(next.dn || next.identifier, target);
+      complete = this.endSessions(next.dn || next.identifier, target) &&
+        complete;
     }
     this.told(SIGNAL_OF[target] || '', next.dn, reason,
       next.identifier);
+    if (!complete) {
+      // The agent IS stored and is issued nothing. The answer is not a
+      // success, because a delegation may still be stored live.
+      const refused = this.refuse('STS-AGENT-0373', 'The agent is ' +
+        target + ', but ' + NOT_CASCADED);
+      log.debug("Leaving Agents.move(). Incomplete.");
+      return refused;
+    }
     const shown = this.one(held.identifier) || next;
     const out = {
       ok: true,
@@ -2383,7 +2574,11 @@ class Agents {
       return null;
     }
     const history: CredEvent[] = [];
-    let bad = false;
+    // The reference is derived from the pair, so a record where the two
+    // disagree names nobody and is not read.
+    let bad = row.kind === OUTSIDE && (typeof row.issuer !== 'string' ||
+      typeof row.subject !== 'string' ||
+      row.ref !== Agents.pairRef(row.issuer, row.subject));
     row.history.forEach(function (item: Json): void {
       const event = Agents.credEvent(item);
       if (!event) {
@@ -2396,10 +2591,14 @@ class Agents {
       helpers.log.debug("Leaving Agents.cred(). Bad history.");
       return null;
     }
-    const out = {
+    const out: Cred = {
       id: row.id, kind: row.kind, ref: row.ref, status: row.status,
       rotatedFrom: row.rotatedFrom, history: history
     };
+    if (row.kind === OUTSIDE) {
+      out.issuer = row.issuer;
+      out.subject = row.subject;
+    }
     helpers.log.debug("Leaving Agents.cred().");
     return out;
   }
@@ -2506,6 +2705,9 @@ class Agents {
           id: cred.id,
           kind: cred.kind,
           ref: cred.ref,
+          // Absent, and so not written, for every other kind.
+          issuer: cred.issuer,
+          subject: cred.subject,
           status: cred.status,
           rotatedFrom: cred.rotatedFrom,
           history: cred.history.map(function (event: CredEvent): Json {
@@ -2593,6 +2795,8 @@ class Agents {
         id: cred.id,
         kind: cred.kind,
         ref: cred.ref,
+        issuer: cred.issuer === undefined ? null : cred.issuer,
+        subject: cred.subject === undefined ? null : cred.subject,
         status: cred.status,
         rotatedFrom: cred.rotatedFrom || null,
         usable: Agents.usable(cred.status, effective),
@@ -2699,18 +2903,43 @@ class Agents {
    * The reference, canonical for a SPIFFE ID. An OAuth client is
    * checked against the application register only when recording one.
    *
+   * An outside platform's workload is named by an issuer and a subject and
+   * by no reference; every other kind by a reference alone.
+   *
    * @param kind - the kind
-   * @param raw - the sent reference
+   * @param form - the body: `ref`, or `issuer` and `subject`
    * @param checkClient - whether an OAuth client must exist
    * @returns the reference, or the sentence that refuses it
    */
-  reference(kind: string, raw: unknown,
+  reference(kind: string, form: Json,
       checkClient: boolean): RefOk | RefNo {
     const { log, properties, credentials } = this.deps;
     log.debug("Entering Agents.reference().");
     if (KINDS.indexOf(kind) < 0) {
       log.debug("Leaving Agents.reference(). Kind.");
       return { ok: false, sentence: 'The credential kind was rejected.' };
+    }
+    const sent = form || {};
+    const raw = sent.ref;
+    const given = function (value: unknown): boolean {
+      return value !== undefined && value !== null && value !== '';
+    };
+    if (kind === OUTSIDE) {
+      const bad = given(raw) || [sent.issuer, sent.subject].some(
+        function (value: unknown): boolean {
+          return typeof value !== 'string' || !value.trim() ||
+            value.length > properties.AGENT_TEXT_MAX || CONTROL.test(value);
+        });
+      log.debug("Leaving Agents.reference(). A pair: " + !bad);
+      return bad ? { ok: false, sentence: 'Name the workload by its ' +
+        'issuer and its subject.' } :
+        { ok: true, ref: Agents.pairRef(sent.issuer, sent.subject),
+          pair: { issuer: sent.issuer, subject: sent.subject } };
+    }
+    if (given(sent.issuer) || given(sent.subject)) {
+      log.debug("Leaving Agents.reference(). A pair for another kind.");
+      return { ok: false, sentence: 'Only a workload credential has an ' +
+        'issuer and a subject.' };
     }
     const text = String(raw == null ? '' : raw);
     if (text.length > properties.AGENT_TEXT_MAX || CONTROL.test(text)) {
@@ -2829,17 +3058,58 @@ class Agents {
   }
 
   /**
+   * Whether this actor may not bind this reference to an agent.
+   *
+   * A BINDING IS A CLAIM ON SOMEBODY'S CREDENTIAL: the client or the
+   * workload it names stops being ordinary and answers for the agent from
+   * then on, and stops working when the agent is suspended. So this
+   * service's own applications are never bound, and an owner or an operator
+   * who is no administrator binds only a client whose application they own
+   * and that is open to its owners.
+   *
+   * @param kind - the credential kind
+   * @param ref - the canonical reference
+   * @param actor - the token's subject
+   * @returns the refusal, or null
+   */
+  private bindingRefusal(kind: string, ref: string,
+      actor: Actor): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering Agents.bindingRefusal().");
+    let identifier = '';
+    if (kind === 'oauth-client') {
+      const applications = require('./applications');
+      const entry = applications.forClientId(ref) || applications.get(ref);
+      identifier = entry ? String(entry.identifier || '') : ref;
+      if (applications.isInternalIdentifier(identifier)) {
+        log.debug("Leaving Agents.bindingRefusal(). This service's own.");
+        return this.refuse('STS-AGENT-0371', INTERNAL_CLIENT);
+      }
+    }
+    let ok = actor.steward !== true;
+    if (!ok && identifier) {
+      const ownership = require('./ownership');
+      ok = ownership.owns(actor.name, 'application', identifier) &&
+        ownership.protectionOf('application', identifier).length === 0;
+    }
+    const out = ok ? null : this.refuse('STS-AGENT-0370', NOT_STEWARDS);
+    log.debug("Leaving Agents.bindingRefusal(). " + ok);
+    return out;
+  }
+
+  /**
    * Records a credential reference. The body's id is the agent. The
    * credential id is assigned here.
    *
    * @param held - the agent
    * @param form - the body
-   * @param actor - the token's subject
+   * @param who - the token's subject
    * @returns the result
    */
-  issue(held: Held, form: Json, actor: string): Json {
+  issue(held: Held, form: Json, who: Actor): Json {
     const { log, properties } = this.deps;
     log.debug("Entering Agents.issue().");
+    const actor = who.name;
     const bundle = Agents.bundle(held.records);
     if (!bundle) {
       const refused = this.refuse('STS-AGENT-0006',
@@ -2848,11 +3118,16 @@ class Agents {
       return refused;
     }
     const kind = String((form && form.kind) || '').trim();
-    const named = this.reference(kind, form && form.ref, true);
+    const named = this.reference(kind, form, true);
     if (Agents.isRefused(named)) {
       const refused = this.refuse('STS-AGENT-0009', named.sentence);
       log.debug("Leaving Agents.issue(). Reference.");
       return refused;
+    }
+    const kept = this.bindingRefusal(kind, named.ref, who);
+    if (kept) {
+      log.debug("Leaving Agents.issue(). Not this actor's to bind.");
+      return kept;
     }
     if (this.bound(kind, named.ref, '')) {
       const refused = this.refuse('STS-AGENT-0010',
@@ -2872,6 +3147,8 @@ class Agents {
       id: id,
       kind: kind,
       ref: named.ref,
+      issuer: named.pair && named.pair.issuer,
+      subject: named.pair && named.pair.subject,
       status: status,
       rotatedFrom: '',
       history: [Agents.event(actor, 'issue', '', status)]
@@ -2879,6 +3156,9 @@ class Agents {
     const done = this.commit(held, bundle,
       'The credential ' + id + ' was recorded.');
     if (done && done.ok === true) {
+      this.recorded('agent.credential', held.identifier, actor,
+        'credential issued', { act: 'issue', credential: id, kind: kind,
+          ref: named.ref, to: status });
       this.signal('credential-issued', held.identifier);
     }
     log.debug("Leaving Agents.issue(). " + id);
@@ -2892,12 +3172,13 @@ class Agents {
    *
    * @param held - the agent
    * @param form - the body
-   * @param actor - the token's subject
+   * @param who - the token's subject
    * @returns the result
    */
-  rotate(held: Held, form: Json, actor: string): Json {
+  rotate(held: Held, form: Json, who: Actor): Json {
     const { log, properties } = this.deps;
     log.debug("Entering Agents.rotate().");
+    const actor = who.name;
     const bundle = Agents.bundle(held.records);
     if (!bundle) {
       const refused = this.refuse('STS-AGENT-0006',
@@ -2917,11 +3198,16 @@ class Agents {
       log.debug("Leaving Agents.rotate(). Revoked.");
       return refused;
     }
-    const named = this.reference(current.kind, form && form.ref, true);
+    const named = this.reference(current.kind, form, true);
     if (Agents.isRefused(named)) {
       const refused = this.refuse('STS-AGENT-0009', named.sentence);
       log.debug("Leaving Agents.rotate(). Reference.");
       return refused;
+    }
+    const kept = this.bindingRefusal(current.kind, named.ref, who);
+    if (kept) {
+      log.debug("Leaving Agents.rotate(). Not this actor's to bind.");
+      return kept;
     }
     if (this.bound(current.kind, named.ref, current.id)) {
       const refused = this.refuse('STS-AGENT-0010',
@@ -2943,6 +3229,8 @@ class Agents {
       id: id,
       kind: current.kind,
       ref: named.ref,
+      issuer: named.pair && named.pair.issuer,
+      subject: named.pair && named.pair.subject,
       status: status,
       rotatedFrom: current.id,
       history: [Agents.event(actor, 'rotate', '', status)]
@@ -2950,6 +3238,10 @@ class Agents {
     const done = this.commit(held, bundle,
       'The credential ' + id + ' replaced ' + current.id + '.');
     if (done && done.ok === true) {
+      this.recorded('agent.credential', held.identifier, actor,
+        'credential rotated', { act: 'rotate', credential: id,
+          kind: current.kind, ref: named.ref, replaced: current.id,
+          to: status });
       this.signal('credential-rotated', held.identifier);
     }
     log.debug("Leaving Agents.rotate(). " + id);
@@ -3018,6 +3310,11 @@ class Agents {
     Agents.shift(current, to, act, actor, properties.AGENT_HISTORY_MAX);
     const done = this.commit(held, bundle,
       'The credential ' + current.id + ' is ' + to + '.');
+    if (done && done.ok === true) {
+      this.recorded('agent.credential', held.identifier, actor,
+        'credential ' + to, { act: act, credential: current.id,
+          kind: current.kind, ref: current.ref, from: from, to: to });
+    }
     if (done && done.ok === true && to === 'revoked') {
       this.told('agent-credential-revoked', held.dn, '', current.id);
     }
@@ -3096,7 +3393,8 @@ class Agents {
     const expiresAt = expiry.value;
     const digest = nodeCrypto.createHash('sha256')
       .update(material, 'utf8').digest('hex');
-    const done = this.storeDigest(held, current.id, digest, expiresAt);
+    const done = this.storeDigest(held, current.id, digest, expiresAt,
+      actor);
     log.debug("Leaving Agents.attest().");
     return done;
   }
@@ -3113,10 +3411,11 @@ class Agents {
    * @param credentialId - the SPIFFE credential
    * @param digest - the SHA-256 hex digest
    * @param expiresAt - when it stops counting
+   * @param actor - who presented it
    * @returns the result, or a promise of it once the claim is asked
    */
   storeDigest(held: Held, credentialId: string, digest: string,
-      expiresAt: string): Json {
+      expiresAt: string, actor: string): Json {
     const { log, properties } = this.deps;
     log.debug("Entering Agents.storeDigest().");
     const bundle = Agents.bundle(held.records);
@@ -3241,6 +3540,9 @@ class Agents {
         log.debug("Leaving Agents.storeDigest(). Not stored.");
         return refused;
       }
+      self.recorded('agent.attestation', held.identifier, actor,
+        'attestation recorded', { attestation: id, credential: current.id,
+          digest: hashed, expiresAt: expiry });
       log.debug("Leaving Agents.storeDigest(). " + id);
       return done;
     }).catch(function (e: Json): Json {
@@ -3276,7 +3578,8 @@ class Agents {
     const done = this.storeDigest(held,
       String(form.credential || '').trim(),
       String(form.digest || '').trim(),
-      String(form.expiresAt || '').trim());
+      String(form.expiresAt || '').trim(),
+      String(form.actor || require('./audit').currentActor() || ''));
     log.debug("Leaving Agents.recordDigest().");
     return done;
   }
@@ -3340,7 +3643,7 @@ class Agents {
     const { log } = this.deps;
     log.debug("Entering Agents.resolve().");
     const kind = String((form && form.kind) || '').trim();
-    const named = this.reference(kind, form && form.ref, false);
+    const named = this.reference(kind, form, false);
     if (Agents.isRefused(named)) {
       const refused = this.refuse('STS-AGENT-0009', named.sentence);
       log.debug("Leaving Agents.resolve(). Reference.");
@@ -3468,9 +3771,9 @@ class Agents {
     }
     let done: Json;
     if (action === 'issueCredential') {
-      done = this.issue(held, form, actor.name);
+      done = this.issue(held, form, actor);
     } else if (action === 'rotateCredential') {
-      done = this.rotate(held, form, actor.name);
+      done = this.rotate(held, form, actor);
     } else if (action === 'attestWorkload') {
       done = this.attest(held, form, actor.name);
     } else {
@@ -3592,74 +3895,158 @@ class Agents {
   }
 
   /**
-   * One successful lifecycle transition, including registration.
-   * The code is not on the row: the act succeeded.
+   * One audit row for an act already stored. Losing it does not undo the
+   * act.
+   *
+   * @param action - the audit action
+   * @param target - the agent, or the delegation
+   * @param actor - who acted
+   * @param summary - what changed
+   * @param detail - the values
+   * @param code - the failure's code, when it is one
+   */
+  private recorded(action: string, target: string, actor: string,
+      summary: string, detail: Json, code: string = ''): void {
+    const { log } = this.deps;
+    log.debug("Entering Agents.recorded(). " + action);
+    try {
+      require('./audit').audit({
+        protocol: 'Management API',
+        channel: 'https',
+        outcome: code ? 'error' : 'success',
+        // error-code: none — the caller's, empty for an act that succeeded
+        errorCode: code || undefined,
+        action: action,
+        actor: actor,
+        summary: summary,
+        target: target,
+        detail: detail
+      });
+    } catch (e) {
+      log.debug("Caught in Agents.recorded(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving Agents.recorded().");
+  }
+
+  /**
+   * One lifecycle transition, including registration.
    *
    * @param id - the agent
    * @param from - the lifecycle before, or empty on create
    * @param to - the lifecycle stored
    * @param reason - the reason, or empty
+   * @param actor - who acted
    */
   recordLifecycle(id: string, from: string, to: string,
-      reason: string): void {
+      reason: string, actor: string): void {
     const { log } = this.deps;
     log.debug("Entering Agents.recordLifecycle().");
-    try {
-      const audit = require('./audit');
-      const detail: Json = { from: from, to: to };
-      if (reason) {
-        detail.reason = reason;
-      }
-      audit.audit({
-        protocol: 'Management API',
-        channel: 'https',
-        outcome: 'success',
-        action: 'agent.lifecycle',
-        summary: (from || 'none') + ' to ' + to,
-        target: id,
-        detail: detail
-      });
-    } catch (e) {
-      // The entry is already stored. Losing the row is recorded
-      // here and does not undo the act.
-      log.debug("Caught in Agents.recordLifecycle(): " +
-        ((e && (e as Error).message) || e));
+    const detail: Json = { from: from, to: to };
+    if (reason) {
+      detail.reason = reason;
     }
+    this.recorded('agent.lifecycle', id, actor,
+      (from || 'none') + ' to ' + to, detail);
     log.debug("Leaving Agents.recordLifecycle().");
   }
 
   /**
-   * The owner was replaced. `previous` and `next` are distinguished
-   * names. The lifecycle row is a different act.
+   * The owner or the sponsor was replaced. `previous` and `next` are
+   * distinguished names. The lifecycle row is a different act.
    *
+   * @param which - `owner` or `sponsor`
    * @param id - the agent
-   * @param previous - the owner before
-   * @param next - the owner after
+   * @param previous - who it was
+   * @param next - who it is
+   * @param actor - who acted
    */
-  recordReassign(id: string, previous: string, next: string): void {
+  recordReassign(which: string, id: string, previous: string,
+      next: string, actor: string): void {
     const { log } = this.deps;
     log.debug("Entering Agents.recordReassign().");
-    try {
-      const audit = require('./audit');
-      audit.audit({
-        protocol: 'Management API',
-        channel: 'https',
-        outcome: 'success',
-        action: 'agent.reassign',
-        summary: 'owner reassigned',
-        target: id,
-        detail: { previous: previous, next: next }
-      });
-    } catch (e) {
-      log.debug("Caught in Agents.recordReassign(): " +
-        ((e && (e as Error).message) || e));
-    }
+    this.recorded('agent.reassign', id, actor, which + ' reassigned',
+      { which: which, previous: previous, next: next });
     log.debug("Leaving Agents.recordReassign().");
   }
 
   /**
+   * Stores one delegation suspended or revoked because of what happened to
+   * its agent or its sponsor, with the audit row and the signal of it. A
+   * row that could not be stored is an error row and an answer of false:
+   * it is still what it was, and the others are still tried.
+   *
+   * @param store - the write
+   * @param id - the delegation
+   * @param to - `suspended` or `revoked`
+   * @param because - the agent or the sponsor
+   * @param actor - who acted
+   * @returns whether it is stored
+   */
+  private cascaded(store: () => Json, id: string, to: string,
+      because: string, actor: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.cascaded(). " + to);
+    let ok = false;
+    try {
+      const done = store();
+      ok = !!done && done.ok === true;
+    } catch (e) {
+      log.debug("Caught in Agents.cascaded(): " +
+        ((e && (e as Error).message) || e));
+    }
+    if (ok) {
+      this.recorded('agent.delegation.cascaded', id, actor,
+        'delegation ' + to, { to: to, because: because });
+      this.signal('delegation-' + to, id);
+    } else {
+      this.cascadeFailed(id, to, because, actor);
+    }
+    log.debug("Leaving Agents.cascaded(). " + ok);
+    return ok;
+  }
+
+  /**
+   * A delegation, or the register of them, that a cascade could not store.
+   *
+   * @param id - the delegation, or empty when none could be read
+   * @param to - `suspended` or `revoked`
+   * @param because - the agent or the sponsor
+   * @param actor - who acted
+   */
+  private cascadeFailed(id: string, to: string, because: string,
+      actor: string): void {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering Agents.cascadeFailed().");
+    log.error(codes.tag('STS-AGENT-0373') + 'agents: ' +
+      (id ? 'the delegation ' + id : 'the delegations') + ' of ' + because +
+      ' could not be stored ' + to + '.');
+    this.recorded('agent.delegation.cascaded', id || because, actor,
+      'not stored ' + to, { to: to, because: because }, 'STS-AGENT-0373');
+    log.debug("Leaving Agents.cascadeFailed().");
+  }
+
+  /**
+   * The relationships of a register answer. One that could not be read is
+   * thrown, never read as no rows.
+   *
+   * @param listed - `delegatorsOf()`, `delegatesOf()` or `sponsoredBy()`
+   * @returns the relationships
+   */
+  private static relationshipsOf(listed: Json): Json[] {
+    helpers.log.debug("Entering Agents.relationshipsOf().");
+    if (!listed || listed.ok !== true ||
+        !Array.isArray(listed.relationships)) {
+      helpers.log.debug("Leaving Agents.relationshipsOf(). Unreadable.");
+      throw new Error('The delegation register could not be read.');
+    }
+    helpers.log.debug("Leaving Agents.relationshipsOf().");
+    return listed.relationships;
+  }
+
+  /**
    * Rows that name this agent as delegator or as delegate, once
-   * each. A missing relationships array is no rows. The lifecycle
+   * each. A register that cannot be read throws. The lifecycle
    * passes the entry's cn. party() does not read a bare uuid, so
    * the indexes are asked with that urn. namesAgent still sees the
    * cn. delegatorsOf's selection is not changed.
@@ -3675,14 +4062,13 @@ class Agents {
       asked = 'urn:uuid:' + asked.toLowerCase();
     }
     const found = [
-      (delegations.delegatorsOf(asked) || {}),
-      (delegations.delegatesOf(asked) || {})
+      Agents.relationshipsOf(delegations.delegatorsOf(asked)),
+      Agents.relationshipsOf(delegations.delegatesOf(asked))
     ];
     const rows: Json[] = [];
     const seen = new Set<string>();
     for (let a = 0; a < found.length; a++) {
-      const listed = found[a].relationships;
-      const rels = Array.isArray(listed) ? listed : [];
+      const rels = found[a];
       for (let i = 0; i < rels.length; i++) {
         const row = rels[i];
         if (!row || !row.id) {
@@ -3707,10 +4093,13 @@ class Agents {
    * the agent does not call resume here.
    *
    * @param agentId - the agent
+   * @param actor - who acted
+   * @returns whether every one of them is stored
    */
-  suspendDelegations(agentId: string): void {
+  suspendDelegations(agentId: string, actor: string): boolean {
     const { log } = this.deps;
     log.debug("Entering Agents.suspendDelegations().");
+    let complete = true;
     try {
       const delegations = require('./agent_delegations');
       const rows = Agents.rowsForAgent(delegations, agentId);
@@ -3728,18 +4117,20 @@ class Agents {
         if (!named) {
           return;
         }
-        const suspended = delegations.suspend(row.id);
-        if (suspended && suspended.ok === true) {
-          self.signal('delegation-suspended', String(row.id));
-        }
+        complete = self.cascaded(function (): Json {
+          return delegations.suspend(row.id);
+        }, String(row.id), 'suspended', agentId, actor) && complete;
       });
     } catch (e) {
       // The agent is already suspended. A delegation store that
       // cannot be read does not put the agent back.
       log.debug("Caught in Agents.suspendDelegations(): " +
         ((e && (e as Error).message) || e));
+      this.cascadeFailed('', 'suspended', agentId, actor);
+      complete = false;
     }
-    log.debug("Leaving Agents.suspendDelegations().");
+    log.debug("Leaving Agents.suspendDelegations(). " + complete);
+    return complete;
   }
 
   /**
@@ -3749,10 +4140,13 @@ class Agents {
    * to the children of that row.
    *
    * @param agentId - the agent
+   * @param actor - who acted
+   * @returns whether every one of them is stored
    */
-  revokeDelegations(agentId: string): void {
+  revokeDelegations(agentId: string, actor: string): boolean {
     const { log } = this.deps;
     log.debug("Entering Agents.revokeDelegations().");
+    let complete = true;
     try {
       const delegations = require('./agent_delegations');
       const rows = Agents.rowsForAgent(delegations, agentId);
@@ -3766,16 +4160,18 @@ class Agents {
         if (!named) {
           return;
         }
-        const revoked = delegations.revoke(row.id);
-        if (revoked && revoked.ok === true) {
-          self.signal('delegation-revoked', String(row.id));
-        }
+        complete = self.cascaded(function (): Json {
+          return delegations.revoke(row.id);
+        }, String(row.id), 'revoked', agentId, actor) && complete;
       });
     } catch (e) {
       log.debug("Caught in Agents.revokeDelegations(): " +
         ((e && (e as Error).message) || e));
+      this.cascadeFailed('', 'revoked', agentId, actor);
+      complete = false;
     }
-    log.debug("Leaving Agents.revokeDelegations().");
+    log.debug("Leaving Agents.revokeDelegations(). " + complete);
+    return complete;
   }
 
   /**
@@ -3786,15 +4182,17 @@ class Agents {
    *
    * @param agentDn - the agent's distinguished name, or its id
    * @param reason - the lifecycle just stored
+   * @returns whether the sessions could be reached
    */
-  endSessions(agentDn: string, reason: string): void {
+  endSessions(agentDn: string, reason: string): boolean {
     const { log } = this.deps;
     log.debug("Entering Agents.endSessions(). " + reason);
     const agentId = Agents.agentIdOf(agentDn);
     if (!agentId) {
       log.debug("Leaving Agents.endSessions(). No agent.");
-      return;
+      return true;
     }
+    let complete = true;
     try {
       const sessions = require('./agent_sessions');
       const listed = sessions.forAgent(agentId) || {};
@@ -3811,8 +4209,10 @@ class Agents {
       // ended stays listed; the next act tries again.
       log.debug("Caught in Agents.endSessions(): " +
         ((e && (e as Error).message) || e));
+      complete = false;
     }
-    log.debug("Leaving Agents.endSessions().");
+    log.debug("Leaving Agents.endSessions(). " + complete);
+    return complete;
   }
 
   /**
@@ -3898,8 +4298,47 @@ class Agents {
         row = null;
       }
     }
-    const out = ok ? null : this.refuse('STS-AGENT-0302', AGENT_NOT_ACTIVE);
-    log.debug("Leaving Agents.issuanceRefusal(). " + ok);
+    const out = ok ? this.attestationRefusal(agentId) :
+      this.refuse('STS-AGENT-0302', AGENT_NOT_ACTIVE);
+    log.debug("Leaving Agents.issuanceRefusal(). " + !out);
+    return out;
+  }
+
+  /**
+   * Whether the agent's workload evidence is too old for a use, or missing
+   * where this realm's security administrator requires it.
+   *
+   * With a digest stored, one of them must still be fresh, whatever the
+   * option says; with none stored the option decides. A digest of a revoked
+   * credential does not count as fresh. An option or a record that cannot
+   * be read refuses. The relationship is not changed by any of this.
+   *
+   * @param agentId - the agent using it, as a urn or a DN
+   * @returns the refusal, or null
+   */
+  attestationRefusal(agentId: unknown): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering Agents.attestationRefusal().");
+    let ok = false;
+    try {
+      const named = require('./agent_delegations').AgentDelegations
+        .party(agentId);
+      const held = named && named.kind === 'agent' ?
+        this.one(String(named.identity).slice('agent:'.length)) : null;
+      const bundle = held ? Agents.bundle(held.records) : null;
+      const now = Date.now();
+      ok = !!bundle && (bundle.attestations.length > 0 ?
+        bundle.credentials.some(function (cred: Cred): boolean {
+          return cred.status !== 'revoked' &&
+            Agents.currentDigest(bundle, cred.id, now);
+        }) : this.attestationRequired() === false);
+    } catch (e) {
+      log.debug("Caught in Agents.attestationRefusal(): " +
+        ((e && (e as Error).message) || e));
+      ok = false;
+    }
+    const out = ok ? null : this.refuse('STS-AGENT-0372', STALE_USE);
+    log.debug("Leaving Agents.attestationRefusal(). " + ok);
     return out;
   }
 
@@ -4124,6 +4563,36 @@ class Agents {
   }
 
   /**
+   * Whether a verified SPIFFE ID is this agent's workload: one ACTIVE
+   * credential of the agent, and of no other. It does not select the
+   * agent, and it is not authority. It throws where the register cannot
+   * say (`holders()`).
+   *
+   * @param agentId - the agent the client authenticated as, as a urn
+   * @param ref - the SPIFFE ID the SVID was verified to name
+   * @returns `{ ok: true, credential }`, or a refusal
+   */
+  workload(agentId: string, ref: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.workload().");
+    const answer = this.resolve({ kind: 'spiffe', ref: ref,
+      id: String(agentId || '').replace(/^urn:uuid:/i, '') || 'none' });
+    if (answer.ok !== true) {
+      log.debug("Leaving Agents.workload(). Not bound.");
+      return answer;
+    }
+    const credential = answer.agent.credentials.filter(
+      function (one: Json): boolean {
+        return one.kind === 'spiffe' && one.ref === ref &&
+          one.usable === true;
+      })[0];
+    const out = credential ? { ok: true, credential: credential.id } :
+      this.refuse('STS-AGENT-0015', NOT_USABLE);
+    log.debug("Leaving Agents.workload(). " + !!credential);
+    return out;
+  }
+
+  /**
    * A person entry was written. Disabling or deleting a sponsor
    * suspends every live delegation that names them as sponsor.
    * Re-enabling suspends nothing and resumes nothing. A uid change
@@ -4140,7 +4609,7 @@ class Agents {
       return;
     }
     if (change && change.deleted) {
-      this.sponsorWent(dn);
+      this.sponsorWent(dn, String(change.actor || ''));
       log.debug("Leaving Agents.sponsorChanged(). Deleted.");
       return;
     }
@@ -4159,7 +4628,7 @@ class Agents {
       return;
     }
     if (before.length === 0 && after.length > 0) {
-      this.sponsorWent(dn);
+      this.sponsorWent(dn, String(change.actor || ''));
       log.debug("Leaving Agents.sponsorChanged(). Locked.");
       return;
     }
@@ -4171,16 +4640,19 @@ class Agents {
    * The sponsor index is read. The register is not. A delegation
    * that only names them as delegator is not one. Nothing is resumed.
    *
+   * A person who was disabled or deleted, and a group or an application
+   * that was deleted: `ldap_server.js` says when.
+   *
    * @param dn - the sponsor's distinguished name
+   * @param by - who disabled or deleted them, when the caller knows
    */
-  sponsorWent(dn: string): void {
+  sponsorWent(dn: string, by?: string): void {
     const { log } = this.deps;
     log.debug("Entering Agents.sponsorWent().");
+    const actor = String(by || require('./audit').currentActor() || '');
     try {
       const delegations = require('./agent_delegations');
-      const listed = delegations.sponsoredBy(dn) || {};
-      const held = listed.relationships;
-      const rows = Array.isArray(held) ? held : [];
+      const rows = Agents.relationshipsOf(delegations.sponsoredBy(dn));
       const now = Date.now();
       const self = this;
       rows.forEach(function (row: Json): void {
@@ -4193,14 +4665,14 @@ class Agents {
         if (!Agents.sameSponsor(row.sponsor, dn)) {
           return;
         }
-        const suspended = delegations.suspend(row.id);
-        if (suspended && suspended.ok === true) {
-          self.signal('delegation-suspended', String(row.id));
-        }
+        self.cascaded(function (): Json {
+          return delegations.suspend(row.id);
+        }, String(row.id), 'suspended', dn, actor);
       });
     } catch (e) {
       log.debug("Caught in Agents.sponsorWent(): " +
         ((e && (e as Error).message) || e));
+      this.cascadeFailed('', 'suspended', dn, actor);
     }
     log.debug("Leaving Agents.sponsorWent().");
   }
@@ -4427,6 +4899,10 @@ export = {
   lifecycleOf: slot.forward('lifecycleOf'),
   partiesRefusal: slot.forward('partiesRefusal'),
   issuanceRefusal: slot.forward('issuanceRefusal'),
+  attestationRefusal: slot.forward('attestationRefusal'),
+  ownership: slot.forward('ownership'),
+  ownsAny: slot.forward('ownsAny'),
+  workload: slot.forward('workload'),
   oauthClientBlock: slot.forward('oauthClientBlock'),
   agentForOauthClient: slot.forward('agentForOauthClient'),
   sponsorChanged: slot.forward('sponsorChanged'),

@@ -4022,7 +4022,9 @@ an owner only by this rule.
 * the action (`urn:sts:xacml:admin-action`, on the ACTION) is on the list for
   the kind (`urn:sts:xacml:object-kind`) — a parameter per kind:
   `ownerRoleActions`, `ownerGroupActions`, `ownerServiceAccountActions`,
-  `ownerApplicationActions`;
+  `ownerApplicationActions`, `ownerAgentActions` (#3028; an agent's owners
+  AND its operators, and `common/agents.ts` refuses an operator the owner,
+  the sponsor and the operators);
 * `all-of-any` over `urn:sts:xacml:object-attribute` and
   `ownerApplicationAttributes`: every attribute an application act writes is
   one an owner may write (vacuous for an act that writes none);

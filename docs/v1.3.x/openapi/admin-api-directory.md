@@ -1947,10 +1947,12 @@ Scope: `admin:read`.
 | `agent.credentials[].history[].from` | string | yes |  |
 | `agent.credentials[].history[].to` | string | yes |  |
 | `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
 | `agent.credentials[].kind` | string | yes |  |
 | `agent.credentials[].ref` | string | yes |  |
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
@@ -1992,10 +1994,12 @@ Scope: `admin:read`.
 | `agents[].credentials[].history[].from` | string | yes |  |
 | `agents[].credentials[].history[].to` | string | yes |  |
 | `agents[].credentials[].id` | string | yes |  |
+| `agents[].credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
 | `agents[].credentials[].kind` | string | yes |  |
 | `agents[].credentials[].ref` | string | yes |  |
 | `agents[].credentials[].rotatedFrom` | string, or null | yes |  |
 | `agents[].credentials[].status` | string | yes |  |
+| `agents[].credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agents[].credentials[].usable` | boolean | yes |  |
 | `agents[].description` | string, or null | yes |  |
 | `agents[].displayName` | string, or null | yes |  |
@@ -2061,10 +2065,12 @@ Scope: `admin:read`.
 | `agent.credentials[].history[].from` | string | yes |  |
 | `agent.credentials[].history[].to` | string | yes |  |
 | `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
 | `agent.credentials[].kind` | string | yes |  |
 | `agent.credentials[].ref` | string | yes |  |
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
@@ -2128,7 +2134,8 @@ Scope: `admin:write`.
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
-| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
 | `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
@@ -2136,6 +2143,7 @@ Scope: `admin:write`.
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
 | `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
 
 **200**: The agent is active.
 
@@ -2163,10 +2171,12 @@ Scope: `admin:write`.
 | `agent.credentials[].history[].from` | string | yes |  |
 | `agent.credentials[].history[].to` | string | yes |  |
 | `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
 | `agent.credentials[].kind` | string | yes |  |
 | `agent.credentials[].ref` | string | yes |  |
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
@@ -2245,7 +2255,8 @@ Scope: `admin:write`.
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
-| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
 | `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
@@ -2253,6 +2264,7 @@ Scope: `admin:write`.
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
 | `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
 
 **200**: The credential is active.
 
@@ -2280,10 +2292,12 @@ Scope: `admin:write`.
 | `agent.credentials[].history[].from` | string | yes |  |
 | `agent.credentials[].history[].to` | string | yes |  |
 | `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
 | `agent.credentials[].kind` | string | yes |  |
 | `agent.credentials[].ref` | string | yes |  |
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
@@ -2362,7 +2376,8 @@ Scope: `admin:write`.
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
-| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
 | `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
@@ -2370,6 +2385,7 @@ Scope: `admin:write`.
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
 | `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
 
 **200**: The attestation digest was recorded.
 
@@ -2397,10 +2413,12 @@ Scope: `admin:write`.
 | `agent.credentials[].history[].from` | string | yes |  |
 | `agent.credentials[].history[].to` | string | yes |  |
 | `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
 | `agent.credentials[].kind` | string | yes |  |
 | `agent.credentials[].ref` | string | yes |  |
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
@@ -2479,7 +2497,8 @@ Scope: `admin:write`.
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
-| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
 | `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
@@ -2487,6 +2506,7 @@ Scope: `admin:write`.
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
 | `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
 
 **200**: The agent was registered and is pending.
 
@@ -2514,10 +2534,12 @@ Scope: `admin:write`.
 | `agent.credentials[].history[].from` | string | yes |  |
 | `agent.credentials[].history[].to` | string | yes |  |
 | `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
 | `agent.credentials[].kind` | string | yes |  |
 | `agent.credentials[].ref` | string | yes |  |
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
@@ -2596,7 +2618,8 @@ Scope: `admin:write`.
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
-| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
 | `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
@@ -2604,6 +2627,7 @@ Scope: `admin:write`.
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
 | `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
 
 **200**: The agent is expired.
 
@@ -2631,10 +2655,12 @@ Scope: `admin:write`.
 | `agent.credentials[].history[].from` | string | yes |  |
 | `agent.credentials[].history[].to` | string | yes |  |
 | `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
 | `agent.credentials[].kind` | string | yes |  |
 | `agent.credentials[].ref` | string | yes |  |
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
@@ -2687,7 +2713,7 @@ Scope: `admin:write`.
 
 **Record a credential reference on an agent (#3028)**
 
-Records a reference. The kind is `oauth-client`, `certificate` or `spiffe`. An OAuth client must already be an application in this realm. A certificate reference is `certificate-sha256:` and 64 lowercase hex digits; this act does not mint the certificate. A SPIFFE ID must name a workload and must not use the reserved path. A live reference is unique across the agents of this realm. The credential starts active only when the agent a reader sees is active or restricted. Otherwise it starts inactive and stays inactive until it is activated after the agent is. It confers no authority, and recording it issues no token. A use of a relationship that names the agent reads whether a stored credential is usable. An empty list is not a refusal. None usable means that relationship is not live, and the pair stays taken. The reference is not the actor of an exchange. A use also reads whether a stored attestation is fresh. An empty list is not a refusal. None fresh means that relationship is not live, and the pair stays taken. A fresh attestation confers no authority. A missing attestation is not mandatory.
+Records a reference. The kind is `oauth-client`, `certificate`, `spiffe` or `workload`. A `workload` is one an outside platform names: send its `issuer` and `subject` and no `ref`. The two together are the name, so one subject under two issuers is two workloads. An OAuth client must already be an application in this realm. A certificate reference is `certificate-sha256:` and 64 lowercase hex digits; this act does not mint the certificate. A SPIFFE ID must name a workload and must not use the reserved path. A live reference is unique across the agents of this realm. The credential starts active only when the agent a reader sees is active or restricted. Otherwise it starts inactive and stays inactive until it is activated after the agent is. It confers no authority, and recording it issues no token. A use of a relationship that names the agent reads whether a stored credential is usable. An empty list is not a refusal. None usable means that relationship is not live, and the pair stays taken. The reference is not the actor of an exchange. A use also reads whether a stored attestation is fresh. An empty list is not a refusal. None fresh means that relationship is not live, and the pair stays taken. A fresh attestation confers no authority. A missing attestation is not mandatory.
 
 **Mirrors** `POST /admin/agents` on the admin console.
 
@@ -2713,7 +2739,8 @@ Scope: `admin:write`.
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
-| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
 | `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
@@ -2721,6 +2748,7 @@ Scope: `admin:write`.
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
 | `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
 
 **200**: The credential was recorded.
 
@@ -2748,10 +2776,12 @@ Scope: `admin:write`.
 | `agent.credentials[].history[].from` | string | yes |  |
 | `agent.credentials[].history[].to` | string | yes |  |
 | `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
 | `agent.credentials[].kind` | string | yes |  |
 | `agent.credentials[].ref` | string | yes |  |
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
@@ -2830,7 +2860,8 @@ Scope: `admin:write`.
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
-| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
 | `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
@@ -2838,6 +2869,7 @@ Scope: `admin:write`.
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
 | `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
 
 **200**: The live reference names this agent.
 
@@ -2865,10 +2897,12 @@ Scope: `admin:write`.
 | `agent.credentials[].history[].from` | string | yes |  |
 | `agent.credentials[].history[].to` | string | yes |  |
 | `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
 | `agent.credentials[].kind` | string | yes |  |
 | `agent.credentials[].ref` | string | yes |  |
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
@@ -2947,7 +2981,8 @@ Scope: `admin:write`.
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
-| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
 | `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
@@ -2955,6 +2990,7 @@ Scope: `admin:write`.
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
 | `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
 
 **200**: The agent is restricted.
 
@@ -2982,10 +3018,12 @@ Scope: `admin:write`.
 | `agent.credentials[].history[].from` | string | yes |  |
 | `agent.credentials[].history[].to` | string | yes |  |
 | `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
 | `agent.credentials[].kind` | string | yes |  |
 | `agent.credentials[].ref` | string | yes |  |
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
@@ -3064,7 +3102,8 @@ Scope: `admin:write`.
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
-| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
 | `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
@@ -3072,6 +3111,7 @@ Scope: `admin:write`.
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
 | `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
 
 **200**: The agent is active.
 
@@ -3099,10 +3139,12 @@ Scope: `admin:write`.
 | `agent.credentials[].history[].from` | string | yes |  |
 | `agent.credentials[].history[].to` | string | yes |  |
 | `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
 | `agent.credentials[].kind` | string | yes |  |
 | `agent.credentials[].ref` | string | yes |  |
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
@@ -3181,7 +3223,8 @@ Scope: `admin:write`.
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
-| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
 | `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
@@ -3189,6 +3232,7 @@ Scope: `admin:write`.
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
 | `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
 
 **200**: The agent is revoked.
 
@@ -3216,10 +3260,12 @@ Scope: `admin:write`.
 | `agent.credentials[].history[].from` | string | yes |  |
 | `agent.credentials[].history[].to` | string | yes |  |
 | `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
 | `agent.credentials[].kind` | string | yes |  |
 | `agent.credentials[].ref` | string | yes |  |
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
@@ -3298,7 +3344,8 @@ Scope: `admin:write`.
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
-| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
 | `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
@@ -3306,6 +3353,7 @@ Scope: `admin:write`.
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
 | `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
 
 **200**: The credential is revoked.
 
@@ -3333,10 +3381,12 @@ Scope: `admin:write`.
 | `agent.credentials[].history[].from` | string | yes |  |
 | `agent.credentials[].history[].to` | string | yes |  |
 | `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
 | `agent.credentials[].kind` | string | yes |  |
 | `agent.credentials[].ref` | string | yes |  |
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
@@ -3415,7 +3465,8 @@ Scope: `admin:write`.
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
-| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
 | `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
@@ -3423,6 +3474,7 @@ Scope: `admin:write`.
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
 | `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
 
 **200**: The new credential replaced the old one.
 
@@ -3450,10 +3502,12 @@ Scope: `admin:write`.
 | `agent.credentials[].history[].from` | string | yes |  |
 | `agent.credentials[].history[].to` | string | yes |  |
 | `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
 | `agent.credentials[].kind` | string | yes |  |
 | `agent.credentials[].ref` | string | yes |  |
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
@@ -3532,7 +3586,8 @@ Scope: `admin:write`.
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
-| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
 | `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
@@ -3540,6 +3595,7 @@ Scope: `admin:write`.
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
 | `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
 
 **200**: The agent is suspended.
 
@@ -3567,10 +3623,12 @@ Scope: `admin:write`.
 | `agent.credentials[].history[].from` | string | yes |  |
 | `agent.credentials[].history[].to` | string | yes |  |
 | `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
 | `agent.credentials[].kind` | string | yes |  |
 | `agent.credentials[].ref` | string | yes |  |
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
@@ -3649,7 +3707,8 @@ Scope: `admin:write`.
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
-| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
 | `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
@@ -3657,6 +3716,7 @@ Scope: `admin:write`.
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
 | `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
 
 **200**: The credential is suspended.
 
@@ -3684,10 +3744,12 @@ Scope: `admin:write`.
 | `agent.credentials[].history[].from` | string | yes |  |
 | `agent.credentials[].history[].to` | string | yes |  |
 | `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
 | `agent.credentials[].kind` | string | yes |  |
 | `agent.credentials[].ref` | string | yes |  |
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
@@ -3766,7 +3828,8 @@ Scope: `admin:write`.
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
-| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
 | `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
@@ -3774,6 +3837,7 @@ Scope: `admin:write`.
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
 | `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
 
 **200**: The agent is terminated.
 
@@ -3801,10 +3865,12 @@ Scope: `admin:write`.
 | `agent.credentials[].history[].from` | string | yes |  |
 | `agent.credentials[].history[].to` | string | yes |  |
 | `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
 | `agent.credentials[].kind` | string | yes |  |
 | `agent.credentials[].ref` | string | yes |  |
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
@@ -3883,7 +3949,8 @@ Scope: `admin:write`.
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
 | `id` | string |  | The id this service assigned. Ignored on create. |
-| `kind` | string |  | The credential kind: oauth-client, certificate or spiffe. Ignored except when a credential is recorded or resolved. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
 | `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
@@ -3891,6 +3958,7 @@ Scope: `admin:write`.
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
 | `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
 
 **200**: The agent was updated.
 
@@ -3918,10 +3986,12 @@ Scope: `admin:write`.
 | `agent.credentials[].history[].from` | string | yes |  |
 | `agent.credentials[].history[].to` | string | yes |  |
 | `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
 | `agent.credentials[].kind` | string | yes |  |
 | `agent.credentials[].ref` | string | yes |  |
 | `agent.credentials[].rotatedFrom` | string, or null | yes |  |
 | `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |

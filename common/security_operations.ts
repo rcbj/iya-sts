@@ -28,6 +28,9 @@
 //     and `admin.securityGroup` (pointing the setting at another group is a
 //     grant). Without it, Admin Write could make itself a Security
 //     Administrator in one request and the separation would be cosmetic.
+//   * `attestation` — `agents.requireAttestation` (#3028): whether an
+//     agent's use needs current workload evidence. Turning it off lets an
+//     agent whose workload nobody has checked go on.
 //   * `holder` — acting on the account of a person who HOLDS the role: a
 //     password reset, a disable, a deletion, a cleared factor, a certificate
 //     issued in their name. Without it, Admin Write could reset a Security
@@ -71,9 +74,13 @@ const NO_POLICY = 'default';
 // The setting that names the Security Administrator's group.
 const SECURITY_GROUP_SETTING = 'admin.securityGroup';
 
+// The setting that makes an agent's use need a current attestation (#3028).
+const ATTESTATION_SETTING = 'agents.requireAttestation';
+
 // The console pages a security change can be a write of — every `case` of
 // `classify()`. A caller may skip reading a body for any other page.
 const PATHS = Object.freeze(['/admin/policies', '/admin/config',
+  '/admin/realms',
   '/admin/rbac', '/admin/roles', '/admin/groups', '/admin/applications',
   '/admin/users', '/admin/mfa', '/admin/pki', '/admin/hardware-tokens',
   '/admin/agent-standing/enable']);
@@ -115,13 +122,17 @@ interface SecurityHooks {
   // An application write's covered attributes, read the way its handler
   // reads them (`admin_actions.fieldsCoveredBy()`); optional.
   fieldsCoveredBy?(body: Record<string, any>): string[];
+  // Whether a setting is set at runtime here, so that clearing every
+  // override would change it; absent is yes.
+  settingOverridden?(key: string): boolean;
 }
 
 /**
  * The kind of security change a request is, and the words for a refusal.
  */
 interface SecurityChange {
-  kind: 'policy' | 'reference' | 'role' | 'holder' | 'standing';
+  kind: 'policy' | 'reference' | 'role' | 'holder' | 'standing' |
+    'attestation';
   detail: string;
 }
 
@@ -130,6 +141,7 @@ interface SecurityChange {
  */
 class SecurityOperations {
   static readonly SECURITY_GROUP_SETTING = SECURITY_GROUP_SETTING;
+  static readonly ATTESTATION_SETTING = ATTESTATION_SETTING;
   static readonly PATHS = PATHS;
   static readonly ROSTER_ROLE = ROSTER_ROLE;
   static readonly REGISTER_ROLE = REGISTER_ROLE;
@@ -344,8 +356,11 @@ class SecurityOperations {
       case '/admin/policies':
         answer = SecurityOperations.policyChange(action);
         break;
+      // A REALM'S OWN SETTINGS are written by `/admin/realms` too: `set` and
+      // `unset` name a `key`, and `create` carries `overrides`.
       case '/admin/config':
-        answer = SecurityOperations.settingChange(body);
+      case '/admin/realms':
+        answer = SecurityOperations.settingChange(action, body, hooks);
         break;
       case '/admin/rbac':
         answer = SecurityOperations.rosterChange(action, body);
@@ -411,17 +426,38 @@ class SecurityOperations {
                      detail: '"' + action + '" changes the ' + label } : null;
   }
 
-  // The setting that names the role's group, by `set`/`reset`'s `key` or as
-  // a field of `set-many` — `admin_scope.ts`'s `serviceSettingsIn()` reading.
-  private static settingChange(body: Record<string, any>):
-      SecurityChange | null {
+  // The two settings, by every way a body names one: `set`, `reset` and a
+  // realm's `unset` by `key`, a console section's per-row reset by `reset`
+  // (which `configAction()` reads whatever the action says), `set-many` as a
+  // field, a realm's `create` in `overrides`, and `reset-all` by naming
+  // nothing, which is a change only where one is set.
+  private static settingChange(action: string, body: Record<string, any>,
+                               hooks: SecurityHooks): SecurityChange | null {
     log.debug("Entering SecurityOperations.settingChange().");
-    const named = Object.keys(body).indexOf(SECURITY_GROUP_SETTING) >= 0 ||
-      String(body.key || '').trim() === SECURITY_GROUP_SETTING;
-    log.debug("Leaving SecurityOperations.settingChange(). " + named);
-    return named ? { kind: 'role', detail: SECURITY_GROUP_SETTING + ' names ' +
-                     'the Security Administrator\'s group, so changing it ' +
-                     'grants the role' } : null;
+    const overrides = body.overrides && typeof body.overrides === 'object'
+      ? body.overrides : {};
+    const names = function (setting: string): boolean {
+      return Object.keys(body).indexOf(setting) >= 0 ||
+        Object.keys(overrides).indexOf(setting) >= 0 ||
+        String(body.key || '').trim() === setting ||
+        String(body.reset || '').trim() === setting ||
+        (action === 'reset-all' &&
+         (typeof hooks.settingOverridden !== 'function' ||
+          hooks.settingOverridden(setting) !== false));
+    };
+    let answer: SecurityChange | null = null;
+    if (names(SECURITY_GROUP_SETTING)) {
+      answer = { kind: 'role', detail: SECURITY_GROUP_SETTING + ' names ' +
+                 'the Security Administrator\'s group, so changing it ' +
+                 'grants the role' };
+    } else if (names(ATTESTATION_SETTING)) {
+      answer = { kind: 'attestation', detail: ATTESTATION_SETTING +
+                 ' decides whether an agent needs current workload ' +
+                 'evidence' };
+    }
+    log.debug("Leaving SecurityOperations.settingChange(). " +
+              (answer ? answer.kind : 'neither'));
+    return answer;
   }
 
   private static rosterChange(action: string, body: Record<string, any>):

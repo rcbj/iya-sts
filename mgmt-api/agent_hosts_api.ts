@@ -819,11 +819,11 @@ class AgentHostsApi {
    *
    * @returns the route rows
    */
-  buildRoutes(): Json[] {
+  buildRoutes(): IyaApi.AdminRow[] {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering AgentHostsApi.buildRoutes().");
-    const ROUTES: Json[] = [
+    const ROUTES: IyaApi.AdminRow[] = [
       { method: 'GET', path: BASE,
         tag: 'Directory', operationId: 'getAgentHosts',
         mirrors: 'GET /admin/agent-hosts',
@@ -833,42 +833,42 @@ class AgentHostsApi {
             description: 'One host, by the id this service assigned. ' +
               'Empty is the list of counters.' }
         ],
-        handler: function (req: Json, res: Json, next: Json): void {
+        handler: function (req, res, next): void {
           self.list(req, res, next);
         } },
       { method: 'POST', path: CREATE_PATH,
         tag: 'Directory', operationId: 'createAgentHost',
         mirrors: 'POST /admin/agent-hosts/create',
         handlerOwnsBody: true,
-        handler: function (req: Json, res: Json, next: Json): void {
+        handler: function (req, res, next): void {
           self.create(req, res, next);
         } },
       { method: 'POST', path: UPDATE_PATH,
         tag: 'Directory', operationId: 'updateAgentHost',
         mirrors: 'POST /admin/agent-hosts/update',
         handlerOwnsBody: true,
-        handler: function (req: Json, res: Json, next: Json): void {
+        handler: function (req, res, next): void {
           self.update(req, res, next);
         } },
       { method: 'POST', path: DELETE_PATH,
         tag: 'Directory', operationId: 'deleteAgentHost',
         mirrors: 'POST /admin/agent-hosts/delete',
         handlerOwnsBody: true,
-        handler: function (req: Json, res: Json, next: Json): void {
+        handler: function (req, res, next): void {
           self.delete(req, res, next);
         } },
       { method: 'POST', path: OPEN_PATH,
         tag: 'Directory', operationId: 'openAgentHostSession',
         mirrors: 'POST /admin/agent-hosts/open-session',
         handlerOwnsBody: true,
-        handler: function (req: Json, res: Json, next: Json): void {
+        handler: function (req, res, next): void {
           self.open(req, res, next);
         } },
       { method: 'POST', path: END_PATH,
         tag: 'Directory', operationId: 'endAgentHostSession',
         mirrors: 'POST /admin/agent-hosts/end-session',
         handlerOwnsBody: true,
-        handler: function (req: Json, res: Json, next: Json): void {
+        handler: function (req, res, next): void {
           self.end(req, res, next);
         } }
     ];
@@ -877,7 +877,7 @@ class AgentHostsApi {
   }
 }
 
-let routes: Json[] = [];
+let routes: IyaApi.AdminRow[] = [];
 
 const slot = new InstanceSlot<AgentHostsApi>(
   'mgmt-api/agent_hosts_api',
@@ -912,7 +912,7 @@ export = {
     helpers.log.debug("Leaving instanceOrigin().");
     return origin;
   },
-  get ROUTES(): Json[] {
+  get ROUTES(): IyaApi.AdminRow[] {
     helpers.log.debug("Entering ROUTES().");
     slot.get();
     helpers.log.debug("Leaving ROUTES().");

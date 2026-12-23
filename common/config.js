@@ -26610,11 +26610,13 @@ const SETTINGS = [
     label: 'Require a current attestWorkload digest',
     env: 'STS_AGENTS_REQUIRE_ATTESTATION', type: 'bool',
     dflt: false, runtime: true,
-    description: 'On, resolving a SPIFFE credential is refused unless ' +
-                 'that credential holds an unexpired attestWorkload ' +
-                 'digest (STS-AGENT-0015). Off, the default, resolving ' +
-                 'that credential is unchanged. A read that fails is ' +
-                 'not treated as off.' }
+    description: 'On, an agent is issued nothing and its SPIFFE ' +
+                 'credentials do not resolve unless one holds an ' +
+                 'unexpired attestWorkload digest. Off, the default, an ' +
+                 'agent with no digest is not asked for one; an agent ' +
+                 'that has any still needs a current one. A read that ' +
+                 'fails refuses. Only a Security Administrator may ' +
+                 'change it.' }
   // `report.usersGroup` was here until #1030 (2026-10-27): who may be
   // issued `report:use` is the native role REPORT_USE now, held through
   // the seeded group `report-users` or as a member (`common/roles.js`),

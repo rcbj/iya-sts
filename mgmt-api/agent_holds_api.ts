@@ -621,11 +621,11 @@ class AgentHoldsApi {
    *
    * @returns the route rows
    */
-  buildRoutes(): Json[] {
+  buildRoutes(): IyaApi.AdminRow[] {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering AgentHoldsApi.buildRoutes().");
-    const table: Json[] = [
+    const ROUTES: IyaApi.AdminRow[] = [
       { method: 'GET', path: LIST_PATH,
         tag: 'Directory', operationId: 'getAgentHolds',
         mirrors: 'GET /admin/agent-holds',
@@ -635,37 +635,37 @@ class AgentHoldsApi {
             description: 'One agent host\'s holds. Empty is every ' +
               'host\'s.' }
         ],
-        handler: function (req: Json, res: Json, next: Json): void {
+        handler: function (req, res, next): void {
           self.list(req, res, next);
         } },
       { method: 'POST', path: PLACE_PATH,
         tag: 'Directory', operationId: 'placeAgentHold',
         mirrors: 'POST /admin/agent-holds/place',
         handlerOwnsBody: true,
-        handler: function (req: Json, res: Json, next: Json): void {
+        handler: function (req, res, next): void {
           self.place(req, res, next);
         } },
       { method: 'POST', path: RESTORE_PATH,
         tag: 'Directory', operationId: 'restoreAgentHold',
         mirrors: 'POST /admin/agent-holds/restore',
         handlerOwnsBody: true,
-        handler: function (req: Json, res: Json, next: Json): void {
+        handler: function (req, res, next): void {
           self.restore(req, res, next);
         } },
       { method: 'POST', path: CHECK_PATH,
         tag: 'Directory', operationId: 'checkAgentHold',
         mirrors: 'POST /admin/agent-holds/check',
         handlerOwnsBody: true,
-        handler: function (req: Json, res: Json, next: Json): void {
+        handler: function (req, res, next): void {
           self.check(req, res, next);
         } }
     ];
     log.debug("Leaving AgentHoldsApi.buildRoutes().");
-    return table;
+    return ROUTES;
   }
 }
 
-let routes: Json[] = [];
+let routes: IyaApi.AdminRow[] = [];
 
 const slot = new InstanceSlot<AgentHoldsApi>(
   'mgmt-api/agent_holds_api',
@@ -700,7 +700,7 @@ export = {
     helpers.log.debug("Leaving instanceOrigin().");
     return origin;
   },
-  get ROUTES(): Json[] {
+  get ROUTES(): IyaApi.AdminRow[] {
     helpers.log.debug("Entering ROUTES().");
     slot.get();
     helpers.log.debug("Leaving ROUTES().");

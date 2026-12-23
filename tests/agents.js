@@ -1934,7 +1934,7 @@ async function sections(t, alice, bob, stamp) {
     })[0];
     const ownerRes = response();
     ownerRes.locals.apiCaller = {
-      name: ownerName, kind: 'person', scopes: ['admin:read']
+      name: ownerName, kind: 'person', scopes: ['owner:write']
     };
     await posted(post, 'update', {
       id: heldId, sponsor: bob
@@ -1942,7 +1942,7 @@ async function sections(t, alice, bob, stamp) {
     const ownerJson = JSON.parse(ownerRes.body);
     const opRes = response();
     opRes.locals.apiCaller = {
-      name: opName, kind: 'person', scopes: ['admin:read']
+      name: opName, kind: 'person', scopes: ['owner:write']
     };
     await posted(post, 'update', {
       id: heldId, sponsor: alice
@@ -1950,14 +1950,14 @@ async function sections(t, alice, bob, stamp) {
     const opJson = JSON.parse(opRes.body);
     const stranger = response();
     stranger.locals.apiCaller = {
-      name: 'reader', kind: 'person', scopes: ['admin:read']
+      name: 'reader', kind: 'person', scopes: ['owner:write']
     };
     await posted(post, 'update', {
       id: heldId, sponsor: bob
     }, stranger);
     const createRes = response();
     createRes.locals.apiCaller = {
-      name: ownerName, kind: 'person', scopes: ['admin:read']
+      name: ownerName, kind: 'person', scopes: ['owner:write']
     };
     await posted(post, 'create', {
       owner: ownerName, sponsor: alice, purpose: 'door ' + stamp

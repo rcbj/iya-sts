@@ -24,6 +24,7 @@
 const assert = require('assert');
 const crypto = require('crypto');
 const HttpStatus = require('../../common/http_status');
+const exchangeKit = require('./agent_exchange_kit.js');
 
 let appconfig;
 let appconfigProblem = null;
@@ -511,6 +512,115 @@ async function tokenRows() {
   log.debug('Leaving tokenRows().');
 }
 
+// AN OUTSIDE PLATFORM'S WORKLOAD is its issuer and its subject together.
+async function outsideWorkloads() {
+  log.debug('Entering outsideWorkloads().');
+  const issuers = ['https://one.example/' + STAMP,
+    'https://two.example/' + STAMP];
+  const subject = crypto.randomUUID();
+  const ids = [];
+  for (const issuer of issuers) {
+    const made = await act('create', { owner: ALICE, sponsor: ALICE,
+      purpose: 'outside ' + STAMP });
+    ids.push(made.body.agent.id);
+    const bound = await act('issueCredential', { id: made.body.agent.id,
+      kind: 'workload', issuer: issuer, subject: subject });
+    check('a workload of ' + issuer.slice(8, 11) + ' is recorded with its ' +
+      'issuer and its subject', function () {
+      assert.strictEqual(bound.status, HttpStatus.OK,
+        bound.text.slice(0, 300));
+      const held = bound.body.agent.credentials[0];
+      assert.deepStrictEqual([held.issuer, held.subject],
+        [issuer, subject]);
+    });
+  }
+  const whose = async function (issuer, name) {
+    const r = await act('resolveCredential', { kind: 'workload',
+      issuer: issuer, subject: name });
+    return r.status === HttpStatus.OK ? r.body.agent.id : '';
+  };
+  const found = [await whose(issuers[0], subject),
+    await whose(issuers[1], subject),
+    await whose(issuers[0], subject + 'A'),
+    await whose(issuers[0].toUpperCase(), subject),
+    await whose('https://three.example', subject)];
+  const again = await act('issueCredential', { id: ids[1],
+    kind: 'workload', issuer: issuers[0], subject: subject });
+  check('one subject under two issuers is two agents, and the pair is ' +
+    'bound once', function () {
+    assert.deepStrictEqual(found, [ids[0], ids[1], '', '', '']);
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST,
+      again.text.slice(0, 300));
+  });
+  log.debug('Leaving outsideWorkloads().');
+}
+
+// ONE AGENT'S CREDENTIAL PRESENTED AS ANOTHER'S, AND A ROTATION WHILE
+// EXCHANGES ARE IN FLIGHT, each at a real token exchange.
+async function exchanges() {
+  log.debug('Entering exchanges().');
+  const world = await exchangeKit.world(site());
+  const a = await world.agent('a');
+  const b = await world.agent('b');
+  const person = await world.signIn();
+  const own = await world.token(b.client, {
+    grant_type: 'client_credentials', scope: exchangeKit.SCOPE });
+  assert.ok(exchangeKit.issued(own), own.text.slice(0, 300));
+  const asOther = await world.exchange(a.client, person, {
+    actor_token: own.json.access_token,
+    actor_token_type: exchangeKit.TYPE + 'access_token' });
+  check('one agent\'s client with another agent\'s token is refused',
+    function () {
+      assert.strictEqual(asOther.status, HttpStatus.BAD_REQUEST,
+        asOther.text.slice(0, 300));
+      assert.ok(!asOther.json.access_token);
+      noCode(asOther.text);
+    });
+  const next = await world.client('next');
+  const subjects = [];
+  for (let i = 0; i < 12; i += 1) {
+    subjects.push(await world.signIn());
+  }
+  let rotated = null;
+  const flying = Promise.all(subjects.map(async function (subject, i) {
+    // Spread over the rotation, so that some are before it and some after.
+    await new Promise(function (resolve) {
+      setTimeout(resolve, i * 15);
+    });
+    return world.exchange(a.client, subject);
+  }));
+  const turning = act('rotateCredential', { id: a.id,
+    credential: a.credential, ref: next }).then(function (answer) {
+    rotated = answer;
+  });
+  const answers = await flying;
+  await turning;
+  check('every exchange in flight over a rotation is issued or refused',
+    function () {
+      assert.strictEqual(rotated.status, HttpStatus.OK,
+        rotated.text.slice(0, 300));
+      answers.forEach(function (one) {
+        assert.ok(exchangeKit.issued(one) ||
+          (one.status === HttpStatus.UNAUTHORIZED &&
+           one.json.error === 'invalid_client') ||
+          (one.status === HttpStatus.BAD_REQUEST && !one.json.access_token),
+        one.status + ' ' + one.text.slice(0, 300));
+      });
+    });
+  await call('POST', '/admin-api/agent-hosts/create', {
+    displayName: 'host of ' + next, owners: [world.dn], clientId: next });
+  const old = await world.exchange(a.client, await world.signIn());
+  const fresh = await world.exchange(next, await world.signIn());
+  check('after it the new credential exchanges and the old does not',
+    function () {
+      assert.strictEqual(old.status, HttpStatus.UNAUTHORIZED,
+        old.text.slice(0, 300));
+      assert.strictEqual(old.json.error, 'invalid_client');
+      assert.ok(exchangeKit.issued(fresh), fresh.text.slice(0, 300));
+    });
+  log.debug('Leaving exchanges().');
+}
+
 async function main() {
   log.debug('Entering main().');
   await adminTokens();
@@ -728,8 +838,10 @@ async function main() {
   });
 
   await tokenRows();
+  await outsideWorkloads();
+  await exchanges();
 
-  assert.ok(checks >= 16, 'only ' + checks + ' checks ran');
+  assert.ok(checks >= 22, 'only ' + checks + ' checks ran');
   log.info('sts_agent_credentials: ' + checks + ' check(s) passed.');
   log.debug('Leaving main().');
 }

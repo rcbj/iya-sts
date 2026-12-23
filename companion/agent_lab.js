@@ -29,28 +29,25 @@
 // script that is not one of the seven fixed ones is a refusal, so a
 // caller cannot hand the lab a different program and have it played.
 //
-// Codes STS-AGENT-0290 through 0299 are marked with errorCodes.mark
-// on a refusal. The mark is the operator record; the sentence is what
-// a caller can read. The code is not a field of the object, so it is
-// not in the JSON. A tool that would accept a human token fails the
-// run with no mark: that failure is not one of those codes.
+// A refusal names its kind in `refusal`, one of the ten words below. They
+// are the lab's own and not error codes: the lab is no part of the service.
+// A tool that would accept a human token fails the run with no kind.
 // ===========================================================================
 
 const util = require("./companion_util.js");
-const errorCodes = require("../common/error_codes");
 
 const log = util.logger("agent-lab");
 
-const EMPTY = "STS-AGENT-0290";
-const UNKNOWN = "STS-AGENT-0291";
-const TOKEN = "STS-AGENT-0292";
-const RELATIONSHIP = "STS-AGENT-0293";
-const PERMIT = "STS-AGENT-0294";
-const GRANT = "STS-AGENT-0295";
-const MCP = "STS-AGENT-0296";
-const LLM = "STS-AGENT-0297";
-const NETWORK = "STS-AGENT-0298";
-const CONTAINER = "STS-AGENT-0299";
+const EMPTY = "empty";
+const UNKNOWN = "unknown";
+const TOKEN = "token";
+const RELATIONSHIP = "relationship";
+const PERMIT = "permit";
+const GRANT = "grant";
+const MCP = "mcp";
+const LLM = "llm";
+const NETWORK = "network";
+const CONTAINER = "container";
 
 const EMPTY_SENTENCE = "Name a script.";
 const UNKNOWN_SENTENCE = "That script is not one of the fixed scripts.";
@@ -262,25 +259,24 @@ class AgentLab {
   }
 
   /**
-   * A refusal. The code is marked and is not an enumerable field.
+   * A refusal, with its kind.
    *
-   * @param {string} code - 0290 through 0299
+   * @param {string} code - one of the ten kinds
    * @param {string} sentence - the stable sentence
-   * @returns {{ ok: false, errors: string[] }} the refusal
+   * @returns {{ ok: false, refusal: string, errors: string[] }} the refusal
    */
   refuse(code, sentence) {
     log.debug("Entering AgentLab.refuse().");
-    const out = { ok: false, errors: [sentence] };
-    errorCodes.mark(out, code);
-    log.warn(errorCodes.tag(code) + "agent lab: " + sentence);
+    const out = { ok: false, refusal: code, errors: [sentence] };
+    log.warn("agent lab: " + sentence);
     log.debug("Leaving AgentLab.refuse().");
     return out;
   }
 
   /**
-   * The sentence for a code this module marks.
+   * The sentence for a kind of refusal.
    *
-   * @param {string} code - 0290 through 0299
+   * @param {string} code - one of the ten kinds
    * @returns {string} the sentence
    */
   sentence(code) {

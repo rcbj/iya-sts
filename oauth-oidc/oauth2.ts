@@ -21568,7 +21568,33 @@ class OAuth2Server {
         actorClaims = kerberosActor.claims;
         act = { sub: actorClaims.sub };
       }
-      if (body.actor_token && exchangeAssertions.isAssertionType(actorType)) {
+      // AN AGENT'S WORKLOAD (#3028): a JWT-SVID beside the client that is the
+      // agent's own credential. It says which workload is calling and is not
+      // an actor of its own, so `actorClaims` stays null and the exchange is
+      // decided as the client's. See agent_workload_actor.ts.
+      const workloadActor = require('./agent_workload_actor');
+      let actorWorkload = false;
+      if (body.actor_token && actorType === exchangeAssertions.TYPES.jwt &&
+          workloadActor.claimed(String(body.actor_token))) {
+        const calling = self.exchangeClientAgent(client.client_id);
+        if (calling.ok !== true || calling.agentId) {
+          const refused = await workloadActor.refusal({
+            token: String(body.actor_token), agentId: calling.agentId,
+            clientId: client.client_id,
+            audiences: [base + '/oauth2/token', self.issuerOf(base)]
+          });
+          if (refused) {
+            errorCodes.mark(res, refused.code);
+            log.debug("Leaving OAuth2Server.tokenGrant(). The workload.");
+            // error-code: none — marked above: 0374 or 0375.
+            return self.oauthError(res, 400, 'invalid_grant',
+                                   refused.sentence);
+          }
+          actorWorkload = true;
+        }
+      }
+      if (body.actor_token && !actorWorkload &&
+          exchangeAssertions.isAssertionType(actorType)) {
         let actorOwn = false;
         if (actorType === exchangeAssertions.TYPES.jwt) {
           try {
@@ -21610,7 +21636,8 @@ class OAuth2Server {
           }
         }
       }
-      if (body.actor_token && !actorAssertion && !actorKerberos) {
+      if (body.actor_token && !actorAssertion && !actorKerberos &&
+          !actorWorkload) {
         // THE ACTOR IS VERIFIED BY THE SAME RULE, for the same reason: `act`
         // is the record, inside the token that comes out, of who acted on the
         // subject's behalf, and a name read out of an unverified token puts a

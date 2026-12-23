@@ -24,6 +24,12 @@ attempt is audited. An attestation is stored as a digest, and the same
 digest is refused again. A capability is a description. The reference
 confers no authority. Registering an agent does not issue a token.
 
+An owner or an operator manages an agent through `/admin-api` without being
+an administrator; only the owner, or an administrator, changes the owner, the
+sponsor or the operators. An agent may prove its workload in a token exchange
+with a JWT-SVID, and a Security Administrator can require an attestation.
+`admin.securityGroup` set or reset for a trust realm now needs that role too.
+
 A relationship is an entry under `ou=delegations`. Where a token is issued
 about an agent, its `act` claim is that stored chain: the non-Kerberos
 token exchange, a JWT bearer grant this service has accepted as an agent

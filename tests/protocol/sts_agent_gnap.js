@@ -193,19 +193,13 @@ async function assertion(G, cast) {
     'gnap web ' + TAG);
   await kit.refusedAs(G.base, 'STS-AGENT-0355', present, denied);
   job.check('7. and not for an agent\'s', function () {});
-  const ask = function () {
-    return G.h.redirectGrant(cast.webapp.client, cast.user, {
+  const ask = function (client) {
+    return G.h.redirectGrant(client || cast.webapp.client, cast.user, {
       access_token: { access: chain.rightsFor(cast, cast.gateway) } });
   };
-  const person = await kit.personDn(G.base, cast.user);
-  await kit.host(G.base, person, cast.webapp.identifier);
-  // Asked on the page from here on.
-  await kit.admin(G.base, '/applications/set', { application:
-    cast.webapp.identifier, attribute: 'gnapSkipInteraction',
-    value: 'FALSE' });
-  await kit.refusedAs(G.base, 'STS-AGENT-0105', async function () {
+  const outcome = async function (client) {
     try {
-      const got = await ask();
+      const got = await ask(client);
       return { status: HttpStatus.OK, json: got.released,
                text: JSON.stringify(got.released) };
     } catch (e) {
@@ -213,9 +207,17 @@ async function assertion(G, cast) {
       return { status: HttpStatus.FORBIDDEN, json: { error: e.message },
                text: e.message };
     }
-  }, function (r) {
+  };
+  const stopped = function (r) {
     return /request_denied/.test(r.text) && !r.json.access_token;
-  });
+  };
+  const person = await kit.personDn(G.base, cast.user);
+  await kit.host(G.base, person, cast.webapp.identifier);
+  // Asked on the page from here on.
+  await kit.admin(G.base, '/applications/set', { application:
+    cast.webapp.identifier, attribute: 'gnapSkipInteraction',
+    value: 'FALSE' });
+  await kit.refusedAs(G.base, 'STS-AGENT-0105', outcome, stopped);
   job.check('7. the person\'s approval is not a delegation',
     function () {});
   const held = await kit.delegate(G.base, person, agent.urn, person, {
@@ -235,6 +237,20 @@ async function assertion(G, cast) {
       assert.ok(about.json.act && about.json.act.sub.indexOf(
         cast.webapp.identifier) > 0, about.text);
     });
+  // Its credential is suspended between the approval and the continuation.
+  const late = Object.create(cast.webapp.client);
+  late.send = async function (method, url, opts) {
+    if (opts && opts.token) {
+      await kit.admin(G.base, '/agents/suspendCredential', { id: agent.id,
+        credential: agent.credential });
+    }
+    return cast.webapp.client.send(method, url, opts);
+  };
+  await kit.refusedAs(G.base, 'STS-AGENT-0161', function () {
+    return outcome(late);
+  }, stopped);
+  job.check('7. nor is an approval released on a suspended credential',
+    function () {});
   await kit.admin(G.base, '/agents/terminate', { id: agent.id });
   log.debug('Leaving assertion().');
 }
@@ -325,7 +341,7 @@ async function test() {
   }, denied);
   job.check('5. a suspended credential starts no grant', function () {});
   await kit.admin(G.base, '/agents/terminate', { id: agent.id });
-  assert.ok(job.checks >= 18, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 19, 'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving test().');
 }

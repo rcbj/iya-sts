@@ -69,6 +69,12 @@ interface AgentsApiDeps {
 const NEEDS_WRITE = 'This operation needs admin:write.';
 const WRITE_CODE = 'STS-AGENT-0071';
 
+// The register's refusals that are about WHO asked, which are audited as
+// the door's own are: an agent, an operator, a steward binding a credential
+// that is not theirs, and anybody binding this service's own application.
+const NOT_THIS_ACTOR = Object.freeze(['STS-AGENT-0004', 'STS-AGENT-0064',
+  'STS-AGENT-0370', 'STS-AGENT-0371']);
+
 const BASE = '/admin-api';
 
 const OPERATION: Record<string, string> = {
@@ -160,9 +166,9 @@ class AgentsApi {
   }
 
   /**
-   * The failure answer for a code. 0005 is 404, 0006 is 503, and every
-   * other refusal is 400. The code stays on the response; the JSON
-   * does not carry it.
+   * The failure answer for a code. 0005 is 404, 0006 and 0373 are 503,
+   * and every other refusal is 400. The code stays on the response; the
+   * JSON does not carry it.
    *
    * @param res - the response
    * @param code - the error code
@@ -176,7 +182,7 @@ class AgentsApi {
     const body = { ok: false, errors: errors };
     if (code === 'STS-AGENT-0005') {
       this.sendJson(res, 404, body);
-    } else if (code === 'STS-AGENT-0006') {
+    } else if (code === 'STS-AGENT-0006' || code === 'STS-AGENT-0373') {
       this.sendJson(res, 503, body);
     } else {
       this.sendJson(res, 400, body);
@@ -190,22 +196,27 @@ class AgentsApi {
    *
    * @param actor - the caller, never a field of the body
    * @param action - the act that was asked for
+   * @param code - the refusal's code
+   * @param summary - the refusal's sentence
+   * @param agent - the agent it named, or empty
    * @returns nothing
    */
-  note(actor: string, action: string): void {
+  note(actor: string, action: string, code: string = WRITE_CODE,
+      summary: string = NEEDS_WRITE, agent: string = ''): void {
     const { log } = this.deps;
     log.debug("Entering AgentsApi.note().");
     try {
       this.deps.audit.audit({
         action: 'agent.administration.refused',
         actor: actor || '',
-        errorCode: WRITE_CODE,
-        // error-code: none — WRITE_CODE, on the line above
+        errorCode: code,
+        // error-code: none — the refusal's own code, on the line above
         outcome: 'refused',
         protocol: 'Management API',
         channel: 'https',
         target: action || '',
-        summary: NEEDS_WRITE
+        summary: summary,
+        detail: agent ? { agent: agent.slice(0, 128) } : undefined
       });
     } catch (e) {
       // The refusal is already the answer. Losing the row is recorded
@@ -319,53 +330,52 @@ class AgentsApi {
   }
 
   /**
-   * Whether the subject holds this agent, as owner or operator.
-   * Create is never that. A missing id, a long id, and a register
+   * Whether the subject holds this agent, as owner or operator, directly
+   * or through a group. Create is never that. A missing id and a register
    * that cannot be read are not. The answer fails closed.
    *
    * @param action - the act
-   * @param body - the body
+   * @param body - the body; `id` is the agent, as the register reads it
    * @param name - the token's subject
    * @returns whether that person holds the named agent
    */
   relates(action: string, body: Json, name: string): boolean {
     const { log } = this.deps;
     log.debug("Entering AgentsApi.relates().");
-    const who = String(name || '').trim();
-    if (action === 'create' || !who || who.length > 128) {
-      log.debug("Leaving AgentsApi.relates(). No.");
-      return false;
+    const id = String((body && body.id) || '').trim();
+    const yes = action !== 'create' && !!id && id.length <= 128 &&
+      require('../common/ownership').owns(name, 'agent', id) === true;
+    log.debug("Leaving AgentsApi.relates(). " + yes);
+    return yes;
+  }
+
+  /**
+   * Every other party a token names: each `act.sub`, and the agent a
+   * delegated token carries. The register refuses an agent among them.
+   *
+   * An actor whose `iss` is not the token's own issuer was named by
+   * somebody else, and is passed with that issuer: its `sub` alone may be
+   * the name another platform gave another workload.
+   *
+   * @param claims - the verified claims
+   * @returns the names
+   */
+  partiesOf(claims: Json): Json[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentsApi.partiesOf().");
+    const out: Json[] = [];
+    if (claims && typeof claims.sts_agent === 'string') {
+      out.push(claims.sts_agent);
     }
-    const id = String((body && (body.id || body.agent)) || '').trim();
-    if (!id || id.length > 128) {
-      log.debug("Leaving AgentsApi.relates(). No id.");
-      return false;
+    let act = claims && claims.act;
+    while (act && typeof act === 'object') {
+      const sub = String(act.sub || '');
+      out.push(act.iss && act.iss !== claims.iss ?
+        { issuer: String(act.iss), subject: sub } : sub);
+      act = act.act;
     }
-    try {
-      const register = this.deps.loadAgents();
-      const view = register.list({ agent: id });
-      if (!view || view.kind !== 'one' || !view.agent) {
-        log.debug("Leaving AgentsApi.relates(). Missing.");
-        return false;
-      }
-      const found = register.person(who);
-      if (!found || found.kind !== 'person' || !found.dn) {
-        log.debug("Leaving AgentsApi.relates(). Not a person.");
-        return false;
-      }
-      const agent = view.agent;
-      const operators = Array.isArray(agent.operators) ?
-        agent.operators : [];
-      const yes = found.dn === agent.owner ||
-        operators.indexOf(found.dn) >= 0;
-      log.debug("Leaving AgentsApi.relates(). " + yes);
-      return yes;
-    } catch (e) {
-      log.debug("Caught in AgentsApi.relates(): " +
-        ((e && (e as Error).message) || e));
-      log.debug("Leaving AgentsApi.relates(). Unreadable.");
-      return false;
-    }
+    log.debug("Leaving AgentsApi.partiesOf(). " + out.length);
+    return out;
   }
 
   /**
@@ -373,11 +383,11 @@ class AgentsApi {
    * realm administrator.
    *
    * admin:write is an administrator, before the owner is considered.
-   * A token without it is admitted only when the subject is the
-   * owner or an operator of the named agent, and is not an
-   * administrator. No list and no token is development's open API,
-   * and is not an administrator. The response is already sent when
-   * this returns false.
+   * A token without it is admitted only when it carries owner:write
+   * and the subject is the owner or an operator of the named agent:
+   * a steward, who is not an administrator. No list and no token is
+   * development's open API, and is not an administrator. The response is
+   * already sent when this returns false.
    *
    * @param req - the request
    * @param res - the response
@@ -397,7 +407,9 @@ class AgentsApi {
         log.debug("Leaving AgentsApi.writeAdmitted(). The gate's token.");
         return { ok: true, claims: null, administrator: true };
       }
-      if (this.relates(asked, body, caller.name)) {
+      if (caller.kind !== 'application' &&
+          caller.scopes.indexOf('owner:write') >= 0 &&
+          this.relates(asked, body, caller.name)) {
         log.debug("Leaving AgentsApi.writeAdmitted(). Holds it.");
         return { ok: true, claims: null, administrator: false };
       }
@@ -422,7 +434,8 @@ class AgentsApi {
       log.debug("Leaving AgentsApi.writeAdmitted(). Verified.");
       return { ok: true, claims: claims, administrator: true };
     }
-    if (this.relates(asked, body, username)) {
+    if (username && scopes.indexOf('owner:write') >= 0 &&
+        this.relates(asked, body, username)) {
       log.debug("Leaving AgentsApi.writeAdmitted(). Holds it.");
       return { ok: true, claims: claims, administrator: false };
     }
@@ -443,13 +456,19 @@ class AgentsApi {
    * @param caller - the gate's caller
    * @param claims - the claims this door verified, or null
    * @param administrator - whether the token carries admin:write
+   * @param presented - the claims the gate verified, or null
    * @returns the actor
    */
   actorOf(caller: Json, claims: Json | null,
-      administrator: boolean): Json {
+      administrator: boolean, presented: Json = null): Json {
     const { log } = this.deps;
     log.debug("Entering AgentsApi.actorOf().");
     const admin = administrator === true;
+    // Admitted without admin:write, on a token: `writeAdmitted()` let it in
+    // as the agent's owner or operator. No token at all is development.
+    const steward = !admin && !!(claims || (caller &&
+      Array.isArray(caller.scopes)));
+    const parties = this.partiesOf(claims || presented);
     if (claims) {
       const clientId = String(claims.client_id || '').trim().slice(0, 256);
       const sub = String(claims.sub || '').trim().slice(0, 256);
@@ -461,7 +480,9 @@ class AgentsApi {
         kind: application ? 'application' : 'person',
         sub: sub,
         clientId: clientId,
-        administrator: admin
+        administrator: admin,
+        steward: steward,
+        parties: parties
       };
       log.debug("Leaving AgentsApi.actorOf(). From the token.");
       return actor;
@@ -471,7 +492,9 @@ class AgentsApi {
       kind: String((caller && caller.kind) || ''),
       sub: String((caller && caller.sub) || ''),
       clientId: String((caller && caller.clientId) || ''),
-      administrator: admin
+      administrator: admin,
+      steward: steward,
+      parties: parties
     };
     log.debug("Leaving AgentsApi.actorOf(). From the caller.");
     return actor;
@@ -587,7 +610,8 @@ class AgentsApi {
           // match a stored OAuth credential.
           const caller = res.locals && res.locals.apiCaller;
           const actor = self.actorOf(caller, admitted.claims,
-            admitted.administrator);
+            admitted.administrator,
+            (res.locals && res.locals.apiTokenClaims) || null);
           const register = self.deps.loadAgents();
           if (names.indexOf(action) < 0) {
             codes.mark(res, 'STS-AGENT-0003');
@@ -602,6 +626,11 @@ class AgentsApi {
           }).then(function (result: Json): void {
             if (!result || result.ok !== true) {
               const code = codes.codeOf(result) || 'STS-AGENT-0006';
+              if (NOT_THIS_ACTOR.indexOf(code) >= 0) {
+                self.note(actor.name, action, code,
+                  String((result.errors && result.errors[0]) || ''),
+                  String(body.id || ''));
+              }
               self.sendRefusal(res, code, (result && result.errors) ||
                 ['The agent could not be stored.']);
               log.debug("Leaving the management API agents action. " +
