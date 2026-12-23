@@ -62,6 +62,8 @@ pub mod footer;
 pub mod guard;
 pub mod http2_host;
 pub mod i18n;
+pub mod method_refusal;
+pub mod qr;
 pub mod repeats;
 pub mod scripts;
 pub mod shell;
@@ -579,6 +581,12 @@ pub struct Ask<'a> {
 pub trait Routes: Send + Sync {
     /// An answer, or `None` for a path these routes do not hold.
     fn answer(&self, ask: &Ask<'_>) -> Option<Response>;
+
+    /// The methods these routes have for a path, for the 405 and for a
+    /// preflight ([`method_refusal`]); none for a path they do not hold.
+    fn methods(&self, _ask: &Ask<'_>) -> Vec<&'static str> {
+        Vec::new()
+    }
 }
 
 /// A list setting, trimmed, without empty entries.
@@ -643,6 +651,7 @@ pub struct HttpLayer {
     steps: RwLock<Option<Arc<dyn step_address::StepApplications>>>,
     repeat_doors: repeats::Doors,
     csp_reports: csp_reports::CspReports,
+    refusals: method_refusal::Told,
 }
 
 impl HttpLayer {
@@ -685,6 +694,7 @@ impl HttpLayer {
             steps: RwLock::new(None),
             repeat_doors: repeats::Doors::default(),
             csp_reports: csp_reports::CspReports::default(),
+            refusals: method_refusal::Told::default(),
         }
     }
 
@@ -1168,6 +1178,29 @@ fn vary_first(headers: &mut HeaderMap, first: &[&str]) {
     }
 }
 
+/// A request as `request` is, that asks for its path's methods alone.
+fn methods_asked(request: &Request) -> Request {
+    let mut asking = Request::new(Body::empty());
+    *asking.method_mut() = Method::TRACE;
+    *asking.uri_mut() = request.uri().clone();
+    *asking.headers_mut() = request.headers().clone();
+    *asking.extensions_mut() = request.extensions().clone();
+    asking.extensions_mut().insert(method_refusal::MethodsAsked);
+    asking
+}
+
+/// `MethodRefusal.methodsFor()`: the methods of the route a preflight's
+/// path matches, asked of the routes themselves.
+async fn methods_of(
+    layer: &HttpLayer,
+    asking: Request,
+    next: Next,
+) -> Vec<String> {
+    let path = asking.uri().path().to_string();
+    let asked = route(layer, asking, next, &Method::TRACE, &path).await;
+    method_refusal::allowed_by(&asked)
+}
+
 /// The CORS preflight's answer, or the GNAP route's with its headers.
 async fn preflight(
     layer: &HttpLayer,
@@ -1177,8 +1210,14 @@ async fn preflight(
     ctx: &cors::CorsContext,
 ) -> Response {
     let mut headers = HeaderMap::new();
+    let decision = cors::decide(cors_request, ctx, true);
+    let mut methods = Vec::new();
+    if decision.allowed {
+        let asking = methods_asked(&request);
+        methods = methods_of(layer, asking, next.clone()).await;
+    }
     let (onward, code) =
-        cors::preflight_headers(cors_request, ctx, &mut headers);
+        cors::preflight_headers(cors_request, &decision, methods, &mut headers);
     if !onward {
         let mut answered = Response::new(Body::empty());
         *answered.status_mut() = StatusCode::NO_CONTENT;
@@ -1326,6 +1365,7 @@ async fn route(
 ) -> Response {
     let routes: Vec<Arc<dyn Routes>> =
         layer.routes.read().map(|l| l.clone()).unwrap_or_default();
+    let refusals = &layer.refusals;
     let work = async move {
         let query = request.uri().query().unwrap_or("").to_string();
         let ask = Ask {
@@ -1339,7 +1379,21 @@ async fn route(
                 return answer;
             }
         }
-        next.run(request).await
+        // `MethodRefusal`, after every route, as Node installs it.
+        let asking = request
+            .extensions()
+            .get::<method_refusal::MethodsAsked>()
+            .is_some();
+        let beside: Vec<&str> =
+            routes.iter().flat_map(|one| one.methods(&ask)).collect();
+        let answered = next.run(request).await;
+        if asking {
+            let mut listed = method_refusal::allowed_by(&answered);
+            listed.extend(beside.iter().map(ToString::to_string));
+            let listed: Vec<&str> = listed.iter().map(String::as_str).collect();
+            return method_refusal::refused(&listed);
+        }
+        method_refusal::settle(answered, method, path, &beside, refusals)
     };
     fault::contain(method.as_str(), path, work).await
 }

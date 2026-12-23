@@ -418,12 +418,13 @@ impl Catalogs {
     }
 
     /// `catalogData()`'s one catalog: every namespace starting with
-    /// `prefix` (with the footer's, and what a browser lacks), keyed `namespace.key`.
+    /// `prefix` (and the footer's and the browser check's), keyed `namespace.key`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn merged(&self, tag: &str, prefix: &str) -> Map<String, Json> {
         let mut flat = Map::new();
         for (ns, by_tag) in &self.messages {
-            if !(ns.starts_with(prefix) || ns == "footer" || ns == "browser") {
+            let shared = ns == "footer" || ns == "browser";
+            if !(ns.starts_with(prefix) || shared) {
                 continue;
             }
             if let Some(own) = by_tag.get(tag) {

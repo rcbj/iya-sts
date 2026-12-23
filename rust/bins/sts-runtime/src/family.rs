@@ -126,6 +126,10 @@ pub struct FamilyDeps {
     pub limits: Arc<sts_credentials::limits::RateLimiter>,
     /// The identity register an authentication is recorded in.
     pub records: Arc<dyn sts_authn::ports::Records>,
+    /// The credential attributes of a person's entry.
+    pub people: Arc<sts_authn_api::wiring::DirectoryPorts>,
+    /// That register's rows, for a page that reads one.
+    pub identities: sts_core::realm_store::RealmMap<serde_json::Value>,
     pub logout: Arc<sts_logout::Logout>,
     /// Where SAML 2.0 says whom a sign-out tells.
     pub logout_saml2: Arc<sts_logout::wiring::Saml2Slot>,
@@ -459,13 +463,15 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
     let shared = Shared::new(deps);
     let kerberos =
         crate::family_kerberos::KerberosFamily::declare(shared.clone())?;
-    let [saml2, saml11, launch, ws_trust] =
+    let [saml2, saml11, ws_trust] =
         crate::family_saml::Saml::families(shared.clone(), kerberos.clone());
     Ok(Families(vec![
         saml2,
         saml11,
-        launch,
         ws_trust,
+        crate::family_home::Home::family(shared.clone()),
+        crate::family_launch::Launch::family(shared.clone()),
+        crate::family_account::AccountFamily::family(shared.clone()),
         crate::family_scim::Scim::family(shared.clone()),
         crate::family_ssf::Ssf::family(shared.clone()),
         crate::family_spiffe::Spiffe::new(shared.clone()),

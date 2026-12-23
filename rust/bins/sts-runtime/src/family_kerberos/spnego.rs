@@ -16,7 +16,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use axum::extract::Request as HttpRequest;
-use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
+use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Value as Json};
 use sts_authn::ports as authn;
@@ -26,8 +26,7 @@ use sts_core::realm as ambient;
 use sts_core::realm_store::{RealmMap, RealmView, Retain, StoreSpec};
 use sts_credentials::totp::encode_uri_component;
 use sts_http::error_page::{self, DiagnosticRow, ErrorPageSpec};
-use sts_http::express;
-use sts_http::i18n::{self, Translator};
+use sts_http::i18n::Translator;
 use sts_http::shell::{self, ServeOptions};
 use sts_kdc::acceptor::{
     self, Acceptor, AcceptorAccount, AcceptorRecords, Answer, Check, Outcome,
@@ -44,6 +43,7 @@ use super::basics::{KdcConfig, KdcRules, SystemRandom, WallClock};
 use super::realm::Context;
 use super::{on_pool, KerberosFamily};
 use crate::family::FamilyDeps;
+use crate::family_page::{escape, page_of, put, Arrived};
 
 /// The door's address.
 pub const PATH: &str = "/authn/spnego";
@@ -437,7 +437,7 @@ impl KerberosFamily {
         let query = sts_mgmt_api::request::parse_query(&arrived.query);
         let step = match query.get("authn").and_then(Json::as_str) {
             Some(id) if !id.is_empty() => id.to_string(),
-            _ => arrived.step(p.mode.hides_step_ids()),
+            _ => step_of(arrived, p.mode.hides_step_ids()),
         };
         let page = Pages {
             deps: p,
@@ -741,114 +741,18 @@ impl KerberosFamily {
     }
 }
 
-fn put(headers: &mut HeaderMap, name: &str, value: &str, alone: bool) {
-    let made = HeaderName::try_from(name)
-        .map_err(|e| e.to_string())
-        .and_then(|name| {
-            HeaderValue::from_str(value)
-                .map(|value| (name, value))
-                .map_err(|e| e.to_string())
-        });
-    match made {
-        Ok((name, value)) if alone => {
-            headers.insert(name, value);
-        }
-        Ok((name, value)) => {
-            headers.append(name, value);
-        }
-        Err(e) => tracing::warn!(
-            "krb5-spnego-authn: the header {name} was not sent: {e}"
-        ),
+// `StepAddress.stepOfCookie()`.
+fn step_of(arrived: &Arrived, hidden: bool) -> String {
+    if !hidden {
+        return String::new();
     }
-}
-
-/// A request to the door, as it is read here.
-struct Arrived {
-    headers: HeaderMap,
-    query: String,
-    address: String,
-    /// The realm's base address, and its prefix.
-    base: String,
-    prefix: String,
-    /// It came over TLS, as far as this service is told.
-    secure: bool,
-}
-
-impl Arrived {
-    fn of(deps: &FamilyDeps, request: &HttpRequest) -> Arrived {
-        let extensions = request.extensions();
-        let over_tls =
-            extensions.get::<sts_http::cookie_wire::OverTls>().is_some();
-        let peer = extensions.get::<sts_http::client_address::Peer>().copied();
-        let headers = request.headers().clone();
-        let prefix = deps.registry.current_prefix();
-        let forwarded = headers
-            .get("x-forwarded-proto")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.split(',').next())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .filter(|_| deps.settings.value_of("global.trustProxy").as_bool());
-        Arrived {
-            query: request.uri().query().unwrap_or("").to_string(),
-            address: deps.http.client_address_of(&headers, peer.as_ref()),
-            base: sts_authn_api::router::base_of(
-                &deps.settings,
-                &headers,
-                over_tls,
-                &prefix,
-            ),
-            prefix,
-            secure: forwarded.map_or(over_tls, |scheme| scheme == "https"),
-            headers,
-        }
-    }
-
-    // A header's bytes as Node reads them, one character each.
-    fn header(&self, name: &str) -> String {
-        self.headers.get(name).map_or_else(String::new, |value| {
-            value.as_bytes().iter().copied().map(char::from).collect()
-        })
-    }
-
-    // The address it was asked at, below the realm's prefix.
-    fn url(&self) -> String {
-        match self.query.as_str() {
-            "" => PATH.to_string(),
-            query => format!("{PATH}?{query}"),
-        }
-    }
-
-    // `StepAddress.stepOfCookie()`.
-    fn step(&self, hidden: bool) -> String {
-        if !hidden {
-            return String::new();
-        }
-        let cookie = self.header("cookie");
-        cookie
-            .split(';')
-            .filter_map(|one| one.trim().split_once('='))
-            .find(|(name, _)| *name == STEP_COOKIE)
-            .and_then(|(_, id)| sts_http::cors::percent_decode_strict(id))
-            .unwrap_or_default()
-    }
-
-    fn session_request(&self) -> authn::Request {
-        let request = authn::Request {
-            cookie: self.header("cookie"),
-            user_agent: self.header("user-agent"),
-            address: self.address.clone(),
-            url: self.url(),
-            ..authn::Request::default()
-        };
-        request.accounts.lock().response_open = true;
-        request
-    }
-}
-
-/// `helpers.xmlEscape()`: an apostrophe is `&apos;`.
-fn escape(text: &str) -> String {
-    express::escape_html(text).replace("&#39;", "&apos;")
+    let cookie = arrived.header("cookie");
+    cookie
+        .split(';')
+        .filter_map(|one| one.trim().split_once('='))
+        .find(|(name, _)| *name == STEP_COOKIE)
+        .and_then(|(_, id)| sts_http::cors::percent_decode_strict(id))
+        .unwrap_or_default()
 }
 
 fn html(t: &Translator<'_>, key: &str) -> String {
@@ -915,46 +819,17 @@ impl Pages<'_> {
         sent
     }
 
-    // `PageLocale.forPage()`.
     fn translator(&self, person: &str) -> Translator<'_> {
-        let surfaces = &self.deps.surfaces.shells().surfaces;
-        let own = (!person.is_empty())
-            .then(|| self.deps.signin.facts.preferred_language_of(person))
-            .flatten()
-            .map(|own| {
-                let value = own["value"].as_str().unwrap_or("").to_string();
-                (value, own["populated"] == true)
-            });
-        let wanted = i18n::preferences(&i18n::Preferences {
-            ui_locales: self.record_text("uiLocales"),
-            own,
-            chooser: shell::cookie_of(&self.arrived.headers, "sts_lang"),
-            accept_language: self.arrived.header("accept-language"),
-        });
-        let last = surfaces
-            .locales
-            .default_locale_for(&self.record_text("application"), person);
-        surfaces.catalogs.translator(&wanted, &last)
+        self.arrived.translator(
+            self.deps,
+            &self.record_text("uiLocales"),
+            &self.record_text("application"),
+            person,
+        )
     }
 
-    // `ErrorPage.send()`, with this request's own address to come back to.
-    fn error(&self, t: &Translator<'_>, mut spec: ErrorPageSpec) -> Response {
-        let surfaces = &self.deps.surfaces.shells().surfaces;
-        let here = format!("{}{}", self.arrived.prefix, self.arrived.url());
-        spec.chooser = error_page::chooser(t, &surfaces.catalogs, &here);
-        let drawn = error_page::document(
-            t,
-            &spec,
-            sts_http::call_log::reserve_incident(),
-            &error_page::iso_now(),
-            &self.arrived.prefix,
-            &sts_http::footer::facts(&surfaces.version),
-        );
-        page_of(
-            StatusCode::from_u16(spec.status)
-                .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-            drawn,
-        )
+    fn error(&self, t: &Translator<'_>, spec: ErrorPageSpec) -> Response {
+        self.arrived.error(self.deps, t, spec)
     }
 
     // `refusalDiagnostics()`.
@@ -1088,13 +963,6 @@ impl Pages<'_> {
         );
         page_of(status, drawn)
     }
-}
-
-fn page_of(status: StatusCode, drawn: String) -> Response {
-    let mut sent = sts_http::html(drawn);
-    *sent.status_mut() = status;
-    put(sent.headers_mut(), "Cache-Control", "no-store", true);
-    sent
 }
 
 // `checksTable()`; the labels are check, result, detail, passed, failed.

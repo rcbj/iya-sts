@@ -1,454 +1,598 @@
 // SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
 // SPDX-License-Identifier: BUSL-1.1
 
-//! `/launch/{app}` (`launch/launch.ts`, #426): the one link that starts a
-//! sign-in at this identity provider, whichever protocol the application
-//! speaks. SAML and WS-Federation go on to their own endpoint, which signs
-//! the person in; OpenID Connect has no unsolicited answer, so the person
-//! is signed in here, the launch is written on the session, and the browser
-//! goes to the client's `initiate_login_uri` (Core section 4).
+//! `GET /launch/{app}` (`launch/launch.ts`, `common/launch_links.ts`): one
+//! link per application that starts a sign-in at this identity provider,
+//! for an application that opted in.
 //!
-//! IT IS OFF UNTIL AN APPLICATION OPTS IN, and a refusal is a page: there
-//! is no relying party yet that a protocol's error could go to.
+//! OPENID CONNECT IS STARTED AT THE CLIENT (Core section 4): the person is
+//! signed in, the launch is noted on their session, and the browser is sent
+//! to the client's `initiate_login_uri`. No token leaves here.
+//!
+//! SAML goes on to its own endpoint, which signs the person in and holds
+//! the application to its own rules.
+//!
+//! NOT CONNECTED: WS-Federation, whose own endpoint for this is not in the
+//! runtime. Everything `/launch` checks is checked, and then the person is
+//! told to start at the application.
 
 use std::sync::Arc;
 
+use axum::extract::{Path, Request as HttpRequest};
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::get;
-use serde_json::{json, Map, Value as Json};
+use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
+use sts_core::log::tag;
 use sts_core::realm;
+use sts_http::error_page::{self, DiagnosticRow, ErrorPageSpec};
 use sts_oauth::signin::Begin;
-use sts_registers::applications::record::values_of;
+use sts_registers::applications::record::{values_of, Fields};
 
-use crate::browser_sso::{Refused, Visit};
-use crate::family::Family;
-use crate::family_saml::{at, Saml, Served};
+use crate::family::{Family, Shared};
+use crate::family_page::{put, Arrived};
 use crate::launch_links::{self as links, Protocol, PROTOCOLS};
+use crate::oauth::unrouted;
 
-const LAUNCH_PATH: &str = "/launch/{app}";
+const PATH: &str = "/launch/{app}";
 
-pub(crate) struct Launch {
-    saml: Arc<Saml>,
-}
-
-impl Served for Launch {
-    fn saml(&self) -> &Saml {
-        &self.saml
-    }
-}
-
-struct LaunchFamily(Arc<Launch>);
-
-impl Family for LaunchFamily {
-    fn name(&self) -> &'static str {
-        "launch"
-    }
-
-    fn routes(self: Arc<Self>) -> axum::Router {
-        let launch = at(&self.0, false, |me, visit, _| {
-            let raw = visit.path.strip_prefix("/launch/").unwrap_or("");
-            let app = sts_http::cors::percent_decode_strict(raw)
-                .unwrap_or_else(|| raw.to_string());
-            me.launch(visit, &app)
-        });
-        axum::Router::new()
-            .route(LAUNCH_PATH, get(launch).fallback(crate::oauth::unrouted))
-    }
-}
-
-/// Why there is no launch.
-struct No<'a> {
+/// Why a launch starts nothing: the page's answer.
+struct Refused {
     code: ErrorCode,
     status: u16,
-    title: &'a str,
+    title: &'static str,
     detail: String,
+    protocol: String,
 }
 
-fn text(value: &Json) -> &str {
-    value.as_str().unwrap_or("")
-}
+impl Refused {
+    fn new(
+        code: ErrorCode,
+        status: u16,
+        title: &'static str,
+        detail: String,
+    ) -> Refused {
+        Refused {
+            code,
+            status,
+            title,
+            detail,
+            protocol: String::new(),
+        }
+    }
 
-fn param(query: &str, name: &str) -> String {
-    sts_oauth::js::form_decode(query)
-        .into_iter()
-        .find(|(held, _)| held == name)
-        .map(|(_, value)| value)
-        .unwrap_or_default()
-}
-
-fn off(detail: String) -> No<'static> {
-    No {
-        code: codes::STS_LAUNCH_0005,
-        status: 403,
-        title: "This application cannot be started from here",
-        detail,
+    fn of(self, protocol: &str) -> Refused {
+        Refused {
+            protocol: protocol.to_string(),
+            ..self
+        }
     }
 }
 
-/// `LaunchLinks.noteLaunch()`. A launch in the second of the last one taken
-/// is moved past it: the merge of two copies of a session treats a launch
-/// no later than its take as spent.
-fn note_launch(session: &mut Map<String, Json>, client: &str, now_s: i64) {
+/// What the link asked.
+struct Asked {
+    protocol: String,
+    target: String,
+    /// The portal's "sign in again" (#1072).
+    fresh: bool,
+}
+
+impl Asked {
+    fn of(query: &str) -> Asked {
+        let query = sts_mgmt_api::request::parse_query(query);
+        let one = |name: &str| match query.get(name) {
+            None | Some(Json::Null) => String::new(),
+            Some(value) => sts_registers::js::string(value),
+        };
+        Asked {
+            protocol: one("protocol"),
+            target: one("target"),
+            fresh: one("reauthenticate") == "1",
+        }
+    }
+}
+
+/// An application as the register gives it.
+struct Application {
+    identifier: String,
+    view: Json,
+    fields: Fields,
+}
+
+fn first(fields: &Fields, name: &str) -> String {
+    let held = values_of(fields.get(name));
+    held.first().map_or("", String::as_str).trim().to_string()
+}
+
+// `noteLaunch()`. A launch in the second one was taken in is a new one, so
+// it is noted just after it.
+fn note_launch(
+    session: &mut serde_json::Map<String, Json>,
+    client: &str,
+    now: i64,
+) {
     let taken = session
         .get("launchesTaken")
-        .and_then(|t| t[client].as_i64())
+        .and_then(|all| all[client].as_i64())
         .unwrap_or(0);
-    let at = match taken {
-        t if t > 0 && now_s <= t && now_s >= t - 2 => t + 1,
-        _ => now_s,
-    };
+    let again = taken != 0 && (taken - 2..=taken).contains(&now);
+    let at = if again { taken + 1 } else { now };
     let mut launches = session
         .get("launches")
         .and_then(Json::as_object)
         .cloned()
         .unwrap_or_default();
     launches.insert(client.to_string(), json!(at));
-    session.insert("launches".to_string(), Json::Object(launches));
+    session.insert("launches".into(), Json::Object(launches));
+}
+
+fn go(to: &str) -> Response {
+    let mut sent = sts_http::redirect_with(StatusCode::SEE_OTHER, to);
+    put(sent.headers_mut(), "Cache-Control", "no-store", true);
+    sent
+}
+
+fn application_of(view: Json) -> Application {
+    Application {
+        identifier: sts_registers::js::or_empty(view.get("identifier")),
+        fields: view["fields"].as_object().cloned().unwrap_or_default(),
+        view,
+    }
+}
+
+/// `homePageOf(entry)`: where it is one a browser may be sent to.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn home_page(app: &Json) -> String {
+    links::home_page(app)
+}
+
+/// The protocols an application may be started in, with each one's name:
+/// switched on, lacking nothing, and of a family `allowed` names.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn offered(
+    shared: &Arc<Shared>,
+    app: &Json,
+    allowed: &[&str],
+) -> Vec<(&'static str, &'static str)> {
+    let door = Launch {
+        shared: shared.clone(),
+    };
+    let app = application_of(app.clone());
+    links::protocols_of(&app.view)
+        .into_iter()
+        .filter(|row| {
+            allowed.contains(&row.id)
+                || row.id == "oidc" && allowed.contains(&"oauth2")
+        })
+        .filter(|row| door.enabled(&app, row))
+        .filter(|row| !door.is_missing_address(&app, row))
+        .map(|row| (row.id, row.label))
+        .collect()
+}
+
+/// `launchUrl(base, identifier, protocol)`.
+#[tracing::instrument(level = "debug")]
+pub(crate) fn link(base: &str, identifier: &str, protocol: &str) -> String {
+    links::launch_url(base, identifier, protocol)
+}
+
+/// The door.
+pub struct Launch {
+    shared: Arc<Shared>,
 }
 
 impl Launch {
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn family(saml: Arc<Saml>) -> Arc<dyn Family> {
-        Arc::new(LaunchFamily(Arc::new(Launch { saml })))
+    pub fn family(shared: Arc<Shared>) -> Arc<dyn Family> {
+        Arc::new(Launch { shared })
     }
 
-    // `refuse()`.
-    fn refuse(
-        &self,
-        visit: &Visit,
-        app: &str,
-        protocol: &str,
-        no: &No<'_>,
-    ) -> Response {
-        let session = self.saml.browser().session(visit);
-        let username = session
-            .map(|s| text(&s["user"]["username"]).to_string())
-            .unwrap_or_default();
-        self.saml.browser().refusal(
-            visit,
-            &Refused {
-                status: no.status,
-                code: Some(no.code),
-                namespace: "launchErrors",
-                title: "",
-                page_key: "",
-                params: &[("app", app), ("protocol", protocol)],
-                background: vec![String::new()],
-                diagnostics: vec![
-                    ("launchErrors.application", app.to_string()),
-                    ("launchErrors.protocol", param(&visit.query, "protocol")),
-                    ("launchErrors.target", param(&visit.query, "target")),
-                    ("signedInAs", username),
-                    ("summary", no.title.to_string()),
-                    ("detail", no.detail.clone()),
-                ],
-            },
-        )
+    fn application(&self, identifier: &str) -> Option<Application> {
+        let apps = &self.shared.registers.apps;
+        let view = apps.get(identifier).filter(|_| !identifier.is_empty())?;
+        Some(application_of(view))
     }
 
-    // `chooseProtocol(view, asked)`.
+    // The entry's attribute, else the realm's setting.
+    fn enabled(&self, app: &Application, row: &Protocol) -> bool {
+        links::enabled(&self.shared.registers.apps, &app.identifier, row)
+    }
+
+    fn is_missing_address(&self, app: &Application, row: &Protocol) -> bool {
+        let apps = &self.shared.registers.apps;
+        !links::missing_of(apps, &app.view, row).is_empty()
+    }
+
+    // `chooseProtocol()`: the link's own, or the one switched on, or the
+    // entry's `appLaunchProtocol` among several.
     fn choose(
         &self,
-        view: &Json,
+        app: &Application,
         asked: &str,
-    ) -> Result<&'static Protocol, No<'static>> {
-        let possible = links::protocols_of(view);
+    ) -> Result<&'static Protocol, Refused> {
+        let possible = links::protocols_of(&app.view);
         if !asked.is_empty() {
-            let Some(row) = PROTOCOLS.iter().find(|p| p.id == asked) else {
-                return Err(No {
-                    code: codes::STS_LAUNCH_0002,
-                    status: 400,
-                    title: "Not a protocol a sign-in can be started in",
-                    detail: format!(
+            let Some(row) = PROTOCOLS.iter().find(|row| row.id == asked) else {
+                return Err(Refused::new(
+                    codes::STS_LAUNCH_0002,
+                    400,
+                    "Not a protocol a sign-in can be started in",
+                    format!(
                         "protocol=\"{asked}\": a launch starts saml2, \
                          saml11, wsfed or oidc."
                     ),
-                });
+                )
+                .of(asked));
             };
-            if !possible.iter().any(|p| p.id == row.id) {
-                return Err(No {
-                    code: codes::STS_LAUNCH_0003,
-                    status: 404,
-                    title: "This application does not sign in that way",
-                    detail: format!(
+            if !possible.iter().any(|one| one.id == row.id) {
+                return Err(Refused::new(
+                    codes::STS_LAUNCH_0003,
+                    404,
+                    "This application does not sign in that way",
+                    format!(
                         "The application is not declared for {}.",
                         row.label
                     ),
-                });
+                )
+                .of(asked));
             }
             return Ok(row);
         }
-        let apps = self.saml.apps();
         let on: Vec<_> = possible
             .into_iter()
-            .filter(|p| links::enabled(apps, text(&view["identifier"]), p))
+            .filter(|row| self.enabled(app, row))
             .collect();
-        let named = values_of(view["fields"].get("appLaunchProtocol"));
-        let named = named.first().map_or("", String::as_str);
+        let named = first(&app.fields, "appLaunchProtocol");
         match on.as_slice() {
-            [] => Err(off("Identity-provider-initiated sign-in is off for \
-                           this application. Start the sign-in at the \
-                           application."
-                .to_string())),
-            [one] => Ok(one),
-            several => match several.iter().find(|p| p.id == named) {
-                Some(one) => Ok(one),
-                None => Err(No {
-                    code: codes::STS_LAUNCH_0004,
-                    status: 409,
-                    title: "Which protocol?",
-                    detail: format!(
-                        "Identity-provider-initiated sign-in is on for this \
-                         application in {}. Name one with ?protocol=, or set \
-                         appLaunchProtocol on the application.",
-                        several
-                            .iter()
-                            .map(|p| p.id)
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ),
+            [] => Err(Refused::new(
+                codes::STS_LAUNCH_0005,
+                403,
+                "This application cannot be started from here",
+                "Identity-provider-initiated sign-in is off for this \
+                 application. Start the sign-in at the application."
+                    .to_string(),
+            )),
+            [one] => Ok(*one),
+            several => several
+                .iter()
+                .find(|row| row.id == named)
+                .copied()
+                .ok_or_else(|| {
+                    let ids: Vec<_> = several.iter().map(|r| r.id).collect();
+                    Refused::new(
+                        codes::STS_LAUNCH_0004,
+                        409,
+                        "Which protocol?",
+                        format!(
+                            "Identity-provider-initiated sign-in is on for \
+                             this application in {}. Name one with \
+                             ?protocol=, or set appLaunchProtocol on the \
+                             application.",
+                            ids.join(", ")
+                        ),
+                    )
                 }),
-            },
         }
     }
 
-    // `launch(req, res)`.
-    fn launch(&self, visit: &Visit, app: &str) -> Response {
-        let asked = param(&visit.query, "protocol");
-        let apps = self.saml.apps();
-        let view = match app {
-            "" => None,
-            app => apps.get(app),
-        };
-        let Some(view) = view else {
-            let no = No {
-                code: codes::STS_LAUNCH_0001,
-                status: 404,
-                title: "No such application",
-                detail: format!(
-                    "There is no application \"{app}\" in this realm."
+    // `launch()`.
+    fn launch(
+        &self,
+        arrived: &Arrived,
+        identifier: &str,
+        asked: &Asked,
+    ) -> Result<Response, Refused> {
+        let Some(app) = self.application(identifier) else {
+            return Err(Refused::new(
+                codes::STS_LAUNCH_0001,
+                404,
+                "No such application",
+                format!(
+                    "There is no application \"{identifier}\" in this realm."
                 ),
-            };
-            return self.refuse(visit, app, "", &no);
-        };
-        let row = match self.choose(&view, &asked) {
-            Ok(row) => row,
-            Err(no) => return self.refuse(visit, app, &asked, &no),
-        };
-        let identifier = text(&view["identifier"]);
-        if !links::enabled(apps, identifier, row) {
-            let no = off(format!(
-                "Identity-provider-initiated sign-in is off for this \
-                 application in {} ({}, else {}). Start the sign-in at the \
-                 application.",
-                row.label, row.attribute, row.setting
             ));
-            return self.refuse(visit, app, row.id, &no);
+        };
+        let row = self.choose(&app, &asked.protocol)?;
+        if !self.enabled(&app, row) {
+            return Err(Refused::new(
+                codes::STS_LAUNCH_0005,
+                403,
+                "This application cannot be started from here",
+                format!(
+                    "Identity-provider-initiated sign-in is off for this \
+                     application in {} ({}, else {}). Start the sign-in at \
+                     the application.",
+                    row.label, row.attribute, row.setting
+                ),
+            )
+            .of(row.id));
         }
-        let missing = links::missing_of(apps, &view, row);
-        if !missing.is_empty() {
-            let no = No {
-                code: codes::STS_LAUNCH_0006,
-                status: 409,
-                title: "There is nowhere to send you",
-                detail: format!(
+        if self.is_missing_address(&app, row) {
+            return Err(Refused::new(
+                codes::STS_LAUNCH_0006,
+                409,
+                "There is nowhere to send you",
+                format!(
                     "The application has no registered {}, so a {} sign-in \
                      started here has nowhere to go.",
-                    missing.join(", "),
-                    row.label
+                    row.needs, row.label
                 ),
-            };
-            return self.refuse(visit, app, row.id, &no);
+            )
+            .of(row.id));
         }
-        let target = param(&visit.query, "target");
-        // "SIGN IN AGAIN" (#1072): each protocol's own fresh sign-in.
-        let fresh = param(&visit.query, "reauthenticate") == "1";
-        if row.id != "oidc" {
-            let there =
-                links::endpoint_url(&visit.base, &view, row.id, &target, fresh);
+        if row.id == "saml2" || row.id == "saml11" {
+            let there = links::endpoint_url(
+                &arrived.base,
+                &app.view,
+                row.id,
+                &asked.target,
+                asked.fresh,
+            );
             tracing::info!(
-                "launch: \"{identifier}\" in {}, to {there}.",
+                "launch: \"{}\" in {}, to {there}.",
+                app.identifier,
                 row.label
             );
-            return see_other(&there);
+            return Ok(go(&there));
         }
-        // A TARGET IS ONE OF THE CLIENT'S REGISTERED ADDRESSES OR IT IS
-        // REFUSED (#714), in every mode and before any sign-in.
-        let landing = links::registered_target(&view, &target);
-        if !target.is_empty() && landing.is_empty() {
-            let no = No {
-                code: codes::STS_LAUNCH_0007,
-                status: 400,
-                title: "That address is not registered",
-                detail: "A launch of this application may send you on only to \
-                         an https address registered on it (oauthRedirectUri, \
-                         oauthInitiateLoginUri or appHomePageUrl), and the \
-                         link named another. Remove target from the link, or \
-                         register the address."
-                    .to_string(),
-            };
-            return self.refuse(visit, app, row.id, &no);
+        if row.id != "oidc" {
+            tracing::warn!(
+                "launch: \"{}\" was not started in {}: this runtime does \
+                 not answer the endpoint it starts at.",
+                app.identifier,
+                row.label
+            );
+            return Err(Refused::new(
+                codes::STS_LAUNCH_0005,
+                403,
+                "This application cannot be started from here",
+                format!(
+                    "A {} sign-in is not started here yet. Start the \
+                     sign-in at the application.",
+                    row.label
+                ),
+            )
+            .of(row.id));
         }
-        self.launch_oidc(visit, &view, &landing, fresh)
-    }
-
-    // To the sign-in screen, and back here without `reauthenticate`: the
-    // sign-in this starts IS the fresh one.
-    fn sign_in_first(&self, visit: &Visit, view: &Json) -> Response {
-        let app = text(&view["identifier"]);
-        let kept: Vec<(String, String)> =
-            sts_oauth::js::form_decode(&visit.query)
-                .into_iter()
-                .filter(|(name, _)| name != "reauthenticate")
-                .collect();
-        let mut back = visit.path.clone();
-        if !kept.is_empty() {
-            let query = url::form_urlencoded::Serializer::new(String::new())
-                .extend_pairs(kept)
-                .finish();
-            back = format!("{back}?{query}");
-        }
-        let name = match text(&view["name"]) {
-            "" => app,
-            name => name,
+        // An address nobody registered is refused and not dropped, so
+        // whoever built the link learns it was not used.
+        let landing = if asked.target.is_empty() {
+            links::home_page(&app.view)
+        } else {
+            let found = links::registered_target(&app.view, &asked.target);
+            Some(found).filter(|one| !one.is_empty()).ok_or_else(|| {
+                tracing::info!(
+                    "launch: refused \"{}\" in OpenID Connect — the target \
+                     is not a registered address.",
+                    app.identifier
+                );
+                Refused::new(
+                    codes::STS_LAUNCH_0007,
+                    400,
+                    "That address is not registered",
+                    "A launch of this application may send you on only to \
+                     an https address registered on it (oauthRedirectUri, \
+                     oauthInitiateLoginUri or appHomePageUrl), and the link \
+                     named another. Remove target from the link, or \
+                     register the address."
+                        .to_string(),
+                )
+                .of("oidc")
+            })?
         };
-        let begin = Begin {
-            return_to: back,
-            application: app.to_string(),
-            protocol: "OpenID Connect".to_string(),
-            details: json!([{
-                "label": "Application",
-                "value": name,
-                "note": "started here — OpenID Connect Core section 4; the \
-                         application continues the sign-in.",
-            }]),
-            ..Begin::default()
-        };
-        match self.saml.browser().begin(&begin, visit) {
-            Ok(place) => see_other(&place),
-            Err(why) => {
-                tracing::error!("launch: no screen could be begun: {why}");
-                self.nowhere(visit, app, "The sign-in could not be started.")
-            }
-        }
-    }
-
-    fn nowhere(&self, visit: &Visit, app: &str, detail: &str) -> Response {
-        let no = No {
-            code: codes::STS_LAUNCH_0006,
-            status: 409,
-            title: "There is nowhere to send you",
-            detail: detail.to_string(),
-        };
-        self.refuse(visit, app, "oidc", &no)
+        self.launch_oidc(arrived, &app, &landing, asked.fresh)
     }
 
     // `launchOidc()`.
     fn launch_oidc(
         &self,
-        visit: &Visit,
-        view: &Json,
+        arrived: &Arrived,
+        app: &Application,
         landing: &str,
         fresh: bool,
-    ) -> Response {
-        let client = text(&view["identifier"]);
-        let Some(session) = self.saml.browser().session(visit) else {
-            return self.sign_in_first(visit, view);
+    ) -> Result<Response, Refused> {
+        let deps = &self.shared.deps;
+        let client = &app.identifier;
+        let request = arrived.session_request();
+        let nowhere = |detail: &str| {
+            Refused::new(
+                codes::STS_LAUNCH_0006,
+                409,
+                "There is nowhere to send you",
+                detail.to_string(),
+            )
+            .of("oidc")
         };
-        let deps = self.saml.deps();
-        let id = realm::current_id();
-        let domain = deps
-            .registry
-            .get(&id)
-            .map(|realm| deps.registry.domain_of(&realm))
-            .unwrap_or_default();
-        let username = text(&session["user"]["username"]);
-        let home;
-        let target = match landing {
-            "" => {
-                home = links::home_page(view);
-                home.as_str()
-            }
-            landing => landing,
+        let sign_in = || {
+            self.sign_in(arrived, app, &request).map_err(|why| {
+                tracing::error!("launch: no sign-in was started: {why}");
+                nowhere("The sign-in screen could not be reached.")
+            })
         };
-        let url = links::third_party_login_url(
-            &links::initiate_login_uri(view),
+        let Some(session) = deps.sessions.session_of(&request, false) else {
+            return sign_in();
+        };
+        let username = session["user"]["username"].as_str().unwrap_or("");
+        let realm = realm::current();
+        let issuer = sts_oauth::jwt_access_token::JwtAccessTokens::new(
+            deps.settings.clone(),
+        )
+        .issuer_for(&arrived.base);
+        let to = links::third_party_login_url(
+            &links::initiate_login_uri(&app.view),
             &links::ThirdParty {
-                issuer: &crate::saml::issuer_of(&deps.settings, &visit.base),
+                issuer: &issuer,
                 username,
-                tenant: &id,
-                domain: &domain,
-                target,
+                tenant: &realm.id,
+                domain: &deps.registry.domain_of(&realm),
+                target: landing,
                 fresh,
             },
-        );
-        let Some(url) = url else {
-            return self.nowhere(
-                visit,
-                client,
-                "The client has no usable initiate_login_uri.",
-            );
-        };
-        let now_s = crate::family_oid4vc::now_ms() / 1000;
-        let noted = deps
-            .sessions
-            .note_session_changed(text(&session["id"]), |row| {
-                note_launch(row, client, now_s)
-            });
+        )
+        .ok_or_else(|| {
+            nowhere("The client has no usable initiate_login_uri.")
+        })?;
+        let now = chrono::Utc::now().timestamp();
+        let sid = session["id"].as_str().unwrap_or("");
+        let noted = deps.sessions.note_session_changed(sid, |row| {
+            note_launch(row, client, now);
+        });
         if !noted {
-            // Ended while this was answered, on another node or here: the
-            // person signs in, and is not launched on a session that is gone.
-            return self.sign_in_first(visit, view);
+            tracing::info!(
+                "launch: the session \"{client}\" was launched on ended \
+                 meanwhile."
+            );
+            return sign_in();
         }
         tracing::info!(
             "launch: \"{client}\" in OpenID Connect for \"{username}\"; the \
              authorization request is answered for {} s.",
             deps.settings.value_of("oauth2.launchWindowS").as_int()
         );
-        let mut out = self.saml.browser().redirect(visit, 303, &url);
-        out.headers_mut().insert(
-            axum::http::header::CACHE_CONTROL,
-            axum::http::HeaderValue::from_static("no-store"),
+        Ok(arrived.leaving(deps, &to).unwrap_or_else(|| go(&to)))
+    }
+
+    // Through the sign-in every protocol uses, and back here. The sign-in is
+    // the fresh one, so the way back does not ask for another.
+    fn sign_in(
+        &self,
+        arrived: &Arrived,
+        app: &Application,
+        request: &sts_authn::ports::Request,
+    ) -> Result<Response, String> {
+        let deps = &self.shared.deps;
+        let kept = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(
+                url::form_urlencoded::parse(arrived.query.as_bytes())
+                    .filter(|(name, _)| name != "reauthenticate"),
+            )
+            .finish();
+        let return_to = if kept.is_empty() {
+            arrived.path.clone()
+        } else {
+            format!("{}?{kept}", arrived.path)
+        };
+        let name = app.view["name"].as_str().filter(|name| !name.is_empty());
+        let begin = Begin {
+            return_to,
+            application: app.identifier.clone(),
+            protocol: "OpenID Connect".to_string(),
+            details: json!([{
+                "label": "Application",
+                "value": name.unwrap_or(&app.identifier),
+                "note": "started here — OpenID Connect Core section 4; the \
+                         application continues the sign-in.",
+            }]),
+            ..Begin::default()
+        };
+        let hand_off = &deps.oauth.authorize.hand_off;
+        let to = hand_off.begin_authentication(&begin, request)?;
+        let call = sts_authn_api::flow::Call {
+            request: request.clone(),
+            base: arrived.base.clone(),
+            prefix: arrived.prefix.clone(),
+        };
+        Ok(go(&deps.signin.location_of(&call, &to)))
+    }
+
+    // `refuse()`: the person followed a link and nobody is waiting for an
+    // answer, so the page is the whole of it.
+    fn refuse(
+        &self,
+        arrived: &Arrived,
+        identifier: &str,
+        asked: &Asked,
+        why: &Refused,
+    ) -> Response {
+        let deps = &self.shared.deps;
+        let session = deps
+            .sessions
+            .session_of(&arrived.session_request(), false)
+            .unwrap_or_default();
+        let username = session["user"]["username"].as_str().unwrap_or("");
+        let t = arrived.translator(deps, "", identifier, username);
+        let words = |key: &str| error_page::text(&t, key, &[]);
+        let diagnostics = [
+            ("launchErrors.application", identifier),
+            ("launchErrors.protocol", &asked.protocol),
+            ("launchErrors.target", &asked.target),
+            ("errorPages.signedInAs", username),
+            ("errorPages.summary", why.title),
+            ("errorPages.detail", &why.detail),
+        ]
+        .into_iter()
+        .map(|(label, value)| DiagnosticRow {
+            label: words(label),
+            value: value.to_string(),
+        })
+        .collect();
+        let sentence = format!("launchErrors.refusal.{}", why.code.as_str());
+        let page = arrived.error(
+            deps,
+            &t,
+            ErrorPageSpec {
+                status: why.status,
+                title: words("launchErrors.title"),
+                message: error_page::sentence(
+                    &t,
+                    &[sentence, "launchErrors.refusal.general".to_string()],
+                    &[("app", identifier), ("protocol", &why.protocol)],
+                ),
+                background: error_page::html(
+                    &t,
+                    "launchErrors.background",
+                    &[],
+                ),
+                diagnostics,
+                ..ErrorPageSpec::default()
+            },
         );
-        out
+        sts_http::mark(page, why.code)
+    }
+
+    async fn answer(
+        self: Arc<Self>,
+        identifier: String,
+        request: HttpRequest,
+    ) -> Response {
+        let arrived = Arrived::of(&self.shared.deps, &request);
+        let address = arrived.address.clone();
+        let door = self.clone();
+        let done = self.shared.waiting(address, move || {
+            let asked = Asked::of(&arrived.query);
+            door.launch(&arrived, &identifier, &asked)
+                .unwrap_or_else(|why| {
+                    door.refuse(&arrived, &identifier, &asked, &why)
+                })
+        });
+        done.await.unwrap_or_else(|why| {
+            tracing::error!(
+                "{}launch: the request was not answered: {why}",
+                tag(codes::STS_CORE_0143)
+            );
+            let failed = sts_http::express::error_page(500);
+            sts_http::mark(failed, codes::STS_CORE_0143)
+        })
     }
 }
 
-fn see_other(place: &str) -> Response {
-    let mut out = sts_http::redirect_with(StatusCode::SEE_OTHER, place);
-    out.headers_mut().insert(
-        axum::http::header::CACHE_CONTROL,
-        axum::http::HeaderValue::from_static("no-store"),
-    );
-    out
+impl Family for Launch {
+    fn name(&self) -> &'static str {
+        "launch"
+    }
+
+    fn routes(self: Arc<Self>) -> axum::Router {
+        let page = get(move |Path(app): Path<String>, request| {
+            self.clone().answer(app, request)
+        })
+        .fallback(unrouted);
+        axum::Router::new()
+            .route(PATH, page.clone())
+            .route(&format!("{PATH}/"), page)
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_launch_in_the_second_of_the_last_take_is_moved_past_it() {
-        let held = |taken: i64| {
-            json!({ "launchesTaken": { "a": taken } })
-                .as_object()
-                .cloned()
-                .unwrap()
-        };
-        for (taken, now, kept) in [
-            (100, 100, 101),
-            (100, 98, 101),
-            (100, 97, 97),
-            (100, 140, 140),
-        ] {
-            let mut row = held(taken);
-            note_launch(&mut row, "a", now);
-            assert_eq!(row["launches"]["a"], json!(kept), "{taken} {now}");
-        }
-        let mut row = held(100);
-        note_launch(&mut row, "b", 100);
-        assert_eq!(row["launches"], json!({ "b": 100 }));
-    }
-}
+#[path = "family_launch_tests.rs"]
+mod tests;

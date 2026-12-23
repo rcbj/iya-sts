@@ -44,6 +44,7 @@ fn ou_of(container: Container) -> Option<&'static str> {
         Container::Attributes => Some("attributePolicies"),
         Container::Authn => Some("authnPolicies"),
         Container::AttributeDefinitions => Some("attributeDefinitions"),
+        Container::Password => Some("passwordPolicies"),
         _ => None,
     }
 }
@@ -303,6 +304,17 @@ impl PersonAttributes {
             applications: &self.0,
             env: &self.0,
         })
+    }
+
+    /// `passwordPolicy.profileFor(name)`: the password rules of a person.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn password_profile(&self, name: &str) -> Json {
+        let kind = sts_policy::kinds::password::PasswordPolicy::new(Ports {
+            directory: &self.0,
+            applications: &self.0,
+            env: &self.0,
+        });
+        kind.profile_for(&realm::current_id(), name, "")
     }
 
     /// `definitions()`: the realm's custom attributes.

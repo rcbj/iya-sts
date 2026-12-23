@@ -163,12 +163,11 @@ impl Saml {
     pub(crate) fn families(
         shared: Arc<Shared>,
         kerberos: Arc<KerberosFamily>,
-    ) -> [Arc<dyn Family>; 4] {
+    ) -> [Arc<dyn Family>; 3] {
         let saml = Saml::over(shared);
         [
             Arc::new(SamlFamily(saml.clone())),
             saml11::Saml11::family(saml.clone()),
-            crate::family_launch::Launch::family(saml.clone()),
             crate::family_ws_trust::WsTrust::family(saml, kerberos),
         ]
     }

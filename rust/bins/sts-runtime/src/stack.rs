@@ -909,6 +909,7 @@ impl Stack {
                     mode: mode.clone(),
                 }),
             ));
+        let identity_rows = identities.users();
         let refresh_settings = settings.clone();
         // What a realm's credentials assert, which a new person is given;
         // who else holds something in a person's name; and who hears of a
@@ -1043,7 +1044,10 @@ impl Stack {
                 persistence: persistence.clone(),
                 live: directory.clone(),
                 sessions: signin.sessions.clone(),
-                footer: sts_http::footer::facts(&version_info),
+                footer: sts_http::footer::facts(
+                    &version_info,
+                    Some(surfaces.shells().surfaces.rules.clone()),
+                ),
                 pending: signin.signin.stores.pending.clone(),
                 people: directory_ports.clone(),
                 directory_ports: directory_ports.clone(),
@@ -1108,7 +1112,6 @@ impl Stack {
                 sessions: signin.sessions.clone(),
                 credentials: signin.signin.credentials.clone(),
                 webauthn: signin.signin.webauthn.clone(),
-                facts: signin.signin.facts.clone(),
                 catalogs: Arc::new(sts_http::i18n::Catalogs::load(
                     &sts_http::i18n::Catalogs::dir_in(
                         &sts_http::files::WebRoot::from_env().0,
@@ -1184,6 +1187,8 @@ impl Stack {
             logout_saml2,
             application_documents: documents,
             saml: saml.clone(),
+            identities: identity_rows,
+            people: directory_ports.clone(),
             announcements: admin_stack.announcements.clone(),
             serial: admin_stack.serial.clone(),
             caches: caches.clone(),
@@ -1525,7 +1530,7 @@ mod tests {
             .contains(&"scheduler.history".to_string()));
         let response = stack
             .router()
-            .oneshot(Request::get("/oauth2/token").body(Body::empty()).unwrap())
+            .oneshot(Request::get("/nope").body(Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(response.status(), 404);
