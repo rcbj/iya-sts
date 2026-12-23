@@ -280,24 +280,14 @@ function lists(t) {
   let i = 0;
   for (i = 0; i < 25; i += 1) {
     held.alice.push(waiting('task-' + i));
-    book.recordNotice('alice', {
-      id: 'note-' + i,
-      summary: 'Note ' + i
-    });
   }
-  book.recordNotice('bob', { id: 'note-bob', summary: 'Bob note' });
   const opened = door();
   const tasks = operation(book, opened.ctx, 'GET',
     '/account-api/agent-approvals');
-  const notices = operation(book, opened.ctx, 'GET',
-    '/account-api/agent-notifications');
   t.check(!!tasks && tasks.mirrors === 'GET /portal/agent-approvals' &&
-    tasks.operationId === 'getAgentApprovalTasks' &&
-    !!notices &&
-    notices.mirrors === 'GET /portal/agent-notifications' &&
-    notices.operationId === 'getAgentNotifications',
-    '1a. the two lists are separate account operations',
-    JSON.stringify([tasks && tasks.path, notices && notices.path]));
+    tasks.operationId === 'getAgentApprovalTasks',
+    '1a. the tasks are an account operation of their own',
+    JSON.stringify(tasks && tasks.path));
   const page1 = call(tasks, opened.bag, person('alice'),
     { query: { page: '1' }, body: {} });
   const html1 = draw('/portal/agent-approvals', page1, { page: '1' });
@@ -335,24 +325,17 @@ function lists(t) {
     JSON.stringify(page2 && page2.rows.map(function (row) {
       return row.id;
     })));
-  const notes1 = call(notices, opened.bag, person('alice'),
-    { query: { page: '1' }, body: {} });
-  const notesHtml = draw('/portal/agent-notifications', notes1,
-    { page: '1' });
-  const notes2 = call(notices, opened.bag, person('alice'),
-    { query: { page: '2' }, body: {} });
-  t.check(notes1 && notes1.kind === 'notices' &&
-    notes1.rows.length === 20 && notes1.paging.per === 20 &&
-    notes1.paging.total === 25 && notes1.paging.pages === 2 &&
-    countRows(notesHtml) === 20 &&
+  // What a person was told is `tests/agent_notices.js`'s; here, the page.
+  const notesHtml = draw('/portal/agent-notifications', { kind: 'notices',
+    rows: [{ id: 'note-1', kind: 'hold-placed', ref: 'h', at: '',
+             summary: 'A <b>hold</b>' }],
+    paging: { page: 1, pages: 1, per: 20, total: 1 } }, { page: '1' });
+  t.check(countRows(notesHtml) === 1 &&
     notesHtml.indexOf('portalAgents.notices.heading') >= 0 &&
     notesHtml.indexOf('portalAgents.approvals.heading') < 0 &&
-    notesHtml.indexOf('data-id="note-20"') < 0 &&
-    notesHtml.indexOf('data-id="note-bob"') < 0 &&
-    notes2 && notes2.rows.length === 5 &&
-    notes2.paging.per === 20,
-    '1d. notifications are their own list of twenty',
-    JSON.stringify(notes1 && notes1.paging));
+    notesHtml.indexOf('<b>') < 0,
+    '1d. notifications are drawn as their own list, and escaped',
+    notesHtml);
   const bob = call(tasks, opened.bag, person('bob'),
     { query: {}, body: {} });
   const nobody = call(tasks, opened.bag, person(''),

@@ -1319,6 +1319,8 @@ const ACTIONS = [
     label: 'Nobody answered an agent\'s transaction in time' },
   { action: 'agent.approval.spent', category: 'authentication',
     label: 'An approval was spent on an agent\'s token' },
+  { action: 'agent.notice.failed', category: 'admin',
+    label: 'Somebody was not told about an agent hold' },
   { action: 'agent.session.administration.refused', category: 'admin',
     label: 'A write to an agent session was refused' },
   { action: 'agent.host.administration.refused', category: 'admin',

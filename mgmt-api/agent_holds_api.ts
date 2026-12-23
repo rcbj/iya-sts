@@ -14,13 +14,21 @@
 //   * `POST /admin-api/agent-holds/place` — hold every agent acting
 //     for one user on one agent host.
 //   * `POST /admin-api/agent-holds/restore` — clear that hold after
-//     review. The status is the row's. Standing approvals are not
-//     deleted, and no body field is read as an instruction to delete
-//     them.
+//     review. The status is the row's, and a hold already restored is a
+//     refusal. Standing approvals are neither read from the body nor
+//     changed.
 //   * `POST /admin-api/agent-holds/check` — whether this agent may
 //     proceed. A missing host is a refusal, not a pass.
 //
-// THE ACTOR is the administrator who acted. Place and restore pass
+// WHO MAY. An administrator, with admin:write; or an owner or an operator
+// of that agent host, with owner:write, when the access-control policy's
+// owner rule permits it (`ownerAgentHostActions`). The gate has asked the
+// policy; this door asks again whether the person is one, so it does not
+// rest on the gate alone. NEVER AN AGENT, by its own credential or by a
+// token that names it: an agent that lifts the hold on itself is not held.
+// And a host's operator who is the person held does not restore their own.
+//
+// THE ACTOR is the administrator or operator who acted. Place and restore pass
 // that caller into the store. A name on the body, including `actor`,
 // is not recorded and is not the audit actor.
 //
@@ -30,7 +38,7 @@
 // a person in this realm's directory, because a hold on a name nobody
 // has holds nobody, and would answer that it did.
 //
-// A presented token without admin:write is refused here, in every
+// Any other presented token is refused here, in every
 // mode, with the sentence the agent register uses. The gate's scope
 // list is that token. A request that presents no token, and no scope
 // list, stays development's open API. It is not a 403. The store
@@ -48,6 +56,7 @@ import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import realms = require('../common/realms');
 import HttpStatus = require('../common/http_status');
+import AgentCaller = require('./agent_caller');
 
 type Json = any;
 
@@ -62,14 +71,24 @@ interface AgentHoldsApiDeps {
   loadHolds(): Json;
   loadHosts(): Json;
   loadAgents(): Json;
+  ownership(): Json;
 }
 
 interface Admitted {
   ok: boolean;
   actor: string;
+  /** The username of an owner or operator who is no administrator. */
+  steward?: string;
 }
 
 const NEEDS_WRITE = 'This operation needs admin:write.';
+
+// The claims store did not answer, so nothing was wrong with the request.
+const UNCONFIRMED_CODE = 'STS-AGENT-0468';
+
+const NOT_AGENT = 'An agent does not place or restore a hold.';
+
+const NOT_OWN = 'Somebody else has to restore a hold on you.';
 
 const WRITE_CODE = 'STS-AGENT-0071';
 
@@ -133,6 +152,9 @@ class AgentHoldsApi {
       },
       loadAgents: function (): Json {
         return require('../common/agents');
+      },
+      ownership: function (): Json {
+        return require('../common/ownership');
       }
     };
   }
@@ -177,7 +199,8 @@ class AgentHoldsApi {
     if (code) {
       codes.mark(res, code);
     }
-    this.sendJson(res, HttpStatus.BAD_REQUEST, {
+    this.sendJson(res, code === UNCONFIRMED_CODE
+      ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_REQUEST, {
       ok: false,
       errors: errors
     });
@@ -185,26 +208,30 @@ class AgentHoldsApi {
   }
 
   /**
-   * One audit row for a write the token was not allowed to make. The
+   * One audit row for a write the caller was not allowed to make. The
    * actor is the caller, never a field of the body. A throw here does
    * not change the HTTP answer.
    *
    * @param actor - the caller
    * @param action - the act that was asked for
+   * @param code - why it was refused
+   * @param sentence - what the caller is told
    */
-  note(actor: string, action: string): void {
+  note(actor: string, action: string, code: string,
+      sentence: string): void {
     const { log } = this.deps;
     log.debug("Entering AgentHoldsApi.note().");
     try {
       this.deps.audit.audit({
         action: 'agent.hold.administration.refused',
         actor: actor || '',
-        errorCode: 'STS-AGENT-0071',
+        errorCode: code,
+        // error-code: none — the caller's, on the line above
         outcome: 'refused',
         protocol: 'Management API',
         channel: 'https',
         target: action || '',
-        summary: NEEDS_WRITE
+        summary: sentence
       });
     } catch (e) {
       // The refusal is already the answer. Losing the row is recorded
@@ -259,21 +286,24 @@ class AgentHoldsApi {
   }
 
   /**
-   * Refuses a presented token that does not carry admin:write. The
-   * code is marked and audited, and is not in the JSON.
+   * Refuses a caller who may not make this write. The code is marked and
+   * audited, and is not in the JSON.
    *
    * @param res - the response
    * @param action - the act that was asked for
    * @param actor - the caller
+   * @param code - why; the token's scope where it is omitted
+   * @param sentence - what the caller is told
    */
-  refuseWrite(res: Json, action: string, actor: string): void {
+  refuseWrite(res: Json, action: string, actor: string,
+      code: string = WRITE_CODE, sentence: string = NEEDS_WRITE): void {
     const { log, errorCodes: codes } = this.deps;
     log.debug("Entering AgentHoldsApi.refuseWrite().");
-    this.note(actor, action);
-    codes.mark(res, WRITE_CODE);
+    this.note(actor, action, code, sentence);
+    codes.mark(res, code);
     this.sendJson(res, HttpStatus.FORBIDDEN, {
       ok: false,
-      errors: [NEEDS_WRITE]
+      errors: [sentence]
     });
     log.debug("Leaving AgentHoldsApi.refuseWrite().");
   }
@@ -368,57 +398,107 @@ class AgentHoldsApi {
   }
 
   /**
+   * Whether this caller is an agent, or acts through one.
+   *
+   * @param caller - the gate's caller, or null
+   * @param claims - the verified claims, or null
+   * @returns whether any party the token names is an agent
+   */
+  isAgent(caller: Json, claims: Json | null): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentHoldsApi.isAgent().");
+    const from = claims || {};
+    const row = caller || {};
+    const yes = this.deps.loadAgents().actorIsAgent({
+      name: String(row.name || from.username || '').trim(),
+      sub: String(from.sub || row.sub || '').trim(),
+      clientId: String(from.client_id || row.clientId || '').trim(),
+      parties: AgentCaller.partiesOf(claims)
+    }) === true;
+    log.debug("Leaving AgentHoldsApi.isAgent(). " + yes);
+    return yes;
+  }
+
+  /**
    * Whether this write may proceed.
    *
-   * A scope list on the caller is the gate's decision, and
-   * admin:write has to be in it. No list and no token is
-   * development's open API. A token the gate did not read is
-   * verified here, and a scope list that does not include
-   * admin:write is refused. The response is already sent when
-   * this returns false. The actor is never taken from the body.
+   * admin:write is an administrator. owner:write is one of the named
+   * host's owners or operators, as a person. An agent is refused whatever
+   * it carries. No token at all is development's open API. The gate's
+   * claims are used where it verified the token, and the token is verified
+   * here where it did not. The response is already sent when this is not
+   * ok. The actor is never taken from the body.
    *
    * @param req - the request
    * @param res - the response
    * @param action - the act, for the audit row
+   * @param body - the parsed body, read for the host alone
    * @returns whether to act, and the caller when it may
    */
-  writeAdmitted(req: Json, res: Json, action: string): Admitted {
+  writeAdmitted(req: Json, res: Json, action: string, body: Json):
+      Admitted {
     const { log } = this.deps;
     log.debug("Entering AgentHoldsApi.writeAdmitted().");
-    const caller = res.locals && res.locals.apiCaller;
-    if (caller && Array.isArray(caller.scopes)) {
-      if (caller.scopes.indexOf('admin:write') >= 0) {
-        const actor = this.callerName(caller, null);
-        log.debug("Leaving AgentHoldsApi.writeAdmitted(). " +
-          "The gate's token.");
-        return { ok: true, actor: actor };
-      }
-      this.refuseWrite(res, action, this.callerName(caller, null));
-      log.debug("Leaving AgentHoldsApi.writeAdmitted(). Refused.");
-      return { ok: false, actor: '' };
-    }
-    const token = this.presentedToken(req);
-    if (!token) {
-      const actor = this.callerName(caller, null);
+    const locals = res.locals || {};
+    const caller = locals.apiCaller || null;
+    const gated = !!caller && Array.isArray(caller.scopes);
+    const token = gated ? '' : this.presentedToken(req);
+    if (!gated && !token) {
       log.debug("Leaving AgentHoldsApi.writeAdmitted(). No token.");
-      return { ok: true, actor: actor };
+      return { ok: true, actor: this.callerName(caller, null) };
     }
-    const claims = this.verifiedClaims(token);
-    if (!claims) {
+    const claims = gated ? null : this.verifiedClaims(token);
+    if (!gated && !claims) {
       this.refuseWrite(res, action, '');
       log.debug("Leaving AgentHoldsApi.writeAdmitted(). Unverified.");
       return { ok: false, actor: '' };
     }
-    const scopes = String(claims.scope || '').split(/\s+/)
-      .filter(Boolean);
-    if (scopes.indexOf('admin:write') < 0) {
-      this.refuseWrite(res, action, this.callerName(null, claims));
-      log.debug("Leaving AgentHoldsApi.writeAdmitted(). " +
-        "No admin:write.");
+    const actor = this.callerName(gated ? caller : null, claims);
+    if (this.isAgent(gated ? caller : null,
+      gated ? locals.apiTokenClaims || null : claims)) {
+      this.refuseWrite(res, action, actor, 'STS-AGENT-0470', NOT_AGENT);
+      log.debug("Leaving AgentHoldsApi.writeAdmitted(). An agent.");
       return { ok: false, actor: '' };
     }
-    log.debug("Leaving AgentHoldsApi.writeAdmitted(). Verified.");
-    return { ok: true, actor: this.callerName(null, claims) };
+    const scopes: string[] = gated ? caller.scopes
+      : String(claims && claims.scope || '').split(/\s+/);
+    if (scopes.indexOf('admin:write') >= 0) {
+      log.debug("Leaving AgentHoldsApi.writeAdmitted(). An administrator.");
+      return { ok: true, actor: actor };
+    }
+    const person = gated
+      ? (caller.kind === 'application' ? '' : String(caller.name || ''))
+      : String(claims && claims.username || '').trim();
+    const host = this.hostOf(body);
+    if (person && host && action !== 'check' &&
+        scopes.indexOf('owner:write') >= 0 &&
+        this.deps.ownership().owns(person, 'agent-host', host) === true) {
+      log.debug("Leaving AgentHoldsApi.writeAdmitted(). The host's.");
+      return { ok: true, actor: actor, steward: person };
+    }
+    this.refuseWrite(res, action, actor);
+    log.debug("Leaving AgentHoldsApi.writeAdmitted(). Refused.");
+    return { ok: false, actor: '' };
+  }
+
+  /**
+   * The host a write is about: the stored hold's for a restore, and
+   * otherwise the one the body names.
+   *
+   * @param body - the parsed body
+   * @returns the host's id, or empty
+   */
+  hostOf(body: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentHoldsApi.hostOf().");
+    const given = body && typeof body === 'object' ? body : {};
+    let host = typeof given.hostId === 'string' ? given.hostId.trim() : '';
+    if (given.holdId !== undefined) {
+      const held = this.deps.loadHolds().get(given.holdId);
+      host = held && held.ok === true ? String(held.hold.hostId) : '';
+    }
+    log.debug("Leaving AgentHoldsApi.hostOf().");
+    return host;
   }
 
   /**
@@ -466,10 +546,7 @@ class AgentHoldsApi {
     const result = this.deps.loadHolds().place({
       userId: userId,
       hostId: body.hostId,
-      hosts: this.hostList(body.hostId),
-      agentId: body.agentId,
-      agentIds: body.agentIds,
-      standingApprovalIds: body.standingApprovalIds
+      hosts: this.hostList(body.hostId)
     }, actor);
     log.debug("Leaving AgentHoldsApi.askPlace().");
     return result;
@@ -482,7 +559,7 @@ class AgentHoldsApi {
    * @param action - place, restore or check
    * @param body - the parsed body
    * @param actor - the caller, or empty
-   * @returns the store's answer
+   * @returns the store's answer, or a promise of it
    */
   ask(action: string, body: Json, actor: string): Json {
     const { log } = this.deps;
@@ -534,26 +611,60 @@ class AgentHoldsApi {
   }
 
   /**
-   * One act. The write check runs before the body is acted on, so a
-   * token without admin:write is not told which field is missing.
+   * Whether an owner or operator asks to restore the hold on themselves.
+   * An administrator may: nobody is above them to ask.
+   *
+   * @param admitted - the caller
+   * @param action - the act
+   * @param body - the parsed body
+   * @returns whether it is theirs
+   */
+  ownHold(admitted: Admitted, action: string, body: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentHoldsApi.ownHold().");
+    let own = false;
+    if (admitted.steward && action === 'restore') {
+      const held = this.deps.loadHolds().get(body.holdId);
+      const agents = this.deps.loadAgents();
+      const self = agents.person(admitted.steward);
+      const on = held && held.ok === true
+        ? agents.person(held.hold.userId) : null;
+      // A person who cannot be told apart is not somebody else.
+      own = !self || !self.dn || !on || !on.dn ||
+        String(self.dn).toLowerCase() === String(on.dn).toLowerCase();
+    }
+    log.debug("Leaving AgentHoldsApi.ownHold(). " + own);
+    return own;
+  }
+
+  /**
+   * One act. Who may ask is decided before anything the body says is
+   * answered, so a caller who may not is not told which field is missing.
    *
    * @param req - the request
    * @param res - the response
    * @param next - the fault boundary
    * @param action - place, restore or check
    */
-  perform(req: Json, res: Json, next: Json, action: string): void {
+  async perform(req: Json, res: Json, next: Json,
+      action: string): Promise<void> {
     const { log } = this.deps;
     log.debug("Entering AgentHoldsApi.perform().");
     try {
-      const admitted = this.writeAdmitted(req, res, action);
-      if (!admitted.ok) {
-        log.debug("Leaving AgentHoldsApi.perform(). No admin:write.");
-        return;
-      }
       const parsed = this.deps.parseBody(req);
       const body = parsed && typeof parsed === 'object' ? parsed : {};
-      const result = this.ask(action, body, admitted.actor);
+      const admitted = this.writeAdmitted(req, res, action, body);
+      if (!admitted.ok) {
+        log.debug("Leaving AgentHoldsApi.perform(). Not admitted.");
+        return;
+      }
+      if (this.ownHold(admitted, action, body)) {
+        this.refuseWrite(res, action, admitted.actor, 'STS-AGENT-0471',
+          NOT_OWN);
+        log.debug("Leaving AgentHoldsApi.perform(). Their own.");
+        return;
+      }
+      const result = await this.ask(action, body, admitted.actor);
       if (!result || result.ok !== true) {
         this.sendStore(res, result);
         log.debug("Leaving AgentHoldsApi.perform(). Refused.");
@@ -580,26 +691,25 @@ class AgentHoldsApi {
    * @param res - the response
    * @param next - the fault boundary
    */
-  place(req: Json, res: Json, next: Json): void {
+  place(req: Json, res: Json, next: Json): Promise<void> {
     const { log } = this.deps;
     log.debug("Entering AgentHoldsApi.place().");
-    this.perform(req, res, next, 'place');
     log.debug("Leaving AgentHoldsApi.place().");
+    return this.perform(req, res, next, 'place');
   }
 
   /**
-   * Restores a hold. No approvals field is required, and none is
-   * applied as a deletion.
+   * Restores a hold.
    *
    * @param req - the request
    * @param res - the response
    * @param next - the fault boundary
    */
-  restore(req: Json, res: Json, next: Json): void {
+  restore(req: Json, res: Json, next: Json): Promise<void> {
     const { log } = this.deps;
     log.debug("Entering AgentHoldsApi.restore().");
-    this.perform(req, res, next, 'restore');
     log.debug("Leaving AgentHoldsApi.restore().");
+    return this.perform(req, res, next, 'restore');
   }
 
   /**
@@ -609,11 +719,11 @@ class AgentHoldsApi {
    * @param res - the response
    * @param next - the fault boundary
    */
-  check(req: Json, res: Json, next: Json): void {
+  check(req: Json, res: Json, next: Json): Promise<void> {
     const { log } = this.deps;
     log.debug("Entering AgentHoldsApi.check().");
-    this.perform(req, res, next, 'check');
     log.debug("Leaving AgentHoldsApi.check().");
+    return this.perform(req, res, next, 'check');
   }
 
   /**
@@ -642,22 +752,22 @@ class AgentHoldsApi {
         tag: 'Directory', operationId: 'placeAgentHold',
         mirrors: 'POST /admin/agent-holds/place',
         handlerOwnsBody: true,
-        handler: function (req, res, next): void {
-          self.place(req, res, next);
+        handler: function (req, res, next): Promise<void> {
+          return self.place(req, res, next);
         } },
       { method: 'POST', path: RESTORE_PATH,
         tag: 'Directory', operationId: 'restoreAgentHold',
         mirrors: 'POST /admin/agent-holds/restore',
         handlerOwnsBody: true,
-        handler: function (req, res, next): void {
-          self.restore(req, res, next);
+        handler: function (req, res, next): Promise<void> {
+          return self.restore(req, res, next);
         } },
       { method: 'POST', path: CHECK_PATH,
         tag: 'Directory', operationId: 'checkAgentHold',
         mirrors: 'POST /admin/agent-holds/check',
         handlerOwnsBody: true,
-        handler: function (req, res, next): void {
-          self.check(req, res, next);
+        handler: function (req, res, next): Promise<void> {
+          return self.check(req, res, next);
         } }
     ];
     log.debug("Leaving AgentHoldsApi.buildRoutes().");
@@ -700,6 +810,7 @@ export = {
     helpers.log.debug("Leaving instanceOrigin().");
     return origin;
   },
+  hostOf: slot.forward('hostOf'),
   get ROUTES(): IyaApi.AdminRow[] {
     helpers.log.debug("Entering ROUTES().");
     slot.get();

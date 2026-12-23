@@ -25,7 +25,7 @@ model AgentPortalPaging {
   `total`?: integer;
 }
 
-@js(#{`description`:"One approval task or notification."})
+@js(#{`description`:"One approval task."})
 model AgentPortalTaskRow {
   `id`?: string;
   `summary`?: string;
@@ -60,6 +60,18 @@ model AgentPortalApprovalRow {
   `expiresAt`?: string;
 }
 
+@js(#{`description`:"One thing the person was told about an agent."})
+model AgentPortalNoticeRow {
+  `id`: string;
+  @js(#{`description`:"What happened."})
+  `kind`: "hold-placed" | "hold-restored";
+  @js(#{`description`:"What it is about: for a hold, the hold's id."})
+  `ref`: string;
+  @js(#{`description`:"The notice, in the person's language."})
+  `summary`: string;
+  `at`: string;
+}
+
 @js(#{`description`:"One agent host as the portal draws it."})
 model AgentPortalHost {
   `id`?: string;
@@ -79,9 +91,9 @@ model AgentPortalTaskList {
 }
 
 model AgentPortalNoticeList {
-  `kind`?: "notices";
-  `rows`?: AgentPortalTaskRow[];
-  `paging`?: AgentPortalPaging;
+  `kind`: "notices";
+  `rows`: AgentPortalNoticeRow[];
+  `paging`: AgentPortalPaging;
 }
 
 model AgentPortalHostList {
@@ -321,7 +333,7 @@ op answerAgentApproval(
     `operationId`:"getAgentNotifications",
     `tags`:#["Notifications"],
     `summary`:"Notifications for you",
-    `description`:"One page (`paging`, moved by `page`) of the notifications for the access token's subject. Twenty rows, the same size as Resources I own. The query does not name a person.\n\nThe door of the portal's `GET /portal/agent-notifications`.",
+    `description`:"One page (`paging`, moved by `page`) of what the access token's subject was told about their agents, the newest first. A person keeps the newest 200, for 90 days. Twenty rows, the same size as Resources I own. The query does not name a person.\n\nThe door of the portal's `GET /portal/agent-notifications`.",
     `parameters`:#[
       #{
         `name`:"page",

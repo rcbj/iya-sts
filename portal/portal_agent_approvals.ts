@@ -3,12 +3,11 @@
 
 'use strict';
 //
-// portal/portal_agent_approvals.ts — APPROVAL TASKS AND NOTIFICATIONS
-// (#3028).
+// portal/portal_agent_approvals.ts — APPROVAL TASKS (#3028).
 //
 // `/portal/agent-approvals` is the transactions that wait for the signed-in
 // person (`common/agent_approvals.ts`), and where they approve or deny one.
-// `/portal/agent-notifications` is what they are told. Each page is twenty
+// What they were told is `portal_agent_notices.ts`. A page is twenty
 // rows. CIBA stays on `/portal/ciba`, and AuthZEN access requests on
 // `/portal/access-requests`.
 //
@@ -27,7 +26,6 @@
 // something, and nobody should have to sign in again to do that.
 // ---------------------------------------------------------------------------
 
-import nodeCrypto = require('crypto');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import ModelZod = require('../common/model_zod');
@@ -50,13 +48,6 @@ interface ApprovalDeps {
   setting: (key: string) => number;
 }
 
-interface ApprovalRow {
-  id: string;
-  subject: string;
-  summary: string;
-  at: string;
-}
-
 // The query the served account document will state, once
 // `models/api/agent_portal.tsp` is imported and the document is
 // regenerated. Until then ModelZod throws, and a string `page` is
@@ -77,12 +68,9 @@ function querySchema(operationId: string): Json {
 }
 
 /**
- * The approval tasks and the notifications of the signed-in person
- * (#3028). Each list is its own account operation.
+ * The approval tasks of the signed-in person (#3028).
  */
 class PortalAgentApprovals {
-  private readonly notices: ApprovalRow[] = [];
-
   /**
    * Builds the module over its logger.
    *
@@ -115,53 +103,6 @@ class PortalAgentApprovals {
   }
 
   /**
-   * Keeps one row for a person the server already named. An empty
-   * subject is not stored: it would match a caller the gate did not
-   * resolve.
-   *
-   * @param list - the notices
-   * @param subject - the username or the token subject
-   * @param fields - `id` and `summary`, when the caller has them
-   * @returns the row that was kept, or an empty row
-   */
-  private keep(list: ApprovalRow[], subject: string,
-               fields: Json): ApprovalRow {
-    const { log } = this.deps;
-    log.debug("Entering PortalAgentApprovals.keep().");
-    const who = String(subject || '').trim();
-    if (!who) {
-      log.debug("Leaving PortalAgentApprovals.keep(). No subject.");
-      return { id: '', subject: '', summary: '', at: '' };
-    }
-    const given = fields && typeof fields.id === 'string' ?
-      fields.id.trim() : '';
-    const row: ApprovalRow = {
-      id: given || nodeCrypto.randomUUID(),
-      subject: who,
-      summary: String((fields && fields.summary) || '').slice(0, 256),
-      at: new Date().toISOString()
-    };
-    list.push(row);
-    log.debug("Leaving PortalAgentApprovals.keep().");
-    return row;
-  }
-
-  /**
-   * Records one notification for a person. Not an HTTP door.
-   *
-   * @param subject - the username or the token subject
-   * @param fields - `id` and `summary`
-   * @returns the row
-   */
-  recordNotice(subject: string, fields: Json): ApprovalRow {
-    const { log } = this.deps;
-    log.debug("Entering PortalAgentApprovals.recordNotice().");
-    const row = this.keep(this.notices, subject, fields || {});
-    log.debug("Leaving PortalAgentApprovals.recordNotice().");
-    return row;
-  }
-
-  /**
    * The page number a query asked for, at least 1.
    *
    * @param query - the operation's query
@@ -183,40 +124,28 @@ class PortalAgentApprovals {
   /**
    * One page of the rows that name this person, and nobody else.
    *
-   * @param kind - `tasks` or `notices`
    * @param caller - the signed-in person
    * @param query - `page`
    * @returns `{ kind, rows, paging }`
    */
-  private page(kind: string, caller: AccountCaller | null,
-               query: Json): Json {
+  private page(caller: AccountCaller | null, query: Json): Json {
     const { log } = this.deps;
-    log.debug("Entering PortalAgentApprovals.page(). " + kind);
+    log.debug("Entering PortalAgentApprovals.page().");
     const username = caller ? String(caller.username || '') : '';
-    const sub = caller ? String(caller.sub || '') : '';
-    let mine: Json[] = [];
-    if (kind === 'tasks') {
-      mine = username ? this.deps.approvals().waitingFor(username) : [];
-    } else if (username || sub) {
-      mine = this.notices.filter(function (row: ApprovalRow): boolean {
-        return row.subject === username ||
-          (sub !== '' && row.subject === sub);
-      });
-    }
+    const mine: Json[] = username
+      ? this.deps.approvals().waitingFor(username) : [];
     const pages = Math.max(1, Math.ceil(mine.length / PER_PAGE));
     const asked = this.pageOf(query);
     const at = Math.min(pages, asked);
     const self = this;
     const shown = mine.slice((at - 1) * PER_PAGE, at * PER_PAGE)
       .map(function (row: Json): Json {
-        return kind === 'tasks'
-          ? Object.assign({ agentName: self.nameOf(row.agentId) }, row)
-          : row;
+        return Object.assign({ agentName: self.nameOf(row.agentId) }, row);
       });
     log.debug("Leaving PortalAgentApprovals.page(). " +
       mine.length + " row(s).");
     return {
-      kind: kind,
+      kind: 'tasks',
       rows: shown,
       paging: { page: at, pages: pages, per: PER_PAGE,
                 total: mine.length }
@@ -364,7 +293,7 @@ class PortalAgentApprovals {
           const query = (input && input.query) ||
             (req && req.query) || {};
           return ctx.json(res, 200,
-            self.page('tasks', caller, query));
+            self.page(caller, query));
         } },
       { method: 'POST', path: ctx.BASE + '/agent-approvals',
         operationId: 'answerAgentApproval',
@@ -374,17 +303,6 @@ class PortalAgentApprovals {
         handler: function (_req, res, caller, input): unknown {
           return self.answer(ctx, res, caller as AccountCaller,
             (input && input.body) || {});
-        } },
-      { method: 'GET', path: ctx.BASE + '/agent-notifications',
-        operationId: 'getAgentNotifications',
-        tag: 'Notifications', access: 'person',
-        mirrors: 'GET ' + ctx.PORTAL + '/agent-notifications',
-        query: querySchema('getAgentNotifications'),
-        handler: function (req, res, caller, input): unknown {
-          const query = (input && input.query) ||
-            (req && req.query) || {};
-          return ctx.json(res, 200,
-            self.page('notices', caller, query));
         } }
     ];
     log.debug("Leaving PortalAgentApprovals.accountOperations().");
@@ -401,7 +319,7 @@ const slot = new InstanceSlot<PortalAgentApprovals>(
 slot.buildNowUnlessDeferred();
 
 /**
- * Approval tasks and notifications for the signed-in person (#3028).
+ * Approval tasks for the signed-in person (#3028).
  * @namespace
  */
 export = {

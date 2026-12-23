@@ -14029,11 +14029,14 @@ class AdminApi {
             'This access token carries ' + ownerScope + ' and not ' +
             scopesWanted + ', so it is an OWNER\'s token, and an owner\'s ' +
             'token reaches only the operations on one role, group, service ' +
-            'account, application or agent it names — GET ' + BASE +
+            'account, application, agent or agent host it names — GET ' +
+            BASE +
             '/roles?role=, /groups?group=, /applications?application=, ' +
-            '/service-accounts?account= or /agents?agent=, and POST ' + BASE +
+            '/service-accounts?account=, /agents?agent= or ' +
+            '/agent-holds?host=, and POST ' + BASE +
             '/roles/{action}, /groups/{action}, /applications/{action}, ' +
-            '/users/{action} or /agents/{action} ' +
+            '/users/{action}, /agents/{action} or ' +
+            '/agent-holds/{place|restore} ' +
             'naming the object' + (owned ? ', in the realm that issued the ' +
             'token' : '') + '. A list is not one: what you own is ' +
             '/account-api/owned/{kind}. ' + req.method + ' ' +
@@ -14079,7 +14082,7 @@ class AdminApi {
               ? 'An owner\'s scope is authorized by owning something in ' +
                 'the realm that issued the token: be named an owner of a ' +
                 'role, group, service account or application there, or an ' +
-                'owner or operator of an agent'
+                'owner or operator of an agent or an agent host'
               : neededScope === 'xacml:pep-audit'
               // #1827: the remote PEPs' group, not a configured role.
               ? 'Put the PEP\'s entry in the group roles.remotePepGroup ' +
@@ -15120,6 +15123,22 @@ const OWNER_OPERATIONS: OwnerOperation[] = [
       log.debug("Entering target().");
       log.debug("Leaving target().");
       return String(body.id || '');
+    } },
+  // THE HOLDS ON ONE AGENT HOST (#3028), for its owners and its operators.
+  // A restore names the hold, so its host is read from the hold as stored
+  // and never from the body.
+  { method: 'GET', kind: 'agent-host', path: '/agent-holds',
+    target: function target(query) {
+      log.debug("Entering target().");
+      log.debug("Leaving target().");
+      return String(query.host || '');
+    } },
+  { method: 'POST', kind: 'agent-host',
+    pattern: /^\/agent-holds\/(place|restore)$/,
+    target: function target(query, body) {
+      log.debug("Entering target().");
+      log.debug("Leaving target().");
+      return require('./agent_holds_api').hostOf(body);
     } },
   { method: 'GET', kind: 'service-account', path: '/service-accounts',
     target: function target(query) {

@@ -26629,6 +26629,56 @@ const CODES = [
       'the access token was issued to an agent\'s own OAuth ' +
       'client, or the register could not say (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0460',
+    summary: 'A notice about an agent named nobody in this realm\'s ' +
+      'directory and was not kept (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0461',
+    summary: 'A notice about an agent was of a kind this service has no ' +
+      'sentence for and was not kept (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0462',
+    summary: 'A notice about an agent could not be stored, so the person ' +
+      'does not find it in the portal. What it was about stands (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0463',
+    summary: 'A message about an agent was not queued for somebody it was ' +
+      'for: no mail transport, no address, or a ceiling, which the mail ' +
+      'log says. What it was about stands (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0464',
+    summary: 'A realm has no administrator of its own to tell about an ' +
+      'agent, or its roster could not be read (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0465',
+    summary: 'A realm has more administrators than one act tells, so some ' +
+      'were not told about an agent (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0466',
+    summary: 'A restore named a hold that is already restored. Nothing ' +
+      'changed and nobody was told (#3028).',
+    spec: 'HTTP 400' },
+  { code: 'STS-AGENT-0467',
+    summary: 'A hold was placed again, or restored by somebody else, while ' +
+      'a restore of it was being answered, and that restore changed nothing ' +
+      '(#3028).',
+    spec: 'HTTP 400' },
+  { code: 'STS-AGENT-0468',
+    summary: 'The claims store could not say whether a hold\'s restore was ' +
+      'the first, so the hold stays in place (#3028).',
+    spec: 'HTTP 503' },
+  { code: 'STS-AGENT-0469',
+    summary: 'The standing approvals under a hold could not be read, so the ' +
+      'answer says null in their place (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0470',
+    summary: 'An agent, by its own credential or by a token that names it, ' +
+      'asked to place or restore a hold (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0471',
+    summary: 'The person a hold is on asked to restore it as the host\'s ' +
+      'owner or operator, and not as an administrator (#3028).',
+    spec: 'HTTP 403' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

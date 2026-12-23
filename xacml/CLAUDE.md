@@ -4027,7 +4027,8 @@ an owner only by this rule.
   `ownerRoleActions`, `ownerGroupActions`, `ownerServiceAccountActions`,
   `ownerApplicationActions`, `ownerAgentActions` (#3028; an agent's owners
   AND its operators, and `common/agents.ts` refuses an operator the owner,
-  the sponsor and the operators);
+  the sponsor and the operators), `ownerAgentHostActions` (#3028; an agent
+  host's owners and operators, for the holds on it alone);
 * `all-of-any` over `urn:sts:xacml:object-attribute` and
   `ownerApplicationAttributes`: every attribute an application act writes is
   one an owner may write (vacuous for an act that writes none);

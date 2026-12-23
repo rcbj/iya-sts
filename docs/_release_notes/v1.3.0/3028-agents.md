@@ -93,3 +93,9 @@ the approval from this service's own records. An edit of the policy decides
 the next question, and a realm with none refuses its agents. Each decision is
 kept with its reason and the policy's revision, and read at
 `GET /admin-api/agent-decisions`.
+
+A restriction hold covers every agent of one person on one host. An owner or
+an operator of the host may place and restore it without being an
+administrator, and an agent may not. A hold already restored is refused. The
+person and every administrator of the realm are told, by mail and on the
+portal.

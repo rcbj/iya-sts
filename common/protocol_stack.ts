@@ -366,6 +366,7 @@ class ProtocolStack {
     // hold placed before a restart would be gone after it.
     require('./agent_hosts');
     require('./agent_holds');
+    require('./agent_notices');
     require('./agent_evidence_mail');
     // Why an agent was permitted or refused, for the same reason.
     require('../xacml/agent_explanations').registerJobs();
@@ -644,6 +645,9 @@ class ProtocolStack {
     this.build('portal/portal_agent_approvals',
                require('../portal/portal_agent_approvals'),
                'PortalAgentApprovals');
+    this.build('portal/portal_agent_notices',
+               require('../portal/portal_agent_notices'),
+               'PortalAgentNotices');
     this.build('portal/portal_agent_hosts',
                require('../portal/portal_agent_hosts'),
                'PortalAgentHosts');
