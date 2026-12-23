@@ -46,7 +46,8 @@ fn not_signed(code: ErrorCode, why: String) -> Box<Refused> {
 /// Sends once, and once more where the partner answers that it wants
 /// another nonce in the proof. The same nonce again is not sent again.
 /// Answers what came, and the nonce to begin with next time.
-fn with_nonce(
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn with_nonce(
     held: &str,
     mut send: impl FnMut(&str) -> Fetched,
 ) -> (Fetched, String) {
@@ -259,8 +260,9 @@ impl Turn<'_> {
         Ok(to.after(record.text("fedSsoUrl")))
     }
 
-    // A proof under the sign-in's own key.
-    fn proof(
+    /// A proof under the sign-in's own key.
+    // A hot path: no span.
+    pub fn proof(
         &self,
         flow: &Flow,
         method: &'static str,

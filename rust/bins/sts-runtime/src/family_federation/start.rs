@@ -33,8 +33,6 @@ const FLOW_COOKIE: &str = "sts_fed_flow_";
 /// out would ask the partner for less than was configured.
 #[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn not_served(record: &Record) -> &'static str {
-    const ADAPTERS: [(&str, &str); 1] =
-        [("atproto-oauth", "the AT Protocol's OAuth profile")];
     if matches!(record.protocol(), "saml2" | "saml11" | "wsfed") {
         return "";
     }
@@ -46,10 +44,7 @@ pub(super) fn not_served(record: &Record) -> &'static str {
     {
         return "private_key_jwt";
     }
-    ADAPTERS
-        .iter()
-        .find(|(id, _)| providers::adapts(record, id))
-        .map_or("", |(_, what)| *what)
+    ""
 }
 
 /// The refusal of a relationship this runtime cannot use, where it cannot.
@@ -266,6 +261,7 @@ impl Turn<'_> {
             overlay(&mut record, &found);
             flow.discovered = Some(found);
         }
+        let atproto = providers::adapts(&record, "atproto-oauth");
         if let Some(profile) = two {
             if record.trimmed("fedParUrl").is_empty() {
                 return Err(no_push(
@@ -274,6 +270,8 @@ impl Turn<'_> {
                     profile,
                 ));
             }
+        }
+        if two.is_some() || atproto {
             let kept = record.clone();
             let key = self.with_vault(move |_| {
                 ProofKey::make(&fapi::proof_algorithm(&kept))
@@ -295,6 +293,10 @@ impl Turn<'_> {
             flow,
             nonce,
         } = &started;
+        if atproto {
+            let to = self.atproto_request(&record, &started)?;
+            return Ok(sts_http::redirect_with(StatusCode::FOUND, &to));
+        }
         let base = &self.arrived.base;
         let now = sts_core::time::iso_now();
         let to = match record.protocol() {
@@ -422,7 +424,6 @@ mod tests {
         for more in [
             json!({ "fedProtocol": "another" }),
             json!({ "fedTokenAuth": "private_key_jwt" }),
-            json!({ "fedProvider": "bluesky" }),
         ] {
             assert_eq!(of(more.clone()), Err(501), "{more}");
         }

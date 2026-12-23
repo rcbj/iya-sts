@@ -29,6 +29,7 @@ mod consumer_tests;
 mod fapi_tests;
 mod key_tests;
 mod saml_tests;
+mod told_tests;
 
 const FED: &str = "partner";
 /// The realm whose keys the partner signs with.

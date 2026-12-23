@@ -11,7 +11,6 @@
 //! **WHAT IS NOT HERE REFUSES**, before a browser is sent
 //! anywhere and again when an answer arrives:
 //!
-//! * the AT Protocol (`start::not_served()`);
 //! * a relationship under a trust anchor: OpenID Federation is not there to
 //!   resolve a chain;
 //! * a sign-in whose risk has to be decided on: there is no risk engine;
@@ -19,6 +18,7 @@
 
 mod admin;
 mod answer;
+mod atproto;
 mod client;
 mod consumer_answer;
 mod dial;
@@ -26,6 +26,7 @@ mod fapi;
 mod finish;
 mod jobs;
 mod keys;
+mod notifications;
 mod pages;
 mod ports;
 mod refresh;
@@ -454,6 +455,14 @@ impl Family for Federation {
                 get(at(|turn| turn.initiate_login()))
                     .post(at(|turn| turn.initiate_login()))
                     .fallback(none),
+            )
+            .route(
+                &one("atprotoClient"),
+                get(at(|turn| turn.atproto_document())).fallback(none),
+            )
+            .route(
+                &one("notifications"),
+                axum::routing::post(at(|turn| turn.notified())).fallback(none),
             )
             .route(&one("link"), get(at(|turn| turn.link())).fallback(none))
             .route(

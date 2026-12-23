@@ -188,6 +188,9 @@ impl Turn<'_> {
         {
             return self.consumer_answer(&record, &flow, state, params);
         }
+        if providers::adapts(&record, "atproto-oauth") {
+            return self.atproto_answer(&record, &flow, params);
+        }
         if let Some(found) = flow.discovered.as_ref() {
             if record.discovers() {
                 overlay(&mut record, found);
@@ -816,33 +819,39 @@ impl Turn<'_> {
     /// `signerStillAccepted()`: what verified an answer may still be used.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn still_accepted(&self, record: &Record, by: &Signer) -> Step<()> {
-        let jwk =
-            match by {
-                Signer::None => return Ok(()),
-                Signer::Jwk { jwk } => jwk,
-                Signer::SharedSecret { fingerprint } => {
-                    let vault = Vault(self.deps());
-                    let secret = client_secret(&vault, record);
-                    if consumer::same_secret(&secret, fingerprint) {
-                        return Ok(());
-                    }
-                    return Err(Refused::new(
-                        401,
-                        codes::STS_FED_0235,
-                        "The sign-in was refused",
-                        "The secret this answer was verified under has been \
-                         replaced. Start the federated sign-in again.",
-                    ));
+        let jwk = match by {
+            Signer::None => return Ok(()),
+            Signer::Jwk { jwk } => jwk,
+            Signer::SharedSecret { fingerprint } => {
+                let vault = Vault(self.deps());
+                let secret = client_secret(&vault, record);
+                if consumer::same_secret(&secret, fingerprint) {
+                    return Ok(());
                 }
-                Signer::Certificate => return self.certificate_stands(record),
-                _ => return Err(Refused::new(
+                return Err(Refused::new(
                     401,
-                    codes::STS_FED_0194,
+                    codes::STS_FED_0235,
                     "The sign-in was refused",
-                    "What verified the partner's answer cannot be looked up \
-                     again. Start the federated sign-in again.",
-                )),
-            };
+                    "The secret this answer was verified under has been \
+                         replaced. Start the federated sign-in again.",
+                ));
+            }
+            Signer::Certificate => return self.certificate_stands(record),
+            Signer::Did { did } => {
+                let problem = self.did_problem(record, did);
+                return problem.map_or(Ok(()), |why| {
+                    Err(Refused::new(
+                        401,
+                        codes::STS_FED_0236,
+                        "The sign-in was refused",
+                        format!(
+                            "Bluesky's answer is no longer believed: \
+                                 {why}. Start the federated sign-in again."
+                        ),
+                    ))
+                });
+            }
+        };
         let door = &self.deps().trust.door;
         let what = "The partner's signing certificate may no longer be used";
         let held = door

@@ -94,7 +94,10 @@ impl Turn<'_> {
         done
     }
 
-    fn read_and_complete(
+    /// What was asserted, read as the provider has it, and the sign-in
+    /// finished.
+    // A hot path: no span.
+    pub fn read_and_complete(
         &mut self,
         record: &Record,
         flow: &Flow,

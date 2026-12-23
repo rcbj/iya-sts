@@ -37,6 +37,31 @@ fn pairs(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+// `parseBody()`: a form's fields, or the text members of a JSON object.
+fn fields(headers: &HeaderMap, body: &str) -> Vec<(String, String)> {
+    let kind = headers.get("content-type").map(|v| v.as_bytes());
+    let kind = String::from_utf8_lossy(kind.unwrap_or_default());
+    if !kind.to_lowercase().contains("json") {
+        return pairs(body);
+    }
+    match serde_json::from_str(body) {
+        Ok(serde_json::Value::Object(all)) => all
+            .into_iter()
+            .filter_map(|(name, value)| {
+                value.as_str().map(|text| (name, text.to_string()))
+            })
+            .collect(),
+        Ok(_) => Vec::new(),
+        Err(e) => {
+            tracing::info!(
+                "{}the request body is not JSON: {e}",
+                sts_core::log::tag(sts_core::errors::codes::STS_CORE_0026)
+            );
+            Vec::new()
+        }
+    }
+}
+
 impl Arrived {
     // A hot path: no span.
     pub fn of(deps: &FamilyDeps, request: &HttpRequest) -> Arrived {
@@ -56,7 +81,7 @@ impl Arrived {
             path: request.uri().path().to_string(),
             query: pairs(&raw_query),
             raw_query,
-            form: pairs(body),
+            form: fields(&headers, body),
             base: sts_authn_api::router::base_of(
                 &deps.settings,
                 &headers,
