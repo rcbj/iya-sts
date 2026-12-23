@@ -298,6 +298,15 @@ send that mail: the send fails with `STS-OPENPGP-0041` (and
 suite is AES-GCM or EAX, or a version 1 SEIPD, is unaffected. See
 [Error codes](error-codes.md).
 
+**An OpenPGP key cannot be written over LDAP** (from 1.3.0). An add or modify
+that names `stsOpenPgpKey`, `stsOpenPgpFingerprint`, `stsOpenPgpKeyInfo`,
+`stsOpenPgpClassicalKey` or `stsOpenPgpClassicalKeyInfo`, a removal included,
+is refused with `unwillingToPerform` (53) for every bind in both modes
+(`STS-LDAP-0111`), because a key is stored only once it has signed a
+challenge. Register or remove it on this page, or as an administrator on the
+person's **OpenPGP and S/MIME** sub-tab or through `/admin-api`. The
+attributes are still read over LDAP, and a key already on an entry stays.
+
 The S/MIME certificate is the person's `userSMIMECertificate`. They can set
 it on the same page (a PEM certificate that can receive S/MIME now and names
 their address), an administrator can, and so can anything that writes the
