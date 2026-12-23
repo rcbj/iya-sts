@@ -114,8 +114,18 @@ or model. A record an earlier release filed under a model alone, and one from
 a seed file, share neither: report each of them lost.
 So do records whose makers' names differ by more than a legal form, such as
 "Example" in a seed file and "Example Technologies Co., Ltd." in the device's
-certificate. Search the hardware token list for the serial number to see every
-record that has it.
+certificate.
+
+**You are warned when that may have happened.** When a device is reported lost
+and its serial number is also on a record in use under another maker's name,
+the answer and the device's row in the hardware token list name that record for
+as long as it is in use. A device that was unblocked is in use again. It is not
+blocked, because two makers can use the same number: report it if it is the
+same device. People reporting their own device are told only of other records of
+their own.
+
+At most 20 records of one serial number are read. The row and the answer say so
+when there are more, and when the records could not be read.
 
 **A credential added at the moment of the report** at another server is
 retired by the `token.entries` job a few minutes later. Reporting the token a
