@@ -133,7 +133,7 @@ impl KerberosFamily {
     // The settings of the family, and `kerberosPreauthStatusBlock()`: what
     // the KDC does about pre-authentication, `krb5_fast.ts`'s `policy()`.
     fn settings_page(&self, asked: &Asked<'_>) -> Option<Json> {
-        let mut page = crate::admin_views::settings_page_json(
+        let mut page = crate::admin_api::views::settings_page_json(
             asked.operation_id,
             asked.setup?,
         );

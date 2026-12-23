@@ -21,6 +21,7 @@ use std::sync::Arc;
 use base64::Engine as _;
 use serde_json::{json, Map, Value as Json};
 use sts_cluster::schedule::{JobSpec, RunContext, Schedule, Scope};
+use sts_cluster::scheduler::By;
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::realm as ambient;
@@ -523,8 +524,11 @@ impl KerberosFamily {
                 Some(&id),
                 json!({ "invalidate": invalidate, "actor": by.name,
                         "via": by.via }),
-                &by.name,
-                &by.via,
+                &By {
+                    actor: &by.name,
+                    via: &by.via,
+                    channel: "http",
+                },
             )
             .map_err(|refused| {
                 no(
