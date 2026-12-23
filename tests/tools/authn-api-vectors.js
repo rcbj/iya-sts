@@ -354,7 +354,8 @@ function childMain() {
     const screen = '/authn-api/pending/{authn}';
 
     await run('index and document', null, [
-      GET('/authn-api'), GET('/authn-api/openapi.json')]);
+      GET('/authn-api'), GET('/authn-api/openapi.json'),
+      GET('/authn-api/pending')]);
 
     const pwd = await person('av-pwd', {});
     await run('a password sign-in', pwd, [

@@ -70,6 +70,25 @@ fn now() -> String {
     chrono::Utc::now().format("%Y%m%d%H%M%SZ").to_string()
 }
 
+/// `applyVcAttributes(stored, name)`: what the credential claim set asks
+/// for and the entry does not hold (an address, a birth date, a telephone
+/// number), drawn for the invented person behind the name, so that the
+/// entry an LDAP client reads and the claims a relying party is sent say
+/// one thing. An attribute the entry carries is never touched.
+fn give_claim_values(entry: &mut StoredEntry, name: &str) -> bool {
+    use sts_registers::persona::{plain_identity_key, Persona};
+    let mut given = false;
+    for (attribute, value) in Persona::generated_for(&plain_identity_key(name))
+    {
+        let held = entry.attributes.get(&attribute);
+        if held.is_none_or(Vec::is_empty) {
+            entry.attributes.insert(attribute, vec![value]);
+            given = true;
+        }
+    }
+    given
+}
+
 impl IdentityFunnel {
     fn realm(&self) -> (String, String) {
         let current = realm::current();
@@ -273,6 +292,9 @@ impl IdentityFunnel {
                     changed = true;
                 }
             }
+            if invents && give_claim_values(&mut entry, name) {
+                changed = true;
+            }
             if funnel::apply_authentication_factors(
                 &mut entry, &amr, &acr, &stamp,
             ) {
@@ -334,6 +356,9 @@ impl IdentityFunnel {
             }
         };
         let mut created = tree.get(r, &key).cloned()?;
+        if invents {
+            give_claim_values(&mut created, name);
+        }
         funnel::apply_authentication_factors(&mut created, &amr, &acr, &stamp);
         let created = self.write(realm_id, None, created)?;
         tracing::info!(

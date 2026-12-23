@@ -35,6 +35,7 @@ use axum::routing::any;
 use axum::Router;
 use serde_json::{json, Map, Value};
 use sts_core::errors::codes;
+use sts_core::sentence::Sentence;
 
 use crate::js::{self, Object};
 use crate::logout::Logout;
@@ -414,7 +415,7 @@ impl SignOutDoor {
                 let mut out = Map::new();
                 out.insert("username".into(), json!(subject.username));
                 out.insert("ownSessionEnded".into(), json!(ended_own));
-                if let Value::Object(r) = result {
+                if let Value::Object(r) = Logout::without_said(result) {
                     out.extend(r);
                 }
                 json_answer(200, &Value::Object(out), &reply)
@@ -443,15 +444,15 @@ impl SignOutDoor {
                 headers,
                 403,
                 codes::STS_LOGOUT_0009.as_str(),
-                &format!(
-                    "This page is posted by the sign-out page of this \
-                     service: the request carried {}.",
+                Sentence::say(
                     if !origin.is_empty() && origin != "null" {
-                        "another origin"
+                        "refusals.logout.postedOtherOrigin"
                     } else {
-                        "no origin of this service"
-                    }
-                ),
+                        "refusals.logout.postedNoOrigin"
+                    },
+                    &[],
+                )
+                .text(),
             );
         }
         let posted = body_of(headers, body_text).unwrap_or_default();
@@ -469,7 +470,7 @@ impl SignOutDoor {
                     headers,
                     400,
                     codes::STS_LOGOUT_0008.as_str(),
-                    &why,
+                    why.text(),
                 )
             }
         };

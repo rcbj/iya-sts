@@ -54,6 +54,14 @@ function read(name) {
 function run(t) {
   log.debug("Entering run().");
   log.debug("Leaving run(). The audit and mail checks are asynchronous.");
+  // The composition root before the first check: some checks need the whole
+  // stack, and a module that an earlier one required by itself has built its
+  // default instance by then, which the root refuses to replace.
+  if (['people-rust.json', 'logout-rust.json'].some(function (name) {
+    return fs.existsSync(path.join(VECTORS, name));
+  })) {
+    require('../common/protocol_stack');
+  }
   // The cloud key-encryption keys' (#444, phase 3) first, needing no other
   // Rust vector: tests/tools/kms-vectors.js checks what Rust wrote.
   require('./tools/kms-vectors.js').fromRust(t, VECTORS);

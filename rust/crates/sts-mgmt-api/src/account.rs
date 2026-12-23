@@ -181,7 +181,7 @@ pub trait AccountPorts: Send + Sync {
     /// `announcementsFor('user-portal', since)`.
     fn announcements(&self, since: i64) -> Json;
     /// `SensitiveValues.policy()`, where it is known.
-    fn masking(&self) -> Option<Json>;
+    fn masking(&self) -> Json;
     /// `PortalOffers.forPerson(name)`.
     fn offers(&self, name: &str) -> Json;
     /// One row of the audit log.
@@ -764,9 +764,7 @@ impl AccountApi {
             "locale": self.ports.locale(headers, &caller.username),
             "version": self.version_data(),
         });
-        if let Some(masking) = self.ports.masking() {
-            out["masking"] = masking;
-        }
+        out["masking"] = self.ports.masking();
         out["offers"] = self.ports.offers(&caller.username);
         out
     }

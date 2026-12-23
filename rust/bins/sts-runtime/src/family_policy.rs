@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use serde_json::{json, Map, Value as Json};
+use serde_json::{Map, Value as Json};
 use sts_core::mode::Mode;
 use sts_core::realm;
 use sts_core::settings::Settings;
@@ -330,43 +330,24 @@ impl PersonAttributes {
         name: &str,
         values: &[String],
     ) -> Result<Vec<String>, String> {
-        use sts_registers::persona::check_create_values;
-        // The schema's row and the catalogue's come before a custom one.
-        let answer = |v: Json| match v["error"].as_str() {
+        use sts_registers::persona::{check_create_values, EditableRow};
+        let custom: Vec<EditableRow> = self
+            .definitions()
+            .iter()
+            .map(|d| EditableRow::custom(&d.name, &d.syntax, d.multi))
+            .collect();
+        let Some(checked) = check_create_values(name, values, &custom) else {
+            return Err(format!("{name} is not an attribute of this realm."));
+        };
+        match checked["error"].as_str() {
             Some(why) => Err(why.to_string()),
-            None => Ok(v["values"]
+            None => Ok(checked["values"]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .filter_map(|v| v.as_str().map(str::to_string))
                 .collect()),
-        };
-        if let Some(v) = check_create_values(name, values) {
-            return answer(v);
         }
-        let Some(row) = self
-            .definitions()
-            .into_iter()
-            .find(|d| d.name.eq_ignore_ascii_case(name))
-        else {
-            return Err(format!("{name} is not an attribute of this realm."));
-        };
-        if !row.multi && values.len() > 1 {
-            return Err(format!(
-                "{} holds one value, and {} were given.",
-                row.name,
-                values.len()
-            ));
-        }
-        let mut out: Vec<String> = Vec::new();
-        for one in values {
-            let value = custom_value(&row, one)?;
-            let held = |h: &String| h.to_lowercase() == value.to_lowercase();
-            if !value.is_empty() && !out.iter().any(held) {
-                out.push(value);
-            }
-        }
-        Ok(out)
     }
 }
 
@@ -380,55 +361,4 @@ fn subject(uid: &str, attributes: &Object) -> Subject {
 
 fn said(refusal: &Json) -> Option<String> {
     refusal["message"].as_str().map(str::to_string)
-}
-
-// One value of a custom attribute, by its syntax (`SYNTAX_FORMATS`). The
-// editor's rules are asked through an attribute of the schema that has the
-// same format, so there is one copy of each; `description` has none and is
-// asked for the length and the control characters.
-fn custom_value(row: &Definition, given: &str) -> Result<String, String> {
-    let like = match row.syntax.as_str() {
-        "date" => "schacDateOfBirth",
-        "uri" => "labeledURI",
-        "dn" => "seeAlso",
-        _ => "description",
-    };
-    let prefix = "The value for ";
-    let asked =
-        sts_registers::persona::check_create_values(like, &[given.to_string()])
-            .unwrap_or_else(|| json!({ "error": "" }));
-    if let Some(why) = asked["error"].as_str() {
-        let why = why.strip_prefix(prefix).unwrap_or(why);
-        let why = why.split_once(' ').map_or("is refused.", |(_, w)| w);
-        return Err(format!("{prefix}{} {why}", row.name));
-    }
-    let value = asked["values"][0].as_str().unwrap_or("").to_string();
-    if value.is_empty() {
-        return Ok(value);
-    }
-    let (good, value, hint) = match row.syntax.as_str() {
-        "integer" => {
-            let body = value.strip_prefix('-').unwrap_or(&value);
-            let good = body == "0"
-                || (body.len() <= 18
-                    && body.starts_with(|c: char| ('1'..='9').contains(&c))
-                    && body.chars().all(|c| c.is_ascii_digit()));
-            (good, value, "a whole number, such as 42 or -7")
-        }
-        "boolean" => {
-            let upper = value.to_uppercase();
-            let good = upper == "TRUE" || upper == "FALSE";
-            (good, upper, "TRUE or FALSE")
-        }
-        "email" => {
-            let good = sts_mail::transports::address_problem(&value).is_empty();
-            (good, value, "an email address, such as alice@example.com")
-        }
-        _ => (true, value, ""),
-    };
-    if good {
-        Ok(value)
-    } else {
-        Err(format!("{prefix}{} is not {hint}.", row.name))
-    }
 }

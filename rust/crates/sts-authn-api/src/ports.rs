@@ -20,6 +20,7 @@
 
 use serde_json::Value as Json;
 use sts_core::errors::ErrorCode;
+use sts_core::sentence::Sentence;
 
 /// The questions the screen asks that are neither the session's nor a
 /// credential's.
@@ -149,7 +150,7 @@ pub trait SignOutPages: Send + Sync {
 #[derive(Debug, Clone, PartialEq)]
 pub enum ConsentAnswer {
     /// Refused with the record left alone: the sentence and its code.
-    Refused { code: ErrorCode, why: String },
+    Refused { code: ErrorCode, why: Sentence },
     /// Back to the authorization request, as `username`; `code` is the
     /// refusal the request carries back (`consent_error`), if any.
     Back {
@@ -178,7 +179,7 @@ pub trait ConsentPages: Send + Sync {
         &self,
         call: &crate::flow::Call,
         id: &str,
-    ) -> Result<(Json, String, String), (ErrorCode, String)>;
+    ) -> Result<(Json, String, String), (ErrorCode, Sentence)>;
     /// `consentAct(req, res, id, { action })`.
     fn act(
         &self,

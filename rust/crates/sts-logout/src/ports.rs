@@ -196,6 +196,9 @@ pub trait WsFedPort: Send + Sync {
 
 /// `saml/saml2_sso.ts`.
 pub trait Saml2Port: Send + Sync {
+    /// `logoutAddressesFor(session)`: `{ entityId, from, destination }` per
+    /// SP, and nothing signed.
+    fn logout_addresses_for(&self, session: &Value) -> Vec<Value>;
     /// `logoutTargetsFor(session)`: `{ entityId, url, from }` per SP.
     fn logout_targets_for(&self, session: &Value) -> Vec<Value>;
 }

@@ -17,6 +17,7 @@ use std::io::{Read, Write};
 
 use serde_json::{json, Map, Value};
 use sts_core::errors::codes;
+use sts_core::sentence::Sentence;
 
 use crate::js::{self, or_empty, string_of, truthy, Object};
 use crate::logout::{Logout, TerminateOptions};
@@ -79,6 +80,12 @@ pub fn esc(text: &str) -> String {
         }
     }
     out
+}
+
+/// A refusal's answer: its sentence, in English and by key (#2006).
+fn refused(why: impl Into<Sentence>, mut answer: Value) -> Value {
+    Sentence::put(&[why.into()], &mut answer);
+    answer
 }
 
 impl Logout {
@@ -172,29 +179,24 @@ impl Logout {
 
     /// `refusedNameMessage(asked)`, in English.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn refused_name_message(&self, wanted: &str) -> String {
-        format!(
-            "{}, so /logout acts only on the session you are holding. It \
-             was asked about \"{}\". To sign another person out, use \
-             /admin/logout (the console's Admin Write role) or POST \
-             /admin-api/logout (an access token carrying admin:write).",
+    pub fn refused_name_message(&self, wanted: &str) -> Sentence {
+        Sentence::say(
             if self.deps.host.opens_test_controls() {
-                "logout.anyUser is off on this instance"
+                "refusals.logout.nameRefusedAnyUserOff"
             } else {
-                "This service is in product mode, where a sign-out cannot \
-                 name somebody else whatever logout.anyUser says"
+                "refusals.logout.nameRefusedProduct"
             },
-            wanted
+            &[("asked", wanted.into())],
         )
     }
 
     /// `nobodyMessage(act)`, in English.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn nobody_message(&self, act: bool) -> String {
+    pub fn nobody_message(&self, act: bool) -> Sentence {
         let closed = if self.deps.host.opens_test_controls() {
-            "logout.anyUser is off"
+            "anyUser"
         } else {
-            "product mode"
+            "product"
         };
         let open = self.any_user_allowed();
         match (act, open) {
@@ -204,20 +206,17 @@ impl Logout {
                              sign-in screen — a 303 would make it a GET and \
                              the fields would be gone."
                 .into(),
-            (true, false) => format!(
-                "There is nobody to sign out: this request carries no \
-                 session cookie, and naming somebody is closed ({}).",
-                closed
+            (true, false) => Sentence::say(
+                "refusals.logout.nobodyToSignOutClosed",
+                &[("closed", closed.into())],
             ),
             (false, true) => "There is no session cookie on this request. \
                               Name somebody with ?username=, or sign in at \
                               /authn/login first."
                 .into(),
-            (false, false) => format!(
-                "There is no session cookie on this request, and naming \
-                 somebody is closed ({}), so there is nobody for this \
-                 endpoint to act on. Sign in at /authn/login first.",
-                closed
+            (false, false) => Sentence::say(
+                "refusals.logout.noSessionClosed",
+                &[("closed", closed.into())],
             ),
         }
     }
@@ -258,7 +257,7 @@ impl Logout {
             .map(|s| string_of(s.get("id")))
             .unwrap_or_default();
         let issuer = self.issuer_for(asked);
-        let result = self.terminate(
+        let result = self.terminate_said(
             &subject.key,
             &selection,
             &TerminateOptions {
@@ -367,10 +366,12 @@ impl Logout {
         Answered {
             status: 400,
             code: Some(codes::STS_LOGOUT_0013.as_str()),
-            json: json!({ "ok": false, "errors": [
+            json: refused(
                 "This trust realm does not keep several signed-in accounts \
                  per browser (authn.multipleAccounts is off), so there is no \
-                 account to choose."] }),
+                 account to choose.",
+                json!({ "ok": false }),
+            ),
         }
     }
 
@@ -409,10 +410,12 @@ impl Logout {
                 return Ok(Answered {
                     status: 409,
                     code: Some(codes::STS_LOGOUT_0012.as_str()),
-                    json: json!({ "ok": false, "next": "refused",
-                        "errors": ["That account is not signed in in this \
-                                    browser any more. Choose again."],
-                        "view": self.account_step(asked, true) }),
+                    json: refused(
+                        "That account is not signed in in this browser any \
+                         more. Choose again.",
+                        json!({ "ok": false, "next": "refused",
+                                "view": self.account_step(asked, true) }),
+                    ),
                 });
             };
             let key = string_of(one.get("key"));
@@ -429,7 +432,7 @@ impl Logout {
             let key = self.deps.stats.identity_key_of(&username);
             let issuer = self.issuer_for(asked);
             results.push(
-                self.terminate(
+                self.terminate_said(
                     &key,
                     &[],
                     &TerminateOptions {
@@ -505,18 +508,21 @@ impl Logout {
             return Answered {
                 status: 403,
                 code: Some(codes::STS_LOGOUT_0001.as_str()),
-                json: json!({ "ok": false,
-                    "errors": [self.refused_name_message(&subject.asked)],
-                    "view": { "state": "refused",
+                json: refused(
+                    self.refused_name_message(&subject.asked),
+                    json!({ "ok": false, "view": { "state": "refused",
                         "verifiesCredentials":
                             self.deps.host.verifies_credentials() } }),
+                ),
             };
         }
         Answered {
             status: 401,
             code: Some(codes::STS_LOGOUT_0002.as_str()),
-            json: json!({ "ok": false, "errors": [self.nobody_message(act)],
-                          "view": { "state": "nobody" } }),
+            json: refused(
+                self.nobody_message(act),
+                json!({ "ok": false, "view": { "state": "nobody" } }),
+            ),
         }
     }
 
@@ -727,13 +733,17 @@ impl Logout {
                     .unwrap_or_default()
                     .iter()
                     .map(|one| {
-                        json!({ "id": one.get("id"),
+                        let mut row = json!({ "id": one.get("id"),
                                 "label": if truthy(one.get("label")) {
                                     one["label"].clone()
                                 } else {
                                     json!("")
                                 },
-                                "message": one.get("message") })
+                                "message": one.get("message") });
+                        if let Some(said) = one.get("said") {
+                            row["said"] = said.clone();
+                        }
+                        row
                     })
                     .collect(),
             )
@@ -765,6 +775,7 @@ impl Logout {
         ] {
             inner.insert(k.into(), pick(k));
         }
+        let inner = Logout::without_said(Value::Object(inner));
         let payload = json!({ "realm": self.deps.host.realm_id(),
             "exp": js::num(self.deps.host.now_ms() + RESULT_TTL_MS),
             "result": inner });
@@ -803,7 +814,7 @@ impl Logout {
 
     /// `openResult(sealed)`: the result, or why not.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn open_result(&self, sealed: &str) -> Result<Value, String> {
+    pub fn open_result(&self, sealed: &str) -> Result<Value, Sentence> {
         let Some(dot) = sealed.rfind('.').filter(|d| *d > 0) else {
             return Err("That is not a sign-out result.".into());
         };
