@@ -500,6 +500,110 @@ model IyaStsUser {
 model CustomAttributes {
 }
 
+// AN AGENT (#3028), kept by `common/agents.ts` and written through its acts,
+// so no member has a mapping row. The names of the core schema are
+// draft-wzdk-scim-agent-resource-00's (June 2026, an individual submission
+// that expired on 7 December 2026). It is not a standard and this service
+// claims no conformance to it: `agentUserName` is assigned here, an agent has
+// one owner, and there is no externalId.
+@scimSchema(#{
+  id: "urn:ietf:params:scim:schemas:core:2.0:Agent",
+  name: "Agent",
+  description: "An agent's identity as represented in a SCIM service.",
+  register: true,
+  extensions: #[
+    #{
+      schema: "urn:ietf:params:scim:schemas:extension:iya-sts:2.0:Agent",
+      required: false
+    }
+  ]
+})
+model Agent {
+  @scimAttribute(#{
+    description: "Whether the agent may act: true while its lifecycle is active or restricted. Setting it true activates a pending agent and resumes a suspended one; setting it false suspends the agent. It never lifts a restriction, and an expired, revoked or terminated agent does not become active again."
+  })
+  `active`: boolean;
+
+  @scimAttribute(#{
+    description: "The agent's human-readable description."
+  })
+  `description`?: string;
+
+  @scimAttribute(#{
+    description: "The human-readable name of the agent, suitable for display to end-users."
+  })
+  `displayName`: string;
+
+  @scimAttribute(#{
+    description: "A unique identifier for the agent. This service assigns it: it is the agent's id, and a value sent is ignored.",
+    mutability: "readOnly",
+    uniqueness: "server",
+    direction: "out"
+  })
+  `agentUserName`: string;
+
+  @scimAttribute(#{
+    description: "The responsible party for this agent. A write that does not leave exactly one is refused.",
+    uniqueness: "unpublished"
+  })
+  `owners`?: AgentOwner[];
+}
+
+model AgentOwner {
+  @scimAttribute(#{
+    description: "The id of the User or Group that owns this agent, or the distinguished name of an application."
+  })
+  `value`: string;
+
+  @scimAttribute(#{
+    description: "The URI of the SCIM resource representing the owner.",
+    mutability: "readOnly",
+    referenceTypes: #["User", "Group"],
+    direction: "out"
+  })
+  `$ref`?: ScimReference;
+}
+
+@scimSchema(#{
+  id: "urn:ietf:params:scim:schemas:extension:iya-sts:2.0:Agent",
+  name: "IyaStsAgent",
+  description: "What this service's agent register holds beside the Agent schema. A PUT that leaves a member out leaves it as it is; a PATCH removes one.",
+  register: true
+})
+model IyaStsAgent {
+  @scimAttribute(#{
+    description: "The id of the User or Group that sponsors this agent, or an application's distinguished name. A create needs one."
+  })
+  `sponsor`?: string;
+
+  @scimAttribute(#{
+    description: "The ids of the Users and Groups that operate this agent."
+  })
+  `operators`?: string[];
+
+  @scimAttribute(#{
+    description: "What the agent is for."
+  })
+  `purpose`?: string;
+
+  @scimAttribute(#{
+    description: "When the agent expires."
+  })
+  `expiresAt`?: utcDateTime;
+
+  @scimAttribute(#{
+    description: "What the agent is described as able to do. A description, and no authority."
+  })
+  `capabilities`?: string[];
+
+  @scimAttribute(#{
+    description: "The agent's lifecycle, as it stands now.",
+    mutability: "readOnly",
+    direction: "out"
+  })
+  `lifecycleState`?: string;
+}
+
 model ResourceMeta {
   @scimAttribute(#{
     mutability: "readOnly",

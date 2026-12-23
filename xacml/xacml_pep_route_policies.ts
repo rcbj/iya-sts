@@ -83,6 +83,7 @@ import InstanceSlot = require('../common/instance_slot');
 import config = require('../common/config');
 import errorCodes = require('../common/error_codes');
 import agentToolPolicy = require('./agent_tool_policy');
+import transactionTokenPolicy = require('./transaction_token_policy');
 
 const { log } = helpers;
 
@@ -374,7 +375,8 @@ class PepRoutePolicies {
                         'risk-response',
                       config.value('xacml.signalResponsePolicy') ||
                         'signal-response',
-                      agentToolPolicy.POLICY_NAME]
+                      agentToolPolicy.POLICY_NAME,
+                      transactionTokenPolicy.POLICY_NAME]
       .map(function (one) { return String(one).toLowerCase(); });
     log.debug("Leaving PepRoutePolicies.withheldNames().");
     return internal;
@@ -402,9 +404,9 @@ class PepRoutePolicies {
             ? 'this realm\'s repository does not hold'
             : (!row.enabled ? 'is disabled'
               : 'is never sent to a remote PEP (this service\'s own ' +
-                'access, issuance, risk-response, signal-response or ' +
-                'agent-authorization policy, or an application\'s ' +
-                'fine-grained policy)')) +
+                'access, issuance, risk-response, signal-response, ' +
+                'agent-authorization or transaction-token-issuance ' +
+                'policy, or an application\'s fine-grained policy)')) +
           ', so the PEP would refuse ' +
           'every request on the route. Choose a policy of the ' +
           'repository, or a simple or public choice.', 'STS-XACML-0265');

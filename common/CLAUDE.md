@@ -88,6 +88,7 @@ more than one family needs it, not because it felt general.
 | `own_members.ts` | **A NAME A CALLER CHOSE READS AN OWN MEMBER, NEVER AN INHERITED ONE (2026-11-12).** `has(node, key)` (an own member, or digits below an array's length — #1664's `ownStep()`, moved here), `read(node, key)` (that member or `undefined`) and `put(node, key, value)` (an own data member, `__proto__` included, never the prototype). Every lookup of a name from a request, an RFC 9396 detail, an AuthZEN request, a policy or a stored row in a plain-object table in `xacml/`, `authzen/` and `oauth-oidc/authorization_details.ts` goes through it; `xacml/CLAUDE.md` lists them. A leaf over `helpers`. `tests/own_members.js`. |
 | `model_tables.ts` | **WHAT THE SERVICE READS FROM THE MODEL (#1390).** `schema(id)` returns the table the image build generated. A leaf, so it can be required from anywhere. |
 | `agents.ts` | **THE AGENT REGISTER (#3028).** One entry under `ou=agents`. `docs/v1.3.x/agents.md`. A lifecycle act stores its effect on each delegation, and one that could not is `STS-AGENT-0373`: the state is stored, the answer is 503, and the same act finishes it. An actor is asked for every party its token names, so an agent acting for its owner is an agent. `tests/agent_stewards.js`. |
+| `agent_platforms.ts` | **WHICH OUTSIDE ISSUERS ARE BELIEVED ABOUT AGENTS (#3028).** One entry under `ou=agentPlatforms`. `match()` answers one active registration or none: two that could match one assertion are refused at the write. It says who is believed and permits nothing. `tests/agent_platforms.js`. |
 | `agent_administration.ts` | **WHO MAY ADMINISTER AN AGENT, AND WHAT BELONGS TO ONE (#3028).** It describes the caller, reads what they are to the object, and asks the access-control policy. No door and no register decides it: `agents.ts`, `agent_hosts.ts` and the doors ask here. The rules are `xacml/CLAUDE.md`'s, *THE RULES ABOUT ADMINISTERING AN AGENT*. |
 | `agent_store.ts` | **WHERE THE OTHER AGENT REGISTERS KEEP THEIR ROWS (#3028).** `agent_hosts.ts`, `agent_holds.ts`, `agent_notices.ts` and `agent_evidence_mail.ts`, over `realms.map()`. Its section below. |
 | `agent_delegations.ts` | **DELEGATION RELATIONSHIPS (#3028).** One entry under `ou=delegations`. `live()` and `liveById()` answer what may be used now; `read()`, `directHop()` and the listings answer what is stored, and nothing may be issued or decided from those. |
@@ -20251,3 +20252,19 @@ sum. `tests/agent_metrics_nodes.js` runs three processes over one store.
    met with their number an hour after it ended.
 7. **The caps keep the counts**: a session row dropped at a host's 5000 is
    added to the host's `dropped`, which `unique` includes.
+8. **A counter row is its process's own, so no other process can remove it.**
+   `agents.host-counters`, a per-process job, removes the rows of a host that
+   was deleted and of a session no host keeps, at the second run that finds
+   nothing for one: another process's session may arrive after its first use.
+9. **An approval request is counted by the node that won its claim**
+   (`AgentApprovals.ASK_SCOPE`), which is the one that writes it and tells the
+   people.
+
+**ONE HOST A CLIENT, ACROSS NODES.** The index of `agent_hosts.ts` cannot see
+a host another node is making at this moment, so a door calls
+`createClaimed()`, `updateClaimed()` and `deleteClaimed()`, never the plain
+methods with a client id: the client id is a cluster claim until every process
+has the row. The claim is on the row (`clientClaim`), to be released with the
+client after the commit, which no act may wait for: a request that waited for
+its own commit would never end. Two edits of ONE host that set two clients leave the losing claim
+until it expires, an hour at most. `tests/agent_hosts_client_nodes.js`.

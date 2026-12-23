@@ -6527,6 +6527,44 @@ function ownVerifyOptions(header, opts) {
 }
 
 // ---------------------------------------------------------------------------
+// A TRANSACTION TOKEN IS NO OTHER TOKEN (#3028, section 22;
+// draft-ietf-oauth-transaction-tokens-11 sections 13.12 and 13.13).
+//
+// This realm signs one with the key it signs access tokens with, so its
+// signature is good at every door that reads a token of this realm's.
+// `verifyOwnJws()` and `verifyOwnCompactJws()` therefore refuse one, and the
+// doors with them. The caller that is there to read one says so
+// (`transactionToken: true`), and is given nothing else.
+// ---------------------------------------------------------------------------
+const TRANSACTION_TOKEN_TYPE = 'txntoken+jwt';
+
+/**
+ * Whether a token's header says it is a Transaction Token.
+ *
+ * @param token - the presented token
+ * @returns true when its `typ` is `txntoken+jwt`, in any case, with or
+ *   without the media type's `application/`
+ */
+function isTransactionToken(token) {
+  log.debug("Entering isTransactionToken().");
+  const typ = String(peekJoseHeader(token).typ || '').toLowerCase();
+  log.debug("Leaving isTransactionToken().");
+  return typ.replace(/^application\//, '') === TRANSACTION_TOKEN_TYPE;
+}
+
+// Throws unless the token is the kind the caller reads.
+function holdToTokenKind(token, opts) {
+  log.debug("Entering holdToTokenKind().");
+  const wanted = !!(opts && opts.transactionToken);
+  if (isTransactionToken(token) !== wanted) {
+    log.debug("Leaving holdToTokenKind(). Another kind.");
+    throw new Error(wanted ? 'the token is not a Transaction Token'
+      : 'a Transaction Token is not accepted here');
+  }
+  log.debug("Leaving holdToTokenKind().");
+}
+
+// ---------------------------------------------------------------------------
 // VERIFY A JWS THIS REALM SIGNED — `stsCrypto.verifyJws()` against each
 // candidate above. The first that verifies answers; if none does, the error
 // from the CURRENT key is thrown, which is the error every caller already
@@ -6541,12 +6579,14 @@ function ownVerifyOptions(header, opts) {
  * none verifies, the current key's error is thrown.
  *
  * @param token - the compact JWS
- * @param opts - `stsCrypto.verifyJws()`'s options
+ * @param opts - `stsCrypto.verifyJws()`'s options, and `transactionToken`
+ *   from the one caller that reads a Transaction Token
  * @returns the verified claims
  * @throws Error when no candidate key verifies it
  */
 function verifyOwnJws(token, opts) {
   log.debug("Entering verifyOwnJws().");
+  holdToTokenKind(token, opts);
   const header = peekJoseHeader(token);
   const byAlg = ownCandidatesFor(String((header && header.alg) || ''));
   const candidates = candidatesForKid(byAlg.length ? byAlg
@@ -6558,6 +6598,7 @@ function verifyOwnJws(token, opts) {
   // floor is 2048; the flag reaches the shared verifier for the rest.
   const options = Object.assign(ownVerifyOptions(header, opts),
                                 { rfcRsaFloor: true });
+  delete options.transactionToken;
   let first = null;
   for (let i = 0; i < candidates.length; i++) {
     try {
@@ -6592,6 +6633,7 @@ function verifyOwnJws(token, opts) {
  */
 function verifyOwnCompactJws(token, opts) {
   log.debug("Entering verifyOwnCompactJws().");
+  holdToTokenKind(token, opts);
   const header = peekJoseHeader(token);
   const byAlg = ownCandidatesFor(String((header && header.alg) || ''));
   const candidates = candidatesForKid(byAlg.length ? byAlg
@@ -12150,6 +12192,8 @@ module.exports = {
   realmKeyId: realmKeyId,
   ownRsaCertificates: ownRsaCertificates,
   ownCandidatesFor: ownCandidatesFor,
+  isTransactionToken: isTransactionToken,
+  TRANSACTION_TOKEN_TYPE: TRANSACTION_TOKEN_TYPE,
   verifyOwnJws: verifyOwnJws,
   verifyOwnCompactJws: verifyOwnCompactJws,
   verifyOwnXml: verifyOwnXml,

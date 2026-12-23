@@ -154,6 +154,10 @@ function classifier(t) {
   t.equal(kindOf('POST', '/admin/agent-standing/revoke', ''), null,
           'B5. revoking an agent\'s standing approval is Admin Write\'s ' +
           '(#3028)');
+  t.equal(kindOf('POST', '/admin/agent-platforms', 'register'), 'platform',
+          'B6. registering an agent platform is one (#3028)');
+  t.equal(kindOf('GET', '/admin/agent-platforms', ''), null,
+          'B7. and reading the registrations is not');
   // EVERY KIND, so a kind registered tomorrow is covered with no edit.
   const uncovered = PolicyKinds.list().filter(function (kind) {
     return kindOf('POST', '/admin/policies',

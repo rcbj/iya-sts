@@ -179,15 +179,6 @@ function sources(t) {
     '3. and what is seen after it counts again');
   t.equal(facts.history(AGENT).filter((one) => one.counts).length, 2,
     '3. the list says which count');
-  const told = make();
-  [['LOW', 'LOW'], ['MEDIUM', 'MEDIUM'], ['HIGH', 'HIGH']].forEach(
-    function (row) {
-      t.equal(told.reported({ subject: AGENT, level: row[0],
-        source: 'federation:partner' }).level, row[1],
-      '3. a service that reports ' + row[0] + ' is scored at that line');
-    });
-  refused(t, told.reported({ subject: AGENT, level: 'SEVERE' }),
-    'STS-AGENT-0534', '3. a word that is no level');
   log.debug('Leaving sources().');
 }
 

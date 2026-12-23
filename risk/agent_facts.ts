@@ -431,30 +431,6 @@ class AgentFacts {
   }
 
   /**
-   * What another service says of an agent's risk. ITS LEVEL IS EVIDENCE: it
-   * is scored at the realm's own line for that level, as one source among the
-   * others, and only after the caller has established who sent it.
-   *
-   * @param body - `subject`, `level`, `source` and `reason`
-   * @returns as `record()`
-   */
-  reported(body: Json): Json {
-    const { log, setting } = this.deps;
-    log.debug("Entering AgentFacts.reported().");
-    const given = body || {};
-    const level = LEVELS.indexOf(String(given.level || ''));
-    const scores = [1, Number(setting('risk.mediumScorePercent')) / 100,
-                    Number(setting('risk.highScorePercent')) / 100];
-    const out = level < 0 ? this.refuse('STS-AGENT-0534',
-      'That is not a level of risk.')
-      : this.record({ subject: given.subject, source: given.source,
-                      reason: given.reason, signals: ['reported'],
-                      score: scores[level] });
-    log.debug("Leaving AgentFacts.reported(). " + out.ok);
-    return out;
-  }
-
-  /**
    * The sequence of the newest assessment, whatever its source.
    *
    * @param subject - the agent

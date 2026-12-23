@@ -6,638 +6,440 @@
 // File: oid4vc_agent_credential.js
 //
 // ===========================================================================
-// OID4VC AGENT AND DELEGATION CREDENTIALS (#3028, section 20), in
-// process, against the issuer. A credential confers no authority.
+// THE AGENT AND DELEGATION CREDENTIALS (#3028, section 20), in process,
+// against the issuer and the real register. `sts_agent_credential.js` drives
+// the endpoints.
 //
-// The caller is that agent, its stored owner, or an administrator.
-// A client id, a urn:sts:client name, a bare username and an
-// application are not resolved to the agent. Presentation re-reads
-// live(delegator, delegate). A human credential does not.
+//   1. off by default: neither configuration is offered and none is issued;
+//   2. WHO: the agent, its owner directly or through the owning group, an
+//      administrator; not a stranger, an operator, a sponsor, another agent,
+//      an ordinary application, nor a token unverified or revoked, nor one
+//      an agent holds for somebody. The access-control policy decides, and
+//      the agent policies whether the agent is good now: only the policy
+//      changes in a row of each;
+//   3. WHICH: an exact id, never a part of one;
+//   4. WHAT: an SD-JWT VC signed by the realm, its own type, a status, an end
+//      no later than the agent's, and no row that could sign anybody in;
+//   5. the status follows the register: suspended, valid again, invalid.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
 const nodeCrypto = require('crypto');
+const config = require('../common/config');
+const stats = require('../common/admin_stats');
+const roles = require('../common/roles');
 const ldap = require('../ldap/ldap_server');
 const applications = require('../common/applications');
 const agents = require('../common/agents');
+const hosts = require('../common/agent_hosts');
+const holds = require('../common/agent_holds');
+const world = require('./tools/agent_authz_world');
+const accountState = require('../common/account_state');
+const store = require('../xacml/xacml_store');
+const templates = require('../xacml/xacml_templates');
+const xacmlXml = require('../xacml/xacml_xml');
+// Requiring it gives the access gate its PDP.
+require('../xacml/xacml_access_pep');
 const delegations = require('../common/agent_delegations');
-const errorCodes = require('../common/error_codes');
+const configs = require('../oid4vc/vc_configs');
 const issuer = require('../oid4vc/vc_issuer');
+const vcIssued = require('../oid4vc/vc_issued');
+const vcStatus = require('../oid4vc/vc_status');
+const VcAgent = require('../oid4vc/vc_agent');
 
 const log = require('bunyan').createLogger({
   name: 'oid4vc_agent_credential',
   level: process.env.LOG_LEVEL || 'info'
 });
 
-const TYPES = ['AgentCredential', 'DelegationCredential'];
-const NAME = 'Name the delegator, the delegate, and the sponsor.';
-const PARTY = 'That party is not a person, a group, an application, ' +
-  'or an agent.';
-const EMPTY = 'The intersection of the request and the relationship ' +
-  'is empty.';
-const DIRECTION = 'There is no delegation in that direction.';
-const EXPIRED = 'That delegation is expired or revoked.';
-const PARTY_CODE = 'STS-AGENT-0081';
-const RELATIONSHIP_CODE = 'STS-AGENT-0106';
-const PAYROLL = 'payroll.admin';
-const FUTURE = '2099-01-01T00:00:00Z';
+const ISSUER = 'https://issuer.example';
+const VALID = 0;
+const INVALID = 1;
+const SUSPENDED = 2;
+const door = new VcAgent(VcAgent.defaultDeps());
 
-function codeOf(result) {
-  log.debug('Entering codeOf().');
-  const code = errorCodes.codeOf(result);
-  log.debug('Leaving codeOf().');
-  return code;
+const HOLDER = (function () {
+  const jwk = nodeCrypto.generateKeyPairSync('ec', { namedCurve: 'P-256' })
+    .publicKey.export({ format: 'jwk' });
+  return { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y };
+})();
+
+function partOf(jwt, i) {
+  log.debug("Entering partOf().");
+  log.debug("Leaving partOf().");
+  return JSON.parse(Buffer.from(jwt.split('.')[i], 'base64url')
+    .toString('utf8'));
 }
 
-function expect(t, result, code, sentence, what) {
-  log.debug('Entering expect().');
-  const errors = result && result.errors;
-  const text = JSON.stringify(result);
-  t.check(codeOf(result) === code && result && result.ok === false &&
-    errors && errors.length === 1 && errors[0] === sentence &&
-    text.indexOf('STS-') < 0 && text.indexOf('payroll') < 0 &&
-    result.token === undefined && result.access_token === undefined &&
-    result.scope === undefined && result.scopes === undefined &&
-    result.authority !== true,
-    what, text);
-  log.debug('Leaving expect().');
-}
-
-function granted(t, result, what) {
-  log.debug('Entering granted().');
-  const text = JSON.stringify(result);
-  t.check(result && result.ok === true && result.authority === false &&
-    result.token === undefined && result.access_token === undefined &&
-    result.scope === undefined && result.scopes === undefined &&
-    text.indexOf('payroll') < 0 && text.indexOf('STS-') < 0 &&
-    text.indexOf('https://payroll') < 0 && text.indexOf('revoked') < 0 &&
-    codeOf(result) === '',
-    what, text);
-  log.debug('Leaving granted().');
-}
-
-function claims(extra) {
-  log.debug('Entering claims().');
-  const out = Object.assign({ scope: PAYROLL, given_name: 'Ada' },
-    extra || {});
-  log.debug('Leaving claims().');
+// One issuance for a token with these claims, as the endpoint makes it:
+// `{ built }`, or `{ code }` for a refusal.
+async function issue(configId, claims, body, token) {
+  log.debug("Entering issue(). " + configId);
+  const presented = Object.assign({ verified: true,
+    claims: Object.assign({ iss: ISSUER }, claims) }, token || {});
+  let out;
+  try {
+    out = { built: await issuer.buildCredentialFor(configId,
+      { sub: 'urn:uuid:not-this', given_name: 'Nor this' }, HOLDER, ISSUER,
+      '', 'holder', 'person', '', '', door.requestOf(presented, body)) };
+  } catch (e) {
+    log.debug("Caught in issue(): " + ((e && e.message) || e));
+    out = { code: e.code || String(e.stack), denied:
+      e.credentialRequestDenied === true, text: e.message };
+  }
+  log.debug("Leaving issue(). " + (out.code || 'issued'));
   return out;
 }
 
-async function issued(configId, subjectClaims, configuration) {
-  log.debug('Entering issued().');
-  let result;
-  try {
-    result = await issuer.buildCredentialFor(configId, subjectClaims,
-      null, 'https://issuer.example/oid4vci', '', 'holder', '', '', '',
-      configuration);
-  } catch (e) {
-    // A refusal is thrown. The assertion reads that object.
-    log.debug('Caught in issued(): ' + ((e && e.message) || e));
-    result = e;
-  }
-  log.debug('Leaving issued().');
-  return result;
-}
-
-function calledWith(seen, start, needle) {
-  log.debug('Entering calledWith().');
-  let yes = false;
-  for (let i = start; i < seen.length; i++) {
-    const id = String(seen[i] == null ? '' : seen[i]);
-    if (id === needle || id.indexOf(needle) >= 0) {
-      yes = true;
-      break;
-    }
-  }
-  log.debug('Leaving calledWith().');
-  return yes;
-}
-
-function watchOne() {
-  log.debug('Entering watchOne().');
-  const proto = agents.Agents.prototype;
-  const original = proto.one;
-  const seen = [];
-  function watchedOne(id) {
-    log.debug('Entering watchedOne().');
-    seen.push(id);
-    const out = original.call(this, id);
-    log.debug('Leaving watchedOne().');
-    return out;
-  }
-  proto.one = watchedOne;
-  function restore() {
-    log.debug('Entering restoreOne().');
-    proto.one = original;
-    log.debug('Leaving restoreOne().');
-  }
-  log.debug('Leaving watchOne().');
-  return { seen: seen, restore: restore };
-}
-
-function watchLive() {
-  log.debug('Entering watchLive().');
-  const original = delegations.live;
-  const seen = [];
-  function watchedLive(delegator, delegate) {
-    log.debug('Entering watchedLive().');
-    seen.push([delegator, delegate]);
-    const out = original.call(delegations, delegator, delegate);
-    log.debug('Leaving watchedLive().');
-    return out;
-  }
-  delegations.live = watchedLive;
-  function restore() {
-    log.debug('Entering restoreLive().');
-    delegations.live = original;
-    log.debug('Leaving restoreLive().');
-  }
-  log.debug('Leaving watchLive().');
-  return { seen: seen, restore: restore };
-}
-
 function person(name) {
-  log.debug('Entering person().');
-  const made = ldap.createUser(name, { invent: false, attributes: {
-    givenName: 'Ada', sn: 'Lovelace', mail: name + '@example.test',
-    cn: 'Ada Lovelace' } });
-  log.debug('Leaving person().');
-  return made;
+  log.debug("Entering person(). " + name);
+  const made = ldap.createUser(name, { invent: false });
+  log.debug("Leaving person().");
+  return { name: name, dn: made.dn,
+           sub: 'urn:uuid:' + ldap.resourceIdOfDn(made.dn) };
+}
+
+// The world the sections share.
+function prepare(t) {
+  log.debug("Entering prepare().");
+  const stamp = process.pid + nodeCrypto.randomBytes(3).toString('hex');
+  const w = {};
+  ['owner', 'member', 'operator', 'sponsor', 'admin', 'other']
+    .forEach(function (one) {
+      w[one] = person('vca-' + one + '-' + stamp);
+    });
+  const writeGroup = String(config.value('admin.writeGroup'));
+  if (!ldap.readGroupEntry(ldap.groupDnFor(writeGroup))) {
+    ldap.createGroup(writeGroup, { members: [] });
+  }
+  ldap.addGroupMember(writeGroup, w.admin.name, { actor: 'test' });
+  const team = 'vca-team-' + stamp;
+  ldap.createGroup(team, { members: [] });
+  ldap.addGroupMember(team, w.member.name, { actor: 'test' });
+  const make = function (owner, expiresAt) {
+    const made = agents.act('create', { owner: owner,
+      sponsor: w.sponsor.name, operators: [w.operator.dn],
+      displayName: 'Guide', purpose: 'tours', expiresAt: expiresAt },
+    'the-admin');
+    agents.act('activate', { id: made.agent.id }, 'the-admin');
+    const client = 'vca-client-' + nodeCrypto.randomBytes(4).toString('hex');
+    applications.createApplication({ identifier: client });
+    const held = agents.act('issueCredential', { id: made.agent.id,
+      kind: 'oauth-client', ref: client }, 'the-admin');
+    const host = hosts.create({ administrator: true, name: 'the-admin' },
+      { displayName: 'host', owners: [w.owner.dn], clientId: client });
+    t.check(made.ok === true && held.ok === true && host.ok === true,
+      'precondition: an agent, its client and its host',
+      JSON.stringify([made, held, host]));
+    return { id: made.agent.id, dn: made.agent.dn, client: client,
+             urn: 'urn:uuid:' + made.agent.id,
+             host: host.ok ? host.host.id : '' };
+  };
+  w.soon = new Date(Date.now() + 1800 * 1000).toISOString();
+  w.agent = make(w.owner.dn);
+  w.short = make(w.owner.dn, w.soon);
+  w.shared = make(ldap.groupDnFor(team));
+  w.app = 'vca-app-' + stamp;
+  applications.createApplication({ identifier: w.app });
+  const granted = delegations.grant({ delegator: w.other.dn,
+    delegate: w.agent.dn, sponsor: w.sponsor.dn, operations: ['read'],
+    scopes: ['a.read'],
+    heldScopes: ['a.read'], audiences: ['https://a.example'],
+    expiresAt: '2099-01-01T00:00:00.000Z' });
+  t.check(granted.ok === true, 'precondition: a delegation to the agent',
+    JSON.stringify(granted));
+  w.delegation = granted.relationship.id;
+  log.debug("Leaving prepare().");
+  return w;
+}
+
+function as(client) {
+  log.debug("Entering as().");
+  log.debug("Leaving as().");
+  return { sub: client, client_id: client };
+}
+
+async function who(t, w) {
+  log.debug("Entering who().");
+  const CASES = [
+    ['the agent, naming nothing', as(w.agent.client), {}, ''],
+    ['the agent, by its namespaced client subject',
+      { sub: 'urn:sts:client:' + w.agent.client,
+        client_id: w.agent.client }, {}, ''],
+    ['its owner', { sub: w.owner.sub, client_id: w.app },
+      { agent_id: w.agent.id }, ''],
+    ['its owner, naming it by its urn', { sub: w.owner.sub,
+      client_id: w.app }, { agent_id: w.agent.urn }, ''],
+    ['a member of the group that owns another', { sub: w.member.sub,
+      client_id: w.app }, { agent_id: w.shared.id }, ''],
+    ['an administrator', { sub: w.admin.sub, client_id: w.app },
+      { agent_id: w.agent.id }, ''],
+    ['the agent for its owner, itself', { sub: w.owner.sub,
+      client_id: w.agent.client, sts_agent: w.agent.urn },
+    { agent_id: w.agent.id }, 'STS-AGENT-0675'],
+    ['the agent, a party of its owner\'s token', { sub: w.owner.sub,
+      client_id: w.app, act: { sub: w.agent.urn } },
+    { agent_id: w.agent.id }, 'STS-AGENT-0675'],
+    ['the agent for its owner, another of that owner\'s agents',
+      { sub: w.owner.sub, client_id: w.agent.client,
+        sts_agent: w.agent.urn }, { agent_id: w.short.id },
+      'STS-AGENT-0675'],
+    ['the agent\'s client for an administrator', { sub: w.admin.sub,
+      client_id: w.agent.client }, { agent_id: w.short.id },
+    'STS-AGENT-0675'],
+    ['a token that names two agents', { sub: w.short.urn,
+      client_id: w.agent.client, sts_agent: w.agent.urn },
+    { agent_id: w.agent.id }, 'STS-AGENT-0675'],
+    ['another agent', as(w.short.client), { agent_id: w.agent.id },
+      'STS-AGENT-0675'],
+    ['a stranger', { sub: w.other.sub, client_id: w.app },
+      { agent_id: w.agent.id }, 'STS-AGENT-0675'],
+    ['an operator', { sub: w.operator.sub, client_id: w.app },
+      { agent_id: w.agent.id }, 'STS-AGENT-0675'],
+    ['the sponsor', { sub: w.sponsor.sub, client_id: w.app },
+      { agent_id: w.agent.id }, 'STS-AGENT-0675'],
+    ['the owner of the other agent only', { sub: w.member.sub,
+      client_id: w.app }, { agent_id: w.agent.id }, 'STS-AGENT-0675'],
+    ['an ordinary application', as(w.app), { agent_id: w.agent.id },
+      'STS-AGENT-0675'],
+    ['a username for a subject', { sub: w.owner.name, client_id: w.app },
+      { agent_id: w.agent.id }, 'STS-AGENT-0675'],
+    ['the owner, naming no agent', { sub: w.owner.sub, client_id: w.app },
+      {}, 'STS-AGENT-0676'],
+    ['the owner, naming a part of the id', { sub: w.owner.sub,
+      client_id: w.app }, { agent_id: w.agent.id.slice(0, 35) },
+    'STS-AGENT-0676'],
+    ['the owner, naming themselves in the request', { sub: w.other.sub,
+      client_id: w.app }, { agent_id: w.agent.id, caller: w.owner.sub,
+      administrator: true }, 'STS-AGENT-0675']
+  ];
+  for (const one of CASES) {
+    const got = await issue('AgentCredential', one[1], one[2]);
+    t.check((got.code || '') === one[3] && (!one[3] || (got.denied &&
+      got.text.indexOf('STS-') < 0)), '2. ' + one[0] + ': ' +
+      (one[3] || 'issued'), JSON.stringify([got.code, got.text]));
+  }
+  const claims = { sub: w.owner.sub, client_id: w.app, jti: 'vca-jti' +
+    process.pid };
+  const forged = await issue('AgentCredential', claims,
+    { agent_id: w.agent.id }, { verified: false });
+  stats.revoke(claims.jti);
+  const gone = await issue('AgentCredential', claims,
+    { agent_id: w.agent.id });
+  t.check(forged.code === 'STS-AGENT-0675' && gone.code === forged.code,
+    '2. a token unverified or revoked names nobody',
+    JSON.stringify([forged.code, gone.code]));
+  roles.write('ADMIN_WRITE', Object.assign({}, roles.read('ADMIN_WRITE'),
+    { applications: [w.app] }));
+  const provisioner = await issue('AgentCredential', as(w.app),
+    { agent_id: w.agent.id });
+  t.check(!provisioner.code, '2. an application holding ADMIN_WRITE: issued',
+    provisioner.code);
+  const rows = [
+    ['its delegate', as(w.agent.client), ''],
+    ['the delegate\'s owner', { sub: w.owner.sub, client_id: w.app }, ''],
+    ['another agent', as(w.short.client), 'STS-AGENT-0675'],
+    ['a stranger', { sub: w.member.sub, client_id: w.app },
+      'STS-AGENT-0675']];
+  for (const one of rows) {
+    const got = await issue('DelegationCredential', one[1],
+      { delegation_id: w.delegation });
+    t.check((got.code || '') === one[2], '2. a delegation, to ' + one[0],
+      got.code);
+  }
+  log.debug("Leaving who().");
+}
+
+// What is asked of somebody the facts above would let through.
+async function gates(t, w) {
+  log.debug("Entering gates().");
+  const owner = { sub: w.member.sub, client_id: 'vca-none' };
+  const wanted = { agent_id: w.shared.id };
+  // THE PDP DECIDES: only the realm's access policy changes here.
+  const policy = function (answers, options) {
+    const built = templates.build('access-control', answers,
+      { name: 'access-control' });
+    return store.write('access-control',
+      xacmlXml.writePolicy(built.policy), options).ok === true;
+  };
+  const byAdmin = { sub: w.admin.sub, client_id: 'vca-none' };
+  let written;
+  let said;
+  try {
+    written = [policy({ agentCredentialRelations: 'self' })];
+    said = [await issue('AgentCredential', owner, wanted),
+      await issue('AgentCredential', byAdmin, wanted),
+      await issue('AgentCredential', as(w.agent.client), {})];
+    written.push(policy({ agentCredentialRelations: 'owner, operator' }));
+    said.push(await issue('AgentCredential', { sub: w.operator.sub,
+      client_id: 'vca-none' }, wanted),
+    await issue('AgentCredential', as(w.agent.client), {}));
+    written.push(policy({}, { enabled: false }));
+    said.push(await issue('AgentCredential', owner, wanted),
+      await issue('AgentCredential', byAdmin, wanted));
+  } finally {
+    store.remove('access-control');
+  }
+  said.push(await issue('AgentCredential', owner, wanted));
+  const codes = said.map(function (one) {
+    return one.code || 'issued';
+  });
+  t.check(written.join() === 'true,true,true' && codes.slice(0, 3).join() ===
+    'STS-AGENT-0675,issued,issued',
+  '2. not to an owner the access policy leaves out', codes.join());
+  t.check(codes.slice(3, 5).join() === 'issued,STS-AGENT-0675',
+    '2. and to an operator, and not the agent, where the policy says so',
+    codes.join());
+  t.check(codes.slice(5).join() === 'STS-AGENT-0518,STS-AGENT-0518,issued',
+    '2. to no owner and no administrator with no policy to say Permit',
+    codes.join());
+  accountState.setDisabled(w.member.name, true, { actor: 'test' });
+  const disabled = await issue('AgentCredential', owner, wanted);
+  accountState.setDisabled(w.member.name, false, { actor: 'test' });
+  t.check(disabled.code === 'STS-AGENT-0675',
+    '2. nor to an owner whose account is disabled', disabled.code);
+  const token = as(w.shared.client);
+  const before = await issue('AgentCredential', token, {});
+  const held = agents.list({ agent: w.shared.id }).agent.credentials[0];
+  const moved = agents.act('suspendCredential', { id: w.shared.id,
+    credential: held.id }, 'the-admin');
+  const after = await issue('AgentCredential', token, {});
+  t.check(!before.code && moved.ok === true &&
+    after.code === 'STS-AGENT-0675',
+  '2. nor to an agent whose client\'s credential is suspended',
+  JSON.stringify([before.code, moved.ok, after.code]));
+  // THE AGENT POLICIES: the realm's own, and a fact of the register's.
+  const k = world.registers();
+  const both = async function () {
+    return [await issue('AgentCredential', as(w.agent.client), {}),
+      await issue('DelegationCredential', as(w.agent.client),
+        { delegation_id: w.delegation })].map(function (one) {
+      return one.code || 'issued';
+    }).join();
+  };
+  const seen = [await both()];
+  try {
+    world.editPolicy(k, { lifecycles: 'restricted' });
+    seen.push(await both());
+  } finally {
+    world.editPolicy(k);
+  }
+  seen.push(await both());
+  // A hold on its owner's agents. The delegation is somebody else's.
+  const hold = holds.place({ userId: w.owner.dn, hostId: w.agent.host,
+    hosts: [{ id: w.agent.host }] }, 'the-admin');
+  seen.push(await both());
+  const lifted = await holds.restore({ holdId: hold.hold.id,
+    hosts: [{ id: w.agent.host }] }, 'the-admin');
+  seen.push(await both());
+  t.check(lifted.ok === true && JSON.stringify(seen) ===
+    JSON.stringify(['issued,issued',
+    'STS-AGENT-0433,STS-AGENT-0433', 'issued,issued',
+    'STS-AGENT-0223,issued', 'issued,issued']),
+  '2. nor where the agent policies refuse the agent: by the realm\'s ' +
+    'policy, and by a hold on its owner\'s agents', JSON.stringify(seen));
+  log.debug("Leaving gates().");
+}
+
+async function what(t, w) {
+  log.debug("Entering what().");
+  const got = await issue('AgentCredential', as(w.short.client), {});
+  const built = got.built || {};
+  const jwt = String(built.credential || '').split('~')[0];
+  const header = jwt ? partOf(jwt, 0) : {};
+  const claims = jwt ? partOf(jwt, 1) : {};
+  const said = {};
+  (built.disclosures || []).forEach(function (d) {
+    said[d.name] = d.value;
+  });
+  t.check(header.typ === 'dc+sd-jwt' && header.alg && header.alg !== 'none' &&
+    jwt.split('.')[2].length > 60 && claims.vct === VcAgent.AGENT_VCT &&
+    claims.sub === w.short.urn && claims.cnf.jwk.x === HOLDER.x,
+  '4. an SD-JWT VC of its own type, signed, about the agent and bound to ' +
+    'the holder key', JSON.stringify([header, claims]));
+  t.check(said.agent_name === 'Guide' && said.agent_owner === w.owner.sub &&
+    said.agent_sponsor === w.sponsor.sub && !said.given_name &&
+    JSON.stringify([said, claims]).indexOf('ou=') < 0,
+  '4. it says the register\'s facts, no DN and nobody\'s personal claims',
+  JSON.stringify(said));
+  t.check(claims.exp * 1000 <= Date.parse(w.soon) &&
+    claims.status.status_list.uri.indexOf(ISSUER) === 0,
+  '4. it ends no later than the agent, and names a status list',
+  JSON.stringify(claims));
+  t.check(!vcIssued.lookup(built.credential),
+    '4. it is not on the register of credentials that sign somebody in');
+  const about = await issue('DelegationCredential', as(w.agent.client),
+    { delegation_id: 'urn:uuid:' + w.delegation });
+  const rel = about.built ? partOf(about.built.credential, 1) : {};
+  t.check(rel.vct === VcAgent.DELEGATION_VCT && rel.sub === w.agent.urn &&
+    rel.delegation_id === 'urn:uuid:' + w.delegation && !rel.scope,
+  '4. a delegation\'s names the delegate and the delegation, and carries no ' +
+    'scope', JSON.stringify(rel));
+  log.debug("Leaving what().");
+}
+
+async function status(t, w) {
+  log.debug("Entering status().");
+  const one = await issue('AgentCredential', as(w.agent.client), {});
+  const two = await issue('DelegationCredential', as(w.agent.client),
+    { delegation_id: w.delegation });
+  const both = function () {
+    return [one, two].map(function (got) {
+      return vcStatus.statusOf(got.built.statusKey);
+    }).join();
+  };
+  const seen = [both()];
+  delegations.suspend(w.delegation);
+  seen.push(both());
+  delegations.resume(w.delegation);
+  agents.act('suspend', { id: w.agent.id }, 'the-admin');
+  seen.push(both());
+  const held = await issue('AgentCredential', { sub: w.owner.sub,
+    client_id: w.app }, { agent_id: w.agent.id });
+  agents.act('resume', { id: w.agent.id }, 'the-admin');
+  seen.push(String(vcStatus.statusOf(one.built.statusKey)));
+  agents.act('revoke', { id: w.agent.id }, 'the-admin');
+  seen.push(both());
+  t.check(JSON.stringify(seen) === JSON.stringify([
+    [VALID, VALID].join(), [VALID, SUSPENDED].join(),
+    [SUSPENDED, SUSPENDED].join(), String(VALID),
+    [INVALID, INVALID].join()]),
+  '5. the status follows the register', JSON.stringify(seen));
+  t.check(held.code === 'STS-AGENT-0302',
+    '5. none is issued about a suspended agent', held.code);
+  log.debug("Leaving status().");
 }
 
 async function run(t) {
-  log.debug('Entering run().');
-  const stamp = String(process.pid) + 'v' +
-    nodeCrypto.randomBytes(3).toString('hex');
-  const alice = 'oid4vc-ada-' + stamp;
-  const bob = 'oid4vc-bob-' + stamp;
-  const carolName = 'oid4vc-cy-' + stamp;
-  const madeAlice = person(alice);
-  const madeBob = person(bob);
-  const madeCarol = person(carolName);
-  t.check(madeAlice && madeAlice.ok !== false && madeAlice.dn &&
-    madeBob && madeBob.ok !== false &&
-    madeCarol && madeCarol.ok !== false && madeCarol.dn,
-    'precondition: the people were created',
-    JSON.stringify([madeAlice, madeBob, madeCarol]));
-  if (!madeAlice || !madeAlice.dn || !madeCarol || !madeCarol.dn) {
-    log.debug('Leaving run().');
-    return;
-  }
-  const carolDn = madeCarol.dn;
-  const username = carolName;
-  const madeAgent = agents.act('create', {
-    owner: alice, sponsor: bob, purpose: 'oid4vc ' + stamp
-  }, 'the-admin');
-  const agent = madeAgent && madeAgent.agent;
-  const madeOther = agents.act('create', {
-    owner: alice, sponsor: bob, purpose: 'other ' + stamp
-  }, 'the-admin');
-  const other = madeOther && madeOther.agent;
-  t.check(madeAgent && madeAgent.ok === true && agent && agent.id &&
-    agent.dn && agent.owner && madeOther && madeOther.ok === true &&
-    other && other.dn && other.dn !== agent.dn,
-    'precondition: the agents were registered',
-    JSON.stringify([madeAgent, madeOther]));
-  if (!agent || !agent.id || !agent.dn || !agent.owner || !other ||
-      !other.dn) {
-    log.debug('Leaving run().');
-    return;
-  }
-  const client = 'oid4vc-agt-' + stamp;
-  const madeApp = applications.createApplication({ identifier: client });
-  const stored = agents.act('issueCredential', {
-    id: agent.id, kind: 'oauth-client', ref: client
-  }, 'the-admin');
-  t.check(madeApp && madeApp.ok === true && stored && stored.ok === true,
-    'precondition: the client id is stored on the agent',
-    JSON.stringify({ app: madeApp && madeApp.ok, stored: stored }));
-  if (!madeApp || madeApp.ok !== true || !stored || stored.ok !== true) {
-    log.debug('Leaving run().');
-    return;
-  }
-  const ownerUuid = String(ldap.entryUuidOf(madeAlice.entry) || '');
-  const agentUuid = String(ldap.resourceIdOfDn(agent.dn) || '');
-  const uuidShape = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-  t.check(uuidShape.test(ownerUuid) && uuidShape.test(agentUuid),
-    'precondition: the entries have subjects',
-    ownerUuid + ' ' + agentUuid);
-  if (!uuidShape.test(ownerUuid) || !uuidShape.test(agentUuid)) {
-    log.debug('Leaving run().');
-    return;
-  }
-  const agentDn = agent.dn;
-  const storedOwner = agent.owner;
-  const base = ldap.baseDn();
-  const nested = 'uid=' + carolName + ',ou=users,ou=agents,' + base;
-  const secret = 'cn=' + agent.id + ',ou=secret-agents,' + base;
-  const smith = 'cn=' + agent.id + ',ou=agentsmith,' + base;
-  const urn = 'urn:uuid:' + agent.id;
-  const clientUrn = 'urn:sts:client:' + client;
-  let oneWatch;
-  let liveWatch;
-  let relationshipId = '';
+  log.debug("Entering run().");
+  const w = prepare(t);
+  const role = roles.read('ADMIN_WRITE');
   try {
-    oneWatch = watchOne();
-    liveWatch = watchLive();
-    await issuance(t, {
-      agent: agent, other: other, ownerDn: storedOwner,
-      ownerName: alice, ownerSub: 'urn:uuid:' + ownerUuid,
-      agentSub: 'urn:uuid:' + agentUuid,
-      carolDn: carolDn, username: username, client: client,
-      nested: nested,
-      secret: secret, smith: smith, urn: urn, clientUrn: clientUrn,
-      oneSeen: oneWatch.seen, liveSeen: liveWatch.seen
-    });
-    t.check(liveWatch.seen.length === 0,
-      'issuance does not re-read the delegation',
-      JSON.stringify(liveWatch.seen));
-    relationshipId = await presentation(t, {
-      agentDn: agentDn, agentId: agent.id, ownerDn: storedOwner,
-      carolDn: carolDn, urn: urn, liveSeen: liveWatch.seen
-    });
-    await unchanged(t, {
-      agentDn: agentDn, ownerDn: storedOwner,
-      oneSeen: oneWatch.seen, liveSeen: liveWatch.seen
-    });
+    const off = await issue('AgentCredential', as(w.agent.client), {});
+    t.check(off.code === 'STS-AGENT-0675' &&
+      configs.vciConfigIds().indexOf('AgentCredential') < 0 &&
+      configs.vciConfigIds().indexOf('DelegationCredential') < 0,
+    '1. off by default: not offered and not issued', off.code);
+    config.setOverride('oid4vci.agentCredentials', 'true');
+    t.check(configs.vciConfigIds().indexOf('AgentCredential') >= 0,
+      '1. on: offered');
+    await who(t, w);
+    await gates(t, w);
+    await what(t, w);
+    await status(t, w);
   } finally {
-    if (oneWatch) {
-      oneWatch.restore();
-    }
-    if (liveWatch) {
-      liveWatch.restore();
-    }
-    if (relationshipId) {
-      delegations.revoke(relationshipId);
+    config.clearOverride('oid4vci.agentCredentials');
+    if (role) {
+      roles.write('ADMIN_WRITE', role);
     }
   }
-  log.debug('Leaving run().');
-}
-
-async function issuance(t, ctx) {
-  log.debug('Entering issuance().');
-  for (let i = 0; i < TYPES.length; i++) {
-    const type = TYPES[i];
-    await refused(t, ctx, type);
-    await admitted(t, ctx, type);
-    await tokenCaller(t, ctx, type);
-  }
-  log.debug('Leaving issuance().');
-}
-
-async function refused(t, ctx, type) {
-  log.debug('Entering refused().');
-  const who = claims();
-  expect(t, await issued(type, who, { agent: ctx.agent.dn,
-    caller: { name: ctx.carolDn } }), RELATIONSHIP_CODE, EMPTY,
-    type + ': a stranger cannot issue it');
-  expect(t, await issued(type, who, { agent: ctx.agent.dn,
-    caller: { name: ctx.other.dn } }), RELATIONSHIP_CODE, EMPTY,
-    type + ': another agent is not the owner');
-  expect(t, await issued(type, who, { agent: ctx.agent.dn,
-    caller: { name: ctx.nested } }), RELATIONSHIP_CODE, EMPTY,
-    type + ': a later ou=agents is not the agent');
-  expect(t, await issued(type, who, { agent: ctx.agent.dn,
-    caller: ctx.username }), PARTY_CODE, PARTY,
-    type + ': a bare username is not the agent');
-  expect(t, await issued(type, who, { agent: ctx.agent.dn }),
-    PARTY_CODE, NAME, type + ': a missing caller is refused');
-  expect(t, await issued(type, who, { agent: ctx.agent.dn, caller: '' }),
-    PARTY_CODE, NAME, type + ': an empty caller is refused');
-  expect(t, await issued(type, who, { agent: ctx.agent.dn, caller: {} }),
-    PARTY_CODE, NAME, type + ': a blank caller is refused');
-  expect(t, await issued(type, who, { agent: ctx.agent.dn,
-    caller: '   ' }), PARTY_CODE, NAME,
-    type + ': whitespace is not a caller');
-  expect(t, await issued(type, who, { agent: ctx.agent.dn,
-    caller: 'the-admin' }), PARTY_CODE, PARTY,
-    type + ': a string is not an administrator');
-  expect(t, await issued(type, who, { agent: ctx.agent.dn,
-    caller: { name: 'console-admin', administrator: false } }),
-    PARTY_CODE, PARTY, type + ': the administrator bit is not implied');
-  const startClient = ctx.oneSeen.length;
-  expect(t, await issued(type, who, { agent: ctx.agent.dn, caller: {
-    name: ctx.client, clientId: ctx.client, kind: 'application'
-  } }), PARTY_CODE, PARTY, type + ': a client id is not the agent');
-  t.check(calledWith(ctx.oneSeen, startClient, ctx.client) === false &&
-    calledWith(ctx.oneSeen, startClient, 'urn:sts:client:') === false,
-    type + ': the client id was not resolved to an entry',
-    JSON.stringify(ctx.oneSeen.slice(startClient)));
-  const startUrn = ctx.oneSeen.length;
-  expect(t, await issued(type, who, { agent: ctx.agent.dn, caller: {
-    name: ctx.clientUrn, clientId: ctx.client, kind: 'application'
-  } }), PARTY_CODE, PARTY, type + ': urn:sts:client is not the agent');
-  t.check(calledWith(ctx.oneSeen, startUrn, ctx.client) === false &&
-    calledWith(ctx.oneSeen, startUrn, 'urn:sts:client:') === false,
-    type + ': urn:sts:client was not resolved to an entry',
-    JSON.stringify(ctx.oneSeen.slice(startUrn)));
-  expect(t, await issued(type, who, { agent: ctx.agent.dn,
-    caller: { name: ctx.agent.id } }), PARTY_CODE, PARTY,
-    type + ': a bare agent id is not the agent entry');
-  expect(t, await issued(type, who, { agent: ctx.agent.dn,
-    caller: { name: ctx.urn } }), RELATIONSHIP_CODE, EMPTY,
-    type + ': urn:uuid is not the directory entry');
-  expect(t, await issued(type, who, { agent: ctx.agent.dn, caller: {
-    name: ctx.agent.dn, kind: 'application'
-  } }), RELATIONSHIP_CODE, EMPTY,
-    type + ': kind application is not that agent');
-  await unnamed(t, ctx, type, ctx.client, 'a client id');
-  await unnamed(t, ctx, type, ctx.nested, 'a later ou=agents');
-  await unnamed(t, ctx, type, ctx.secret, 'ou=secret-agents');
-  await unnamed(t, ctx, type, ctx.smith, 'ou=agentsmith');
-  expect(t, await issued(type, who, { caller: { name: ctx.ownerDn,
-    administrator: true } }), PARTY_CODE, NAME,
-    type + ': an administrator still needs the agent named');
-  log.debug('Leaving refused().');
-}
-
-async function unnamed(t, ctx, type, agentText, what) {
-  log.debug('Entering unnamed().');
-  const start = ctx.oneSeen.length;
-  expect(t, await issued(type, claims(), {
-    agent: agentText, caller: { name: ctx.ownerDn }
-  }), PARTY_CODE, NAME,
-    type + ': ' + what + ' does not name the agent');
-  t.check(ctx.oneSeen.length === start,
-    type + ': ' + what + ' was not resolved',
-    JSON.stringify(ctx.oneSeen.slice(start)));
-  log.debug('Leaving unnamed().');
-}
-
-async function admitted(t, ctx, type) {
-  log.debug('Entering admitted().');
-  const who = claims();
-  const liveBefore = ctx.liveSeen.length;
-  granted(t, await issued(type, who, { agent: ctx.agent.dn,
-    caller: { name: ctx.agent.dn } }),
-    type + ': the agent can be issued it, with no token');
-  granted(t, await issued(type, who, { agentDn: ctx.agent.dn,
-    caller: ctx.ownerDn }),
-    type + ': the owner can be issued it, with no token');
-  granted(t, await issued(type, who, { agentId: ctx.agent.id,
-    caller: { name: ctx.ownerDn, kind: 'application' } }),
-    type + ': the owner is the owner when kind is application');
-  granted(t, await issued(type, who, { agent: ctx.urn, caller: {
-    name: ctx.agent.dn, clientId: ctx.client
-  } }), type + ': the agent DN is the agent, not the client id');
-  granted(t, await issued(type, who, { agentDn: ctx.agent.dn,
-    caller: { name: 'console-admin', administrator: true } }),
-    type + ': an administrator can be issued it, with no token');
-  t.check(ctx.liveSeen.length === liveBefore,
-    type + ': issuance does not call live()',
-    JSON.stringify(ctx.liveSeen.slice(liveBefore)));
-  const typed = await issued('IdentityCredential', {
-    types: ['VerifiableCredential', type], scope: PAYROLL
-  }, { agent: ctx.agent.dn, caller: { name: ctx.ownerDn } });
-  granted(t, typed, type + ': the type list selects it and copies no scope');
-  log.debug('Leaving admitted().');
-}
-
-async function tokenCaller(t, ctx, type) {
-  log.debug('Entering tokenCaller().');
-  const who = claims({ sub: 'from-the-request',
-    preferred_username: ctx.username });
-  const shaped = {
-    verified: true,
-    sub: ctx.ownerSub,
-    preferred_username: ctx.username,
-    credential_configuration_id: type
-  };
-  const unread = issuer.issuanceCallerFromToken(shaped);
-  t.check(unread == null,
-    type + ': a sub or preferred_username on a request-body-shaped ' +
-      'object is not what the method reads',
-    JSON.stringify(unread));
-  expect(t, await issued(type, who, unread), PARTY_CODE, NAME,
-    type + ': that object is not a caller');
-  const start = ctx.oneSeen.length;
-  const clientRead = issuer.issuanceCallerFromToken({
-    verified: true,
-    claims: {
-      sub: ctx.client,
-      client_id: ctx.client,
-      preferred_username: ctx.username
-    }
-  });
-  const urnRead = issuer.issuanceCallerFromToken({
-    verified: true,
-    claims: { sub: ctx.clientUrn, preferred_username: ctx.username }
-  });
-  const nameRead = issuer.issuanceCallerFromToken({
-    verified: true,
-    claims: { sub: ctx.username, preferred_username: ctx.username }
-  });
-  t.check(clientRead == null && urnRead == null && nameRead == null &&
-    ctx.oneSeen.length === start,
-    type + ': a client id, urn:sts:client and a username are not ' +
-      'the caller',
-    JSON.stringify({ client: clientRead, urn: urnRead, name: nameRead,
-      seen: ctx.oneSeen.slice(start) }));
-  const presented = {
-    verified: true,
-    accessToken: 'not-stored',
-    claims: {
-      sub: ctx.ownerSub,
-      preferred_username: 'not-the-owner',
-      client_id: ctx.client,
-      administrator: true
-    }
-  };
-  const fromToken = issuer.issuanceCallerFromToken(presented);
-  const caller = fromToken && fromToken.caller;
-  t.check(!!caller && caller.name === ctx.ownerName &&
-    caller.sub === ctx.ownerSub && caller.dn === ctx.ownerDn &&
-    caller.administrator !== true && caller.kind !== 'application' &&
-    fromToken.accessToken === undefined,
-    type + ': the caller is the directory entry the verified token ' +
-      'names',
-    JSON.stringify(fromToken));
-  expect(t, await issued(type, who, fromToken), PARTY_CODE, NAME,
-    type + ': the token subject does not name the configuration');
-  if (caller && caller.dn === ctx.ownerDn) {
-    granted(t, await issued(type, who,
-      Object.assign({ agent: ctx.agent.dn }, fromToken)),
-      type + ': the verified token\'s entry can be issued it, with ' +
-        'no token');
-  }
-  const agentFrom = issuer.issuanceCallerFromToken({
-    verified: true,
-    claims: { sub: ctx.agentSub, preferred_username: ctx.client }
-  });
-  const agentCaller = agentFrom && agentFrom.caller;
-  t.check(!!agentCaller && agentCaller.dn === ctx.agent.dn &&
-    agentCaller.administrator !== true &&
-    agentCaller.kind !== 'application' &&
-    agentFrom.accessToken === undefined,
-    type + ': the agent entry is the caller when the token names it',
-    JSON.stringify(agentFrom));
-  if (agentCaller && agentCaller.dn === ctx.agent.dn) {
-    granted(t, await issued(type, who,
-      Object.assign({ agent: ctx.agent.dn }, agentFrom)),
-      type + ': that agent can be issued it, with no token');
-  }
-  const unverified = issuer.issuanceCallerFromToken({
-    verified: false,
-    claims: { sub: ctx.ownerSub, preferred_username: ctx.ownerName }
-  });
-  t.check(unverified == null,
-    type + ': an unverified token is not a caller',
-    JSON.stringify(unverified));
-  expect(t, await issued(type, who, unverified), PARTY_CODE, NAME,
-    type + ': an unverified token is refused');
-  log.debug('Leaving tokenCaller().');
-}
-
-async function presentation(t, ctx) {
-  log.debug('Entering presentation().');
-  const made = delegations.grant({
-    delegator: ctx.ownerDn,
-    delegate: ctx.agentDn,
-    sponsor: ctx.carolDn,
-    operations: ['read'],
-    scopes: ['payroll.read'],
-    heldScopes: ['payroll.read'],
-    audiences: ['https://payroll.example/api'],
-    expiresAt: FUTURE
-  });
-  const relationship = made && made.relationship;
-  t.check(made && made.ok === true && relationship && relationship.id,
-    'precondition: the delegation is stored', JSON.stringify(made));
-  if (!relationship || !relationship.id) {
-    log.debug('Leaving presentation().');
-    return '';
-  }
-  const relationshipId = relationship.id;
-  try {
-    const early = issuer.presentCredential({ type: TYPES[0],
-      delegator: ctx.ownerDn, delegate: ctx.agentDn });
-    t.check(early.ok === false && codeOf(early) === 'STS-AGENT-0395',
-      'an agent nobody has activated may not use its delegation',
-      JSON.stringify(early));
-    agents.act('activate', { id: ctx.agentId }, 'the-admin');
-    for (let i = 0; i < TYPES.length; i++) {
-      const type = TYPES[i];
-      const before = ctx.liveSeen.length;
-      const ok = issuer.presentCredential({
-        type: type,
-        delegator: ctx.ownerDn,
-        delegate: ctx.agentDn,
-        scope: PAYROLL,
-        scopes: ['payroll.read'],
-        audience: 'https://payroll.example/api',
-        status: 'revoked'
-      });
-      granted(t, ok, type + ': a live delegation is not the credential status');
-      const hop = ctx.liveSeen[ctx.liveSeen.length - 1];
-      t.check(ctx.liveSeen.length === before + 1 && hop &&
-        hop[0] === ctx.ownerDn && hop[1] === ctx.agentDn &&
-        hop.length === 2,
-        type + ': live() is read delegator to delegate',
-        JSON.stringify(hop));
-      const byUrn = issuer.presentCredential({
-        type: type,
-        delegator: ctx.ownerDn,
-        delegate: ctx.urn,
-        scope: PAYROLL,
-        status: 'revoked'
-      });
-      granted(t, byUrn, type + ': the agent urn is the same delegate');
-      expect(t, issuer.presentCredential({
-        type: type,
-        delegator: ctx.agentDn,
-        delegate: ctx.ownerDn,
-        scope: PAYROLL,
-        status: 'active',
-        audience: 'https://payroll.example/api'
-      }), RELATIONSHIP_CODE, DIRECTION,
-        type + ': the reverse direction is refused');
-      expect(t, issuer.presentCredential({
-        type: type,
-        delegator: ctx.urn,
-        delegate: ctx.ownerDn,
-        status: 'active'
-      }), RELATIONSHIP_CODE, DIRECTION,
-        type + ': the reverse urn is refused');
-    }
-    const missing = issuer.presentCredential({
-      type: 'AgentCredential',
-      delegator: ctx.carolDn,
-      delegate: ctx.agentDn,
-      status: 'active',
-      scope: PAYROLL
-    });
-    expect(t, missing, RELATIONSHIP_CODE, DIRECTION,
-      'a missing relationship is refused');
-    expect(t, issuer.presentCredential({ type: 'DelegationCredential' }),
-      PARTY_CODE, PARTY, 'a presentation with no parties is refused');
-    delegations.revoke(relationshipId);
-    expect(t, issuer.presentCredential({
-      type: 'AgentCredential',
-      delegator: ctx.ownerDn,
-      delegate: ctx.agentDn,
-      status: 'active',
-      scope: PAYROLL
-    }), RELATIONSHIP_CODE, EXPIRED,
-      'a revoked delegation is refused');
-    expect(t, issuer.presentCredential({
-      type: 'DelegationCredential',
-      delegator: ctx.ownerDn,
-      delegate: ctx.urn,
-      status: 'active'
-    }), RELATIONSHIP_CODE, EXPIRED,
-      'a revoked delegation stays refused for the urn');
-    log.debug('Leaving presentation().');
-    return relationshipId;
-  } finally {
-    delegations.revoke(relationshipId);
-  }
-}
-
-async function unchanged(t, ctx) {
-  log.debug('Entering unchanged().');
-  const oneBefore = ctx.oneSeen.length;
-  const liveBefore = ctx.liveSeen.length;
-  const normal = await issued('IdentityCredential', { given_name: 'A',
-    scope: PAYROLL }, { agent: ctx.agentDn,
-    caller: { name: ctx.ownerDn } });
-  t.check(ctx.oneSeen.length === oneBefore &&
-    ctx.liveSeen.length === liveBefore &&
-    codeOf(normal) !== PARTY_CODE &&
-    codeOf(normal) !== RELATIONSHIP_CODE &&
-    !(normal && normal.ok === true && normal.authority === false),
-    'a normal credential type does not call the agent check',
-    JSON.stringify({ code: codeOf(normal),
-      one: ctx.oneSeen.length - oneBefore,
-      live: ctx.liveSeen.length - liveBefore }));
-  const notAgent = await issued('NotAgentCredential', {
-    type: 'NotAgentCredential', scope: PAYROLL
-  }, { agent: ctx.agentDn, caller: { name: ctx.ownerDn } });
-  t.check(ctx.oneSeen.length === oneBefore &&
-    ctx.liveSeen.length === liveBefore &&
-    codeOf(notAgent) !== PARTY_CODE &&
-    codeOf(notAgent) !== RELATIONSHIP_CODE &&
-    !(notAgent && notAgent.ok === true && notAgent.authority === false),
-    'NotAgentCredential is not an agent credential',
-    JSON.stringify({ code: codeOf(notAgent) }));
-  const human = issuer.presentCredential({
-    type: 'IdentityCredential',
-    delegator: ctx.ownerDn,
-    delegate: ctx.agentDn,
-    scope: PAYROLL,
-    status: 'revoked'
-  });
-  const text = JSON.stringify(human);
-  t.check(ctx.liveSeen.length === liveBefore && human &&
-    human.ok === true && human.authority === false &&
-    text.indexOf('payroll') < 0 && text.indexOf('STS-') < 0,
-    'a human credential is not re-read as a delegation', text);
-  log.debug('Leaving unchanged().');
+  log.debug("Leaving run().");
 }
 
 module.exports = {
   name: 'oid4vc_agent_credential',
-  describe: 'OID4VC agent and delegation credentials (#3028)',
+  describe: 'the agent and delegation credentials (#3028): who is issued ' +
+    'one, what it says, and a status that follows the register',
   run: run
 };

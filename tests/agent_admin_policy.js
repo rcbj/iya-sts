@@ -47,6 +47,7 @@ const TABLES = [
   require('../mgmt-api/agent_holds_api'),
   require('../mgmt-api/agent_hosts_api'),
   require('../mgmt-api/agent_risk_api'),
+  require('../mgmt-api/agent_platforms_api'),
   require('../mgmt-api/agent_sessions_api'),
   require('../mgmt-api/agent_standing_api')
 ];
@@ -203,7 +204,44 @@ const RULES = [
    'Permit'],
   ['agent', 'issueCredential', ADMIN, { aspect: 'bind-credential',
     state: ['client-internal'] }, 'STS-AGENT-0371'],
+  // The verifiable credential about an agent. `self` is the agent's own
+  // credential; a token it holds for somebody is not that.
+  ['agent-credential', 'issue', caller('none', 'agent'),
+   { relations: ['self'] }, 'Permit'],
+  ['agent-credential', 'issue', caller('none', 'agent'), {},
+   'STS-AGENT-0521'],
+  ['agent-credential', 'issue', caller('administrator', 'agent'), {},
+   'STS-AGENT-0521'],
+  ['agent-credential', 'issue', caller('none', 'delegated'),
+   { relations: ['self'] }, 'STS-AGENT-0521'],
+  ['agent-credential', 'revoke', caller('none', 'agent'),
+   { relations: ['self'] }, 'STS-AGENT-0521'],
+  ['agent', 'update', caller('none', 'agent'), { relations: ['self'] },
+   'STS-AGENT-0004'],
+  ['agent-credential', 'issue', READER, { relations: ['owner'] },
+   'Permit'],
+  ['agent-credential', 'issue', ONLOOKER, { relations: ['owner'] }, WRITE],
+  ['agent-credential', 'issue', READER, { relations: ['operator'] },
+   WRITE],
+  ['agent-credential', 'issue', READER, {}, WRITE],
+  ['agent-credential', 'issue', READER, { relations: ['deputy'],
+    state: ['owner-gone'] }, 'Permit'],
+  ['agent-credential', 'issue', READER, { relations: ['deputy'] }, WRITE],
+  ['agent-credential', 'issue', ADMIN, {}, 'Permit'],
   // A host.
+  ['agent-platform', 'register', SECURITY, {}, 'Permit'],
+  ['agent-platform', 'register', ADMIN, {}, 'STS-AGENT-0611'],
+  ['agent-platform', 'suspend', OWNER, { relations: ['owner'] },
+   'STS-AGENT-0611'],
+  ['agent-platform', 'register', caller('security-administrator', 'agent'),
+   {}, 'STS-AGENT-0521'],
+  ['agent-platform', 'register', SECURITY, { aspect: 'answer-for-platform',
+    state: ['sponsor-person', 'sponsor-stands'] }, 'Permit'],
+  ['agent-platform', 'register', SECURITY, { aspect: 'answer-for-platform',
+    state: ['sponsor-none', 'sponsor-stands'] }, 'STS-AGENT-0610',
+   'platform-sponsor'],
+  ['agent-platform', 'resume', SECURITY, { aspect: 'answer-for-platform',
+    state: ['sponsor-person'] }, 'STS-AGENT-0610'],
   ['agent-host', 'create', ADMIN, {}, 'Permit'],
   ['agent-host', 'create', OPEN, {}, 'STS-AGENT-0246'],
   ['agent-host', 'delete', OPEN, {}, 'STS-AGENT-0247'],
@@ -336,7 +374,7 @@ function rules(t) {
   }).filter(function (reason) {
     return reason !== 'administration' && !reasons[reason];
   });
-  t.check(given.length > RULES.length / 4 && missed.length === 0,
+  t.check(new Set(given).size > 20 && missed.length === 0,
     '1. every reason the policy gives was reached', missed.join(', '));
   log.debug('Leaving rules().');
 }
@@ -355,14 +393,20 @@ const CHANGES = [
   [{ ownerAgentHostActions: 'place' }, 'agent-hold', 'read', READER,
    { relations: ['owner'] }],
   [{ ownerAgentHostActions: 'read' }, 'agent-host', 'update', PERSON,
-   { relations: ['owner'], attributes: ['roles'] }]
+   { relations: ['owner'], attributes: ['roles'] }],
+  [{ agentCredentialRelations: 'self' }, 'agent-credential', 'issue',
+   READER, { relations: ['owner'] }],
+  [{ agentCredentialRelations: 'owner' }, 'agent-credential', 'issue',
+   caller('none', 'agent'), { relations: ['self'] }]
 ];
 
 const LOOSER = [
   [{ operatorProtectedAttributes: 'owner' }, 'agent', 'update', OWNER,
    { relations: ['operator'], attributes: ['operators'] }],
   [{ forbidLiftingOwnHold: 'no' }, 'agent-hold', 'restore', ADMIN,
-   { relations: ['held-person'] }]
+   { relations: ['held-person'] }],
+  [{ agentCredentialRelations: 'self, owner, operator' },
+   'agent-credential', 'issue', READER, { relations: ['operator'] }]
 ];
 
 function changed(t) {

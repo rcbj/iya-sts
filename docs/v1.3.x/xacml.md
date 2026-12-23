@@ -318,6 +318,12 @@ delegation. It is in the repository, not built in: a realm with no such
 policy refuses every agent. It is never sent to a remote PEP either.
 [Agents](agents.md#what-an-agent-may-do) has its attributes and an example.
 
+A sixth, `transaction-token-issuance`, decides which client may be issued a
+[Transaction Token](agent-tokens.md#transaction-tokens), and how often one may
+be replaced. A realm with no policy of that name uses the built-in one, which
+permits a client bound to an agent host. A disabled policy refuses everybody.
+It is never sent to a remote PEP.
+
 When there is no issuance policy to decide with, the answer depends on the
 application:
 

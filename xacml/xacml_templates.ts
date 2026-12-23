@@ -1153,6 +1153,28 @@ const AGENT_REPEAT_ADVICE = {
   REASON: 'urn:sts:xacml:agent:repeat-ends-by'
 };
 
+/**
+ * What only the `transaction-token-issuance` policy is asked about (#3028).
+ * The scope asked for is `AGENT_ATTRIBUTE.SCOPE`, as many as there are.
+ */
+const TRANSACTION_TOKEN_ATTRIBUTE = {
+  // The host of the client that asks, which may be a gateway: the agent runs
+  // on `AGENT_ATTRIBUTE.HOST`.
+  CLIENT_HOST: 'urn:sts:xacml:transaction-token:client-host',
+  // How the client came by the subject token: `issued-to`, `addressed-to`,
+  // `self-signed`, `transaction` for one that is replaced, or `none`.
+  RELATION: 'urn:sts:xacml:transaction-token:subject-token-relation',
+  // The scopes the subject token has.
+  SUBJECT_SCOPE: 'urn:sts:xacml:transaction-token:subject-token-scope',
+  // `live` or `ended`, where a person's own token names a sign-on session.
+  SIGN_ON: 'urn:sts:xacml:transaction-token:sign-on-session',
+  // Which replacement of the transaction this would be. 0 for a new one.
+  REPLACEMENT: 'urn:sts:xacml:transaction-token:replacement',
+  // The obligation of a Deny, and the word it carries.
+  REFUSAL: 'urn:sts:xacml:obligation:transaction-token-refusal',
+  REASON: 'urn:sts:xacml:transaction-token:reason'
+};
+
 // ---------------------------------------------------------------------------
 // WHAT A RECEIVED SIGNAL IS, TO A POLICY (#62, 2026-09-22) — the environment
 // the `signal-response` policy is asked about when this service's own console
@@ -1224,7 +1246,10 @@ const SIGNAL_RESPONSE = {
   // for a `session-revoked`, what was issued on the sessions that partner
   // started. Sessions are other reactions' business. `ssf.signalsRevokeGrants`
   // turns the reaction off whatever this permits.
-  REVOKE_GRANTS: 'signal-revoke-grants'
+  REVOKE_GRANTS: 'signal-revoke-grants',
+  // AN AI AGENT WHOSE RUNTIME IS REPORTED COMPROMISED (#3028): suspend it,
+  // as an administrator would. The event names an agent and no person.
+  SUSPEND_AGENT: 'signal-suspend-agent'
 };
 
 // ---------------------------------------------------------------------------
@@ -4213,7 +4238,8 @@ const TEMPLATES: TemplateRow[] = [
            'partner started, revoke the person\'s GNAP and OAuth grants ' +
            'and tokens, and block its sign-ins of the person, and a ' +
            'signals-only partner\'s are recorded — except a device\'s ' +
-           'compliance, which is set.',
+           'compliance, which is set, and an AI agent reported ' +
+           'compromised, which is suspended.',
     what: 'Produces Permit rules under deny-unless-permit, one per ' +
           'reaction and list. The embedded PEP asks once per reaction with ' +
           'the received event\'s short name, namespace, receiving surface, ' +
@@ -4307,7 +4333,13 @@ const TEMPLATES: TemplateRow[] = [
         dflt: 'device-compliance-change', type: 'string',
         help: 'From any federation relationship: the device the subject ' +
               'names is marked as the partner says (#164). Empty builds no ' +
-              'such rule.' }
+              'such rule.' },
+      { name: 'agentCompromiseEvents',
+        label: 'Events that suspend an AI agent',
+        dflt: 'agent-runtime-compromised', type: 'string',
+        help: 'From any federation relationship: the agent the subject ' +
+              'names is suspended. agent-runtime-compromised is the only ' +
+              'one received. Empty builds no such rule.' }
     ],
     build: function (answers, options) {
       log.debug('Entering buildSignalResponse().');
@@ -4337,6 +4369,8 @@ const TEMPLATES: TemplateRow[] = [
       const onlyEnable = listed('signalsOnlyEnableEvents', 'account-enabled');
       const devices = listed('deviceComplianceEvents',
                              'device-compliance-change');
+      const agents = listed('agentCompromiseEvents',
+                            'agent-runtime-compromised');
       const env = model.CATEGORY.ENVIRONMENT;
       const bagOf = function (values: string[]): any {
         log.debug("Entering bagOf().");
@@ -4445,6 +4479,8 @@ const TEMPLATES: TemplateRow[] = [
       add('device-compliance', 'From a federation partner, set the ' +
           'device\'s compliance', devices,
           [actionIs(SIGNAL_RESPONSE.SET_DEVICE_COMPLIANCE), fromPartner]);
+      add('suspend-agent', 'From a federation partner, suspend the AI agent',
+          agents, [actionIs(SIGNAL_RESPONSE.SUSPEND_AGENT), fromPartner]);
       log.debug('Leaving buildSignalResponse(). ' + rules.length +
                 ' rule(s).');
       return {
@@ -4775,6 +4811,151 @@ const TEMPLATES: TemplateRow[] = [
                      'already given. Deleting or disabling it stops them ' +
                      'all.',
         combiningAlgId: model.RULE_ALG.DENY_OVERRIDES,
+        target: null,
+        variables: {},
+        rules: rules,
+        obligations: [], advice: []
+      };
+    }
+  },
+  {
+    // -----------------------------------------------------------------------
+    // WHO MAY BE ISSUED A TRANSACTION TOKEN (#3028, section 22).
+    //
+    // Only what no other policy decides: whose token it is made from, the
+    // words of its scope, how often one is replaced, and which clients ask.
+    // What an agent's delegation covers and what must stand behind it is
+    // `agent_verdicts.ts`'s question, asked beside this one.
+    //
+    // Built in: with no entry named transaction-token-issuance in the realm,
+    // the default answers decide. They permit a client bound to an agent
+    // host and nobody else, so a realm that binds none issues none.
+    // -----------------------------------------------------------------------
+    id: 'transaction-token-issuance',
+    label: 'Transaction Token issuance',
+    blurb: 'Which clients this service issues a Transaction Token to. By ' +
+           'default, only a client that is bound to an agent host.',
+    what: 'Produces Deny rules for another client\'s token, a scope beyond ' +
+          'the subject token\'s, an ended sign-on session and one ' +
+          'replacement too many, then a Permit rule for a client bound to an ' +
+          'agent host and one for the clients named. The first rule that ' +
+          'applies decides, and the last denies. The entry that decides is ' +
+          'the one named transaction-token-issuance.',
+    parameters: [
+      { name: 'boundClients', label: 'Clients bound to an agent host',
+        dflt: 'yes', type: 'string',
+        help: '"yes" permits a client that an administrator bound to an ' +
+              'agent host. Anything else builds no such rule.' },
+      { name: 'clients', label: 'Other clients permitted', dflt: '',
+        type: 'string',
+        help: 'Comma separated client ids. Empty names none.' },
+      { name: 'maximumReplacements', label: 'Most replacements',
+        dflt: '8', type: 'string',
+        help: 'How often one transaction\'s token may be replaced by a ' +
+              'later one. 0 allows none. This service never makes more ' +
+              'than 32.' }
+    ],
+    build: function (answers, options) {
+      log.debug('Entering buildTransactionTokenIssuance().');
+      const given = answers || {};
+      const text = function (name: string, dflt: string): string {
+        log.debug("Entering text(). " + name);
+        log.debug("Leaving text().");
+        return String(given[name] === undefined ? dflt : given[name]).trim();
+      };
+      const env = model.CATEGORY.ENVIRONMENT;
+      const subject = model.CATEGORY.ACCESS_SUBJECT;
+      const resource = model.CATEGORY.RESOURCE;
+      const rules: any[] = [];
+      // A Deny rule has a reason, as the agent boundary's have.
+      const rule = function (slug: string, effect: string,
+                             description: string, condition: any): void {
+        log.debug("Entering rule(). " + slug);
+        rules.push({ id: options.idBase + ':rule:' + slug, effect: effect,
+                     description: description, target: null,
+                     condition: condition, advice: [],
+                     obligations: effect === model.EFFECT.DENY ? [{
+                       id: TRANSACTION_TOKEN_ATTRIBUTE.REFUSAL,
+                       on: effect, assignments: [{
+                         attributeId: TRANSACTION_TOKEN_ATTRIBUTE.REASON,
+                         category: null, issuer: null,
+                         expression: B.value(TYPE.STRING, slug) }] }] : [] });
+        log.debug("Leaving rule().");
+      };
+      const bag = function (category: string, id: string): any {
+        log.debug("Entering bag().");
+        log.debug("Leaving bag().");
+        return B.designator(category, id, TYPE.STRING);
+      };
+      const words = function (values: string[]): any {
+        log.debug("Entering words().");
+        log.debug("Leaving words().");
+        return B.apply(F1 + 'string-bag', values.map(function (one) {
+          return B.value(TYPE.STRING, one);
+        }));
+      };
+      const beyond = function (some: any, all: any): any {
+        log.debug("Entering beyond().");
+        log.debug("Leaving beyond().");
+        return B.apply(F1 + 'not', [B.apply(F1 + 'string-subset',
+                                            [some, all])]);
+      };
+      const none = function (some: any): any {
+        log.debug("Entering none().");
+        log.debug("Leaving none().");
+        return B.apply(F1 + 'integer-equal', [
+          B.apply(F1 + 'string-bag-size', [some]),
+          B.value(TYPE.INTEGER, '0')]);
+      };
+      rule('relation', model.EFFECT.DENY, 'The subject token was issued to ' +
+           'the client, is addressed to it or is signed by it, or is a ' +
+           'Transaction Token.', beyond(
+        B.requiredDesignator(env, TRANSACTION_TOKEN_ATTRIBUTE.RELATION,
+                             TYPE.STRING),
+        words(['issued-to', 'addressed-to', 'self-signed', 'transaction'])));
+      const wanted = bag(resource, AGENT_ATTRIBUTE.SCOPE);
+      rule('scope', model.EFFECT.DENY, 'A scope is named, and none that the ' +
+           'subject token does not have.', B.apply(F1 + 'or', [none(wanted),
+        beyond(wanted, bag(resource,
+                           TRANSACTION_TOKEN_ATTRIBUTE.SUBJECT_SCOPE))]));
+      rule('sign-on', model.EFFECT.DENY, 'The sign-on session a person\'s ' +
+           'own token names is live.', beyond(
+        bag(env, TRANSACTION_TOKEN_ATTRIBUTE.SIGN_ON), words(['live'])));
+      const most = text('maximumReplacements', '8');
+      // Not a number: the engine cannot read the literal, so every request
+      // is an Indeterminate and is refused.
+      rule('replacements', model.EFFECT.DENY, 'One is replaced at most ' +
+           most + ' time(s).', B.apply(F1 + 'integer-greater-than', [
+             B.apply(F1 + 'integer-one-and-only', [
+               B.requiredDesignator(env,
+                 TRANSACTION_TOKEN_ATTRIBUTE.REPLACEMENT, TYPE.INTEGER)]),
+             B.value(TYPE.INTEGER, most)]));
+      if (text('boundClients', 'yes').toLowerCase() === 'yes') {
+        // An absent host is an ordinary client, and no error.
+        rule('bound', model.EFFECT.PERMIT, 'Permit a client that is bound ' +
+             'to an agent host.', B.apply(F1 + 'not', [none(
+               bag(subject, TRANSACTION_TOKEN_ATTRIBUTE.CLIENT_HOST))]));
+      }
+      const clients = B.listOf(text('clients', ''));
+      if (clients.length) {
+        rule('named', model.EFFECT.PERMIT, 'Permit ' + clients.join(', ') +
+             '.', B.apply(F1 + 'string-at-least-one-member-of', [
+               B.requiredDesignator(subject, model.ATTRIBUTE.SUBJECT_ID,
+                                    TYPE.STRING), words(clients)]));
+      }
+      rule('client', model.EFFECT.DENY, 'Refuse every other client.', null);
+      log.debug('Leaving buildTransactionTokenIssuance(). ' + rules.length +
+                ' rule(s).');
+      return {
+        kind: 'Policy',
+        id: options.idBase,
+        version: '1.0',
+        description: 'WHO MAY BE ISSUED A TRANSACTION TOKEN. Asked for ' +
+                     'every request for one, a replacement included, after ' +
+                     'the client authenticated and its subject token was ' +
+                     'verified. Disabling this entry refuses every client. ' +
+                     'Deleting it brings back the built-in one.',
+        combiningAlgId: model.RULE_ALG.FIRST_APPLICABLE,
         target: null,
         variables: {},
         rules: rules,
@@ -6295,6 +6476,7 @@ class XacmlTemplates {
 
   /** What a policy says of a standing approval beside its decision. */
   static readonly AGENT_REPEAT_ADVICE = AGENT_REPEAT_ADVICE;
+  static readonly TRANSACTION_TOKEN_ATTRIBUTE = TRANSACTION_TOKEN_ATTRIBUTE;
   /**
    * The template table.
    */
@@ -6467,6 +6649,7 @@ export = {
   SIGNAL_RESPONSE: XacmlTemplates.SIGNAL_RESPONSE,
   AGENT_ATTRIBUTE: XacmlTemplates.AGENT_ATTRIBUTE,
   AGENT_REPEAT_ADVICE: XacmlTemplates.AGENT_REPEAT_ADVICE,
+  TRANSACTION_TOKEN_ATTRIBUTE: XacmlTemplates.TRANSACTION_TOKEN_ATTRIBUTE,
   TEMPLATES: XacmlTemplates.TEMPLATES,
   lookup: slot.forward('lookup'),
   build: slot.forward('build'),

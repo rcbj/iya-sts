@@ -157,6 +157,7 @@ import json = require('./xacml_json');
 import pdp = require('./xacml_pdp');
 import store = require('./xacml_store');
 import agentToolPolicy = require('./agent_tool_policy');
+import transactionTokenPolicy = require('./transaction_token_policy');
 import pip = require('./xacml_pip');
 // The datatype table, for `POST /xacml/pip` alone: a resolver answers with
 // PARSED values and a caller's engine wants the LEXICAL form its own parser
@@ -3080,7 +3081,8 @@ class XacmlSurface {
                         'risk-response',
                       config.value('xacml.signalResponsePolicy') ||
                         'signal-response',
-                      agentToolPolicy.POLICY_NAME]
+                      agentToolPolicy.POLICY_NAME,
+                      transactionTokenPolicy.POLICY_NAME]
       .map(function (one) { return String(one).toLowerCase(); });
     const withheld = [];
     const policies = store.all().filter(function (row) {
@@ -3681,7 +3683,9 @@ class XacmlSurface {
       //     a received CAEP or RISC event (`xacml_signal_pep.ts`);
       //   * `agent-authorization` (#3028) decides what an AI agent may do
       //     with a delegation, from registers only this service holds
-      //     (`agent_tool_policy.ts`).
+      //     (`agent_tool_policy.ts`);
+      //   * `transaction-token-issuance` (#3028) decides who is issued a
+      //     Transaction Token (`transaction_token_policy.ts`).
       //
       // The two before it are built in and never seeded, so only a realm's
       // OVERRIDE is a repository entry — and until #2662 an override was

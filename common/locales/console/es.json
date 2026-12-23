@@ -132,6 +132,7 @@
   "nav.applications": "Aplicaciones",
   "nav.devices": "Dispositivos",
   "nav.agents": "Agentes",
+  "nav.agent-platforms": "Plataformas de agentes",
   "nav.hardware-tokens": "Tokens de hardware",
   "nav.hardware-tokens-settings": "Tokens de hardware",
   "nav.piv": "PIV",

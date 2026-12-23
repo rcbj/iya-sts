@@ -49,10 +49,10 @@
 // 17. A delegation past its expiry is refused.
 // 18. Exchanges on one delegation at once, with its revocation among them:
 //    each is issued on it or refused, and none is issued afterwards.
-// 19. An assertion about the agent itself, naming the person it acts for, is
-//    a token about the agent, for its sponsor. Without the delegation, or
-//    without the person, it is nothing, and an ordinary client that holds
-//    the token exchanges it for nothing.
+// 19. A plain assertion that names an agent of this realm is refused, with
+//    the person's delegation and naming that person too. An agent from
+//    outside is known by a workload authorization grant
+//    (`sts_agent_platform.js`).
 //
 // `local: true`. The realm is removed.
 // ===========================================================================
@@ -308,8 +308,8 @@ async function situations() {
 }
 
 // An RFC 7523 assertion about the agent, `act` naming the person.
-async function forSponsor() {
-  log.debug('Entering forSponsor().');
+async function aboutAnAgent() {
+  log.debug('Entering aboutAnAgent().');
   const pair = crypto.generateKeyPairSync('rsa', { modulusLength: 3072 });
   const jwk = Object.assign(pair.publicKey.export({ format: 'jwk' }),
     { kid: 'agx-' + STAMP, alg: 'RS256', use: 'sig' });
@@ -318,10 +318,6 @@ async function forSponsor() {
     oauthAssertionJwks: JSON.stringify({ keys: [jwk] }) });
   const agent = await agentClient('sponsored', {
     oauthGrantType: [EXCHANGE, JWT_BEARER] });
-  const plain = 'agx-plain-' + STAMP;
-  await application(plain, { oauthGrantType: [EXCHANGE],
-    appDelegationSemantics: ['delegation', 'impersonation'],
-    appAllowedToDelegateTo: [TOOL] });
   await kit.host(BASE, world.alice, agent.client);
   const present = function (claims) {
     const now = Math.floor(Date.now() / 1000);
@@ -337,33 +333,16 @@ async function forSponsor() {
           .toString('base64url') });
   };
   const named = { act: { sub: ALICE } };
-  const none = await present(named);
-  const held = await kit.delegate(BASE, world.alice, agent.urn, world.alice,
+  await kit.delegate(BASE, world.alice, agent.urn, world.alice,
     { scopes: [READ], heldScopes: [READ], audiences: [AUDIENCE] });
-  const alone = await present({});
-  job.check('19. an assertion about an agent needs the person\'s ' +
-    'delegation, and the person', function () {
-    [none, alone].forEach(function (r) {
-      assert.ok(refusal(HttpStatus.BAD_REQUEST, 'invalid_grant')(r),
-        r.status + ' ' + r.text.slice(0, 300));
-    });
-  });
-  const value = issued(await present(named), 'the assertion grant');
-  const seen = await introspect(value);
-  job.check('19. with both, the token is the agent\'s, for its sponsor',
-    function () {
-      const told = JSON.stringify(seen);
-      assert.strictEqual(seen.situation, 'agent-for-sponsor', told);
-      assert.strictEqual(seen.sub, agent.urn, told);
-      assert.strictEqual(seen.relationshipId, held.id, told);
-      assert.strictEqual(seen.scope, READ, told);
-    });
-  const passed = await exchange(plain, value);
-  job.check('19. an ordinary client exchanges it for nothing', function () {
-    assert.ok(refusal(HttpStatus.BAD_REQUEST, 'invalid_request')(passed),
-      passed.status + ' ' + passed.text.slice(0, 300));
-  });
-  log.debug('Leaving forSponsor().');
+  for (const claims of [named, {}]) {
+    await kit.refusedAs(BASE, 'STS-AGENT-0601', function () {
+      return present(claims);
+    }, refusal(HttpStatus.BAD_REQUEST, 'invalid_grant'));
+  }
+  job.check('19. a plain assertion that names an agent is refused',
+    function () {});
+  log.debug('Leaving aboutAnAgent().');
 }
 
 async function approvals() {
@@ -374,14 +353,18 @@ async function approvals() {
     scopes: [READ], heldScopes: [READ], audiences: [AUDIENCE],
     approval: 'ciba' });
   const person = await signIn();
-  for (const asked of ['access_token', 'wag', 'id-jag']) {
-    const r = await exchange(asking.client, person,
-      { requested_token_type: TYPE + asked });
-    job.check('4. a required approval is asked for a ' + asked,
-      function () {
-        assert.ok(refusal(HttpStatus.BAD_REQUEST, 'invalid_request')(r),
-          r.text.slice(0, 300));
-      });
+  const unapproved = await exchange(asking.client, person);
+  job.check('4. a token is refused without a required approval',
+    function () {
+      assert.ok(refusal(HttpStatus.BAD_REQUEST, 'invalid_request')(
+        unapproved), unapproved.text.slice(0, 300));
+    });
+  for (const asked of ['wag', 'id-jag']) {
+    await kit.refusedAs(BASE, 'STS-AGENT-0603', function () {
+      return exchange(asking.client, person,
+        { requested_token_type: TYPE + asked });
+    }, refusal(HttpStatus.BAD_REQUEST, 'invalid_request'));
+    job.check('4. an exchange never issues a ' + asked, function () {});
   }
   log.debug('Leaving approvals().');
 }
@@ -1204,7 +1187,7 @@ async function main() {
   await withoutDelegation();
   await overlap();
   await situations();
-  await forSponsor();
+  await aboutAnAgent();
   await approvals();
   await renewal();
   await sessions();
@@ -1219,7 +1202,7 @@ async function main() {
   await atOnce();
   await many();
   await stopped();
-  assert.ok(job.checks >= 71, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 69, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

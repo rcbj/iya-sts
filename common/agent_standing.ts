@@ -928,6 +928,11 @@ class AgentStanding {
     this.record(row, 'agent.standing.' + state, actor, 'success',
       state === 'revoked' ? 'A standing approval was revoked.'
         : 'A standing approval ended.', code);
+    // One that ran out was going to; the others stopped before their time.
+    if (state === 'revoked' || reason === 'error' || reason === 'risk') {
+      require('../ssf/agent_signals').emit({ type: 'approval-revoked',
+        subject: row.id, agent: row.agentId });
+    }
     log.debug("Leaving AgentStanding.stop().");
     return moved.ok === true || moved.reason === 'behind';
   }

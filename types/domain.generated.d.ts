@@ -55,6 +55,33 @@ declare namespace IyaDomain {
   }
 
   /**
+   * An outside platform whose agent assertions this realm redeems. It says who
+   * is believed. It authorizes nothing by itself.
+   */
+  interface AgentPlatform {
+    identifier: string;
+    name?: string;
+    profile?: string;
+    issuer?: string;
+    tenantClaim?: string;
+    tenantValue?: string;
+    jwks?: string;
+    jwksUri?: string;
+    sponsor?: string;
+    scopes?: string[];
+    audiences?: string[];
+    operations?: string[];
+    host?: string;
+    firstUse?: boolean;
+    agentLimit?: number;
+    delegationDays?: number;
+    federation?: string;
+    status?: string;
+    createdBy?: string;
+    realm?: string;
+  }
+
+  /**
    * Something this service issues to or accepts from, in any protocol.
    */
   interface Application {
@@ -1368,6 +1395,7 @@ declare namespace IyaDomain {
   interface Concepts {
     Agent: Agent;
     AgentDelegation: AgentDelegation;
+    AgentPlatform: AgentPlatform;
     Application: Application;
     AttributePolicy: AttributePolicy;
     AttributeSource: AttributeSource;

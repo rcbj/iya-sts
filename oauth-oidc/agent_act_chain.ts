@@ -64,7 +64,7 @@
 // registered.
 //
 // Token issuance calls `issuedAct` from the non-Kerberos RFC 8693
-// `issue()`, from the JWT bearer grant after the projection has
+// `issue()`, from a platform's assertion after the projection has
 // accepted an agent, and from the WS-Trust JWT draft. The require
 // is at the call, not at the top of the caller. The walk runs only
 // when `delegationPolicy.agentParty` says the subject is an agent.

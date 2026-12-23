@@ -407,6 +407,14 @@ async function compromised(w, agent) {
   await kit.admin(BASE, '/agent-risk/compromise', { agent: agent.id,
     reason: 'a test' });
   await assess(agent.id, 0);
+  const listed = await kit.call('GET', BASE + '/admin-api/agents?agent=' +
+    agent.id);
+  job.check('7. marking an agent suspends it', function () {
+    assert.strictEqual(listed.json.agent.lifecycle, 'suspended',
+                       listed.text.slice(0, 300));
+  });
+  // Active again, so that only the mark can refuse it.
+  await kit.admin(BASE, '/agents/resume', { id: agent.id });
   const asked = await w.exchange(agent.client, await w.signIn());
   const used = await active(token);
   const shown = await risk(agent.id);
@@ -511,7 +519,7 @@ async function test() {
   for (const one of made) {
     await kit.admin(BASE, '/agents/terminate', { id: one.id });
   }
-  assert.ok(job.checks >= 48, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 49, 'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving test().');
 }

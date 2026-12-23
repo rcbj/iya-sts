@@ -11,7 +11,8 @@
 //
 //   * `GET  /admin-api/agent-risk?agent=`          how one stands, and why
 //   * `POST /admin-api/agent-risk/assess`          a score, by a person
-//   * `POST /admin-api/agent-risk/compromise`      marks one as compromised
+//   * `POST /admin-api/agent-risk/compromise`      marks one as compromised,
+//     and suspends it
 //   * `POST /admin-api/agent-risk/clearCompromise` takes the mark off
 //
 // AN ADMINISTRATOR GIVES A SCORE AND NEVER A LEVEL, and it stands in place of
@@ -56,7 +57,8 @@ const AGENT_QUERY = [
 // What each refusal of the store is answered with; the rest are a 400.
 const STATUS: Record<string, number> = {
   'STS-AGENT-0154': HttpStatus.SERVICE_UNAVAILABLE,
-  'STS-AGENT-0533': HttpStatus.SERVICE_UNAVAILABLE
+  'STS-AGENT-0533': HttpStatus.SERVICE_UNAVAILABLE,
+  'STS-AGENT-0565': HttpStatus.SERVICE_UNAVAILABLE
 };
 
 /**
@@ -194,11 +196,13 @@ class AgentRiskApi {
     }
     const risk = this.deps.loadRisk();
     const said = { subject: id, source: 'administrator', by: actor,
+                   actor: actor,
                    reason: String(body.reason || '') };
     const result = action === 'assess'
       ? risk.record(Object.assign({ score: body.score, settles: true,
                                     signals: ['administrator'] }, said))
-      : (action === 'compromise' ? risk.compromise(said)
+      // One act for whoever learns of it: the agent is suspended as well.
+      : (action === 'compromise' ? this.deps.loadAgents().compromised(id, said)
         : risk.clearCompromise(said));
     if (result.ok === true) {
       this.sendJson(res, HttpStatus.OK, this.view(id));
@@ -216,36 +220,42 @@ class AgentRiskApi {
    *
    * @returns the rows
    */
-  buildRoutes(): Json[] {
+  buildRoutes(): IyaApi.AdminRow[] {
     const { log } = this.deps;
-    const self = this;
     log.debug("Entering AgentRiskApi.buildRoutes().");
-    const row = function (action: string, operationId: string): Json {
-      return { method: 'POST', path: BASE + '/' + action,
-        tag: 'Directory', operationId: operationId,
-        mirrors: 'POST /admin/agent-risk/' + action,
-        handler: function (req: Json, res: Json): void {
-          self.act(action, req, res);
-        } };
-    };
-    const table: Json[] = [
+    const ROUTES: IyaApi.AdminRow[] = [
       { method: 'GET', path: BASE,
         tag: 'Directory', operationId: 'getAgentRisk',
         mirrors: 'GET /admin/agent-risk',
         parameters: AGENT_QUERY,
-        handler: function (req: Json, res: Json): void {
-          self.read(req, res);
+        handler: (req, res) => {
+          this.read(req, res);
         } },
-      row('assess', 'assessAgentRisk'),
-      row('compromise', 'markAgentCompromised'),
-      row('clearCompromise', 'clearAgentCompromise')
+      { method: 'POST', path: BASE + '/assess',
+        tag: 'Directory', operationId: 'assessAgentRisk',
+        mirrors: 'POST /admin/agent-risk/assess',
+        handler: (req, res) => {
+          this.act('assess', req, res);
+        } },
+      { method: 'POST', path: BASE + '/compromise',
+        tag: 'Directory', operationId: 'markAgentCompromised',
+        mirrors: 'POST /admin/agent-risk/compromise',
+        handler: (req, res) => {
+          this.act('compromise', req, res);
+        } },
+      { method: 'POST', path: BASE + '/clearCompromise',
+        tag: 'Directory', operationId: 'clearAgentCompromise',
+        mirrors: 'POST /admin/agent-risk/clearCompromise',
+        handler: (req, res) => {
+          this.act('clearCompromise', req, res);
+        } }
     ];
     log.debug("Leaving AgentRiskApi.buildRoutes().");
-    return table;
+    return ROUTES;
   }
 }
 
-let routes: Json[] = [];
+let routes: IyaApi.AdminRow[] = [];
 
 const slot = new InstanceSlot<AgentRiskApi>(
   'mgmt-api/agent_risk_api',
@@ -265,7 +275,7 @@ export = {
   AgentRiskApi: AgentRiskApi,
   installInstance: (instance: AgentRiskApi): void => slot.install(instance),
   instanceOrigin: (): string => slot.origin(),
-  get ROUTES(): Json[] {
+  get ROUTES(): IyaApi.AdminRow[] {
     helpers.log.debug("Entering ROUTES().");
     slot.get();
     helpers.log.debug("Leaving ROUTES().");

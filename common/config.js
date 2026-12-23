@@ -16663,7 +16663,7 @@ const SETTINGS = [
                  'and copies this at startup. So changing it here changes ' +
                  'what the next Reset produces, and the request on the wire ' +
                  'only once that Reset is pressed (or POST ' +
-                 '/admin-api/verifier-request/reset is called). It is a ' +
+                 '/admin-api/verifier-request/defaults is called). It is a ' +
                  'reset target rather than a live value on purpose: a ' +
                  'deployment that configured this should get ITS list back ' +
                  'from Reset and not the catalogue\'s defaults. A claim this ' +
@@ -17095,6 +17095,22 @@ const SETTINGS = [
                  'batch carries the same DID, so they are linkable — the ' +
                  'trade this makes. Empty binds every configuration to a ' +
                  'key, as before. did:web is not offered.' },
+
+  // #3028: off, because each is a new thing this realm signs.
+  { key: 'oid4vci.agentCredentials', group: 'OID4VCI',
+    label: 'Agent credentials',
+    env: 'OID4VCI_AGENT_CREDENTIALS', type: 'bool', dflt: false,
+    runtime: true,
+    description: 'Whether this issuer offers two more dc+sd-jwt ' +
+                 'configurations: AgentCredential, about an agent of the ' +
+                 'agent register, and DelegationCredential, about a ' +
+                 'delegation to one. OFF by default. Each is issued only to ' +
+                 'that agent, to its owner or to an administrator, from the ' +
+                 'verified access token in every mode; the Credential ' +
+                 'Request names which one (agent_id, delegation_id). It ' +
+                 'grants nothing: a verifier here reads the register again, ' +
+                 'and the status list says suspended or invalid as soon as ' +
+                 'the register does. The types are this service\'s own.' },
 
   // --- A person's published did:web (#1291) --------------------------------
   //
@@ -18456,6 +18472,21 @@ const SETTINGS = [
                  'they were before 1.2.0, and the Security Administrator\'s ' +
                  'group and its holders still need a caller holding ' +
                  'SECURITY_ADMIN.' },
+
+  // #3028: the agent register over SCIM. Off, because it is a new door onto
+  // the register for whoever holds scim:write and ADMIN_WRITE already.
+  { key: 'scim.agents', group: 'SCIM', label: 'Agent resource',
+    env: 'SCIM_AGENTS', type: 'bool', dflt: false, runtime: true,
+    description: 'Whether /scim/v2/Agents answers, and /ResourceTypes and ' +
+                 '/Schemas list the Agent resource. OFF by default. A write ' +
+                 'goes through the acts of /admin-api/agents: beside ' +
+                 'scim:write the caller holds ADMIN_WRITE, or owns or ' +
+                 'operates the agent; an agent is refused, and each act is ' +
+                 'audited. A read needs ADMIN_READ or ADMIN_WRITE beside ' +
+                 'scim:read, or that ownership for one agent. The names are ' +
+                 'those of an expired individual Internet-Draft ' +
+                 '(draft-wzdk-scim-agent-resource-00), not of a standard, ' +
+                 'and may change.' },
 
   { key: 'scim.authRealm', group: 'SCIM', label: 'Authentication realm',
     env: 'SCIM_AUTH_REALM', type: 'string', dflt: 'SCIM', runtime: true,
@@ -26694,7 +26725,13 @@ const SETTINGS = [
     dflt: 300, min: 30, max: 3600, runtime: true,
     description: 'The longest an access token issued on an approved ' +
                  'transaction lives. No refresh token is issued beside ' +
-                 'it.' }
+                 'it.' },
+  { key: 'agents.transactionTokenLifetimeS', group: 'Agents',
+    label: 'Transaction Token lifetime (seconds)',
+    env: 'STS_AGENTS_TRANSACTION_TOKEN_LIFETIME_S', type: 'int',
+    dflt: 300, min: 10, max: 300, runtime: true,
+    description: 'The longest a Transaction Token lives. A replacement ' +
+                 'never outlives the token it replaces.' }
   // `report.usersGroup` was here until #1030 (2026-10-27): who may be
   // issued `report:use` is the native role REPORT_USE now, held through
   // the seeded group `report-users` or as a member (`common/roles.js`),
