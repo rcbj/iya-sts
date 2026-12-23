@@ -135,11 +135,12 @@ impl IdentityFunnel {
         entry: StoredEntry,
     ) -> Option<StoredEntry> {
         let key = entry.dn.to_lowercase();
+        let was = was.cloned().map(Arc::new);
         let over = self.live.write_over(realm_id, &key, was, Some(entry));
         if over.wrote {
             self.persistence.directory_changed(Some(&key));
         }
-        over.held
+        over.held.map(Arc::unwrap_or_clone)
     }
 
     fn total_entries(&self) -> usize {

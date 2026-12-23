@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Map, Value as Json};
 use sts_core::settings;
+use sts_core::unit::Ended;
 use sts_store::batch::{FlushBatch, OverridesPart, RealmsPart};
 use sts_store::keystore::DataKeys;
 use sts_store::ldif_driver::LdifDriver;
@@ -24,7 +25,7 @@ use sts_store::persistence::StoreMode;
 use sts_store::sealed_settings::{is_secret, SealedSettings};
 use sts_store::shadow::{AppconfigDelta, RealmChange, RealmsDelta};
 use sts_store::Driver;
-use support::{process, Engine, Owner, TURN};
+use support::{process, process_with, Engine, Owner, TURN};
 
 const SECRET: &str = "scim.digestPassword";
 const PLAIN: &str = "scim.maxResults";
@@ -44,16 +45,23 @@ fn ldif(dir: &std::path::Path) -> Arc<dyn Driver> {
 }
 
 /// The service's secret, then a realm's, each in a flush that also carries
-/// a setting that is not one.
-async fn write_both(mode: StoreMode, driver: Arc<dyn Driver>) {
-    let p = process(mode, driver);
+/// a setting that is not one. `atomic`: the service's in a unit of work,
+/// which the unit committer stores and no flush.
+async fn write_both(mode: StoreMode, driver: Arc<dyn Driver>, atomic: bool) {
+    let p = process_with(mode, Some(driver), atomic);
     p.persistence.start().await.unwrap();
-    p.settings
-        .set_override(SECRET, json!("of the service"))
-        .unwrap();
-    p.settings.set_override(PLAIN, json!(77)).unwrap();
-    p.persistence.config_changed(None);
-    p.persistence.flush().await.unwrap();
+    let set = async {
+        p.settings
+            .set_override(SECRET, json!("of the service"))
+            .unwrap();
+        p.settings.set_override(PLAIN, json!(77)).unwrap();
+    };
+    let ended = p.units.run("set", set, |()| true).await;
+    assert!(matches!(ended, Ended::Committed(())), "{ended:?}");
+    if !atomic {
+        p.persistence.config_changed(None);
+        p.persistence.flush().await.unwrap();
+    }
     p.lifecycle
         .create("acme", "acme", "", "", &Map::new(), false)
         .unwrap();
@@ -79,8 +87,12 @@ fn is_sealed(value: &Json) -> bool {
     value.as_str().unwrap().starts_with("$aesgcm$2$")
 }
 
-async fn both_ways(mode: StoreMode, open: impl Fn() -> Arc<dyn Driver>) {
-    write_both(mode, open()).await;
+async fn both_ways(
+    mode: StoreMode,
+    open: impl Fn() -> Arc<dyn Driver>,
+    atomic: bool,
+) {
+    write_both(mode, open(), atomic).await;
     let driver = open();
     driver.open().await.unwrap();
     let (service, realm) = stored(driver.as_ref()).await;
@@ -117,8 +129,14 @@ async fn both_ways(mode: StoreMode, open: impl Fn() -> Arc<dyn Driver>) {
 
 #[tokio::test]
 async fn sealed_in_the_files_and_opened_at_the_next_start() {
+    for atomic in [false, true] {
+        in_the_files(atomic).await;
+    }
+}
+
+async fn in_the_files(atomic: bool) {
     let dir = scratch("ldif");
-    both_ways(StoreMode::Ldif, || ldif(&dir)).await;
+    both_ways(StoreMode::Ldif, || ldif(&dir), atomic).await;
     for file in std::fs::read_dir(&dir).unwrap() {
         let path = file.unwrap().path();
         if path.is_file() {
@@ -139,14 +157,16 @@ async fn sealed_in_each_database_and_taken_by_another_node() {
         };
         let owner = Owner::new(engine, &url).await;
         owner.clean().await;
-        both_ways(engine.mode(), || engine.driver(&url)).await;
+        both_ways(engine.mode(), || engine.driver(&url), false).await;
+        owner.clean().await;
+        both_ways(engine.mode(), || engine.driver(&url), true).await;
 
         // A node that was running before the realm had a data key of this
         // class meets the key in the value, and reads its row.
         owner.clean().await;
         let other = process(engine.mode(), engine.driver(&url));
         other.persistence.start().await.unwrap();
-        write_both(engine.mode(), engine.driver(&url)).await;
+        write_both(engine.mode(), engine.driver(&url), true).await;
         other.persistence.pull_changes().await.unwrap();
         assert_eq!(
             other.settings.runtime_overrides()[SECRET],
@@ -164,7 +184,7 @@ async fn sealed_in_each_database_and_taken_by_another_node() {
 #[tokio::test]
 async fn a_value_that_does_not_open_is_left_out() {
     let dir = scratch("unopened");
-    write_both(StoreMode::Ldif, ldif(&dir)).await;
+    write_both(StoreMode::Ldif, ldif(&dir), false).await;
     // Every data key lost: the values name keys nobody holds.
     std::fs::remove_file(dir.join("keys.json")).unwrap();
     let again = process(StoreMode::Ldif, ldif(&dir));

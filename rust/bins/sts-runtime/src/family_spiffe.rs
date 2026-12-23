@@ -70,12 +70,13 @@ use sts_core::mode::Mode;
 use sts_core::realm::{self, Realm};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::settings::Settings;
+use sts_core::unit::Ended;
 use sts_directory::LiveIndex;
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::setup::Answered;
 use sts_spiffe::attest::join_token::JoinTokens;
 use sts_spiffe::attest::NodeAttestation;
-use sts_spiffe::authority::SpiffeAuthority;
+use sts_spiffe::authority::{Rotated, SpiffeAuthority};
 use sts_spiffe::id::trust_domain_id;
 use sts_spiffe::registry::Registry;
 use sts_threads::crypto::PoolError;
@@ -370,6 +371,24 @@ impl Spiffe {
         self.poll_on_crypto(work).await?.map_err(Failed::Work)
     }
 
+    /// The job's own act for the ambient realm. A unit of its own: the
+    /// authorities and the bundle's sequence are several rows, and another
+    /// node is shown a new one only with the number that says it is new.
+    async fn rotate_due(self: &Arc<Self>) -> Result<Rotated, String> {
+        let Some(services) = self.services.get() else {
+            return Err("the certificate authority has not started".into());
+        };
+        self.ready().await?;
+        let rotate = self.run_on_crypto(|authority, realm| async move {
+            authority.rotate_due(&realm).await
+        });
+        let name = "the job spiffe.authority-rotation";
+        match services.units.run(name, rotate, Result::is_ok).await {
+            Ended::Committed(done) | Ended::RolledBack(done) => Ok(done?),
+            Ended::Refused(_, why) => Err(why.to_string()),
+        }
+    }
+
     /// Runs a future on the crypto threads, a poll at a time: a thread is
     /// held while it computes and given back while it waits. An attestation
     /// waits for its CLIENT, which may never answer, and a thread that
@@ -572,11 +591,7 @@ impl Family for Spiffe {
         job.run = Some(Arc::new(move |_ctx| {
             let me = self.clone();
             Box::pin(async move {
-                let done = me
-                    .on_crypto(|authority, realm| async move {
-                        authority.rotate_due(&realm).await
-                    })
-                    .await?;
+                let done = me.rotate_due().await?;
                 Ok(json!({ "x509": done.x509, "jwt": done.jwt }))
             })
         }));

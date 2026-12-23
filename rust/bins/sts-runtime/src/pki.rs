@@ -30,6 +30,7 @@ use sts_pki::authority::surface::{self, Answer};
 use sts_pki::authority::{Authority, MemoryRows, PkiConfig, RowStore};
 use sts_store::key_sets::KeySets;
 use sts_threads::crypto::CryptoPool;
+use tokio::sync::Notify;
 
 /// The rows held here, written to the keystore behind.
 pub struct StoreRows {
@@ -198,6 +199,32 @@ impl RowStore for StoreRows {
     }
 }
 
+/// The rows, saying when one changed: the listeners name this service's
+/// authorities to their clients (`keystore.onPkiChange()`).
+struct Followed {
+    rows: Arc<dyn RowStore>,
+    changed: Arc<Notify>,
+}
+
+impl RowStore for Followed {
+    fn get(&self, scope: &str) -> Option<Json> {
+        self.rows.get(scope)
+    }
+
+    fn attach(&self, scope: &str, row: Option<&Json>) {
+        self.rows.attach(scope, row);
+        self.changed.notify_one();
+    }
+
+    fn scopes(&self) -> Vec<String> {
+        self.rows.scopes()
+    }
+
+    fn persists(&self) -> bool {
+        self.rows.persists()
+    }
+}
+
 /// The authority over the stack's keystore, or over memory.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn authority(
@@ -205,6 +232,7 @@ pub fn authority(
     mode: &Mode,
     sets: Option<Arc<KeySets>>,
     realm_domains: Vec<(String, String)>,
+    changed: Arc<Notify>,
 ) -> Arc<Authority> {
     let mut config = PkiConfig::from_settings(settings, mode);
     for (id, domain) in realm_domains {
@@ -217,7 +245,7 @@ pub fn authority(
         Some(sets) => StoreRows::new(sets),
         None => Arc::new(MemoryRows::new()),
     };
-    Authority::new(rows, config)
+    Authority::new(Arc::new(Followed { rows, changed }), config)
 }
 
 /// An answer as axum sends it, its code marked for the log.
@@ -369,7 +397,7 @@ mod tests {
     async fn the_public_surface_answers_from_the_hierarchy() {
         let settings = Arc::new(Settings::new(json!({}), HashMap::new()));
         let mode = Mode::new(settings.clone());
-        let a = authority(&settings, &mode, None, Vec::new());
+        let a = authority(&settings, &mode, None, Vec::new(), Arc::default());
         let started = a.start(&[]);
         assert!(started.built, "{:?}", started);
         let router = revocation_listener(routes(

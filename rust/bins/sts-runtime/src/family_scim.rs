@@ -44,6 +44,7 @@ use sts_ldap::service_dn::normalize_dn;
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::setup::Answered;
 use sts_registers::roles::{Roles, Who, NATIVE_ROLES};
+use sts_registers::security_roster::{claim_sentence, RosterClaims};
 use sts_scim::auth::{
     self as scim_auth, Access, Ask, AuthDeps, Caller, Certificate, Connection,
     DigestHashes, Host, Need, Password, Passwords, Presented, Records,
@@ -114,11 +115,12 @@ struct People {
     shared: Arc<Shared>,
     attributes: Arc<PersonAttributes>,
     runtime: Handle,
+    names: Arc<OwnNames>,
 }
 
 /// The roster's claim, taken once however often the act is worked out.
 #[derive(Default)]
-struct RosterClaim(Option<(String, Json)>);
+struct RosterClaim(Option<(String, String)>);
 
 impl People {
     fn door(&self) -> &Door {
@@ -280,31 +282,12 @@ impl People {
             return None;
         }
         self.release(claim);
-        let taken = self.runtime.block_on(self.shared.deps.claims.claim(
-            "admin.security-revoke",
-            &value,
-            &realm_id,
-            10_000.0,
-        ));
-        let why = match taken {
-            Ok(done) => {
-                claim.0 = Some((value, done.handle));
+        let why = match self.roster_claims().claim(&value) {
+            Ok(handle) => {
+                claim.0 = Some((value, handle));
                 return None;
             }
-            Err(sts_cluster::scheduler::ClaimRefused::Held) => {
-                "Another removal of a Security Administrator in this realm \
-                 was made from the same roster a moment ago. Try again in a \
-                 few seconds; the last one is never removed."
-            }
-            Err(sts_cluster::scheduler::ClaimRefused::Store(e)) => {
-                tracing::error!(
-                    "{}ldap: the roster's claim could not be asked for: {e}",
-                    tag(codes::STS_ADMIN_1136)
-                );
-                "The removal of a Security Administrator could not be made \
-                 safely: the store that keeps two removals apart could not \
-                 be asked. Nothing was changed."
-            }
+            Err(why) => claim_sentence(why),
         };
         Some(Reason {
             code: Some(codes::STS_ADMIN_1136),
@@ -316,9 +299,12 @@ impl People {
     // keeps it for its lifetime, which is what holds the next one off.
     fn release(&self, claim: &mut RosterClaim) {
         if let Some((_, handle)) = claim.0.take() {
-            self.runtime
-                .block_on(self.shared.deps.claims.release(&handle));
+            self.roster_claims().release(&handle);
         }
+    }
+
+    fn roster_claims(&self) -> Arc<dyn RosterClaims> {
+        self.shared.registers.roster.claims(&realm::current_id())
     }
 
     // `forgetMember()` and the owner halves of `rewriteOwnerReferences()`:
@@ -584,13 +570,14 @@ impl People {
     // `claimCreate()`: one scope and value, waited for while another
     // request of this process has it, and claimed from every other node.
     // Node asks the store again for five seconds; here a name another node
-    // is making is refused at once.
+    // is making is refused at once. `None` for one this operation has
+    // already.
     fn claim_name(
         &self,
         scope: &str,
         value: &str,
         what: &str,
-    ) -> Result<(String, Json), NotHeld> {
+    ) -> Result<Option<(String, Json)>, NotHeld> {
         use sts_cluster::scheduler::ClaimRefused;
         if value.len() > 1024 {
             let head: String = what.chars().take(48).collect();
@@ -607,6 +594,9 @@ impl People {
         };
         let realm_id = realm::current_id();
         let name = format!("{realm_id}\n{scope}\n{value}");
+        if self.names.has(&name) {
+            return Ok(None);
+        }
         let names = &self.shared.names;
         if !names.take(&name, std::time::Duration::from_secs(5)) {
             return Err(taken());
@@ -618,7 +608,7 @@ impl People {
             .claim(scope, value, &realm_id, 120_000.0);
         self.runtime
             .block_on(asked)
-            .map(|claim| (name.clone(), claim.handle))
+            .map(|claim| Some((name.clone(), claim.handle)))
             .map_err(|why| {
                 names.give_back(&name);
                 match why {
@@ -727,47 +717,99 @@ fn without_instants(held: &Attributes) -> Attributes {
         .collect()
 }
 
-/// The names of a create, held across every node until it is settled.
-struct HeldNames {
+/// Names being made, each with its claim's handle.
+type Claimed = Vec<(String, Json)>;
+
+/// THE NAMES AN OPERATION HAS MADE, which are its own until its unit of
+/// work has ended: until then nobody can read them, or they are never made
+/// at all. A later write of the same operation (a Bulk that deletes a
+/// person and makes them again) has them already.
+struct OwnNames {
     shared: Arc<Shared>,
     runtime: Handle,
+    kept: Mutex<Claimed>,
+}
+
+impl OwnNames {
+    fn kept(&self) -> std::sync::MutexGuard<'_, Claimed> {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.kept().iter().any(|(one, _)| one == name)
+    }
+
+    // Kept to the operation's end; or, where there is no operation, given
+    // back once what was made is written down, when any node can read it.
+    // Where the store refused it the claim runs out by itself.
+    fn keep(self: Arc<Self>, made: Claimed) {
+        if sts_core::unit::inside() {
+            self.kept().extend(made);
+            let of = Arc::as_ptr(&self) as usize;
+            sts_core::unit::hold_once(of, || OnEnd(self));
+            return;
+        }
+        let shared = self.shared.clone();
+        let _in = self.runtime.enter();
+        sts_core::unit::background("names of what was written", async move {
+            let written = shared.deps.persistence.settle_writes().await;
+            if let Err(e) = &written {
+                tracing::debug!("ldap: a create's claim runs out: {e}");
+            }
+            Self::give_back(&shared, made, written.is_ok()).await;
+        });
+    }
+
+    async fn give_back(shared: &Shared, names: Claimed, released: bool) {
+        for (name, handle) in names {
+            if released {
+                shared.deps.claims.release(&handle).await;
+            }
+            shared.names.give_back(&name);
+        }
+    }
+}
+
+struct OnEnd(Arc<OwnNames>);
+
+impl Drop for OnEnd {
+    fn drop(&mut self) {
+        let names = std::mem::take(&mut *self.0.kept());
+        let shared = self.0.shared.clone();
+        let _in = self.0.runtime.enter();
+        sts_core::unit::background("an operation's names", async move {
+            OwnNames::give_back(&shared, names, true).await;
+        });
+    }
+}
+
+/// The names of a create, held across every node until it is settled.
+struct HeldNames {
+    of: Arc<OwnNames>,
     // Each by its name in this process and its claim's handle.
-    handles: Vec<(String, Json)>,
+    handles: Claimed,
 }
 
 impl HeldNames {
     fn release(&mut self) {
         for (name, handle) in std::mem::take(&mut self.handles) {
-            self.runtime
-                .block_on(self.shared.deps.claims.release(&handle));
-            self.shared.names.give_back(&name);
+            let shared = &self.of.shared;
+            self.of
+                .runtime
+                .block_on(shared.deps.claims.release(&handle));
+            shared.names.give_back(&name);
         }
     }
 }
 
 impl Held for HeldNames {
-    // `settle(true)`: given back once the entry is written down, when any
-    // node can read it. Where the store refused it the claim runs out by
-    // itself. A name that was not made is given back now.
+    // A name that was not made is given back now.
     fn settle(mut self: Box<Self>, succeeded: bool) {
-        if !succeeded {
+        if succeeded {
+            self.of.clone().keep(std::mem::take(&mut self.handles));
+        } else {
             self.release();
-            return;
         }
-        let handles = std::mem::take(&mut self.handles);
-        let shared = self.shared.clone();
-        self.runtime.spawn(async move {
-            let written = shared.deps.persistence.settle_writes().await;
-            if let Err(e) = &written {
-                tracing::debug!("ldap: a create's claim runs out: {e}");
-            }
-            for (name, handle) in &handles {
-                if written.is_ok() {
-                    shared.deps.claims.release(handle).await;
-                }
-                shared.names.give_back(name);
-            }
-        });
     }
 }
 
@@ -906,7 +948,21 @@ impl Directory for People {
         )
     }
 
+    fn whole(&self, write: &mut dyn FnMut() -> bool) {
+        let kept = sts_core::unit::savepoint_blocking(&self.runtime, || {
+            write().then_some(()).ok_or(())
+        });
+        if kept.is_err() && sts_core::unit::inside() {
+            // The copy still shows what was taken back.
+            self.door().refresh();
+        }
+    }
+
     fn undo_create(&self, dn: &str) -> Result<(), String> {
+        if sts_core::unit::inside() {
+            // `whole()` takes it back, with everything written since.
+            return Ok(());
+        }
         match self.remove(dn, None, Create::Person(dn), true) {
             Ok(_) => Ok(()),
             Err(why) => Err(format!("{why:?}")),
@@ -1186,7 +1242,7 @@ impl Directory for People {
 
     fn hold(&self, what: Create<'_>) -> Result<Box<dyn Held>, NotHeld> {
         let wanted: Vec<(&str, String, &str)> = match what {
-            Create::Person(name) => {
+            Create::Person(name) | Create::Rename(name) => {
                 let mut all =
                     vec![("directory.username", name.to_lowercase(), name)];
                 if self.name_usable_in_dn(name) {
@@ -1203,14 +1259,18 @@ impl Directory for People {
                 vec![("scim.hoba-kid", kid.to_string(), kid)]
             }
         };
+        if sts_core::unit::inside() {
+            // An operation writes to its end, and whoever is to wait for it
+            // waits here, with no name taken.
+            self.door().turn();
+        }
         // What is held is given back where a later one is not had.
         let mut held = Box::new(HeldNames {
-            shared: self.shared.clone(),
-            runtime: self.runtime.clone(),
+            of: self.names.clone(),
             handles: Vec::new(),
         });
         for (scope, value, name) in wanted {
-            held.handles.push(self.claim_name(scope, &value, name)?);
+            held.handles.extend(self.claim_name(scope, &value, name)?);
         }
         Ok(held)
     }
@@ -2144,6 +2204,11 @@ impl Scim {
             shared: self.shared.clone(),
             attributes: self.attributes.clone(),
             runtime: runtime.clone(),
+            names: Arc::new(OwnNames {
+                shared: self.shared.clone(),
+                runtime: runtime.clone(),
+                kept: Mutex::default(),
+            }),
         });
         let door = Arc::new(Credentials {
             shared: self.shared.clone(),
@@ -2190,31 +2255,14 @@ impl Scim {
         d.oauth.reload_directory();
         d.oauth.ensure_keys().await;
         let arrived = self.arrived(&request);
-        let around = sts_http::call_log::carried();
-        let one = realm::current();
         let runtime = Handle::current();
         let me = self.clone();
-        let done = d.threads.blocking.run(move || {
-            let mut out = None;
-            let mut answer = || {
-                me.shared.door.refresh();
-                out = Some(work(&me, &runtime, &arrived));
-            };
-            realm::run_sync(one, || {
-                sts_audit::AuditLog::with_source(&arrived.address, || {
-                    match around {
-                        Some(around) => around(&mut answer),
-                        None => answer(),
-                    }
-                });
-            });
-            out
-        });
-        match done.await {
-            Ok(Some(response)) => response,
-            Ok(None) => broken("the request was not worked on"),
-            Err(e) => broken(&e.to_string()),
-        }
+        self.shared
+            .waiting(arrived.address.clone(), move || {
+                work(&me, &runtime, &arrived)
+            })
+            .await
+            .unwrap_or_else(|why| broken(&why))
     }
 
     fn arrived(&self, request: &HttpRequest) -> Arrived {

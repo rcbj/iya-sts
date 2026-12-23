@@ -858,15 +858,19 @@ impl Est {
         }
     }
 
-    fn server_key_algorithm(csr: &Csr, profile: &str) -> String {
+    /// `serverKeyAlgorithm()`: the template's own where this service makes
+    /// one, raised to what the realm admits (RFC 7030 section 4.4.1.1 makes
+    /// the template a hint).
+    fn server_key_algorithm(&self, csr: &Csr, profile: &str) -> String {
         let ids = sts_pki::authority::catalog::key_alg_ids();
-        if ids.contains(&csr.key_alg) {
+        let asked = if ids.contains(&csr.key_alg) {
             csr.key_alg.clone()
         } else if profile == "key-encipherment" {
             "rsa-2048".into()
         } else {
             "ec-p256".into()
-        }
+        };
+        self.core.admitted_key_alg(&asked)
     }
 
     async fn serverkeygen(&self, req: &Req, ctx: &mut Ctx) -> Reply {
@@ -920,7 +924,7 @@ impl Est {
                 &[],
             );
         }
-        let key_alg = Est::server_key_algorithm(&csr, &ctx.profile);
+        let key_alg = self.server_key_algorithm(&csr, &ctx.profile);
         let kem = sts_pki::authority::catalog::key_alg(&key_alg)
             .and_then(|a| a.pqc)
             .and_then(sts_crypto::pq_x509::alg)

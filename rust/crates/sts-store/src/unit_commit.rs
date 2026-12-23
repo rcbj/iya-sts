@@ -35,6 +35,7 @@ use tokio::sync::oneshot;
 
 use crate::batch::{FlushAnswer, FlushBatch, OverridesPart};
 use crate::committer::{Committer as Store, Fate, Poison};
+use crate::driver::StoreError;
 use crate::keystore::DataKeys;
 use crate::minted::{Minted, RowOf};
 use crate::model::{
@@ -242,7 +243,12 @@ impl Persistence {
             let fate = if batch.is_empty() {
                 Fate::Stored(FlushAnswer::default())
             } else {
-                store.commit(batch, Poison::Refuse).await
+                // The one place a unit's secret settings are sealed: what
+                // is published and what the shadow compares are not.
+                match self.seal_settings(&mut batch).await {
+                    Ok(()) => store.commit(batch, Poison::Refuse).await,
+                    Err(why) => Fate::NotStored(StoreError::new(why)),
+                }
             };
             match fate {
                 // `Poison::Refuse` leaves nothing out, so `Partly` holds
