@@ -97,10 +97,6 @@ macro_rules! not_yet_ported {
         | Operation::ClearKerberosPacClaimAttributes
         | Operation::GenerateApplicationDidKey
         | Operation::SignApplicationDomainLinkage
-        | Operation::EnableApplicationFga
-        | Operation::DisableApplicationFga
-        | Operation::CreateApplicationFgaPolicy
-        | Operation::ResetApplicationFgaPolicy
         | Operation::RefreshApplicationMetadata
         | Operation::LoadProtectedResourceMetadata
         | Operation::ExportApplicationLdif
@@ -176,11 +172,6 @@ macro_rules! not_yet_ported {
         | Operation::UpdateSecretDestination
         | Operation::RemoveSecretDestination
         | Operation::TestSecretDestination
-        | Operation::GetXacmlAuthzen
-        | Operation::SetAuthzenAttribute
-        | Operation::RemoveAuthzenAttribute
-        | Operation::SetAuthzenScope
-        | Operation::SetAuthzenCallbacks
         | Operation::ApproveAuthzenAccessRequest
         | Operation::DenyAuthzenAccessRequest
         | Operation::RevokeAuthzenAccessRequest

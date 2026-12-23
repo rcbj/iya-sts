@@ -508,6 +508,7 @@ impl AppEnv for SealingEnv {
 /// [`OAuthStack::reload_directory`] refills before each request — as
 /// `ldap_server.js`'s `readDelegationFacts()` reads them.
 struct DelegationEntries {
+    outside: Arc<crate::external_pdp::ExternalPdp>,
     apps: Arc<ApplicationRegistry>,
     tree: Arc<SharedDirectory>,
     roles: Arc<sts_registers::roles::Roles>,
@@ -529,6 +530,11 @@ fn groups_of(tree: &Directory, r: usize, who: &str) -> Vec<(String, String)> {
 }
 
 impl sts_oauth::delegation_policy::DelegationDirectory for DelegationEntries {
+    fn outside(
+        &self,
+    ) -> Option<Arc<dyn sts_oauth::delegation_policy::OutsideOpinion>> {
+        Some(self.outside.clone())
+    }
     fn get(&self, identifier: &str) -> Option<Json> {
         self.apps.get(identifier)
     }
@@ -1067,6 +1073,10 @@ impl OAuthStack {
         let delegation =
             Arc::new(sts_oauth::delegation_policy::DelegationPolicy {
                 directory: Arc::new(DelegationEntries {
+                    outside: Arc::new(crate::external_pdp::ExternalPdp {
+                        settings: settings.clone(),
+                        trust: parts.trust.clone(),
+                    }),
                     apps: apps.clone(),
                     tree: directory.clone(),
                     roles: roles.clone(),

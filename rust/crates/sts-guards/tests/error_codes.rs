@@ -80,10 +80,6 @@ const REFUSAL_TYPES: &[(&str, &str)] = &[
     // The remote PEP's: the field is text, and every value given to it is
     // a constant of the table. `AddRefused` is read by its one caller.
     (
-        "bins/xacml-pep/src/authzen_map.rs|Refusal",
-        "values are constants",
-    ),
-    (
         "bins/xacml-pep/src/nudge_auth.rs|Refused",
         "values are constants",
     ),

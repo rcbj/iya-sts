@@ -97,6 +97,7 @@ use std::time::Duration;
 
 use reqwest::Method;
 use serde_json::{json, Value};
+use sts_authzen::catalogue::{self, Row};
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::time::iso_now;
@@ -104,7 +105,6 @@ use sts_xacml::pdp::Repository;
 use sts_xacml::policy::PolicyNode;
 use sts_xacml::xml;
 
-use crate::authzen_catalogue::{self, Row};
 use crate::credential::Resource;
 use crate::enforce::Outcome;
 use crate::options::Options;
@@ -1813,7 +1813,7 @@ impl Sync {
         let mut rows: Vec<Row> = Vec::new();
         let mut refused = Vec::new();
         for value in &values {
-            match authzen_catalogue::parse(value) {
+            match catalogue::parse(value) {
                 Ok(row) => {
                     if rows.iter().any(|r| {
                         r.object == row.object && r.property == row.property
