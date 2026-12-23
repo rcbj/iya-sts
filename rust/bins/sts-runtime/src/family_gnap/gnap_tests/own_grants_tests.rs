@@ -209,3 +209,34 @@ async fn a_person_sees_and_ends_their_own_grants_and_nobody_elses() {
         }
     }
 }
+
+/// The claims an application's entry configures are in its tokens, about the
+/// person who approved, and in no other application's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_applications_own_claims_are_in_its_tokens_alone() {
+    let on = Service::start(plain(false)).await;
+    let claims = |token: &str| -> Json {
+        let part = token.split('.').nth(1).unwrap();
+        serde_json::from_slice(&b64::decode_loose(part).unwrap()).unwrap()
+    };
+    for realm in ["", "/realm/acme"] {
+        on.guarded(realm).await;
+        let (mine, other) = (Client::new("httpsig"), Client::new("httpsig"));
+        for (id, client) in [("mine", &mine), ("other", &other)] {
+            let back = json!({ "gnapFinishUri": [FINISH] });
+            on.entry(realm, id, "gnap-client", client, back).await;
+        }
+        for (name, value) in [("tenant", "blue"), ("uid", "${username}")] {
+            let row = json!({ "application": "mine", "name": name,
+                              "set": "gnap_access_token", "value": value });
+            on.manage(realm, "applications/set-custom-claim", row).await;
+        }
+        let of_mine = claims(&approved(&on, realm, &mine).await);
+        assert_eq!(of_mine["tenant"], "blue", "{of_mine}");
+        assert_eq!(of_mine["uid"], "olive", "{of_mine}");
+        let of_other = claims(&approved(&on, realm, &other).await);
+        assert!(of_other.get("tenant").is_none(), "{of_other}");
+        assert!(of_other.get("uid").is_none(), "{of_other}");
+    }
+    on.stop().await;
+}
