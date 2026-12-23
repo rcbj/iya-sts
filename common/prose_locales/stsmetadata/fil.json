@@ -2465,7 +2465,7 @@
   },
   "stsmetadata.endpoints./admin-api/agents.what": {
     "en": "3cd1a73dcbd1ea5b",
-    "text": "NON-SPEC (#3028). Ang iginuguhit ng Directory → Agents: ang mga ahenteng nirehistro ng realm na ito, bawat isa ay sariling entry sa ilalim ng ou=agents, naka-page at sinasala ayon sa isang substring, isang lifecycle at isang may-ari. Ang ahente ay hindi tao, kliyente, service account o device. Isang id ay isang ahente. Sinasalamin ang GET /admin/agents."
+    "text": "NON-SPEC (#3028). Ang iginuguhit ng Directory → Mga ahente: ang mga ahenteng nirehistro ng realm na ito, bawat isa ay sariling entry sa ilalim ng ou=agents, naka-page at sinasala ayon sa isang substring, isang lifecycle at isang may-ari. Ang ahente ay hindi tao, kliyente, service account o device. Isang id ay isang ahente. Sinasalamin ang GET /admin/agents."
   },
   "stsmetadata.endpoints./admin-api/agents/:action.what": {
     "en": "f0869886ab0507a2",
@@ -2474,6 +2474,38 @@
   "stsmetadata.endpoints./admin-api/agents/:action.effect": {
     "en": "cd5fad367ed6006c",
     "text": "nagrerehistro ng ahente, naglilipat ng lifecycle nito, o nagtatala ng kredensyal"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/enable.what": {
+    "en": "3b64aaf4c98c2ee4",
+    "text": "NON-SPEC (#3028). Isang Security Administrator lamang ang makakapag-enable nito. Hindi ito mabubuksan ng administrator ng realm, o ng token na admin:write lamang ang awtoridad. Sinasalamin ang POST /admin/agent-standing/enable."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/enable.effect": {
+    "en": "b6aa169b5b756c10",
+    "text": "binubuksan o isinasara ang nakatayong pag-apruba para sa realm"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/grant.what": {
+    "en": "018906079dbd4334",
+    "text": "NON-SPEC (#3028). Ang chosenBy ay ang tumatawag. Sinasalamin ang POST /admin/agent-standing/grant."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/grant.effect": {
+    "en": "c9a6d279bda11888",
+    "text": "nagtatala ng isang nakatayong pag-apruba ng paulit-ulit na aktibidad"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/run.what": {
+    "en": "a41d4240fd69cc1a",
+    "text": "NON-SPEC (#3028). Tinatanggihan ang pagpapatakbong lampas sa mga nakaimbak na limitasyon. Sinasalamin ang POST /admin/agent-standing/run."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/run.effect": {
+    "en": "dbb86195ef985df1",
+    "text": "binibilang ang isang tumutugmang pagpapatakbo ng nakatayong pag-apruba"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
+    "en": "f97a0f5287db317a",
+    "text": "NON-SPEC (#3028). Tinatanggihan ang susunod na tumutugmang pagpapatakbo. Sinasalamin ang POST /admin/agent-standing/revoke."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.effect": {
+    "en": "7c8350d949eeb93f",
+    "text": "binabawi ang isang nakatayong pag-apruba"
   },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",

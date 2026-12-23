@@ -1,8 +1,4 @@
 {
-  "endpoints.route./authn/leaving.name": {
-    "en": "44faafaf4d24471c",
-    "text": "离开提示的继续"
-  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "XACML 接口是什么"
@@ -1415,6 +1411,26 @@
     "en": "d6340bc1b0bae50a",
     "text": "Revoke a linked provider subject"
   },
+  "endpoints.route./admin-api/agents/:action.name": {
+    "en": "4428fe2e3dc992ed",
+    "text": "代理操作"
+  },
+  "endpoints.route./admin-api/agent-standing/enable.name": {
+    "en": "2ba6e88d90f7871f",
+    "text": "启用长期批准"
+  },
+  "endpoints.route./admin-api/agent-standing/grant.name": {
+    "en": "2f2423b11f3f4c1f",
+    "text": "授予长期批准"
+  },
+  "endpoints.route./admin-api/agent-standing/run.name": {
+    "en": "5a5b46f327a276ba",
+    "text": "运行一项长期批准"
+  },
+  "endpoints.route./admin-api/agent-standing/revoke.name": {
+    "en": "ce62f117047fc8a1",
+    "text": "撤销长期批准"
+  },
   "endpoints.route./admin-api/hardware-tokens.name": {
     "en": "386404ef0cf5e649",
     "text": "硬件令牌"
@@ -2098,6 +2114,10 @@
   "endpoints.route./authn/language.name": {
     "en": "33466e5d338f55b0",
     "text": "语言选择器"
+  },
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "离开提示的继续"
   },
   "endpoints.route./authn/password-change.name": {
     "en": "7e99dc1a87faaf46",

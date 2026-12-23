@@ -591,6 +591,9 @@ function mailed(t) {
     link.indexOf(encodeURIComponent('raw-token-once')) >= 0 &&
     first.values && first.values.username === 'ada' &&
     first.values.expiresMinutes === '15' &&
+    first.values.role && first.values.role.i18n ===
+      'mailValues.agent.role' && first.values.role.params.role ===
+      body().addresseeRole &&
     JSON.stringify(first.values).indexOf('raw-token-once') < 0 &&
     lines.join('\n').indexOf('raw-token-once') < 0,
     '12. send is given the directory username and a path',

@@ -13,9 +13,8 @@
 // CIBA stays on `/portal/ciba`. AuthZEN access requests stay on
 // `/portal/access-requests`. Neither list is moved here.
 //
-// The sentences are English literals. The catalogs are not given a new
-// key for this slice, and a missing `t.html` key would be drawn as the
-// key. The pager still uses `portal.paging.*`, which the catalogs have.
+// Every sentence is a message of the `portalAgents` catalogs, which
+// `web_agent_hosts.ts` shares. A row's summary is DATA, drawn as it came.
 //
 // A `web_` MODULE: it requires other `web_` modules only and logs nothing.
 // ---------------------------------------------------------------------------
@@ -50,20 +49,25 @@ class AgentApprovalPages {
     const kind = view && view.kind === 'notices' ? 'notices' : 'tasks';
     const path = kind === 'notices' ? AgentApprovalPages.NOTICES
                                      : AgentApprovalPages.TASKS;
-    const heading = kind === 'notices' ? 'Notifications'
-                                        : 'Approval tasks';
     const t = ctx.t;
+    const heading = kind === 'notices'
+      ? t.html('portalAgents.notices.heading')
+      : t.html('portalAgents.approvals.heading');
     const rows: Json[] = (view && view.rows) || [];
     const body = rows.length
-      ? '<table><tr><th>When</th><th>Summary</th></tr>' +
+      ? '<table><tr><th>' + t.html('portalAgents.approvals.when') +
+        '</th><th>' + t.html('portalAgents.approvals.summary') +
+        '</th></tr>' +
         rows.map(function (row: Json): string {
           return '<tr class="agent-row" data-id="' +
             kit.esc(row.id) + '"><td>' + kit.esc(row.at || '') +
             '</td><td>' + kit.esc(row.summary || '') + '</td></tr>';
         }).join('') + '</table>'
-      : '<p class="sub">Nothing is waiting.</p>';
+      : '<p class="sub">' + t.html('portalAgents.approvals.empty') +
+        '</p>';
     return '<div class="card"><h2>' + heading + '</h2>' +
-      '<p class="sub">Twenty at a time. The list is yours.</p>' +
+      '<p class="sub">' + t.html('portalAgents.approvals.lead') +
+      '</p>' +
       body +
       kit.pageNav(path, ctx.query || {}, view && view.paging, 'page',
         t, true) + '</div>';

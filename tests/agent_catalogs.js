@@ -1,0 +1,270 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_catalogs.js
+//
+// ===========================================================================
+// NO AGENT STRING IS LEFT IN ENGLISH (#3028).
+//
+// `i18n_catalogs.js` holds that every catalog HAS a key, and
+// `server_prose_catalogs.js` that a translation was made from today's
+// English. Neither sees a "translation" that is the English copied, nor a
+// page that draws an English literal and names no key at all: the first
+// agent pages shipped both. So, for everything about agents:
+//
+//   A. No base catalog's message is its English message. What counts is
+//      every message whose namespace or key says "agent", in the pages'
+//      catalogs, the server's prose and the mail templates. A word a
+//      language spells as English does is named in SAME, per language.
+//   B. SAME has no entry nothing needs, so it cannot hide a later copy.
+//   C. Every agent page of the portal and the console, drawn with a
+//      translator that answers nothing and data that has no letter, has no
+//      letter left in its text: a letter is an English literal. A new agent
+//      page with no view here fails, rather than going unread.
+// ===========================================================================
+
+const fs = require('fs');
+const path = require('path');
+const i18n = require('../common/i18n');
+const MailTemplates = require('../common/mail_templates');
+const ConsolePages = require('../admin-ui/web_pages');
+const PortalPages = require('../portal/web_portal_pages');
+
+const log = require('bunyan').createLogger({ name: 'agent_catalogs',
+  level: process.env.LOG_LEVEL || 'info' });
+
+const ROOT = path.join(__dirname, '..');
+const PROSE = path.join(ROOT, 'common', 'prose_locales');
+const MAIL = path.join(ROOT, 'common', 'mail_locales');
+
+const ABOUT = /agent/i;
+
+// The English words a language writes the same way.
+const SAME = {
+  fr: ['Agent', 'Agents', 'Agent / DN', 'Attestation', 'Attestations',
+       'Description', 'Notifications'],
+  es: ['no', 'Roles'],
+  fil: ['Agent', 'Agent / DN', 'Digest'],
+  sv: ['Agent', 'Agent / DN', 'Id', 'Sponsor', 'Status'],
+  de: ['Agent', 'Agent / DN', 'Digest', 'Name', 'Sponsor', 'Status']
+};
+
+// What a page draws as an identifier in every language: the credential
+// kinds the management API takes.
+const IDENTIFIERS = ['oauth-client', 'certificate', 'spiffe'];
+
+// A view for each agent page, its data digits only.
+const PAGING = { page: 1, pages: 3, per: 1, perPage: 1, total: 3,
+                 firstRow: 1, lastRow: 1, param: 'page', noun: '' };
+const HOST = { id: '1', displayName: '2', owners: ['3', '4'],
+               operators: ['5'], roles: ['6'] };
+const AGENT = {
+  id: '1', displayName: '2', purpose: '3', description: '4', owner: '5',
+  sponsor: '6', lifecycle: 'pending', effectiveLifecycle: 'pending',
+  expiresAt: '7', createdBy: '8', createdAt: '9',
+  lifecycleChange: { from: 'pending', to: 'active', actor: '1', at: '2',
+                     reason: '3' },
+  credentials: [{ id: '1', kind: 'spiffe', ref: '2', status: 'active',
+                  usable: true, authority: false, rotatedFrom: '3' }],
+  attestations: [{ id: '1', credentialId: '2', digest: '3',
+                   presentedAt: '4', expiresAt: '5', fresh: true }]
+};
+const LISTED = { kind: 'tasks', rows: [{ id: '1', at: '2', summary: '3' }],
+                 paging: PAGING };
+const VIEWS = {
+  '/portal/agent-approvals': [LISTED, { kind: 'tasks', rows: [] }],
+  '/portal/agent-notifications': [Object.assign({}, LISTED,
+    { kind: 'notices' }), { kind: 'notices', rows: [] }],
+  '/portal/agent-hosts': [
+    { kind: 'hosts', rows: [{ id: '1', displayName: '2', role: 'both' }],
+      paging: PAGING },
+    { kind: 'hosts', rows: [] }],
+  '/portal/agent-hosts/host': [
+    { kind: 'host', host: null, role: '' },
+    { kind: 'host', host: HOST, role: 'owner' },
+    { kind: 'host', host: HOST, role: 'operator' },
+    { kind: 'host', host: { id: '1' }, role: 'both' }],
+  '/admin/agents': [
+    { found: true, agent: AGENT },
+    { found: true, agent: Object.assign({}, AGENT,
+      { credentials: [], attestations: [] }) },
+    { found: false },
+    { agents: [AGENT], filter: { q: '1' }, perPage: 1,
+      agentsPaging: PAGING },
+    { agents: [] }]
+};
+
+// Every message about agents: { tag, name, en, text }.
+function messages(tags) {
+  log.debug("Entering messages().");
+  const out = [];
+  const add = function (tag, name, en, text) {
+    if (ABOUT.test(name) && typeof text === 'string') {
+      out.push({ tag: tag, name: name, en: en, text: text });
+    }
+  };
+  tags.forEach(function (tag) {
+    i18n.namespaces().forEach(function (ns) {
+      const en = i18n.messagesOf(ns, 'en');
+      const mine = i18n.messagesOf(ns, tag);
+      Object.keys(en).forEach(function (key) {
+        add(tag, ns + '.' + key, en[key], mine[key]);
+      });
+    });
+    fs.readdirSync(PROSE).forEach(function (ns) {
+      const read = function (name) {
+        return JSON.parse(fs.readFileSync(path.join(PROSE, ns,
+          name + '.json'), 'utf8'));
+      };
+      const en = read('en');
+      const mine = read(tag);
+      Object.keys(en).forEach(function (key) {
+        add(tag, 'prose ' + ns + ' ' + key, en[key],
+            mine[key] && mine[key].text);
+      });
+    });
+    const mail = JSON.parse(fs.readFileSync(path.join(MAIL, tag + '.json'),
+                                            'utf8')).templates;
+    MailTemplates.BUILT_IN.forEach(function (one) {
+      ['subject', 'text', 'html'].forEach(function (part) {
+        add(tag, 'mail ' + one.id + ' ' + part, one[part],
+            mail[one.id] && mail[one.id][part]);
+      });
+    });
+  });
+  log.debug("Leaving messages(). " + out.length);
+  return out;
+}
+
+// The words a reader sees that no catalog gave: the text between the tags,
+// and the attributes a browser shows or speaks.
+function literals(html) {
+  log.debug("Entering literals().");
+  const shown = [];
+  String(html).replace(
+    /\s(?:title|placeholder|aria-label|alt)="([^"]*)"/g,
+    function (whole, value) {
+      shown.push(value);
+      return whole;
+    });
+  String(html).replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '')
+    .split(/<[^>]*>/).forEach(function (piece) {
+      shown.push(piece);
+    });
+  const out = shown.map(function (piece) {
+    return piece.replace(/&[a-z0-9#]+;/gi, ' ').trim();
+  }).filter(function (piece) {
+    return /\p{L}/u.test(piece) && IDENTIFIERS.indexOf(piece) < 0;
+  });
+  log.debug("Leaving literals(). " + out.length);
+  return out;
+}
+
+// A translator that has no words.
+function silent() {
+  log.debug("Entering silent().");
+  const nothing = function () {
+    return '';
+  };
+  log.debug("Leaving silent().");
+  return { locale: '', html: nothing, text: nothing, date: nothing,
+           number: nothing };
+}
+
+async function run(t) {
+  log.debug("Entering run().");
+  const index = JSON.parse(fs.readFileSync(path.join(ROOT, 'common',
+    'locales', 'catalogs.json'), 'utf8'));
+  const tags = index.catalogs.filter(function (c) {
+    return c.tag !== 'en' && !c.base;
+  }).map(function (c) {
+    return c.tag;
+  });
+
+  // A.
+  const all = messages(tags);
+  const used = {};
+  const copied = all.filter(function (one) {
+    if (one.text !== one.en) {
+      return false;
+    }
+    if ((SAME[one.tag] || []).indexOf(one.en) >= 0) {
+      used[one.tag + ' ' + one.en] = true;
+      return false;
+    }
+    return true;
+  });
+  t.check(tags.length === 9 && ['prose ', 'mail ', 'consoleAgents.',
+    'portalAgents.'].every(function (start) {
+    return all.some(function (one) {
+      return one.name.indexOf(start) === 0;
+    });
+  }), 'A. the agent messages of nine languages are read, in the pages\' ' +
+    'catalogs, the prose and the mail', tags.length + ' ' + all.length);
+  t.check(copied.length === 0, 'A. no agent message is its English copied',
+    copied.slice(0, 40).map(function (one) {
+      return one.tag + ' ' + one.name + ': ' + one.text.slice(0, 80);
+    }).join('\n'));
+
+  // B.
+  const idle = [];
+  Object.keys(SAME).forEach(function (tag) {
+    SAME[tag].forEach(function (word) {
+      if (!used[tag + ' ' + word]) {
+        idle.push(tag + ' ' + word);
+      }
+    });
+  });
+  t.check(idle.length === 0, 'B. every word allowed to match its English ' +
+    'does', idle.join(', '));
+
+  // C.
+  const drawn = [
+    { pages: PortalPages.PAGES, render: function (at, view) {
+      return PortalPages.render(at, view, { t: silent(), query: {} });
+    } },
+    { pages: ConsolePages.PAGES, render: function (at, view) {
+      const page = ConsolePages.PAGES.filter(function (one) {
+        return one.path === at;
+      })[0];
+      return page.render(view, { t: silent(), query: {}, write: true,
+                                 security: true });
+    } }
+  ];
+  let seen = 0;
+  drawn.forEach(function (surface) {
+    surface.pages.map(function (page) {
+      return page.path;
+    }).filter(function (at) {
+      return /^\/(admin|portal)\/agent/.test(at);
+    }).forEach(function (at) {
+      seen += 1;
+      const views = VIEWS[at] || [];
+      const found = [];
+      views.forEach(function (view) {
+        const html = surface.render(at, view);
+        if (!html) {
+          found.push('(nothing was drawn)');
+        }
+        literals(html).forEach(function (piece) {
+          found.push(piece);
+        });
+      });
+      t.check(views.length > 0 && found.length === 0, 'C. ' + at +
+        ' draws no word that is not a catalog\'s', views.length
+        ? found.slice(0, 20).join(' | ') : 'no view here draws it');
+    });
+  });
+  t.check(seen >= Object.keys(VIEWS).length, 'C. every agent page was found',
+    String(seen));
+  log.debug("Leaving run().");
+}
+
+module.exports = {
+  name: 'agent_catalogs',
+  describe: 'every string about agents is translated in the nine ' +
+            'languages, and no agent page draws an English literal (#3028)',
+  run: run
+};

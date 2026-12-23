@@ -2475,6 +2475,38 @@
     "en": "cd5fad367ed6006c",
     "text": "enregistre un agent, fait avancer son cycle de vie ou consigne un justificatif"
   },
+  "stsmetadata.endpoints./admin-api/agent-standing/enable.what": {
+    "en": "3b64aaf4c98c2ee4",
+    "text": "NON-SPEC (#3028). Seul un administrateur de la sécurité peut l’activer. Un administrateur de domaine, ou un jeton dont la seule autorité est admin:write, ne le peut pas. Reflète POST /admin/agent-standing/enable."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/enable.effect": {
+    "en": "b6aa169b5b756c10",
+    "text": "active ou désactive l’approbation permanente pour le domaine"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/grant.what": {
+    "en": "018906079dbd4334",
+    "text": "NON-SPEC (#3028). chosenBy est l’appelant. Reflète POST /admin/agent-standing/grant."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/grant.effect": {
+    "en": "c9a6d279bda11888",
+    "text": "enregistre une approbation permanente d’une activité récurrente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/run.what": {
+    "en": "a41d4240fd69cc1a",
+    "text": "NON-SPEC (#3028). Une exécution hors des limites enregistrées est refusée. Reflète POST /admin/agent-standing/run."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/run.effect": {
+    "en": "dbb86195ef985df1",
+    "text": "compte une exécution correspondante d’une approbation permanente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
+    "en": "f97a0f5287db317a",
+    "text": "NON-SPEC (#3028). La prochaine exécution correspondante est refusée. Reflète POST /admin/agent-standing/revoke."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.effect": {
+    "en": "7c8350d949eeb93f",
+    "text": "révoque une approbation permanente"
+  },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",
     "text": "NON-SPEC (#1955). Ce que dessine Annuaire → Jetons matériels : les clés de sécurité et cartes à puce physiques que ce domaine a enregistrées, chacune à partir de sa propre attestation, paginées et recherchées par numéro de série ou par personne, avec les clés d'accès et certificats de chacune. Reflète GET /admin/hardware-tokens."

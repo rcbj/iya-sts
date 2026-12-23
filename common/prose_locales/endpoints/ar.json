@@ -1,8 +1,4 @@
 {
-  "endpoints.route./authn/leaving.name": {
-    "en": "44faafaf4d24471c",
-    "text": "متابعة إشعار المغادرة"
-  },
   "endpoints.route./xacml.name": {
     "en": "1184e17250970dab",
     "text": "ما هو سطح XACML"
@@ -1415,6 +1411,26 @@
     "en": "d6340bc1b0bae50a",
     "text": "Revoke a linked provider subject"
   },
+  "endpoints.route./admin-api/agents/:action.name": {
+    "en": "4428fe2e3dc992ed",
+    "text": "إجراءات الوكيل"
+  },
+  "endpoints.route./admin-api/agent-standing/enable.name": {
+    "en": "2ba6e88d90f7871f",
+    "text": "تفعيل الموافقة الدائمة"
+  },
+  "endpoints.route./admin-api/agent-standing/grant.name": {
+    "en": "2f2423b11f3f4c1f",
+    "text": "منح موافقة دائمة"
+  },
+  "endpoints.route./admin-api/agent-standing/run.name": {
+    "en": "5a5b46f327a276ba",
+    "text": "تشغيل موافقة دائمة"
+  },
+  "endpoints.route./admin-api/agent-standing/revoke.name": {
+    "en": "ce62f117047fc8a1",
+    "text": "إبطال موافقة دائمة"
+  },
   "endpoints.route./admin-api/hardware-tokens.name": {
     "en": "386404ef0cf5e649",
     "text": "الرموز المادية"
@@ -2098,6 +2114,10 @@
   "endpoints.route./authn/language.name": {
     "en": "33466e5d338f55b0",
     "text": "منتقي اللغة"
+  },
+  "endpoints.route./authn/leaving.name": {
+    "en": "44faafaf4d24471c",
+    "text": "متابعة إشعار المغادرة"
   },
   "endpoints.route./authn/password-change.name": {
     "en": "7e99dc1a87faaf46",

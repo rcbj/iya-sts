@@ -2465,7 +2465,7 @@
   },
   "stsmetadata.endpoints./admin-api/agents.what": {
     "en": "3cd1a73dcbd1ea5b",
-    "text": "NON-SPEC (#3028). ما تعرضه صفحة الدليل → Agents: الوكلاء الذين سجّلهم هذا النطاق، كل واحد إدخال خاص به تحت ou=agents، مقسّمون إلى صفحات ومصفّون بسلسلة فرعية ودورة حياة ومالك. الوكيل ليس شخصًا ولا عميلًا ولا حساب خدمة ولا جهازًا. معرّف واحد هو وكيل واحد. تعكس GET /admin/agents."
+    "text": "NON-SPEC (#3028). ما تعرضه صفحة الدليل → الوكلاء: الوكلاء الذين سجّلهم هذا النطاق، كل واحد إدخال خاص به تحت ou=agents، مقسّمون إلى صفحات ومصفّون بسلسلة فرعية ودورة حياة ومالك. الوكيل ليس شخصًا ولا عميلًا ولا حساب خدمة ولا جهازًا. معرّف واحد هو وكيل واحد. تعكس GET /admin/agents."
   },
   "stsmetadata.endpoints./admin-api/agents/:action.what": {
     "en": "f0869886ab0507a2",
@@ -2474,6 +2474,38 @@
   "stsmetadata.endpoints./admin-api/agents/:action.effect": {
     "en": "cd5fad367ed6006c",
     "text": "يسجّل وكيلًا، أو ينقل دورة حياته، أو يسجّل اعتمادًا"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/enable.what": {
+    "en": "3b64aaf4c98c2ee4",
+    "text": "NON-SPEC (#3028). لا يفعّلها إلا مسؤول الأمن. لا يستطيع تشغيلها مسؤول النطاق ولا رمز صلاحيته الوحيدة admin:write. تعكس POST /admin/agent-standing/enable."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/enable.effect": {
+    "en": "b6aa169b5b756c10",
+    "text": "يشغّل الموافقة الدائمة للنطاق أو يوقفها"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/grant.what": {
+    "en": "018906079dbd4334",
+    "text": "NON-SPEC (#3028). chosenBy هو المتصل. تعكس POST /admin/agent-standing/grant."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/grant.effect": {
+    "en": "c9a6d279bda11888",
+    "text": "يسجّل موافقة دائمة واحدة على نشاط متكرر"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/run.what": {
+    "en": "a41d4240fd69cc1a",
+    "text": "NON-SPEC (#3028). يُرفض أي تشغيل خارج الحدود المخزّنة. تعكس POST /admin/agent-standing/run."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/run.effect": {
+    "en": "dbb86195ef985df1",
+    "text": "يحتسب تشغيلًا واحدًا مطابقًا لموافقة دائمة"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
+    "en": "f97a0f5287db317a",
+    "text": "NON-SPEC (#3028). يُرفض التشغيل المطابق التالي. تعكس POST /admin/agent-standing/revoke."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.effect": {
+    "en": "7c8350d949eeb93f",
+    "text": "يبطل موافقة دائمة واحدة"
   },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",

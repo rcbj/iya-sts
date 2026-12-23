@@ -2465,15 +2465,47 @@
   },
   "stsmetadata.endpoints./admin-api/agents.what": {
     "en": "3cd1a73dcbd1ea5b",
-    "text": "NON-SPEC (#3028). Det som Katalog → Agents visar: de agenter den här sfären har registrerat, var och en en egen post under ou=agents, sidindelade och filtrerade på en delsträng, en livscykel och en ägare. En agent är inte en person, en klient, ett tjänstekonto eller en enhet. Ett id är en agent. Speglar GET /admin/agents."
+    "text": "NON-SPEC (#3028). Det som Katalog → Agenter visar: de agenter den här sfären har registrerat, var och en en egen post under ou=agents, sidindelade och filtrerade på en delsträng, en livscykel och en ägare. En agent är inte en person, en klient, ett tjänstekonto eller en enhet. Ett id är en agent. Speglar GET /admin/agents."
   },
   "stsmetadata.endpoints./admin-api/agents/:action.what": {
     "en": "f0869886ab0507a2",
-    "text": "NON-SPEC (#3028). create startar en agent som pending. update ändrar dess namn, syfte, beskrivning, förfall, ägare eller sponsor. activate, suspend, resume, restrict, expire, revoke och terminate flyttar livscykeln, och ett uppehåll, ett förfall, ett återkallande eller ett avslut ändrar också uppgifterna. issueCredential, rotateCredential, activateCredential, suspendCredential och revokeCredential antecknar en referens. attestWorkload lagrar ett kondensat. resolveCredential namnger den agent en levande referens är bunden till. En referens ger ingen befogenhet. Ingenting här ändrar en token. Speglar POST /admin/agents."
+    "text": "NON-SPEC (#3028). create startar en agent som pending. update ändrar dess namn, syfte, beskrivning, förfall, ägare eller sponsor. activate, suspend, resume, restrict, expire, revoke och terminate flyttar livscykeln, och ett uppehåll, ett förfall, ett återkallande eller ett avslut ändrar också autentiseringsuppgifterna. issueCredential, rotateCredential, activateCredential, suspendCredential och revokeCredential antecknar en referens. attestWorkload lagrar ett kondensat. resolveCredential namnger den agent en levande referens är bunden till. En autentiseringsuppgift ger ingen befogenhet. Ingenting här ändrar en token. Speglar POST /admin/agents."
   },
   "stsmetadata.endpoints./admin-api/agents/:action.effect": {
     "en": "cd5fad367ed6006c",
-    "text": "registrerar en agent, flyttar dess livscykel eller antecknar en referens"
+    "text": "registrerar en agent, flyttar dess livscykel eller registrerar en autentiseringsuppgift"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/enable.what": {
+    "en": "3b64aaf4c98c2ee4",
+    "text": "NON-SPEC (#3028). Bara en säkerhetsadministratör får slå på det. En sfäradministratör, eller en token vars enda behörighet är admin:write, kan inte göra det. Speglar POST /admin/agent-standing/enable."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/enable.effect": {
+    "en": "b6aa169b5b756c10",
+    "text": "slår på eller av stående godkännande för sfären"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/grant.what": {
+    "en": "018906079dbd4334",
+    "text": "NON-SPEC (#3028). chosenBy är anroparen. Speglar POST /admin/agent-standing/grant."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/grant.effect": {
+    "en": "c9a6d279bda11888",
+    "text": "registrerar ett stående godkännande av en återkommande aktivitet"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/run.what": {
+    "en": "a41d4240fd69cc1a",
+    "text": "NON-SPEC (#3028). En körning utanför de lagrade gränserna vägras. Speglar POST /admin/agent-standing/run."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/run.effect": {
+    "en": "dbb86195ef985df1",
+    "text": "räknar en matchande körning av ett stående godkännande"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
+    "en": "f97a0f5287db317a",
+    "text": "NON-SPEC (#3028). Nästa matchande körning vägras. Speglar POST /admin/agent-standing/revoke."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.effect": {
+    "en": "7c8350d949eeb93f",
+    "text": "återkallar ett stående godkännande"
   },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",

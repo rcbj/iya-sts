@@ -2465,7 +2465,7 @@
   },
   "stsmetadata.endpoints./admin-api/agents.what": {
     "en": "3cd1a73dcbd1ea5b",
-    "text": "NON-SPEC (#3028). डायरेक्टरी → Agents जो दिखाता है: इस रीयल्म के पंजीकृत एजेंट, प्रत्येक ou=agents के नीचे अपनी प्रविष्टि, एक उप-स्ट्रिंग, जीवन-चक्र और स्वामी से पृष्ठांकित और छने हुए। एजेंट व्यक्ति, क्लाइंट, सेवा खाता या उपकरण नहीं है। एक id एक एजेंट है। GET /admin/agents को दर्शाता है।"
+    "text": "NON-SPEC (#3028). डायरेक्टरी → एजेंट जो दिखाता है: इस रीयल्म के पंजीकृत एजेंट, प्रत्येक ou=agents के नीचे अपनी प्रविष्टि, एक उप-स्ट्रिंग, जीवन-चक्र और स्वामी से पृष्ठांकित और छने हुए। एजेंट व्यक्ति, क्लाइंट, सेवा खाता या उपकरण नहीं है। एक id एक एजेंट है। GET /admin/agents को दर्शाता है।"
   },
   "stsmetadata.endpoints./admin-api/agents/:action.what": {
     "en": "f0869886ab0507a2",
@@ -2474,6 +2474,38 @@
   "stsmetadata.endpoints./admin-api/agents/:action.effect": {
     "en": "cd5fad367ed6006c",
     "text": "एक एजेंट पंजीकृत करता है, उसका जीवन-चक्र बदलता है, या एक क्रेडेंशियल दर्ज करता है"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/enable.what": {
+    "en": "3b64aaf4c98c2ee4",
+    "text": "NON-SPEC (#3028). इसे केवल सुरक्षा व्यवस्थापक चालू कर सकता है। रीयल्म व्यवस्थापक, या वह टोकन जिसका एकमात्र अधिकार admin:write है, इसे चालू नहीं कर सकता। POST /admin/agent-standing/enable को दर्शाता है।"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/enable.effect": {
+    "en": "b6aa169b5b756c10",
+    "text": "रीयल्म के लिए स्थायी अनुमोदन चालू या बंद करता है"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/grant.what": {
+    "en": "018906079dbd4334",
+    "text": "NON-SPEC (#3028). chosenBy कॉल करने वाला है। POST /admin/agent-standing/grant को दर्शाता है।"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/grant.effect": {
+    "en": "c9a6d279bda11888",
+    "text": "एक आवर्ती गतिविधि का एक स्थायी अनुमोदन दर्ज करता है"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/run.what": {
+    "en": "a41d4240fd69cc1a",
+    "text": "NON-SPEC (#3028). संग्रहीत सीमाओं के बाहर का संचालन अस्वीकार किया जाता है। POST /admin/agent-standing/run को दर्शाता है।"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/run.effect": {
+    "en": "dbb86195ef985df1",
+    "text": "एक स्थायी अनुमोदन का एक मेल खाता संचालन गिनता है"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
+    "en": "f97a0f5287db317a",
+    "text": "NON-SPEC (#3028). अगला मेल खाता संचालन अस्वीकार किया जाता है। POST /admin/agent-standing/revoke को दर्शाता है।"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.effect": {
+    "en": "7c8350d949eeb93f",
+    "text": "एक स्थायी अनुमोदन निरस्त करता है"
   },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",

@@ -82,6 +82,31 @@ class AgentsPage {
   }
 
   /**
+   * A lifecycle state in the page's language. A state the catalogs do not
+   * name is drawn as it came, and none as a dash.
+   *
+   * @param t - the translator
+   * @param state - the state
+   * @returns the HTML
+   */
+  static stateText(t: Json, state: unknown): string {
+    return state ? t.html('consoleAgents.state', { state: String(state) })
+                 : '—';
+  }
+
+  /**
+   * A yes or a no in the page's language.
+   *
+   * @param t - the translator
+   * @param value - the value
+   * @returns the HTML
+   */
+  static yesNo(t: Json, value: unknown): string {
+    return value === true ? t.html('consoleAgents.yes')
+                          : t.html('consoleAgents.no');
+  }
+
+  /**
    * The register: the filter, the page, and a create form for a writer.
    *
    * @param t - the translator
@@ -111,8 +136,8 @@ class AgentsPage {
     const options = ['<option value="">' + t.html('consoleAgents.all') +
       '</option>'].concat(LIFECYCLES.map(function (state: string): string {
       return '<option value="' + esc(state) + '"' +
-        (state === life ? ' selected' : '') + '>' + esc(state) +
-        '</option>';
+        (state === life ? ' selected' : '') + '>' +
+        AgentsPage.stateText(t, state) + '</option>';
     })).join('');
     const form = '<form method="get" action="' + PAGE + '">' +
       (v.perPage ? '<input type="hidden" name="per" value="' +
@@ -141,8 +166,8 @@ class AgentsPage {
         esc(agent.purpose || '—') + '</td><td>' +
         esc(agent.owner || '—') + '</td><td>' +
         esc(agent.sponsor || '—') + '</td><td>' +
-        esc(agent.lifecycle || '—') + '</td><td>' +
-        esc(agent.effectiveLifecycle || '—') + '</td><td>' +
+        AgentsPage.stateText(t, agent.lifecycle) + '</td><td>' +
+        AgentsPage.stateText(t, agent.effectiveLifecycle) + '</td><td>' +
         esc(agent.expiresAt || '—') + '</td></tr>';
     }).join('');
     const table = '<table class="grid"><caption>' +
@@ -197,7 +222,8 @@ class AgentsPage {
     const esc = WebKit.esc;
     const change = agent.lifecycleChange;
     const changeCell = change
-      ? esc(change.from) + ' → ' + esc(change.to) + ' ' +
+      ? AgentsPage.stateText(t, change.from) + ' → ' +
+        AgentsPage.stateText(t, change.to) + ' ' +
         esc(change.actor) + ' ' + esc(change.at) +
         (change.reason ? ' ' + esc(change.reason) : '')
       : '—';
@@ -215,9 +241,9 @@ class AgentsPage {
       AgentsPage.row(t.html('consoleAgents.sponsor'),
         esc(agent.sponsor || '—')) +
       AgentsPage.row(t.html('consoleAgents.lifecycle'),
-        esc(agent.lifecycle || '—')) +
+        AgentsPage.stateText(t, agent.lifecycle)) +
       AgentsPage.row(t.html('consoleAgents.effective'),
-        esc(agent.effectiveLifecycle || '—')) +
+        AgentsPage.stateText(t, agent.effectiveLifecycle)) +
       AgentsPage.row(t.html('consoleAgents.expires'),
         esc(agent.expiresAt || '—')) +
       AgentsPage.row(t.html('consoleAgents.createdBy'),
@@ -303,9 +329,10 @@ class AgentsPage {
     const body = rows.map(function (cred: Json): string {
       return '<tr><td><code>' + esc(cred.id) + '</code></td><td>' +
         esc(cred.kind) + '</td><td><code>' + esc(cred.ref) +
-        '</code></td><td>' + esc(cred.status) + '</td><td>' +
-        esc(String(cred.usable)) + '</td><td>' +
-        esc(String(cred.authority)) + '</td><td>' +
+        '</code></td><td>' + t.html('consoleAgents.credentialState',
+          { state: String(cred.status || '') }) + '</td><td>' +
+        AgentsPage.yesNo(t, cred.usable) + '</td><td>' +
+        AgentsPage.yesNo(t, cred.authority) + '</td><td>' +
         esc(cred.rotatedFrom || '—') + '</td></tr>';
     }).join('');
     const empty = '<tr><td colspan="7">' +
@@ -339,7 +366,7 @@ class AgentsPage {
         esc(att.credentialId) + '</code></td><td><code>' +
         esc(att.digest) + '</code></td><td>' + esc(att.presentedAt) +
         '</td><td>' + esc(att.expiresAt) + '</td><td>' +
-        esc(String(att.fresh)) + '</td></tr>';
+        AgentsPage.yesNo(t, att.fresh) + '</td></tr>';
     }).join('');
     const empty = '<tr><td colspan="6">' +
       t.html('consoleAgents.noAttestations') + '</td></tr>';

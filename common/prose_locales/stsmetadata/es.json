@@ -2465,7 +2465,7 @@
   },
   "stsmetadata.endpoints./admin-api/agents.what": {
     "en": "3cd1a73dcbd1ea5b",
-    "text": "NON-SPEC (#3028). Lo que dibuja Directorio → Agents: los agentes que este dominio ha registrado, cada uno una entrada propia bajo ou=agents, paginados y filtrados por una subcadena, un ciclo de vida y un propietario. Un agente no es una persona, un cliente, una cuenta de servicio ni un dispositivo. Un id es un agente. Refleja GET /admin/agents."
+    "text": "NON-SPEC (#3028). Lo que dibuja Directorio → Agentes: los agentes que este dominio ha registrado, cada uno una entrada propia bajo ou=agents, paginados y filtrados por una subcadena, un ciclo de vida y un propietario. Un agente no es una persona, un cliente, una cuenta de servicio ni un dispositivo. Un id es un agente. Refleja GET /admin/agents."
   },
   "stsmetadata.endpoints./admin-api/agents/:action.what": {
     "en": "f0869886ab0507a2",
@@ -2474,6 +2474,38 @@
   "stsmetadata.endpoints./admin-api/agents/:action.effect": {
     "en": "cd5fad367ed6006c",
     "text": "registra un agente, mueve su ciclo de vida o anota una credencial"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/enable.what": {
+    "en": "3b64aaf4c98c2ee4",
+    "text": "NON-SPEC (#3028). Solo un administrador de seguridad puede activarla. Un administrador del dominio, o un token cuya única autoridad sea admin:write, no puede hacerlo. Refleja POST /admin/agent-standing/enable."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/enable.effect": {
+    "en": "b6aa169b5b756c10",
+    "text": "activa o desactiva la aprobación permanente para el dominio"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/grant.what": {
+    "en": "018906079dbd4334",
+    "text": "NON-SPEC (#3028). chosenBy es quien llama. Refleja POST /admin/agent-standing/grant."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/grant.effect": {
+    "en": "c9a6d279bda11888",
+    "text": "registra una aprobación permanente de una actividad recurrente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/run.what": {
+    "en": "a41d4240fd69cc1a",
+    "text": "NON-SPEC (#3028). Se rechaza una ejecución fuera de los límites guardados. Refleja POST /admin/agent-standing/run."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/run.effect": {
+    "en": "dbb86195ef985df1",
+    "text": "cuenta una ejecución coincidente de una aprobación permanente"
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.what": {
+    "en": "f97a0f5287db317a",
+    "text": "NON-SPEC (#3028). Se rechaza la siguiente ejecución coincidente. Refleja POST /admin/agent-standing/revoke."
+  },
+  "stsmetadata.endpoints./admin-api/agent-standing/revoke.effect": {
+    "en": "7c8350d949eeb93f",
+    "text": "revoca una aprobación permanente"
   },
   "stsmetadata.endpoints./admin-api/hardware-tokens.what": {
     "en": "fe8d3ba310ad762b",

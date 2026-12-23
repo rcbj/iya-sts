@@ -18,8 +18,9 @@
 // security-administrator policy is not on this page. Creating,
 // deleting and renaming are not either.
 //
-// The sentences are English literals. The catalogs are not given a
-// new key for this slice. The pager still uses `portal.paging.*`.
+// Every sentence is a message of the `portalAgents` catalogs, which
+// `web_agent_approvals.ts` shares. A host's name, its DNs and its role
+// names are DATA, drawn as they came.
 //
 // A `web_` MODULE: it requires other `web_` modules only and logs
 // nothing.
@@ -72,14 +73,14 @@ class AgentHostPages {
   /**
    * One labelled box of lines. A string array is one value a line.
    *
-   * @param label - the label's text
+   * @param label - the label, already HTML
    * @param name - the field's name
    * @param value - the lines
    * @returns the HTML
    */
   static lines(label: string, name: string, value: unknown): string {
     const text = Array.isArray(value) ? value.join('\n') : '';
-    return '<p><label>' + kit.esc(label) + '<br><textarea name="' +
+    return '<p><label>' + label + '<br><textarea name="' +
       kit.esc(name) + '" rows="3" cols="60">' + kit.esc(text) +
       '</textarea></label></p>';
   }
@@ -87,12 +88,12 @@ class AgentHostPages {
   /**
    * One labelled text box, empty.
    *
-   * @param label - the label's text
+   * @param label - the label, already HTML
    * @param name - the field's name
    * @returns the HTML
    */
   static text(label: string, name: string): string {
-    return '<p><label>' + kit.esc(label) +
+    return '<p><label>' + label +
       '<br><input type="text" name="' + kit.esc(name) +
       '" size="60" value=""></label></p>';
   }
@@ -101,16 +102,47 @@ class AgentHostPages {
    * Distinguished names, as text. Not a field.
    *
    * @param values - the DNs
+   * @param t - the translator
    * @returns the HTML
    */
-  static listed(values: unknown): string {
+  static listed(values: unknown, t: Json): string {
     const list = Array.isArray(values) ? values : [];
     if (!list.length) {
-      return '<p class="sub">None.</p>';
+      return '<p class="sub">' + t.html('portalAgents.host.none') +
+        '</p>';
     }
     return '<ul>' + list.map(function (one: unknown): string {
       return '<li><code>' + kit.esc(String(one || '')) + '</code></li>';
     }).join('') + '</ul>';
+  }
+
+  /**
+   * How the host is this person's, in the page's language.
+   *
+   * @param role - `owner`, `operator` or `both`
+   * @param t - the translator
+   * @returns the HTML
+   */
+  static placed(role: unknown, t: Json): string {
+    return role ? t.html('portalAgents.host.place',
+      { place: String(role) }) : '';
+  }
+
+  /**
+   * One editable list: its heading, the lines and the save button.
+   *
+   * @param id - the host id
+   * @param name - the field's name
+   * @param value - the lines
+   * @param label - the label, already HTML
+   * @param save - the button's label, already HTML
+   * @returns the HTML
+   */
+  static editor(id: string, name: string, value: unknown, label: string,
+                save: string): string {
+    return AgentHostPages.form(AgentHostPages.hiddenId(id) +
+      AgentHostPages.lines(label, name, value) +
+      '<button type="submit">' + save + '</button>', '');
   }
 
   /**
@@ -121,22 +153,24 @@ class AgentHostPages {
    * @returns the HTML
    */
   static list(view: Json, ctx: Json): string {
+    const t = ctx.t;
     const rows: Json[] = (view && view.rows) || [];
     const body = rows.length
-      ? '<table><tr><th>Name</th><th>How</th></tr>' +
+      ? '<table><tr><th>' + t.html('portalAgents.hosts.name') +
+        '</th><th>' + t.html('portalAgents.hosts.how') + '</th></tr>' +
         rows.map(function (row: Json): string {
           const href = AgentHostPages.ONE + kit.queryOf({ id: row.id });
           return '<tr class="agent-row" data-id="' + kit.esc(row.id) +
             '"><td><a href="' + kit.esc(href) + '">' +
             kit.esc(row.displayName || row.id) + '</a></td><td>' +
-            kit.esc(row.role || '') + '</td></tr>';
+            AgentHostPages.placed(row.role, t) + '</td></tr>';
         }).join('') + '</table>'
-      : '<p class="sub">No host is yours.</p>';
-    return '<div class="card"><h2>Agent hosts</h2>' +
-      '<p class="sub">Twenty at a time. A host you own or operate.' +
+      : '<p class="sub">' + t.html('portalAgents.hosts.empty') + '</p>';
+    return '<div class="card"><h2>' + t.html('portalAgents.hosts.heading') +
+      '</h2><p class="sub">' + t.html('portalAgents.hosts.lead') +
       '</p>' + body +
-      kit.pageNav(AgentHostPages.LIST, (ctx && ctx.query) || {},
-        view && view.paging, 'page', ctx.t, true) + '</div>';
+      kit.pageNav(AgentHostPages.LIST, ctx.query || {},
+        view && view.paging, 'page', t, true) + '</div>';
   }
 
   /**
@@ -148,34 +182,37 @@ class AgentHostPages {
    * @param ctx - the render context
    * @returns the HTML
    */
-  static one(view: Json, _ctx: Json): string {
+  static one(view: Json, ctx: Json): string {
+    const t = ctx.t;
+    const heading = '<div class="card"><h2>' +
+      t.html('portalAgents.host.heading') + '</h2>';
     const host = view && view.host;
     if (!host) {
-      return '<div class="card"><h2>Agent host</h2>' +
-        '<p class="sub">Open a host from the list.</p></div>';
+      return heading + '<p class="sub">' +
+        t.html('portalAgents.host.unnamed') + '</p></div>';
     }
     const role = String((view && view.role) || '');
     const owns = role === 'owner' || role === 'both';
     const operates = role === 'operator' || owns;
     const owners: string[] = host.owners || [];
     const id = String(host.id || '');
+    const operatorsLabel = t.html('portalAgents.host.operators');
+    const rolesLabel = t.html('portalAgents.host.roles');
+    const ownersLabel = t.html('portalAgents.host.owners');
+    const rolesForm = '<h3>' + rolesLabel + '</h3>' +
+      AgentHostPages.editor(id, 'roles', host.roles, rolesLabel,
+        t.html('portalAgents.host.saveRoles'));
     let forms = '';
     if (owns) {
-      forms += '<h3>Operators</h3>' + AgentHostPages.form(
-        AgentHostPages.hiddenId(id) +
-        AgentHostPages.lines('Operators', 'operators', host.operators) +
-        '<button type="submit">Save operators</button>', '');
-      forms += '<h3>Roles</h3>' + AgentHostPages.form(
-        AgentHostPages.hiddenId(id) +
-        AgentHostPages.lines('Roles', 'roles', host.roles) +
-        '<button type="submit">Save roles</button>', '');
-      forms += '<h3>Owners</h3><p class="sub">The last owner stays. ' +
-        'An owner list that is only you is refused.</p>' +
-        AgentHostPages.listed(owners) +
-        AgentHostPages.form(
-          AgentHostPages.hiddenId(id) +
-          AgentHostPages.lines('Owners', 'owners', owners) +
-          '<button type="submit">Save owners</button>', '');
+      forms += '<h3>' + operatorsLabel + '</h3>' +
+        AgentHostPages.editor(id, 'operators', host.operators,
+          operatorsLabel, t.html('portalAgents.host.saveOperators'));
+      forms += rolesForm;
+      forms += '<h3>' + ownersLabel + '</h3><p class="sub">' +
+        t.html('portalAgents.host.ownersNote') + '</p>' +
+        AgentHostPages.listed(owners, t) +
+        AgentHostPages.editor(id, 'owners', owners, ownersLabel,
+          t.html('portalAgents.host.saveOwners'));
       if (owners.length > 1) {
         owners.forEach(function (dn: string): void {
           const rest = owners.filter(function (one: string): boolean {
@@ -183,27 +220,31 @@ class AgentHostPages {
           });
           forms += AgentHostPages.form(
             AgentHostPages.hiddenId(id) +
-            AgentHostPages.lines('Owners', 'owners', rest) +
-            '<button type="submit">Remove</button>', 'owner-remove');
+            AgentHostPages.lines(ownersLabel, 'owners', rest) +
+            '<button type="submit">' +
+            t.html('portalAgents.host.remove') + '</button>',
+            'owner-remove');
         });
       }
-      forms += '<h3>Add an owner</h3>' + AgentHostPages.form(
+      forms += '<h3>' + t.html('portalAgents.host.addOwnerHeading') +
+        '</h3>' + AgentHostPages.form(
         AgentHostPages.hiddenId(id) +
-        AgentHostPages.text('Owner', 'addOwner') +
-        '<button type="submit">Add owner</button>', '');
+        AgentHostPages.text(t.html('portalAgents.host.owner'),
+          'addOwner') +
+        '<button type="submit">' + t.html('portalAgents.host.addOwner') +
+        '</button>', '');
     } else if (operates) {
-      forms += '<h3>Roles</h3>' + AgentHostPages.form(
-        AgentHostPages.hiddenId(id) +
-        AgentHostPages.lines('Roles', 'roles', host.roles) +
-        '<button type="submit">Save roles</button>', '');
+      forms += rolesForm;
     }
-    return '<div class="card"><h2>Agent host</h2>' +
+    return heading +
       '<p><strong>' + kit.esc(host.displayName || id) + '</strong></p>' +
-      '<p class="sub">' + kit.esc(role) + '</p>' +
-      '<h3>Operators</h3>' + AgentHostPages.listed(host.operators) +
-      '<h3>Roles</h3>' + AgentHostPages.listed(host.roles) +
-      '<p class="sub">A security-administrator policy is not changed ' +
-      'here.</p>' + forms + '</div>';
+      '<p class="sub">' + AgentHostPages.placed(role, t) + '</p>' +
+      '<h3>' + operatorsLabel + '</h3>' +
+      AgentHostPages.listed(host.operators, t) +
+      '<h3>' + rolesLabel + '</h3>' +
+      AgentHostPages.listed(host.roles, t) +
+      '<p class="sub">' + t.html('portalAgents.host.policyNote') +
+      '</p>' + forms + '</div>';
   }
 
   /**

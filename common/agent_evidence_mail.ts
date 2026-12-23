@@ -75,6 +75,10 @@ const NOT_MAILED = 'The workload-evidence link could not be mailed.';
 
 const DIGEST_HEX = /^[0-9a-fA-F]{64}$/;
 
+// A mail value: text, or a `mailValues` message the channel words in the
+// recipient's language (`common/mail.ts`).
+type MailValue = string | { i18n: string; params: { [key: string]: string } };
+
 interface Refusal {
   ok: false;
   errors: string[];
@@ -165,7 +169,7 @@ interface EvidenceDeps {
     send(req: {
       username: string;
       template: string;
-      values?: { [key: string]: string };
+      values?: { [key: string]: MailValue };
       links?: { [key: string]: string };
       via?: string;
       actor?: string;
@@ -548,7 +552,9 @@ class AgentEvidenceMail {
         values: {
           username: username,
           agent: row.agentId,
-          role: row.addresseeRole,
+          // Worded in the recipient's language by the mail channel.
+          role: { i18n: 'mailValues.agent.role',
+                  params: { role: row.addresseeRole } },
           expiresMinutes: minutes
         },
         links: {
@@ -627,7 +633,7 @@ class AgentEvidenceMail {
   private static sendLink(req: {
     username: string;
     template: string;
-    values?: { [key: string]: string };
+    values?: { [key: string]: MailValue };
     links?: { [key: string]: string };
     via?: string;
     actor?: string;

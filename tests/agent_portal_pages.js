@@ -89,6 +89,18 @@ function door() {
     BASE: '/account-api',
     PORTAL: '/portal',
     errorCodes: errorCodes,
+    // The person's own language, as `account_api.ts` finds it.
+    translatorFor: function (username) {
+      log.debug('Entering translatorFor().');
+      log.debug('Leaving translatorFor().');
+      return {
+        text: function (key) {
+          log.debug('Entering text().');
+          log.debug('Leaving text().');
+          return key + ' for ' + username;
+        }
+      };
+    },
     json: function (res, status, body) {
       log.debug('Entering json().');
       bag.status = status;
@@ -256,7 +268,7 @@ function lists(t) {
     page1.paging.per === 20 && page1.paging.total === 25 &&
     page1.paging.pages === 2 && page1.paging.page === 1 &&
     page1.kind === 'tasks' && countRows(html1) === 20 &&
-    html1.indexOf('Approval tasks') >= 0 &&
+    html1.indexOf('portalAgents.approvals.heading') >= 0 &&
     html1.indexOf('data-id="task-0"') >= 0 &&
     html1.indexOf('data-id="task-19"') >= 0 &&
     html1.indexOf('data-id="task-20"') < 0 &&
@@ -287,8 +299,8 @@ function lists(t) {
     notes1.rows.length === 20 && notes1.paging.per === 20 &&
     notes1.paging.total === 25 && notes1.paging.pages === 2 &&
     countRows(notesHtml) === 20 &&
-    notesHtml.indexOf('Notifications') >= 0 &&
-    notesHtml.indexOf('Approval tasks') < 0 &&
+    notesHtml.indexOf('portalAgents.notices.heading') >= 0 &&
+    notesHtml.indexOf('portalAgents.approvals.heading') < 0 &&
     notesHtml.indexOf('data-id="note-20"') < 0 &&
     notesHtml.indexOf('data-id="note-bob"') < 0 &&
     notes2 && notes2.rows.length === 5 &&
@@ -356,7 +368,7 @@ function hostList(t) {
     page1 && page1.kind === 'hosts' && page1.rows.length === 20 &&
     page1.paging.per === 20 && page1.paging.total === 21 &&
     page1.paging.pages === 2 && countRows(html) === 20 &&
-    html.indexOf('Agent hosts') >= 0 &&
+    html.indexOf('portalAgents.hosts.heading') >= 0 &&
     html.indexOf('data-id="' + ids[20] + '"') < 0 &&
     html.indexOf('data-id="' + bobId + '"') < 0 &&
     page2 && page2.rows.length === 1 &&
@@ -501,6 +513,7 @@ function rules(t) {
   });
   const afterMail = store.get(id);
   t.check(opened.bag.status === 200 && mailed && mailed.ok === true &&
+    mailed.message === 'portalAgents.host.saved for alice' &&
     afterMail.host.roles.length === 1 &&
     afterMail.host.roles[0] === 'writer' &&
     !afterMail.host.email &&

@@ -553,6 +553,8 @@ class PortalAgentHosts {
       log.debug("Leaving PortalAgentHosts.update(). Not theirs.");
       return ctx.refuse(res, 404, 'STS-AGENT-0248', NO_HOST);
     }
+    const savedText = ctx.translatorFor(caller.username)
+      .text('portalAgents.host.saved');
     const patch: Json = {};
     let owners: string[] | null = null;
     if (Object.prototype.hasOwnProperty.call(body, 'owners')) {
@@ -581,7 +583,7 @@ class PortalAgentHosts {
     if (!Object.keys(patch).length) {
       log.debug("Leaving PortalAgentHosts.update(). Nothing to change.");
       return ctx.json(res, 200, {
-        ok: true, message: 'Saved.',
+        ok: true, message: savedText,
         view: { kind: 'host', host: this.shown(got.host), role: role }
       });
     }
@@ -601,7 +603,7 @@ class PortalAgentHosts {
     const nextRole = this.place(person, saved.host);
     log.debug("Leaving PortalAgentHosts.update().");
     return ctx.json(res, 200, {
-      ok: true, message: 'Saved.',
+      ok: true, message: savedText,
       view: {
         kind: 'host', host: this.shown(saved.host),
         role: nextRole || role
