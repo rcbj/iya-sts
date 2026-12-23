@@ -5356,7 +5356,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | Code | What failed | Client sees |
 |---|---|---|
 | `STS-AGENT-0001` | An agent was refused because its owner was missing, empty, or not a person, a group, or an application in this realm. An agent distinguished name is STS-AGENT-0004, and a username that is an agent id is not an owner (#3028). | — |
-| `STS-AGENT-0002` | An agent was refused because its sponsor was missing, empty, or not a person, a group, or an application in this realm. The same principal may also own the agent (#3028). | — |
+| `STS-AGENT-0002` | An agent was refused because its sponsor was missing, empty, or not one enabled person of this realm. A group, an application and an agent are not sponsors. The same person may also own the agent (#3028). | — |
 | `STS-AGENT-0003` | A lifecycle act was refused because the agent's stored lifecycle does not allow it, or the act's name is not one this register performs (#3028). | — |
 | `STS-AGENT-0004` | An agent was refused as an owner or a sponsor, including itself and the agents container, or the caller administering the register is an agent: a distinguished name under ou=agents, the agent's own id, urn:uuid: of that id, or a stored OAuth client id or SPIFFE ID. An unbound application client is not this (#3028). | — |
 | `STS-AGENT-0005` | No agent in this realm has the id that was asked for. An empty register is not this (#3028). | — |
@@ -5371,7 +5371,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0014` | An attestation expiry was rejected because it is not an ISO-8601 instant in UTC, or that instant is not in the future (#3028). | — |
 | `STS-AGENT-0015` | A credential act was refused because the credential's stored status does not allow it (#3028). | — |
 | `STS-AGENT-0063` | A registration, a credential change other than an attestation, or a change that leaves the owner and the sponsor where they are, was refused because the agent's owner is not an active person. A group or an application is accepted. Revoke, terminate, and a change of owner or sponsor are not this refusal (#3028). | — |
-| `STS-AGENT-0064` | An operator changed the owner, the sponsor, or the operators of an agent. Those acts stay with the owner. The operator may still disable and enable the agent and change its other configuration in this realm (#3028). | — |
+| `STS-AGENT-0064` | An operator changed the owner, the deputy, the sponsor, or the operators of an agent. Those acts stay with the owner. The operator may still disable and enable the agent and change its other configuration in this realm (#3028). | — |
 | `STS-AGENT-0071` | A presented access token was refused on registration, update, or a lifecycle act because it does not carry admin:write. The refusal is the same in every mode, and the attempt is audited. A request that presents no token is development's open management API and is not this (#3028). | HTTP 403 |
 | `STS-AGENT-0072` | A delegation was refused because there is none in that direction, one already exists in that direction, or the one named is not live. The reverse direction is not a delegation (#3028). | — |
 | `STS-AGENT-0073` | A child delegation was refused because it widens a scope, an audience, a resource, an operation, an approval, a time, or the downstream list, or because a constraint was rejected (#3028). | — |
@@ -5600,6 +5600,11 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0512` | An agent approval policy was not saved: the directory is full (#3028). | — |
 | `STS-AGENT-0513` | An agent names an approval policy its realm does not hold, or was asked to. It may have no standing approval (#3028). | — |
 | `STS-AGENT-0514` | A caller who is not a security administrator asked to name an agent's approval policy (#3028). | — |
+| `STS-AGENT-0518` | An act on an AI agent, or on what belongs to one, was refused because no access-control policy decided it: the policy is switched off, disabled, or could not be read. While that is so an administrator may still suspend, revoke and place a hold, and each of those is logged under this code (#3028). | HTTP 403 |
+| `STS-AGENT-0519` | An act on an AI agent, or on what belongs to one, was refused because the directory could not say who was asking (#3028). | HTTP 403 |
+| `STS-AGENT-0520` | A person asked the user portal to create, delete, rename or bind an agent host, which an administrator does (#3028). | HTTP 403 |
+| `STS-AGENT-0521` | An agent, or a token issued to somebody acting for another person, asked to administer a delegation, a host, a session, a workload-evidence link or a standing approval (#3028). | HTTP 403 |
+| `STS-AGENT-0522` | Whether a person is held on an agent host could not be said, because the directory names nobody by what was given or could not be read, so the agent was refused (#3028). | — |
 | `STS-AGENT-0530` | A workload-evidence offer carried the evidence, which only the person it is sent to can say (#3028). | — |
 | `STS-AGENT-0531` | A workload-evidence link named an agent with no SPIFFE credential that is not revoked (#3028). | — |
 | `STS-AGENT-0532` | The person a workload-evidence link was sent to is no longer the agent's owner, an operator of it or an administrator of the realm (#3028). | — |
@@ -5607,6 +5612,45 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0581` | An operator of an agent host asked to change its roles, which its owners and an administrator may (#3028). | — |
 | `STS-AGENT-0582` | An agent host's session was ended, and its refresh family could not be marked revoked on every node (#3028). | — |
 | `STS-AGENT-0583` | An agent host names an owner or an operator the directory does not hold as a person or a group (#3028). | — |
+| `STS-AGENT-0700` | An agent in quarantine was to be changed or taken out of it by somebody who may not. Only an administrator releases one, and its entry is frozen until then (#3028). | — |
+| `STS-AGENT-0701` | The deputy named for an agent is not one enabled person of the realm, or is the agent's owner (#3028). | — |
+| `STS-AGENT-0702` | An agent was to be activated or resumed, or a delegation granted or resumed, and its sponsor is not one enabled person of the realm (#3028). | — |
+| `STS-AGENT-0703` | Somebody answered a request to sponsor an agent that was not made to them, or that is answered or replaced already (#3028). | — |
+| `STS-AGENT-0704` | A sponsor was disabled or deleted, and an agent of theirs could not be suspended or handed over. A use still asks whether the sponsor stands (#3028). | — |
+| `STS-AGENT-0705` | An answer to a request to sponsor an agent could not be stored. The request is still open (#3028). | — |
+| `STS-AGENT-0706` | The backup approver group named for a delegation is not one group of the realm (#3028). | — |
+| `STS-AGENT-0707` | A delegation that was passed on named a backup approver group. The group of the first delegation of the chain counts, and no other (#3028). | — |
+| `STS-AGENT-0708` | A delegation to an agent was made, or completed, without the operations it allows. One that lists none gets no token at any door (#3028). | — |
+| `STS-AGENT-0709` | The operations of a delegation were to be listed and are there already, or another request listed them first. A stored list is never changed: end the delegation and make another (#3028). | — |
+| `STS-AGENT-0710` | An agent asked for an operation or a resource that the realm, the agent or an agent above it may never use. No delegation and no approval changes that (#3028). | — |
+| `STS-AGENT-0711` | An agent asked to do alone what a person has to approve: the operation's class is not one the agent-authorization policy lets an agent run alone, or agents.operationClasses gives it none (#3028). | — |
+| `STS-AGENT-0713` | An agent's risk is one its own pause rule stops it for (#3028). | — |
+| `STS-AGENT-0714` | More decisions about an agent were refusals than its own pause rule allows (#3028). | — |
+| `STS-AGENT-0715` | An agent's review is overdue, and its own pause rule stops it for that (#3028). | — |
+| `STS-AGENT-0716` | An agent's last shutdown drill is longer ago than its own pause rule allows (#3028). | — |
+| `STS-AGENT-0717` | A delegation was asked for whose delegate is not an agent registered in the realm: a person, a group, an application or an agent that is not there (#3028). | — |
+| `STS-AGENT-0718` | Recorded decisions about agents were removed before their retention period ended, because the realm held as many as agents.decisionsKept allows (#3028). | — |
+| `STS-AGENT-0719` | Audit events were dropped before audit.retentionDays, because the log is not stored in a database and held as many as audit.maxEvents allows (#3028). | — |
+| `STS-AGENT-0720` | An agent's owner, deputy or operator tried to review it. Somebody else does (#3028). | — |
+| `STS-AGENT-0721` | A review of an agent had no answer this service knows, for the agent or for a delegation (#3028). | — |
+| `STS-AGENT-0722` | A review of an agent left a live delegation out, or named one that is not live (#3028). | — |
+| `STS-AGENT-0723` | Two reviews of one agent were sent at once, or the store that keeps them apart did not answer (#3028). | — |
+| `STS-AGENT-0724` | The review or the pause rules of an agent could not be checked by the scheduler, so nothing was done to it (#3028). | — |
+| `STS-AGENT-0725` | A shutdown drill was asked for while one of the same agent was running, or the store that keeps them apart did not answer (#3028). | — |
+| `STS-AGENT-0726` | A shutdown drill was asked for on an agent that is not running, or whose owner or sponsor could not restore it (#3028). | — |
+| `STS-AGENT-0727` | A shutdown drill could not restore the agent as it was, so the agent is suspended (#3028). | — |
+| `STS-AGENT-0728` | The accountability record of the agents was not signed: the sign-in was not recent, or used neither a passkey nor a security key (#3028). | — |
+| `STS-AGENT-0729` | The accountability record of the agents was not signed: it changed after it was shown to the person who signs (#3028). | — |
+| `STS-AGENT-0730` | The accountability record of the agents could not be read, signed or stored (#3028). | — |
+| `STS-AGENT-0731` | The accountability record of the agents is being signed by another request or on another node (#3028). | — |
+| `STS-AGENT-0732` | Somebody other than the person agents.accountablePerson names asked to read or sign the accountability record of the agents (#3028). | — |
+| `STS-AGENT-0733` | A finished report about agents was not given to somebody who may not read every agent and did not run it (#3028). | — |
+| `STS-AGENT-0734` | The agents of a realm could not all be read, so a report about them was not made (#3028). | — |
+| `STS-AGENT-0735` | The audit trail of an agent was asked for while agents.auditTrailExport is off (#3028). | — |
+| `STS-AGENT-0736` | An export of an audit trail named no agent or session, or both, or a period that is none, or one with too many events (#3028). | — |
+| `STS-AGENT-0737` | The audit trail of an agent could not be read or signed, so nothing was exported (#3028). | — |
+| `STS-AGENT-0738` | A SCIM write asked for a lifecycle state an agent does not reach from the one it is in, or for two that contradict each other (#3028). | draft-kushwaha-scim-agent-governance-00 section 3.1.4 |
+| `STS-AGENT-0739` | A SCIM write carried the governance extension of an Agent in a realm where scim.agentGovernance is off (#3028). | — |
 | `STS-AGENT-0670` | A SCIM write of an Agent was refused by the access-control policy: with the built-in one, the caller holds no ADMIN_WRITE and does not own or operate that agent. scim:write alone does not reach the agent register. Nothing was written (#3028). | RFC 7644 section 3.12 |
 | `STS-AGENT-0671` | A SCIM read of Agents was refused: the caller holds neither ADMIN_READ nor ADMIN_WRITE, and does not own or operate the one agent it asked for (#3028). | RFC 7644 section 3.12 |
 | `STS-AGENT-0672` | The SCIM Agent resource was asked for in a realm where scim.agents is off (#3028). | RFC 7644 section 3.12 |

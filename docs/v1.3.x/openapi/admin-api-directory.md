@@ -151,13 +151,199 @@ Scope: `admin:read`.
 | `status` | integer |  |  |
 | `why` | string |  |  |
 
+## GET /admin-api/agent-accountability
+
+`getAgentAccountability`
+
+**The accountability record of the agents (#3028)**
+
+One row for each agent of the realm: what it is for, what it reaches through its live delegations, who owns, deputises, sponsors and operates it, who approves, what it may never do, when it is stopped, its last drill and its last review. Twenty-five agents a page. `signed` on a row says whether it is still what the person `agents.accountablePerson` names signed in the user portal. `check=true` compares the whole record, which reads every agent.
+
+**Mirrors** `GET /admin/agent-accountability` on the admin console.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `page` | query | string |  | The page, from 1. |
+| `check` | query | string |  | `true` compares the whole record with what was signed. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: One page of the record.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `accountable` | string, or null | yes | The person `agents.accountablePerson` names, or null. |
+| `check` | object, or null | yes |  |
+| `check.added` | integer | yes |  |
+| `check.agents` | integer | yes |  |
+| `check.changed` | integer | yes |  |
+| `check.digest` | string | yes | The digest of the record as it is now. Sign with this one. |
+| `check.removed` | integer | yes |  |
+| `check.state` | one of `none`, `signed`, `changed`, `unverifiable` | yes |  |
+| `ok` | boolean | yes |  |
+| `paging` | object | yes |  |
+| `paging.page` | integer | yes |  |
+| `paging.pages` | integer | yes |  |
+| `paging.per` | integer | yes |  |
+| `paging.total` | integer | yes |  |
+| `record` | object, or null | yes |  |
+| `record.agents` | integer | yes |  |
+| `record.digest` | string | yes |  |
+| `record.id` | string | yes |  |
+| `record.signedAt` | string | yes |  |
+| `record.signer` | string | yes |  |
+| `record.statement` | string | yes | The signed statement, a JWS of type `agent-accountability+jwt`. It is no credential. |
+| `record.valid` | boolean | yes | Whether a key of the realm still proves the statement. |
+| `rows` | list | yes |  |
+| `rows[].autonomyLevel` | string | yes | A statement of the owner's. No decision reads it. |
+| `rows[].deputy` | string | yes |  |
+| `rows[].expiresAt` | string | yes |  |
+| `rows[].id` | string | yes |  |
+| `rows[].lastDrill` | object, or null | yes |  |
+| `rows[].lastDrill.at` | string | yes |  |
+| `rows[].lastDrill.by` | string | yes |  |
+| `rows[].lastDrill.longestMs` | integer, or null | yes | Milliseconds until the last door refused; null when one never did. |
+| `rows[].lastDrill.state` | string | yes |  |
+| `rows[].lastReview` | object, or null | yes |  |
+| `rows[].lastReview.answer` | string | yes |  |
+| `rows[].lastReview.at` | string | yes |  |
+| `rows[].lastReview.by` | string | yes |  |
+| `rows[].name` | string | yes |  |
+| `rows[].never` | list | yes |  |
+| `rows[].never[]` | string |  |  |
+| `rows[].operators` | list | yes |  |
+| `rows[].operators[]` | string |  |  |
+| `rows[].owner` | string | yes |  |
+| `rows[].pauseConditions` | list | yes |  |
+| `rows[].pauseConditions[]` | string |  |  |
+| `rows[].pauseRules` | list | yes |  |
+| `rows[].pauseRules[]` | string |  |  |
+| `rows[].purpose` | string | yes |  |
+| `rows[].reach` | list | yes | Its live delegations, narrowed to what the person at the beginning still holds. |
+| `rows[].reach[].approval` | string | yes |  |
+| `rows[].reach[].approvers` | list | yes | Who is asked: a person's username, then a group's distinguished name. |
+| `rows[].reach[].approvers[]` | string |  |  |
+| `rows[].reach[].audiences` | list | yes |  |
+| `rows[].reach[].audiences[]` | string |  |  |
+| `rows[].reach[].delegates` | list | yes |  |
+| `rows[].reach[].delegates[]` | string |  |  |
+| `rows[].reach[].depth` | integer | yes |  |
+| `rows[].reach[].expiresAt` | string | yes |  |
+| `rows[].reach[].from` | string | yes | Who passed the authority on: a person's distinguished name, or another agent. |
+| `rows[].reach[].id` | string | yes |  |
+| `rows[].reach[].operations` | list | yes | Each operation with its classes, as `operation=class`. |
+| `rows[].reach[].operations[]` | string |  |  |
+| `rows[].reach[].resources` | list | yes |  |
+| `rows[].reach[].resources[]` | string |  |  |
+| `rows[].reach[].scopes` | list | yes |  |
+| `rows[].reach[].scopes[]` | string |  |  |
+| `rows[].reach[].sponsor` | string | yes |  |
+| `rows[].runsAs` | list | yes | The credentials it can use, each as its kind and reference. |
+| `rows[].runsAs[]` | string |  |  |
+| `rows[].signed` | boolean | yes | Whether the row is still what was signed. |
+| `rows[].sponsor` | string | yes |  |
+| `rows[].state` | string | yes |  |
+| `rows[].validFrom` | string | yes |  |
+| `rules` | object | yes | What the realm says of every agent, which is signed too. |
+| `rules.classes` | list | yes |  |
+| `rules.classes[]` | string |  |  |
+| `rules.never` | object | yes |  |
+| `rules.never.operations` | list | yes |  |
+| `rules.never.operations[]` | string |  |  |
+| `rules.never.resources` | list | yes |  |
+| `rules.never.resources[]` | string |  |  |
+| `rules.policy` | object | yes |  |
+| `rules.policy.digest` | string | yes |  |
+| `rules.policy.name` | string | yes |  |
+
+**400**: The query was refused.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agents could not all be read.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## GET /admin-api/agent-audit-trail
+
+`exportAgentAuditTrail`
+
+**The audit trail of an agent or a session (#3028)**
+
+What this realm holds about one agent, or about one execution session, as JSON Lines in the record format of draft-sharif-agent-audit-trail-12, an individual Internet-Draft that may change: decisions, delegations, approvals and lifecycle changes, oldest first. Each record names the digest of the one before it and is signed with a key of the realm, which its JWK Set publishes. This service writes the records, never the agent, and it makes the chain when you export it: a verifier can tell that nothing was changed, removed or reordered since. The last record says how many decisions of the realm were removed before their retention ended. At most 5000 events; name a shorter period for more. Off by default, `agents.auditTrailExport`.
+
+**Mirrors** `GET /admin/agent-accountability` on the admin console.
+
+Scope: `admin:read`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `agent` | query | string |  | One agent, by its id. Not with `session`. |
+| `session` | query | string |  | One execution session, by its id. Not with `agent`. |
+| `from` | query | string |  | The first instant, ISO 8601. |
+| `to` | query | string |  | The instant it ends before, ISO 8601. |
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**200**: The records, as an attachment.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| (the answer) | string |  |  |
+
+**400**: The query was refused.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The export is off in this realm.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent or session.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The trail could not be read or signed. Nothing was exported.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
 ## GET /admin-api/agent-decisions
 
 `getAgentDecisions`
 
 **Why agents were permitted or refused (#3028)**
 
-The decisions this realm made about its agents, newest first. `id` is one decision, by the id the AuthZEN answer and the audit row carry. `agent` is one agent's, by its id. `session` is one execution session's. At most one of them is named, and with none the answer is the realm's. A decision is kept for 30 days, and a realm keeps the newest 10,000.
+The decisions this realm made about its agents, newest first. `id` is one decision, by the id the AuthZEN answer and the audit row carry. `agent` is one agent's, by its id. `session` is one execution session's. At most one of them is named, and with none the answer is the realm's. A decision is kept for `agents.decisionRetentionDays`, and a realm holds `agents.decisionsKept`; `retention` says how many that removed early.
 
 **Mirrors** `GET /admin/agent-decisions` on the admin console.
 
@@ -228,6 +414,12 @@ Scope: `admin:read`.
 | `decisions[].sessionId` | string |  |  |
 | `decisions[].why` | string | yes |  |
 | `ok` | boolean | yes |  |
+| `retention` | object |  |  |
+| `retention.days` | integer | yes | `agents.decisionRetentionDays`: how long a decision recorded now is kept. |
+| `retention.droppedEarly` | integer | yes | How many were removed before their time because the realm held as many as it may. |
+| `retention.droppedFrom` | string |  | When the oldest of those was recorded. Absent when there are none. |
+| `retention.droppedTo` | string |  | When the newest of those was recorded. Absent when there are none. |
+| `retention.kept` | integer | yes | `agents.decisionsKept`: how many the realm holds at most. |
 | `total` | integer |  | How many decisions the query matches. The list holds the newest 200. |
 
 **400**: The query was refused.
@@ -285,6 +477,7 @@ Scope: `admin:read`.
 | `relationship.approval` | string | yes |  |
 | `relationship.audiences` | list | yes |  |
 | `relationship.audiences[]` | string |  |  |
+| `relationship.backupApproverGroup` | string, or null | yes | The group asked to approve when the first approver is not available or has not answered in half of the time. The first delegation of a chain says, and this is null on one that was passed on. |
 | `relationship.delegate` | string | yes |  |
 | `relationship.delegates` | list | yes |  |
 | `relationship.delegates[]` | string |  |  |
@@ -301,6 +494,8 @@ Scope: `admin:read`.
 | `relationship.history[].to` | string | yes |  |
 | `relationship.id` | string | yes |  |
 | `relationship.notBefore` | string, or null | yes |  |
+| `relationship.operationClasses` | list | yes | What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does. |
+| `relationship.operationClasses[]` | string |  |  |
 | `relationship.operations` | list | yes |  |
 | `relationship.operations[]` | string |  |  |
 | `relationship.parent` | string, or null | yes |  |
@@ -335,6 +530,102 @@ Scope: `admin:read`.
 | `errors[]` | string |  |  |
 | `ok` | boolean | yes |  |
 
+## POST /admin-api/agent-delegations/complete
+
+`completeAgentDelegation`
+
+**List the operations of a delegation that has none (#3028)**
+
+Lists the operations of the relationship named by `id` or `relationship`, which was stored with none and gets no token until they are listed. A list that is there is not changed: end the relationship and make another. The operations are judged as a new grant is, and the status stays. Of two requests at once, one counts. `authority` is false.
+
+**Mirrors** `POST /admin/agent-delegations` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string |  | The relationship id. `relationship` is read when this is empty. An agent id is not this id. |
+| `operations` | list |  | The operations the relationship allows, at least one. |
+| `operations[]` | string |  |  |
+| `relationship` | string |  | The relationship id, when `id` is empty. |
+
+**200**: The operations are listed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `authority` | boolean | yes |  |
+| `ok` | boolean | yes |  |
+| `relationship` | object | yes |  |
+| `relationship.approval` | string | yes |  |
+| `relationship.audiences` | list | yes |  |
+| `relationship.audiences[]` | string |  |  |
+| `relationship.backupApproverGroup` | string, or null | yes | The group asked to approve when the first approver is not available or has not answered in half of the time. The first delegation of a chain says, and this is null on one that was passed on. |
+| `relationship.delegate` | string | yes |  |
+| `relationship.delegates` | list | yes |  |
+| `relationship.delegates[]` | string |  |  |
+| `relationship.delegator` | string | yes |  |
+| `relationship.depth` | integer | yes |  |
+| `relationship.dn` | string | yes |  |
+| `relationship.expiresAt` | string | yes |  |
+| `relationship.history` | list | yes |  |
+| `relationship.history[].act` | string | yes |  |
+| `relationship.history[].actor` | string | yes | Who changed it: the caller's username or client id. Empty where no caller did, and on a change recorded before this was kept. |
+| `relationship.history[].at` | string | yes |  |
+| `relationship.history[].from` | string | yes |  |
+| `relationship.history[].through` | string | yes | By which door: portal, management or lifecycle, which is a suspension or a revocation that followed an agent's or a sponsor's. Empty on a change recorded before this was kept. |
+| `relationship.history[].to` | string | yes |  |
+| `relationship.id` | string | yes |  |
+| `relationship.notBefore` | string, or null | yes |  |
+| `relationship.operationClasses` | list | yes | What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does. |
+| `relationship.operationClasses[]` | string |  |  |
+| `relationship.operations` | list | yes |  |
+| `relationship.operations[]` | string |  |  |
+| `relationship.parent` | string, or null | yes |  |
+| `relationship.resources` | list | yes |  |
+| `relationship.resources[]` | string |  |  |
+| `relationship.scopes` | list | yes |  |
+| `relationship.scopes[]` | string |  |  |
+| `relationship.sponsor` | string | yes |  |
+| `relationship.status` | string | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**403**: The caller does not hold admin:write.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `error` | string |  |  |
+| `error_description` | string |  |  |
+| `errors` | list |  |  |
+| `errors[]` | string |  |  |
+| `message` | string |  |  |
+| `ok` | boolean |  |  |
+| `status` | integer |  |  |
+| `why` | string |  |  |
+
+**503**: The relationship could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
 ## POST /admin-api/agent-delegations/grant
 
 `grantAgentDelegation`
@@ -361,8 +652,9 @@ Scope: `admin:write`.
 | `approval` | string |  | none, ciba or webauthn. A child may be stronger and may not be weaker. Omitted copies the parent, or none on a root. |
 | `audiences` | list |  | Audiences the relationship allows. A child cannot add one. Each is one the delegator may use: it holds a role the application behind it requires. In product mode an audience no application registers is refused. |
 | `audiences[]` | string |  |  |
+| `backupApproverGroup` | string |  | One group of this realm, by name or distinguished name. Its members with an email address are asked to approve when the first approver is not available, or has not answered in half of the time. Omitted, nobody else is asked. A child cannot name one: the first delegation of the chain says. |
 | `delegate` | string |  | Who receives it, in the same forms. The reverse order is a different relationship. |
-| `delegates` | list |  | Downstream parties a child may name. A child cannot add one. |
+| `delegates` | list |  | Agents a child may name. One may be named here before it is registered; a grant to anything that is not an agent of this realm is refused. A child cannot add one. |
 | `delegates[]` | string |  |  |
 | `delegator` | string |  | Who delegates: a person, a group, an application or an agent. |
 | `depth` | integer |  | How many hops this relationship may still cover, including itself. Omitted is 1 when the parent has a hop left. A child cannot take more. |
@@ -370,14 +662,16 @@ Scope: `admin:write`.
 | `heldScopes` | list |  | The most the delegator says it may pass on. This service works out what the delegator holds, and this list only takes away from that. Not stored. Absent takes nothing away. |
 | `heldScopes[]` | string |  |  |
 | `notBefore` | string |  | When the relationship may first be used, as an ISO-8601 instant. A child cannot start earlier than the parent. |
-| `operations` | list |  | Operations the relationship allows. A child cannot add one. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class, the agent's and the parents', and can only make an operation stricter. At most 64. |
+| `operationClasses[]` | string |  |  |
+| `operations` | list |  | Operations the relationship allows, at least one: a relationship that lists none is refused. Omitted on a child copies the parent. A child cannot add one. |
 | `operations[]` | string |  |  |
 | `parent` | string |  | The parent relationship's id. An agent delegator with none is refused. |
 | `resources` | list |  | Resources the relationship allows. A child cannot add one. One that is an absolute URI, or that names an application, is asked about as an audience is. |
 | `resources[]` | string |  |  |
 | `scopes` | list |  | Scopes the relationship allows. Omitted on a root allows nothing. A child cannot add one. |
 | `scopes[]` | string |  |  |
-| `sponsor` | string |  | The sponsor: a person, a group or an application. Not an agent. |
+| `sponsor` | string |  | The sponsor: one enabled person. Not a group, an application or an agent. |
 
 **200**: The relationship was recorded.
 
@@ -389,6 +683,7 @@ Scope: `admin:write`.
 | `relationship.approval` | string | yes |  |
 | `relationship.audiences` | list | yes |  |
 | `relationship.audiences[]` | string |  |  |
+| `relationship.backupApproverGroup` | string, or null | yes | The group asked to approve when the first approver is not available or has not answered in half of the time. The first delegation of a chain says, and this is null on one that was passed on. |
 | `relationship.delegate` | string | yes |  |
 | `relationship.delegates` | list | yes |  |
 | `relationship.delegates[]` | string |  |  |
@@ -405,6 +700,8 @@ Scope: `admin:write`.
 | `relationship.history[].to` | string | yes |  |
 | `relationship.id` | string | yes |  |
 | `relationship.notBefore` | string, or null | yes |  |
+| `relationship.operationClasses` | list | yes | What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does. |
+| `relationship.operationClasses[]` | string |  |  |
 | `relationship.operations` | list | yes |  |
 | `relationship.operations[]` | string |  |  |
 | `relationship.parent` | string, or null | yes |  |
@@ -480,6 +777,7 @@ Scope: `admin:write`.
 | `relationship.approval` | string | yes |  |
 | `relationship.audiences` | list | yes |  |
 | `relationship.audiences[]` | string |  |  |
+| `relationship.backupApproverGroup` | string, or null | yes | The group asked to approve when the first approver is not available or has not answered in half of the time. The first delegation of a chain says, and this is null on one that was passed on. |
 | `relationship.delegate` | string | yes |  |
 | `relationship.delegates` | list | yes |  |
 | `relationship.delegates[]` | string |  |  |
@@ -496,6 +794,8 @@ Scope: `admin:write`.
 | `relationship.history[].to` | string | yes |  |
 | `relationship.id` | string | yes |  |
 | `relationship.notBefore` | string, or null | yes |  |
+| `relationship.operationClasses` | list | yes | What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does. |
+| `relationship.operationClasses[]` | string |  |  |
 | `relationship.operations` | list | yes |  |
 | `relationship.operations[]` | string |  |  |
 | `relationship.parent` | string, or null | yes |  |
@@ -571,6 +871,7 @@ Scope: `admin:write`.
 | `relationship.approval` | string | yes |  |
 | `relationship.audiences` | list | yes |  |
 | `relationship.audiences[]` | string |  |  |
+| `relationship.backupApproverGroup` | string, or null | yes | The group asked to approve when the first approver is not available or has not answered in half of the time. The first delegation of a chain says, and this is null on one that was passed on. |
 | `relationship.delegate` | string | yes |  |
 | `relationship.delegates` | list | yes |  |
 | `relationship.delegates[]` | string |  |  |
@@ -587,6 +888,8 @@ Scope: `admin:write`.
 | `relationship.history[].to` | string | yes |  |
 | `relationship.id` | string | yes |  |
 | `relationship.notBefore` | string, or null | yes |  |
+| `relationship.operationClasses` | list | yes | What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does. |
+| `relationship.operationClasses[]` | string |  |  |
 | `relationship.operations` | list | yes |  |
 | `relationship.operations[]` | string |  |  |
 | `relationship.parent` | string, or null | yes |  |
@@ -662,6 +965,7 @@ Scope: `admin:write`.
 | `relationship.approval` | string | yes |  |
 | `relationship.audiences` | list | yes |  |
 | `relationship.audiences[]` | string |  |  |
+| `relationship.backupApproverGroup` | string, or null | yes | The group asked to approve when the first approver is not available or has not answered in half of the time. The first delegation of a chain says, and this is null on one that was passed on. |
 | `relationship.delegate` | string | yes |  |
 | `relationship.delegates` | list | yes |  |
 | `relationship.delegates[]` | string |  |  |
@@ -678,6 +982,8 @@ Scope: `admin:write`.
 | `relationship.history[].to` | string | yes |  |
 | `relationship.id` | string | yes |  |
 | `relationship.notBefore` | string, or null | yes |  |
+| `relationship.operationClasses` | list | yes | What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does. |
+| `relationship.operationClasses[]` | string |  |  |
 | `relationship.operations` | list | yes |  |
 | `relationship.operations[]` | string |  |  |
 | `relationship.parent` | string, or null | yes |  |
@@ -2015,6 +2321,7 @@ Scope: `admin:read`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
 | `agent.createdAt` | string, or null | yes |  |
@@ -2035,12 +2342,27 @@ Scope: `admin:read`.
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
 | `agent.dn` | string, or null | yes |  |
 | `agent.effectiveLifecycle` | string, or null | yes |  |
 | `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
 | `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agent.lifecycle` | string, or null | yes |  |
 | `agent.lifecycleChange` | object, or null | yes |  |
 | `agent.lifecycleChange.actor` | string | yes |  |
@@ -2048,11 +2370,34 @@ Scope: `admin:read`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
-| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
 | `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `agents` | list |  |  |
 | `agents[].approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
 | `agents[].attestations` | list | yes |  |
@@ -2062,6 +2407,7 @@ Scope: `admin:read`.
 | `agents[].attestations[].fresh` | boolean | yes |  |
 | `agents[].attestations[].id` | string | yes |  |
 | `agents[].attestations[].presentedAt` | string | yes |  |
+| `agents[].autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agents[].capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agents[].capabilities[]` | string |  |  |
 | `agents[].createdAt` | string, or null | yes |  |
@@ -2082,12 +2428,27 @@ Scope: `admin:read`.
 | `agents[].credentials[].status` | string | yes |  |
 | `agents[].credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agents[].credentials[].usable` | boolean | yes |  |
+| `agents[].deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agents[].description` | string, or null | yes |  |
 | `agents[].displayName` | string, or null | yes |  |
 | `agents[].dn` | string, or null | yes |  |
 | `agents[].effectiveLifecycle` | string, or null | yes |  |
 | `agents[].expiresAt` | string, or null | yes |  |
+| `agents[].forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agents[].forbiddenOperations[]` | string |  |  |
+| `agents[].forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agents[].forbiddenResources[]` | string |  |  |
 | `agents[].id` | string | yes |  |
+| `agents[].lastDrill` | object, or null | yes |  |
+| `agents[].lastDrill.at` | string | yes |  |
+| `agents[].lastDrill.by` | string | yes | Who ran it. |
+| `agents[].lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agents[].lastDrill.doors[].door` | string | yes |  |
+| `agents[].lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agents[].lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agents[].lastDrill.id` | string | yes |  |
+| `agents[].lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agents[].lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agents[].lifecycle` | string, or null | yes |  |
 | `agents[].lifecycleChange` | object, or null | yes |  |
 | `agents[].lifecycleChange.actor` | string | yes |  |
@@ -2095,11 +2456,34 @@ Scope: `admin:read`.
 | `agents[].lifecycleChange.from` | string | yes |  |
 | `agents[].lifecycleChange.reason` | string, or null | yes |  |
 | `agents[].lifecycleChange.to` | string | yes |  |
-| `agents[].operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agents[].operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agents[].operationClasses[]` | string |  |  |
+| `agents[].operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agents[].operators[]` | string |  |  |
 | `agents[].owner` | string, or null | yes |  |
+| `agents[].pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agents[].pauseConditions[]` | string |  |  |
+| `agents[].pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agents[].pauseRules[]` | string |  |  |
 | `agents[].purpose` | string, or null | yes |  |
+| `agents[].review` | object | yes |  |
+| `agents[].review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agents[].review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agents[].review.last` | object, or null | yes |  |
+| `agents[].review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agents[].review.last.at` | string | yes |  |
+| `agents[].review.last.by` | string | yes | Who reviewed it. |
+| `agents[].review.last.note` | string | yes |  |
+| `agents[].review.overdue` | boolean | yes |  |
 | `agents[].sponsor` | string, or null | yes |  |
+| `agents[].sponsorOffer` | object, or null | yes |  |
+| `agents[].sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agents[].sponsorOffer.at` | string | yes |  |
+| `agents[].sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agents[].sponsorOffer.id` | string | yes |  |
+| `agents[].sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agents[].sponsorOffer.to` | string | yes | The person asked. |
+| `agents[].validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `agentsPaging` | object |  |  |
 | `agentsPaging.firstRow` | integer | yes |  |
 | `agentsPaging.lastRow` | integer | yes |  |
@@ -2114,6 +2498,14 @@ Scope: `admin:read`.
 | `filter.owner` | string | yes |  |
 | `filter.q` | string | yes |  |
 | `found` | boolean |  |  |
+| `liveDelegations` | list, or null |  |  |
+| `liveDelegations[].audiences` | list | yes |  |
+| `liveDelegations[].audiences[]` | string |  |  |
+| `liveDelegations[].delegator` | string | yes |  |
+| `liveDelegations[].id` | string | yes |  |
+| `liveDelegations[].operations` | list | yes |  |
+| `liveDelegations[].operations[]` | string |  |  |
+| `liveDelegations[].status` | string | yes |  |
 | `matched` | integer |  |  |
 | `page` | integer |  |  |
 | `pages` | integer |  |  |
@@ -2133,6 +2525,7 @@ Scope: `admin:read`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
 | `agent.createdAt` | string, or null | yes |  |
@@ -2153,12 +2546,27 @@ Scope: `admin:read`.
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
 | `agent.dn` | string, or null | yes |  |
 | `agent.effectiveLifecycle` | string, or null | yes |  |
 | `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
 | `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agent.lifecycle` | string, or null | yes |  |
 | `agent.lifecycleChange` | object, or null | yes |  |
 | `agent.lifecycleChange.actor` | string | yes |  |
@@ -2166,11 +2574,34 @@ Scope: `admin:read`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
-| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
 | `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `errors` | list | yes |  |
 | `errors[]` | string |  |  |
 | `found` | boolean | yes |  |
@@ -2207,23 +2638,37 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
 | `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
 | `description` | string |  | A note. Empty clears it. |
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
-| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
-| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent is active.
 
@@ -2238,6 +2683,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
 | `agent.createdAt` | string, or null | yes |  |
@@ -2258,12 +2704,27 @@ Scope: `admin:write`.
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
 | `agent.dn` | string, or null | yes |  |
 | `agent.effectiveLifecycle` | string, or null | yes |  |
 | `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
 | `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agent.lifecycle` | string, or null | yes |  |
 | `agent.lifecycleChange` | object, or null | yes |  |
 | `agent.lifecycleChange.actor` | string | yes |  |
@@ -2271,11 +2732,34 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
-| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
 | `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 
@@ -2327,23 +2811,37 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
 | `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
 | `description` | string |  | A note. Empty clears it. |
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
-| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
-| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The credential is active.
 
@@ -2358,6 +2856,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
 | `agent.createdAt` | string, or null | yes |  |
@@ -2378,12 +2877,27 @@ Scope: `admin:write`.
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
 | `agent.dn` | string, or null | yes |  |
 | `agent.effectiveLifecycle` | string, or null | yes |  |
 | `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
 | `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agent.lifecycle` | string, or null | yes |  |
 | `agent.lifecycleChange` | object, or null | yes |  |
 | `agent.lifecycleChange.actor` | string | yes |  |
@@ -2391,11 +2905,207 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
-| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
 | `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/askSponsor
+
+`askAgentSponsor`
+
+**Ask a person to sponsor an agent (#3028)**
+
+Asks the one enabled person named by `sponsor` to take over as the agent's sponsor, and as the sponsor of its delegations that name the one who left. It replaces a request that is open. Nothing changes until that person accepts on the portal, and accepting resumes nothing.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
+| `operators[]` | string |  |  |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
+
+**200**: The person was asked. `sponsorOffer` is the request.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
+| `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 
@@ -2447,23 +3157,37 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
 | `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
 | `description` | string |  | A note. Empty clears it. |
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
-| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
-| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The attestation digest was recorded.
 
@@ -2478,6 +3202,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
 | `agent.createdAt` | string, or null | yes |  |
@@ -2498,12 +3223,27 @@ Scope: `admin:write`.
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
 | `agent.dn` | string, or null | yes |  |
 | `agent.effectiveLifecycle` | string, or null | yes |  |
 | `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
 | `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agent.lifecycle` | string, or null | yes |  |
 | `agent.lifecycleChange` | object, or null | yes |  |
 | `agent.lifecycleChange.actor` | string | yes |  |
@@ -2511,11 +3251,34 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
-| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
 | `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 
@@ -2567,23 +3330,37 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
 | `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
 | `description` | string |  | A note. Empty clears it. |
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
-| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
-| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent was registered and is pending.
 
@@ -2598,6 +3375,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
 | `agent.createdAt` | string, or null | yes |  |
@@ -2618,12 +3396,27 @@ Scope: `admin:write`.
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
 | `agent.dn` | string, or null | yes |  |
 | `agent.effectiveLifecycle` | string, or null | yes |  |
 | `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
 | `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agent.lifecycle` | string, or null | yes |  |
 | `agent.lifecycleChange` | object, or null | yes |  |
 | `agent.lifecycleChange.actor` | string | yes |  |
@@ -2631,11 +3424,34 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
-| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
 | `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 
@@ -2687,23 +3503,37 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
 | `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
 | `description` | string |  | A note. Empty clears it. |
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
-| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
-| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent is expired.
 
@@ -2718,6 +3548,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
 | `agent.createdAt` | string, or null | yes |  |
@@ -2738,12 +3569,27 @@ Scope: `admin:write`.
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
 | `agent.dn` | string, or null | yes |  |
 | `agent.effectiveLifecycle` | string, or null | yes |  |
 | `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
 | `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agent.lifecycle` | string, or null | yes |  |
 | `agent.lifecycleChange` | object, or null | yes |  |
 | `agent.lifecycleChange.actor` | string | yes |  |
@@ -2751,11 +3597,34 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
-| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
 | `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 
@@ -2807,23 +3676,37 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
 | `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
 | `description` | string |  | A note. Empty clears it. |
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
-| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
-| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The credential was recorded.
 
@@ -2838,6 +3721,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
 | `agent.createdAt` | string, or null | yes |  |
@@ -2858,12 +3742,27 @@ Scope: `admin:write`.
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
 | `agent.dn` | string, or null | yes |  |
 | `agent.effectiveLifecycle` | string, or null | yes |  |
 | `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
 | `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agent.lifecycle` | string, or null | yes |  |
 | `agent.lifecycleChange` | object, or null | yes |  |
 | `agent.lifecycleChange.actor` | string | yes |  |
@@ -2871,11 +3770,380 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
-| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
 | `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/quarantine
+
+`quarantineAgent`
+
+**Put an agent in quarantine (#3028)**
+
+Moves an active, restricted or suspended agent to quarantined. Every access is refused, its active credentials and its delegations are suspended, its sessions end, and the entry cannot be changed. Only an administrator can release, expire, revoke or terminate it: its owner, deputy and operators cannot.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
+| `operators[]` | string |  |  |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
+
+**200**: The agent is in quarantine.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
+| `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/releaseQuarantine
+
+`releaseAgentQuarantine`
+
+**Lift an agent's quarantine (#3028)**
+
+Moves a quarantined agent to suspended. An administrator's act. Nothing is resumed: resuming the agent is a second act.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
+| `operators[]` | string |  |  |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
+
+**200**: The agent is suspended.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
+| `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 
@@ -2927,23 +4195,37 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
 | `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
 | `description` | string |  | A note. Empty clears it. |
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
-| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
-| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The live reference names this agent.
 
@@ -2958,6 +4240,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
 | `agent.createdAt` | string, or null | yes |  |
@@ -2978,12 +4261,27 @@ Scope: `admin:write`.
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
 | `agent.dn` | string, or null | yes |  |
 | `agent.effectiveLifecycle` | string, or null | yes |  |
 | `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
 | `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agent.lifecycle` | string, or null | yes |  |
 | `agent.lifecycleChange` | object, or null | yes |  |
 | `agent.lifecycleChange.actor` | string | yes |  |
@@ -2991,11 +4289,34 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
-| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
 | `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 
@@ -3029,7 +4350,7 @@ Scope: `admin:write`.
 
 **Restrict an active agent (#3028)**
 
-Moves an active agent to restricted. Credentials stay as they are. Resume returns it to active, unless its expiry is already past.
+Moves an active agent to restricted. Credentials stay as they are. `unrestrict` returns it to active, unless its expiry is already past.
 
 **Mirrors** `POST /admin/agents` on the admin console.
 
@@ -3047,23 +4368,37 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
 | `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
 | `description` | string |  | A note. Empty clears it. |
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
-| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
-| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent is restricted.
 
@@ -3078,6 +4413,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
 | `agent.createdAt` | string, or null | yes |  |
@@ -3098,12 +4434,27 @@ Scope: `admin:write`.
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
 | `agent.dn` | string, or null | yes |  |
 | `agent.effectiveLifecycle` | string, or null | yes |  |
 | `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
 | `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agent.lifecycle` | string, or null | yes |  |
 | `agent.lifecycleChange` | object, or null | yes |  |
 | `agent.lifecycleChange.actor` | string | yes |  |
@@ -3111,11 +4462,34 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
-| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
 | `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 
@@ -3147,9 +4521,9 @@ Scope: `admin:write`.
 
 `resumeAgent`
 
-**Resume a suspended or restricted agent (#3028)**
+**Resume a suspended agent (#3028)**
 
-Moves a suspended or restricted agent to active. Credentials stay as they are. Refused when the agent is revoked, terminated, stored expired, or already effectively expired.
+Moves a suspended agent to active, or to restricted where it was restricted when it was stopped. Refused for a restricted agent: `unrestrict` lifts a restriction. Its sponsor must be an enabled person. Credentials stay as they are. Refused when the agent is revoked, terminated, stored expired, or already effectively expired.
 
 **Mirrors** `POST /admin/agents` on the admin console.
 
@@ -3167,25 +4541,39 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
 | `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
 | `description` | string |  | A note. Empty clears it. |
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
-| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
-| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
-**200**: The agent is active.
+**200**: The agent is active, or restricted again.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -3198,6 +4586,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
 | `agent.createdAt` | string, or null | yes |  |
@@ -3218,12 +4607,27 @@ Scope: `admin:write`.
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
 | `agent.dn` | string, or null | yes |  |
 | `agent.effectiveLifecycle` | string, or null | yes |  |
 | `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
 | `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agent.lifecycle` | string, or null | yes |  |
 | `agent.lifecycleChange` | object, or null | yes |  |
 | `agent.lifecycleChange.actor` | string | yes |  |
@@ -3231,15 +4635,197 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
-| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
 | `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/review
+
+`reviewAgent`
+
+**Review an agent and its delegations (#3028)**
+
+Records what a reviewer said of the agent and of each of its live delegations, and carries it out. One that leaves a live delegation out is refused. The owner, the deputy and the operators of the agent do not review it. A review is no authority: each act in it is decided as if it had been asked for alone. The next review is due one interval from now.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `answer` | one of `confirm`, `narrow`, `end` | yes | `narrow` restricts the agent, `end` revokes it. `confirm` changes nothing and resumes nothing. |
+| `delegations` | list |  | One answer for each live delegation of the agent. |
+| `delegations[].answer` | one of `confirm`, `narrow`, `end` | yes | `narrow` keeps what the members below say, `end` revokes it. |
+| `delegations[].approval` | one of `none`, `ciba`, `webauthn` |  | No weaker than it is. |
+| `delegations[].audiences` | list |  |  |
+| `delegations[].audiences[]` | string |  |  |
+| `delegations[].delegates` | list |  |  |
+| `delegations[].delegates[]` | string |  |  |
+| `delegations[].expiresAt` | string |  | No later than it is. |
+| `delegations[].id` | string | yes | A live delegation the agent is the delegate of. |
+| `delegations[].operations` | list |  |  |
+| `delegations[].operations[]` | string |  |  |
+| `delegations[].resources` | list |  |  |
+| `delegations[].resources[]` | string |  |  |
+| `delegations[].scopes` | list |  |  |
+| `delegations[].scopes[]` | string |  |  |
+| `id` | string | yes | The agent. |
+| `note` | string |  | Why. Kept with the review. |
+
+**200**: The review is recorded.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
+| `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The review was refused; `errors` says why. It is still due, and may be sent again.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -3287,23 +4873,37 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
 | `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
 | `description` | string |  | A note. Empty clears it. |
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
-| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
-| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent is revoked.
 
@@ -3318,6 +4918,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
 | `agent.createdAt` | string, or null | yes |  |
@@ -3338,12 +4939,27 @@ Scope: `admin:write`.
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
 | `agent.dn` | string, or null | yes |  |
 | `agent.effectiveLifecycle` | string, or null | yes |  |
 | `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
 | `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agent.lifecycle` | string, or null | yes |  |
 | `agent.lifecycleChange` | object, or null | yes |  |
 | `agent.lifecycleChange.actor` | string | yes |  |
@@ -3351,11 +4967,34 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
-| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
 | `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 
@@ -3407,23 +5046,37 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
 | `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
 | `description` | string |  | A note. Empty clears it. |
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
-| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
-| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The credential is revoked.
 
@@ -3438,6 +5091,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
 | `agent.createdAt` | string, or null | yes |  |
@@ -3458,12 +5112,27 @@ Scope: `admin:write`.
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
 | `agent.dn` | string, or null | yes |  |
 | `agent.effectiveLifecycle` | string, or null | yes |  |
 | `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
 | `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agent.lifecycle` | string, or null | yes |  |
 | `agent.lifecycleChange` | object, or null | yes |  |
 | `agent.lifecycleChange.actor` | string | yes |  |
@@ -3471,11 +5140,34 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
-| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
 | `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 
@@ -3527,23 +5219,37 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
 | `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
 | `description` | string |  | A note. Empty clears it. |
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
-| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
-| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The new credential replaced the old one.
 
@@ -3558,6 +5264,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
 | `agent.createdAt` | string, or null | yes |  |
@@ -3578,12 +5285,27 @@ Scope: `admin:write`.
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
 | `agent.dn` | string, or null | yes |  |
 | `agent.effectiveLifecycle` | string, or null | yes |  |
 | `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
 | `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agent.lifecycle` | string, or null | yes |  |
 | `agent.lifecycleChange` | object, or null | yes |  |
 | `agent.lifecycleChange.actor` | string | yes |  |
@@ -3591,15 +5313,181 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
-| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
 | `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 
 **400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/runDrill
+
+`runAgentDrill`
+
+**Run a shutdown drill on an agent (#3028)**
+
+**This stops a live agent while it runs.** It suspends the agent, for five seconds unless `seconds` says otherwise, asks each door that was open to it until it refuses, and restores the agent, its delegations and its credentials as they were. `agent.lastDrill` has the times. Its execution sessions end. The owner of the agent may run one, and an operator may not. One drill of an agent runs at a time, on whichever node it was asked for. An agent whose drill could not restore it stays suspended.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `id` | string | yes | The agent. |
+| `seconds` | integer |  | How long the agent is kept suspended, in seconds. 5 when it is left out. |
+
+**200**: The drill was run and the agent is as it was.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
+| `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The drill was refused, or could not restore the agent; `errors` says which.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
@@ -3662,6 +5550,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
 | `agent.createdAt` | string, or null | yes |  |
@@ -3682,12 +5571,27 @@ Scope: `admin:write`.
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
 | `agent.dn` | string, or null | yes |  |
 | `agent.effectiveLifecycle` | string, or null | yes |  |
 | `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
 | `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agent.lifecycle` | string, or null | yes |  |
 | `agent.lifecycleChange` | object, or null | yes |  |
 | `agent.lifecycleChange.actor` | string | yes |  |
@@ -3695,11 +5599,34 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
-| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
 | `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 
@@ -3731,9 +5658,9 @@ Scope: `admin:write`.
 
 `suspendAgent`
 
-**Suspend an active agent (#3028)**
+**Suspend an active or restricted agent (#3028)**
 
-Moves an active agent to suspended. Each active credential becomes suspended. A credential that was already inactive or revoked stays as it is. A suspended agent stays suspended after its expiry, so it can be resumed.
+Moves an active or restricted agent to suspended. Each active credential becomes suspended. A credential that was already inactive or revoked stays as it is. A suspended agent stays suspended after its expiry, so it can be resumed.
 
 **Mirrors** `POST /admin/agents` on the admin console.
 
@@ -3751,23 +5678,37 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
 | `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
 | `description` | string |  | A note. Empty clears it. |
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
-| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
-| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent is suspended.
 
@@ -3782,6 +5723,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
 | `agent.createdAt` | string, or null | yes |  |
@@ -3802,12 +5744,27 @@ Scope: `admin:write`.
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
 | `agent.dn` | string, or null | yes |  |
 | `agent.effectiveLifecycle` | string, or null | yes |  |
 | `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
 | `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agent.lifecycle` | string, or null | yes |  |
 | `agent.lifecycleChange` | object, or null | yes |  |
 | `agent.lifecycleChange.actor` | string | yes |  |
@@ -3815,11 +5772,34 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
-| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
 | `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 
@@ -3871,23 +5851,37 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
 | `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
 | `description` | string |  | A note. Empty clears it. |
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
-| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
-| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The credential is suspended.
 
@@ -3902,6 +5896,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
 | `agent.createdAt` | string, or null | yes |  |
@@ -3922,12 +5917,27 @@ Scope: `admin:write`.
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
 | `agent.dn` | string, or null | yes |  |
 | `agent.effectiveLifecycle` | string, or null | yes |  |
 | `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
 | `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agent.lifecycle` | string, or null | yes |  |
 | `agent.lifecycleChange` | object, or null | yes |  |
 | `agent.lifecycleChange.actor` | string | yes |  |
@@ -3935,11 +5945,34 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
-| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
 | `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 
@@ -3991,23 +6024,37 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
 | `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
 | `description` | string |  | A note. Empty clears it. |
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
-| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
-| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent is terminated.
 
@@ -4022,6 +6069,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
 | `agent.createdAt` | string, or null | yes |  |
@@ -4042,12 +6090,27 @@ Scope: `admin:write`.
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
 | `agent.dn` | string, or null | yes |  |
 | `agent.effectiveLifecycle` | string, or null | yes |  |
 | `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
 | `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agent.lifecycle` | string, or null | yes |  |
 | `agent.lifecycleChange` | object, or null | yes |  |
 | `agent.lifecycleChange.actor` | string | yes |  |
@@ -4055,11 +6118,207 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
-| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
 | `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
+| `message` | string | yes |  |
+| `ok` | boolean | yes |  |
+
+**400**: The operation was refused; `errors` says why and nothing changed.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**404**: No such agent.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+**503**: The agent could not be stored.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `errors` | list | yes |  |
+| `errors[]` | string |  |  |
+| `ok` | boolean | yes |  |
+
+## POST /admin-api/agents/unrestrict
+
+`unrestrictAgent`
+
+**Lift the restriction of an agent (#3028)**
+
+Moves a restricted agent to active. Its sponsor must be an enabled person. Credentials stay as they are. Refused from every other state, a suspended agent included: resume it first.
+
+**Mirrors** `POST /admin/agents` on the admin console.
+
+Scope: `admin:write`.
+
+**Parameters**
+
+| Name | In | Type | Required | What it is |
+|---|---|---|---|---|
+| `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
+| `cell` | query | string |  | The cell to answer this request, where this service runs as several. Ignored in a service that runs as one. |
+
+**Request body**
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
+| `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
+| `capabilities[]` | string |  |  |
+| `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
+| `description` | string |  | A note. Empty clears it. |
+| `displayName` | string |  | The name an administrator sees. Empty clears it. |
+| `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
+| `id` | string |  | The id this service assigned. Ignored on create. |
+| `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
+| `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
+| `operators[]` | string |  |  |
+| `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
+| `purpose` | string |  | What the agent is for. Empty clears it. |
+| `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
+| `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
+| `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
+
+**200**: The agent is active.
+
+| Member | Type | Required | What it is |
+|---|---|---|---|
+| `agent` | object | yes |  |
+| `agent.approvalPolicy` | string, or null | yes | The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority. |
+| `agent.attestations` | list | yes |  |
+| `agent.attestations[].credentialId` | string | yes |  |
+| `agent.attestations[].digest` | string | yes |  |
+| `agent.attestations[].expiresAt` | string | yes |  |
+| `agent.attestations[].fresh` | boolean | yes |  |
+| `agent.attestations[].id` | string | yes |  |
+| `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
+| `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
+| `agent.capabilities[]` | string |  |  |
+| `agent.createdAt` | string, or null | yes |  |
+| `agent.createdBy` | string, or null | yes |  |
+| `agent.credentials` | list | yes |  |
+| `agent.credentials[].authority` | boolean | yes |  |
+| `agent.credentials[].history` | list | yes |  |
+| `agent.credentials[].history[].act` | string | yes |  |
+| `agent.credentials[].history[].actor` | string | yes |  |
+| `agent.credentials[].history[].at` | string | yes |  |
+| `agent.credentials[].history[].from` | string | yes |  |
+| `agent.credentials[].history[].to` | string | yes |  |
+| `agent.credentials[].id` | string | yes |  |
+| `agent.credentials[].issuer` | string, or null | yes | The issuer that named the workload. Null for every kind but `workload`. |
+| `agent.credentials[].kind` | string | yes |  |
+| `agent.credentials[].ref` | string | yes |  |
+| `agent.credentials[].rotatedFrom` | string, or null | yes |  |
+| `agent.credentials[].status` | string | yes |  |
+| `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
+| `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
+| `agent.description` | string, or null | yes |  |
+| `agent.displayName` | string, or null | yes |  |
+| `agent.dn` | string, or null | yes |  |
+| `agent.effectiveLifecycle` | string, or null | yes |  |
+| `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
+| `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
+| `agent.lifecycle` | string, or null | yes |  |
+| `agent.lifecycleChange` | object, or null | yes |  |
+| `agent.lifecycleChange.actor` | string | yes |  |
+| `agent.lifecycleChange.at` | string | yes |  |
+| `agent.lifecycleChange.from` | string | yes |  |
+| `agent.lifecycleChange.reason` | string, or null | yes |  |
+| `agent.lifecycleChange.to` | string | yes |  |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operators[]` | string |  |  |
+| `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
+| `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
+| `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 
@@ -4111,23 +6370,37 @@ Scope: `admin:write`.
 | Member | Type | Required | What it is |
 |---|---|---|---|
 | `attestation` | string |  | The attestation text. It is hashed and not stored. |
+| `autonomyLevel` | string |  | `autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision. |
 | `capabilities` | list |  | Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id. |
 | `capabilities[]` | string |  |  |
 | `credential` | string |  | The credential id this service assigned. Ignored when a credential is first recorded. |
+| `deputy` | string |  | One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it. |
 | `description` | string |  | A note. Empty clears it. |
 | `displayName` | string |  | The name an administrator sees. Empty clears it. |
 | `expiresAt` | string |  | When the agent expires, as an ISO-8601 instant in UTC, or empty to clear it. |
+| `forbiddenOperations` | list |  | Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenOperations[]` | string |  |  |
+| `forbiddenResources` | list |  | Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `forbiddenResources[]` | string |  |  |
 | `id` | string |  | The id this service assigned. Ignored on create. |
 | `issuer` | string |  | For a `workload` credential, the outside issuer that names the workload. Compared exactly, case included. |
 | `kind` | string |  | The credential kind: oauth-client, certificate, spiffe or workload. Ignored except when a credential is recorded or resolved. |
-| `operators` | list |  | The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list. |
+| `operationClasses` | list |  | What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it. |
+| `operationClasses[]` | string |  |  |
+| `operators` | list |  | The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list. |
 | `operators[]` | string |  |  |
 | `owner` | string |  | The person who owns the agent, by username or distinguished name. |
+| `pauseConditions` | list |  | Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it. |
+| `pauseConditions[]` | string |  |  |
+| `pauseRules` | list |  | Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it. |
+| `pauseRules[]` | string |  |  |
 | `purpose` | string |  | What the agent is for. Empty clears it. |
 | `reason` | string |  | Why the lifecycle act was taken. Empty records none. Ignored on create and update. |
 | `ref` | string |  | The credential reference: an OAuth client id, certificate-sha256 and 64 lowercase hex digits, or a SPIFFE ID. Longer than 1024 characters is rejected. |
-| `sponsor` | string |  | The person who sponsors the agent. The same person may own it. |
+| `reviewEveryDays` | integer |  | How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it. |
+| `sponsor` | string |  | The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent. |
 | `subject` | string |  | For a `workload` credential, its subject under that issuer. Compared exactly, case included. |
+| `validFrom` | string |  | When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry. |
 
 **200**: The agent was updated.
 
@@ -4142,6 +6415,7 @@ Scope: `admin:write`.
 | `agent.attestations[].fresh` | boolean | yes |  |
 | `agent.attestations[].id` | string | yes |  |
 | `agent.attestations[].presentedAt` | string | yes |  |
+| `agent.autonomyLevel` | string, or null | yes | How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it. |
 | `agent.capabilities` | list | yes | Declared capabilities. Each is a description, not a permission. Empty when none are stored. |
 | `agent.capabilities[]` | string |  |  |
 | `agent.createdAt` | string, or null | yes |  |
@@ -4162,12 +6436,27 @@ Scope: `admin:write`.
 | `agent.credentials[].status` | string | yes |  |
 | `agent.credentials[].subject` | string, or null | yes | The workload's subject under that issuer. Null for every kind but `workload`. |
 | `agent.credentials[].usable` | boolean | yes |  |
+| `agent.deputy` | string, or null | yes | The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name. |
 | `agent.description` | string, or null | yes |  |
 | `agent.displayName` | string, or null | yes |  |
 | `agent.dn` | string, or null | yes |  |
 | `agent.effectiveLifecycle` | string, or null | yes |  |
 | `agent.expiresAt` | string, or null | yes |  |
+| `agent.forbiddenOperations` | list | yes | Operations this agent may never do, beside the realm's own list. |
+| `agent.forbiddenOperations[]` | string |  |  |
+| `agent.forbiddenResources` | list | yes | Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too. |
+| `agent.forbiddenResources[]` | string |  |  |
 | `agent.id` | string | yes |  |
+| `agent.lastDrill` | object, or null | yes |  |
+| `agent.lastDrill.at` | string | yes |  |
+| `agent.lastDrill.by` | string | yes | Who ran it. |
+| `agent.lastDrill.doors` | list | yes | Each door that was open when the drill began. |
+| `agent.lastDrill.doors[].door` | string | yes |  |
+| `agent.lastDrill.doors[].ms` | integer, or null | yes | Milliseconds until it refused, or null when it did not. |
+| `agent.lastDrill.from` | string | yes | The lifecycle the agent had, which the drill restores. |
+| `agent.lastDrill.id` | string | yes |  |
+| `agent.lastDrill.longestMs` | integer, or null | yes | The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured. |
+| `agent.lastDrill.state` | one of `running`, `restored`, `not-restored`, `unfinished` | yes | `unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended. |
 | `agent.lifecycle` | string, or null | yes |  |
 | `agent.lifecycleChange` | object, or null | yes |  |
 | `agent.lifecycleChange.actor` | string | yes |  |
@@ -4175,11 +6464,34 @@ Scope: `admin:write`.
 | `agent.lifecycleChange.from` | string | yes |  |
 | `agent.lifecycleChange.reason` | string, or null | yes |  |
 | `agent.lifecycleChange.to` | string | yes |  |
-| `agent.operators` | list | yes | The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
+| `agent.operationClasses` | list | yes | What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does. |
+| `agent.operationClasses[]` | string |  |  |
+| `agent.operators` | list | yes | The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list. |
 | `agent.operators[]` | string |  |  |
 | `agent.owner` | string, or null | yes |  |
+| `agent.pauseConditions` | list | yes | Conditions under which the agent is to be stopped, for a person to read. This service checks none of them. |
+| `agent.pauseConditions[]` | string |  |  |
+| `agent.pauseRules` | list | yes | Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`. |
+| `agent.pauseRules[]` | string |  |  |
 | `agent.purpose` | string, or null | yes |  |
+| `agent.review` | object | yes |  |
+| `agent.review.due` | string, or null | yes | When the next review is due, or null when none is. |
+| `agent.review.everyDays` | integer | yes | How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`. |
+| `agent.review.last` | object, or null | yes |  |
+| `agent.review.last.answer` | one of `confirm`, `narrow`, `end` | yes |  |
+| `agent.review.last.at` | string | yes |  |
+| `agent.review.last.by` | string | yes | Who reviewed it. |
+| `agent.review.last.note` | string | yes |  |
+| `agent.review.overdue` | boolean | yes |  |
 | `agent.sponsor` | string, or null | yes |  |
+| `agent.sponsorOffer` | object, or null | yes |  |
+| `agent.sponsorOffer.answeredAt` | string, or null | yes |  |
+| `agent.sponsorOffer.at` | string | yes |  |
+| `agent.sponsorOffer.from` | string | yes | The sponsor who left. |
+| `agent.sponsorOffer.id` | string | yes |  |
+| `agent.sponsorOffer.state` | one of `open`, `accepted`, `declined`, `withdrawn` | yes |  |
+| `agent.sponsorOffer.to` | string | yes | The person asked. |
+| `agent.validFrom` | string, or null | yes | When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored. |
 | `message` | string | yes |  |
 | `ok` | boolean | yes |  |
 
