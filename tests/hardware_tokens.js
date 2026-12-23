@@ -405,6 +405,11 @@ async function checkTogether(t) {
   // (#3147): an unblock finishes it first, `device_blocks.js` 3e.
   const free = function (serial) {
     log.debug("Entering free().");
+    const key = 'example-keys/' + serial;
+    const row = handle.read(realms.currentId(), key).value;
+    stopped.put(key, copy(row, { lost: Object.assign({}, row.lost,
+      { released: { at: new Date().toISOString(), by: 'admin', via: 'test',
+                    reason: 'found in the office' } }) }), row);
     blocks.release('example-keys', serial);
     log.debug("Leaving free().");
     return serial;
