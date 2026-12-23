@@ -42,15 +42,13 @@ pub const EXPOSED_HEADERS: &[&str] = &[
     "Link",
     "Replay-Nonce",
     "Retry-After",
+    "Iya-Redemption-ID",
 ];
 
 const CLIENT_ID_ATTRIBUTES: &[&str] = &["oauthClientId"];
 const BASIC_ATTRIBUTES: &[&str] = &["oauthClientId", "scimClientId"];
 const TOKEN_ATTRIBUTES: &[&str] = &["oauthClientId", "gnapInstanceId"];
 const GNAP_INSTANCE_ATTRIBUTES: &[&str] = &["gnapInstanceId"];
-
-const DEFAULT_PREFLIGHT_METHODS: &str = "GET,HEAD,PUT,PATCH,POST,DELETE";
-const GNAP_PREFLIGHT_METHODS: &str = "GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS";
 
 /// What `applications.corsOriginsForClient()` answers.
 #[derive(Clone, Debug, Default)]
@@ -692,30 +690,28 @@ fn set(headers: &mut HeaderMap, name: &'static str, value: &str) {
     }
 }
 
-/// The preflight's answer: the CORS headers where allowed, and whether
+/// The preflight's answer: the CORS headers where allowed, with `methods`,
+/// those of the route that matches (`methodsFor()`), and whether
 /// the request continues to its route (GNAP) rather than being answered
 /// 204 here. A refused origin is logged under its code, and the code is
 /// returned for the 204's mark.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn preflight_headers(
     req: &CorsRequest,
-    ctx: &CorsContext,
+    decision: &Decision,
+    mut methods: Vec<String>,
     headers: &mut HeaderMap,
 ) -> (bool, Option<ErrorCode>) {
     crate::express::vary(headers, "Origin");
-    let decision = decide(req, ctx, true);
     let onward = continues_to_route(&req.path);
     if decision.allowed {
         set(headers, "access-control-allow-origin", &decision.origin);
-        set(
-            headers,
-            "access-control-allow-methods",
-            if onward {
-                GNAP_PREFLIGHT_METHODS
-            } else {
-                DEFAULT_PREFLIGHT_METHODS
-            },
-        );
+        // GNAP's discovery IS an OPTIONS request, which a browser sends
+        // only where the answer lists it (#1214).
+        if onward && !methods.iter().any(|one| one == "OPTIONS") {
+            methods.push("OPTIONS".into());
+        }
+        set(headers, "access-control-allow-methods", &methods.join(","));
         crate::express::vary(headers, "Access-Control-Request-Headers");
         let asked = header_of(&req.headers, "access-control-request-headers");
         if !asked.is_empty() {

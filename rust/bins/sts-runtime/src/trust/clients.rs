@@ -201,6 +201,12 @@ impl Trust {
         }
     }
 
+    /// The enrollment core, once it is made.
+    // A hot path (an accessor), so it carries no span.
+    pub(crate) fn enrollment(&self) -> Option<&Arc<Core>> {
+        self.enrolled.get()
+    }
+
     /// Whose certificate one is that this service's own authority signed;
     /// `None` for another authority's.
     fn identity_of(&self, presented: &Presented) -> Option<Identity> {
