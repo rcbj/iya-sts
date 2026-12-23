@@ -74,7 +74,7 @@ const DAY_MS = 86400000;
 const DAYS = 90;
 const RUNS = 100;
 const AT_ONCE = 8;
-const CHECKS = 60;
+const CHECKS = 61;
 const NO_ACCESS = 50;
 
 const job = kit.counter(log);
@@ -493,8 +493,18 @@ async function heldAndFailed(w, alice, agent) {
   const inside = { details: { reason: 'expired', megabytes: '2' } };
   const holdId = await kit.hold(BASE, w.dn, agent.host);
   const stopped = await agent.act(inside);
+  const holds = await kit.call('GET', BASE + '/admin-api/agent-holds?host=' +
+    agent.host);
   await kit.admin(BASE, '/agent-holds/restore', { holdId: holdId });
   let row = (await rowsOf(agent))[0];
+  job.check('8. a hold names the standing approval it stops', function () {
+    assert.strictEqual(holds.status, HttpStatus.OK, holds.text.slice(0, 300));
+    const hold = holds.json.holds.filter(function (one) {
+      return one.id === holdId;
+    })[0];
+    assert.deepStrictEqual(hold.standingApprovalIds, [row.id],
+                           holds.text.slice(0, 600));
+  });
   job.check('8. a hold issues nothing, and takes no run', function () {
     assert.ok(!exchangeKit.issued(stopped) && !pending(stopped),
               stopped.text.slice(0, 300));

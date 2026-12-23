@@ -4471,6 +4471,9 @@ class OAuth2Server {
              // refreshed device or CIBA token to its origin's rule.
              originGrant: opts && opts.grant === 'refresh_token'
                ? String(opts.origin_grant || '') : '',
+             // Whom another issuer said this is about (#3028). The token
+             // does not say it; an agent's exchange of it does.
+             assertedBy: (opts && opts.asserted_by) || null,
              // THE KEY UNDER A BOUND CERTIFICATE (#432 follow-up): the
              // SubjectPublicKeyInfo SHA-256 of the client certificate on the
              // Token Request, which the register keeps beside `x5t` when the
@@ -20034,6 +20037,7 @@ class OAuth2Server {
         // unauthenticated session's tokens would come back authenticated on
         // their second generation.
         sessionAuthenticated: stats.sessionAuthenticatedOfJti(claims.jti),
+        asserted_by: stats.assertedByOfJti(claims.jti),
         // OIDC Core section 12.2: the renewed ID Token describes the ORIGINAL
         // authentication, which the refresh token carries forward. See
         // refreshToken().
@@ -20558,6 +20562,9 @@ class OAuth2Server {
         resources: requestedResources,
         assertionClaims: carried,
         authorization_details: grantIdentifiers(requestedDetails, subject),
+        // A person's own key is nobody else's word.
+        asserted_by: checked.issuerKind === 'person' ? null
+          : AgentPlatformGrant.origin(checked.issuer, checked.subject),
         grant: assertionGrant.GRANT_TYPE
       });
       // THE ACT IS RECORDED AS A DELEGATION, because that is exactly what it
@@ -20764,6 +20771,8 @@ class OAuth2Server {
         resources: requestedResources,
         assertionClaims: carried,
         authorization_details: grantIdentifiers(requestedDetails, subject),
+        asserted_by: checked.issuerKind === 'person' ? null
+          : AgentPlatformGrant.origin(checked.issuer, checked.subject),
         grant: samlAssertionGrant.GRANT_TYPE
       });
       // THE ACT IS RECORDED AS A DELEGATION, for the JWT grant's reason: one
@@ -22459,8 +22468,10 @@ class OAuth2Server {
         }
         // WORK THAT BEGAN AT ANOTHER ISSUER keeps its originator, and lives
         // no longer than that issuer's word for it.
-        const origin = AgentPlatformGrant.originOf(ownSubject &&
-          !subjectAssertion && !subjectKerberos ? subject : null);
+        const ownToken = ownSubject && !subjectAssertion && !subjectKerberos;
+        const began = ownToken ? stats.assertedByOfJti(subject.jti) : null;
+        const origin = AgentPlatformGrant.originOf(ownToken ? subject : null,
+                                                   agentName ? began : null);
         if (origin) {
           lifetimeCapS = Math.min(origin.secondsLeft,
             lifetimeCapS === null ? origin.secondsLeft : lifetimeCapS);
@@ -22513,6 +22524,7 @@ class OAuth2Server {
           idTokenFollowsIssuedScope: true,
           audience: self.audienceClaim(issuedAudiences), act: tokenAct,
           origin: origin ? origin.claim : undefined,
+          asserted_by: began,
           // RFC 9396 on an exchange: the details asked for, as for a direct
           // grant. The audience rule is tokenSet()'s backstop, as the header
           // above says.

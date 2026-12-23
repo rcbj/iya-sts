@@ -19,7 +19,7 @@
 //   D  a hold placed at the other node stops the agent here; one restored
 //      there lets it proceed; a restore here does not lift a place there
 //      that it had not seen; of a restore here and one there at once, one
-//      is made
+//      is made; of a place at each at once, people are told of one
 //   H  a notice recorded at the other node is the person's here, and one
 //      swept there does not come back; an operator set at the other node
 //      is one here
@@ -41,7 +41,7 @@ const SESSIONS = 'agents.hostSessions';
 const HOLDS = 'agents.holds';
 const LINKS = 'agents.evidence';
 const NOTICES = 'agents.notices';
-const ASSERTIONS = 29;
+const ASSERTIONS = 30;
 
 const ADMIN = { dn: 'uid=root,ou=users,dc=example', name: 'root',
                 administrator: true, groups: [] };
@@ -135,11 +135,14 @@ async function holdCases(t, node, hostId) {
   log.debug("Entering holdCases().");
   const holds = require('../common/agent_holds');
   const Holds = holds.constructor;
-  const alice = require('../ldap/ldap_server').createUser('alice', { invent: false,
-    attributes: { cn: 'alice', givenName: 'Alice', sn: 'Holds',
+  const alice = require('../ldap/ldap_server').createUser('alice', {
+    invent: false, attributes: { cn: 'alice', givenName: 'Alice', sn: 'Holds',
       mail: 'alice@example.test' } }).dn;
   const list = [{ id: hostId }];
-  const quiet = { person: String, notify: function () {},
+  let told = 0;
+  const quiet = { person: String, notify: function () {
+    told += 1;
+  },
                   signals: { emit: function () {} } };
   const mine = new Holds(quiet);
   const asked = { userId: alice, hostId: hostId, hosts: list };
@@ -147,7 +150,7 @@ async function holdCases(t, node, hostId) {
     return holds.check({ agentId: 'agent-1', userId: alice, hostId: hostId,
                          hosts: list }).ok;
   };
-  const placed = mine.place(asked, 'root');
+  const placed = await mine.place(asked, 'root');
   await node.minted.flush();
   const id = placed.hold.id;
   t.check(node.stored(HOLDS, id).places.length === 1 && !passes(),
@@ -156,7 +159,7 @@ async function holdCases(t, node, hostId) {
   const rows = Holds.localStore();
   const other = new Holds(Object.assign({ holds: rows }, quiet));
   rows.put(id, node.stored(HOLDS, id));
-  const same = other.place(asked, 'root');
+  const same = await other.place(asked, 'root');
   const lone = rows.get(id);
   t.check(same.hold.id === id, 'D. the other node\'s hold on that user ' +
           'and host is the same row');
@@ -166,14 +169,14 @@ async function holdCases(t, node, hostId) {
   await node.arrives(HOLDS, id);
   t.check(passes(), 'D. restored at the other node, the agent proceeds here');
 
-  other.place(asked, 'root');
+  await other.place(asked, 'root');
   node.write(HOLDS, id, rows.get(id));
   t.check(passes(), 'D. (before it arrives, this node has not heard of it)');
   await node.arrives(HOLDS, id);
   t.check(!passes(), 'D. placed at the other node, the agent is stopped here');
 
   // Both at once: a restore here, and a place there it has not seen.
-  other.place(asked, 'root');
+  await other.place(asked, 'root');
   const late = rows.get(id);
   await mine.restore({ holdId: id, hosts: list }, 'root');
   const lifted = passes();
@@ -193,6 +196,16 @@ async function holdCases(t, node, hostId) {
     return one.ok;
   }).length === 1, 'D. of two restores at two nodes one is made',
   JSON.stringify(both));
+  // Both have the row as that restore left it, and both place it.
+  await node.minted.flush();
+  rows.put(id, node.stored(HOLDS, id));
+  told = 0;
+  const twice = await Promise.all([mine.place(asked, 'root'),
+    other.place(asked, 'root')]);
+  t.check(told === 1 && twice.every(function (one) {
+    return one.ok;
+  }) && !passes(), 'D. of one hold placed at two nodes at once, people are ' +
+    'told once', told + ' ' + JSON.stringify(twice));
   settles(t, Holds.HOLD_ROWS.mergeRow,
           [lone, late, node.stored(HOLDS, id)], 'two hold rows');
   log.debug("Leaving holdCases().");

@@ -55,8 +55,8 @@ function made(k) {
   log.debug('Entering made().');
   const w = world.ready(k, { approval: 'ciba', operations: ['pay'],
     scopes: ['openid'] });
-  w.hold = function () {
-    return world.must(k.holds.place({ userId: w.owner.dn,
+  w.hold = async function () {
+    return world.must(await k.holds.place({ userId: w.owner.dn,
       hostId: w.agent.host, hosts: [{ id: w.agent.host }] }, 'the-admin'),
     'hold').hold;
   };
@@ -133,7 +133,7 @@ async function cases(t, k) {
   }
   says(t, await ask(w), 'invalid_request', 'STS-AGENT-0223',
     'C. nor while it is held');
-  world.must(await k.holds.restore({ holdId: held.id,
+  world.must(await k.holds.restore({ holdId: (await held).id,
     hosts: [{ id: w.agent.host }] }, 'the-admin'), 'restore');
   const refusing = new Error('the issuance policy refused it');
   let threw = null;

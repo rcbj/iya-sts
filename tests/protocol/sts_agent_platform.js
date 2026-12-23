@@ -25,6 +25,10 @@
 //    act, each thing wrong with a grant is its own refusal.
 // 6. A valid one is issued the agent's token on the sponsor's delegation,
 //    bound to the key it proved, once; and nothing without the delegation.
+// 7. An ordinary client's token says nothing of the other issuer. An agent's
+//    exchange of it does.
+// 8. An agent made at its first use, once, up to the registration's limit,
+//    and none where the agent would be refused.
 //
 // `local: true`. The realm is removed.
 // ===========================================================================
@@ -104,7 +108,7 @@ async function setUp() {
       oauthConfidential: 'TRUE',
       oauthTokenEndpointAuthMethod: 'client_secret_post',
       oauthAllowedScope: [exchanges.SCOPE],
-      oauthGrantType: [platforms.GRANT,
+      oauthGrantType: [platforms.GRANT, 'refresh_token',
         'urn:ietf:params:oauth:grant-type:token-exchange'],
       oauthAssertionIssuer: [state.outside.issuer],
       oauthJwks: JSON.stringify(state.outside.jwks) } });
@@ -188,6 +192,162 @@ async function exchanged() {
   job.check('3. an agent\'s own client presents no person\'s assertion',
     function () {});
   log.debug('Leaving exchanged().');
+}
+
+// What an agent's exchange says of who the work began with.
+async function originAfter(token) {
+  log.debug('Entering originAfter().');
+  const got = await state.world.exchange(state.agent.client, token);
+  assert.ok(exchanges.issued(got), got.text.slice(0, 300));
+  log.debug('Leaving originAfter().');
+  return exchanges.claimsOf(got.json.access_token).sts_origin;
+}
+
+async function began() {
+  log.debug('Entering began().');
+  const origin = { iss: state.outside.issuer, sub: state.world.username };
+  const got = await present({});
+  const token = got.json.access_token;
+  assert.ok(exchanges.issued(got), got.text.slice(0, 300));
+  job.check('7. an ordinary client\'s token does not name the other issuer',
+    function () {
+      assert.strictEqual(exchanges.claimsOf(token).sts_origin, undefined);
+    });
+  const direct = await originAfter(token);
+  job.check('7. an agent\'s exchange of it does', function () {
+    assert.deepStrictEqual(direct, origin);
+  });
+  const again = await portal({ grant_type: 'refresh_token',
+    refresh_token: got.json.refresh_token || '' });
+  assert.ok(exchanges.issued(again), again.text.slice(0, 300));
+  const renewed = await originAfter(again.json.access_token);
+  job.check('7. also after the client renewed it', function () {
+    assert.strictEqual(exchanges.claimsOf(again.json.access_token)
+      .sts_origin, undefined);
+    assert.deepStrictEqual(renewed, origin);
+  });
+  const passed = await portal({ grant_type: exchanges.EXCHANGE,
+    subject_token: again.json.access_token,
+    subject_token_type: exchanges.TYPE + 'access_token' });
+  assert.ok(exchanges.issued(passed), passed.text.slice(0, 300));
+  const second = await originAfter(passed.json.access_token);
+  job.check('7. or exchanged it itself', function () {
+    assert.strictEqual(exchanges.claimsOf(passed.json.access_token)
+      .sts_origin, undefined);
+    assert.deepStrictEqual(second, origin);
+  });
+  const own = await originAfter(await state.world.signIn());
+  job.check('7. work that began here has none', function () {
+    assert.strictEqual(own, undefined);
+  });
+  log.debug('Leaving began().');
+}
+
+// A token of the machine client that carries admin:write and not
+// admin:security, as a header.
+async function writeOnly() {
+  log.debug('Entering writeOnly().');
+  const secret = process.env.STS_ADMIN_API_CLIENT_SECRET ||
+    process.env.ADMIN_API_CLIENT_SECRET || '';
+  assert.ok(secret, 'STS_ADMIN_API_CLIENT_SECRET is set');
+  const minted = await kit.call('POST', ROOT + '/oauth2/token',
+    new URLSearchParams({ grant_type: 'client_credentials',
+      client_id: 'sts-api-client', client_secret: secret,
+      scope: 'admin:read admin:write', resource: ROOT + '/admin-api' }));
+  assert.ok(minted.json.access_token, minted.text.slice(0, 300));
+  log.debug('Leaving writeOnly().');
+  return { Authorization: 'Bearer ' + minted.json.access_token };
+}
+
+async function firstUse() {
+  log.debug('Entering firstUse().');
+  const platform = platforms.issuer('https://first-' + STAMP +
+    '.example.com');
+  const holder = platforms.issuer('holder');
+  const dn = await kit.personDn(BASE, state.world.username);
+  const machine = await kit.host(BASE, dn, state.agent.client + '-first');
+  const body = { name: 'First use', profile: 'wag',
+    issuer: platform.issuer, jwks: JSON.stringify(platform.jwks),
+    sponsor: state.world.username, host: machine.id,
+    scopes: [exchanges.SCOPE], audiences: [state.world.audience],
+    firstUse: true, operations: ['read'], agentLimit: 2 };
+  const register = function (more, headers) {
+    return kit.call('POST', BASE + '/admin-api/agent-platforms/register',
+      Object.assign({}, body, more), headers);
+  };
+  const weak = await writeOnly();
+  // The API's gate refuses it before the access-control policy is asked,
+  // which refuses it too: STS-AGENT-0611, `tests/agent_admin_policy.js`.
+  await kit.refusedAs(BASE, 'STS-API-0138', function () {
+    return register({}, weak);
+  }, function (r) {
+    return r.status === HttpStatus.FORBIDDEN && !r.json.platform;
+  });
+  job.check('8. an administrator who is no Security Administrator ' +
+    'registers no platform', function () {});
+  await kit.refusedAs(BASE, 'STS-AGENT-0610', function () {
+    return register({ sponsor: 'nobody-' + STAMP });
+  }, function (r) {
+    return r.status === HttpStatus.BAD_REQUEST && r.json.ok === false;
+  });
+  job.check('8. nor does anybody one that no person here answers for',
+    function () {});
+  const none = await kit.call('GET', BASE + '/admin-api/agent-platforms');
+  job.check('8. and neither is stored', function () {
+    assert.ok(none.status === HttpStatus.OK &&
+      none.text.indexOf(platform.issuer) < 0, none.text.slice(0, 300));
+  });
+  await kit.admin(BASE, '/agent-platforms/register', body);
+  const redeem = function (sub) {
+    const target = BASE + '/oauth2/token';
+    return kit.call('POST', target, new URLSearchParams({
+      grant_type: platforms.GRANT, scope: exchanges.SCOPE,
+      resource: state.world.audience,
+      assertion: platform.sign({ aud: state.issuer, sub: sub },
+        { typ: platforms.WAG }) }), { DPoP: holder.proof(target) });
+  };
+  const agentOf = function (r) {
+    return exchanges.issued(r)
+      ? exchanges.claimsOf(r.json.access_token).sub : '';
+  };
+  const hold = await kit.hold(BASE, dn, machine.id);
+  for (const sub of ['held-1', 'held-2']) {
+    await kit.refusedAs(BASE, 'STS-AGENT-0223', function () {
+      return redeem(sub);
+    }, refused('access_denied'));
+  }
+  job.check('8. while its sponsor is held there a first use is refused',
+    function () {});
+  await kit.admin(BASE, '/agent-holds/restore', { holdId: hold });
+  // Requests that lose the race are told to ask again.
+  const together = await Promise.all([0, 1, 2, 3].map(function () {
+    return redeem('first');
+  }));
+  const later = await redeem('first');
+  job.check('8. an agent is made at its first use, and once for four ' +
+    'requests at once', function () {
+    const made = together.concat(later).map(agentOf).filter(Boolean);
+    assert.ok(agentOf(later) && made.length >= 2 &&
+      made.every(function (one) {
+        return one === made[0];
+      }) && together.every(function (one) {
+      return exchanges.issued(one) ||
+        one.status === HttpStatus.SERVICE_UNAVAILABLE;
+    }), together.concat(later).map(function (one) {
+      return one.status + ' ' + one.text.slice(0, 160);
+    }).join('\n'));
+  });
+  const second = await redeem('second');
+  job.check('8. the refused ones took no place: the limit still allows ' +
+    'another', function () {
+    assert.ok(agentOf(second) && agentOf(second) !== agentOf(later),
+      second.text.slice(0, 300));
+  });
+  await kit.refusedAs(BASE, 'STS-AGENT-0628', function () {
+    return redeem('third');
+  }, refused('access_denied'));
+  job.check('8. and no more than the limit are made', function () {});
+  log.debug('Leaving firstUse().');
 }
 
 async function registered() {
@@ -375,7 +535,9 @@ async function main() {
   await undeclared();
   await exchanged();
   await registered();
-  assert.ok(job.checks >= 33, 'only ' + job.checks + ' checks ran');
+  await began();
+  await firstUse();
+  assert.ok(job.checks >= 45, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

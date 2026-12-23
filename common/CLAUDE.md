@@ -20150,8 +20150,9 @@ and a restore lifts the marks it saw, so a restore on one node cannot lift a
 hold another node was placing. **At its cap a realm refuses a hold rather
 than lift one**; only cleared holds make room. **A restore is claimed** on the
 hold's id and the marks it saw, so of several at once, on any nodes, one is
-made and one is told of; one whose claim no store can confirm is refused and
-the hold stays. The standing approvals under a hold are read from their own
+made and one is told of; one whose claim no store can confirm, or whose write
+fails, is refused, the hold stays, and a claim taken is given back. Of several
+places at once one tells people, by a claim on the marks lifted before it. The standing approvals under a hold are read from their own
 register at the answer (`STS-AGENT-0469` and `null` when they cannot be), and
 never kept on the hold.
 
@@ -20174,6 +20175,15 @@ suspended in between. `resolve()` is the one way a token gets its session,
 in RFC 8693, GNAP and WS-Trust. An exchange binding outlives its subject
 token and no longer, and its cap is per agent, so one agent cannot push out
 another's. The caps make room at the write; `agent_retention.ts` only tidies.
+
+**A run through several agents is several sessions, and `agent_correlation.ts`
+links them.** `AgentExchange.onward()` answers the presented token's session
+with the relationship, `evaluate()` writes `from` and `onward` into the two
+rows, and `trail()` walks them. A door has nothing to pass on. The links are
+kept when a full row drops its oldest events. `ssf/agent_signals.ts`'s
+`emit()` hands each signal to `signalled()`: a hold names its host and its
+person, and anything else an agent or a delegation, so a new signal needs one
+of those two shapes or it is in no session.
 
 **Token requests of one agent write no row in common.** Each is a unit of
 work (#1590), so a write on a row another open one wrote waits for it, and

@@ -357,6 +357,7 @@ const RESERVED_PREFIX = '/.iya-pep';
 // The reserved callback path of the session mechanism (the issue's D6).
 const CALLBACK_PATH = '/.iya-pep/callback';
 const SAML2_ASSERTION = 'urn:oasis:names:tc:SAML:2.0:assertion';
+const SAML2_DELEGATION = 'urn:oasis:names:tc:SAML:2.0:conditions:delegation';
 const XMLDSIG = 'http://www.w3.org/2000/09/xmldsig#';
 // What one base64 assertion may be, decoded: a signed assertion is a few
 // kilobytes; this bounds the parse.
@@ -1776,7 +1777,11 @@ class PepProxy {
     // authorization server's answer grows later reaches the PEP by accident.
     const answer: Record<string, unknown> = { active: true };
     ['sub', 'username', 'scope', 'client_id', 'aud', 'iss', 'exp', 'iat',
-     'token_type', 'cnf'].forEach(function (key) {
+     'token_type', 'cnf',
+     // Who acts, and on which delegation (#3028): without them an agent's
+     // opaque token would look to the PEP like the person's own.
+     'act', 'sts_agent', 'relationshipId', 'sessionId', 'situation',
+     'actor', 'authorization_details'].forEach(function (key) {
       if (read[key] !== undefined && read[key] !== null) {
         answer[key] = read[key];
       }
@@ -1959,11 +1964,38 @@ class PepProxy {
     const sessionIndex = statement
       ? String(statement.getAttribute('SessionIndex') || '') : '';
     const username = this.usernameOf(root) || nameId;
+    const act = this.actOf(conditions);
     log.debug("Leaving PepProxy.saml(). Valid.");
     return { status: HttpStatus.OK, actor: username, reason: 'valid',
-             body: { valid: true, subject: nameId, username: username,
-                     issuer: issuer, notOnOrAfter: notOnOrAfterText,
-                     sessionIndex: sessionIndex } };
+             body: Object.assign({ valid: true, subject: nameId,
+                                   username: username, issuer: issuer,
+                                   notOnOrAfter: notOnOrAfterText,
+                                   sessionIndex: sessionIndex },
+                                 act ? { act: act } : {}) };
+  }
+
+  // The parties that acted for the subject (#3028), from the Condition for
+  // Delegation Restriction: its last Delegate is the most recent, so it is
+  // the outermost actor. A Delegate with no NameID is an actor nobody can
+  // name, and is kept as an empty one.
+  private actOf(conditions: any): any {
+    const { log } = this.deps;
+    log.debug("Entering PepProxy.actOf().");
+    const self = this;
+    let act: any = null;
+    const all = this.children(conditions, 'Condition', SAML2_ASSERTION);
+    all.forEach(function (one) {
+      self.children(one, 'Delegate', SAML2_DELEGATION).forEach(function (d) {
+        const next: any = { sub: self.textOfNode(
+          self.children(d, 'NameID', SAML2_ASSERTION)[0]) };
+        if (act) {
+          next.act = act;
+        }
+        act = next;
+      });
+    });
+    log.debug("Leaving PepProxy.actOf(). " + !!act);
+    return act;
   }
 
   // The person's username from the assertion's uid attribute (the X.500/LDAP

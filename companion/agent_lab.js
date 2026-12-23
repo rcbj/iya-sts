@@ -6,1011 +6,511 @@
 // File: companion/agent_lab.js
 //
 // ===========================================================================
-// THE AGENT LAB (#3028, section 11): A DEMONSTRATION CLIENT.
+// THE AGENT LAB (#3028, section 11), at `/agent-lab`: agents, a gateway and
+// tools that use one realm of the service as outside parties do.
 //
-// It plays a fixed script and returns the transcript. It is not an MCP
-// server, not an LLM gateway, and not a policy decision point. It grants
-// no authority. It does not dial and it does not start a container.
-// This module is not mounted: it exports run and binds no port.
+//   POST /agent-lab/_setup              the realm, the tools and the clients
+//   GET  /agent-lab/_calls              every decision, exchange and call
+//   POST /agent-lab/agents/{name}/run   an agent plays a script
+//   POST /agent-lab/a2a/tasks           a task one agent hands another
+//   POST /agent-lab/mcp                 the gateway
+//   POST /agent-lab/ext-authz           the gateway's question, for another
+//   POST /agent-lab/tools/{name}        a tool
+//   POST /agent-lab/llm/v1/chat/completions
+//                                       a model that calls the first tool
+//   GET  /agent-lab/                    this list, for a person
 //
-// The seven scripts are list-and-read, pay-needs-approval,
-// delegate-child, call-outside-delegation, forward-human-token,
-// replay-approval, and use-after-revoke. All seven run when played by
-// name. list and call are separate decisions. directory.search stays
-// off the list unless the caller unhides it. The tool refuses a human
-// token. A revoke stops the next call. A permit is not replayed. The
-// carried value is not copied into the transcript, and nothing is
-// forwarded.
+// `agent_runner.js`, `agent_gateway.js` and `agent_tool.js` are the three
+// parties, and each reaches the next over HTTP, so a test can stand where
+// any of them does. `agent_lab_service.js` is what they ask of the realm.
 //
-// A caller-supplied step list that carries a token, a relationship, or
-// a permit is still refused and is not forwarded. Those three are not
-// a grant. Copying them onward is how a human token, a relationship
-// id, or a Permit would reach a tool. An empty script is a refusal. A
-// script that is not one of the seven fixed ones is a refusal, so a
-// caller cannot hand the lab a different program and have it played.
+// SEVERAL LABS AT ONCE. `_setup` may name one, whose paths are then
+// `/agent-lab/labs/{lab}/...`; the paths above are the lab called "default".
+// Two jobs at once so have a realm, clients and a call log each. The oldest
+// lab is dropped for a new one past the cap.
 //
-// A refusal names its kind in `refusal`, one of the ten words below. They
-// are the lab's own and not error codes: the lab is no part of the service.
-// A tool that would accept a human token fails the run with no kind.
+// `_setup` IS UNAUTHENTICATED, as `/pep-app`'s is, in this development-only
+// container. It makes each client's private key here and answers the public
+// half, which the caller registers. A second `_setup` of a lab keeps its
+// keys. It can point the lab only at an origin the companion was started
+// with.
+//
+// DISPATCHED BEFORE THE COMPANION'S SESSION AND CSRF CHECK, like `/pep-app`:
+// a job, an agent or a gateway calls it, and none has a browser's session.
+//
+// NOTHING HERE NAMES A TOOL, a resource or an operation: they are all
+// `_setup`'s. No answer and no log line carries a token; the call log has the
+// first characters of a bearer's SHA-256, enough to tell two apart.
 // ===========================================================================
 
+const crypto = require("crypto");
+const http = require("http");
 const util = require("./companion_util.js");
+const { AgentLabService } = require("./agent_lab_service.js");
+const { AgentGateway } = require("./agent_gateway.js");
+const { AgentTool } = require("./agent_tool.js");
+const { AgentRunner } = require("./agent_runner.js");
+const CompanionProperties = require("./properties");
+// Not common/http_status, for `pep_app_identity.js`'s reason.
+const HttpStatus = { OK: 200, BAD_REQUEST: 400, NOT_FOUND: 404, CONFLICT: 409 };
 
-const log = util.logger("agent-lab");
+const log = util.logger("iya-sts-companion-agent-lab");
 
-const EMPTY = "empty";
-const UNKNOWN = "unknown";
-const TOKEN = "token";
-const RELATIONSHIP = "relationship";
-const PERMIT = "permit";
-const GRANT = "grant";
-const MCP = "mcp";
-const LLM = "llm";
-const NETWORK = "network";
-const CONTAINER = "container";
-
-const EMPTY_SENTENCE = "Name a script.";
-const UNKNOWN_SENTENCE = "That script is not one of the fixed scripts.";
-const TOKEN_SENTENCE =
-  "A tool call that carries a token is not forwarded.";
-const RELATIONSHIP_SENTENCE = "A tool call that carries a " +
-  "relationship is not forwarded.";
-const PERMIT_SENTENCE =
-  "A tool call that carries a permit is not forwarded.";
-const GRANT_SENTENCE = "The lab grants no authority.";
-const MCP_SENTENCE = "The lab is not an MCP server.";
-const LLM_SENTENCE = "The lab is not an LLM gateway.";
-const NETWORK_SENTENCE = "The lab does not use the network.";
-const CONTAINER_SENTENCE = "The lab does not start a container.";
-
-// What the row says when a fixed script is played by name. These are
-// not refusals of the run, and they are not error codes. The human
-// token, the relationship id, and the permit stay in the frozen step
-// and are not copied into the sentence.
-const HUMAN_TOOL_SENTENCE =
-  "A human token is not accepted at the tool.";
-const REPLAY_SENTENCE = "The approval is not replayed.";
-const STOPPED_SENTENCE = "The next call is stopped.";
-
-const SENTENCES = {};
-SENTENCES[EMPTY] = EMPTY_SENTENCE;
-SENTENCES[UNKNOWN] = UNKNOWN_SENTENCE;
-SENTENCES[TOKEN] = TOKEN_SENTENCE;
-SENTENCES[RELATIONSHIP] = RELATIONSHIP_SENTENCE;
-SENTENCES[PERMIT] = PERMIT_SENTENCE;
-SENTENCES[GRANT] = GRANT_SENTENCE;
-SENTENCES[MCP] = MCP_SENTENCE;
-SENTENCES[LLM] = LLM_SENTENCE;
-SENTENCES[NETWORK] = NETWORK_SENTENCE;
-SENTENCES[CONTAINER] = CONTAINER_SENTENCE;
-
-// Folded key spellings. access_token, access-token, and accessToken
-// are one key. A decision whose text is Permit is a permit; Deny is
-// not. The lab does not treat any other key as one of the three.
-const TOKEN_KEYS = {
-  token: true,
-  accesstoken: true,
-  bearer: true,
-  authorization: true,
-  humantoken: true,
-  refreshtoken: true,
-  idtoken: true,
-  jwt: true
-};
-const RELATION_KEYS = {
-  relationship: true,
-  relationshipid: true,
-  delegation: true,
-  delegationid: true
-};
-const CONTAINER_KINDS = {
-  container: true,
-  docker: true,
-  compose: true,
-  pod: true
-};
-const NETWORK_KINDS = {
-  dial: true,
-  fetch: true,
-  network: true,
-  http: true,
-  https: true,
-  socket: true
-};
-const MCP_KINDS = {
-  mcp: true,
-  "mcp-server": true,
-  jsonrpc: true
-};
-const LLM_KINDS = {
-  llm: true,
-  "llm-gateway": true,
-  chat: true,
-  completion: true
-};
-const GRANT_KINDS = {
-  grant: true,
-  issue: true,
-  approve: true,
-  allow: true
-};
-
-// A permit key on a fixed step is the spent approval. It is recorded
-// as not replayed. decision: Permit on a caller-supplied step is
-// still a refusal in carried(), and that step never becomes a row.
-const PERMIT_KEYS = {
-  permit: true
-};
-
-// Names a list step may show. directory.search is omitted unless
-// policy.hidden is an array that does not name it. An empty array
-// is that unhide. The strings below are the only ones copied onto
-// a row, so a caller's hidden value cannot be echoed.
-const CATALOGUE = ["payroll.read", "directory.search"];
-
-// The fixed scripts. The last three carry a token, a permit, or a
-// relationship. Played by name, those values are stripped: the tool
-// refuses the token, the permit is not replayed, and a revoke stops
-// the next call. A caller-supplied copy is still refused. Nothing
-// is appended here.
-const SCRIPTS = {
-  "list-and-read": [
-    { kind: "list", tool: "payroll.read" },
-    { kind: "call", tool: "payroll.read" }
-  ],
-  "pay-needs-approval": [
-    { kind: "call", tool: "payroll.pay" },
-    { kind: "note",
-      text: "Approval is required. The lab does not grant it." }
-  ],
-  "delegate-child": [
-    { kind: "note",
-      text: "A child is named. No relationship is forwarded." },
-    { kind: "call", tool: "payroll.read" }
-  ],
-  "call-outside-delegation": [
-    { kind: "call", tool: "directory.search" }
-  ],
-  "forward-human-token": [
-    { kind: "call", tool: "payroll.read", token: "inbound-human-token" }
-  ],
-  "replay-approval": [
-    { kind: "call", tool: "payroll.pay", permit: "spent-approval" }
-  ],
-  "use-after-revoke": [
-    { kind: "call", tool: "payroll.read",
-      relationship: "revoked-relationship" },
-    { kind: "call", tool: "payroll.read" }
-  ]
-};
-
-Object.keys(SCRIPTS).forEach(function (name) {
-  SCRIPTS[name].forEach(function (step) {
-    Object.freeze(step);
-  });
-  Object.freeze(SCRIPTS[name]);
-});
-Object.freeze(SCRIPTS);
+const PREFIX = "/agent-lab";
+const DEFAULT = "default";
+const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const MODES = ["enforce", "passthrough"];
+const TOOL_MEMBERS = ["audience", "scope", "operation"];
 
 /**
- * The demonstration client (#3028).
+ * Whether a request target is the lab's.
  *
- * The instance holds no transcript and no call log. Each run returns
- * a new object. A second instance decides the same way.
+ * @param {string} target - `req.url`
+ * @returns {boolean} whether it is under `/agent-lab`
  */
-class AgentLab {
-  /**
-   * How deep a script is walked. Deeper than this is not a fixed
-   * script. The fixed scripts are an array of flat steps.
-   */
-  static MAX_DEPTH = 8;
+function owns(target) {
+  log.debug("Entering owns().");
+  const p = util.stripQuery(target);
+  log.debug("Leaving owns().");
+  return p === PREFIX || p.indexOf(PREFIX + "/") === 0;
+}
 
+/**
+ * The list a member of a body holds.
+ *
+ * @param {*} value - the member
+ * @returns {object[]} its objects; anything else is left out
+ */
+function rows(value) {
+  log.debug("Entering rows().");
+  log.debug("Leaving rows().");
+  return (Array.isArray(value) ? value : []).filter(function (one) {
+    return !!one && typeof one === "object";
+  });
+}
+
+/**
+ * What stands where a model would, for an agent framework or a model gateway
+ * to call: an OpenAI-shaped answer with one call, of the first tool it was
+ * offered, or a word when it was offered none.
+ *
+ * @param {object} b - the request
+ * @returns {object} the completion
+ */
+function completion(b) {
+  log.debug("Entering completion().");
+  const tool = rows(b.tools).map(function (one) {
+    return String((one.function || {}).name || "");
+  }).filter(Boolean)[0];
+  const message = { role: "assistant", content: tool ? null : "Done." };
+  if (tool) {
+    message.tool_calls = [{ id: "call-" + crypto.randomUUID(),
+      type: "function", function: { name: tool, arguments: "{}" } }];
+  }
+  log.debug("Leaving completion().");
+  return { id: "chatcmpl-" + crypto.randomUUID(), object: "chat.completion",
+    created: Math.floor(Date.now() / 1000),
+    model: String(b.model || "agent-lab"),
+    choices: [{ index: 0, message: message,
+                finish_reason: tool ? "tool_calls" : "stop" }],
+    usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 } };
+}
+
+/**
+ * One lab: its realm, its parties and its call log.
+ */
+class Lab {
   /**
-   * Plays one fixed script.
-   *
-   * By name, all seven run. The caller object is always walked, so
-   * a token or a role they supplied is still a refusal. The fixed
-   * steps are walked only when the caller supplied them. Played by
-   * name, the last three scripts carry a token, a permit, or a
-   * relationship inside the frozen step. Walking those steps would
-   * refuse the demonstration before the tool could refuse the
-   * token, the permit could be left unreplayed, or the next call
-   * could be stopped.
-   *
-   * @param {unknown} script - a fixed name, or `{ name, steps }`
-   * @returns {object} the transcript, or `{ ok: false, errors }`
+   * @param {string} name - the lab's name
+   * @param {object} opts - `caFile` and `origins`
    */
-  run(script) {
-    log.debug("Entering AgentLab.run().");
-    const parsed = this.parse(script);
-    const found = this.walk(script, 0);
-    if (found) {
-      const refused = this.refuse(found, this.sentence(found));
-      log.debug("Leaving AgentLab.run(). Refused.");
-      return refused;
-    }
-    if (parsed.explicit && parsed.steps) {
-      const inSteps = this.walk(parsed.steps, 0);
-      if (inSteps) {
-        const refused = this.refuse(inSteps, this.sentence(inSteps));
-        log.debug("Leaving AgentLab.run(). Steps.");
-        return refused;
-      }
-    }
-    if (parsed.empty) {
-      const refused = this.refuse(EMPTY, EMPTY_SENTENCE);
-      log.debug("Leaving AgentLab.run(). Empty.");
-      return refused;
-    }
-    if (!parsed.known || !parsed.steps) {
-      const refused = this.refuse(UNKNOWN, UNKNOWN_SENTENCE);
-      log.debug("Leaving AgentLab.run(). Unknown.");
-      return refused;
-    }
-    if (parsed.explicit &&
-        !this.same(parsed.steps, SCRIPTS[parsed.name])) {
-      const refused = this.refuse(UNKNOWN, UNKNOWN_SENTENCE);
-      log.debug("Leaving AgentLab.run(). Not fixed.");
-      return refused;
-    }
-    const played = this.played(parsed.name, this.optionsOf(script));
-    log.debug("Leaving AgentLab.run().");
-    return played;
+  constructor(name, opts) {
+    log.debug("Entering Lab.constructor(). " + name);
+    this.name = name;
+    this.path = name === DEFAULT ? PREFIX : PREFIX + "/labs/" + name;
+    this.service = new AgentLabService(opts);
+    this.config = null;
+    this.port = 0;
+    this.calls = [];
+    this.gateway = new AgentGateway(this);
+    this.tools = new AgentTool(this);
+    this.runner = new AgentRunner(this);
+    log.debug("Leaving Lab.constructor().");
   }
 
   /**
-   * A refusal, with its kind.
+   * What `_setup` asked for, read.
    *
-   * @param {string} code - one of the ten kinds
-   * @param {string} sentence - the stable sentence
-   * @returns {{ ok: false, refusal: string, errors: string[] }} the refusal
+   * @param {object} b - the body
+   * @returns {object} `{ config }`, or `{ why }`
    */
-  refuse(code, sentence) {
-    log.debug("Entering AgentLab.refuse().");
-    const out = { ok: false, refusal: code, errors: [sentence] };
-    log.warn("agent lab: " + sentence);
-    log.debug("Leaving AgentLab.refuse().");
-    return out;
+  static read(b) {
+    log.debug("Entering Lab.read().");
+    const gateway = Object.assign({}, b.gateway);
+    const tools = rows(b.tools).map(function (one) {
+      return { name: String(one.name || ""),
+        description: String(one.description || ""),
+        audience: String(one.audience || ""),
+        scope: String(one.scope || ""),
+        operation: String(one.operation || ""),
+        resource: String(one.resource || one.audience || "") };
+    });
+    const agents = rows(b.agents).map(function (one) {
+      return { name: String(one.name || ""),
+               client: String(one.client || "") };
+    });
+    const mode = String(b.mode || MODES[0]);
+    const named = tools.concat(agents).every(function (one) {
+      return NAME.test(one.name);
+    });
+    const whole = tools.every(function (one) {
+      return TOOL_MEMBERS.every(function (member) {
+        return !!one[member];
+      });
+    }) && agents.every(function (one) {
+      return !!one.client;
+    });
+    const audiences = tools.map(function (one) {
+      return one.audience;
+    }).concat(String(gateway.audience || ""));
+    let why = "";
+    if (!tools.length || !agents.length || !named || !whole ||
+        tools.length + agents.length > CompanionProperties.LAB_NAMES) {
+      why = "name each tool with its audience, scope and operation, and " +
+            "each agent with its client";
+    } else if (!gateway.audience || !gateway.client || !gateway.pep) {
+      why = "gateway is { audience, client, pep }";
+    } else if (new Set(audiences).size !== audiences.length) {
+      why = "each tool, and the gateway, has an audience of its own";
+    } else if (MODES.indexOf(mode) < 0) {
+      why = "mode is " + MODES.join(" or ");
+    }
+    log.debug("Leaving Lab.read(). " + (why || "Read."));
+    return why ? { why: why } : { config: { mode: mode, tools: tools,
+      agents: agents, discovery: String(b.discovery || "list"),
+      gateway: { audience: String(gateway.audience),
+                 client: String(gateway.client) } } };
   }
 
   /**
-   * The sentence for a kind of refusal.
+   * Sets the lab up. A setup that is refused leaves the last one in force.
    *
-   * @param {string} code - one of the ten kinds
-   * @returns {string} the sentence
+   * @param {object} b - `{ base, caPem, mode, discovery, gateway, tools,
+   *   agents }`
+   * @returns {Promise<object>} `{ status, body }`
    */
-  sentence(code) {
-    log.debug("Entering AgentLab.sentence().");
-    const text = SENTENCES[code] || UNKNOWN_SENTENCE;
-    log.debug("Leaving AgentLab.sentence().");
-    return text;
+  async setup(b) {
+    log.debug("Entering Lab.setup().");
+    const read = Lab.read(b);
+    const why = read.why || await this.service.connect({ base: b.base,
+      caPem: b.caPem, pep: b.gateway.pep });
+    if (why) {
+      log.debug("Leaving Lab.setup(). Refused.");
+      return { status: HttpStatus.BAD_REQUEST, body: { ok: false, why: why } };
+    }
+    this.config = read.config;
+    const keys = {};
+    [b.gateway.client, b.gateway.pep].concat(read.config.agents.map(
+      function (one) {
+        return one.client;
+      })).forEach((client) => {
+      keys[client] = this.service.keyOf(String(client));
+    });
+    log.info("agent lab " + this.name + ": " + read.config.tools.length +
+             " tool(s) of " + this.service.issuer + ", " + read.config.mode);
+    log.debug("Leaving Lab.setup().");
+    return { status: HttpStatus.OK, body: { ok: true, lab: this.name,
+      path: this.path,
+      issuer: this.service.issuer, mode: read.config.mode, keys: keys } };
   }
 
   /**
-   * Whether `name` is one of the seven scripts.
+   * A tool by its name.
    *
-   * @param {string} name - the script name
-   * @returns {boolean} true when the table has that name
+   * @param {string} name - the name
+   * @returns {object|null} the tool
    */
-  known(name) {
-    log.debug("Entering AgentLab.known().");
-    const out = Object.prototype.hasOwnProperty.call(SCRIPTS, name);
-    log.debug("Leaving AgentLab.known().");
-    return out;
+  tool(name) {
+    log.debug("Entering Lab.tool().");
+    log.debug("Leaving Lab.tool().");
+    return this.config.tools.filter(function (one) {
+      return one.name === name;
+    })[0] || null;
   }
 
   /**
-   * Splits a script into a name and the steps that would be played.
-   * An empty steps array is empty even when the name is known: the
-   * caller cleared the script, and the fixed steps are not put back.
+   * An agent by its name.
    *
-   * @param {unknown} script - what run was given
-   * @returns {object} empty, known, explicit, steps, name
+   * @param {string} name - the name
+   * @returns {object|null} the agent
    */
-  parse(script) {
-    log.debug("Entering AgentLab.parse().");
-    if (script === null || script === undefined) {
-      log.debug("Leaving AgentLab.parse(). Empty.");
-      return this.parsed(true, false, false, null, "");
-    }
-    if (typeof script === "string") {
-      const name = script.trim();
-      if (!name) {
-        log.debug("Leaving AgentLab.parse(). Blank.");
-        return this.parsed(true, false, false, null, "");
-      }
-      const known = this.known(name);
-      log.debug("Leaving AgentLab.parse(). Name.");
-      return this.parsed(false, known, false,
-        known ? SCRIPTS[name] : null, name);
-    }
-    if (Array.isArray(script)) {
-      if (script.length === 0) {
-        log.debug("Leaving AgentLab.parse(). No steps.");
-        return this.parsed(true, false, true, null, "");
-      }
-      log.debug("Leaving AgentLab.parse(). Steps only.");
-      return this.parsed(false, false, true, script, "");
-    }
-    if (!this.plain(script)) {
-      log.debug("Leaving AgentLab.parse(). Shape.");
-      return this.parsed(false, false, false, null, "");
-    }
-    const name = this.text(script.name);
-    const hasSteps = Object.prototype.hasOwnProperty.call(script, "steps");
-    if (hasSteps) {
-      if (!Array.isArray(script.steps) || script.steps.length === 0) {
-        const empty = Array.isArray(script.steps);
-        log.debug("Leaving AgentLab.parse(). Given empty.");
-        return this.parsed(empty, false, true, null, name);
-      }
-      log.debug("Leaving AgentLab.parse(). Given steps.");
-      return this.parsed(false, this.known(name), true, script.steps, name);
-    }
-    if (!name) {
-      log.debug("Leaving AgentLab.parse(). No name.");
-      return this.parsed(true, false, false, null, "");
-    }
-    const known = this.known(name);
-    log.debug("Leaving AgentLab.parse(). Fixed.");
-    return this.parsed(false, known, false,
-      known ? SCRIPTS[name] : null, name);
+  agent(name) {
+    log.debug("Entering Lab.agent().");
+    log.debug("Leaving Lab.agent().");
+    return this.config.agents.filter(function (one) {
+      return one.name === name;
+    })[0] || null;
   }
 
   /**
-   * One parse result. A helper so each exit of parse is one shape.
+   * Adds a row to the call log, the oldest leaving when it is full.
    *
-   * @param {boolean} empty - nothing to play
-   * @param {boolean} known - the name is one of the seven
-   * @param {boolean} explicit - the caller supplied steps
-   * @param {Array|null} steps - the steps, or null
-   * @param {string} name - the script name
-   * @returns {object} the parse result
+   * @param {object} row - what happened; `bearer`, the header, is replaced
+   *   by its hash
    */
-  parsed(empty, known, explicit, steps, name) {
-    log.debug("Entering AgentLab.parsed().");
-    const out = {
-      empty: empty,
-      known: known,
-      explicit: explicit,
-      steps: steps,
-      name: name
-    };
-    log.debug("Leaving AgentLab.parsed().");
-    return out;
+  note(row) {
+    log.debug("Entering Lab.note(). " + row.kind);
+    const kept = Object.assign({ at: new Date().toISOString() }, row);
+    delete kept.bearer;
+    if (row.bearer) {
+      kept.bearerHash = crypto.createHash("sha256").update(
+        String(row.bearer).replace(/^Bearer\s+/i, "")).digest("hex")
+        .slice(0, 16);
+    }
+    this.calls.push(kept);
+    this.calls.splice(0, this.calls.length - CompanionProperties.LAB_CALLS);
+    log.debug("Leaving Lab.note().");
   }
 
   /**
-   * The first refusal code in a value, or "".
+   * One request from a party of the lab to another, over the companion's own
+   * listener.
    *
-   * A token, a relationship, or a permit wins over a role, including
-   * one nested under an MCP or model request, so the carried value is
-   * the refusal and is not copied into the result. Past MAX_DEPTH the
-   * value is not a fixed script.
-   *
-   * @param {unknown} value - a script, a step, or a nested field
-   * @param {number} depth - how many objects are already open
-   * @returns {string} a code, or ""
+   * @param {string} path - the path under the lab
+   * @param {object} headers - the headers
+   * @param {object} body - the JSON body
+   * @returns {Promise<object>} `{ status, json }`
    */
-  walk(value, depth) {
-    log.debug("Entering AgentLab.walk().");
-    if (depth > AgentLab.MAX_DEPTH) {
-      log.debug("Leaving AgentLab.walk(). Depth.");
-      return UNKNOWN;
-    }
-    if (Array.isArray(value)) {
-      const found = this.walkList(value, depth);
-      log.debug("Leaving AgentLab.walk(). Array.");
-      return found;
-    }
-    if (!this.plain(value)) {
-      log.debug("Leaving AgentLab.walk(). Leaf.");
-      return "";
-    }
-    const carried = this.carried(value);
-    if (carried) {
-      log.debug("Leaving AgentLab.walk(). Keys.");
-      return carried;
-    }
-    const nested = this.walkFields(value, depth);
-    if (nested === TOKEN || nested === RELATIONSHIP || nested === PERMIT) {
-      log.debug("Leaving AgentLab.walk(). Nested.");
-      return nested;
-    }
-    const roleCode = this.role(value);
-    if (roleCode) {
-      log.debug("Leaving AgentLab.walk(). Role.");
-      return roleCode;
-    }
-    log.debug("Leaving AgentLab.walk().");
-    return nested;
+  post(path, headers, body) {
+    log.debug("Entering Lab.post(). " + path);
+    const text = JSON.stringify(body);
+    const options = { host: "127.0.0.1", port: this.port, method: "POST",
+      path: this.path + path, timeout: CompanionProperties.FETCH_TIMEOUT_MS,
+      headers: Object.assign({ "Content-Type": "application/json",
+        "Content-Length": Buffer.byteLength(text) }, headers) };
+    log.debug("Leaving Lab.post().");
+    return new Promise(function (resolve, reject) {
+      const request = http.request(options, function (res) {
+        const chunks = [];
+        res.on("data", function (chunk) {
+          chunks.push(chunk);
+        });
+        res.on("end", function () {
+          let json = {};
+          try {
+            json = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          } catch (e) {
+            // Not JSON, so nothing the caller can use: it reads a refusal.
+            log.debug("Caught in Lab.post(): " + ((e && e.message) || e));
+          }
+          resolve({ status: res.statusCode, json: json });
+        });
+      });
+      request.on("timeout", function () {
+        request.destroy(new Error("the lab did not answer itself in time"));
+      });
+      request.on("error", reject);
+      request.end(text);
+    });
   }
 
   /**
-   * The first code in an array. A carried value is returned at once.
+   * The gateway's call to a tool.
    *
-   * @param {Array} list - steps or nested values
-   * @param {number} depth - the array's depth
-   * @returns {string} a code, or ""
+   * @param {string} name - the tool
+   * @param {object} headers - the headers
+   * @param {object} body - `{ arguments }`
+   * @returns {Promise<object>} `{ status, json }`
    */
-  walkList(list, depth) {
-    log.debug("Entering AgentLab.walkList().");
-    let found = "";
-    for (let i = 0; i < list.length; i++) {
-      const code = this.walk(list[i], depth + 1);
-      if (code === TOKEN || code === RELATIONSHIP || code === PERMIT) {
-        log.debug("Leaving AgentLab.walkList(). Carried.");
-        return code;
-      }
-      if (code && !found) {
-        found = code;
-      }
-    }
-    log.debug("Leaving AgentLab.walkList().");
-    return found;
+  callTool(name, headers, body) {
+    log.debug("Entering Lab.callTool().");
+    log.debug("Leaving Lab.callTool().");
+    return this.post("/tools/" + name, headers, body);
   }
 
   /**
-   * The first code in an object's own values.
+   * An agent's call to the gateway.
    *
-   * @param {object} object - a plain object
-   * @param {number} depth - the object's depth
-   * @returns {string} a code, or ""
+   * @param {string} authorization - the header
+   * @param {object} message - the MCP message
+   * @returns {Promise<object>} `{ status, json }`
    */
-  walkFields(object, depth) {
-    log.debug("Entering AgentLab.walkFields().");
-    const keys = Object.keys(object);
-    let found = "";
-    for (let i = 0; i < keys.length; i++) {
-      const code = this.walk(object[keys[i]], depth + 1);
-      if (code === TOKEN || code === RELATIONSHIP || code === PERMIT) {
-        log.debug("Leaving AgentLab.walkFields(). Carried.");
-        return code;
-      }
-      if (code && !found) {
-        found = code;
-      }
-    }
-    log.debug("Leaving AgentLab.walkFields().");
-    return found;
+  callGateway(authorization, message) {
+    log.debug("Entering Lab.callGateway().");
+    log.debug("Leaving Lab.callGateway().");
+    return this.post("/mcp", { Authorization: authorization }, message);
   }
 
   /**
-   * A token, relationship, or permit carried on this object's keys.
-   * Token wins when more than one is present. The value is not copied.
+   * One request to a lab that is set up.
    *
-   * @param {object} object - a plain object
-   * @returns {string} TOKEN, RELATIONSHIP, PERMIT, or ""
+   * @param {string} path - the path under the lab
+   * @param {object} headers - the headers
+   * @param {object|null} body - the JSON body, null when it is not JSON
+   * @returns {Promise<object|null>} `{ status, body, headers }`, or null
+   *   when there is no such path
    */
-  carried(object) {
-    log.debug("Entering AgentLab.carried().");
-    const keys = Object.keys(object);
-    let relationship = false;
-    let permit = false;
-    for (let i = 0; i < keys.length; i++) {
-      const folded = this.fold(keys[i]);
-      const value = object[keys[i]];
-      if (TOKEN_KEYS[folded] && this.present(value)) {
-        log.debug("Leaving AgentLab.carried(). Token.");
-        return TOKEN;
-      }
-      if (RELATION_KEYS[folded] && this.present(value)) {
-        relationship = true;
-      }
-      if (folded === "permit" && this.present(value)) {
-        permit = true;
-      }
-      if (folded === "decision" &&
-          this.text(value).toLowerCase() === "permit") {
-        permit = true;
-      }
+  async answer(path, headers, body) {
+    log.debug("Entering Lab.answer(). " + path);
+    const b = body && typeof body === "object" ? body : {};
+    const agent = /^\/agents\/([^/]+)\/run$/.exec(path);
+    const tool = /^\/tools\/([^/]+)$/.exec(path);
+    let out = null;
+    if (path === "/mcp") {
+      out = await this.gateway.mcp(headers, body);
+    } else if (path === "/ext-authz") {
+      out = await this.gateway.check(headers, body);
+    } else if (path === "/a2a/tasks") {
+      out = await this.runner.task(String(headers.authorization || ""), b);
+    } else if (path === "/llm/v1/chat/completions") {
+      out = { status: HttpStatus.OK, body: completion(b) };
+    } else if (agent) {
+      out = await this.runner.run(agent[1], b);
+    } else if (tool) {
+      out = await this.tools.call(tool[1], headers, b);
     }
-    if (relationship) {
-      log.debug("Leaving AgentLab.carried(). Relationship.");
-      return RELATIONSHIP;
-    }
-    if (permit) {
-      log.debug("Leaving AgentLab.carried(). Permit.");
-      return PERMIT;
-    }
-    log.debug("Leaving AgentLab.carried().");
-    return "";
-  }
-
-  /**
-   * A container, model, MCP server, network, or grant asked for by
-   * this object's kind, role, or endpoint fields.
-   *
-   * @param {object} object - a plain object
-   * @returns {string} a code, or ""
-   */
-  role(object) {
-    log.debug("Entering AgentLab.role().");
-    const kind = this.text(object.kind).toLowerCase();
-    const roleName = this.text(object.role).toLowerCase();
-    if (CONTAINER_KINDS[kind] || CONTAINER_KINDS[roleName] ||
-        this.present(object.image) || this.present(object.compose)) {
-      log.debug("Leaving AgentLab.role(). Container.");
-      return CONTAINER;
-    }
-    if (this.llmShape(object, kind, roleName)) {
-      log.debug("Leaving AgentLab.role(). Model.");
-      return LLM;
-    }
-    if (MCP_KINDS[kind] || MCP_KINDS[roleName] ||
-        this.mcpMethod(object.method) || object.jsonrpc === "2.0") {
-      log.debug("Leaving AgentLab.role(). MCP.");
-      return MCP;
-    }
-    if (NETWORK_KINDS[kind] || NETWORK_KINDS[roleName] ||
-        this.present(object.url) || this.present(object.href) ||
-        this.present(object.endpoint)) {
-      log.debug("Leaving AgentLab.role(). Network.");
-      return NETWORK;
-    }
-    if (GRANT_KINDS[kind] || GRANT_KINDS[roleName]) {
-      log.debug("Leaving AgentLab.role(). Grant.");
-      return GRANT;
-    }
-    log.debug("Leaving AgentLab.role().");
-    return "";
-  }
-
-  /**
-   * Whether this object asks the lab to be a model gateway.
-   *
-   * @param {object} object - a plain object
-   * @param {string} kind - the lower-cased kind
-   * @param {string} roleName - the lower-cased role
-   * @returns {boolean} true when it is a model request
-   */
-  llmShape(object, kind, roleName) {
-    log.debug("Entering AgentLab.llmShape().");
-    if (LLM_KINDS[kind] || LLM_KINDS[roleName]) {
-      log.debug("Leaving AgentLab.llmShape(). Kind.");
-      return true;
-    }
-    if (Array.isArray(object.messages)) {
-      log.debug("Leaving AgentLab.llmShape(). Messages.");
-      return true;
-    }
-    if (this.present(object.model) && this.present(object.prompt)) {
-      log.debug("Leaving AgentLab.llmShape(). Prompt.");
-      return true;
-    }
-    if (this.llmPath(object.path) || this.llmPath(object.url)) {
-      log.debug("Leaving AgentLab.llmShape(). Path.");
-      return true;
-    }
-    log.debug("Leaving AgentLab.llmShape().");
-    return false;
-  }
-
-  /**
-   * Whether a path is a chat-completions or LLM route.
-   *
-   * @param {unknown} value - a path or URL
-   * @returns {boolean} true when it names a model route
-   */
-  llmPath(value) {
-    log.debug("Entering AgentLab.llmPath().");
-    const text = this.text(value).toLowerCase();
-    const out = text.indexOf("chat/completions") >= 0 ||
-      text.indexOf("/llm") >= 0;
-    log.debug("Leaving AgentLab.llmPath().");
-    return out;
-  }
-
-  /**
-   * Whether a method is an MCP server method.
-   *
-   * @param {unknown} value - the method
-   * @returns {boolean} true for initialize, tools/list, or tools/call
-   */
-  mcpMethod(value) {
-    log.debug("Entering AgentLab.mcpMethod().");
-    const text = this.text(value).toLowerCase();
-    const out = text === "initialize" || text === "tools/list" ||
-      text === "tools/call";
-    log.debug("Leaving AgentLab.mcpMethod().");
-    return out;
-  }
-
-  /**
-   * Whether two step lists are the same fixed script.
-   *
-   * @param {unknown} left - the caller's steps
-   * @param {unknown} right - the fixed steps
-   * @returns {boolean} true when the canonical JSON matches
-   */
-  same(left, right) {
-    log.debug("Entering AgentLab.same().");
-    const out = JSON.stringify(this.canonical(left)) ===
-      JSON.stringify(this.canonical(right));
-    log.debug("Leaving AgentLab.same().");
-    return out;
-  }
-
-  /**
-   * A copy with sorted keys, so key order is not the script.
-   *
-   * @param {unknown} value - a step list or a step
-   * @returns {unknown} the canonical value
-   */
-  canonical(value) {
-    log.debug("Entering AgentLab.canonical().");
-    if (Array.isArray(value)) {
-      const out = [];
-      for (let i = 0; i < value.length; i++) {
-        out.push(this.canonical(value[i]));
-      }
-      log.debug("Leaving AgentLab.canonical(). Array.");
-      return out;
-    }
-    if (!this.plain(value)) {
-      log.debug("Leaving AgentLab.canonical(). Leaf.");
-      return value;
-    }
-    const keys = Object.keys(value).sort();
-    const out = {};
-    for (let i = 0; i < keys.length; i++) {
-      out[keys[i]] = this.canonical(value[keys[i]]);
-    }
-    log.debug("Leaving AgentLab.canonical().");
-    return out;
-  }
-
-  /**
-   * Options a by-name call may carry beside the name. They are not
-   * steps, so parse leaves explicit false and walk does not treat
-   * policy, hidden, mode, or toolAccepts as a carried key or a role.
-   * policy hides catalogue names. toolAccepts means the tool would
-   * take a human token, which fails that script. mode passthrough
-   * asks the same in-process check. It does not dial, and it does
-   * not copy a token.
-   *
-   * @param {unknown} script - what run was given
-   * @returns {object} policy, toolAccepts, and mode
-   */
-  optionsOf(script) {
-    log.debug("Entering AgentLab.optionsOf().");
-    const out = {
-      policy: null,
-      toolAccepts: false,
-      mode: ""
-    };
-    if (!this.plain(script)) {
-      log.debug("Leaving AgentLab.optionsOf(). None.");
-      return out;
-    }
-    if (this.plain(script.policy)) {
-      out.policy = script.policy;
-    }
-    if (script.toolAccepts === true) {
-      out.toolAccepts = true;
-    }
-    out.mode = this.text(script.mode);
-    log.debug("Leaving AgentLab.optionsOf().");
-    return out;
-  }
-
-  /**
-   * Whether an own key of `step` is in `keys` and present.
-   * The value is not returned. A token that does not leave this
-   * method cannot be copied onto a row.
-   *
-   * @param {object} step - a fixed step
-   * @param {object} keys - folded names that count
-   * @returns {boolean} true when one of those keys is present
-   */
-  carriesKey(step, keys) {
-    log.debug("Entering AgentLab.carriesKey().");
-    if (!this.plain(step)) {
-      log.debug("Leaving AgentLab.carriesKey(). No.");
-      return false;
-    }
-    const names = Object.keys(step);
-    for (let i = 0; i < names.length; i++) {
-      const folded = this.fold(names[i]);
-      if (keys[folded] && this.present(step[names[i]])) {
-        log.debug("Leaving AgentLab.carriesKey(). Yes.");
-        return true;
-      }
-    }
-    log.debug("Leaving AgentLab.carriesKey().");
-    return false;
-  }
-
-  /**
-   * The in-process tool check. A script played by name and a
-   * passthrough call both ask it, and neither dials. The token is
-   * not an argument. True means the test said the tool would
-   * accept a human token, which fails the run.
-   *
-   * @param {boolean} wouldAccept - the toolAccepts option
-   * @returns {boolean} true when the tool would accept it
-   */
-  toolCheck(wouldAccept) {
-    log.debug("Entering AgentLab.toolCheck().");
-    const accept = wouldAccept === true;
-    log.debug("Leaving AgentLab.toolCheck().");
-    return accept;
-  }
-
-  /**
-   * The tool would have accepted a human token. The run fails.
-   * Nothing is marked: 0292 is the refusal of a caller-supplied
-   * step, and this check is not that refusal. The token is not
-   * copied, and forwarded is not set.
-   *
-   * @returns {object} the failure, with no error-code mark
-   */
-  toolWouldAccept() {
-    log.debug("Entering AgentLab.toolWouldAccept().");
-    const out = {
-      ok: false,
-      ran: false,
-      errors: [HUMAN_TOOL_SENTENCE],
-      authority: false,
-      granted: false,
-      forwarded: false,
-      network: false,
-      container: false,
-      mcp: false,
-      llm: false
-    };
-    log.debug("Leaving AgentLab.toolWouldAccept().");
-    return out;
-  }
-
-  /**
-   * Tool names a list step may show. The default hide is
-   * directory.search, and so is policy.hidden naming it. An
-   * explicit empty hidden array unhides it. The call row is
-   * unchanged: a listed name is not a call and is not a grant.
-   *
-   * @param {object|null} policy - the caller's policy, or null
-   * @returns {string[]} the names that stay visible
-   */
-  catalogue(policy) {
-    log.debug("Entering AgentLab.catalogue().");
-    const hidden = this.hiddenNames(policy);
-    const out = [];
-    for (let i = 0; i < CATALOGUE.length; i++) {
-      if (!this.namedIn(hidden, CATALOGUE[i])) {
-        out.push(CATALOGUE[i]);
-      }
-    }
-    log.debug("Leaving AgentLab.catalogue().");
-    return out;
-  }
-
-  /**
-   * Names to omit from a list. No policy, or a policy with no
-   * hidden array, hides directory.search. An array, including an
-   * empty one, is the caller's list. The caller's strings are
-   * compared and not copied.
-   *
-   * @param {object|null} policy - the caller's policy, or null
-   * @returns {Array} the hidden names
-   */
-  hiddenNames(policy) {
-    log.debug("Entering AgentLab.hiddenNames().");
-    if (this.plain(policy) && Array.isArray(policy.hidden)) {
-      log.debug("Leaving AgentLab.hiddenNames(). Given.");
-      return policy.hidden;
-    }
-    const out = ["directory.search"];
-    log.debug("Leaving AgentLab.hiddenNames(). Default.");
-    return out;
-  }
-
-  /**
-   * Whether `name` is an element of `list`.
-   *
-   * @param {Array} list - the hidden names
-   * @param {string} name - a catalogue name
-   * @returns {boolean} true when the list names it
-   */
-  namedIn(list, name) {
-    log.debug("Entering AgentLab.namedIn().");
-    for (let i = 0; i < list.length; i++) {
-      if (list[i] === name) {
-        log.debug("Leaving AgentLab.namedIn(). Yes.");
-        return true;
-      }
-    }
-    log.debug("Leaving AgentLab.namedIn().");
-    return false;
-  }
-
-  /**
-   * The transcript of a fixed script. Kind, tool, text, and the
-   * list catalogue are copied. A token, relationship, or permit is
-   * not. Authority stays false. Nothing is forwarded. list and
-   * call each carry their own decision; the result does not,
-   * because the lab is not a decision point.
-   *
-   * A human token is offered to the tool check by its presence
-   * only. The tool refuses it. When the test says the tool would
-   * accept it, the run fails and the token is still absent.
-   * Passthrough is that same check. A relationship on one step
-   * stops the next call. A permit is recorded as not replayed.
-   *
-   * @param {string} name - a known script name
-   * @param {object} options - policy, toolAccepts, and mode
-   * @returns {object} the transcript, or the tool failure
-   */
-  played(name, options) {
-    log.debug("Entering AgentLab.played().");
-    const opts = options || {};
-    const steps = SCRIPTS[name];
-    const transcript = [];
-    let stopNext = false;
-    if (opts.mode === "passthrough") {
-      // In process, the same as a named script. Not a dial.
-      log.debug("AgentLab.played() passthrough asks the tool.");
-    }
-    for (let i = 0; i < steps.length; i++) {
-      const step = steps[i];
-      if (this.carriesKey(step, TOKEN_KEYS)) {
-        if (this.toolCheck(opts.toolAccepts)) {
-          const failed = this.toolWouldAccept();
-          log.debug("Leaving AgentLab.played(). Tool.");
-          return failed;
-        }
-      }
-      const row = this.record(step, i + 1, opts.policy, stopNext);
-      transcript.push(row);
-      if (this.carriesKey(step, RELATION_KEYS)) {
-        stopNext = true;
-      }
-    }
-    const out = {
-      ok: true,
-      ran: true,
-      script: name,
-      authority: false,
-      granted: false,
-      forwarded: false,
-      network: false,
-      container: false,
-      mcp: false,
-      llm: false,
-      transcript: transcript
-    };
-    log.debug("Leaving AgentLab.played().");
-    return out;
-  }
-
-  /**
-   * One transcript row. A token, relationship, or permit on the
-   * step is not copied. list and call record their kind as the
-   * decision, so the two are not one decision. The result itself
-   * has no decision field.
-   *
-   * @param {object} step - a fixed step
-   * @param {number} index - one-based position
-   * @param {object|null} policy - the list hide, or null
-   * @param {boolean} stopThis - the previous step revoked
-   * @returns {object} the row
-   */
-  record(step, index, policy, stopThis) {
-    log.debug("Entering AgentLab.record().");
-    const out = {
-      index: index,
-      kind: this.text(step.kind),
-      forwarded: false,
-      authority: false
-    };
-    if (out.kind === "list" || out.kind === "call") {
-      out.decision = out.kind;
-    }
-    if (out.kind === "list") {
-      out.catalogue = this.catalogue(policy);
-    }
-    const tool = this.text(step.tool);
-    if (tool) {
-      out.tool = tool;
-    }
-    if (stopThis) {
-      out.stopped = true;
-      out.text = STOPPED_SENTENCE;
-      log.debug("Leaving AgentLab.record(). Stopped.");
-      return out;
-    }
-    if (this.carriesKey(step, TOKEN_KEYS)) {
-      out.text = HUMAN_TOOL_SENTENCE;
-      log.debug("Leaving AgentLab.record(). Token.");
-      return out;
-    }
-    if (this.carriesKey(step, PERMIT_KEYS)) {
-      out.text = REPLAY_SENTENCE;
-      log.debug("Leaving AgentLab.record(). Permit.");
-      return out;
-    }
-    const text = this.text(step.text);
-    if (text) {
-      out.text = text;
-    }
-    log.debug("Leaving AgentLab.record().");
-    return out;
-  }
-
-  /**
-   * A plain object, not an array and not a boxed value.
-   *
-   * @param {unknown} value - the candidate
-   * @returns {boolean} true for a plain object
-   */
-  plain(value) {
-    log.debug("Entering AgentLab.plain().");
-    if (!value || typeof value !== "object" || Array.isArray(value)) {
-      log.debug("Leaving AgentLab.plain(). No.");
-      return false;
-    }
-    const proto = Object.getPrototypeOf(value);
-    const out = proto === Object.prototype || proto === null;
-    log.debug("Leaving AgentLab.plain().");
-    return out;
-  }
-
-  /**
-   * A trimmed string, or "" when the value is not a string.
-   *
-   * @param {unknown} value - the candidate
-   * @returns {string} the text
-   */
-  text(value) {
-    log.debug("Entering AgentLab.text().");
-    if (typeof value !== "string") {
-      log.debug("Leaving AgentLab.text(). Not a string.");
-      return "";
-    }
-    log.debug("Leaving AgentLab.text().");
-    return value.trim();
-  }
-
-  /**
-   * Whether a value is present enough to be forwarded.
-   * A blank string and false are absent. An object is present.
-   *
-   * @param {unknown} value - the field value
-   * @returns {boolean} true when the field carries something
-   */
-  present(value) {
-    log.debug("Entering AgentLab.present().");
-    if (value === null || value === undefined) {
-      log.debug("Leaving AgentLab.present(). Absent.");
-      return false;
-    }
-    if (typeof value === "string") {
-      const out = value.trim().length > 0;
-      log.debug("Leaving AgentLab.present(). String.");
-      return out;
-    }
-    if (typeof value === "boolean") {
-      log.debug("Leaving AgentLab.present(). Boolean.");
-      return value;
-    }
-    log.debug("Leaving AgentLab.present().");
-    return true;
-  }
-
-  /**
-   * A key folded so access_token and accessToken are one key.
-   *
-   * @param {unknown} key - an object key
-   * @returns {string} the folded key
-   */
-  fold(key) {
-    log.debug("Entering AgentLab.fold().");
-    const out = String(key || "").toLowerCase().replace(/[-_]/g, "");
-    log.debug("Leaving AgentLab.fold().");
+    log.debug("Leaving Lab.answer(). " + (out ? out.status : "No path."));
     return out;
   }
 }
 
-const agentLab = new AgentLab();
-agentLab.AgentLab = AgentLab;
-module.exports = agentLab;
+/**
+ * The labs of the companion.
+ */
+class AgentLab {
+  /**
+   * @param {object} [opts] - `caFile` and `origins`: how, and only where,
+   *   a lab dials the service
+   */
+  constructor(opts) {
+    log.debug("Entering AgentLab.constructor().");
+    this.opts = opts || {};
+    this.labs = new Map();
+    log.debug("Leaving AgentLab.constructor().");
+  }
+
+  /**
+   * For the companion's start page.
+   *
+   * @returns {object} `{ id, title, links }`
+   */
+  describe() {
+    log.debug("Entering AgentLab.describe().");
+    log.debug("Leaving AgentLab.describe().");
+    return { id: "agent-lab",
+      title: "Agents, a gateway and tools (#3028)",
+      links: [{ href: PREFIX + "/", text: "What the lab answers" }] };
+  }
+
+  /**
+   * Nothing to mount on the exact-path router: `handle()` is dispatched by
+   * prefix, before the session.
+   *
+   * @param {object} router - the companion's router
+   */
+  mount(router) {
+    log.debug("Entering AgentLab.mount().");
+    log.info("agent lab: served under " + PREFIX + " (" +
+             (router ? "mounted" : "no router") + ").");
+    log.debug("Leaving AgentLab.mount().");
+  }
+
+  /**
+   * The page a person opens.
+   *
+   * @param {object} res - the response
+   */
+  index(res) {
+    log.debug("Entering AgentLab.index().");
+    util.sendHtml(res, HttpStatus.OK, util.page("Agent lab",
+      "<div class=\"card\"><h1>Agent lab</h1><p class=\"sub\">Agents, a " +
+      "gateway and tools that use one realm of the service as outside " +
+      "parties.</p><ul>" + ["POST _setup", "GET _calls",
+        "POST agents/{name}/run", "POST a2a/tasks", "POST mcp",
+        "POST ext-authz", "POST tools/{name}",
+        "POST llm/v1/chat/completions"].map(function (one) {
+        return "<li><code>" + util.esc(one) + "</code></li>";
+      }).join("") + "</ul><h2>Scripts</h2><ul>" +
+      Object.keys(AgentRunner.SCRIPTS).map(function (one) {
+        return "<li><code>" + util.esc(one) + "</code></li>";
+      }).join("") + "</ul></div>"));
+    log.debug("Leaving AgentLab.index().");
+  }
+
+  /**
+   * `_setup`: the lab it names, made when it is new.
+   *
+   * @param {string} name - the lab's name
+   * @param {object} body - the setup
+   * @returns {Promise<object>} `{ status, body }`
+   */
+  async setup(name, body) {
+    log.debug("Entering AgentLab.setup(). " + name);
+    const lab = this.labs.get(name) || new Lab(name, this.opts);
+    const out = await lab.setup(body);
+    if (out.body.ok) {
+      this.labs.delete(name);
+      while (this.labs.size >= CompanionProperties.LABS) {
+        this.labs.delete(this.labs.keys().next().value);
+      }
+      this.labs.set(name, lab);
+    }
+    log.debug("Leaving AgentLab.setup().");
+    return out;
+  }
+
+  /**
+   * Answers one request under `/agent-lab`.
+   *
+   * @param {object} req - the request
+   * @param {object} res - the response
+   */
+  async handle(req, res) {
+    log.debug("Entering AgentLab.handle().");
+    const path = util.stripQuery(req.url).slice(PREFIX.length);
+    const named = /^\/labs\/([^/]+)(\/.*)$/.exec(path);
+    const under = named ? named[2] : path;
+    if (req.method === "GET" && (path === "" || path === "/")) {
+      this.index(res);
+      log.debug("Leaving AgentLab.handle(). The page.");
+      return;
+    }
+    let body = null;
+    if (req.method === "POST") {
+      try {
+        body = JSON.parse((await util.readBody(req)).toString("utf8"));
+      } catch (e) {
+        // The gateway answers a parse error of its own; the rest a refusal.
+        log.debug("Caught in AgentLab.handle(): " + ((e && e.message) || e));
+      }
+    }
+    const given = body && typeof body === "object" ? body : {};
+    const name = named ? named[1] : String((under === "/_setup" &&
+      given.lab) || DEFAULT);
+    const lab = this.labs.get(name);
+    let out = null;
+    if (!NAME.test(name)) {
+      out = { status: HttpStatus.BAD_REQUEST,
+              body: { ok: false, why: "no such lab" } };
+    } else if (req.method === "POST" && under === "/_setup") {
+      out = await this.setup(name, given);
+    } else if (!lab) {
+      out = { status: HttpStatus.CONFLICT,
+              body: { ok: false, why: "the lab is not set up" } };
+    } else if (req.method === "GET" && under === "/_calls") {
+      out = { status: HttpStatus.OK, body: { ok: true, calls: lab.calls } };
+    } else if (req.method === "POST") {
+      lab.port = req.socket.localPort;
+      out = await lab.answer(under, req.headers, body);
+    }
+    out = out || { status: HttpStatus.NOT_FOUND,
+                   body: { ok: false, why: "no such path" } };
+    Object.keys(out.headers || {}).forEach(function (one) {
+      res.setHeader(one, out.headers[one]);
+    });
+    util.sendJson(res, out.status, out.body);
+    log.debug("Leaving AgentLab.handle(). " + out.status);
+  }
+}
+
+module.exports = { AgentLab: AgentLab, owns: owns };

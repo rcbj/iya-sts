@@ -193,19 +193,15 @@ class AgentIssuance {
   }
 
   /**
-   * Decides one issuance, and opens its session.
+   * Asks the policies one issuance, and writes a refusal down.
    *
    * @param wanted - the agent, the delegation and what is asked for
-   * @returns `{ ok: true }` with the lists of what is kept, `sessionId`, `risk` and
-   *   `approvalKind`, or a refusal marked with its code
+   * @returns the facts, the verdict and the action it was asked as
    */
-  issue(wanted: Wanted): Json {
+  private decided(wanted: Wanted): { about: Gathered, verdict: Verdict,
+      action: string } {
     const { log } = this.deps;
-    log.debug("Entering AgentIssuance.issue(). " + wanted.door);
-    if (!wanted.relationshipId) {
-      log.debug("Leaving AgentIssuance.issue(). No relationship.");
-      return this.refuse('STS-AGENT-0105', NO_RELATIONSHIP);
-    }
+    log.debug("Entering AgentIssuance.decided().");
     const about = this.deps.question.gather(Object.assign({}, wanted, {
       sessionId: wanted.sessionId || wanted.priorSessionId || '' }));
     const facts = about.facts;
@@ -228,6 +224,44 @@ class AgentIssuance {
       if (wanted.onRefusal) {
         wanted.onRefusal(verdict);
       }
+    }
+    log.debug("Leaving AgentIssuance.decided(). " + verdict.ok);
+    return { about: about, verdict: verdict, action: action };
+  }
+
+  /**
+   * Whether an agent that is not made yet would be issued this once it was.
+   * It is `issue()`'s own question, so what would refuse the agent refuses
+   * before there is one. It opens no session.
+   *
+   * @param wanted - as `issue()`'s, with `rows` and `proposed`
+   * @returns whether it would be issued
+   */
+  wouldIssue(wanted: Wanted): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentIssuance.wouldIssue(). " + wanted.door);
+    const ok = this.decided(wanted).verdict.ok;
+    log.debug("Leaving AgentIssuance.wouldIssue(). " + ok);
+    return ok;
+  }
+
+  /**
+   * Decides one issuance, and opens its session.
+   *
+   * @param wanted - the agent, the delegation and what is asked for
+   * @returns `{ ok: true }` with the lists of what is kept, `sessionId`,
+   *   `risk` and `approvalKind`, or a refusal marked with its code
+   */
+  issue(wanted: Wanted): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentIssuance.issue(). " + wanted.door);
+    if (!wanted.relationshipId) {
+      log.debug("Leaving AgentIssuance.issue(). No relationship.");
+      return this.refuse('STS-AGENT-0105', NO_RELATIONSHIP);
+    }
+    const { about, verdict, action } = this.decided(wanted);
+    const facts = about.facts;
+    if (!verdict.ok) {
       log.debug("Leaving AgentIssuance.issue(). Refused.");
       return this.deps.verdicts.refusal(verdict,
         (verdict.refused as Json).reason === 'uncovered' ? EMPTY : undefined);
@@ -372,6 +406,7 @@ const shared = new AgentIssuance(AgentIssuance.defaultDeps());
 export = {
   AgentIssuance: AgentIssuance,
   issue: (wanted: Wanted): Json => shared.issue(wanted),
+  wouldIssue: (wanted: Wanted): boolean => shared.wouldIssue(wanted),
   issueItself: (wanted: Wanted): Json => shared.issueItself(wanted),
   mayIssue: (wanted: Wanted): Json => shared.mayIssue(wanted),
   mayRenew: (wanted: Wanted, questions: Question[]): Json =>

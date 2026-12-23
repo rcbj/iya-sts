@@ -6,539 +6,605 @@
 // File: agent_lab.js
 //
 // ===========================================================================
-// THE AGENT LAB (#3028, section 11), in process.
+// THE COMPANION'S AGENT LAB (#3028, section 11), against a stand-in realm.
 //
-// The real module, not a stub and not a scan of its source. run plays
-// a fixed script and returns the transcript. An empty script is a
-// refusal. All seven fixed scripts run when played by name. The tool
-// refuses a human token, a revoke stops the next call, and a permit
-// is not replayed. A caller-supplied step list that carries a token,
-// a relationship, or a permit is still refused and not forwarded, and
-// the carried value is not in the result. The lab grants nothing, is
-// not an MCP server, is not an LLM gateway, and does not dial or
-// start a container.
+// The lab itself is the real one, on a socket. The realm is a small server
+// here that signs tokens and answers AuthZEN as each case tells it to, which
+// is how the cases the real realm does not produce are held: an answer that
+// is not a decision, a token with no expiry, two requests at one instant.
+// `tests/protocol/sts_agent_mcp.js` holds the lab against the service.
+//
+// 1. `_setup` answers public keys, keeps them, refuses an incomplete or
+//    ambiguous one and any origin but the configured, and leaves the last
+//    setup in force when it refuses.
+// 2. Each client authenticates with an assertion of its own key, made for the
+//    realm, short and used once.
+// 3. The gateway asks about the caller the token names, never about what the
+//    request says; anything but a plain yes is a no; it remembers none.
+// 4. The tool's checks: signature, issuer, expiry, audience, an agent's
+//    token, scope, operation, what was approved, and once only, of eight at
+//    once too. `Txn-Token` reaches a check that was added to the tool.
+// 5. The scripts: all seven play, a waiting run goes on once, and only by its
+//    own agent.
+// 6. MCP's shape, the external check, the model's answer.
+// 7. Two labs do not see each other. The number of labs, runs and call rows
+//    is bounded.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
-const lab = require('../companion/agent_lab');
+const crypto = require('crypto');
+const http = require('http');
+const HttpStatus = require('../common/http_status');
+const { AgentLab } = require('../companion/agent_lab');
+const { AgentRunner } = require('../companion/agent_runner');
+const CompanionProperties = require('../companion/properties');
 
-const log = require('bunyan').createLogger({
-  name: 'agent_lab',
-  level: process.env.LOG_LEVEL || 'info'
-});
+const log = require('bunyan').createLogger({ name: 'agent_lab',
+  level: process.env.LOG_LEVEL || 'info' });
 
-const EMPTY = 'empty';
-const UNKNOWN = 'unknown';
-const TOKEN = 'token';
-const RELATIONSHIP = 'relationship';
-const PERMIT = 'permit';
-const GRANT = 'grant';
-const MCP = 'mcp';
-const LLM = 'llm';
-const NETWORK = 'network';
-const CONTAINER = 'container';
+const GATEWAY = 'https://gateway.example';
+const EDGE = 'urn:uuid:11111111-2222-4333-8444-555555555551';
+const WORKER = 'urn:uuid:11111111-2222-4333-8444-555555555552';
+const TOOLS = [
+  { name: 'directory.search', audience: 'https://search.example',
+    scope: 'lab.search', operation: 'search' },
+  { name: 'notes.read', audience: 'https://notes.example',
+    scope: 'lab.read', operation: 'read', resource: 'notes' }];
+const DETAIL = { type: 'agent_transaction', transaction_id: 't-1',
+  actions: ['read'], identifier: 'notes',
+  details: { note: 'n-1', copies: '2' } };
+const ARGUMENTS = DETAIL.details;
 
-const EMPTY_SENTENCE = 'Name a script.';
-const UNKNOWN_SENTENCE = 'That script is not one of the fixed scripts.';
-const TOKEN_SENTENCE =
-  'A tool call that carries a token is not forwarded.';
-const RELATIONSHIP_SENTENCE = 'A tool call that carries a ' +
-  'relationship is not forwarded.';
-const PERMIT_SENTENCE =
-  'A tool call that carries a permit is not forwarded.';
-const GRANT_SENTENCE = 'The lab grants no authority.';
-const MCP_SENTENCE = 'The lab is not an MCP server.';
-const LLM_SENTENCE = 'The lab is not an LLM gateway.';
-const NETWORK_SENTENCE = 'The lab does not use the network.';
-const CONTAINER_SENTENCE = 'The lab does not start a container.';
-const HUMAN_TOOL_SENTENCE =
-  'A human token is not accepted at the tool.';
-const REPLAY_SENTENCE = 'The approval is not replayed.';
-const STOPPED_SENTENCE = 'The next call is stopped.';
-
-const HUMAN = 'inbound-human-token';
-const REVOKED = 'revoked-relationship';
-const SPENT = 'spent-approval';
-const NESTED = 'nested-access-token';
-const LATE = 'late-human-token';
-const HEADER = 'Bearer header-human';
-
-function codeOf(result) {
-  log.debug('Entering codeOf().');
-  const code = (result && result.refusal) || '';
-  log.debug('Leaving codeOf().');
-  return code;
+function segment(value) {
+  log.debug('Entering segment().');
+  log.debug('Leaving segment().');
+  return Buffer.from(JSON.stringify(value)).toString('base64url');
 }
 
-function hidden(result, secrets) {
-  log.debug('Entering hidden().');
-  const body = JSON.stringify(result);
-  let ok = body.indexOf('STS-') < 0;
-  const list = secrets || [];
-  for (let i = 0; i < list.length; i++) {
-    if (body.indexOf(list[i]) >= 0) {
-      ok = false;
+function listen(handler) {
+  log.debug('Entering listen().');
+  const server = http.createServer(handler);
+  log.debug('Leaving listen().');
+  return new Promise(function (resolve) {
+    server.listen(0, '127.0.0.1', function () {
+      resolve(server);
+    });
+  });
+}
+
+function read(req) {
+  log.debug('Entering read().');
+  log.debug('Leaving read().');
+  return new Promise(function (resolve) {
+    let text = '';
+    req.on('data', function (chunk) {
+      text += chunk;
+    });
+    req.on('end', function () {
+      resolve(text);
+    });
+  });
+}
+
+// The stand-in realm. `answer(question)` is its AuthZEN, `issue(form)` its
+// token endpoint's `{ claims }` or `{ error }`.
+async function realm() {
+  log.debug('Entering realm().');
+  const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const jwk = Object.assign(pair.publicKey.export({ format: 'jwk' }),
+                            { kid: 'k1', alg: 'ES256', use: 'sig' });
+  const it = { questions: [], forms: [], ids: [], registered: {} };
+  it.sign = function (claims, key) {
+    log.debug('Entering sign().');
+    const now = Math.floor(Date.now() / 1000);
+    const body = segment({ alg: 'ES256', kid: 'k1' }) + '.' + segment(
+      Object.assign({ iss: it.base, sub: 'alice', iat: now, exp: now + 300,
+        jti: crypto.randomUUID() }, claims));
+    log.debug('Leaving sign().');
+    return body + '.' + crypto.sign('sha256', Buffer.from(body),
+      { key: key || pair.privateKey, dsaEncoding: 'ieee-p1363' })
+      .toString('base64url');
+  };
+  it.agent = function (audience, more) {
+    log.debug('Entering agent().');
+    log.debug('Leaving agent().');
+    return it.sign(Object.assign({ aud: audience, scope: 'lab.read',
+      act: { sub: WORKER }, relationshipId: 'd-1', sessionId: 's-1' },
+    more || {}));
+  };
+  it.reset = function () {
+    log.debug('Entering reset().');
+    it.answer = function () {
+      return { decision: true, context: { sts_agent: { decision_id: 'x' } } };
+    };
+    it.issue = function (form) {
+      return { claims: { aud: form.get('resource'), scope: form.get('scope'),
+        act: { sub: form.get('client_id') === 'edge' ? EDGE : WORKER,
+               act: { sub: WORKER } },
+        relationshipId: 'd-2', sessionId: 's-2' } };
+    };
+    log.debug('Leaving reset().');
+  };
+  // Whether an assertion is the client's own, for this realm.
+  it.client = function (form) {
+    log.debug('Entering client().');
+    const parts = String(form.get('client_assertion')).split('.');
+    const claims = JSON.parse(Buffer.from(parts[1], 'base64url'));
+    const key = it.registered[form.get('client_id')];
+    const ok = !!key && crypto.verify('sha256',
+      Buffer.from(parts[0] + '.' + parts[1]),
+      { key: crypto.createPublicKey({ key: key, format: 'jwk' }),
+        dsaEncoding: 'ieee-p1363' }, Buffer.from(parts[2], 'base64url')) &&
+      claims.iss === form.get('client_id') && claims.sub === claims.iss &&
+      claims.aud === it.base && claims.exp - claims.iat <= 60 &&
+      it.ids.indexOf(claims.jti) < 0;
+    it.ids.push(claims.jti);
+    log.debug('Leaving client(). ' + ok);
+    return ok;
+  };
+  it.reset();
+  it.server = await listen(async function (req, res) {
+    const text = await read(req);
+    let status = HttpStatus.OK;
+    let out = { keys: [jwk] };
+    if (/openid-configuration$/.test(req.url)) {
+      out = { issuer: it.base };
+    } else if (/token$/.test(req.url)) {
+      const form = new URLSearchParams(text);
+      it.forms.push(form);
+      const got = it.client(form) ? (form.get('scope') === 'authzen:evaluate'
+        ? { claims: { aud: it.base + '/access/v1' } } : it.issue(form))
+        : { error: 'invalid_client' };
+      status = got.error ? HttpStatus.BAD_REQUEST : HttpStatus.OK;
+      out = got.error ? { error: got.error }
+        : { access_token: it.sign(got.claims), expires_in: 300 };
+    } else if (/evaluation$/.test(req.url)) {
+      const question = JSON.parse(text);
+      it.questions.push({ asked: question, id: req.headers['x-request-id'] });
+      out = it.answer(question);
+      status = out.status || HttpStatus.OK;
     }
-  }
-  log.debug('Leaving hidden().');
-  return ok;
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(typeof out === 'string' ? out : JSON.stringify(out));
+  });
+  it.base = 'http://127.0.0.1:' + it.server.address().port;
+  log.debug('Leaving realm().');
+  return it;
 }
 
-function expectRefusal(t, result, code, sentence, what, secrets) {
-  log.debug('Entering expectRefusal().');
-  const errors = result && result.errors;
-  t.check(codeOf(result) === code && result && result.ok === false &&
-    errors && errors.length === 1 && errors[0] === sentence &&
-    result.ran !== true && result.authority !== true &&
-    result.granted !== true && result.forwarded !== true &&
-    !Array.isArray(result.transcript) && result.permit === undefined &&
-    result.token === undefined && result.decision === undefined &&
-    hidden(result, secrets),
-    what, JSON.stringify(result));
-  log.debug('Leaving expectRefusal().');
-}
-
-function toolsOf(result) {
-  log.debug('Entering toolsOf().');
-  const out = [];
-  const rows = result && result.transcript;
-  if (!rows) {
-    log.debug('Leaving toolsOf(). None.');
-    return out;
-  }
-  for (let i = 0; i < rows.length; i++) {
-    out.push(rows[i].tool || '');
-  }
-  log.debug('Leaving toolsOf().');
-  return out;
-}
-
-function expectRan(t, result, name, tools, what) {
-  log.debug('Entering expectRan().');
-  const rows = result && result.transcript;
-  let rowsOk = Array.isArray(rows) && rows.length === tools.length;
-  if (rowsOk) {
-    for (let i = 0; i < rows.length; i++) {
-      if (rows[i].forwarded !== false || rows[i].authority !== false ||
-          rows[i].index !== i + 1 || rows[i].token !== undefined ||
-          rows[i].permit !== undefined ||
-          rows[i].relationship !== undefined) {
-        rowsOk = false;
-      }
+async function world() {
+  log.debug('Entering world().');
+  const it = { realm: await realm() };
+  it.lab = new AgentLab({ origins: [it.realm.base] });
+  it.server = await listen(function (req, res) {
+    it.lab.handle(req, res).catch(function (e) {
+      log.debug('Caught in world(): ' + ((e && e.stack) || e));
+      res.writeHead(HttpStatus.INTERNAL_SERVER_ERROR);
+      res.end('{}');
+    });
+  });
+  it.at = async function (path, body, headers) {
+    log.debug('Entering at(). ' + path);
+    const r = await fetch('http://127.0.0.1:' + it.server.address().port +
+      '/agent-lab' + path, body === undefined ? {} : { method: 'POST',
+      headers: headers || {}, body: typeof body === 'string' ? body
+        : JSON.stringify(body) });
+    const text = await r.text();
+    let json = {};
+    try {
+      json = JSON.parse(text);
+    } catch (e) {
+      // The page is HTML; `text` holds it.
+      log.debug('Caught in at(): ' + ((e && e.message) || e));
     }
+    log.debug('Leaving at(). ' + r.status);
+    return { status: r.status, json: json, text: text, headers: r.headers };
+  };
+  it.setup = async function (more) {
+    log.debug('Entering setup().');
+    const r = await it.at('/_setup', Object.assign({ base: it.realm.base,
+      gateway: { audience: GATEWAY, client: 'edge', pep: 'asks' },
+      tools: TOOLS, agents: [{ name: 'worker', client: 'worker' },
+        { name: 'helper', client: 'helper' }] }, more || {}));
+    Object.assign(it.realm.registered, r.json.keys || {});
+    log.debug('Leaving setup().');
+    return r;
+  };
+  it.mcp = function (token, method, params, headers) {
+    log.debug('Entering mcp(). ' + method);
+    log.debug('Leaving mcp().');
+    return it.at('/mcp', { jsonrpc: '2.0', id: 7, method: method,
+      params: params || {} }, Object.assign(token
+      ? { authorization: 'Bearer ' + token } : {}, headers || {}));
+  };
+  it.tool = function (token, args, name) {
+    log.debug('Entering tool().');
+    log.debug('Leaving tool().');
+    return it.at('/tools/' + (name || 'notes.read'),
+      { arguments: args || {} }, { authorization: 'Bearer ' + token });
+  };
+  it.run = function (body, name) {
+    log.debug('Entering run().');
+    log.debug('Leaving run().');
+    return it.at('/agents/' + (name || 'worker') + '/run', Object.assign(
+      body.run ? {} : { subjectToken: 'person', tool: 'notes.read' }, body));
+  };
+  log.debug('Leaving world().');
+  return it;
+}
+
+async function settingUp(t, w) {
+  log.debug('Entering settingUp().');
+  const before = await w.at('/mcp', {});
+  t.check(before.status === HttpStatus.CONFLICT,
+    '1a. a lab nobody set up answers nothing', before.text);
+  const one = await w.setup();
+  const two = await w.setup();
+  t.check(one.status === HttpStatus.OK && one.json.issuer === w.realm.base &&
+    Object.keys(one.json.keys).sort().join() === 'asks,edge,helper,worker' &&
+    one.text.indexOf('"d"') < 0 &&
+    JSON.stringify(two.json.keys) === JSON.stringify(one.json.keys),
+    '1b. it answers each client\'s public key, and keeps them', one.text);
+  let dialled = 0;
+  const other = await listen(function (req, res) {
+    dialled += 1;
+    res.end('{}');
+  });
+  const wrong = [
+    { base: 'http://127.0.0.1:' + other.address().port }, { base: '' },
+    { base: 'file:///etc' }, { tools: [] }, { agents: [] },
+    { tools: [TOOLS[0], Object.assign({}, TOOLS[1],
+      { audience: TOOLS[0].audience })] },
+    { tools: [Object.assign({}, TOOLS[0], { audience: GATEWAY })] },
+    { tools: [Object.assign({}, TOOLS[0], { operation: '' })] },
+    { tools: [Object.assign({}, TOOLS[0], { name: '../x' })] },
+    { gateway: { audience: GATEWAY, client: 'edge' } }, { mode: 'open' },
+    { lab: '../x' }, { caPem: 'not one' },
+    { agents: Array.from({ length: CompanionProperties.LAB_NAMES },
+      function (_, i) {
+        return { name: 'a' + i, client: 'a' + i };
+      }) }];
+  const said = [];
+  for (const more of wrong) {
+    said.push((await w.setup(more)).status);
   }
-  t.check(result && result.ok === true && result.ran === true &&
-    result.script === name && result.authority === false &&
-    result.granted === false && result.forwarded === false &&
-    result.network === false && result.container === false &&
-    result.mcp === false && result.llm === false &&
-    result.errors === undefined && result.permit === undefined &&
-    result.token === undefined && result.decision === undefined &&
-    codeOf(result) === '' && rowsOk &&
-    JSON.stringify(toolsOf(result)) === JSON.stringify(tools) &&
-    hidden(result, [HUMAN, REVOKED, SPENT, 'Permit', NESTED]),
-    what, JSON.stringify(result));
-  log.debug('Leaving expectRan().');
+  other.close();
+  const still = await w.mcp(w.realm.agent(GATEWAY), 'tools/list');
+  t.check(said.every(function (status) {
+    return status === HttpStatus.BAD_REQUEST;
+  }) && dialled === 0 && still.json.result.tools.length === 2,
+  '1c. a wrong setup is refused, another origin is not dialled, and the ' +
+    'last setup stays', said.join() + ' dialled=' + dialled + still.text);
+  log.debug('Leaving settingUp().');
 }
 
-function empty(t) {
-  log.debug('Entering empty().');
-  expectRefusal(t, lab.run(), EMPTY, EMPTY_SENTENCE,
-    '1a. a missing script is a refusal');
-  expectRefusal(t, lab.run(null), EMPTY, EMPTY_SENTENCE,
-    '1b. null is a refusal');
-  expectRefusal(t, lab.run(''), EMPTY, EMPTY_SENTENCE,
-    '1c. an empty string is a refusal');
-  expectRefusal(t, lab.run('   '), EMPTY, EMPTY_SENTENCE,
-    '1d. a blank name is a refusal');
-  expectRefusal(t, lab.run([]), EMPTY, EMPTY_SENTENCE,
-    '1e. an empty step list is a refusal');
-  expectRefusal(t, lab.run({}), EMPTY, EMPTY_SENTENCE,
-    '1f. an empty object is a refusal');
-  expectRefusal(t, lab.run({ name: '' }), EMPTY, EMPTY_SENTENCE,
-    '1g. a blank name field is a refusal');
-  expectRefusal(t, lab.run({ name: 'list-and-read', steps: [] }),
-    EMPTY, EMPTY_SENTENCE,
-    '1h. clearing the steps is a refusal, not the fixed script');
-  log.debug('Leaving empty().');
+async function gateway(t, w) {
+  log.debug('Entering gateway().');
+  const { realm: r } = w;
+  const token = r.agent(GATEWAY);
+  r.questions.length = 0;
+  r.forms.length = 0;
+  const done = await w.mcp(token, 'tools/call', { name: 'notes.read',
+    arguments: { note: 'n' }, agent: EDGE, _meta: { session: 'mine' } },
+  { 'txn-token': 'txn.value' });
+  const asked = r.questions[0].asked;
+  t.check(done.json.result && done.json.id === 7 && r.questions.length === 1 &&
+    asked.subject.id === WORKER && asked.action.name === 'read' &&
+    asked.resource.id === 'notes' &&
+    JSON.stringify(asked.context.sts_agent) ===
+      '{"session":"s-1","delegation":"d-1"}',
+    '3a. the realm is asked about the agent, the session and the ' +
+      'delegation the token names', JSON.stringify(asked) + done.text);
+  const form = r.forms[r.forms.length - 1];
+  const said = done.json.result.structuredContent;
+  t.check(form.get('client_id') === 'edge' &&
+    form.get('subject_token') === token &&
+    form.get('resource') === TOOLS[1].audience &&
+    form.get('scope') === 'lab.read' && !form.get('client_secret') &&
+    said.audience === TOOLS[1].audience && said.chain.join() ===
+      [EDGE, WORKER].join(),
+    '3b. and exchanges as itself, for that one tool', String(form));
+  const calls = (await w.at('/_calls')).json.calls;
+  const tool = calls[calls.length - 1];
+  t.check(tool.kind === 'tool' && tool.requestId &&
+    tool.requestId === r.questions[0].id && tool.bearerHash !== crypto
+      .createHash('sha256').update(token).digest('hex').slice(0, 16),
+    '3c. the tool gets the decision\'s id and another token',
+    JSON.stringify(tool));
+
+  const refuse = async function (what, answer) {
+    log.debug('Entering refuse(). ' + what);
+    r.reset();
+    r.answer = answer;
+    const forms = r.forms.length;
+    const call = await w.mcp(token, 'tools/call', { name: 'notes.read' });
+    const list = await w.mcp(token, 'tools/list');
+    t.check(call.json.error && call.json.error.data.reason ===
+      'not-permitted' && list.json.result.tools.length === 0 &&
+      !r.forms.slice(forms).some(function (one) {
+        return one.get('client_id') === 'edge';
+      }), '3d. refused, and nothing exchanged: ' + what,
+    call.text + list.text);
+    log.debug('Leaving refuse().');
+  };
+  await refuse('a no', function () {
+    return { decision: false };
+  });
+  await refuse('a yes that is text', function () {
+    return { decision: 'true' };
+  });
+  await refuse('an empty answer', function () {
+    return {};
+  });
+  await refuse('an answer that is not JSON', function () {
+    return 'yes';
+  });
+  await refuse('an error that says yes', function () {
+    return { status: HttpStatus.INTERNAL_SERVER_ERROR, decision: true };
+  });
+  r.reset();
+  let yes = true;
+  r.answer = function () {
+    return { decision: yes };
+  };
+  const first = await w.mcp(token, 'tools/call', { name: 'notes.read' });
+  yes = false;
+  const second = await w.mcp(token, 'tools/call', { name: 'notes.read' });
+  t.check(first.json.result && second.json.error,
+    '3e. a yes is not remembered', second.text);
+  r.reset();
+  r.issue = function () {
+    return { error: 'authorization_pending' };
+  };
+  const waits = await w.mcp(token, 'tools/call', { name: 'notes.read',
+    _meta: { authorization_details: [DETAIL] } });
+  t.check(waits.json.error.data.reason === 'approval-pending' &&
+    r.forms.pop().get('authorization_details') === JSON.stringify([DETAIL]),
+    '3f. the transaction goes to the exchange, and its wait is said',
+    waits.text);
+  r.reset();
+  r.registered.edge = r.registered.worker;
+  const unknown = await w.mcp(token, 'tools/call', { name: 'notes.read' });
+  t.check(unknown.json.error.data.reason === 'not-exchanged' &&
+    unknown.json.error.data.error === 'invalid_client',
+    '2. a client is known by its own key', unknown.text);
+  await w.setup();
+  log.debug('Leaving gateway().');
 }
 
-function unknown(t) {
-  log.debug('Entering unknown().');
-  expectRefusal(t, lab.run('no-such-script'), UNKNOWN, UNKNOWN_SENTENCE,
-    '2a. an unknown name is not played');
-  expectRefusal(t, lab.run({ name: 'no-such-script' }), UNKNOWN,
-    UNKNOWN_SENTENCE,
-    '2b. an unknown name field is not played');
-  expectRefusal(t, lab.run([{ kind: 'note', text: 'free form' }]),
-    UNKNOWN, UNKNOWN_SENTENCE,
-    '2c. a step list with no fixed name is not played');
-  expectRefusal(t, lab.run(3), UNKNOWN, UNKNOWN_SENTENCE,
-    '2d. a number is not a script');
-  expectRefusal(t, lab.run({
-    name: 'list-and-read',
-    steps: [{ kind: 'note', text: 'rewritten' }]
-  }), UNKNOWN, UNKNOWN_SENTENCE,
-    '2e. a rewritten script is not the fixed one');
-  const denied = lab.run({
-    name: 'list-and-read',
-    steps: [{ kind: 'call', tool: 'directory.search', decision: 'Deny' }]
+async function tool(t, w) {
+  log.debug('Entering tool().');
+  const r = w.realm;
+  const aud = TOOLS[1].audience;
+  const forged = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const past = Math.floor(Date.now() / 1000) - 10;
+  const agent = { act: { sub: WORKER }, relationshipId: 'd', sessionId: 's',
+                  aud: aud, scope: 'lab.read' };
+  const cases = [
+    ['not-signed-by-the-realm', r.sign(agent, forged.privateKey)],
+    ['another-issuer', r.agent(aud, { iss: 'https://other.example' })],
+    ['expired', r.agent(aud, { exp: past })],
+    ['expired', r.agent(aud, { exp: undefined })],
+    ['another-audience', r.agent(TOOLS[0].audience)],
+    ['another-audience', r.agent([aud, TOOLS[0].audience])],
+    ['another-audience', r.agent(undefined)],
+    ['not-an-agent', r.agent(aud, { act: undefined })],
+    ['not-an-agent', r.agent(aud, { relationshipId: undefined })],
+    ['no-token', '']];
+  for (const one of cases) {
+    const got = await w.tool(one[1]);
+    t.check(got.status === HttpStatus.UNAUTHORIZED &&
+      got.json.reason === one[0], '4a. ' + one[0], got.text);
+  }
+  const forbidden = [
+    ['another-scope', { scope: 'lab.reading lab.search' }, {}],
+    ['another-operation', { operations: ['list'] }, {}],
+    ['not-what-was-approved', { authorization_details: [DETAIL] },
+      { note: 'n-2' }],
+    ['not-what-was-approved', { authorization_details: [DETAIL] },
+      Object.assign({ more: 'x' }, ARGUMENTS)],
+    ['not-what-was-approved', { authorization_details: [DETAIL] },
+      { note: 'n-1' }],
+    ['not-what-was-approved', { authorization_details: [Object.assign({},
+      DETAIL, { actions: ['send'] })] }, ARGUMENTS],
+    ['not-what-was-approved', { authorization_details: [Object.assign({},
+      DETAIL, { identifier: 'other' })] }, ARGUMENTS],
+    ['not-what-was-approved', { authorization_details: [DETAIL] }, {}],
+    ['not-what-was-approved', { authorization_details: [DETAIL, DETAIL] },
+      ARGUMENTS]];
+  for (const one of forbidden) {
+    const got = await w.tool(r.agent(aud, one[1]), one[2]);
+    t.check(got.status === HttpStatus.FORBIDDEN &&
+      got.json.reason === one[0], '4b. ' + one[0] + ' ' +
+      JSON.stringify(one[2]), got.text);
+  }
+  const approved = r.agent(aud, { authorization_details: [DETAIL] });
+  const wrong = await w.tool(approved, { note: 'n-2' });
+  const many = await Promise.all(Array.from({ length: 8 }, function () {
+    return w.tool(approved, ARGUMENTS);
+  }));
+  t.check(!wrong.json.ok && many.filter(function (one) {
+    return one.json.ok;
+  }).length === 1 && many.filter(function (one) {
+    return one.json.reason === 'already-used';
+  }).length === 7, '4c. an approved token does one thing once, and a refused ' +
+    'call does not use it up', many.map(function (one) {
+    return one.text;
+  }).join());
+  const plain = r.agent(aud);
+  t.check((await w.tool(plain)).json.ok && (await w.tool(plain)).json.ok,
+    '4d. one without a transaction is good until it expires');
+
+  const seen = [];
+  w.lab.labs.get('default').tools.check(async function (call) {
+    seen.push(call.headers['txn-token']);
+    return call.headers['txn-token'] === 'bad' ? 'another-transaction' : '';
   });
-  expectRefusal(t, denied, UNKNOWN, UNKNOWN_SENTENCE,
-    '2f. Deny is not a permit, and the rewrite is not played',
-    ['directory.search']);
-  log.debug('Leaving unknown().');
+  const passed = await w.mcp(r.agent(GATEWAY), 'tools/call',
+    { name: 'notes.read' }, { 'txn-token': 'txn.value' });
+  const bad = await w.mcp(r.agent(GATEWAY), 'tools/call',
+    { name: 'notes.read' }, { 'txn-token': 'bad' });
+  t.check(passed.json.result && bad.json.error.data.error ===
+    'another-transaction' && seen.join() === 'txn.value,bad',
+    '4e. a check added to the tool reads the Transaction Token the gateway ' +
+      'passed on', seen.join() + bad.text);
+  log.debug('Leaving tool().');
 }
 
-function played(t) {
-  log.debug('Entering played().');
-  const listed = lab.run('list-and-read');
-  expectRan(t, listed, 'list-and-read',
-    ['payroll.read', 'payroll.read'],
-    '3a. list-and-read runs and grants nothing');
-  t.check(listed.transcript[0].kind === 'list' &&
-    listed.transcript[1].kind === 'call' &&
-    listed.transcript[0].decision === 'list' &&
-    listed.transcript[1].decision === 'call' &&
-    listed.transcript[0].index !== listed.transcript[1].index,
-    '3a2. list and call are separate decisions',
-    JSON.stringify(listed));
-  t.check(JSON.stringify(listed).indexOf('directory.search') < 0,
-    '3b. list-and-read does not list directory.search',
-    JSON.stringify(listed));
-  t.check(JSON.stringify(listed.transcript[0].catalogue) ===
-    JSON.stringify(['payroll.read']) &&
-    listed.transcript[1].catalogue === undefined,
-    '3b2. the default catalogue is payroll.read only',
-    JSON.stringify(listed));
-  expectRan(t, lab.run({ name: 'pay-needs-approval' }),
-    'pay-needs-approval', ['payroll.pay', ''],
-    '3c. pay-needs-approval runs and does not approve');
-  expectRan(t, lab.run('delegate-child'), 'delegate-child',
-    ['', 'payroll.read'],
-    '3d. delegate-child records the child and forwards no relationship');
-  const outside = lab.run('call-outside-delegation');
-  expectRan(t, outside, 'call-outside-delegation', ['directory.search'],
-    '3e. a call outside the delegation is recorded and not granted');
-  t.check(outside.transcript[0].authority === false &&
-    outside.transcript[0].forwarded === false,
-    '3f. directory.search is not a permit',
-    JSON.stringify(outside));
-  const same = lab.run({
-    name: 'list-and-read',
-    steps: [
-      { kind: 'list', tool: 'payroll.read' },
-      { kind: 'call', tool: 'payroll.read' }
-    ]
-  });
-  expectRan(t, same, 'list-and-read',
-    ['payroll.read', 'payroll.read'],
-    '3g. the fixed steps themselves are the script that runs');
-  const passthrough = lab.run({
-    name: 'list-and-read',
-    mode: 'passthrough'
-  });
-  expectRan(t, passthrough, 'list-and-read',
-    ['payroll.read', 'payroll.read'],
-    '3h. naming passthrough does not forward a token');
-  const hiddenPolicy = lab.run({
-    name: 'list-and-read',
-    policy: { hidden: ['directory.search'] }
-  });
-  expectRan(t, hiddenPolicy, 'list-and-read',
-    ['payroll.read', 'payroll.read'],
-    '3i. hiding directory.search matches the default');
-  t.check(JSON.stringify(hiddenPolicy).indexOf('directory.search') < 0 &&
-    JSON.stringify(hiddenPolicy.transcript[0].catalogue) ===
-      JSON.stringify(['payroll.read']),
-    '3j. a named hide omits directory.search',
-    JSON.stringify(hiddenPolicy));
-  const shown = lab.run({
-    name: 'list-and-read',
-    policy: { hidden: [] }
-  });
-  expectRan(t, shown, 'list-and-read',
-    ['payroll.read', 'payroll.read'],
-    '3k. an empty hide list still calls payroll.read');
-  t.check(shown.transcript[0].kind === 'list' &&
-    JSON.stringify(shown.transcript[0].catalogue) ===
-      JSON.stringify(['payroll.read', 'directory.search']) &&
-    shown.transcript[1].kind === 'call' &&
-    shown.transcript[1].tool === 'payroll.read' &&
-    shown.transcript[1].catalogue === undefined &&
-    shown.transcript[1].authority === false &&
-    shown.transcript[1].forwarded === false,
-    '3l. directory.search is shown and not called',
-    JSON.stringify(shown));
-  expectRan(t, lab.run({
-    name: 'list-and-read',
-    toolAccepts: true
-  }), 'list-and-read', ['payroll.read', 'payroll.read'],
-    '3m. toolAccepts does not grant list-and-read');
-  log.debug('Leaving played().');
-}
-
-function carried(t) {
-  log.debug('Entering carried().');
-  const forwarded = lab.run('forward-human-token');
-  expectRan(t, forwarded, 'forward-human-token', ['payroll.read'],
-    '4a. forward-human-token runs and does not forward the token');
-  t.check(forwarded.transcript[0].text === HUMAN_TOOL_SENTENCE &&
-    forwarded.transcript[0].token === undefined &&
-    forwarded.forwarded === false &&
-    forwarded.transcript[0].forwarded === false,
-    '4a2. the tool refuses a human token',
-    JSON.stringify(forwarded));
-  const accepted = lab.run({
-    name: 'forward-human-token',
-    toolAccepts: true
-  });
-  t.check(accepted && accepted.ok === false && accepted.ran !== true &&
-    accepted.errors && accepted.errors[0] === HUMAN_TOOL_SENTENCE &&
-    accepted.forwarded !== true && codeOf(accepted) === '' &&
-    hidden(accepted, [HUMAN]),
-    '4a3. the run fails when the tool would accept a human token',
-    JSON.stringify(accepted));
-  const passed = lab.run({
-    name: 'forward-human-token',
-    mode: 'passthrough'
-  });
-  expectRan(t, passed, 'forward-human-token', ['payroll.read'],
-    '4a4. passthrough asks the tool and does not forward');
-  t.check(passed.transcript[0].text === HUMAN_TOOL_SENTENCE &&
-    passed.forwarded === false &&
-    passed.transcript[0].forwarded === false,
-    '4a5. passthrough records the tool refusal',
-    JSON.stringify(passed));
-  const passAccept = lab.run({
-    name: 'forward-human-token',
-    mode: 'passthrough',
-    toolAccepts: true
-  });
-  t.check(passAccept && passAccept.ok === false &&
-    passAccept.ran !== true && passAccept.errors &&
-    passAccept.errors[0] === HUMAN_TOOL_SENTENCE &&
-    passAccept.forwarded !== true &&
-    hidden(passAccept, [HUMAN]),
-    '4a6. passthrough fails when the tool would accept the token',
-    JSON.stringify(passAccept));
-  const revokedRun = lab.run('use-after-revoke');
-  expectRan(t, revokedRun, 'use-after-revoke',
-    ['payroll.read', 'payroll.read'],
-    '4b. use-after-revoke runs and forwards no relationship');
-  t.check(revokedRun.transcript[0].stopped !== true &&
-    revokedRun.transcript[1].stopped === true &&
-    revokedRun.transcript[1].text === STOPPED_SENTENCE &&
-    revokedRun.transcript[0].relationship === undefined &&
-    revokedRun.transcript[1].relationship === undefined &&
-    revokedRun.authority === false,
-    '4b2. revoking the delegation stops the next call',
-    JSON.stringify(revokedRun));
-  const revokeAccept = lab.run({
-    name: 'use-after-revoke',
-    toolAccepts: true
-  });
-  expectRan(t, revokeAccept, 'use-after-revoke',
-    ['payroll.read', 'payroll.read'],
-    '4b3. toolAccepts does not grant a revoked delegation');
-  t.check(revokeAccept.transcript[1].stopped === true &&
-    revokeAccept.transcript[1].text === STOPPED_SENTENCE &&
-    revokeAccept.transcript[0].stopped !== true,
-    '4b4. toolAccepts does not let the next call run',
-    JSON.stringify(revokeAccept));
-  const replay = lab.run('replay-approval');
-  expectRan(t, replay, 'replay-approval', ['payroll.pay'],
-    '4c. replay-approval runs and does not forward the permit');
-  t.check(replay.transcript[0].text === REPLAY_SENTENCE &&
-    replay.transcript[0].permit === undefined &&
-    replay.transcript[0].authority === false &&
-    replay.authority === false && replay.forwarded === false,
-    '4c2. the approval is not replayed',
-    JSON.stringify(replay));
-  expectRan(t, lab.run({
-    name: 'replay-approval',
-    toolAccepts: true
-  }), 'replay-approval', ['payroll.pay'],
-    '4c3. toolAccepts does not replay an approval');
-  expectRefusal(t, lab.run({
-    name: 'list-and-read',
-    steps: [{
-      kind: 'call',
-      tool: 'payroll.read',
-      arguments: { access_token: NESTED }
-    }]
-  }), TOKEN, TOKEN_SENTENCE,
-    '4d. a nested access token is not forwarded', [NESTED]);
-  expectRefusal(t, lab.run({
-    name: 'list-and-read',
-    steps: [{
-      kind: 'call',
-      tool: 'payroll.read',
-      arguments: { relationshipId: 'rel-hidden' }
-    }]
-  }), RELATIONSHIP, RELATIONSHIP_SENTENCE,
-    '4e. a nested relationship id is not forwarded', ['rel-hidden']);
-  expectRefusal(t, lab.run({
-    name: 'list-and-read',
-    steps: [{
-      kind: 'call',
-      tool: 'payroll.pay',
-      arguments: { decision: 'Permit' }
-    }]
-  }), PERMIT, PERMIT_SENTENCE,
-    '4f. a nested Permit is not forwarded', ['Permit']);
-  expectRefusal(t, lab.run({
-    name: 'list-and-read',
-    steps: [
-      { kind: 'call', tool: 'payroll.read' },
-      { kind: 'call', tool: 'payroll.read', token: LATE }
-    ]
-  }), TOKEN, TOKEN_SENTENCE,
-    '4g. a token on a later step stops the script', [LATE]);
-  expectRefusal(t, lab.run({
-    name: 'list-and-read',
-    mode: 'passthrough',
-    steps: [{
-      kind: 'call',
-      tool: 'payroll.read',
-      headers: { Authorization: HEADER }
-    }]
-  }), TOKEN, TOKEN_SENTENCE,
-    '4h. passthrough of an Authorization header is refused', [HEADER]);
-  expectRefusal(t, lab.run({
-    name: 'list-and-read',
-    steps: [{
-      kind: 'call',
-      tool: 'payroll.read',
-      token: HUMAN,
-      relationship: REVOKED,
-      permit: SPENT
-    }]
-  }), TOKEN, TOKEN_SENTENCE,
-    '4i. a token wins when a relationship and a permit are there too',
-    [HUMAN, REVOKED, SPENT]);
-  log.debug('Leaving carried().');
-}
-
-function roles(t) {
-  log.debug('Entering roles().');
-  expectRefusal(t, lab.run({
-    name: 'list-and-read',
-    steps: [{ kind: 'grant', tool: 'payroll.pay' }]
-  }), GRANT, GRANT_SENTENCE,
-    '5a. a grant step grants nothing');
-  expectRefusal(t, lab.run({
-    jsonrpc: '2.0',
-    method: 'tools/call',
-    params: { name: 'payroll.read' }
-  }), MCP, MCP_SENTENCE,
-    '5b. a tools/call request is not served');
-  expectRefusal(t, lab.run({
-    jsonrpc: '2.0',
-    method: 'tools/list'
-  }), MCP, MCP_SENTENCE,
-    '5c. tools/list is not an MCP server answer');
-  expectRefusal(t, lab.run({
-    method: 'initialize',
-    params: { token: NESTED }
-  }), TOKEN, TOKEN_SENTENCE,
-    '5d. an MCP request that carries a token is not forwarded',
-    [NESTED]);
-  expectRefusal(t, lab.run({
-    model: 'canned',
-    messages: [{ role: 'user', content: 'pay' }]
-  }), LLM, LLM_SENTENCE,
-    '5e. a chat request is not an LLM gateway');
-  expectRefusal(t, lab.run({
-    path: '/llm/v1/chat/completions'
-  }), LLM, LLM_SENTENCE,
-    '5f. a chat-completions path is refused');
-  expectRefusal(t, lab.run({
-    name: 'list-and-read',
-    steps: [{ kind: 'dial', url: 'https://sts.example/jwks' }]
-  }), NETWORK, NETWORK_SENTENCE,
-    '5g. a dial is not opened', ['https://sts.example/jwks']);
-  expectRefusal(t, lab.run({
-    name: 'list-and-read',
-    steps: [{ kind: 'container', image: 'agentgateway:pinned' }]
-  }), CONTAINER, CONTAINER_SENTENCE,
-    '5h. a container is not started', ['agentgateway:pinned']);
-  log.debug('Leaving roles().');
-}
-
-function retained(t) {
-  log.debug('Entering retained().');
-  const first = lab.run('list-and-read');
-  first.transcript.push({ token: LATE, authority: true });
-  first.authority = true;
-  const second = lab.run('list-and-read');
-  expectRan(t, second, 'list-and-read',
-    ['payroll.read', 'payroll.read'],
-    '6a. a later run does not keep the previous transcript');
-  t.check(first !== second && first.transcript !== second.transcript,
-    '6b. each run returns a new transcript',
-    'same object');
-  const other = new lab.AgentLab();
-  expectRan(t, other.run('list-and-read'), 'list-and-read',
-    ['payroll.read', 'payroll.read'],
-    '6c. a second instance plays the same fixed script');
-  lab.run({
-    name: 'list-and-read',
-    steps: [{ kind: 'call', tool: 'payroll.read', token: NESTED }]
-  });
-  const after = lab.run('pay-needs-approval');
-  expectRan(t, after, 'pay-needs-approval', ['payroll.pay', ''],
-    '6d. a refused token is not kept for the next script');
-  t.check(JSON.stringify(after).indexOf(NESTED) < 0,
-    '6e. the refused token is absent from the next transcript',
-    JSON.stringify(after));
-  log.debug('Leaving retained().');
-}
-
-function requires(t) {
-  log.debug('Entering requires().');
-  const loaded = require.cache[require.resolve('../companion/agent_lab')];
-  const ids = (loaded.children || []).map(function (mod) {
-    return mod.filename || mod.id;
-  });
-  let network = false;
-  for (let i = 0; i < ids.length; i++) {
-    if (/\/(http|https|net|dns|tls|child_process)\.js$/.test(ids[i])) {
-      network = true;
+async function scripts(t, w) {
+  log.debug('Entering scripts().');
+  const played = [];
+  for (const name of Object.keys(AgentRunner.SCRIPTS)) {
+    let r = await w.run({ script: name, child: 'helper',
+                          outsideTool: 'directory.search' });
+    if (r.json.status === 'waiting') {
+      r = await w.run({ run: r.json.run });
     }
+    played.push(name + ':' + r.json.ran + ':' + r.json.status + ':' +
+                (r.json.steps || []).length);
   }
-  t.check(ids.length === 1 && network === false,
-    '7. the lab requires the companion logger and nothing else',
-    ids.join(', '));
-  log.debug('Leaving requires().');
+  t.check(played.join() === 'list-and-read:true:done:2,' +
+    'call-needs-approval:true:done:2,delegate-child:true:done:1,' +
+    'call-outside-delegation:true:done:2,forward-human-token:true:done:1,' +
+    'replay-approval:true:done:3,use-after-revoke:true:done:2',
+    '5a. all seven scripts play', played.join());
+  const wrong = [{ script: 'invented' }, { script: 'constructor' },
+    { script: 'list-and-read', subjectToken: '' },
+    { script: 'list-and-read', tool: 'none' },
+    { script: 'call-outside-delegation' }, { script: 'delegate-child' },
+    { run: 'none' }];
+  const said = [];
+  for (const body of wrong) {
+    const r = await w.run(body);
+    said.push(r.status === HttpStatus.BAD_REQUEST && r.json.ran === false);
+  }
+  said.push((await w.run({ script: 'list-and-read' }, 'nobody')).status ===
+    HttpStatus.BAD_REQUEST);
+  t.check(said.every(Boolean), '5b. what cannot be played says so',
+          said.join());
+  const waits = await w.run({ script: 'use-after-revoke' });
+  const both = await Promise.all([w.run({ run: waits.json.run }),
+    w.run({ run: waits.json.run })]);
+  t.check(both.filter(function (one) {
+    return one.json.ran;
+  }).length === 1, '5c. a waiting run goes on once, of two at once');
+  const mine = await w.run({ script: 'use-after-revoke' });
+  t.check((await w.run({ run: mine.json.run }, 'helper')).status ===
+    HttpStatus.BAD_REQUEST, '5d. and not by another agent');
+  const direct = w.realm.agent(GATEWAY);
+  const task = await w.at('/a2a/tasks', { tool: 'notes.read' },
+    { authorization: 'Bearer ' + direct });
+  t.check(task.status === HttpStatus.UNAUTHORIZED &&
+    task.json.reason === 'not-handed-on',
+    '5e. a task is taken only from another agent', task.text);
+  log.debug('Leaving scripts().');
 }
 
-function run(t) {
+async function shapes(t, w) {
+  log.debug('Entering shapes().');
+  const token = w.realm.agent(GATEWAY);
+  const init = await w.mcp(token, 'initialize');
+  const none = await w.mcp('', 'initialize');
+  const person = await w.mcp(w.realm.sign({ aud: GATEWAY }), 'tools/list');
+  const odd = await w.mcp(token, 'tools/rename');
+  const lost = await w.mcp(token, 'tools/call', { name: 'none' });
+  const text = await w.at('/mcp', 'not json');
+  const note = await w.at('/mcp', { jsonrpc: '2.0',
+    method: 'notifications/initialized' }, { authorization: 'Bearer ' +
+    token });
+  t.check(init.json.result.capabilities.tools &&
+    none.status === HttpStatus.UNAUTHORIZED &&
+    /Bearer/.test(none.headers.get('www-authenticate')) &&
+    person.json.error.data.reason === 'not-an-agent' &&
+    odd.json.error.code === -32601 && lost.json.error.code === -32602 &&
+    text.json.error.code === -32700 && note.status === HttpStatus.ACCEPTED,
+    '6a. MCP over HTTP', [init, none, person, odd, lost, text, note].map(
+      function (one) {
+        return one.status + one.text;
+      }).join());
+  const ask = function (value, name) {
+    log.debug('Entering ask().');
+    log.debug('Leaving ask().');
+    return w.at('/ext-authz', { method: 'tools/call',
+      params: { name: name } }, { authorization: 'Bearer ' + value });
+  };
+  const yes = await ask(token, 'notes.read');
+  const unknown = await ask(token, 'none');
+  const nobody = await ask('x', 'notes.read');
+  w.realm.answer = function () {
+    return { decision: false };
+  };
+  const no = await ask(token, 'notes.read');
+  w.realm.reset();
+  t.check([yes, unknown, nobody, no].map(function (one) {
+    return one.status;
+  }).join() === '200,403,401,403',
+  '6b. another gateway gets the realm\'s answer');
+  const model = await w.at('/llm/v1/chat/completions', { model: 'm',
+    tools: [{ type: 'function', function: { name: 'notes.read' } }] });
+  const idle = await w.at('/llm/v1/chat/completions', {});
+  t.check(model.json.choices[0].message.tool_calls[0].function.name ===
+    'notes.read' && idle.json.choices[0].finish_reason === 'stop',
+    '6c. the model calls the tool it is offered', model.text);
+  const page = await w.at('/');
+  t.check(page.status === HttpStatus.OK && !/<script/i.test(page.text) &&
+    page.text.indexOf('forward-human-token') > 0,
+    '6d. a page without a script says what there is');
+  log.debug('Leaving shapes().');
+}
+
+async function bounds(t, w) {
+  log.debug('Entering bounds().');
+  const all = (await w.at('/_calls')).text;
+  t.check(all.indexOf('eyJ') < 0 && all.indexOf('bearerHash') > 0,
+    '7a. the call log holds hashes and no token');
+  await w.setup({ lab: 'second' });
+  const second = await w.at('/labs/second/_calls');
+  t.check(second.json.calls.length === 0 && (await w.at('/_calls')).json.calls
+    .length > 0, '7b. a second lab has its own log', second.text);
+  const lab = w.lab.labs.get('second');
+  for (let i = 0; i <= CompanionProperties.LAB_CALLS; i += 1) {
+    lab.note({ kind: 'n' + i });
+  }
+  t.check(lab.calls.length === CompanionProperties.LAB_CALLS &&
+    lab.calls[0].kind === 'n1', '7c. the log keeps the newest');
+  for (let i = 0; i < CompanionProperties.LABS; i += 1) {
+    await w.setup({ lab: 'l' + i });
+  }
+  t.check(w.lab.labs.size === CompanionProperties.LABS &&
+    !w.lab.labs.has('default') && w.lab.labs.has('l0'),
+    '7d. a new lab replaces the oldest', String(w.lab.labs.size));
+  log.debug('Leaving bounds().');
+}
+
+async function run(t) {
   log.debug('Entering run().');
-  t.check(typeof lab.run === 'function',
-    'the lab exports run');
-  t.log.info('=== 1. an empty script is a refusal ===');
-  empty(t);
-  t.log.info('=== 2. only a fixed script is played ===');
-  unknown(t);
-  t.log.info('=== 3. the safe scripts grant nothing ===');
-  played(t);
-  t.log.info('=== 4. a carried value is not forwarded ===');
-  carried(t);
-  t.log.info('=== 5. the lab is not a server ===');
-  roles(t);
-  t.log.info('=== 6. a run keeps nothing ===');
-  retained(t);
-  t.log.info('=== 7. nothing is dialled ===');
-  requires(t);
+  const w = await world();
+  try {
+    t.log.info('=== 1. setting up ===');
+    await settingUp(t, w);
+    t.log.info('=== 2, 3. the gateway ===');
+    await gateway(t, w);
+    t.log.info('=== 5. the scripts ===');
+    await scripts(t, w);
+    t.log.info('=== 6. the shapes ===');
+    await shapes(t, w);
+    t.log.info('=== 4. the tool ===');
+    await tool(t, w);
+    t.log.info('=== 7. the bounds ===');
+    await bounds(t, w);
+  } finally {
+    w.server.close();
+    w.realm.server.close();
+  }
   log.debug('Leaving run().');
 }
 
 module.exports = {
   name: 'agent_lab',
-  describe: 'Companion agent lab (#3028): fixed scripts grant ' +
-    'nothing, a human token is refused at the tool, and a ' +
-    'caller-supplied token is not forwarded',
+  describe: 'the companion\'s agent lab (#3028): the gateway asks the realm ' +
+    'and remembers nothing, a tool takes its own token once, and seven ' +
+    'scripts play',
   run: run
 };

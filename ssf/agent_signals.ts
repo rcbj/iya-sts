@@ -299,6 +299,7 @@ class AgentSignals {
   emit(event: AgentEvent): void {
     const { log } = this.deps;
     log.debug("Entering AgentSignals.emit().");
+    require('../common/agent_correlation').signalled(event);
     void this.announce(event);
     log.debug("Leaving AgentSignals.emit().");
   }

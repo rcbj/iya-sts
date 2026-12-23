@@ -250,6 +250,23 @@ const SOURCES: &[Source] = &[
         "the XACML decision refuses (Deny, or NotApplicable or \
          Indeterminate under the bias)",
         Live("policy-denied")),
+    row(403, "STS-XPEP-0148", "agent_edge.rs agent_refusal()",
+        "the service refuses the AI agent that acts", Live("agent-refused")),
+    row(403, "STS-XPEP-0149", "agent_edge.rs agent_refusal()",
+        "the credential says an AI agent acts and the service knows none",
+        Live("agent-unknown")),
+    failed("STS-XPEP-0056", "agent_edge.rs agent_refusal()",
+        "the service does not let this PEP ask about an AI agent",
+        Live("agent-not-admitted")),
+    failed("STS-XPEP-0055", "agent_edge.rs agent_refusal()",
+        "the service did not answer about an AI agent in time",
+        Envelope("the harness's mock service answers at once")),
+    failed("STS-XPEP-0057", "agent_edge.rs agent_refusal()",
+        "the service answered an error about an AI agent",
+        Envelope("the harness's mock service answers none")),
+    failed("STS-XPEP-0058", "agent_edge.rs agent_refusal()",
+        "the service answered no decision about an AI agent",
+        Envelope("the harness's mock service always decides")),
     row(403, "STS-XPEP-0116", "proxy.rs answer_noted()",
         "a deny-all route (methods empty)", Live("deny-all")),
     row(403, "STS-XPEP-0095", "proxy_auth.rs identity()",
@@ -292,8 +309,18 @@ const SOURCES: &[Source] = &[
 /// `no_session()`'s `code` is 0084 when the session ended and 0081 when
 /// there was none; `jwt.rs`'s `confirmation_problem()` hands
 /// `Refusal::token()` its codes (read from that function below).
-const DYNAMIC_PAIRS: &[(u16, &str)] =
-    &[(401, "STS-XPEP-0081"), (401, "STS-XPEP-0084")];
+const DYNAMIC_PAIRS: &[(u16, &str)] = &[
+    (401, "STS-XPEP-0081"),
+    (401, "STS-XPEP-0084"),
+    // `agent_refusal()`'s: its own two, and what `forwarded_result()` says
+    // of a service that did not decide (#3028).
+    (403, "STS-XPEP-0055"),
+    (403, "STS-XPEP-0056"),
+    (403, "STS-XPEP-0057"),
+    (403, "STS-XPEP-0058"),
+    (403, "STS-XPEP-0148"),
+    (403, "STS-XPEP-0149"),
+];
 
 /// The constructions whose status or code is a variable, by file and
 /// argument text, and how many of each: each is argued in `DYNAMIC_PAIRS`
@@ -307,6 +334,9 @@ const DYNAMIC_SITES: &[(&str, &str, usize)] = &[
     ("proxy_auth.rs", "code", 2),
     // `no_session()`, and `callback()`'s `refused` closure.
     ("proxy.rs", "401, code", 2),
+    // `answer_noted()`'s refusal of an AI agent, by whether it is a failure.
+    ("proxy.rs", "403, agent.code", 1),
+    ("proxy.rs", "agent.code", 1),
     // `accounts()`'s `refuse` closure.
     ("proxy.rs", "status, code", 1),
 ];
@@ -820,7 +850,7 @@ fn dead_port() -> u16 {
 impl Harness {
     /// The harness's configuration with `edit`, received as a pull and
     /// reconciled.
-    async fn reconfigure(&self, edit: impl FnOnce(&mut Value)) {
+    pub(super) async fn reconfigure(&self, edit: impl FnOnce(&mut Value)) {
         let cert =
             String::from_utf8(self.saml_signer.1.to_pem().unwrap()).unwrap();
         let mut doc =
@@ -1077,6 +1107,16 @@ async fn trigger(case: &str, html: bool) -> (Harness, reqwest::Response) {
         }
         "policy-denied" => {
             accept(h.get("/api/x").basic_auth("mallory", Some("right")), html)
+        }
+        "agent-refused" | "agent-unknown" | "agent-not-admitted" => {
+            let mut claims = h.claims();
+            claims["sts_agent"] = json!(match case {
+                "agent-refused" => "refused-bot",
+                "agent-unknown" => "nobody-knows",
+                _ => "unadmitted",
+            });
+            let token = h.token(claims);
+            accept(h.get("/api/x").bearer_auth(token), html)
         }
         "deny-all" => {
             accept(h.get("/closed/x").basic_auth(alice.0, alice.1), html)

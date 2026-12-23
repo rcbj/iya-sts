@@ -179,12 +179,12 @@ pub struct Caller {
 
 /// One evaluation's result.
 #[derive(Debug, Clone, PartialEq)]
-struct ItemResult {
+pub(crate) struct ItemResult {
     status: u16,
-    decision: bool,
-    context: Option<Value>,
-    error: Option<(u16, String)>,
-    code: &'static str,
+    pub(crate) decision: bool,
+    pub(crate) context: Option<Value>,
+    pub(crate) error: Option<(u16, String)>,
+    pub(crate) code: &'static str,
 }
 
 impl ItemResult {
@@ -528,7 +528,10 @@ pub fn forwarded_body(body: &Value, application: &str) -> Value {
         let context = map
             .entry("context")
             .or_insert_with(|| Value::Object(Map::new()));
-        if let Some(context) = context.as_object_mut() {
+        // `/protected` has none, and leaves it to this PEP's scope.
+        if let Some(context) =
+            context.as_object_mut().filter(|_| !application.is_empty())
+        {
             context.insert("application".into(), json!(application));
         }
     }
@@ -714,7 +717,7 @@ fn forwarded_result(
 /// in the realm the PDP URL names, with `X-Request-ID` when there is one,
 /// bounded by `timeout_ms`, and reads what came back. The body is never
 /// logged: it carries the caller's property values.
-async fn forward_to(
+pub(crate) async fn forward_to(
     client: &PdpClient,
     body: &Value,
     application: &str,
@@ -1577,6 +1580,7 @@ mod tests {
             crl_only: false,
             verifies_client_certificates: true,
             peer: Some(Peer {
+                spiffe_ids: Vec::new(),
                 sha256: sha256.to_string(),
                 subject: "CN=pep".into(),
                 verified,

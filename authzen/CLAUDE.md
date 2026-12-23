@@ -1424,4 +1424,8 @@ agent may do what BOTH allow.
 has an agent (a register that cannot be read is "yes"), and `PEOPLE`, the types
 whose plain id `agentOf()` never reads as a client's. **A new form that names
 an agent in `agentOf()` has to be one the edge forwards**
-(`xacml-pep/CLAUDE.md`, *AN AI AGENT IS FORWARDED TOO*).
+(`xacml-pep/CLAUDE.md`, *AN AI AGENT IS FORWARDED TOO*). Its `/protected` and
+reverse proxy ask here as well, so `agentOf()` reads the names a token and a
+connection give an agent: `urn:sts:client:`, a SPIFFE ID, a certificate's
+fingerprint and an outside workload's issuer and subject. A revoked one
+refuses; it never becomes "not an agent".
