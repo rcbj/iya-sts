@@ -293,6 +293,13 @@ async function reviews(t, k) {
     '4. the first delegation lost an operation', JSON.stringify(kept));
   t.equal(k.delegations.read(second.id).relationship.status, 'revoked',
     '4. and the second ended');
+  // Two that change nothing, so that only the claim tells them apart.
+  const w2 = world.ready(k);
+  const same = await Promise.all([1, 2].map(() => k.agents.act('review',
+    { id: w2.agent.id, answer: 'confirm',
+      delegations: [confirm(w2.relationship)] }, ADMIN)));
+  t.equal(same.map(codeOf).sort().join(), ',STS-AGENT-0723',
+    '4. of two that only confirm at once one is recorded');
   log.debug('Leaving reviews().');
 }
 
