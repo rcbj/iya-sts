@@ -225,13 +225,16 @@ async fn a_product_realm_is_opened_once_and_then_left_alone() {
     assert!(entry(&second, "default", gone).is_some());
     // Nobody may have read it yet.
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
-    second
-        .admin
-        .first
-        .seeder
-        .give_password("default", &name, "Another-Password-1!", false)
-        .unwrap()
-        .unwrap();
+    {
+        let _turn = second.admin.a_turn();
+        second
+            .admin
+            .first
+            .seeder
+            .give_password("default", &name, "Another-Password-1!", false)
+            .unwrap()
+            .unwrap();
+    }
     second.persistence.flush().await.unwrap();
     second.stop().await;
 

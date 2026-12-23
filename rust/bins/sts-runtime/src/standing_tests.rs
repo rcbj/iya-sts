@@ -689,9 +689,10 @@ async fn a_loss_is_told(database: Database) {
     };
     stack.directory.put("default", entry);
     stack.persistence.directory_changed(Some(&dn));
-    assert!(stack.persistence.flush().await.is_err());
+    // Refused here, or where the scheduled flush was first already.
+    let flushed = stack.persistence.flush().await;
     let told = gate.hold(before).await;
-    assert!(told.is_err(), "{database:?}: {told:?}");
+    assert!(told.is_err(), "{database:?}: {told:?}, {flushed:?}");
     // A request that began since lost nothing.
     let before = gate.mark();
     stack.listener_keys.set("standing", json!({ "n": 1 }));
