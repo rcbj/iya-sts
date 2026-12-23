@@ -244,3 +244,20 @@ async fn rust_writes_tokens_node_looks_up() {
     let out = json!({ "realms": [wrote] }).to_string();
     std::fs::write(format!("{dir}/index-interop-rust.json"), out).unwrap();
 }
+
+/// What `ssh_issued.ts`'s `indexBy` and `sortBy` answer for these.
+#[test]
+fn an_ssh_certificate_is_filed_as_node_files_it() {
+    let filed = FILED.iter().find(|(h, ..)| *h == "ssh_user_ca.issued");
+    let (_, by, sort) = filed.unwrap();
+    let mut row = json!({ "ownerSubject": "urn:uuid:1", "keyFingerprint": "F",
+                          "issuedAt": "2026-12-23T00:00:00.000Z",
+                          "revokedAt": "", "entry": "held" });
+    assert_eq!(by(&row, "7"), ["o:urn:uuid:1", "k:F", "e:1"]);
+    assert_eq!(sort.unwrap()(&row, "7"), Some(json!(1_797_984_000_000.0)));
+    row["revokedAt"] = json!("2026-12-23T01:00:00.000Z");
+    row["entry"] = json!("gone");
+    row["issuedAt"] = json!("");
+    assert_eq!(by(&row, "7"), ["o:urn:uuid:1", "k:F", "r:1"]);
+    assert_eq!(sort.unwrap()(&row, "7"), None);
+}

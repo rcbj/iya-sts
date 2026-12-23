@@ -15,7 +15,7 @@ use super::*;
 
 const NODE_DATABASES: [(&str, Database); 2] = [
     ("postgres", Database::Services),
-    ("mariadb", Database::Mariadb),
+    ("mariadb", Database::ServicesMariadb),
 ];
 
 /// A client's own certificate, and its DER.

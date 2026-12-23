@@ -33,6 +33,8 @@ pub enum Database {
     /// PostgreSQL, empty and with nobody connected: a template each test of
     /// a restart copies for itself.
     Seed,
+    /// MariaDB for the tests of two whole services, as [`Database::Services`].
+    ServicesMariadb,
     /// MariaDB, where each test of a restart makes a database of its own.
     SeedMariadb,
 }
@@ -46,6 +48,7 @@ impl Database {
             Database::Gnap => "STS_TEST_GNAP_DATABASE_URL",
             Database::Federation => "STS_TEST_FEDERATION_DATABASE_URL",
             Database::Seed => "STS_TEST_SEED_DATABASE_URL",
+            Database::ServicesMariadb => "STS_TEST_SERVICES_MARIADB_URL",
             Database::SeedMariadb => "STS_TEST_SEED_MARIADB_URL",
         }
     }
