@@ -276,11 +276,12 @@ async function firstUse() {
       Object.assign({}, body, more), headers);
   };
   const weak = await writeOnly();
-  await kit.refusedAs(BASE, 'STS-AGENT-0611', function () {
+  // The API's gate refuses it before the access-control policy is asked,
+  // which refuses it too: STS-AGENT-0611, `tests/agent_admin_policy.js`.
+  await kit.refusedAs(BASE, 'STS-API-0138', function () {
     return register({}, weak);
   }, function (r) {
-    return [HttpStatus.FORBIDDEN, HttpStatus.BAD_REQUEST]
-      .indexOf(r.status) >= 0 && r.json.ok === false;
+    return r.status === HttpStatus.FORBIDDEN && !r.json.platform;
   });
   job.check('8. an administrator who is no Security Administrator ' +
     'registers no platform', function () {});
