@@ -17,8 +17,8 @@
 //! A port of jsonld.js rather than a crate, for two reasons. The bytes that
 //! are signed have to be the ones Node signs, down to how a number is
 //! written and which of a processor's choices its library makes; and a
-//! hostile document has to be bounded ([`Work`]), where the crates run
-//! until they finish.
+//! hostile document has to be bounded, so the work one may cost is counted
+//! ([`Work`]).
 
 pub mod contexts;
 
