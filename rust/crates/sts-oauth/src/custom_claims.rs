@@ -34,6 +34,9 @@ pub struct ResourceLayer {
 pub trait CustomClaims: Send + Sync {
     /// `stats.jwtClaims(set, context)`.
     fn jwt_claims(&self, set: &str, context: &Json) -> Map<String, Json>;
+    /// `stats.samlAttributes(set, context)`: rows of `name` and `value` or
+    /// `values`, with a `nameFormat` or a `namespace` by the set.
+    fn saml_attributes(&self, set: &str, context: &Json) -> Vec<Json>;
     /// `stats.applyClaimRelease(claims, context, what)`: what a federation
     /// partner is not released is taken out.
     fn release(

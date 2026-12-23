@@ -106,6 +106,8 @@ pub struct Stack {
     pub authn_routes: axum::Router,
     /// The authorization server (`9`, #444 phase 5).
     pub oauth: Arc<crate::oauth::OAuthStack>,
+    /// The protocol-independent sign-out.
+    pub logout: Arc<sts_logout::Logout>,
     /// What may be issued, to whom, for which application.
     pub(crate) policies: Arc<crate::family_kerberos::policy::Policies>,
     /// Certificate enrollment's stores (#444 phase 6): ACME, EST's nonces
@@ -963,7 +965,11 @@ impl Stack {
                 }),
             ));
         let identity_rows = identities.users();
-        let refresh_settings = settings.clone();
+        // The register of applications, which is made further down.
+        let clients_say: Arc<
+            OnceLock<Arc<sts_registers::applications::ApplicationRegistry>>,
+        > = Arc::default();
+        let of_client = clients_say.clone();
         // What a realm's credentials assert, which a new person is given;
         // who else holds something in a person's name; and who hears of a
         // changed credential. A slot left empty is named at the start.
@@ -992,10 +998,13 @@ impl Stack {
             Arc::new(sts_oauth::minted::SessionTokens {
                 inner: Some(funnel),
                 register: tokens.clone(),
-                revoke_refresh_on_logout: Arc::new(move |_client: &str| {
-                    refresh_settings
-                        .value_of("oauth2.revokeRefreshOnLogout")
-                        .as_bool()
+                // An application's own `oauthRevokeRefreshOnLogout`, else
+                // the setting; revoked where nobody can be asked.
+                revoke_refresh_on_logout: Arc::new(move |client: &str| {
+                    let key = "oauth2.revokeRefreshOnLogout";
+                    of_client.get().is_none_or(|apps| {
+                        apps.setting_for(client, key) == json!(true)
+                    })
                 }),
                 now_ms: Arc::new(|| chrono::Utc::now().timestamp_millis()),
             });
@@ -1215,6 +1224,7 @@ impl Stack {
             oauth.channels.back.clone();
         told.set(&back);
         let logout_saml2 = Arc::new(sts_logout::wiring::Saml2Slot::default());
+        let logout_wsfed = Arc::new(sts_logout::wiring::WsFedSlot::default());
         let logout_federation =
             Arc::new(sts_logout::wiring::FederationSlot::default());
         let logout_wallet = Arc::new(sts_logout::wiring::Oid4vcSlot::default());
@@ -1232,6 +1242,7 @@ impl Stack {
                 surfaces: surfaces.clone(),
                 channels: oauth.channels.clone(),
                 saml2: logout_saml2.clone(),
+                wsfed: logout_wsfed.clone(),
                 federation: logout_federation.clone(),
                 artifacts: artifacts.clone(),
                 wallet: logout_wallet.clone(),
@@ -1287,6 +1298,12 @@ impl Stack {
         );
         let authn_routes = authn_routes.merge(admin.router());
         let admin_stack = admin;
+        if clients_say
+            .set(admin_stack.registers.applications.clone())
+            .is_err()
+        {
+            tracing::debug!("the register of applications was named already");
+        }
         // The address a surface is reached at, on its own client's entry.
         callbacks.over(
             crate::family::Door::new(
@@ -1346,6 +1363,7 @@ impl Stack {
             records: records.clone(),
             logout: logout.logout.clone(),
             logout_saml2,
+            logout_wsfed,
             logout_federation: logout_federation.clone(),
             artifacts: artifacts.clone(),
             logout_wallet,
@@ -1433,6 +1451,7 @@ impl Stack {
             binding,
             authn_routes,
             oauth,
+            logout: logout.logout.clone(),
             policies,
             enroll,
             claims: enroll_claims,

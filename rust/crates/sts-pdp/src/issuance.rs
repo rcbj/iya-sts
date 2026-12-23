@@ -46,20 +46,65 @@ pub mod kind {
     pub const ACCOUNT: &str = "create-account";
 }
 
-/// `KINDS`.
-pub const KINDS: [&str; 11] = [
-    kind::SESSION,
-    kind::ACCESS_TOKEN,
-    kind::ID_TOKEN,
-    kind::REFRESH_TOKEN,
-    kind::AUTHORIZATION_CODE,
-    kind::SAML_ASSERTION,
-    kind::WSFED_TOKEN,
-    kind::WSTRUST_TOKEN,
-    kind::KERBEROS_TICKET,
-    kind::CERTIFICATE,
-    kind::ACCOUNT,
-];
+/// One of [`kind`]'s names. The gate takes this and not a text: how a
+/// person signed in is asked only for the kinds a browser is given, so a
+/// question under a name the gate does not know would pass all of those
+/// rules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Session,
+    AccessToken,
+    IdToken,
+    RefreshToken,
+    AuthorizationCode,
+    SamlAssertion,
+    WsFedToken,
+    WsTrustToken,
+    KerberosTicket,
+    Certificate,
+    Account,
+}
+
+impl Kind {
+    /// `KINDS`.
+    pub const ALL: [Kind; 11] = [
+        Kind::Session,
+        Kind::AccessToken,
+        Kind::IdToken,
+        Kind::RefreshToken,
+        Kind::AuthorizationCode,
+        Kind::SamlAssertion,
+        Kind::WsFedToken,
+        Kind::WsTrustToken,
+        Kind::KerberosTicket,
+        Kind::Certificate,
+        Kind::Account,
+    ];
+
+    /// Its name in a question and in a policy.
+    // A hot path, one match: no span.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Kind::Session => kind::SESSION,
+            Kind::AccessToken => kind::ACCESS_TOKEN,
+            Kind::IdToken => kind::ID_TOKEN,
+            Kind::RefreshToken => kind::REFRESH_TOKEN,
+            Kind::AuthorizationCode => kind::AUTHORIZATION_CODE,
+            Kind::SamlAssertion => kind::SAML_ASSERTION,
+            Kind::WsFedToken => kind::WSFED_TOKEN,
+            Kind::WsTrustToken => kind::WSTRUST_TOKEN,
+            Kind::KerberosTicket => kind::KERBEROS_TICKET,
+            Kind::Certificate => kind::CERTIFICATE,
+            Kind::Account => kind::ACCOUNT,
+        }
+    }
+
+    /// The kind a text names, for a question that crossed a crate as JSON.
+    // A hot path, one search: no span.
+    pub fn named(name: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|one| one.name() == name)
+    }
+}
 
 /// `BROWSER_KINDS`: what a person at a browser is given, which is where how
 /// they signed in can be asked about.
@@ -397,9 +442,15 @@ impl IssuanceGate {
         is_true(Some(&self.environment.value(realm, key)))
     }
 
-    /// `check(request)`.
+    /// `check(request)`, `asked` as Node's callers write it but for its
+    /// `kind`, which is given by itself.
     #[tracing::instrument(level = "debug", skip(self, asked))]
-    pub fn check(&self, realm: &str, asked: &Value) -> Answer {
+    pub fn check(&self, realm: &str, kind: Kind, asked: &Value) -> Answer {
+        let mut asked = asked.clone();
+        if let Some(members) = asked.as_object_mut() {
+            members.insert("kind".to_string(), json!(kind.name()));
+        }
+        let asked = &asked;
         let what = js::text_or(get(asked, "kind"), "issuance");
         let retiring = absent("retiring_realm", self.facts.retiring(realm));
         if let Some(why) = retiring {
