@@ -39,6 +39,87 @@ class AgentApprovalPages {
   static readonly NOTICES = kit.BASE + '/agent-notifications';
 
   /**
+   * One answer's button. The request is named, and the person is not.
+   *
+   * @param action - `approve` or `deny`
+   * @param id - the request
+   * @param label - the button's label, as HTML
+   * @returns the HTML
+   */
+  static button(action: string, id: string, label: string): string {
+    return '<form method="post" action="' + AgentApprovalPages.TASKS +
+      '" class="inline-form">' +
+      '<input type="hidden" name="action" value="' + action + '">' +
+      '<input type="hidden" name="id" value="' + kit.esc(id) + '">' +
+      '<button type="submit"' +
+      (action === 'deny' ? ' class="danger"' : '') +
+      ' data-act="' + action + '">' + label + '</button></form> ';
+  }
+
+  /**
+   * One transaction: exactly what an approval of it covers.
+   *
+   * @param row - the request
+   * @param t - the translator
+   * @returns the HTML
+   */
+  static task(row: Json, t: Json): string {
+    const line = function (name: string, value: Json): string {
+      const text = Array.isArray(value) ? value.join(', ') : value;
+      return '<tr><th>' + t.html('portalAgents.approvals.' + name) +
+        '</th><td data-field="' + name + '">' + kit.esc(text || '') +
+        '</td></tr>';
+    };
+    const waiting = row.state === 'pending';
+    return '<div class="card agent-approval" data-id="' + kit.esc(row.id) +
+      '"><h3>' + t.html('portalAgents.approvals.pay', {
+        amount: row.amount, currency: row.currency, payee: row.payee }) +
+      '</h3><table>' +
+      line('payment', row.paymentId) +
+      line('agent', row.agentName
+        ? row.agentName + ' (' + row.agentId + ')' : row.agentId) +
+      line('for', row.subject) + line('scopes', row.scopes) +
+      line('where', row.audiences) + line('delegation', row.relationshipId) +
+      line('session', row.sessionId) +
+      line('risk', t.text('portalAgents.approvals.riskLevel',
+        { level: String(row.risk || '') })) +
+      line('when', t.date(Date.parse(row.at))) +
+      line('expires', t.date(Date.parse(row.expiresAt))) + '</table>' +
+      (waiting ? '' : '<p class="sub">' +
+        t.html('portalAgents.approvals.waitingForAgent',
+          { by: row.answeredBy }) + '</p>') +
+      (waiting && row.approval === 'webauthn' ? '<p class="sub">' +
+        t.html('portalAgents.approvals.needsPasskey') + '</p>' : '') +
+      (waiting ? AgentApprovalPages.button('approve', row.id,
+        t.html('portalAgents.approvals.approve')) : '') +
+      AgentApprovalPages.button('deny', row.id, waiting
+        ? t.html('portalAgents.approvals.deny')
+        : t.html('portalAgents.approvals.withdraw')) + '</div>';
+  }
+
+  /**
+   * The transactions that wait for this person, and the pager.
+   *
+   * @param view - `{ kind, rows, paging }`
+   * @param ctx - the render context
+   * @returns the HTML
+   */
+  static tasks(view: Json, ctx: Json): string {
+    const t = ctx.t;
+    const rows: Json[] = (view && view.rows) || [];
+    return '<div class="card"><h2>' +
+      t.html('portalAgents.approvals.heading') + '</h2><p class="sub">' +
+      t.html('portalAgents.approvals.lead') + '</p>' +
+      (rows.length ? '' : '<p class="sub">' +
+        t.html('portalAgents.approvals.empty') + '</p>') + '</div>' +
+      rows.map(function (row: Json): string {
+        return AgentApprovalPages.task(row, t);
+      }).join('') +
+      kit.pageNav(AgentApprovalPages.TASKS, ctx.query || {},
+        view && view.paging, 'page', t, true);
+  }
+
+  /**
    * One list: a table of the rows on this page, and the pager.
    *
    * @param view - `{ kind, rows, paging }`
@@ -46,6 +127,9 @@ class AgentApprovalPages {
    * @returns the HTML
    */
   static render(view: Json, ctx: Json): string {
+    if (!view || view.kind !== 'notices') {
+      return AgentApprovalPages.tasks(view, ctx);
+    }
     const kind = view && view.kind === 'notices' ? 'notices' : 'tasks';
     const path = kind === 'notices' ? AgentApprovalPages.NOTICES
                                      : AgentApprovalPages.TASKS;

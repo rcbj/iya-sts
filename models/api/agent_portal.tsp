@@ -32,6 +32,34 @@ model AgentPortalTaskRow {
   `at`?: string;
 }
 
+@js(#{`description`:"One transaction an agent asks this person to approve."})
+model AgentPortalApprovalRow {
+  `id`?: string;
+  @js(#{`description`:"`approved` is an approval the agent has not used yet, which can be withdrawn."})
+  `state`?: "pending" | "approved";
+  `agentId`?: string;
+  `agentName`?: string;
+  @js(#{`description`:"The delegation the agent acts on."})
+  `relationshipId`?: string;
+  @js(#{`description`:"The agent's execution session."})
+  `sessionId`?: string;
+  @js(#{`description`:"Whom the agent acts for, as the delegation names them."})
+  `subject`?: string;
+  @js(#{`description`:"`webauthn` needs a passkey or a security key."})
+  `approval`?: "ciba" | "webauthn";
+  `paymentId`?: string;
+  `payee`?: string;
+  @js(#{`description`:"A decimal number as text, exactly as it is approved."})
+  `amount`?: string;
+  `currency`?: string;
+  `scopes`?: string[];
+  `audiences`?: string[];
+  `risk`?: string;
+  `answeredBy`?: string;
+  `at`?: string;
+  `expiresAt`?: string;
+}
+
 @js(#{`description`:"One agent host as the portal draws it."})
 model AgentPortalHost {
   `id`?: string;
@@ -46,7 +74,7 @@ model AgentPortalHost {
 
 model AgentPortalTaskList {
   `kind`?: "tasks";
-  `rows`?: AgentPortalTaskRow[];
+  `rows`?: AgentPortalApprovalRow[];
   `paging`?: AgentPortalPaging;
 }
 
@@ -155,7 +183,7 @@ model AgentPortalDelegationChanged {
     `operationId`:"getAgentApprovalTasks",
     `tags`:#["Approval tasks"],
     `summary`:"Approval tasks waiting for you",
-    `description`:"One page (`paging`, moved by `page`) of the approval tasks for the access token's subject. Twenty rows, the same size as Resources I own. The query does not name a person.\n\nThe door of the portal's `GET /portal/agent-approvals`.",
+    `description`:"One page (`paging`, moved by `page`) of the transactions agents have asked the access token's subject to approve: the agent, the delegation, the session, the payment, the payee, the amount and what the token would allow. Twenty rows. The query does not name a person.\n\nThe door of the portal's `GET /portal/agent-approvals`.",
     `parameters`:#[
       #{
         `name`:"page",
@@ -204,6 +232,84 @@ op getAgentApprovalTasks(
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/403/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4
+): void;
+
+@transactionProtection(#{
+  `type`: "api",
+  `bind`: #["realm", "client", "subject", "operation", "session"],
+  `resourceFrom`: "",
+  `exception`: false,
+  `reason`: ""
+})
+@endpoint("/account-api/agent-approvals",
+  "post",
+  #{
+    `operationId`:"answerAgentApproval",
+    `tags`:#["Approval tasks"],
+    `summary`:"Approves or denies one agent transaction",
+    `description`:"`id` is a request from the list. `approve` needs a recent sign-in, and one with a passkey or a security key where the delegation asks for it; otherwise the answer is 403 with `stepUp`. `deny` needs neither, and on a request that was approved and not used it withdraws the approval. The first answer counts, and an agent's own token is refused.\n\nThe door of the portal's `POST /portal/agent-approvals`.",
+    `parameters`:#[
+
+    ],
+    `responses`:#{
+      `200`:#{
+        `description`:"Recorded.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The request did not validate, no such request waits for this person, or it was answered or has ended.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `401`:#{
+        `description`:"No access token, or one that does not verify.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The token is an agent's, or does not carry `account:manage`, or the approval needs a stronger or more recent sign-in, which `stepUp` names.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"Whether the request had already been answered could not be asked, so nothing was recorded. Try again after `Retry-After`.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `security`:#[#{`portal`:#["account:manage"]}],
+    `x-access`:"person",
+    `x-mirrors`:"POST /portal/agent-approvals",
+    `requestBody`:#{
+      `required`:true,
+      `content`:#{`application/json`:#{`schema`:null,`example`:#{`action`:"deny",`id`:"no-such-request"}}}
+    }
+  })
+op answerAgentApproval(
+  `requestBody/content/application~1json/schema`: {
+    `action`: "approve" | "deny";
+    @js(#{`description`:"The request's id.",`maxLength`:64})
+    `id`: string;
+  },
+  `responses/200/content/application~1json/schema`: WithOkMessageGo,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/400/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/401/content/application~1json/schema`: WithOkErrorsErrorEtc4,
+  `responses/403/content/application~1json/schema`: {
+    `ok`: boolean;
+    `errors`: (string)[];
+    `error`?: string;
+    `stepUp`?: WithAcrValuesPromptMaxAge
+  },
+  @js(#{
+    `description`:"A refusal or a failure, in English. No error code is ever in it."
+  }) `responses/503/content/application~1json/schema`: WithOkErrorsErrorEtc4,
   @js(#{
     `description`:"A refusal or a failure, in English. No error code is ever in it."
   }) `responses/default/content/application~1json/schema`: WithOkErrorsErrorEtc4

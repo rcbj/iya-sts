@@ -25983,29 +25983,29 @@ const CODES = [
     summary: 'An approval was refused because a required field was ' +
       'missing, the expiry is not an instant, the approval was already ' +
       'asked, the list is full, or no approval has that id (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0136',
     summary: 'A redeem was refused because the presented approval does ' +
       'not match the transaction. A missing field is not filled from ' +
       'the stored row (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0137',
     summary: 'A redeem was refused because the approval was already ' +
       'spent, or the single-use claim could not confirm it unused ' +
       '(#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0138',
     summary: 'A redeem was refused because the approval has expired ' +
       '(#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0139',
     summary: 'A redeem was refused because the approval was rejected ' +
       '(#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0140',
     summary: 'A redeem was refused because the approver is the agent ' +
       '(#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0150',
     summary: 'A risk fact was refused because the subject was not named ' +
       '(#3028).',
@@ -26043,7 +26043,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0200',
     summary: 'The approval requires a WebAuthn authentication (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0201',
     summary: 'Standing approval is off (#3028).',
     spec: '' },
@@ -26480,6 +26480,77 @@ const CODES = [
       'may not use: the delegator holds none of the roles the application ' +
       'behind it requires, or in product mode no application registers it ' +
       '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0490',
+    summary: 'An agent\'s token request was refused because its ' +
+      'delegation requires an approval and it named no complete ' +
+      'transaction, or named one where none can be approved ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0491',
+    summary: 'An agent\'s token request was refused because the payment ' +
+      'it names was already asked about with another amount, ' +
+      'payee, currency, session, scope or audience (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0492',
+    summary: 'An agent\'s token request waits: nobody has answered the ' +
+      'approval of its transaction yet (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0493',
+    summary: 'An agent\'s token request was refused because a person ' +
+      'denied its transaction, or withdrew the approval (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0494',
+    summary: 'An agent\'s transaction was refused, or could not be ' +
+      'answered, because its approval request expired (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0495',
+    summary: 'An agent\'s token request was refused because the approval ' +
+      'of its transaction was already spent, at this node or ' +
+      'another (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0496',
+    summary: 'An agent\'s token request was refused because the claim ' +
+      'store could not say whether the approval was already spent ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0497',
+    summary: 'An agent\'s transaction was refused because there is nobody ' +
+      'to approve it: no person made the delegation or sponsors ' +
+      'it, and no group with a reachable member does (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0498',
+    summary: 'An agent\'s transaction was refused because as many ' +
+      'requests of its delegation as may wait are waiting already ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0499',
+    summary: 'An answer to an agent\'s transaction was refused: no such ' +
+      'request waits for the signed-in person, or they are no ' +
+      'longer one of its approvers (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0500',
+    summary: 'An answer to an agent\'s transaction was refused because it ' +
+      'was already answered, at this node or another (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0501',
+    summary: 'An answer to an agent\'s transaction could not be recorded ' +
+      'because the claim store could not be asked (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0502',
+    summary: 'An approval of an agent\'s transaction was refused because ' +
+      'its delegation, its agent or its execution session has ' +
+      'ended (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0503',
+    summary: 'An approval of an agent\'s transaction was refused because ' +
+      'the session did not prove the authentication the ' +
+      'delegation asks for, or not recently enough (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0504',
+    summary: 'An answer to an agent\'s transaction was refused because ' +
+      'the access token was issued to an agent\'s own OAuth ' +
+      'client, or the register could not say (#3028).',
     spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',

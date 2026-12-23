@@ -36,9 +36,9 @@ const ldap = require('../ldap/ldap_server');
 const workload = require('../oauth-oidc/agent_workload_grant');
 const delegations = require('../common/agent_delegations');
 const holds = require('../common/agent_holds');
+const sessions = require('../common/agent_sessions');
 const hosts = require('../common/agent_hosts');
 const approvals = require('../common/agent_approvals');
-const claims = require('../cluster/cluster_claims');
 const authzen = require('../authzen/authzen');
 const errorCodes = require('../common/error_codes');
 
@@ -108,16 +108,6 @@ function expectHold(t, result, code, sentence, what) {
 
 // Redeem returns the hold refusal itself. It has no applies field.
 // The grant door is the one that sets applies.
-function expectRedeem(t, result, code, sentence, what) {
-  log.debug('Entering expectRedeem().');
-  const errors = result && result.errors;
-  t.check(codeOf(result) === code && result && result.ok === false &&
-    errors && errors.length === 1 && errors[0] === sentence &&
-    clean(result) && result.applies !== true,
-    what, JSON.stringify(result));
-  log.debug('Leaving expectRedeem().');
-}
-
 function grantRefusal(t, result, code, sentence, what) {
   log.debug('Entering grantRefusal().');
   t.check(result && result.applies === true && result.refused === true &&
@@ -318,49 +308,42 @@ function pureOf(relationship) {
   return issued;
 }
 
-async function redeemOf(t, hostId) {
-  log.debug('Entering redeemOf().');
-  const body = {
-    approvalId: 'hold-3028-approval',
-    delegator: PERSON,
-    agentId: AGENT,
-    relationshipId: 'rel-hold-3028',
-    paymentId: 'payment-hold-3028',
-    amount: 400,
-    payee: 'contractor',
-    expiresAt: FUTURE,
-    approver: SPONSOR,
-    relationship: {
-      delegator: PERSON,
-      delegate: AGENT,
-      status: 'active',
-      expiresAt: FUTURE
-    }
+// The real approval, with the hold as what the exchange asks at the spend.
+async function approvalOf(t, relationship, hostId) {
+  log.debug('Entering approvalOf().');
+  const away = hosts.create(admin(), { displayName: 'A third gateway',
+    owners: [PERSON], clientId: 'hold3028-third' }).host.id;
+  const opened = sessions.open({ agentId: AGENT, audience: PAY,
+    delegationId: relationship.id });
+  t.check(opened && opened.ok === true, 'the agent has a session',
+    JSON.stringify(opened));
+  const settle = function (at) {
+    return approvals.settle({ agentId: AGENT,
+      sessionId: opened.session.id,
+      relationshipId: relationship.id, scopes: [READ], audiences: [PAY],
+      transaction: { payment_id: 'hold-3028', payee: 'Contractor',
+                     amount: '400.00', currency: 'USD' },
+      approval: 'ciba', subject: PERSON, risk: 'LOW',
+      refusal: function () {
+        return renewal.hold(AGENT, relationship.id, at);
+      } });
   };
-  const asked = approvals.ask(body);
-  t.check(asked && asked.ok === true && clean(asked),
-    'the agent approval is stored', JSON.stringify(asked));
-  if (!asked || asked.ok !== true) {
-    log.debug('Leaving redeemOf().');
-    return;
-  }
-  const presented = Object.assign({}, body, {
-    hostId: hostId,
-    host: hostId,
-    hosts: [{ id: hostId }]
-  });
-  const result = await approvals.redeem(presented);
-  expectRedeem(t, result, NO_HOST, NAME_HOST,
-    'an agent redeem with no server host is refused');
-  const claimed = await claims.claim({
-    scope: 'agent-approval',
-    value: body.approvalId,
-    ttlMs: 60000
-  });
-  t.check(claimed && claimed.ok === true,
-    'the refused redeem did not spend the approval',
-    JSON.stringify(claimed));
-  log.debug('Leaving redeemOf().');
+  const asked = await settle(hostId);
+  t.equal(codeOf(asked), 'STS-AGENT-0492', 'the agent waits for approval');
+  const row = approvals.waitingFor('hold3028-alice')[0];
+  const answered = await approvals.answer(row && row.id, 'hold3028-alice',
+    true, {});
+  t.check(answered && answered.ok === true, 'the person it acts for approves',
+    JSON.stringify(answered));
+  t.equal(codeOf(await settle(hostId)), CODE_HELD,
+    'a held agent spends no approval');
+  t.equal(codeOf(await settle('')), NO_HOST,
+    'nor does one whose host is not known');
+  const spent = await settle(away);
+  t.check(spent && spent.ok === true,
+    'and the refusals left it unspent: it is good where nobody is held',
+    JSON.stringify(spent));
+  log.debug('Leaving approvalOf().');
 }
 
 function authzenOf(t) {
@@ -592,14 +575,14 @@ async function run(t) {
   expectHold(t, exchange.evaluate(door(), hostId), CODE_HELD, HELD,
     'a held agent is not issued an exchange');
   perPerson(t, server, hostId);
-  await redeemOf(t, hostId);
+  await approvalOf(t, relationship, hostId);
   authzenOf(t);
   log.debug('Leaving run().');
 }
 
 module.exports = {
   name: 'agent_hold_grant',
-  describe: 'The restriction hold on an agent grant, redeem, and ' +
+  describe: 'The restriction hold on an agent grant, an approval and ' +
     'AuthZEN decision (#3028): a missing host refuses, a body host ' +
     'is ignored, the bound host is used, and a non-agent request ' +
     'is unchanged',
