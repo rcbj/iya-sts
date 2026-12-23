@@ -97,8 +97,7 @@ another one with [GNAP](gnap.md) gets no more than the exchange would have
 given it. When a person approves an agent's own GNAP request, the approval is
 not a delegation either: the token is issued on the person's delegation, or
 not at all. [WS-Trust](ws-trust.md)'s `ActAs` follows the same rule.
-`OnBehalfOf` hides the actor, so it is refused for an agent unless the
-delegation allows impersonation.
+`OnBehalfOf` hides the actor, so it is refused for an agent.
 
 A delegation that requires an approval can be used by a token exchange only.
 
