@@ -88,6 +88,11 @@ function node() {
   const codeOf = require('../common/error_codes').codeOf;
   process.on('message', async function (say) {
     let answer;
+    if (say.act === 'indexed') {
+      process.send({ hosts: hosts.deps.hosts.keys('client:' + say.args[0])
+        .length });
+      return;
+    }
     try {
       const out = await hosts[say.act].apply(hosts, [ADMIN].concat(say.args));
       answer = { ok: out.ok === true, code: codeOf(out) || '',
@@ -150,8 +155,11 @@ async function races(t, a, b) {
   for (let i = 0; i < ROUNDS; i += 1) {
     last = await Promise.all([tell(a, 'createClaimed', body('race-' + i)),
                               tell(b, 'createClaimed', body('race-' + i))]);
-    if (!oneOf(last)) {
-      bad.push(last);
+    // The index every lookup by client reads, over both nodes.
+    const held = await Promise.all([tell(a, 'indexed', 'race-' + i),
+                                    tell(b, 'indexed', 'race-' + i)]);
+    if (!oneOf(last) || held[0].hosts + held[1].hosts !== 1) {
+      bad.push(last.concat(held));
     }
   }
   t.check(!bad.length, 'A. two nodes creating a host for one client at ' +
