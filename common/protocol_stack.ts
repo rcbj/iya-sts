@@ -367,6 +367,8 @@ class ProtocolStack {
     require('./agent_hosts');
     require('./agent_holds');
     require('./agent_evidence_mail');
+    // Why an agent was permitted or refused, for the same reason.
+    require('../xacml/agent_explanations').registerJobs();
     // Their execution sessions, what each exchange is bound to and what
     // happened in each session, for the same reason.
     require('./agent_sessions');
@@ -1941,6 +1943,9 @@ class ProtocolStack {
     this.build('mgmt-api/agent_evidence_api',
                require('../mgmt-api/agent_evidence_api'),
                'AgentEvidenceApi');
+    this.build('mgmt-api/agent_decisions_api',
+               require('../mgmt-api/agent_decisions_api'),
+               'AgentDecisionsApi');
     this.build('mgmt-api/agent_sessions_api',
                require('../mgmt-api/agent_sessions_api'),
                'AgentSessionsApi');

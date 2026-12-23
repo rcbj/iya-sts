@@ -453,9 +453,11 @@ const CELL_MINTED = [
   // A workload-evidence link (#3028) is one person's, mailed and used in
   // the cell that offered it, and its claim is that cell's. A host's
   // sessions are what this cell authenticated, as its other sessions are.
-  // What happened in an execution session names whom it was for.
+  // What happened in an execution session names whom it was for. Why this
+  // cell permitted or refused an agent (#3028) is its own traffic.
   // A transaction waiting for approval names the people asked and a payee,
   // and is answered in the cell that asked.
+  'agents.explanations',
   'agents.evidence', 'agents.hostSessions', 'agents.correlation',
   'agents.approvals',
   'acme.accountKeys', 'acme.accounts', 'acme.authorizations',

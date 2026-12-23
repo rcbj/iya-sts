@@ -122,6 +122,8 @@ interface Evaluation {
   // `authzen_access_request.ts`'s `verify()`, and nothing in it reaches the
   // policy until that found it.
   approval: any;
+  // `context.sts_agent` (#3028), or null.
+  agent?: any;
   attributes: MappedAttribute[];
   supplied: string[];
 }
@@ -262,7 +264,14 @@ class AuthzenMap {
       ? context.approval : null;
     const application: string = context.application !== undefined
       ? context.application : '';
+    // Which delegation, session or transaction of an agent (#3028). It is
+    // `agent_decision.ts`'s to look up, and no policy sees it.
+    const agent: any = context.sts_agent !== undefined
+      ? context.sts_agent : null;
     const supplied = required.slice(0);
+    if (agent) {
+      supplied.push('context.sts_agent');
+    }
     if (application) {
       supplied.push('context.application');
     }
@@ -295,6 +304,7 @@ class AuthzenMap {
                            application: application,
                            supportedObligations: supportedObligations,
                            approval: approval,
+                           agent: agent,
                            attributes: attributes, supplied: supplied } };
   }
 

@@ -16556,6 +16556,15 @@ function listAgentEntries() {
   return out;
 }
 
+// Whether the realm has an agent. The listing is kept until a write under
+// the container.
+function hasAgentEntries() {
+  log.debug('Entering hasAgentEntries().');
+  const any = entriesUnder(agentsDn()).length > 0;
+  log.debug('Leaving hasAgentEntries(). ' + any);
+  return any;
+}
+
 // One agent by the cn this service assigned, without copying the
 // register. The container is not an agent. Nothing at that DN is null.
 function readAgentEntry(cn) {
@@ -17134,6 +17143,7 @@ if (typeof credentials.setDirectory === 'function') {
     // The agent register (#3028), checked where it is used. Resident,
     // like the OpenID Federation register: an identity of its own.
     listAgentEntries: listAgentEntries,
+    hasAgentEntries: hasAgentEntries,
     readAgentEntry: readAgentEntry,
     agentEntriesBySlot: agentEntriesBySlot,
     writeAgentEntry: writeAgentEntry,

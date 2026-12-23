@@ -84,3 +84,11 @@ and an administrator can end. Ending it, revoking its delegation or suspending
 its agent ends its tokens at introspection, renewal and exchange in every
 process at once. A hold on one person's agents at a host no longer stops
 another person's agents there.
+
+**What an agent may do is decided by an XACML policy of the realm**,
+`agent-authorization`, on top of its delegation. An AuthZEN question about an
+agent reads the delegation, the session, the lifecycle, the host, the risk and
+the approval from this service's own records. An edit of the policy decides
+the next question, and a realm with none refuses its agents. Each decision is
+kept with its reason and the policy's revision, and read at
+`GET /admin-api/agent-decisions`.

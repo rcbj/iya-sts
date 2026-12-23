@@ -6,277 +6,260 @@
 // File: agent_tool_policy.js
 //
 // ===========================================================================
-// THE STORED TOOL POLICY (#3028, section 10).
+// THE AGENT AUTHORIZATION POLICY OF A REALM (#3028, section 10).
 //
-// `judge` is called on the module, not only through `AgentDecision`.
-// The relationship is the one `grant` stored. A relationship, a
-// policy, a revision and a gateway on the call are not that row.
-// `replaceDeny` writes the repository again, and the explanation
-// recorded before that write keeps the revision it was decided under.
-// The permit clause names the delegation attribute. A description of
-// what the agent can do is not a permit, and there is no laboratory
-// decision in this module.
+// The real engine and the real policy repository, in a realm of its own.
+//
+//   1. it is written before the realm's first agent, enabled, not the root,
+//      and never over one that is there nor back once agents exist
+//   2. an edit through the repository decides the next question, both ways,
+//      and the answer names the document that decided
+//   3. a deny beats the permit, by operation, by risk and by depth
+//   4. missing, disabled, unreadable, inapplicable, not evaluable, obliging
+//      and throwing each refuse, under a code of their own
+//   5. a fact the policy asks about and is not given refuses
+//   6. another realm's policy decides nothing here
+//   7. the attributes an administrator writes a rule on are all in the
+//      request, and a rule on each of them decides
+//   8. the ALFA example of `docs/v1.3.x/agents.md` imports and decides
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
 const fs = require('fs');
 const path = require('path');
-const toolPolicy = require('../xacml/agent_tool_policy');
-const errorCodes = require('../common/error_codes');
-const delegations = require('../common/agent_delegations');
-const xacmlStore = require('../xacml/xacml_store');
+const world = require('./tools/agent_authz_world');
 
-// The tool policy is written through the XACML store, which is the
-// embedded directory. Requiring it fills the store's slot and seeds
-// the repository. It registers routes and binds nothing.
-require('../ldap/ldap_server');
-
-const log = require('bunyan').createLogger({
-  name: 'agent_tool_policy',
+const log = require('bunyan').createLogger({ name: 'agent_tool_policy',
   level: process.env.LOG_LEVEL || 'info' });
 
-const CAPABILITY = 'A capability is a description. It grants nothing.';
-const DENY_WINS = 'An explicit deny wins over the delegation.';
-const NAME_OPERATION = 'Name the operation.';
-const PERSON = 'uid=alice,ou=users,dc=example,dc=com';
-const SPONSOR = 'uid=bob,ou=users,dc=example,dc=com';
-const FUTURE = '2099-01-01T00:00:00Z';
-const AUDIENCE = 'https://payroll.example/api';
-const SUBJECT = 'urn:uuid:11111111-2222-4333-8444-555555555561';
-const REALM = 'az-tool-policy';
-const QUIET = 'az-tool-policy-quiet';
-const MARK = 'agent-deny|payroll.read|payroll';
-const POLICY = 'agent-tool';
+const NAME = 'agent-authorization';
 
-function codeOf(result) {
-  log.debug('Entering codeOf().');
-  const code = errorCodes.codeOf(result);
-  log.debug('Leaving codeOf().');
-  return code;
-}
+const FACTS = Object.freeze({
+  agentId: 'urn:uuid:11111111-2222-4333-8444-555555555555',
+  operation: 'read', resource: world.RESOURCE,
+  owner: 'uid=alice', sponsor: 'uid=bob', lifecycle: 'active',
+  capabilities: ['payroll.pay'], workloads: ['spiffe://a/b'],
+  relationshipId: 'rel-1', delegator: 'uid=alice', principal: 'uid=carol',
+  depth: 2, sessionId: 'session-1', hostIds: ['host-1'], risk: 'LOW',
+  approval: 'not-required' });
 
-function clean(result) {
-  log.debug('Entering clean().');
-  const text = JSON.stringify(result);
-  log.debug('Leaving clean().');
-  return text.indexOf('STS-') < 0;
-}
-
-function expect(t, result, code, sentence, what) {
-  log.debug('Entering expect().');
-  const errors = result && result.errors;
-  const keys = result ? Object.keys(result).sort().join(',') : '';
-  t.check(codeOf(result) === code && result && result.ok === false &&
-    result.decision === 'deny' && keys === 'decision,errors,ok' &&
-    errors && errors.length === 1 && errors[0] === sentence &&
-    clean(result), what, JSON.stringify(result));
-  log.debug('Leaving expect().');
-}
-
-function grant(t) {
-  log.debug('Entering grant().');
-  const made = delegations.grant({
-    delegator: PERSON,
-    delegate: SUBJECT,
-    sponsor: SPONSOR,
-    scopes: ['payroll.read'],
-    heldScopes: ['payroll.read'],
-    audiences: [AUDIENCE],
-    operations: ['payroll.read'],
-    resources: ['payroll'],
-    expiresAt: FUTURE
-  });
-  const id = made && made.ok === true && made.relationship ?
-    made.relationship.id : '';
-  t.check(!!id, 'the stored relationship', JSON.stringify(made));
-  log.debug('Leaving grant().');
-  return id;
-}
-
-async function installed(t) {
-  log.debug('Entering installed().');
-  let written = null;
-  let failed = '';
-  try {
-    written = toolPolicy.install(REALM);
-    if (written && typeof written.then === 'function') {
-      written = await written;
-    }
-    await xacmlStore.settleRevisions();
-  } catch (e) {
-    log.debug('Caught in installed(): ' + ((e && e.message) || e));
-    failed = (e && e.message) || String(e);
-  }
-  const revision = failed ? null : xacmlStore.revision();
-  t.check(!failed && written && written.ok === true &&
-    typeof revision === 'number',
-    'install writes the tool policy',
-    JSON.stringify({ failed: failed, written: written,
-      revision: revision }));
-  log.debug('Leaving installed().');
-  return failed ? null : revision;
-}
-
-function judge(relationshipId, operation, extra) {
+function judge(k, over) {
   log.debug('Entering judge().');
-  const body = {
-    subject: SUBJECT,
-    operation: operation,
-    resource: 'payroll',
-    relationshipId: relationshipId,
-    capabilities: [],
-    realm: REALM,
-    high: false
-  };
-  const asked = Object.assign(body, extra || {});
-  const result = toolPolicy.judge(asked);
-  log.debug('Leaving judge().');
-  return result;
+  const got = k.policy.judge(Object.assign({}, FACTS, over || {}));
+  log.debug('Leaving judge(). ' + got.code);
+  return got;
 }
 
-function documentOf() {
-  log.debug('Entering documentOf().');
-  const row = xacmlStore.read(POLICY);
-  const text = row && typeof row.document === 'string' ?
-    row.document : '';
-  log.debug('Leaving documentOf().');
-  return text;
+function says(t, got, code, what) {
+  log.debug('Entering says(). ' + code);
+  t.check(got.permit === !code && got.code === code && !!got.why,
+    what + (code ? ' (' + code + ')' : ''), JSON.stringify(got));
+  log.debug('Leaving says().');
 }
 
-async function capabilityIgnored(t, relationshipId, revision) {
-  log.debug('Entering capabilityIgnored().');
-  const denied = judge(relationshipId, 'payroll.pay', {
-    capabilities: ['payroll.pay'],
-    relationship: {
-      id: 'caller-relationship',
-      operations: ['payroll.pay'],
-      resources: ['payroll']
-    },
-    policy: { revision: 99, deny: [] },
-    gateway: { permit: true }
-  });
-  expect(t, denied, 'STS-AGENT-0120', CAPABILITY,
-    '1. payroll.pay on the call, and not in the stored ' +
-      'relationship, is denied');
-  const rows = toolPolicy.explanations(REALM);
-  const quiet = toolPolicy.explanations(QUIET);
-  t.check(rows.length === 1 && rows[0].revision === revision &&
-    rows[0].revision !== 99 && rows[0].decision === 'deny' &&
-    quiet.length === 0,
-    '1. the explanation keeps the repository revision, and ' +
-      'another realm has none',
-    JSON.stringify({ revision: revision, rows: rows, quiet: quiet }));
-  log.debug('Leaving capabilityIgnored().');
+function seeded(t, k) {
+  log.debug('Entering seeded().');
+  t.log.info('=== 1. when it is written ===');
+  t.check(!k.store.read(NAME), '1. a realm with no agent has none');
+  const owner = world.person(k, 'pol-owner');
+  world.agent(k, owner, { client: false });
+  const row = k.store.read(NAME);
+  t.check(!!row && row.enabled === true && row.isRoot !== true,
+    '1. the first agent brings it: enabled, and not the root',
+    JSON.stringify(row && [row.enabled, row.isRoot]));
+  world.editPolicy(k, { deniedOperations: 'pay' });
+  const edited = k.store.read(NAME).document;
+  world.agent(k, owner, { client: false });
+  t.check(k.store.read(NAME).document === edited && !k.policy.seed(),
+    '1. another agent does not write over it');
+  k.store.remove(NAME);
+  world.agent(k, owner, { client: false });
+  t.check(!k.store.read(NAME),
+    '1. and it does not come back while there are agents');
+  says(t, judge(k), 'STS-AGENT-0430', '4. with none, every agent is refused');
+  world.editPolicy(k);
+  log.debug('Leaving seeded().');
 }
 
-async function missingOperation(t, relationshipId) {
-  log.debug('Entering missingOperation().');
-  const before = toolPolicy.explanations(REALM).length;
-  const denied = judge(relationshipId, '   ', {});
-  expect(t, denied, 'STS-AGENT-0123', NAME_OPERATION,
-    '2. a blank operation is a missing input');
-  const rows = toolPolicy.explanations(REALM);
-  t.check(rows.length === before + 1,
-    '2. the missing operation is recorded',
-    JSON.stringify({ before: before, rows: rows.length }));
-  log.debug('Leaving missingOperation().');
-}
-
-async function edited(t, relationshipId, prior) {
+function edited(t, k) {
   log.debug('Entering edited().');
-  let written = null;
-  let failed = '';
-  try {
-    written = toolPolicy.replaceDeny(REALM, [
-      { operation: 'payroll.read', resource: 'payroll' },
-      { operation: 'payroll.read|other', resource: 'payroll' }
-    ]);
-    if (written && typeof written.then === 'function') {
-      written = await written;
-    }
-    await xacmlStore.settleRevisions();
-  } catch (e) {
-    log.debug('Caught in edited(): ' + ((e && e.message) || e));
-    failed = (e && e.message) || String(e);
-  }
-  const revision = xacmlStore.revision();
-  const document = documentOf();
-  t.check(!failed && written && written.ok === true &&
-    revision !== prior && document.indexOf(MARK) >= 0 &&
-    document.indexOf('payroll.read|other') < 0,
-    '3. replaceDeny writes the mark and drops a mark that ' +
-      'cannot be stored',
-    JSON.stringify({ failed: failed, written: written,
-      prior: prior, revision: revision,
-      marked: document.indexOf(MARK) }));
-  const denied = judge(relationshipId, 'payroll.read', {
-    capabilities: [],
-    policy: { revision: 99, deny: [] }
-  });
-  expect(t, denied, 'STS-AGENT-0122', DENY_WINS,
-    '3. the next decision sees the stored deny');
-  const rows = toolPolicy.explanations(REALM);
-  const first = rows[0];
-  const last = rows[rows.length - 1];
-  t.check(first && first.revision === prior &&
-    last && last.revision === revision && last.decision === 'deny' &&
-    last.revision !== 99 && last.revision !== prior,
-    '3. the earlier explanation still names its own revision',
-    JSON.stringify({ prior: prior, revision: revision, rows: rows }));
-  if (first) {
-    first.revision = 99;
-    first.decision = 'permit';
-    first.why = 'mutated';
-  }
-  const again = toolPolicy.explanations(REALM);
-  const kept = again[0];
-  t.check(!!first && kept && kept.revision === prior &&
-    kept.decision === 'deny' && kept.why === CAPABILITY,
-    '3. a mutated explanation does not change the store',
-    JSON.stringify(kept));
+  t.log.info('=== 2, 3. an edit decides the next question ===');
+  const before = judge(k);
+  says(t, before, '', '2. the policy it is given permits');
+  world.editPolicy(k, { deniedOperations: 'read, pay' });
+  const after = judge(k);
+  says(t, after, 'STS-AGENT-0122', '3. a denied operation beats the permit');
+  t.check(before.policy.name === NAME && !!before.policy.digest &&
+    !!after.policy.digest && before.policy.digest !== after.policy.digest &&
+    !!after.policy.id, '2. each answer names the document that decided',
+  JSON.stringify([before.policy, after.policy]));
+  says(t, judge(k, { operation: 'list' }), '', '3. and no other operation');
+  world.editPolicy(k);
+  says(t, judge(k), '', '2. the edit undone, the answer is');
+  says(t, judge(k, { risk: 'HIGH' }), 'STS-AGENT-0122', '3. a HIGH risk');
+  world.editPolicy(k, { refuseRisk: 'none' });
+  says(t, judge(k, { risk: 'HIGH' }), '', '3. which a policy may allow');
+  world.editPolicy(k, { maximumDepth: '1' });
+  says(t, judge(k), 'STS-AGENT-0122', '3. a chain too long');
+  says(t, judge(k, { depth: 1 }), '', '3. and one that is not');
   log.debug('Leaving edited().');
 }
 
-function sourceSays(t) {
-  log.debug('Entering sourceSays().');
-  const file = path.join(__dirname, '..', 'xacml',
-    'agent_tool_policy.ts');
-  const text = fs.readFileSync(file, 'utf8');
-  const at = text.indexOf('rule allowDelegated');
-  const permit = at < 0 ? '' : text.slice(at, at + 220);
-  t.check(text.indexOf('decideLab') < 0 &&
-    permit.indexOf('capabilities') < 0 &&
-    permit.indexOf('delegated == "true"') >= 0,
-    '4. the permit names the delegation attribute and there is ' +
-      'no laboratory decision',
-    permit);
-  log.debug('Leaving sourceSays().');
+function unusable(t, k) {
+  log.debug('Entering unusable().');
+  t.log.info('=== 4. what refuses ===');
+  world.editPolicy(k, {}, { enabled: false });
+  says(t, judge(k), 'STS-AGENT-0431', '4. a disabled policy');
+  world.editPolicy(k, { lifecycles: 'restricted' });
+  says(t, judge(k), 'STS-AGENT-0433', '4. no rule applies');
+  world.editPolicy(k, { maximumDepth: 'many' });
+  says(t, judge(k), 'STS-AGENT-0434', '4. a rule that cannot be evaluated');
+  const built = k.templates.build(NAME, {}, { name: NAME });
+  built.policy.obligations = [{ id: 'urn:x:tell', on: 'Permit',
+                                assignments: [] }];
+  world.must(k.store.write(NAME, k.xml.writePolicy(built.policy),
+    { enabled: true }), 'policy');
+  says(t, judge(k), 'STS-AGENT-0435', '4. a permit with an obligation');
+  world.editPolicy(k);
+  const real = k.policy.AgentToolPolicy.defaultDeps();
+  const over = function (deps) {
+    return new k.policy.AgentToolPolicy(Object.assign({}, real, deps))
+      .judge(FACTS);
+  };
+  says(t, over({ store: function () {
+    return Object.assign({}, k.store, { read: function () {
+      return { id: 'x', enabled: true, document: '<not a policy' };
+    }, contentDigestOf: function () {
+      return 'd';
+    }, parseDocument: k.store.parseDocument });
+  } }), 'STS-AGENT-0432', '4. a document that does not parse');
+  says(t, over({ store: function () {
+    throw new Error('the directory is down');
+  } }), 'STS-AGENT-0432', '4. a repository that cannot be read');
+  says(t, over({ pdp: function () {
+    throw new Error('the engine is down');
+  } }), 'STS-AGENT-0434', '4. an engine that throws');
+  log.debug('Leaving unusable().');
+}
+
+function absent(t, k) {
+  log.debug('Entering absent().');
+  t.log.info('=== 5. a fact that is not there ===');
+  says(t, judge(k, { risk: '' }), 'STS-AGENT-0434', '5. no risk');
+  says(t, judge(k, { lifecycle: '' }), 'STS-AGENT-0434', '5. no lifecycle');
+  world.editPolicy(k, { maximumDepth: '3' });
+  says(t, judge(k, { depth: 0 }), 'STS-AGENT-0434', '5. no depth');
+  world.editPolicy(k);
+  log.debug('Leaving absent().');
+}
+
+// A policy that denies when one attribute has one value.
+function denyOn(k, category, id, type, value) {
+  log.debug('Entering denyOn(). ' + id);
+  const built = k.templates.build(NAME, { refuseRisk: 'none',
+    deniedOperations: 'x' }, { name: NAME });
+  const rule = built.policy.rules[0];
+  const integer = type.indexOf('integer') > 0;
+  rule.condition.functionId = rule.condition.functionId.replace(
+    'string-', integer ? 'integer-' : 'string-');
+  const args = rule.condition.args || rule.condition.arguments;
+  Object.assign(args[0], { category: category, attributeId: id,
+                           dataType: type });
+  const bag = args[1];
+  bag.functionId = bag.functionId.replace('string-', integer ? 'integer-'
+    : 'string-');
+  const one = (bag.args || bag.arguments)[0];
+  Object.assign(one, { type: type, lexical: value });
+  world.must(k.store.write(NAME, k.xml.writePolicy(built.policy),
+    { enabled: true }), 'policy');
+  log.debug('Leaving denyOn().');
+}
+
+function catalogue(t, k) {
+  log.debug('Entering catalogue().');
+  t.log.info('=== 7. a rule on each attribute ===');
+  const model = require('../xacml/xacml_model');
+  const id = k.templates.AGENT_ATTRIBUTE;
+  const text = model.TYPE.STRING;
+  const rows = [
+    [model.CATEGORY.ACCESS_SUBJECT, { OWNER: 'owner', SPONSOR: 'sponsor',
+      LIFECYCLE: 'lifecycle', CAPABILITY: 'capabilities',
+      WORKLOAD: 'workloads' }],
+    [model.CATEGORY.ENVIRONMENT, { DELEGATION: 'relationshipId',
+      DELEGATOR: 'delegator', PRINCIPAL: 'principal', DEPTH: 'depth',
+      SESSION: 'sessionId', HOST: 'hostIds', RISK: 'risk',
+      APPROVAL: 'approval' }]];
+  const seen = [];
+  rows.forEach(function (row) {
+    Object.keys(row[1]).forEach(function (name) {
+      const held = [].concat(FACTS[row[1][name]])[0];
+      denyOn(k, row[0], id[name], name === 'DEPTH' ? model.TYPE.INTEGER
+        : text, String(held));
+      says(t, judge(k), 'STS-AGENT-0122', '7. denied for its ' + name);
+      denyOn(k, row[0], id[name], name === 'DEPTH' ? model.TYPE.INTEGER
+        : text, name === 'DEPTH' ? '9' : 'another');
+      says(t, judge(k), '', '7. and not for another ' + name);
+      seen.push(name);
+    });
+  });
+  t.equal(seen.sort().join(), Object.keys(id).sort().join(),
+    '7. every attribute of the catalogue is held here');
+  world.editPolicy(k);
+  log.debug('Leaving catalogue().');
+}
+
+// The documentation's own text, so that a reader's copy works.
+function documented(t, k) {
+  log.debug('Entering documented().');
+  t.log.info('=== 8. the documented example ===');
+  const file = path.join(__dirname, '..', 'docs', 'v1.3.x', 'agents.md');
+  if (!fs.existsSync(file)) {
+    t.log.info('no docs in this image; nothing to hold');
+    log.debug('Leaving documented(). No docs.');
+    return;
+  }
+  const text = /```\n(namespace example \{[\s\S]*?)```/.exec(
+    fs.readFileSync(file, 'utf8'));
+  const done = require('../xacml/xacml_admin').policyAction(
+    { action: 'import-alfa', name: NAME, alfa: text ? text[1] : '' });
+  t.check(!!done && done.ok !== false, '8. it is imported',
+    JSON.stringify(done));
+  says(t, judge(k), 'STS-AGENT-0122', '8. the API it names is denied');
+  says(t, judge(k, { resource: 'https://other.example' }), '',
+    '8. another is permitted');
+  says(t, judge(k, { resource: 'https://other.example', risk: 'HIGH' }),
+    'STS-AGENT-0122', '8. and denied at HIGH');
+  world.editPolicy(k);
+  log.debug('Leaving documented().');
 }
 
 async function run(t) {
   log.debug('Entering run().');
-  const relationshipId = grant(t);
-  if (!relationshipId) {
-    log.debug('Leaving run().');
-    return;
-  }
-  const revision = await installed(t);
-  if (revision === null) {
-    log.debug('Leaving run().');
-    return;
-  }
-  await capabilityIgnored(t, relationshipId, revision);
-  await missingOperation(t, relationshipId);
-  await edited(t, relationshipId, revision);
-  sourceSays(t);
+  const k = world.registers();
+  await world.inRealm(k, 'atp', async function () {
+    seeded(t, k);
+    edited(t, k);
+    unusable(t, k);
+    absent(t, k);
+    catalogue(t, k);
+    documented(t, k);
+    t.log.info('=== 6. another realm ===');
+    world.editPolicy(k, { deniedOperations: 'read' });
+    await world.inRealm(k, 'atq', function () {
+      says(t, judge(k), 'STS-AGENT-0430', '6. the other realm has none');
+      world.editPolicy(k);
+      says(t, judge(k), '', '6. and its own permits');
+    });
+    says(t, judge(k), 'STS-AGENT-0122', '6. what this one denies');
+  });
   log.debug('Leaving run().');
 }
 
 module.exports = {
   name: 'agent_tool_policy',
-  describe: 'The stored agent tool policy denies a capability, sees ' +
-    'a repository edit on the next decision, and keeps the earlier ' +
-    'explanation revision (#3028)',
+  describe: 'the realm\'s agent authorization policy decides an agent\'s ' +
+            'action through the XACML engine, and refuses when it cannot ' +
+            '(#3028)',
   run: run
 };
