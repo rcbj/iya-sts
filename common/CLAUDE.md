@@ -14876,6 +14876,15 @@ this directory has to know beside it:
 * **X3**: `evidenceFor()` and `certificateAmr()` answer what recorded
   evidence says of a credential's key; PKINIT keeps its old inference while
   `hardwareTokens.hardwareClaims` is `inference` (the default).
+* **One device, one record, whoever made it (#3146, 2026-12-22).** The
+  maker of a FIDO attestation is its certificate's O= (`deviceVendor`,
+  `pki.attestationVendorName()`), recorded with the serial. Until then
+  nothing set it, so every maker's key but Yubico's was filed as
+  `aaguid:<aaguid>/<serial>` and its seed file's record was a second one,
+  which the lost act on the first left live. `sameDevice()` finds a record
+  of the same serial by maker (`makerOf()`) or AAGUID. **`makerOf()` only
+  compares**: a record keeps its key, because keys are stored, answered and
+  named in access policies.
 * **The store** is `hardware_tokens.register`, cell tier, on demand with an
   index by holder (`h:`) and by credential (`c:<kind>:<ref>`). No table, so
   no schema version or upgrade script; development does not keep it across

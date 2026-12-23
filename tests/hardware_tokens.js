@@ -118,6 +118,83 @@ function checkWriter(t) {
   return made.token.key;
 }
 
+// ONE DEVICE, ONE RECORD, WHATEVER ITS MAKER IS CALLED (#3146).
+async function checkMakers(t) {
+  log.debug("Entering checkMakers().");
+  t.log.info('=== 1b. one device is one record, whoever made it ===');
+  const H = tokens.HardwareTokens;
+  t.check(H.makerOf('Example Technologies Co., Ltd.') === 'example' &&
+          H.makerOf('iana.Example Technologies') === 'example' &&
+          H.makerOf('example-technologies-co-ltd') === 'example' &&
+          H.makerOf('Yubico AB') === 'yubico' &&
+          H.makerOf('Technologies Inc.') === 'technologies' &&
+          H.makerOf('Other Example') === 'other-example' &&
+          H.makerOf('unknown') === '' && H.makerOf('aaguid:01') === '',
+          '1g. a maker\'s legal, registered and short names compare equal, ' +
+          'and a model or no name is no maker');
+  const AAGUID = '11111111-2222-3333-4444-555555555555';
+  const fido = async function (serial, vendor, aaguid) {
+    log.debug("Entering checkMakers() fido().");
+    const key = await attestedKey(serial);
+    Object.assign(key.attestation, { model: 'Example Key',
+      aaguid: aaguid || AAGUID, deviceSerialSource: 'subject-serialNumber' });
+    if (vendor) {
+      key.attestation.deviceVendor = vendor;
+    }
+    log.debug("Leaving checkMakers() fido().");
+    return key;
+  };
+  const seed = function (serial, vendor) {
+    log.debug("Entering checkMakers() seed().");
+    const out = tokens.recordAttested({ username: CAROL, vendor: vendor,
+      serial: serial,
+      credential: { kind: 'hotp', ref: vendor + '/' + serial + '/1' },
+      evidence: { source: 'pskc-import' } });
+    log.debug("Leaving checkMakers() seed().");
+    return out;
+  };
+  // The seed file first, then the passkey; and the other way round.
+  const s1 = 'mk1-' + RUN;
+  const first = seed(s1, 'Example');
+  const joined = tokens.noteFidoKey(CAROL,
+    await fido(s1, 'Example Technologies Co., Ltd.'));
+  t.check(first.ok && joined.ok && !joined.created &&
+          joined.token.key === 'example/' + s1 &&
+          joined.token.credentials.length === 2,
+          '1h. a passkey joins the record its device\'s seed file made, ' +
+          'which keeps its key', JSON.stringify(joined));
+  const s2 = 'mk2-' + RUN;
+  const made = tokens.noteFidoKey(CAROL,
+    await fido(s2, 'Example Technologies Co., Ltd.'));
+  const after = seed(s2, 'iana.Example Technologies');
+  t.check(made.created && !after.created &&
+          made.token.key === after.token.key &&
+          made.token.key.indexOf('aaguid:') < 0 &&
+          after.token.credentials.length === 2,
+          '1i. and a seed file joins the record a passkey made',
+          JSON.stringify(after));
+  // A record from before the maker was recorded, found by its model.
+  const s3 = 'mk3-' + RUN;
+  const old = tokens.noteFidoKey(CAROL, await fido(s3, ''));
+  const newer = tokens.noteFidoKey(CAROL, await fido(s3, 'Example Inc.'));
+  t.check(old.token.key === 'aaguid:' + AAGUID + '/' + s3 &&
+          !newer.created && newer.token.key === old.token.key,
+          '1j. a record filed under a model is found by that model',
+          JSON.stringify(newer));
+  // The serial alone joins nothing, and nor does the all-zero AAGUID.
+  const other = seed(s1, 'Somebody Else');
+  const s4 = 'mk4-' + RUN;
+  const zero = '00000000-0000-0000-0000-000000000000';
+  tokens.noteFidoKey(CAROL, await fido(s4, 'Example', zero));
+  const zeroOther = tokens.noteFidoKey(CAROL,
+    await fido(s4, 'Somebody Else', zero));
+  t.check(other.created && other.token.key === 'somebody-else/' + s1 &&
+          zeroOther.created,
+          '1k. another maker\'s device with the same serial is another ' +
+          'device', JSON.stringify([other, zeroOther]));
+  log.debug("Leaving checkMakers().");
+}
+
 async function checkWiring(t) {
   log.debug("Entering checkWiring().");
   t.log.info('=== 2. the attestation wiring ===');
@@ -441,6 +518,7 @@ async function run(t) {
       ldap.createUser(name, { invent: false, attributes: {} });
     });
     const writerKey = checkWriter(t);
+    await checkMakers(t);
     const key = await checkWiring(t);
     await checkLost(t, key);
     checkClaims(t, writerKey);

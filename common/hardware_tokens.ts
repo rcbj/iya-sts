@@ -178,6 +178,12 @@ const STATUSES = ['active', 'lost'];
 /** What `hardwareTokens.hardwareClaims` may be. */
 const HARDWARE_CLAIMS = ['inference', 'evidence'];
 
+/** Trailing words of a company's name that do not tell two makers apart. */
+const COMPANY_WORDS = ['inc', 'incorporated', 'ltd', 'limited', 'co',
+                       'company', 'corp', 'corporation', 'llc', 'plc',
+                       'gmbh', 'ag', 'ab', 'oy', 'sa', 'sas', 'srl', 'spa',
+                       'bv', 'nv', 'technology', 'technologies'];
+
 /** How a token is physically made, where its evidence says. */
 const FORM_FACTORS = ['', 'usb-a', 'usb-c', 'nfc', 'lightning', 'smart-card',
                       'other'];
@@ -397,9 +403,48 @@ class HardwareTokens {
     return HardwareTokens.vendorSlug(vendor) + '/' + String(serial || '');
   }
 
+  // -------------------------------------------------------------------------
+  // ONE MAKER, SEVERAL SPELLINGS (#3146). An attestation certificate's O= is
+  // a legal name ("Example Technologies Co., Ltd.", WebAuthn Level 3
+  // section 8.2.1) and a PSKC seed file's Manufacturer is whatever its
+  // writer put there: RFC 6030 section 4.3.1 asks for "iana." and the
+  // registered organization name, and files in use carry a short name. So
+  // two names are COMPARED here without the "iana." prefix and the trailing
+  // words that say what kind of company it is.
+  //
+  // FOR COMPARING ONLY: a record keeps the vendor it was filed under, since
+  // its key is stored, answered and named in access policies. RFC 6030's
+  // other form, an "oath." prefix code, names nobody without OATH's table
+  // and matches only itself.
+  // -------------------------------------------------------------------------
+  /**
+   * A maker's name reduced to what two spellings of it share.
+   *
+   * @param text - a vendor as evidence named it, or a stored vendor slug
+   * @returns the comparable name, or '' when it names no maker
+   */
+  static makerOf(text: unknown): string {
+    helpers.log.debug("Entering HardwareTokens.makerOf().");
+    const slug = HardwareTokens.vendorSlug(text);
+    if (!slug || slug === 'unknown' || slug.indexOf('aaguid:') === 0) {
+      helpers.log.debug("Leaving HardwareTokens.makerOf(). No maker.");
+      return '';
+    }
+    const words = slug.replace(/^iana-/, '').split('-');
+    // The first word is never dropped, so a name is never reduced to none.
+    while (words.length > 1 &&
+           COMPANY_WORDS.indexOf(words[words.length - 1]) >= 0) {
+      words.pop();
+    }
+    helpers.log.debug("Leaving HardwareTokens.makerOf().");
+    return words.join('-');
+  }
+
   // The FIDO half of the vendor question: the serial's place names Yubico,
-  // else the attestation's model's maker, else the AAGUID — a serial is
-  // unique per maker, and an AAGUID names one maker's model.
+  // else the maker its trusted attestation certificate names
+  // (`deviceVendor`, recorded with the serial since #3146), else the
+  // AAGUID — a serial is unique per maker, and an AAGUID names one maker's
+  // model.
   /**
    * The vendor a FIDO attestation's serial belongs to.
    *
@@ -515,7 +560,7 @@ class HardwareTokens {
         'recorded only from attestation (' + EVIDENCE_SOURCES.join(', ') +
         '); "' + HardwareTokens.text(ev.source) + '" is not one.');
     }
-    const vendor = HardwareTokens.vendorSlug(s.vendor);
+    let vendor = HardwareTokens.vendorSlug(s.vendor);
     const serial = HardwareTokens.text(s.serial);
     if (!vendor || !serial || !/^[\x21-\x7e]{1,64}$/.test(serial)) {
       log.debug("Leaving HardwareTokens.recordAttested(). No serial.");
@@ -537,9 +582,18 @@ class HardwareTokens {
         HardwareTokens.text(s.username) + '" has no directory entry to ' +
         'hold a token.');
     }
-    const key = HardwareTokens.keyOf(vendor, serial);
+    let key = HardwareTokens.keyOf(vendor, serial);
     const now = this.nowIso();
-    const held: Json = register.get(key) || null;
+    let held: Json = register.get(key) || null;
+    if (!held) {
+      // THE SAME DEVICE UNDER ANOTHER SPELLING OF ITS MAKER (#3146).
+      const same = this.sameDevice(vendor, serial, ev.aaguid);
+      if (same) {
+        key = same.key;
+        held = same.record;
+        vendor = String(held.vendor || vendor);
+      }
+    }
     const created = !held || held.status === 'lost';
     const formFactor = FORM_FACTORS.indexOf(String(s.formFactor || '')) >= 0
       ? String(s.formFactor || '') : 'other';
@@ -644,6 +698,48 @@ class HardwareTokens {
     log.debug("Leaving HardwareTokens.recordAttested(). " +
               (created ? 'Created.' : 'Updated.'));
     return { ok: true, token: this.view(key, base), created: created };
+  }
+
+  // -------------------------------------------------------------------------
+  // THE RECORD A DEVICE ALREADY HAS UNDER ANOTHER VENDOR NAME (#3146). One
+  // device filed twice is a security matter: reporting it lost retires the
+  // credentials of the record that was named and leaves the others live.
+  //
+  // One indexed question, by serial. A row is the same device when its maker
+  // is the same (`makerOf()`), or when its evidence names the same AAGUID:
+  // an AAGUID is one maker's, and it is all that a row filed before #3146
+  // as `aaguid:<aaguid>` says. The serial alone never joins two rows, and
+  // the all-zero AAGUID names no model. An active row is preferred.
+  // -------------------------------------------------------------------------
+  private sameDevice(vendor: string, serial: string, aaguid: unknown):
+      { key: string; record: Json } | null {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.sameDevice().");
+    const maker = HardwareTokens.makerOf(vendor);
+    const model = HardwareTokens.text(aaguid).toLowerCase();
+    const named = /[1-9a-f]/.test(model);
+    const found: Array<{ key: string; record: Json }> = [];
+    for (const key of register.lookup('s:' + serial)) {
+      const record = register.get(key);
+      // A stale index row answers a record of another serial, or none.
+      if (!record || String(record.serial) !== serial) {
+        continue;
+      }
+      const sameModel = named && (record.evidence || []).some(
+        function (e: Json): boolean {
+          return String((e && e.aaguid) || '').toLowerCase() === model;
+        });
+      if (sameModel ||
+          (maker && HardwareTokens.makerOf(record.vendor) === maker)) {
+        found.push({ key: String(key), record: record });
+      }
+    }
+    const out = found.filter(function (one) {
+      return one.record.status === 'active';
+    })[0] || found[0] || null;
+    log.debug("Leaving HardwareTokens.sameDevice(). " +
+              (out ? out.key : 'None') + ".");
+    return out;
   }
 
   // -------------------------------------------------------------------------
