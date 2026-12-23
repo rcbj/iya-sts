@@ -612,7 +612,7 @@ async fn the_admin_operations_ask_for_a_token() {
 /// at the door only whether the application still declares the scope.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_permission_is_asked_for_where_its_token_is_issued() {
-    let on = Service::start(without_a_token()).await;
+    let on = Service::start(json!({})).await;
     let app = |scope: &str| {
         on.put(
             "applications",
@@ -627,14 +627,10 @@ async fn a_permission_is_asked_for_where_its_token_is_issued() {
             ],
         );
     };
-    // What the role lists, and a look through the management API.
-    let role = async |applications: &str| {
+    let role = |applications: &str| {
         let role =
             [("cn", "SSF_READ"), ("rolememberapplication", applications)];
         on.put("roles", "cn=SSF_READ", &role);
-        let (code, said) = on.admin("/admin-api/applications", None).await;
-        assert_eq!(code, 200, "{said}");
-        assert!(said.to_string().contains("reader"), "{said}");
     };
     let issue = async || {
         let kind = "application/x-www-form-urlencoded";
@@ -651,17 +647,17 @@ async fn a_permission_is_asked_for_where_its_token_is_issued() {
     let own = [("cn", "sts-resource"), ("appidentifier", "sts-resource")];
     on.put("applications", "cn=sts-resource", &own);
     app("ssf.read");
-    role("somebody-else").await;
+    role("somebody-else");
     let no = issue().await;
     assert_eq!(no.status, 400, "{}", no.text);
     assert_eq!(no.json()["error"], "invalid_scope", "{}", no.text);
-    role("reader").await;
+    role("reader");
     let done = issue().await;
     assert_eq!(done.status, 200, "{}", done.text);
     let token = done.json()["access_token"].as_str().unwrap().to_string();
     let read = ask(&token).await;
     assert_eq!(read.status, 200, "{}", read.text);
-    role("somebody-else").await;
+    role("somebody-else");
     assert_eq!(issue().await.status, 400);
     assert_eq!(ask(&token).await.status, 200);
     app("openid");
@@ -671,3 +667,4 @@ async fn a_permission_is_asked_for_where_its_token_is_issued() {
 
 mod change_tests;
 mod door_tests;
+mod role_tests;
