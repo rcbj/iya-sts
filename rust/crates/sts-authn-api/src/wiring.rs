@@ -1493,6 +1493,7 @@ impl SignInStack {
             post_login: Arc::new(
                 crate::passkey_wiring::LocalPostLogin::default(),
             ),
+            homes: Arc::default(),
         });
         let api = Arc::new(AuthnApi {
             signin: signin.clone(),
