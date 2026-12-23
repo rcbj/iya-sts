@@ -167,7 +167,7 @@ impl ApplicationRegistry {
         for name in STATEMENT {
             record.fields.shift_remove(name);
         }
-        // The secret is kept in its own attribute, and only there.
+        // The secret has an attribute of its own.
         let mut whole = meta.clone();
         whole.shift_remove("client_secret");
         let whole = Value::Object(whole).to_string();

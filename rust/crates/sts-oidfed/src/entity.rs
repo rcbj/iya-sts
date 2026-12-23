@@ -283,7 +283,7 @@ impl Entity {
             .collect()
     }
 
-    /// What a fetch of somebody else's document may cost.
+    /// The bounds on a fetch of somebody else's document.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn bounds(&self) -> Bounds {
         Bounds {

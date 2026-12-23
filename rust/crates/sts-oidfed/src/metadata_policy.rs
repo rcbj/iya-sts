@@ -6,8 +6,7 @@
 //! and the three constraints. Pure: it fetches, signs and reads nothing.
 //!
 //! Equality of two values is equality of their canonical text, whatever the
-//! order of their members, and a set is compared through a hash set, so an
-//! authority's list costs what its length says.
+//! order of their members, and a set is compared through a hash set.
 
 use std::collections::HashSet;
 

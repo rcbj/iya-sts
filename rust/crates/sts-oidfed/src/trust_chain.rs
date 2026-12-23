@@ -6,10 +6,8 @@
 //! assembled by walking `authority_hints` towards a configured Trust Anchor,
 //! and the subject's metadata resolved through it.
 //!
-//! **EVERY STEP A REMOTE DOCUMENT CAN ASK FOR IS COUNTED.** The hints
-//! followed, the depth, the fetches, and the steps of
-//! the walk and the chains it assembles, because a step answered from
-//! memory costs no fetch.
+//! Bounded: the hints followed, the depth, the fetches, the steps of the
+//! walk and the chains it assembles.
 //!
 //! The walk awaits its fetches and holds nothing meanwhile. Checking what
 //! was fetched is CPU work and goes to [`Sources::work`], which the runtime
