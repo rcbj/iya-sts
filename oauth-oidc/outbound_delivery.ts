@@ -189,8 +189,19 @@ interface DeliveryKind {
   // outbound SCIM client's read barrier (run #500), because its rows carry
   // no data and the send reads the entry a row was queued for, which must
   // have arrived in this process first. A failure here never stops the
-  // sweep.
-  beforeAttempts?(realmId: string, due: number): Promise<void> | void;
+  // sweep; `false` says this process could not catch up.
+  beforeAttempts?(realmId: string, due: number):
+    Promise<boolean | void> | boolean | void;
+  // WHAT AN ATTEMPT WRITES ON THE ROW AS IT STARTS (#1906). `seen` is the row
+  // as it stood BEFORE `beforeAttempts` ran, so everything on it can be read
+  // in this process by now; null where that is not known. The outbound SCIM
+  // client records the changes the send covers.
+  onAttempt?(row: Json, seen: Json | null): Json;
+  // A LANDED ROW THE SWEEP FOUND, that may still owe a delivery (#1906): the
+  // row queued again, or null. The outbound SCIM client's rows are updated
+  // by one node while another sends them, and the merge is where the two
+  // meet, after the sender's `onFinish` has run.
+  renew?(row: Json): Json | null;
   onFinish?(row: Json, state: string, code: string, why: string): void;
   // Before an operator's retry: a refusal, or fields to refresh.
   onRetry?(row: Json): { problem?: string; patch?: Json };
@@ -652,10 +663,13 @@ class OutboundDelivery {
    *
    * @param realmId - the realm
    * @param id - the delivery id
+   * @param seen - the row as it stood before the kind's `beforeAttempts` ran,
+   *   where it ran and caught up
    * @returns a promise of `sent`, `retry` or `dead`, or why nothing was done:
    *   `not-due`, `claimed-elsewhere`, `deferred` or `gone`
    */
-  async attempt(realmId: string, id: string): Promise<string> {
+  async attempt(realmId: string, id: string,
+                seen?: Json | null): Promise<string> {
     const { log, claims, fedHttp, now, errorCodes } = this.deps;
     const kind = this.kind;
     log.debug("Entering OutboundDelivery.attempt(). " + id);
@@ -706,6 +720,9 @@ class OutboundDelivery {
     row.holder = HOLDER;
     row.lastAttemptAt = startedAt;
     row.nextAttemptAt = startedAt + lease;
+    if (kind.onAttempt) {
+      Object.assign(row, kind.onAttempt(row, seen || null));
+    }
     row = this.writeRow(row);
     if (row.fenceAt !== claimedFence || row.inFlight !== n) {
       log.debug("Leaving OutboundDelivery.attempt(). Fenced out before " +
@@ -846,16 +863,48 @@ class OutboundDelivery {
     }
     log.debug("Leaving OutboundDelivery.dispatch(). " + pending.length +
               " to send.");
-    return Promise.all(pending.map(function (row) {
-      return self.attempt(row.realm || realmId, row.id)
-        .catch(function (e) {
-          log.debug("Caught in OutboundDelivery.dispatch(): " +
-                    ((e && e.message) || e));
-          return 'error';
-        });
-    })).then(function () {
-      return undefined;
+    const start = function (seen: Json[] | null): Promise<void> {
+      log.debug("Entering start().");
+      log.debug("Leaving start().");
+      return Promise.all(pending.map(function (row, i) {
+        return self.attempt(row.realm || realmId, row.id, seen && seen[i])
+          .catch(function (e) {
+            log.debug("Caught in OutboundDelivery.dispatch(): " +
+                      ((e && e.message) || e));
+            return 'error';
+          });
+      })).then(function () {
+        return undefined;
+      });
+    };
+    if (!this.kind.beforeAttempts) {
+      return start(null);
+    }
+    const seen = pending.map(function (row) {
+      return Object.assign({}, row);
     });
+    return this.caughtUp(realmId, pending.length).then(function (ready) {
+      return start(ready ? seen : null);
+    });
+  }
+
+  // The kind's `beforeAttempts`, awaited: true once this process has caught
+  // up, or the kind asks for nothing. Never rejects.
+  private async caughtUp(realmId: string, due: number): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug("Entering OutboundDelivery.caughtUp(). " + realmId);
+    let ready = true;
+    if (due && this.kind.beforeAttempts) {
+      try {
+        ready = (await this.kind.beforeAttempts(realmId, due)) !== false;
+      } catch (e) {
+        log.debug("Caught in OutboundDelivery.caughtUp(): " +
+                  ((e && e.message) || e));
+        ready = false;
+      }
+    }
+    log.debug("Leaving OutboundDelivery.caughtUp(). " + ready);
+    return ready;
   }
 
   // -------------------------------------------------------------------------
@@ -968,24 +1017,47 @@ class OutboundDelivery {
     const store = kind.store.realmMap(realmId);
     const due: string[] = [];
     const laneOfId = new Map<string, { key: string; limit: number }>();
+    const landed: Json[] = [];
     const finished: Json[] = [];
     const stale: Json[] = [];
+    // The due rows as this scan read them, before `beforeAttempts` (#1906).
+    const seen = new Map<string, Json>();
     let dead = 0;
+    // Hot path (every pending row of a sweep): no Entering/Leaving pair,
+    // which would drown the log.
+    const consider = function (row: Json, id: string): void {
+      if (at - Number(row.queuedAt) > keepMs) {
+        stale.push(Object.assign({}, row));
+      } else if (!(Number(row.nextAttemptAt) > at) &&
+                 !(kind.holdUntil && kind.holdUntil(row, at) > at)) {
+        due.push(id);
+        if (kind.onAttempt) {
+          seen.set(id, Object.assign({}, row));
+        }
+        const lane = kind.laneOf ? kind.laneOf(row) : null;
+        if (lane) {
+          laneOfId.set(id, lane);
+        }
+      }
+    };
     store.forEach(function (row: Json, id: string) {
       if (!row) {
         return;
       }
       if (row.state === 'pending') {
-        if (at - Number(row.queuedAt) > keepMs) {
-          stale.push(Object.assign({}, row));
-        } else if (!(Number(row.nextAttemptAt) > at) &&
-                   !(kind.holdUntil && kind.holdUntil(row, at) > at)) {
-          due.push(id);
-          const lane = kind.laneOf ? kind.laneOf(row) : null;
-          if (lane) {
-            laneOfId.set(id, lane);
-          }
-        }
+        consider(row, id);
+        return;
+      }
+      landed.push(row);
+    });
+    // A LANDED ROW THAT STILL OWES A CHANGE IS QUEUED AGAIN (#1906), before
+    // retention could remove it.
+    landed.forEach(function (row) {
+      const again = kind.renew && row.state === 'sent'
+        ? kind.renew(row) : null;
+      if (again && again.state === 'pending') {
+        // Its time is read after `at`, so it is due now whatever it says.
+        consider(Object.assign({}, again, { nextAttemptAt: at }), again.id);
         return;
       }
       finished.push(row);
@@ -1007,14 +1079,7 @@ class OutboundDelivery {
         removed++;
       }
     });
-    if (due.length && kind.beforeAttempts) {
-      try {
-        await kind.beforeAttempts(realmId, due.length);
-      } catch (e) {
-        log.debug("Caught in OutboundDelivery.sweepRealm(): " +
-                  ((e && e.message) || e));
-      }
-    }
+    const ready = await this.caughtUp(realmId, due.length);
     const limit = Math.max(1, this.setting(kind.settings.concurrency));
     let attempted = 0;
     // The next due row whose lane has room; a row whose lane is full waits
@@ -1046,17 +1111,18 @@ class OutboundDelivery {
       }
       attempted++;
       log.debug("Leaving next().");
-      return self.attempt(realmId, id).catch(function (e) {
-        log.debug("Caught in next(): " + ((e && e.message) || e));
-        return 'error';
-      }).then(function () {
-        self.inFlightHere--;
-        if (lane) {
-          self.laneInFlight.set(lane.key,
-                                (self.laneInFlight.get(lane.key) || 1) - 1);
-        }
-        return next();
-      });
+      return self.attempt(realmId, id, ready ? seen.get(id) : null)
+        .catch(function (e) {
+          log.debug("Caught in next(): " + ((e && e.message) || e));
+          return 'error';
+        }).then(function () {
+          self.inFlightHere--;
+          if (lane) {
+            self.laneInFlight.set(lane.key,
+                                  (self.laneInFlight.get(lane.key) || 1) - 1);
+          }
+          return next();
+        });
     };
     const lanes = [];
     for (let i = 0; i < limit; i++) {

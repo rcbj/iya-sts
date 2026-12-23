@@ -30,9 +30,9 @@
 // (claims, fences, retries, dead letters), and the row carries no data: the
 // send reads the entry as it is THEN. So changes to one resource are
 // delivered in order (one row, one attempt in flight) and coalesce; a change
-// that lands while its row is in flight requeues it when the attempt ends
-// (`changedAt` against `lastAttemptAt`). Different resources go in parallel,
-// up to `scimClient.concurrency`.
+// that lands while its row is in flight, at any node, requeues it when the
+// attempt ends (`changes` against `covered`, `ScimClients.owes()`, #1906).
+// Different resources go in parallel, up to `scimClient.concurrency`.
 //
 // **EVERY CLIENT HAS ITS OWN RETRY QUEUE AND DEAD-LETTER QUEUE** — its rows
 // of the one store, by `clientId`: queued (never attempted), retrying
@@ -199,8 +199,15 @@ const MAX_PAGES = ScimProperties.MAX_PAGES;
 // realms.js says it in as many words: never for anything keyed by a name.
 // The merge by rank still orders two nodes' copies; and a row written again
 // under a key that was deleted starts at a NEW generation (enqueue()).
+//
+// MERGED BY `ScimClients.mergeDelivery()`, ON ARRIVAL TOO (#1906): one node
+// marks a row changed while another sends it, and the rank alone kept the
+// sender's copy whole, so the change was dropped and never delivered.
 const deliveries = realms.map({ persist: 'scimClient.deliveries',
-                                mergeRow: outbound.mergeRow });
+  mergeRow: function (mine: Json, theirs: Json): Json {
+    return ScimClients.mergeDelivery(mine, theirs);
+  },
+  mergeOnApply: true });
 // Which service provider resource each entry is, per client:
 // `<client>|<type>|<uuid>` -> { remoteId, etag, dn, name, inactive, at }.
 const links = realms.map({ persist: 'scimClient.links' });
@@ -298,6 +305,8 @@ const CELL_SHAPED = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 // How long a probe elected in another cell is waited for before a cell
 // takes the probe over (#553 section 5): that cell may have gone.
 const FOREIGN_PROBE_MS = ScimProperties.FOREIGN_PROBE_MS;
+// The most processes whose changes one delivery row tells apart (#1906).
+const CHANGE_SOURCES_MAX = ScimProperties.CHANGE_SOURCES_MAX;
 // The default custom-attribute converter, built at its first use (see
 // `defaultDeps()`'s `customAttributes`).
 let customConverter: Json = null;
@@ -344,6 +353,9 @@ interface ScimClientsDeps {
   // Members laid over the delivery queue's own dependencies (a test's
   // claims).
   deliveryDeps?: Json;
+  // This process's name on the changes it queues (#1906), for a test that
+  // runs two nodes in one process; the queue's own otherwise.
+  source?: string;
   // THE ORDER OF A ROW AND ITS ENTRY ACROSS PROCESSES (run #500): whether
   // this process's writes commit after they are made (a database store),
   // a wait for the directory writes made so far to commit, and the read
@@ -467,8 +479,18 @@ class ScimClients {
       holdUntil: function (row: Json, at: number): number {
         return self.holdUntil(row, at);
       },
-      beforeAttempts: function (): Promise<void> {
+      beforeAttempts: function (): Promise<boolean> {
         return self.catchUp();
+      },
+      // THE CHANGES THIS SEND COVERS (#1906): those on the row before this
+      // process caught up, whose entry it can therefore read. A change that
+      // reached the row later, or a barrier that failed, is not covered, and
+      // is sent again rather than taken for sent.
+      onAttempt: function (_row: Json, seen: Json | null): Json {
+        return { covered: Object.assign({}, seen && seen.changes) };
+      },
+      renew: function (row: Json): Json | null {
+        return self.renew(row);
       },
       laneOf: function (row: Json): Json {
         return self.laneOf(row);
@@ -479,7 +501,9 @@ class ScimClients {
       },
       viewExtra: function (row: Json): Json {
         return { client: row.clientId, type: row.type, uuid: row.uuid,
-                 name: row.name || '', pendingChange: !!row.pendingChange };
+                 name: row.name || '',
+                 pendingChange: !!row.pendingChange ||
+                   (row.state === 'dead' && ScimClients.owes(row)) };
       },
       searchText: function (row: Json): string {
         return [row.clientId, row.type, row.uuid, row.name].join(' ');
@@ -1916,30 +1940,155 @@ class ScimClients {
       // test of a change after purge-dead (2026-10-13).
       row = this.delivery.queue({ id: id, realm: realmId,
         clientId: c.identifier, type: type, uuid: uuid,
-        name: String(name || ''), changedAt: at, uri: c.baseUrl,
+        name: String(name || ''), changedAt: at,
+        changes: this.changesWith(null, at), uri: c.baseUrl,
         nextAttemptAt: due, generation: at }).row;
     } else if (held.state === 'pending') {
       row = this.delivery.writeRow(Object.assign(held, {
-        changedAt: at, name: String(name || held.name || '') }));
+        changedAt: at, changes: this.changesWith(held, at),
+        name: String(name || held.name || '') }));
     } else if (held.state === 'sent') {
       row = this.delivery.writeRow(Object.assign(held,
         outbound.freshFields(at), {
           generation: Number(held.generation) + 1, changedAt: at,
+          changes: this.changesWith(held, at),
           nextAttemptAt: due, name: String(name || held.name || '') }));
     } else {
       // A DEAD LETTER STAYS ON ITS QUEUE until an operator retries it; the
       // retry sends the resource as it is then, this change included.
       row = this.delivery.writeRow(Object.assign(held, {
-        pendingChange: true, changedAt: at }));
+        pendingChange: true, changedAt: at,
+        changes: this.changesWith(held, at) }));
     }
     log.debug("Leaving ScimClients.enqueue(). " + row.state);
     return row;
   }
 
+  // -------------------------------------------------------------------------
+  // WHICH CHANGES A ROW STILL OWES (#1906).
+  //
+  // A row said when it last changed (`changedAt`) and when it was last sent,
+  // and the sending node compared the two on its own copy. A change marked at
+  // another node while the send was in flight was not on that copy yet, and
+  // the merge by rank then kept the sender's copy whole: the row read `sent`
+  // and the change was never delivered. The two times were two nodes' clocks
+  // besides. So a row carries:
+  //   * `changes`: per process, the stamp of the last change it queued. Only
+  //     that process writes its own, always upwards, so no two clocks are
+  //     compared and a merge keeps the larger of each;
+  //   * `covered`: the `changes` the attempt that stands had caught up with
+  //     before it read the entry. It goes with the attempt, so a merge takes
+  //     it from the copy that wins and never joins two: an attempt that was
+  //     fenced out says nothing about what the later one read.
+  // A row owes a delivery while any stamp is above the one covered. It is
+  // asked when an attempt lands (`finished()`) and by every sweep of every
+  // landed row (`renew()`), because the change may meet the outcome only in
+  // the store. A mistake is always a send repeated, never a change dropped.
+  // -------------------------------------------------------------------------
+  private changesWith(held: Json | null, at: number): Json {
+    const { log } = this.deps;
+    log.debug("Entering ScimClients.changesWith().");
+    const me = this.deps.source || outbound.HOLDER;
+    const changes = Object.assign({}, held && held.changes);
+    changes[me] = Math.max(at, (Number(changes[me]) || 0) + 1);
+    log.debug("Leaving ScimClients.changesWith().");
+    return changes;
+  }
+
+  /**
+   * Whether a delivery row holds a change its standing attempt did not cover
+   * (#1906). A row written before `changes` existed is judged by its times.
+   *
+   * @param row - the row
+   * @returns true when a change is still to be sent
+   */
+  static owes(row: Json): boolean {
+    // A HOT PATH (every landed row of every sweep): no Entering/Leaving pair.
+    if (!row.changes) {
+      return Number(row.changedAt) > Number(row.lastAttemptAt);
+    }
+    const covered = row.covered || {};
+    return Object.keys(row.changes).some(function (source) {
+      return Number(row.changes[source]) > (Number(covered[source]) || 0);
+    });
+  }
+
+  /**
+   * Two nodes' copies of a delivery row merged (#1906): the copy the queue's
+   * rank keeps (`outbound_delivery.ts`'s `compareRows()`), with every
+   * process's latest change of either. Pure, and settled after one.
+   *
+   * At most `CHANGE_SOURCES_MAX` processes are told apart; past that the
+   * oldest COVERED ones are dropped, never one still owed.
+   *
+   * @param mine - the copy held here
+   * @param theirs - the copy arriving, or the store's
+   * @returns the merged row
+   */
+  static mergeDelivery(mine: Json, theirs: Json): Json {
+    // A HOT PATH (every flush and apply of the row): no Entering/Leaving
+    // pair.
+    if (!mine || !theirs) {
+      return mine || theirs;
+    }
+    const kept = outbound.mergeRow(mine, theirs);
+    if (!mine.changes && !theirs.changes) {
+      return kept;
+    }
+    const changes: Json = Object.assign({}, mine.changes);
+    Object.keys(theirs.changes || {}).forEach(function (source) {
+      changes[source] = Math.max(Number(changes[source]) || 0,
+                                 Number(theirs.changes[source]) || 0);
+    });
+    const covered = kept.covered || {};
+    const over = Object.keys(changes).length - CHANGE_SOURCES_MAX;
+    if (over > 0) {
+      Object.keys(changes).filter(function (source) {
+        return changes[source] <= (Number(covered[source]) || 0);
+      }).sort(function (a, b) {
+        return changes[a] - changes[b] || (a < b ? -1 : 1);
+      }).slice(0, over).forEach(function (source) {
+        delete changes[source];
+      });
+    }
+    return Object.assign({}, kept, { changes: changes,
+      changedAt: Math.max(Number(mine.changedAt) || 0,
+                          Number(theirs.changedAt) || 0) });
+  }
+
+  /**
+   * Queues a landed row again when it still owes a change (#1906): a new
+   * generation, due now, holding the changes it held.
+   *
+   * @param row - a `sent` row
+   * @returns the row as it stands, or null when nothing is owed or its
+   *   client is gone
+   */
+  renew(row: Json): Json | null {
+    const { log, realms, now } = this.deps;
+    // Asked of every landed row at every sweep: no Entering line until one
+    // owes something.
+    if (!ScimClients.owes(row)) {
+      return null;
+    }
+    log.debug("Entering ScimClients.renew(). " + row.id);
+    const realm = realms.get(row.realm);
+    const c = realm ? realms.run(realm, () => this.get(row.clientId)) : null;
+    if (!c) {
+      log.debug("Leaving ScimClients.renew(). No such client.");
+      return null;
+    }
+    const written = this.delivery.writeRow(Object.assign({}, row,
+      outbound.freshFields(now()),
+      { generation: Number(row.generation) + 1 }));
+    log.debug("Leaving ScimClients.renew(). Queued again.");
+    return written;
+  }
+
   // A finished delivery: its audit row, the client's pause cleared or not,
   // and a change that landed while it was in flight queued again.
   private finished(row: Json, state: string, code: string, why: string): void {
-    const { log, audit, realms } = this.deps;
+    const { log, audit } = this.deps;
     log.debug("Entering ScimClients.finished(). " + row.id + " " + state);
     audit.audit({ action: 'scim-client.delivery', category: 'admin',
                   protocol: 'SCIM 2.0', channel: 'internal',
@@ -1952,13 +2101,8 @@ class ScimClients {
                            (state === 'sent' ? '' : ': ' + why),
                   detail: { client: row.clientId, type: row.type,
                             uuid: row.uuid, attempts: row.attempts } });
-    if (state === 'sent' &&
-        Number(row.changedAt) > Number(row.lastAttemptAt)) {
-      const realm = realms.get(row.realm);
-      const c = realm ? realms.run(realm, () => this.get(row.clientId)) : null;
-      if (c && realm) {
-        realms.run(realm, () => this.enqueue(c, row.type, row.uuid, row.name));
-      }
+    if (state === 'sent') {
+      this.renew(row);
     }
     log.debug("Leaving ScimClients.finished().");
   }
@@ -2252,21 +2396,26 @@ class ScimClients {
    * anything, everything committed before it is applied in this process —
    * the entry a due row was queued for included. Never rejects.
    *
-   * @returns a promise that settles once caught up, or at once where this
-   *   process shares no store
+   * @returns a promise of true once caught up, or at once where this
+   *   process shares no store; false where it could not be
    */
-  async catchUp(): Promise<void> {
+  async catchUp(): Promise<boolean> {
     const { log } = this.deps;
     log.debug("Entering ScimClients.catchUp().");
     try {
       const state = this.deps.catchUp ? await this.deps.catchUp() : null;
+      // A process that shares no store has nothing to catch up with, and
+      // answers `caughtUp: false` with `coordinating: false`.
+      const ready = !(state && state.caughtUp === false &&
+                      state.coordinating !== false);
       log.debug("Leaving ScimClients.catchUp(). " +
-                (state && state.caughtUp === false ? "Not caught up."
-                                                   : "Caught up."));
+                (ready ? "Caught up." : "Not caught up."));
+      return ready;
     } catch (e) {
       log.debug("Caught in ScimClients.catchUp(): " +
                 ((e && e.message) || e));
       log.debug("Leaving ScimClients.catchUp(). The barrier failed.");
+      return false;
     }
   }
 
