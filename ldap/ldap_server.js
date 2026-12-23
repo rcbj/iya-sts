@@ -16619,6 +16619,16 @@ function readDelegationEntry(cn) {
   return { dn: stored.dn, attributes: attributes };
 }
 
+// The application whose entry this is, or '': a delegator is written as a DN
+// and what it holds is recorded by identifier.
+function delegationApplicationAt(dn) {
+  log.debug('Entering delegationApplicationAt().');
+  const stored = entries.get(normalizeDn(dn));
+  const identifier = stored ? backLinkApplicationId(stored) : '';
+  log.debug('Leaving delegationApplicationAt().');
+  return identifier;
+}
+
 // The relationships filed under one value: `by` and `value` are
 // `AgentDelegationIndex.find()`'s. Each is the entry as it is now.
 function findDelegationEntries(by, value) {
@@ -17010,6 +17020,7 @@ if (typeof credentials.setDirectory === 'function') {
     listDelegationEntries: listDelegationEntries,
     readDelegationEntry: readDelegationEntry,
     findDelegationEntries: findDelegationEntries,
+    delegationApplicationAt: delegationApplicationAt,
     writeDelegationEntry: writeDelegationEntry,
     deleteDelegationEntry: deleteDelegationEntry,
     // A person's account ids at clients (#148), checked where used.
@@ -19503,9 +19514,6 @@ function readDelegationFacts(key) {
   const membership = groupsOfUser(stored.dn);
   log.debug('Leaving readDelegationFacts().');
   return { found: true, person: isPersonEntry(stored), dn: stored.dn,
-           // #3028: which application a delegator DN is, for what it holds.
-           application: String((stored.attributes.appidentifier ||
-             [''])[0] || ''),
            username: isPersonEntry(stored) ? usernameOfEntry(stored) : '',
            // #186: the person's own subject, for a may_act naming them.
            sub: isPersonEntry(stored) ? 'urn:uuid:' + entryUuidOf(stored) : '',
