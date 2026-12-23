@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+# SPDX-License-Identifier: BUSL-1.1
+
+[package]
+name = "sts-federation"
+version = "0.1.0"
+description = "Bilateral federation relationships (federation/): the register and its rules, the subject policies, the links and the attribute map, and this service as the relying side. A library; nothing here is a route."
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sts-core.workspace = true
+sts-crypto.workspace = true
+sts-directory.workspace = true
+sts-pdp.workspace = true
+sts-registers.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true

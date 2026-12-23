@@ -5169,6 +5169,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-federation"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+ "sts-core",
+ "sts-crypto",
+ "sts-directory",
+ "sts-pdp",
+ "sts-registers",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "sts-gnap"
 version = "0.1.0"
 dependencies = [
@@ -5734,6 +5750,7 @@ dependencies = [
  "sts-crypto",
  "sts-directory",
  "sts-enroll",
+ "sts-federation",
  "sts-http",
  "sts-kdc",
  "sts-kerberos",
