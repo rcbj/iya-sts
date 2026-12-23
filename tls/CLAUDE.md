@@ -728,6 +728,11 @@ leaves stay FIRST — `tests/tools/trust.js` reads the first certificate to
 compute the SPKI pin the browser job uses, and a reader looking for "the server
 certificate" should find it at the top. It still publishes no private key.
 
+**`listenerTrustPem()` is the same bundle without the leaves (#1904)**, for a
+document that must read alike from every node: each node of a cluster has its
+own leaf. A leaf no anchor covers (self-signed, or supplied with no Root in
+its file) stays in it. A remote PEP's proxy pull carries it.
+
 **AND ONE SOCKET WAS SERVING THE CERTIFICATE THIS PROCESS THREW AWAY.** The
 bullet above says no client ever sees the self-signed one, and that was true of
 this module's own two listeners and of the main port and false of LDAPS 636:
