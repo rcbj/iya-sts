@@ -140,8 +140,9 @@ async fn encrypted_tokens(units: bool) {
             "key" => encrypted(&token, &other, "A256GCM"),
             _ => {
                 let mut all = encrypted(&token, &old, "A256GCM");
-                let last = if all.ends_with('A') { "B" } else { "A" };
-                all.replace_range(all.len() - 4..all.len() - 3, last);
+                let at = all.len() - 4..all.len() - 3;
+                let other = if &all[at.clone()] == "A" { "B" } else { "A" };
+                all.replace_range(at, other);
                 all
             }
         });
