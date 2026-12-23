@@ -3184,11 +3184,12 @@ two assertion doors for the attestation rules).
   access, and whether a session after one may reach an application. Fact
   group `recovery`: the door, where it is asked (`door` or `session`), the
   credential that answered, and whether the door is self-service, whether
-  the person holds a passkey (`covered`) and whether a recovery is pending.
+  the person holds a passkey or a PIV card (`covered`, #3149) and whether a recovery is pending.
   Two Deny rules after the `use-passkey` Permit: `recovery-self-service`
   (`STS-AUTHN-0380`, under `recoveryAssurance: operator-only`) and
   `recovery-enrol-first` (`STS-AUTHN-0381`, under `not-weaker` or
-  `operator-only`, at a session a passkey did not answer). Then a Permit.
+  `operator-only`, at a session neither a passkey nor a `smart-card`
+  answered). Then a Permit.
   `common/passkey_rules.js` reads both, and `tests/recovery_assurance.js`
   holds the two to one truth table.
 

@@ -212,8 +212,8 @@
     "text": "账户恢复后的一次登录被限制为只能注册通行密钥"
   },
   "audit.actions.authn.recovery.completed.label": {
-    "en": "6c8028e5950a3cd4",
-    "text": "账户恢复后，通行密钥让某人登录了"
+    "en": "f7e16a37fd478142",
+    "text": "帐户恢复后，通行密钥或 PIV 卡让某人登录"
   },
   "audit.actions.authn.sign-in.started-over.label": {
     "en": "2773b5e084cf4499",

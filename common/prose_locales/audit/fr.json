@@ -212,8 +212,8 @@
     "text": "Une connexion après une récupération de compte a été limitée à l’enregistrement d’une clé d’accès"
   },
   "audit.actions.authn.recovery.completed.label": {
-    "en": "6c8028e5950a3cd4",
-    "text": "Une clé d’accès a connecté quelqu’un après une récupération de compte"
+    "en": "f7e16a37fd478142",
+    "text": "Une clé d’accès ou une carte PIV a connecté quelqu’un après une récupération de compte"
   },
   "audit.actions.authn.sign-in.started-over.label": {
     "en": "2773b5e084cf4499",

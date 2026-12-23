@@ -1439,8 +1439,14 @@ class HardwareTokens {
     const byHolder: Record<string, string[]> = {};
     (token.credentials || []).forEach(function (c: Json) {
       const who = String(c.holder || token.holder || '');
-      if (c.kind === 'fido' && who && (!onlyHolder || who === onlyHolder)) {
-        (byHolder[who] = byHolder[who] || []).push(String(c.ref));
+      // A PIV CERTIFICATE COUNTS AS A PASSKEY DOES (#3149): the loss of the
+      // last of either leaves the person with nothing as strong.
+      if (who && (!onlyHolder || who === onlyHolder) &&
+          (c.kind === 'fido' || c.kind === 'x509')) {
+        const refs = byHolder[who] = byHolder[who] || [];
+        if (c.kind === 'fido') {
+          refs.push(String(c.ref));
+        }
       }
     });
     const noted: string[] = [];
