@@ -1055,6 +1055,11 @@ impl Stack {
                 gate: signin_gate.clone(),
                 crypto: threads.crypto.clone(),
                 backchannel: Some(told.clone()),
+                session_management: Some(Arc::new(
+                    sts_oauth::session_management::BrowserStateCookie(
+                        settings.clone(),
+                    ),
+                )),
                 transactions: transactions.clone(),
             },
         );

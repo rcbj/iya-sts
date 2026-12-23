@@ -2710,6 +2710,12 @@ const JOBS = [
   // enrolment (STS-VC-0093) (multi_account_protocols, multi_account_sessions).
   { file: 'sts_multi_account_rules.js', browser: false, local: true,
     optIn: '444' },
+  // #444: OpenID Connect Session Management with somebody signed in —
+  // session_state over the browser state in every response mode, the
+  // cookie's attributes, a sign-out clearing it, and whose origins may frame
+  // the OP iframe (tests/session_management.js's endpoint half).
+  { file: 'sts_session_management_signed_in.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): the portal's API — a realm's custom attributes in a product
   // realm (STS-LDAP-0169/0206/0207/0208/0164, STS-PORTAL-0626..0629), the
   // delegate search (STS-PORTAL-0620, the stsProvisionedBy stamp refused at

@@ -887,11 +887,8 @@ fn trust_frameworks(settings: &Settings) -> Vec<String> {
 /// already there keeps its place — and the issuer of the path-appended
 /// form where one is given and `oauth2.issuer` is not pinned.
 ///
-/// WHAT IS NOT HERE: the
-/// FAPI profile's narrowing (FAPI's slice), and the OP iframe's member
-/// (`check_session_iframe`), which is published once `/oauth2/check_session`
-/// is routed and not before — each absent, as Node's document is with its
-/// feature off.
+/// WHAT IS NOT HERE: the FAPI profile's narrowing (FAPI's slice), absent as
+/// it is from Node's document with its feature off.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn oidc_metadata(
     inputs: &MetadataInputs<'_>,
@@ -977,6 +974,18 @@ pub fn oidc_metadata(
         "end_session_endpoint",
         json!(format!("{}/oauth2/logout", at)),
     );
+    // THE REALM's OP iframe, under a named server too: the session is the
+    // realm's (Session Management section 3.3).
+    if crate::session_management::enabled(settings) {
+        put(
+            "check_session_iframe",
+            json!(format!(
+                "{}{}",
+                inputs.realm_base,
+                crate::session_management::IFRAME_PATH
+            )),
+        );
+    }
     put("frontchannel_logout_supported", json!(front));
     put("frontchannel_logout_session_supported", json!(front));
     put("backchannel_logout_supported", json!(back));

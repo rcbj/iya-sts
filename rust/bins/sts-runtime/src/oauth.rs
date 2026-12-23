@@ -12,6 +12,7 @@
 //! | `POST /oauth2/introspect`, `/oauth2/revoke` | [`TokenEndpoint`] ([`sts_oauth::introspection`]) |
 //! | `GET /.well-known/oauth-authorization-server`, `/.well-known/openid-configuration` | [`sts_oauth::metadata`], with `signed_metadata` |
 //! | `GET /oauth2/autopost.js` | the `form_post` page's one script |
+//! | `GET /oauth2/check_session` | [`crate::check_session`] |
 //!
 //! WHAT EACH PORT IS ANSWERED WITH:
 //!
@@ -1369,6 +1370,12 @@ impl OAuthStack {
                 incident: Arc::new(sts_http::call_log::reserve_incident),
             }),
             signer: Some(signer.clone()),
+            session_states: Arc::new(
+                sts_oauth::session_management::SessionStates {
+                    settings: settings.clone(),
+                    accounts: parts.sessions.clone(),
+                },
+            ),
             // `capabilityFor(req, member)`: the document this request's
             // authorization server publishes, its profile applied.
             capabilities: Arc::new(move |base: &str| {
@@ -1751,7 +1758,7 @@ impl OAuthStack {
                 response
             }),
         );
-        self.discovery_routes(routes, http)
+        self.discovery_routes(self.check_session_route(routes), http)
     }
 
     /// The issuer-with-path forms (RFC 8414 section 3.1's inserted one and

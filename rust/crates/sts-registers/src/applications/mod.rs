@@ -71,6 +71,7 @@ use sts_directory::shared::SharedDirectory;
 
 pub use checks::oauth::{grants_and_response_types_of, MetadataRefusal};
 pub use record::{Fields, Record};
+pub use store::web_origin_of;
 pub use tables::Tables;
 pub use write::Sighting;
 

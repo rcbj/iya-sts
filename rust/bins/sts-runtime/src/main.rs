@@ -68,6 +68,7 @@ mod assertion_keys;
 mod assertion_keys_tests;
 mod browser_sso;
 mod certificates;
+mod check_session;
 mod claim_sets;
 mod client_registration;
 #[cfg(test)]

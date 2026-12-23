@@ -81,6 +81,7 @@ fn build(version: &str) -> Built {
     let said = Arc::new(Said::default());
     let stack = SignInStack::declare(RuntimeParts {
         backchannel: None,
+        session_management: None,
         devices: None,
         binding: None,
         gate: Arc::new(gate::Gate::Everybody),
