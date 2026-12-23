@@ -1611,6 +1611,22 @@
     "en": "f016ce1d11af0c30",
     "text": "Compartida por todos los nodos y replicada: la vida de sesión de la escucha (tls.sessionTimeoutS), que es lo que vive un ticket."
   },
+  "caches.store.tls.verified-tickets.title": {
+    "en": "9815e7a456ccf56e",
+    "text": "Tickets de certificados de cliente verificados, para sesiones reanudadas"
+  },
+  "caches.store.tls.verified-tickets.description": {
+    "en": "3ededdc2d407e705",
+    "text": "Los tickets de sesión emitidos por negociaciones TLS completas cuya cadena de certificado de cliente cumplió las comprobaciones de cadena y las reglas de ruta, por listener, cada uno con los tipos de comprobación que superó (#3105). Una sesión reanudada conserva su certificado como verificado solo cuando su ticket está aquí; no se escribe nada para una negociación rechazada, así que una fila perdida solo puede degradar. Indexado solo por resúmenes: no se guarda ningún identificador de ticket ni secreto de sesión."
+  },
+  "caches.store.tls.verified-tickets.bound": {
+    "en": "c4a73571436b9202",
+    "text": "Aplicado: 262144 filas por realm, incluidas las de otros nodos; para hacer sitio se olvida aquí la fila que guarda este proceso y que caduca antes, lo que solo hace que una reanudación de ella quede sin verificar. Si no hay nada que pueda olvidar (cada fila aún espera al almacén), un ticket nuevo se envía sin registrar."
+  },
+  "caches.store.tls.verified-tickets.lifetime": {
+    "en": "e96dfb4404292717",
+    "text": "Escrito una vez y replicado: la duración de sesión del listener más un minuto desde la negociación completa, que es el tiempo durante el que se puede presentar su ticket."
+  },
   "caches.store.vc-api.issued.title": {
     "en": "146ad69e9e6c821f",
     "text": "Credenciales de VC-API con estado"
