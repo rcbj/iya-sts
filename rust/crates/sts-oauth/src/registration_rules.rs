@@ -40,7 +40,8 @@ fn refused(
     })
 }
 
-// A member's array as strings, and nothing where it is not an array.
+// A member's array as strings, and nothing where it is not an array. A hot
+// path (every check of a registration): no span.
 pub(crate) fn strings(meta: &Meta, name: &str) -> Vec<String> {
     let held = meta.get(name).and_then(Json::as_array);
     held.into_iter()
@@ -49,6 +50,7 @@ pub(crate) fn strings(meta: &Meta, name: &str) -> Vec<String> {
         .collect()
 }
 
+// A hot path, as above: no span.
 pub(crate) fn text(meta: &Meta, name: &str) -> String {
     string_of(meta.get(name))
 }
@@ -58,7 +60,7 @@ fn has(list: &[String], one: &str) -> bool {
 }
 
 // A response type's words, sorted: the order they are written in means
-// nothing.
+// nothing. A hot path, as above: no span.
 pub(crate) fn sorted_words(value: &str) -> String {
     let mut words: Vec<&str> = value.split_whitespace().collect();
     words.sort_unstable();
