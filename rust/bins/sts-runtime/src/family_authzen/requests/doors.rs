@@ -226,10 +226,13 @@ impl Authzen {
         let at = format!("{base}{REQUESTS_PATH}");
         out.insert("access_request_endpoint".into(), json!(at));
         out.insert("jwks_uri".into(), json!(format!("{base}/oauth2/jwks")));
-        let held = out.entry("capabilities").or_insert_with(|| json!([]));
-        if let Some(all) = held.as_array_mut() {
+        // They come last, as in Node.
+        let held = out.shift_remove("capabilities");
+        let mut all = held.unwrap_or_else(|| json!([]));
+        if let Some(all) = all.as_array_mut() {
             all.push(json!(CAPABILITY));
         }
+        out.insert("capabilities".into(), all);
     }
 
     fn is_profile_on(&self) -> Result<Requests, Refused> {
