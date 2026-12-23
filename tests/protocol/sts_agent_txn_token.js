@@ -79,7 +79,7 @@ const LONGEST_S = 300;
 const SHORTEST_S = 10;
 const LIMIT = 8;
 const AT_ONCE = 12;
-const CHECKS = 98;
+const CHECKS = 100;
 
 const job = kit.counter(log);
 
@@ -658,17 +658,36 @@ async function doors(w, agent) {
     assert.strictEqual(known.active, true);
   });
 
-  await refused('7. it is no client assertion', 'STS-AGENT-0657',
+  const assertion = function (said) {
+    return kit.call('POST', BASE + '/oauth2/token', new URLSearchParams({
+      grant_type: 'client_credentials', client_id: keyed,
+      client_assertion: said, client_assertion_type:
+        'urn:ietf:params:oauth:client-assertion-type:jwt-bearer' }));
+  };
+  // This realm's own names a person, so it names two clients.
+  await refused('7. it is no client assertion', 'STS-OAUTH-0677',
     'invalid_client', function () {
-      return kit.call('POST', BASE + '/oauth2/token', new URLSearchParams({
-        grant_type: 'client_credentials', client_id: keyed,
-        client_assertion: txn, client_assertion_type:
-          'urn:ietf:params:oauth:client-assertion-type:jwt-bearer' }));
+      return assertion(txn);
     });
+  const mineToo = function (typ) {
+    const at = Math.floor(Date.now() / 1000);
+    return signed(pair.privateKey, { iss: keyed, sub: keyed, aud: issuer,
+      iat: at, exp: at + 60, jti: crypto.randomUUID() }, { typ: typ });
+  };
+  await refused('7. nor is one the client signed about itself',
+    'STS-AGENT-0657', 'invalid_client', function () {
+      return assertion(mineToo('txntoken+jwt'));
+    });
+  const plain = await assertion(mineToo('JWT'));
+  job.check('7. which is good without that type', function () {
+    assert.ok(plain.json.access_token, plain.status + ' ' + plain.text);
+  });
+  const BEARER = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
+  await kit.admin(BASE, '/applications/add', { application: w.web,
+    attribute: 'oauthGrantType', value: BEARER });
   await refused('7. it is no authorization grant', 'STS-AGENT-0657',
     'invalid_grant', function () {
-      return w.token(agent.client, { assertion: txn,
-        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer' });
+      return w.token(w.web, { assertion: txn, grant_type: BEARER });
     });
   const mine = await w.signIn();
   for (const type of ['access_token', 'jwt', 'id_token']) {
