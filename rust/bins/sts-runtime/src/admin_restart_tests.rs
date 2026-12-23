@@ -206,6 +206,8 @@ impl Kept {
 fn operator(kept: &Kept, scratch: &Scratch, kind: (&str, bool)) -> Json {
     let mut out = product(&scratch.0);
     out["mode"] = json!(kind.0);
+    // The Entity Collection crawl writes what it found, when it is due.
+    out["oidfed"] = json!({ "collectionCrawlS": 0 });
     if kind.1 {
         out["persistence"]["atomicUnits"] = json!(true);
     }

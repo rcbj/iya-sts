@@ -145,6 +145,16 @@ async fn one_entity_on_two_nodes(units: bool) {
     for said in [a, b] {
         assert!((302..=303).contains(&said.status), "{}", said.text);
     }
+
+    // The store is the next run's too, and a directory holds only so much.
+    for n in [0, 1, 2, 3, 4, 5, 9] {
+        let asked = json!({ "entityId": name(n) });
+        one.done("", "remove-subordinate", asked).await;
+    }
+    for realm in [&id, &id2] {
+        assert!(one.stack.lifecycle.remove(realm).is_ok());
+    }
+    kept.directory_through(kept.generation()).await;
     one.stop().await;
     two.stop().await;
     std::fs::remove_file(kek).unwrap();
