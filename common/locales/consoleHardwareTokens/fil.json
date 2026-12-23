@@ -17,6 +17,7 @@
   "smartCard": "nasa smart card",
   "retired": "inalis",
   "shared": "Ibinabahagi ng ilang tao",
+  "sameSerial": "Ginagamit ang parehong serial number sa ilalim ng ibang gumawa: {keys}. Kung iisang device ito, iulat din ang isang iyon.",
   "lostOn": "Nawala {at} (iniulat ni {by})",
   "reportLost": "Iulat na nawala",
   "lostWhat": "Ang pag-uulat na nawala ang isang token ay agad itong minamarkahang nawala, saka inaalis ang bawat passkey dito, binabawi ang bawat sertipiko nito dahil sa key compromise, nagpapadala ng CAEP credential-change para sa bawat isa at isinasara ang mga session na binuksan ng mga ito. Ang credential na hindi maalis ay nakasaad sa sagot at sa audit row, at aktibo pa rin.",

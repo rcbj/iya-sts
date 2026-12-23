@@ -1138,31 +1138,70 @@ class HardwareTokens {
   private async siblingsOf(key: string, record: Json): Promise<string[]> {
     const { log } = this.deps;
     log.debug("Entering HardwareTokens.siblingsOf().");
+    const mine = { vendor: String(record.vendor),
+                   models: HardwareTokens.modelsOf(record) };
+    const out = (await this.othersOfSerial(key, record)).filter(
+      function (r: Json) {
+        return HardwareTokens.oneDevice(mine, {
+          vendor: String(r.value.vendor),
+          models: HardwareTokens.modelsOf(r.value) });
+      }).map(function (r: Json) {
+      return { key: String(r.key), record: r.value };
+    }).sort(HardwareTokens.activeThenOldest).map(function (one) {
+      return one.key;
+    });
+    log.debug("Leaving HardwareTokens.siblingsOf(). " + out.length);
+    return out;
+  }
+
+  // The other rows of this record's serial.
+  private async othersOfSerial(key: string, record: Json): Promise<Json[]> {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.othersOfSerial().");
     const index = 's:' + String(record.serial);
     let rows: Json[] = [];
     try {
       rows = await register.lookupEntriesAsync(index);
     } catch (e) {
-      log.debug("Caught in HardwareTokens.siblingsOf(): " +
+      log.debug("Caught in HardwareTokens.othersOfSerial(): " +
                 ((e && e.message) || e));
       // The read pool cannot be asked: what this process holds.
       rows = register.lookup(index).map(function (k: Json) {
         return { key: k, value: register.get(k) };
       });
     }
+    log.debug("Leaving HardwareTokens.othersOfSerial().");
+    return rows.filter(function (r: Json) {
+      return r && r.value && String(r.key) !== key &&
+        String(r.value.serial) === String(record.serial);
+    });
+  }
+
+  // THE SAME SERIAL UNDER ANOTHER MAKER (#3182), in use: another device
+  // whose maker uses the same number, or this one filed under a name nothing
+  // ties to it (`oneDevice()`). Nothing here can tell which, so a loss
+  // report blocks none of them and names them, for a person to decide. The
+  // records `onlyHolder` has something on, where it is given: a person is
+  // never told that somebody else holds one.
+  private async sameSerialAs(key: string, record: Json,
+                             onlyHolder?: string): Promise<string[]> {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.sameSerialAs().");
     const mine = { vendor: String(record.vendor),
                    models: HardwareTokens.modelsOf(record) };
-    const out = rows.filter(function (r: Json) {
-      return r && r.value && String(r.key) !== key &&
-        String(r.value.serial) === String(record.serial) &&
-        HardwareTokens.oneDevice(mine, { vendor: String(r.value.vendor),
-          models: HardwareTokens.modelsOf(r.value) });
-    }).map(function (r: Json) {
-      return { key: String(r.key), record: r.value };
-    }).sort(HardwareTokens.activeThenOldest).map(function (one) {
-      return one.key;
-    });
-    log.debug("Leaving HardwareTokens.siblingsOf(). " + out.length);
+    const out = !record.serial ? [] : (await this.othersOfSerial(key, record))
+      .filter(function (r: Json) {
+        return r.value.status !== 'lost' && !HardwareTokens.oneDevice(mine, {
+          vendor: String(r.value.vendor),
+          models: HardwareTokens.modelsOf(r.value) }) &&
+          (!onlyHolder || r.value.holder === onlyHolder ||
+           (r.value.credentials || []).some(function (c: Json) {
+             return c && c.holder === onlyHolder;
+           }));
+      }).map(function (r: Json) {
+        return String(r.key);
+      }).sort();
+    log.debug("Leaving HardwareTokens.sameSerialAs(). " + out.length);
     return out;
   }
 
@@ -1801,7 +1840,15 @@ class HardwareTokens {
         return status === 'shared' ? r.shared : r.status === status;
       });
     }
-    const out = { ok: true, tokens: rows.slice(offset, offset + limit),
+    const shown = rows.slice(offset, offset + limit);
+    // One indexed question for each blocked row drawn (#3182).
+    await Promise.all(shown.map(async (r) => {
+      if (r.blocked) {
+        const record = await this.rowAsync(r.key);
+        r.sameSerial = await this.sameSerialAs(r.key, record || {});
+      }
+    }));
+    const out = { ok: true, tokens: shown,
                   total: total !== null && !status && !q ? total
                                                           : rows.length,
                   offset: offset, limit: limit, capped: capped };
@@ -2684,13 +2731,14 @@ class HardwareTokens {
     });
     this.put(key, done, stands);
     const target = ctx.holderName;
+    const sameSerial = await this.sameSerialAs(key, record);
     this.recordAudit('hardware-token.lost', actor, target,
       'Hardware token ' + key + ' was reported ' + reason + ': ' +
       retired.length +
       ' credential(s) retired, ' + notRetired.length + ' not',
       { key: key, via: ctx.via, reason: reason, retired: retired,
         notRetired: notRetired,
-        recoveryNoted: recoveries,
+        recoveryNoted: recoveries, sameSerial: sameSerial,
         errorCode: notRetired.length ? notRetired[0].errorCode : undefined });
     if (notRetired.length) {
       // The first row's own code (STS-HWTOKEN-0007 or -0009, or the
@@ -2710,7 +2758,10 @@ class HardwareTokens {
                  String(c.holder || record.holder) === onlyHolder;
         });
     };
-    return { ok: true, token: this.view(key, done, onlyHolder || undefined),
+    const drawn = this.view(key, done, onlyHolder || undefined);
+    drawn.sameSerial = onlyHolder
+      ? await this.sameSerialAs(key, record, onlyHolder) : sameSerial;
+    return { ok: true, token: drawn,
              retired: retired.filter(theirs),
              notRetired: notRetired.filter(theirs),
              recoveryNoted: onlyHolder
@@ -3028,6 +3079,8 @@ class HardwareTokens {
       unblockReason: forHolder ? ''
         : String((((r.lost || r.previousLoss || {}).released) || {})
           .reason || ''),
+      // Filled where a blocked token is listed or reported (#3182).
+      sameSerial: [] as string[],
       registeredAt: String(r.registeredAt || ''),
       updatedAt: String(r.updatedAt || ''),
       credentials: (r.credentials || []).filter(function (c: Json) {

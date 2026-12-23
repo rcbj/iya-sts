@@ -1036,7 +1036,12 @@ class HardwareTokensApi {
                   ? ' A recovery is now pending for ' +
                     result.recoveryNoted.join(', ') + ': their next ' +
                     'sign-in a passkey does not answer is held to the ' +
-                    'passkey policy\'s recoveryAssurance.' : ''),
+                    'passkey policy\'s recoveryAssurance.' : '') +
+                ((result.token.sameSerial || []).length
+                  ? ' The same serial number is also recorded, in use, ' +
+                    'under another maker: ' +
+                    result.token.sameSerial.join(', ') + '. If it is the ' +
+                    'same device, report that one too.' : ''),
               token: result.token,
               // NO ERROR CODE IN THE ANSWER (the root CLAUDE.md's rule): a
               // credential not retired says why in English; its code is on

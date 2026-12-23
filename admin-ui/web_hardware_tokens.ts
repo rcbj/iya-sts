@@ -145,6 +145,10 @@ class HardwareTokensPage {
         (r.unblockedAt ? '<br><small>' +
           t.html('consoleHardwareTokens.unblockedOn', { at: r.unblockedAt,
             by: r.unblockedBy, why: r.unblockReason }) + '</small>' : '') +
+        // #3182: the same number under another maker, in use.
+        ((r.sameSerial || []).length ? '<br><strong>' +
+          t.html('consoleHardwareTokens.sameSerial',
+                 { keys: r.sameSerial.join(', ') }) + '</strong>' : '') +
         '</td><td>' + HardwareTokensPage.lossForms(t, r, c) + '</td></tr>';
     }).join('');
     const table = tokens.length
