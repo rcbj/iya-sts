@@ -1438,6 +1438,24 @@ class Agents {
   }
 
   /**
+   * Who an agent names, each on its own, for the access-control policy.
+   *
+   * @param id - the agent's id
+   * @returns the owner, the operators and the lifecycle, or null when there
+   *   is no such agent
+   */
+  stewards(id: string): { id: string, owner: string[], operator: string[],
+      deputy: string[], state: string[] } | null {
+    const { log } = this.deps;
+    log.debug("Entering Agents.stewards().");
+    const held = this.one(String(id || ''));
+    log.debug("Leaving Agents.stewards(). " + !!held);
+    return held ? { id: held.identifier, owner: [held.owner].filter(Boolean),
+      operator: held.operators.slice(), deputy: [],
+      state: [held.lifecycle] } : null;
+  }
+
+  /**
    * Whether any of these distinguished names owns or operates an agent,
    * from the directory's index.
    *
@@ -5007,6 +5025,7 @@ export = {
   issuanceRefusal: slot.forward('issuanceRefusal'),
   attestationRefusal: slot.forward('attestationRefusal'),
   ownership: slot.forward('ownership'),
+  stewards: slot.forward('stewards'),
   ownsAny: slot.forward('ownsAny'),
   workload: slot.forward('workload'),
   oauthClientBlock: slot.forward('oauthClientBlock'),

@@ -12717,6 +12717,44 @@ class AdminApi {
   }
 
   // ---------------------------------------------------------------------------
+  // AN OWNER'S QUESTION ABOUT AN AGENT OR AN AGENT HOST (#3028).
+  // ---------------------------------------------------------------------------
+  /**
+   * Asks the access-control policy whether somebody with an owner's token
+   * may do one thing to one agent, or to the holds on one agent host.
+   *
+   * @param owned - what `ownedOperationOf()` read off the request
+   * @param effective - the subject and the roles the decision is made on
+   * @param claims - the verified claims
+   * @param tokenRealm - the realm that issued the token
+   * @returns the answer, in the access gate's shape
+   */
+  agentOwnerDecision(owned: any, effective: any, claims: any,
+      tokenRealm: string): any {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.agentOwnerDecision().");
+    const administration = require('../common/agent_administration');
+    const { AgentAdministration } = administration;
+    const application = effective.subject.kind === 'application';
+    const caller = administration.describe({
+      name: effective.subject.name,
+      kind: application ? 'application' : 'person',
+      sub: claims.sub, clientId: claims.client_id, realm: tokenRealm,
+      parties: AgentAdministration.partiesOf(claims),
+      delegated: AgentAdministration.delegated(claims),
+      standing: AgentAdministration.standingOf(effective.roles, application)
+    });
+    const kind = owned.kind === 'agent' ? 'agent' : 'agent-hold';
+    const facts = administration.objectFacts(caller, kind, owned.id);
+    const refused = administration.decide({ kind: kind, id: owned.id,
+      act: owned.action, caller: caller, relations: facts.relations,
+      state: facts.state });
+    log.debug("Leaving AdminApi.agentOwnerDecision(). " + !refused);
+    return { allowed: !refused, decision: refused ? 'Deny' : 'Permit',
+             why: refused ? refused.errors.join(' ') : '', policy: null };
+  }
+
+  // ---------------------------------------------------------------------------
   // A WRITE ONLY A SECURITY ADMINISTRATOR MAY MAKE (#645): asked of
   // `common/security_operations.ts` with the console operation this request
   // mirrors and what it reads of the realm the request is about. Null for a
@@ -14231,7 +14269,14 @@ class AdminApi {
           requiredRole: req.method === 'GET' ? 'OWNER_READ' : 'OWNER_WRITE',
           person: String(effective.subject.name || '')
         } : null;
-        const policy = accessGate.check({
+        // AN AGENT AND AN AGENT HOST HAVE RULES OF THEIR OWN (#3028): who
+        // the caller is to it, and whether its owner can still act, are
+        // facts of the question, and the policy says what each is worth.
+        const agentQuestion = !!owned &&
+          (owned.kind === 'agent' || owned.kind === 'agent-host');
+        const policy = agentQuestion
+          ? self.agentOwnerDecision(owned, effective, claims, tokenRealm)
+          : accessGate.check({
           resource: accessGate.RESOURCE.MANAGEMENT_API,
           action: req.method === 'GET' || readingPost
             ? accessGate.ACTION.READ : accessGate.ACTION.WRITE,

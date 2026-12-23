@@ -85,6 +85,8 @@
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import model = require('./xacml_model');
+// The access-control rules about AI agents (#3028), a leaf over the model.
+import AgentAdminRules = require('./agent_admin_rules');
 // THE SHARED VOCABULARY (#306): the identifiers a remote PEP must spell the
 // same way live with the one request builder, which that container copies;
 // the ones below that it needs are taken from there.
@@ -4619,7 +4621,10 @@ const TEMPLATES: TemplateRow[] = [
           '#2126 a report over a source for administrators (auditEvents, ' +
           'authActivity, credentialHolders, and any listed below) is ' +
           'permitted, by both rules, only to a subject holding ' +
-          'REPORT_ADMIN.',
+          'REPORT_ADMIN. Since #3028 the administration of an AI agent, ' +
+          'and of its hosts, holds, delegations, sessions, evidence links ' +
+          'and standing approvals, is decided by rules of its own: one ' +
+          'Permit, and a Deny for each reason to refuse.',
     parameters: [
       { name: 'permitOwner',
         label: 'Permit a subject to act on a resource they own',
@@ -4699,24 +4704,21 @@ const TEMPLATES: TemplateRow[] = [
               'forget, and never reveal-secret.' },
       { name: 'ownerAgentActions',
         label: 'What an owner or an operator may do to an agent',
-        dflt: 'read, update, activate, suspend, resume, restrict, expire, ' +
-              'revoke, terminate, issueCredential, rotateCredential, ' +
-              'activateCredential, suspendCredential, revokeCredential, ' +
-              'attestWorkload',
+        dflt: AgentAdminRules.DEFAULTS.agent,
         type: 'list',
         help: 'Comma- or newline-separated: `read`, or the actions of POST ' +
               '/admin-api/agents/{action} (#3028). An agent\'s operators ' +
-              'reach it by this rule too, and whatever is listed here an ' +
-              'operator never changes the owner, the sponsor or the ' +
-              'operators. Never create.' },
+              'reach it by this rule too, and what an operator may not ' +
+              'change is a list of its own, below. Never create.' },
       { name: 'ownerAgentHostActions',
         label: 'What an owner or an operator may do on an agent host',
-        dflt: 'read, place, restore', type: 'list',
-        help: 'Comma- or newline-separated: `read`, or the actions of POST ' +
-              '/admin-api/agent-holds/{action} (#3028): hold every agent ' +
-              'acting for one person on that host, and restore them. An ' +
-              'operator who is the person held cannot restore the hold, ' +
-              'whatever is listed here.' },
+        dflt: AgentAdminRules.DEFAULTS.host, type: 'list',
+        help: 'Comma- or newline-separated: `read`, the actions of POST ' +
+              '/admin-api/agent-holds/{action} (#3028) — hold every agent ' +
+              'acting for one person on that host, and restore them — and ' +
+              '`update`, which changes the host in the user portal. The ' +
+              'person held cannot restore the hold, whatever is listed ' +
+              'here.' },
       { name: 'ownerApplicationAttributes',
         label: 'The application attributes an owner may write',
         dflt: 'appName, description, appHomePageUrl, appCorsOrigin, ' +
@@ -4803,7 +4805,7 @@ const TEMPLATES: TemplateRow[] = [
               'decision, whatever role they hold. A separation-of-duties ' +
               'rule of your own is a further Deny rule over the same ' +
               'facts.' }
-    ],
+    ].concat(AgentAdminRules.PARAMETERS),
     build: function (answers, options) {
       log.debug('Entering buildAccessControl().');
       const given = answers || {};
@@ -4944,10 +4946,14 @@ const TEMPLATES: TemplateRow[] = [
       // required would otherwise let its holder approve their own request,
       // round the fourth rule's self-approval refusal. A conjunct, so every
       // other resource is decided exactly as before.
-      conjuncts.push(B.apply(F1 + 'not', [B.apply(F1 + 'string-is-in', [
-        B.value(TYPE.STRING, 'authzen-access-request'),
+      // NOR THE ADMINISTRATION OF AN AGENT (#3028), whose own rules decide.
+      conjuncts.push(B.apply(F1 + 'not', [B.apply(F3 + 'any-of-any', [
+        { kind: 'function', functionId: F1 + 'string-equal' },
         B.designator(model.CATEGORY.RESOURCE, model.ATTRIBUTE.RESOURCE_ID,
-                     TYPE.STRING)])]));
+                     TYPE.STRING),
+        B.apply(F1 + 'string-bag', [
+          B.value(TYPE.STRING, 'authzen-access-request'),
+          B.value(TYPE.STRING, AgentAdminRules.RESOURCE)])])]));
       // A REPORT SOURCE FOR ADMINISTRATORS (#2126, ASVS 5.0.0 8.2.3): a
       // question carrying an administrators' source — the catalog's mark,
       // `report-admin-source`, or a source this realm's policy lists in
@@ -5040,14 +5046,9 @@ const TEMPLATES: TemplateRow[] = [
         'application': listedOr('ownerApplicationActions',
           'read, set, add, remove, update-fields, add-owner, remove-owner, ' +
           'regenerate-secret, rotate-secret, add-secret, remove-secret, ' +
-          'owner-share, owner-unshare, owner-approve, owner-refuse'),
-        'agent': listedOr('ownerAgentActions',
-          'read, update, activate, suspend, resume, restrict, expire, ' +
-          'revoke, terminate, issueCredential, rotateCredential, ' +
-          'activateCredential, suspendCredential, revokeCredential, ' +
-          'attestWorkload'),
-        'agent-host': listedOr('ownerAgentHostActions',
-          'read, place, restore')
+          'owner-share, owner-unshare, owner-approve, owner-refuse')
+        // An agent and an agent host are not here (#3028): their own rules
+        // decide, `xacml/agent_admin_rules.ts`.
       };
       // #1296: the token response types an application may use are an
       // owner's to enable (rcbj's decision), within what the realm allows —
@@ -5352,6 +5353,8 @@ const TEMPLATES: TemplateRow[] = [
                          'AuthZEN access request names to decide it, and ' +
                          'the first rule never permits that resource'
                        : '') +
+                     '. The rules about AI agents (#3028) decide who may ' +
+                     'administer one and who may answer its approvals' +
                      '. Everything else is denied: the combining algorithm ' +
                      'is deny-unless-permit, so an access decision does not ' +
                      'depend on a PEP\'s bias.',
@@ -5376,7 +5379,10 @@ const TEMPLATES: TemplateRow[] = [
           obligations: [], advice: []
         }].concat(permitOwnerAdministration ? [ownerRule] : [])
           .concat(permitReportSharing ? [reportRule] : [])
-          .concat(permitApproval ? [approvalRule] : []),
+          .concat(permitApproval ? [approvalRule] : [])
+          // The rules about AI agents (#3028), each targeted at its own
+          // resource.
+          .concat(AgentAdminRules.build(B, given, options.idBase)),
         obligations: [], advice: []
       };
     }

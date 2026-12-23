@@ -216,7 +216,12 @@ const RESOURCE = {
   PIV_KEY_ESCROW: 'piv-key-escrow',
   // THE SSH USER CA (#1955 P3): every requested principal is asked
   // independently through ISSUE_SSH_PRINCIPAL.
-  SSH_USER_CA: 'ssh-user-ca'
+  SSH_USER_CA: 'ssh-user-ca',
+  // THE ADMINISTRATION OF AN AI AGENT (#3028) and of what belongs to one: a
+  // host, a hold, a delegation, a session, a workload-evidence link, an
+  // approval. Asked by `common/agent_administration.ts` alone, which takes
+  // only a Permit. The rules are `xacml/agent_admin_rules.ts`'s.
+  AGENT_ADMINISTRATION: 'agent-administration'
 };
 
 // THE ACTIONS. Deliberately coarse — `read` and `write` are what the console's
@@ -256,7 +261,10 @@ const ACTION = {
   RECOVER_KEY: 'recover-key',
   // ISSUING AN SSH CERTIFICATE FOR ONE PRINCIPAL (#1955 P3): every
   // principal is a separate access decision.
-  ISSUE_SSH_PRINCIPAL: 'issue-ssh-principal'
+  ISSUE_SSH_PRINCIPAL: 'issue-ssh-principal',
+  // ADMINISTERING AN AI AGENT (#3028). Which act it is, on which object, is
+  // in the question's `agentObject`.
+  ADMINISTER_AGENT: 'administer-agent'
 };
 
 // The person a decision is about — the SECURITY CONTEXT's, never the
@@ -295,6 +303,7 @@ interface AccessRequest {
   ownedObject?: OwnedObject | null;
   reportObject?: ReportObject | null;
   accessRequestObject?: AccessRequestObject | null;
+  agentObject?: AgentObject | null;
   // The one SSH certificate principal being considered (#1955 P3).
   sshPrincipal?: string;
   // And whether it is the person's uid or a group's name (the #1955
@@ -324,6 +333,29 @@ interface AccessRequestObject {
   door: string;
   // Every name the approver goes by, lowercased.
   approverIdentity: string[];
+}
+
+// What somebody would do about an AI agent (#3028): the object, the act, and
+// the facts the rules read. `xacml/agent_admin_rules.ts` says what each is.
+interface AgentObject {
+  kind: string;
+  id: string;
+  // The act, and the aspect of it asked about (`set-owners`).
+  acts: string[];
+  // The attributes it writes.
+  attributes: string[];
+  standing: string[];
+  caller: string[];
+  identity: string[];
+  relations: string[];
+  state: string[];
+  door: string;
+  // Sent only when the act changes them.
+  ownersAfter?: string[];
+  addressee?: string[];
+  approval?: string;
+  // The sign-in behind the question; no age is no sign-in.
+  signIn?: { age: number | null; limit: number; classes: string[] };
 }
 
 // A report definition or job the question is about (#1030). `owner` goes in
@@ -365,6 +397,8 @@ interface AccessAnswer {
   decision?: string;
   why?: string;
   policy?: unknown;
+  // The word the denying rule about an agent gave (#3028).
+  reason?: string;
   [key: string]: unknown;
 }
 
