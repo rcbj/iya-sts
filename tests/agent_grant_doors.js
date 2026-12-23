@@ -809,7 +809,7 @@ function childMain() {
         token: mine.json.access_token, client_id: client,
         client_secret: 'secret-' + client },
       'application/token-introspection+jwt');
-      const said = r.status === 200 ? JSON.parse(Buffer.from(
+      const said = r.status === HttpStatus.OK ? JSON.parse(Buffer.from(
         r.text.split('.')[1], 'base64url')) : {};
       return said.aud === client ? JSON.stringify(said.token_introspection)
         : r.status + ' ' + r.text;
