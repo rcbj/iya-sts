@@ -3052,6 +3052,11 @@ const JOBS = [
   // (ssf_transmitters B-G, I).
   { file: 'sts_ssf_transmitters.js', browser: false, local: true,
     optIn: '444' },
+  // #444: the same stream made, changed, paused, verified and deleted by an
+  // administrator, at a stand-in that answers late, refuses, or is gone,
+  // while the management API answers others.
+  { file: 'sts_ssf_partner_stream.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): OpenID Federation's refusals by code — an unresolved
   // entity, the current key, a suspended subordinate, the extensions'
   // parameters, automatic and explicit registration, and every later
