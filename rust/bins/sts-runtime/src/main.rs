@@ -85,6 +85,7 @@ mod family_ssf;
 #[cfg(test)]
 mod family_tests;
 mod family_ws_trust;
+mod family_xacml;
 mod identity_funnel;
 mod issuance;
 mod key_certification;

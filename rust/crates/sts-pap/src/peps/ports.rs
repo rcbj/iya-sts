@@ -109,8 +109,27 @@ pub struct ListenerLeaf {
     pub public_key_pem: Option<String>,
 }
 
+/// The key in a certificate request that proved it holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestedKey {
+    pub key_alg: String,
+    pub public_key_pem: String,
+}
+
 /// The realm's certificate authority, for the points.
 pub trait PepAuthority: Send + Sync {
+    /// `parseCsr()`: the key of a PKCS #10 request, as PEM or base64 of its
+    /// DER. None where no request arrived at all; an error is why the one
+    /// that did was refused.
+    fn requested_key(
+        &self,
+        realm: &str,
+        csr: &str,
+    ) -> Asked<Option<Result<RequestedKey, String>>>;
+    /// `certifiesKey()`: false for what cannot be read.
+    fn certifies(&self, certificate_pem: &str, public_key_pem: &str) -> bool;
+    /// `chainThroughRoot()`, joined.
+    fn full_chain(&self, certificate_pem: &str, chain: &[String]) -> String;
     /// The certificate a slot of the points' Issuing CA holds, described as
     /// Node describes one, with `dnsNames` and `ipAddresses`.
     fn listener_certificate(

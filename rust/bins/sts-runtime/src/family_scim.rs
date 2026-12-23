@@ -1716,16 +1716,7 @@ impl Sessions for Credentials {
 impl Access for Credentials {
     // `scopePolicy.declares()`.
     fn declares(&self, application: &str, scope: &str) -> bool {
-        let scopes = &self.shared.registers.scopes;
-        if !scopes.delegated_permission_api_of(scope).is_empty() {
-            return scopes
-                .delegated_permission_scopes(application)
-                .iter()
-                .any(|s| s == scope);
-        }
-        scopes
-            .declared_scopes(application)
-            .is_some_and(|held| held.iter().any(|s| s == scope))
+        self.shared.declares(application, scope)
     }
     fn console_groups(&self, name: &str) -> Vec<String> {
         self.people.rbac().roles_of(name)["groups"]

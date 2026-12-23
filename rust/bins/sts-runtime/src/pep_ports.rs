@@ -27,7 +27,7 @@ use sts_pap::peps::certificates::Certificates;
 use sts_pap::peps::clusters::Clusters;
 use sts_pap::peps::ports::{
     Account, ListenerLeaf, LivenessStore, PepAccounts, PepAuthority,
-    PepDirectory, PepKeys, PepRegisters, StoredEntry,
+    PepDirectory, PepKeys, PepRegisters, RequestedKey, StoredEntry,
 };
 use sts_pap::peps::registry::{merge_liveness, Latest, Liveness, Registry};
 use sts_pap::peps::settings::Permits;
@@ -36,6 +36,7 @@ use sts_pdp::ports::{Asked, Fault};
 use sts_pdp::store::Refused;
 use sts_pki::authority::catalog;
 use sts_pki::authority::hierarchy::{CertifySpec, Refusal};
+use sts_pki::x509::read::Certificate;
 use sts_registers::applications::ApplicationRegistry;
 use sts_registers::roles::{Roles, Who};
 
@@ -928,7 +929,49 @@ pub(crate) fn der_of(text: &str) -> Vec<u8> {
     sts_crypto::b64::decode_as_node(&body)
 }
 
+impl Issuing {
+    fn root_pem(&self) -> String {
+        self.families
+            .authority()
+            .and_then(|authority| authority.service_root())
+            .map(|root| js::text(root.get("certificatePem")))
+            .unwrap_or_default()
+    }
+}
+
 impl PepAuthority for Issuing {
+    fn requested_key(
+        &self,
+        realm: &str,
+        csr: &str,
+    ) -> Asked<Option<Result<RequestedKey, String>>> {
+        let der = der_of(csr);
+        if der.is_empty() {
+            return Ok(None);
+        }
+        let enroll = self
+            .families
+            .enroll()
+            .ok_or_else(|| Fault("enrollment has not started yet".into()))?;
+        within(&self.registry, realm, || {
+            Some(match enroll.core.parse_csr(&der, false) {
+                Ok(read) => Ok(RequestedKey {
+                    key_alg: read.key_alg,
+                    public_key_pem: read.public_key_pem,
+                }),
+                Err(refusal) => Err(refusal.sentence),
+            })
+        })
+        .ok_or_else(|| no_realm(realm))
+    }
+    fn certifies(&self, certificate_pem: &str, public_key_pem: &str) -> bool {
+        let held = Certificate::from_der(&der_of(certificate_pem));
+        let asked = der_of(public_key_pem);
+        held.is_ok_and(|held| !asked.is_empty() && held.spki == asked)
+    }
+    fn full_chain(&self, certificate_pem: &str, chain: &[String]) -> String {
+        full_chain(certificate_pem, chain, &self.root_pem())
+    }
     fn listener_certificate(
         &self,
         realm: &str,

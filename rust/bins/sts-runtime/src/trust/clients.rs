@@ -90,6 +90,13 @@ pub(super) fn common_name(leaf: &Entry) -> String {
         .unwrap_or_default()
 }
 
+/// The first common name of a certificate's subject, empty where it has
+/// none or cannot be read.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn common_name_of(der: &[u8]) -> String {
+    Entry::from_der(der).map_or(String::new(), |leaf| common_name(&leaf))
+}
+
 /// The people and the applications a certificate names.
 #[tracing::instrument(level = "debug", skip_all)]
 pub(super) fn holders_of(cert: &Certificate) -> Vec<(&'static str, String)> {

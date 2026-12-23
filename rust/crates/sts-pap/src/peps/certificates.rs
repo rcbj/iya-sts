@@ -17,9 +17,10 @@ use url::{Host, Url};
 
 use super::acts::{Acted, Rejected};
 use super::binding::{Binding, REMOTE_PEP_ROLE};
-use super::listeners::is_ip;
+use super::listeners::{self, is_ip};
 use super::ports::{ListenerLeaf, PepAuthority, PepKeys};
 use super::registry::PepRow;
+use super::settings::Permits;
 
 /// The use case whose Issuing CA the points' listeners have theirs from.
 pub const USE_CASE: &str = "pep-tls";
@@ -89,6 +90,36 @@ fn joined(issued: &Json) -> String {
     let mut all = js::strings(issued.get("dnsNames"));
     all.extend(js::strings(issued.get("ipAddresses")));
     all.join(", ")
+}
+
+/// The key algorithms a listener's certificate is asked for with
+/// (`KEY_ALGS` of `xacml_pep_listeners.ts`).
+const REQUESTED: [&str; 4] = ["ec-p256", "ec-p384", "rsa-2048", "rsa-3072"];
+
+// Lower-cased, each once, in one order.
+fn as_set(names: &[String]) -> Vec<String> {
+    let mut all: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
+    all.sort();
+    all.dedup();
+    all
+}
+
+// The part of its life a certificate has left; none for one that is over or
+// whose dates do not read.
+fn life_left(held: &Json) -> f64 {
+    let at = |key: &str| {
+        let text = js::text(held.get(key));
+        chrono::DateTime::parse_from_rfc3339(&text)
+            .map(|at| at.timestamp_millis() as f64)
+            .ok()
+    };
+    match (at("notBefore"), at("notAfter")) {
+        (Some(from), Some(to)) => {
+            let now = chrono::Utc::now().timestamp_millis() as f64;
+            (to - now) / (to - from).max(1.0)
+        }
+        _ => 0.0,
+    }
 }
 
 /// The certificates.
@@ -208,6 +239,163 @@ impl Certificates {
             out[key] = issued[key].clone();
         }
         Ok(Ok(out))
+    }
+
+    /// `issueForListener()`: a certificate over the key a point made for one
+    /// of the HTTPS listeners it is sent, or the one it has while a third of
+    /// its life is left and it is still the right one. `row` is the point
+    /// with its cluster's documents over its own. The status goes with a
+    /// refusal.
+    #[tracing::instrument(level = "debug", skip(self, row, body, permits))]
+    pub fn issue_for_listener(
+        &self,
+        realm: &str,
+        (name, row): (&str, Option<&PepRow>),
+        body: &Json,
+        permits: Permits,
+    ) -> Asked<Result<Json, (u16, Refused)>> {
+        let refuse =
+            |status, code, why| Ok(Err((status, Refused::new(code, why))));
+        let id = body.get("listener").and_then(Json::as_str).unwrap_or("");
+        let Some(row) = row else {
+            return refuse(
+                404,
+                codes::STS_XACML_0253,
+                format!(
+                    "No Policy Enforcement Point is registered as \"{name}\" \
+                     in this realm. Register first."
+                ),
+            );
+        };
+        let defined = listeners::stored(&row.listeners, permits)
+            .map(|held| held.listeners)
+            .unwrap_or_default();
+        let listener = defined
+            .iter()
+            .find(|one| one["id"] == id && one["protocol"] == "https");
+        let Some(listener) = listener else {
+            return refuse(
+                400,
+                codes::STS_XACML_0253,
+                format!(
+                    "No HTTPS listener \"{id}\" is defined for remote PEP \
+                     \"{name}\" in this realm; the listeners the settings \
+                     pull sends are the ones a certificate is issued for."
+                ),
+            );
+        };
+        let csr = body.get("csr").and_then(Json::as_str).unwrap_or("");
+        let asked = if js::length(csr) > MAX_REQUEST {
+            None
+        } else {
+            self.authority.requested_key(realm, csr)?
+        };
+        let key = match asked {
+            Some(Ok(key)) if REQUESTED.contains(&key.key_alg.as_str()) => key,
+            Some(Err(why)) => {
+                return refuse(
+                    400,
+                    codes::STS_XACML_0254,
+                    format!("The certificate request was refused: {why}"),
+                )
+            }
+            _ => {
+                return refuse(
+                    400,
+                    codes::STS_XACML_0254,
+                    format!(
+                        "Send `csr`, a PKCS #10 request (PEM or base64 DER) \
+                         signed with a key of {}.",
+                        REQUESTED.join(", ")
+                    ),
+                )
+            }
+        };
+        let slot = listeners::slot_of(name, id);
+        let (mut dns_names, mut ip_addresses) = derived_names(row);
+        dns_names.extend(js::strings(listener.get("dnsNames")));
+        ip_addresses.extend(js::strings(listener.get("ipAddresses")));
+        let held = self.authority.listener_certificate(realm, &slot)?;
+        let still_good = |held: &Json| {
+            let same = |key: &str, wanted: &[String]| {
+                as_set(&js::strings(held.get(key))) == as_set(wanted)
+            };
+            held["expired"] != json!(true)
+                && life_left(held) > 1.0 / 3.0
+                && same("dnsNames", &dns_names)
+                && same("ipAddresses", &ip_addresses)
+                && self.authority.certifies(
+                    &js::text(held.get("certificatePem")),
+                    &key.public_key_pem,
+                )
+        };
+        if let Some(held) = held.as_ref().filter(|held| still_good(held)) {
+            return Ok(Ok(self.listener_answer(name, listener, held, false)));
+        }
+        let leaf = ListenerLeaf {
+            slot,
+            label: format!("remote PEP {name} listener {id}"),
+            common_name: name.to_string(),
+            dns_names,
+            ip_addresses,
+            key_alg: Some(key.key_alg),
+            days: None,
+            public_key_pem: Some(key.public_key_pem),
+        };
+        let issued = match self.authority.issue_listener(realm, &leaf) {
+            Ok(issued) => issued,
+            Err(refused) => {
+                let why = if refused.why.is_empty() {
+                    "The certificate could not be issued.".to_string()
+                } else {
+                    refused.why
+                };
+                return refuse(500, codes::STS_XACML_0255, why);
+            }
+        };
+        let replaced = js::text(issued.get("replacedSerialHex"));
+        self.audit(
+            realm,
+            "xacml.pep.listener.certificate",
+            format!(
+                "Issued the certificate of listener \"{id}\" of remote PEP \
+                 \"{name}\" over the key it generated (serial {}, names {}, \
+                 expires {}){}.",
+                js::text(issued.get("serialHex")),
+                joined(&issued),
+                js::text(issued.get("notAfter")),
+                if replaced.is_empty() {
+                    String::new()
+                } else {
+                    format!("; serial {replaced} is superseded")
+                }
+            ),
+        );
+        Ok(Ok(self.listener_answer(name, listener, &issued, true)))
+    }
+
+    // `listenerAnswer()`.
+    fn listener_answer(
+        &self,
+        name: &str,
+        listener: &Json,
+        held: &Json,
+        is_new: bool,
+    ) -> Json {
+        let certificate = js::text(held.get("certificatePem"));
+        let chain = js::strings(held.get("chainPem"));
+        let replaced = match is_new {
+            true => held["replacedSerialHex"].clone(),
+            false => Json::Null,
+        };
+        json!({
+            "pep": name, "listener": listener["id"],
+            "renew": listener["renew"], "issued": is_new,
+            "serialHex": held["serialHex"], "notBefore": held["notBefore"],
+            "notAfter": held["notAfter"], "replacedSerialHex": replaced,
+            "certificatePem": certificate,
+            "fullChainPem": self.authority.full_chain(&certificate, &chain),
+        })
     }
 
     // `PepCredential.issue()`.

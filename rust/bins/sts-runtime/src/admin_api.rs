@@ -2790,6 +2790,9 @@ pub struct AdminStack {
     /// Written by this service's own Shared Signals receivers
     /// (`family_ssf`), and declared here.
     pub(crate) announcements: RealmMap<Json>,
+    /// What the console shares of the remote enforcement points with the
+    /// points' own doors (`family_xacml`).
+    pub(crate) points: Arc<crate::pep_ports::PepShared>,
     /// What a start finds missing.
     first: first_start::FirstStart,
     /// The roles and applications that name who is deleted or renamed.
@@ -3142,6 +3145,7 @@ impl AdminStack {
             services,
             dir,
             families,
+            points,
             first,
             registers,
             serial: Arc::new(tokio::sync::Mutex::new(())),

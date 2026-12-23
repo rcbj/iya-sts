@@ -10,10 +10,13 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_pdp::js::{self, Object};
+use sts_pdp::ports::Asked;
 
+use super::ports::PepRegisters;
 use super::registry::{token_of, PepRow};
 use super::settings::Permits;
-use super::{listeners, settings as managed, tuning};
+use super::{clusters, listeners, proxy as configured, resolve};
+use super::{settings as managed, tuning};
 
 /// The document with its `syncToken` before it, and the token.
 /// A hot path, so it carries no span (the logging rule's exemption).
@@ -103,4 +106,114 @@ fn tuned(mut one: Json) -> Json {
     );
     one["tuning"] = Json::Object(tuning);
     one
+}
+
+/// Where a point's own validation calls go (`validationUrls()`).
+fn validation_urls(base: &str) -> Json {
+    let at = |door: &str| format!("{base}/xacml/pep/{door}");
+    json!({
+        "introspect": at("introspect"), "basic": at("basic"),
+        "saml": at("saml"), "session": at("session"),
+        "identity": at("identity"),
+    })
+}
+
+/// The reverse proxy a point runs, each of its routes resolved against the
+/// realm's register, with `facts` of the realm (`realmFacts()`) and the
+/// credential the proxy signs people in with. One that is not usable is
+/// sent saying so: the point refuses it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn proxy(
+    registers: &dyn PepRegisters,
+    realm: &str,
+    row: Option<&PepRow>,
+    name: &str,
+    base: &str,
+    facts: Object,
+) -> Asked<(String, Json)> {
+    let name = row.map_or(name, |row| &row.name);
+    let owner = match row.and_then(|row| row.cluster.as_deref()) {
+        Some(cluster) => clusters::owner_of(cluster),
+        None => name.to_string(),
+    };
+    let read = row.map(|row| {
+        configured::stored(&row.proxy, &owner, registers.permits(realm))
+    });
+    let (document, note) = match read {
+        None => (
+            None,
+            "No Policy Enforcement Point is registered under this name in \
+             this realm, so it holds no proxy configuration: register first \
+             (POST /xacml/pep/register), then an administrator configures \
+             it (set-pep-proxy). The proxy answers 404 to everything until \
+             then.",
+        ),
+        Some(Ok(Some(document))) => (Some(document), ""),
+        Some(Ok(None)) => (
+            None,
+            "This PEP holds no proxy configuration; an administrator sets \
+             one on the Remote PEPs tab or with POST \
+             /admin-api/xacml/set-pep-proxy. The proxy answers 404 to \
+             everything until then.",
+        ),
+        Some(Err(refused)) => {
+            tracing::warn!(
+                "{}xacml: the proxy configuration stored for remote PEP \
+                 \"{name}\" does not validate ({}: {}); it is pulled as \
+                 configured: false.",
+                tag(codes::STS_XACML_0200),
+                refused.code.as_str(),
+                refused.why
+            );
+            (
+                None,
+                "The stored proxy configuration does not validate, so it is \
+                 not sent and the proxy answers 404 to everything. An \
+                 administrator sees why on the Remote PEPs tab and saves it \
+                 again.",
+            )
+        }
+    };
+    let mut sent = Object::new();
+    sent.insert("pep".into(), json!(name));
+    sent.insert("configured".into(), json!(document.is_some()));
+    let Some(mut document) = document else {
+        sent.insert("note".into(), json!(note));
+        return Ok(with_token(sent));
+    };
+    let mut clients = Object::new();
+    let mut routes = Vec::new();
+    for route in configured::routes(&document) {
+        let mut route_sent = route.clone();
+        route_sent["resolved"] =
+            match resolve::route(registers, realm, route, &document)? {
+                Ok(resolved) => {
+                    if let (Some(id), Some(client)) =
+                        (&resolved.client_id, &resolved.client)
+                    {
+                        clients.insert(id.clone(), client.clone());
+                    }
+                    resolved.view()
+                }
+                Err(refused) => {
+                    tracing::warn!(
+                        "{}xacml: remote PEP \"{name}\" route \"{}\" is not \
+                         usable: {}",
+                        tag(refused.code),
+                        js::text(route.get("id")),
+                        refused.why
+                    );
+                    json!({ "usable": false, "code": refused.code.as_str(),
+                            "why": refused.why })
+                }
+            };
+        routes.push(route_sent);
+    }
+    document["routes"] = json!(routes);
+    let mut facts = facts;
+    facts.insert("clients".into(), Json::Object(clients));
+    sent.insert("proxy".into(), document);
+    sent.insert("realm".into(), Json::Object(facts));
+    sent.insert("validation".into(), validation_urls(base));
+    Ok(with_token(sent))
 }

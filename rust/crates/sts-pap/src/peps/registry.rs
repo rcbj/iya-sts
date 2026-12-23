@@ -809,6 +809,13 @@ impl Registry {
         self.engine.environment().value(realm, key)
     }
 
+    /// The realm's applications, roles and mode, as the points' documents
+    /// are read against.
+    /// A hot path, so it carries no span (the logging rule's exemption).
+    pub fn registers(&self) -> &dyn PepRegisters {
+        self.registers.as_ref()
+    }
+
     /// Lets go of what was heard in a realm that is gone.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn forget_realm(&self, realm: &str) {

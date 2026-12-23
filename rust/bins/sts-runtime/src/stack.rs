@@ -1265,6 +1265,7 @@ impl Stack {
             serial: admin_stack.serial.clone(),
             caches: caches.clone(),
             clustered,
+            points: admin_stack.points.clone(),
             selected,
             forgetters: forgetters.clone(),
             transactions: transactions.clone(),

@@ -120,6 +120,19 @@ impl PolicyWatch {
         })
     }
 
+    /// `settleForAnswer()`: the repository's revision once every change made
+    /// to it has one, waited for as long as a request may wait.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn settled(
+        &self,
+        realm: &str,
+    ) -> Asked<sts_pdp::revisions::Settled> {
+        match self.revisions.get() {
+            Some((revisions, _)) => revisions.settle_for_answer(realm).await,
+            None => Err(Fault("the policy numbering is not made yet".into())),
+        }
+    }
+
     /// `reconcileSoon()`: what is not numbered yet is numbered once the
     /// operation is committed, and nobody waits for it.
     #[tracing::instrument(level = "debug", skip(self))]

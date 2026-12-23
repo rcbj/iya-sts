@@ -52,7 +52,8 @@ pub const ACTION_MODELS: [(&str, &[&str]); 3] = [
 pub const MAX_ROLES_PER_ACTION: usize = 8;
 const IDENTITY_MODES: [&str; 3] = ["headers", "saml", "jwt"];
 const IDENTITY_MEMBERS: [&str; 3] = ["mode", "headers", "separator"];
-const IDENTITY_CLAIMS: [&str; 10] = [
+/// The claims a header may carry.
+pub const IDENTITY_CLAIMS: [&str; 10] = [
     "sub",
     "username",
     "email",
@@ -64,7 +65,7 @@ const IDENTITY_CLAIMS: [&str; 10] = [
     "acr",
     "amr",
 ];
-const MAX_IDENTITY_HEADERS: usize = 16;
+pub const MAX_IDENTITY_HEADERS: usize = 16;
 /// `METHODS`.
 pub const METHODS: [&str; 7] =
     ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
