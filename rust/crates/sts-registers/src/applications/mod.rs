@@ -66,6 +66,7 @@ use sts_directory::Directory;
 
 pub use record::{Fields, Record};
 pub use tables::Tables;
+pub use write::Sighting;
 
 /// Everything the register reads that is not the directory: the settings,
 /// the mode, the key store, the clock and the random source.
