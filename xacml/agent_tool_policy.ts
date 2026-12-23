@@ -58,6 +58,22 @@ interface JudgeInput {
   high?: unknown;
 }
 
+// The same two shapes `agent_authorization.decide` returns. Named
+// here so this module still requires that one inside `judge`, when
+// it is called, rather than at load.
+interface JudgedPermit {
+  ok: true;
+  decision: 'permit';
+}
+
+interface JudgedDeny {
+  ok: false;
+  errors: string[];
+  decision: 'deny';
+}
+
+type Judged = JudgedPermit | JudgedDeny;
+
 /**
  * The tool policy in the XACML repository, and the decision that
  * reads it. One instance. It holds no deny list of its own.
@@ -382,7 +398,7 @@ class AgentToolPolicy {
    *   capabilities, realm, and high
    * @returns the decision `agent_authorization` returned
    */
-  judge(input: unknown): unknown {
+  judge(input: unknown): Judged {
     const { log } = helpers;
     log.debug("Entering AgentToolPolicy.judge().");
     const body = input && typeof input === 'object' ?
@@ -444,7 +460,7 @@ function replaceDeny(realm: unknown, rules: unknown): unknown {
   return written;
 }
 
-function judge(input: unknown): unknown {
+function judge(input: unknown): Judged {
   const { log } = helpers;
   log.debug("Entering judge().");
   const result = agentToolPolicy.judge(input);

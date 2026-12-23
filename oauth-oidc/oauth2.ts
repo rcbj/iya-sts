@@ -9060,11 +9060,9 @@ class OAuth2Server {
       if (hostId === undefined) {
         const hosts = require('../common/agent_hosts');
         const found = hosts.hostForClient(clientId);
-        if (typeof found === 'string' && found) {
-          held = this.agentGrantHold(agentId, found);
-        } else {
-          held = this.agentGrantHold(agentId);
-        }
+        // The real host id when one client has one host. '' is
+        // none or two, and the hold is asked with no host.
+        held = this.agentGrantHold(agentId, found);
       } else {
         held = this.agentGrantHold(agentId, hostId);
       }
