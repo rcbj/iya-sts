@@ -2656,6 +2656,7 @@ model XacmlPepListenerTuningFields {
   `exportedAt`: string;
   `currentKvno`: NullableNumber;
   `status`: "current" | "will-expire" | "out-of-date" | "may-expire"
+}
 
 // The accountability record of a realm's agents (#3028): what an
 // administrator reads and what the accountable person signs.
@@ -2761,5 +2762,4 @@ model AgentAccountabilityBody {
   `rules`: AgentAccountabilityRules;
   `check`: AgentAccountabilityCheck | null;
   `rows`: AgentAccountabilityRow[];
-}
 }
