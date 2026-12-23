@@ -48,6 +48,7 @@ pub struct Row {
     pub by_default: bool,
 }
 
+#[allow(clippy::too_many_arguments)]
 const fn row(
     ldap: &'static str,
     schema: &'static str,
