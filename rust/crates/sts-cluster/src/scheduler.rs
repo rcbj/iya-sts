@@ -143,6 +143,21 @@ pub trait Claims: Send + Sync {
         ttl_ms: f64,
     ) -> BoxFuture<'_, Result<Claim, ClaimRefused>>;
     fn release(&self, handle: &Json) -> BoxFuture<'_, ()>;
+    /// `isClaimed()`: whether a claim is live, WITHOUT making one. A claim
+    /// taken and given back is not an answer: two of them at once see each
+    /// other, and each is told that the value is held. A store that cannot
+    /// say answers why, and the caller refuses.
+    fn is_claimed(
+        &self,
+        _scope: &str,
+        _value: &str,
+        _realm: &str,
+    ) -> BoxFuture<'_, Result<bool, String>> {
+        Box::pin(async {
+            Err("this claim store cannot say whether a value is held"
+                .to_string())
+        })
+    }
 }
 
 /// Gives a claim back if the operation it was taken in is not committed. A

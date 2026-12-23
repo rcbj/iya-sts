@@ -46,7 +46,9 @@ impl Cluster for SoloCluster {
     }
 }
 
-/// Claims held in this process, each until its time-to-live passes.
+/// Claims held in this process, each until its time-to-live passes: for a
+/// service with no database, which is one process
+/// (`cluster_claims.js`'s `memory`).
 #[derive(Default)]
 pub struct LocalClaims {
     held: Mutex<HashMap<String, f64>>,
@@ -84,6 +86,22 @@ impl Claims for LocalClaims {
                 .remove(key);
         }
         Box::pin(async {})
+    }
+
+    fn is_claimed(
+        &self,
+        scope: &str,
+        value: &str,
+        realm: &str,
+    ) -> BoxFuture<'_, Result<bool, String>> {
+        let key = format!("{}|{}|{}", scope, realm, value);
+        let held = self
+            .held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&key)
+            .is_some_and(|until| *until > sts_core::time::now_ms_f64());
+        Box::pin(async move { Ok(held) })
     }
 }
 

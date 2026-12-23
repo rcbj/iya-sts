@@ -49,7 +49,7 @@ use sts_core::settings::Settings;
 use sts_directory::Directory;
 use sts_oauth::authorization_servers::{self as named, AuthorizationServers};
 use sts_oauth::authorize::{AuthorizationEndpoint, AuthorizeAsk, CatalogPages};
-use sts_oauth::client_auth::{ClientAuth, MemoryAssertionHistory, SystemClock};
+use sts_oauth::client_auth::{ClientAuth, SystemClock};
 use sts_oauth::clients::RegisterClients;
 use sts_oauth::token_endpoint::Awaited;
 use sts_oauth::token_endpoint::{Signer, TokenAsk, TokenEndpoint};
@@ -61,8 +61,14 @@ use sts_threads::crypto::{CryptoPool, PoolError};
 
 /// What the composition root hands [`OAuthStack::declare`].
 pub struct OAuthParts {
+    /// THE SERVICE'S claims, the ones every family is handed
+    /// (`FamilyDeps.claims`): a code, a rotated refresh token, a proof's
+    /// `jti`, a device code and a pushed request are each used once
+    /// wherever they are presented, not once in each process.
+    pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     /// Who a request's TLS client certificate is (RFC 8705).
     pub trust: Arc<crate::trust::Trust>,
+    pub caches: Arc<sts_cache::CacheRegistry>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
@@ -768,57 +774,6 @@ impl sts_oauth::token_endpoint::PasswordChecks for RopcChecks {
     }
 }
 
-/// The cluster's claims of one process: held here until they lapse.
-#[derive(Default)]
-struct ProcessClaims(Mutex<std::collections::HashMap<String, f64>>);
-
-impl sts_cluster::scheduler::Claims for ProcessClaims {
-    fn claim(
-        &self,
-        scope: &str,
-        value: &str,
-        realm: &str,
-        ttl_ms: f64,
-    ) -> sts_cluster::schedule::BoxFuture<
-        '_,
-        Result<
-            sts_cluster::scheduler::Claim,
-            sts_cluster::scheduler::ClaimRefused,
-        >,
-    > {
-        let now = sts_core::time::now_ms_f64();
-        let key = format!("{}|{}|{}", scope, realm, value);
-        let mut held = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        held.retain(|_, until| *until > now);
-        let answer = if held.contains_key(&key) {
-            Err(sts_cluster::scheduler::ClaimRefused::Held)
-        } else {
-            held.insert(key.clone(), now + ttl_ms.max(1.0));
-            Ok(sts_cluster::scheduler::Claim {
-                claimed_at: now,
-                handle: Json::String(key),
-            })
-        };
-        Box::pin(async move { answer })
-    }
-
-    fn release(
-        &self,
-        handle: &Json,
-    ) -> sts_cluster::schedule::BoxFuture<'_, ()> {
-        if let Some(key) = handle.as_str() {
-            self.0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .remove(key);
-        }
-        Box::pin(async {})
-    }
-}
-
 fn header_of(headers: &HeaderMap, name: &str) -> String {
     headers
         .get(name)
@@ -987,10 +942,20 @@ impl OAuthStack {
             auth: Arc::new(ClientAuth::new(
                 settings.clone(),
                 mode.clone(),
-                Arc::new(sts_oauth::used_assertions::SharedAssertionHistory {
-                    local: MemoryAssertionHistory::default(),
-                }),
-                Arc::new(sts_oauth::client_auth::NoAssertionKeys),
+                Arc::new(sts_oauth::used_assertions::SharedAssertionHistory(
+                    used.clone(),
+                )),
+                Arc::new(crate::assertion_keys::RealmAssertionKeys::new(
+                    &crate::assertion_keys::Parts {
+                        settings: &settings,
+                        mode: &mode,
+                        persistence: &parts.persistence,
+                        trust: &parts.trust,
+                        crypto: &parts.crypto,
+                        applications: &apps,
+                        caches: &parts.caches,
+                    },
+                )),
                 Arc::new(SystemClock),
             )),
             register,
@@ -1009,7 +974,7 @@ impl OAuthStack {
             })),
             scopes: scopes.clone(),
             grants: grants.clone(),
-            claims: Arc::new(ProcessClaims::default()),
+            claims: parts.claims.clone(),
             dpop,
             gated: console_claim.clone(),
             people: Arc::new(Directories(parts.people.clone())),
@@ -1052,7 +1017,7 @@ impl OAuthStack {
                     &parts.lifecycle,
                     &parts.handles,
                     settings.clone(),
-                    Arc::new(ProcessClaims::default()),
+                    parts.claims.clone(),
                     Arc::new(sts_core::time::now_ms_f64),
                 ),
             ),
@@ -1062,7 +1027,7 @@ impl OAuthStack {
                 &parts.lifecycle,
                 &parts.handles,
                 settings.clone(),
-                Arc::new(ProcessClaims::default()),
+                parts.claims.clone(),
                 Arc::new(sts_core::time::now_ms_f64),
                 {
                     // `readCibaUserCode()`: `stsCibaUserCode` on the entry.
@@ -1244,6 +1209,8 @@ impl OAuthStack {
                 &self.mode,
             )
             .post_quantum;
+            // Not certified here: a token names its key by `kid`, and the
+            // JWKS, which publishes the certificate, has it made.
             let made = if pq {
                 sets.with_pq_keys(&realm).await
             } else {
