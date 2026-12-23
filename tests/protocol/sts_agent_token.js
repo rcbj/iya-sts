@@ -1235,6 +1235,7 @@ async function main() {
   await kit.admin(ROOT, '/realms/create', { id: REALM,
     domain: REALM + '.example.net', name: 'agent tokens (#3028)',
     overrides: { 'mail.transport': 'off' } });
+  await kit.classify(BASE);
   await registry.ensurePerson(BASE, ALICE, PASSWORD);
   await registry.ensurePerson(BASE, BOB, PASSWORD);
   // First: a permission is defined before it is granted.

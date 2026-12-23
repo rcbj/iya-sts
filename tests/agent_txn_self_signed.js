@@ -179,6 +179,10 @@ async function whose(t) {
   }
   t.equal(await ask(world(), signed(), null, 'another'), 'STS-AGENT-0658',
     'A. refused: another client\'s');
+  const says = world();
+  t.equal(await ask(says, signed({ sts_origin: { iss: 'https://x.example',
+    sub: 'me' } })) + ' ' + says.opened, 'STS-AGENT-0662 0',
+  'A. refused: one that says where the work began');
   const w = world();
   w.revokedKey = true;
   t.equal(await ask(w, signed()), 'STS-AGENT-0658',

@@ -21,7 +21,10 @@
 //      come back, and a PATCH does not undo a suspension made since the read;
 //   F. a PUT that says nothing of the extension keeps the expiry;
 //   G. an owner is an id or an exact DN, never a name;
-//   H. Bulk and the search across types ask the same.
+//   H. Bulk and the search across types ask the same;
+//   I. the governance extension (section 23): off by default, each lifecycle
+//      read in the draft's words, each state written as the register's act,
+//      and a state it does not reach refused with nothing stored.
 //
 // The child's console output is its report, so childMain() uses nothing of
 // this file and has no Entering/Leaving pair.
@@ -371,7 +374,7 @@ function childMain() {
         register(id).lifecycle === 'restricted',
       'E1. writing back what was read does not lift a restriction',
       r.status + r.text);
-      agents.act('resume', { id: id }, 'the-admin');
+      agents.act('unrestrict', { id: id }, 'the-admin');
       r = await admin('PATCH', '/Agents/' + id, patch([{ op: 'replace',
         value: { active: false } }]));
       note(r.status === HttpStatus.OK && r.json.active === false &&
@@ -524,6 +527,182 @@ function childMain() {
         register(third).displayName === 'Third',
       'H7. nor does one past its expiry, and nothing is stored',
       r.status + r.text);
+
+      // I. THE GOVERNANCE EXTENSION
+      const GOV = 'urn:ietf:params:scim:schemas:extension:agent:2.0:' +
+        'Governance';
+      const set = function (path, value) {
+        return patch([{ op: 'replace', path: path, value: value }]);
+      };
+      const state = function (value, reason) {
+        return set(GOV + ':lifecycleState',
+          Object.assign({ state: value }, reason ? { reason: reason } : {}));
+      };
+      const fresh = async function (over) {
+        const one = await admin('POST', '/Agents', resource(Object.assign(
+          { active: true, displayName: 'Governed' }, over || {})));
+        return one.json.id;
+      };
+      const g = await fresh();
+      r = await admin('PATCH', '/Agents/' + g, state('quarantined'));
+      schemas = await admin('GET', '/Schemas/' + GOV);
+      const plainType = await admin('GET', '/ResourceTypes/Agent');
+      const plainRead = await admin('GET', '/Agents/' + g);
+      note(r.status === HttpStatus.BAD_REQUEST &&
+        register(g).lifecycle === 'active' &&
+        schemas.status === HttpStatus.NOT_FOUND &&
+        plainType.text.indexOf(GOV) < 0 &&
+        plainRead.text.indexOf(GOV) < 0,
+      'I1. off, it is not published, read or written', r.status + r.text);
+
+      config.setOverride('scim.agentGovernance', 'true');
+      schemas = await admin('GET', '/Schemas/' + GOV);
+      r = await admin('GET', '/ResourceTypes/Agent');
+      note(schemas.status === HttpStatus.OK && r.text.indexOf(GOV) >= 0,
+        'I2. on, it is published', schemas.status + r.text);
+
+      const read = async function (agent) {
+        const one = await admin('GET', '/Agents/' + agent);
+        const own = (one.json[GOV] || {}).lifecycleState || {};
+        return own.state + '/' + (own.reason || '') + '/' + one.json.active;
+      };
+      const seen = [];
+      const walk = [['restrict', 'active/restricted/true'],
+        ['suspend', 'suspended//false'],
+        ['quarantine', 'quarantined//false'],
+        ['expire', 'suspended/expired/false'],
+        ['revoke', 'archived/revoked/false'],
+        ['terminate', 'archived/terminated/false']];
+      const pendingOne = await fresh({ active: false });
+      seen.push([await read(pendingOne), 'established//false']);
+      seen.push([await read(g), 'active//true']);
+      for (const step of walk) {
+        agents.act(step[0], { id: g }, 'the-admin');
+        seen.push([await read(g), step[1]]);
+      }
+      note(seen.every(function (one) {
+        return one[0] === one[1];
+      }), 'I3. each lifecycle is read in the draft\'s words',
+      JSON.stringify(seen));
+
+      const w = await fresh({ active: false });
+      const acted = [];
+      const writes = [[state('active'), 'active'],
+        [state('active', 'restricted'), 'restricted'],
+        [state('active'), 'restricted'],
+        [set('active', false), 'suspended'],
+        [set('active', true), 'restricted'],
+        [state('suspended', 'Its supplier asked.'), 'suspended'],
+        [state('active'), 'restricted'],
+        [state('quarantined'), 'quarantined'],
+        [state('suspended'), 'suspended'],
+        [state('archived', 'terminated'), 'terminated']];
+      let supplier = '';
+      for (const one of writes) {
+        r = await admin('PATCH', '/Agents/' + w, one[0]);
+        acted.push([r.status, register(w).lifecycle, one[1]]);
+        supplier += register(w).lifecycleChange.reason ===
+          'Its supplier asked.' ? '1' : '';
+      }
+      note(acted.every(function (one) {
+        return [HttpStatus.OK, HttpStatus.NO_CONTENT].indexOf(one[0]) >= 0 &&
+          one[1] === one[2];
+      }) && supplier === '1',
+      'I4. each state written is the register\'s act, and a restriction ' +
+        'outlives a suspension by state and by active',
+      JSON.stringify(acted) + supplier);
+
+      const refusals = [];
+      const no = async function (agent, body, kept) {
+        const answer = await admin('PATCH', '/Agents/' + agent, body);
+        refusals.push([answer.status, answer.json.scimType || '',
+          register(agent).lifecycle === kept, answer.text.indexOf('STS-')]);
+      };
+      await no(w, state('active'), 'terminated');
+      const x = await fresh({ active: false });
+      await no(x, state('suspended'), 'pending');
+      await no(x, state('quarantined'), 'pending');
+      await no(x, state('nonsense'), 'pending');
+      await no(x, patch([{ op: 'replace', path: 'active', value: true },
+        { op: 'replace', path: GOV + ':lifecycleState',
+          value: { state: 'archived' } }]), 'pending');
+      agents.act('activate', { id: x }, 'the-admin');
+      agents.act('quarantine', { id: x }, 'the-admin');
+      await no(x, state('active'), 'quarantined');
+      await no(x, set('active', true), 'quarantined');
+      await no(x, set('displayName', 'Changed'), 'quarantined');
+      note(refusals.every(function (one) {
+        return one[0] === HttpStatus.BAD_REQUEST && one[2] && one[3] < 0 &&
+          /^(invalidValue|mutability)$/.test(one[1]);
+      }), 'I5. a state it does not reach is refused, and nothing is stored',
+      JSON.stringify(refusals));
+      r = await owner('PATCH', '/Agents/' + x, state('suspended'));
+      note(r.status === HttpStatus.FORBIDDEN &&
+        register(x).lifecycle === 'quarantined',
+        'I6. its owner does not release it', r.status + r.text);
+      const registered = count();
+      r = await admin('POST', '/Agents', resource({ [GOV]:
+        { lifecycleState: { state: 'quarantined' } } }));
+      note(r.status === HttpStatus.BAD_REQUEST && count() === registered,
+        'I7. nor is one created in quarantine', r.status + r.text);
+
+      const v = await fresh();
+      r = await admin('PATCH', '/Agents/' + v, patch([
+        { op: 'replace', path: GOV + ':autonomyLevel', value: 'supervised' },
+        { op: 'replace', path: GOV + ':validTo',
+          value: '2098-01-01T00:00:00Z' },
+        { op: 'replace', path: GOV + ':validFrom',
+          value: '2097-01-01T00:00:00Z' }]));
+      const held = register(v);
+      const shown = await admin('GET', '/Agents/' + v);
+      note(held.autonomyLevel === 'supervised' &&
+        /^2098/.test(held.expiresAt) && /^2097/.test(held.validFrom) &&
+        held.lifecycle === 'active' && shown.json.active === false &&
+        shown.json[GOV].validTo === shown.json[EXT].expiresAt,
+      'I8. the level and the window are the register\'s, and before its ' +
+        'start the agent is not active', r.status + r.text + shown.text);
+      r = await admin('PATCH', '/Agents/' + v,
+        set(GOV + ':autonomyLevel', 'reckless'));
+      const both = await admin('PATCH', '/Agents/' + v, patch([
+        { op: 'replace', path: GOV + ':validTo',
+          value: '2098-02-01T00:00:00Z' },
+        { op: 'replace', path: EXT + ':expiresAt',
+          value: '2098-03-01T00:00:00Z' }]));
+      note(r.status === HttpStatus.BAD_REQUEST &&
+        both.status === HttpStatus.BAD_REQUEST &&
+        register(v).autonomyLevel === 'supervised' &&
+        register(v).expiresAt === held.expiresAt,
+      'I9. an unknown level, and two ends that differ, are refused',
+      r.status + r.text + both.text);
+      r = await admin('GET', '/Agents/' + v);
+      const same = await admin('PUT', '/Agents/' + v, r.json);
+      const whom = r.json[GOV].lifecycleState.transitionedBy;
+      const forged = await admin('PATCH', '/Agents/' + v,
+        set(GOV + ':lifecycleState.transitionedBy', 'somebody'));
+      const now = await admin('GET', '/Agents/' + v);
+      note(same.status === HttpStatus.OK && whom === idOf('asr-admin') &&
+        !!r.json[GOV].lifecycleState.transitionedAt &&
+        now.json[GOV].lifecycleState.transitionedBy === whom,
+      'I10. what was read is written back unchanged, and who and when are ' +
+        'read only', same.text + forged.status + now.text);
+
+      const quarantined = await admin('GET', '/Agents?filter=' +
+        encodeURIComponent(GOV + ':lifecycleState.state eq "quarantined"'));
+      const lapsed = await admin('GET', '/Agents?filter=' +
+        encodeURIComponent(GOV + ':validTo lt "2098-06-01T00:00:00Z"'));
+      note(quarantined.json.totalResults === 1 &&
+        quarantined.json.Resources[0].id === x &&
+        (lapsed.json.Resources || []).some(function (one) {
+          return one.id === v;
+        }), 'I11. an access review filters by the state and by the window',
+      quarantined.text.slice(0, 400) + lapsed.text.slice(0, 400));
+      r = await admin('DELETE', '/Agents/' + v);
+      const deleted = await admin('GET', '/Agents/' + v);
+      note(r.status === HttpStatus.NO_CONTENT &&
+        deleted.status === HttpStatus.NOT_FOUND &&
+        await read(w) === 'archived/terminated/false',
+      'I12. a deleted agent is not found, one archived is read',
+      r.status + ' ' + deleted.status);
     });
     server.close();
     finish();

@@ -23,9 +23,14 @@
 //   6. a revoked delegation and a suspended agent are refused
 //   7. a chain counts its links and names the person it begins with
 //   8. another realm does not know the agent
+//   9. the names a token and a connection give an agent are the agent, and a
+//      credential that was revoked is nobody's to use
+//  10. the remote PEPs are told of a realm's first agent, and of no other
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'list=read,read=read';
 
 const world = require('./tools/agent_authz_world');
 
@@ -173,6 +178,100 @@ function chain(t, k) {
   log.debug('Leaving chain().');
 }
 
+function byCredential(t, k) {
+  log.debug('Entering byCredential().');
+  t.log.info('=== 9. the names of a token and a connection ===');
+  const w = world.ready(k);
+  const a = w.agent;
+  const print = 'certificate-sha256:' + 'ab'.repeat(32);
+  const far = 'https://platform.example';
+  const add = function (form) {
+    return world.must(k.agents.act('issueCredential',
+      Object.assign({ id: a.id }, form), 'the-admin'), 'credential');
+  };
+  add({ kind: 'spiffe', ref: 'spiffe://adapter.example/' + a.id });
+  add({ kind: 'certificate', ref: print });
+  const all = add({ kind: 'workload', issuer: far, subject: 'job-1' })
+    .agent.credentials;
+  t.equal(all.length, 4, '9. it has four credentials');
+  const pair = function (subject) {
+    return { type: 'workload', id: JSON.stringify([far, '', subject]) };
+  };
+  const names = [
+    [{ type: 'party', id: a.id }, 'its uuid, of no type'],
+    [{ type: 'party', id: 'urn:sts:client:' + a.client }, 'its client\'s urn'],
+    [{ type: 'user', id: 'urn:sts:client:' + a.client },
+      'and called a user'],
+    [{ type: 'client', id: a.client }, 'its client'],
+    [{ type: 'user', id: 'spiffe://adapter.example/' + a.id },
+      'its SPIFFE ID'],
+    [{ type: 'certificate', id: print }, 'its certificate'],
+    [pair('job-1'), 'its outside workload']];
+  names.forEach(function (row) {
+    const got = world.ask(k, row[0]);
+    says(t, got, '', '9. ' + row[1]);
+    t.equal(got && got.facts.agentId, a.urn, '9. as the same agent');
+  });
+  [[{ type: 'party', id: 'spiffe://adapter.example/none' }, 'a SPIFFE ID'],
+    [{ type: 'certificate', id: 'certificate-sha256:' + 'cd'.repeat(32) },
+      'a certificate'],
+    [pair('job-2'), 'a workload'],
+    [{ type: 'party', id: 'urn:sts:client:nobody' }, 'a client']]
+    .forEach(function (row) {
+      t.check(world.ask(k, row[0]) === null, '9. no agent\'s: ' + row[1]);
+    });
+  all.forEach(function (one) {
+    world.must(k.agents.act('revokeCredential', { id: a.id,
+      credential: one.id }, 'the-admin'), 'revoke');
+  });
+  names.slice(1).forEach(function (row) {
+    const got = world.ask(k, row[0]);
+    t.check(got && got.permit === false, '9. revoked: ' + row[1],
+      JSON.stringify(got));
+  });
+  // An issuer with several tenants: the name a PEP sends says none.
+  const b = world.agent(k, world.person(k, 'tenant-ann'), { host: false });
+  const at = function (who, tenant, subject) {
+    return world.must(k.agents.act('issueCredential', { id: who.id,
+      kind: 'workload', issuer: far, subject: subject, tenant: tenant },
+    'the-admin'), 'credential');
+  };
+  at(b, 'north', 'job-3');
+  const one = world.ask(k, pair('job-3'));
+  t.equal(one && one.facts.agentId, b.urn, '9. a tenant\'s, unsaid');
+  at(world.agent(k, world.person(k, 'tenant-bob'), { host: false }),
+    'south', 'job-3');
+  const two = world.ask(k, pair('job-3'));
+  t.check(two && two.permit === false, '9. of two tenants, refused',
+    JSON.stringify(two));
+  log.debug('Leaving byCredential().');
+}
+
+async function firstAgent(t, k) {
+  log.debug('Entering firstAgent().');
+  t.log.info('=== 10. the first agent ===');
+  const facade = require('../xacml/xacml');
+  const real = facade.nudgeRegisteredPeps;
+  let told = 0;
+  facade.nudgeRegisteredPeps = function () {
+    told += 1;
+    throw new Error('no PEP can be told');
+  };
+  try {
+    await world.inRealm(k, 'aaf', function () {
+      const owner = world.person(k, 'first-ann');
+      const made = world.agent(k, owner, { host: false });
+      t.check(!!made.id && told === 1, '10. told once, and a nudge that ' +
+        'fails costs nobody the agent', String(told));
+      world.agent(k, owner, { host: false });
+      t.equal(told, 1, '10. and not of the second');
+    });
+  } finally {
+    facade.nudgeRegisteredPeps = real;
+  }
+  log.debug('Leaving firstAgent().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
@@ -195,6 +294,8 @@ async function run(t) {
     t.check(got && got.permit === false, '6. a suspended agent',
       JSON.stringify(got));
     chain(t, k);
+    byCredential(t, k);
+    await firstAgent(t, k);
     await world.inRealm(k, 'aae', function () {
       t.check(world.ask(k, { type: 'user', id: w.agent.urn }) === null,
         '8. another realm does not know it');
@@ -210,5 +311,6 @@ module.exports = {
   name: 'agent_authzen_adapter',
   describe: 'an AuthZEN question about an agent is decided by the one ' +
             'delegation it is about, from the registers (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('list=read,read=read',
+    run)
 };

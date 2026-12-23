@@ -286,7 +286,7 @@ not drawn.
 
 ### Agent approvals, notifications, delegations and hosts
 
-Four pages in **How I sign in**, beside sign-in requests and access
+Five pages in **How I sign in**, beside sign-in requests and access
 requests. An approval here is not a CIBA sign-in request, and it is
 not an AuthZEN access request.
 
@@ -321,9 +321,10 @@ administrators see there what they were told too.
 
 `/portal/agent-delegations` lists what you have let agents do for you,
 twenty at a time, and has the form that lets another one. You name the agent
-by its id, the scopes and the audiences it may use, and for how many days, up
-to 365. You can also name resources, operations, the agents it may pass the
-delegation on to, and whether each use needs your approval. You can delegate
+by its id, the scopes, the audiences and the operations it may use, and for how
+many days, up to 365. A delegation that lists no operations is refused. You can
+also name resources, the agents it may pass the delegation on to, and whether
+each use needs your approval. You can delegate
 only what you may do yourself, and what you lose the agent loses
 ([Agents](agents.md)). A person has at most 100 delegations active or
 suspended at once.
@@ -333,6 +334,18 @@ history, and any delegation the agent has made from it. You can suspend it,
 resume what you suspended, or revoke it. Revoking ends everything the agent
 passed on as well, and cannot be undone. Somebody else's delegation is
 answered as one that does not exist.
+
+#### Agent sponsorships
+
+`/portal/agent-sponsorships` lists the agents somebody has asked you to
+[sponsor](agent-governance.md#when-a-sponsor-leaves), each with **Accept** and
+**Decline**, and the agents you are the deputy of, with whether their owner
+can act now. Accepting makes you the sponsor and resumes nothing.
+
+For the person a realm names as accountable, the page links to
+`/portal/agent-sponsorships/record`, the
+[accountability record](agent-governance.md#the-accountability-record), which
+they read and sign there.
 
 #### Agent hosts
 

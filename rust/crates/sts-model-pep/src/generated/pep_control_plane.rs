@@ -555,6 +555,25 @@ pub mod components {
         pub token_type: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub cnf: Option<serde_json::Map<String, serde_json::Value>>,
+        /// Who acted, the current one outermost (RFC 8693 section 4.1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub act: Option<serde_json::Map<String, serde_json::Value>>,
+        /// The AI agent the token is for (#3028).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub sts_agent: Option<String>,
+        /// The delegation an agent acts on.
+        #[serde(rename = "relationshipId", default, skip_serializing_if = "Option::is_none")]
+        pub relationship_id: Option<String>,
+        /// The agent's execution session.
+        #[serde(rename = "sessionId", default, skip_serializing_if = "Option::is_none")]
+        pub session_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub situation: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub actor: Option<String>,
+        /// RFC 9396.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub authorization_details: Option<Vec<serde_json::Map<String, serde_json::Value>>>,
     }
 
     #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1433,6 +1452,10 @@ pub mod components {
         pub not_on_or_after: Option<String>,
         #[serde(rename = "sessionIndex", default, skip_serializing_if = "Option::is_none")]
         pub session_index: Option<String>,
+        /// Who acted for the subject, by its Delegation Restriction condition, as
+        /// RFC 8693's act.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub act: Option<serde_json::Map<String, serde_json::Value>>,
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

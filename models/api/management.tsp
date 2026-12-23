@@ -3857,6 +3857,8 @@ namespace IyaSts.Api.Management {
     @js(#{`description`:"Events currently in the log."}) `held`?: integer;
     @js(#{`description`:"Events recorded since this process started."}) `recorded`?: integer;
     @js(#{`description`:"Events discarded to stay under the cap."}) `dropped`?: integer;
+    @js(#{`description`:"Events of this realm this process dropped before `audit.retentionDays`, where no database holds the log."}) `droppedEarly`?: integer;
+    @js(#{`description`:"`audit.retentionDays`; 0 is no period."}) `retentionDays`?: integer;
     @js(#{`description`:"The cap: `audit.maxEvents`."}) `maxEvents`?: numeric;
     @js(#{
       `description`:"Whether ordinary protocol endpoint calls are being recorded."
@@ -13391,7 +13393,7 @@ op `deleteRiskDatasetVersion`(@js(#{`examples`:#[#{`dataset`:"asn",`version`:"20
     ],
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
-op `getMail`(@js(#{`examples`:#["password-reset"]}) `parameters/0/schema`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "registration-attempted" | "registration-signup" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "agent-evidence-link" | "agent-hold-placed" | "agent-approval-waiting" | "agent-hold-restored" | "layout" | "test-message",
+op `getMail`(@js(#{`examples`:#["password-reset"]}) `parameters/0/schema`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "registration-attempted" | "registration-signup" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "agent-evidence-link" | "agent-hold-placed" | "agent-approval-waiting" | "agent-state" | "agent-sponsor-asked" | "agent-sponsor-missing" | "agent-review-due" | "agent-hold-restored" | "layout" | "test-message",
   @js(#{`examples`:#["fr"]}) `parameters/1/schema`: string,
   `responses/200/content/application~1json/schema`: {
     `realm`?: string;
@@ -13542,7 +13544,7 @@ op `saveMailTemplate`(@js(#{`description`:"A part may use only the placeholders 
       }
     ]
   }) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "registration-attempted" | "registration-signup" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "agent-evidence-link" | "agent-hold-placed" | "agent-approval-waiting" | "agent-hold-restored" | "layout" | "test-message";
+    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "registration-attempted" | "registration-signup" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "agent-evidence-link" | "agent-hold-placed" | "agent-approval-waiting" | "agent-state" | "agent-sponsor-asked" | "agent-sponsor-missing" | "agent-review-due" | "agent-hold-restored" | "layout" | "test-message";
     @js(#{`description`:"A BCP 47 tag.",`pattern`:"^\\s*[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*\\s*$",`x-handler-refuses`:#["pattern"]}) `lang`: string;
     @js(#{`description`:"One line.",`pattern`:"^[^\\r\\n]+$",`minLength`:1,`maxLength`:250,`x-handler-refuses`:#["pattern","minLength","maxLength"]}) `subject`: string;
     @js(#{`description`:"The text part.",`minLength`:1,`maxLength`:20000,`x-handler-refuses`:#["minLength","maxLength"]}) `text`: string;
@@ -13578,7 +13580,7 @@ op `saveMailTemplate`(@js(#{`description`:"A part may use only the placeholders 
     `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}]
   })
 op `resetMailTemplate`(@js(#{`examples`:#[#{`template`:"test-message",`lang`:"de"}]}) `requestBody/content/application~1json/schema`: {
-    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "registration-attempted" | "registration-signup" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "agent-evidence-link" | "agent-hold-placed" | "agent-approval-waiting" | "agent-hold-restored" | "layout" | "test-message";
+    @js(#{`description`:"The message id."}) `template`: "password-reset" | "account-activation" | "address-verification" | "pseudonym-verification" | "password-changed" | "credential-changed" | "account-disabled" | "sessions-ended" | "credential-compromised" | "recovery-started" | "sign-in-alert" | "sign-in-refusals" | "second-factor-refused" | "address-changed" | "account-connected" | "registration-attempted" | "registration-signup" | "access-request" | "uma-approval" | "authzen-access-request" | "authzen-emergency-access" | "authzen-access-revoked" | "pki-pin-status" | "administrator-alert" | "sign-in-code" | "sign-in-link" | "report-ready" | "post-login-reminder" | "post-login-reminder-mail-encryption" | "post-login-reminder-piv-reissue" | "reset-refused-attempt" | "credential-expiring" | "agent-evidence-link" | "agent-hold-placed" | "agent-approval-waiting" | "agent-state" | "agent-sponsor-asked" | "agent-sponsor-missing" | "agent-review-due" | "agent-hold-restored" | "layout" | "test-message";
     @js(#{`description`:"A BCP 47 tag."}) `lang`: string
   },
   `responses/200/content/application~1json/schema`: `WithOkMessageErrors9`,
@@ -37743,7 +37745,7 @@ op `pairKerberosTrust`(@js(#{
     `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}]
   })
 op `getAudit`(`parameters/0/schema`: "authentication" | "session" | "directory" | "admin" | "api" | "application" | "protocol" | "spiffe" | "signals" | "authorization" | "service" | "mail" | "transaction",
-`parameters/1/schema`: "authentication" | "authentication.refused" | "portal.activate" | "portal.activate.refused" | "portal.password.changed" | "authn.password.changed" | "portal.password.refused" | "portal.password.csrf" | "portal.signout" | "portal.signout.csrf" | "portal.key.enrolled" | "portal.key.removed" | "portal.key.renamed" | "portal.tls-client.issued" | "portal.tls-client.revoked" | "activation.issued" | "portal.password-reset" | "portal.password-reset.refused" | "authn.mfa.enrolment.required" | "authn.mfa.enrolment.started" | "authn.mfa.enrolment.offered" | "authn.mfa.enrolment.declined" | "authn.second-factor.skipped" | "authn.mfa.enrolment.at-risk" | "authn.mfa.enrolled" | "authn.recovery.refused" | "authn.recovery.limited" | "authn.recovery.completed" | "authn.sign-in.started-over" | "portal.mfa.started" | "portal.mfa.enrolled" | "portal.mfa.refused" | "portal.mfa.removed" | "portal.mfa.csrf" | "portal.hotp.started" | "portal.hotp.enrolled" | "portal.hotp.refused" | "portal.hotp.removed" | "portal.hotp.resynced" | "portal.hotp.resync-refused" | "portal.yubiotp.started" | "portal.yubiotp.enrolled" | "portal.yubiotp.refused" | "portal.yubiotp.removed" | "portal.yubiotp.claimed" | "portal.yubiotp.claim-refused" | "portal.activate.mfa.started" | "portal.activate.mfa.refused" | "portal.activate.key.started" | "portal.activate.key.enrolled" | "portal.activate.key.refused" | "session.start" | "session.end" | "session.renew" | "authn.session.bound" | "authn.session.refreshed" | "authn.session.binding-skipped" | "logout.global" | "logout.selective" | "logout.backchannel" | "mail.queued" | "mail.sent" | "mail.dead" | "mail.refused" | "mail.reset-requested" | "mail.retry" | "mail.template" | "branding.logo" | "mail.verified" | "mail.preferences" | "scheduler.run" | "scheduler.step-down" | "keys.rotate" | "keys.rotate.emergency" | "keys.next-replaced" | "application.secret-expiring" | "application.secret-expired" | "keys.retire" | "pki.ca.renew" | "pki.ca.hsm-key-destroy" | "tls.server-certificate.renew" | "keys.credential-signer.rotate" | "keys.encryption.rotate" | "cluster.secret-rotated" | "application.secret-rotated" | "persistence.database-password-changed" | "keys.data-key-rotate" | "keys.data-key-reencrypt" | "keys.data-key-destroy" | "keys.kek-rotate" | "keys.pin" | "keys.unpin" | "oidfed.key-minted" | "oidfed.key-rotated" | "oidfed.key-revoked" | "oidfed.subordinate-set" | "oidfed.subordinate-removed" | "oidfed.anchor-set" | "oidfed.anchor-removed" | "oidfed.mark-type-set" | "oidfed.remove-mark-type" | "oidfed.mark-policy-set" | "oidfed.remove-mark-policy" | "oidfed.mark-issued" | "oidfed.mark-revoked" | "oidfed.held-mark-added" | "oidfed.held-mark-removed" | "oidfed.act-refused" | "oidfed.resolved" | "device.create" | "device.browser.remembered" | "device.update" | "device.delete" | "device.evict" | "device.attestation-revoked" | "webauthn.ceremony" | "webauthn.algorithm-mismatch" | "webauthn.client.learned" | "webauthn.attestation-revoked" | "hardware-token.create" | "hardware-token.credential-add" | "hardware-token.holder-change" | "hardware-token.lost" | "hardware-token.unblock" | "hardware-token.entry-removed" | "hardware-token.entry-refused" | "oath-token.import" | "oath-token.assign" | "oath-token.claim" | "oath-token.remove" | "oath-token.retire" | "yubiotp.import" | "yubiotp.assign" | "yubiotp.claim" | "yubiotp.remove" | "yubiotp.retire" | "yubiotp.client-add" | "yubiotp.client-remove" | "ykval.verify" | "piv-escrow.recover" | "openpgp.challenge" | "openpgp.key-registered" | "openpgp.key-refused" | "openpgp.key-attested" | "openpgp.key-removed" | "openpgp.publication" | "openpgp.mail-encryption" | "openpgp.smime-certificate" | "openpgp.smime-kem-challenge" | "openpgp.smime-kem-refused" | "openpgp.classical-kept" | "openpgp.classical-retired" | "piv.reissued" | "piv.superseded" | "device.key-add" | "device.key-remove" | "device.compliance" | "device.enrol.refused" | "user.create" | "user.delete" | "user.update" | "user.rename" | "user.export" | "user.import" | "registration.create" | "registration.collision" | "registration.refuse" | "registration.verify" | "registration.approve" | "registration.reject" | "registration.expire" | "registration.delete-request" | "registration.delete" | "registration.link" | "registration.unlink" | "registration.export" | "registration.consent" | "directory.value-revealed" | "cells.rehome" | "user.query" | "group.create" | "group.delete" | "group.update" | "group.rename" | "entry.create" | "entry.delete" | "entry.update" | "entry.rename" | "directory.search" | "directory.compare" | "directory.bind" | "directory.unbind" | "directory.disconnect" | "directory.memberof-dropped" | "application.create" | "application.secret-revealed" | "application.export" | "application.import" | "application.add-owner" | "application.remove-owner" | "application.update" | "consent.grant" | "consent.deny" | "consent.revoke" | "application.delete" | "oidfed.registered" | "oidfed.registration-refused" | "admin.view" | "admin.change" | "admin.config-dump" | "claims.change" | "admin.role.change" | "admin.console.bootstrap" | "admin.mail.set" | "admin.pseudonym.set" | "admin.localized-claims.set" | "admin.mfa.totp.cleared" | "admin.mfa.hotp.cleared" | "admin.mfa.yubiotp.cleared" | "admin.mfa.key.cleared" | "admin.mfa.key.renamed" | "admin.mfa.key.imported" | "admin.password.reset" | "admin.password.reset-link" | "admin.mfa.primary-keys.removed" | "admin.mfa.disabled" | "admin.mfa.required" | "admin.mfa.unrequired" | "admin.delegation.not-delegated" | "admin.delegation.may-act" | "admin.delegation.semantics" | "portal.delegation.may-act" | "portal.delegation.search" | "admin.password-policy.change" | "admin.policies.export" | "admin.policies.import" | "admin.policies.trust-signer" | "admin.authn-policy.change" | "admin.locale-policy.change" | "admin.post-login-policy.change" | "authn.post-login.asked" | "authn.post-login.skipped" | "authn.post-login.done" | "authn.post-login.held" | "admin.post-login-activity.change" | "authn.post-login.activity-run" | "authn.post-login.unsupported" | "webauthn.key.possibly-replaced" | "authn.mail-factor.change" | "authn.mail-factor.sent" | "authn.mail-factor.accepted" | "authn.mail-factor.refused" | "admin.truststore.change" | "admin.pki.trust.change" | "admin.pki.truststore.change" | "krb5.keys.derived" | "krb5.trust.sid-filtered" | "admin.krb5.keys.cleared" | "admin.krb5.service.created" | "admin.krb5.service.rotated" | "admin.krb5.service.deleted" | "admin.krb5.previous.dropped" | "api.read" | "api.change" | "protocol.call" | "oauth.token.revoke" | "protocol.failure" | "service.failure" | "spiffe.svid.issue" | "spiffe.svid.validate" | "spiffe.entry.create" | "spiffe.entry.update" | "spiffe.entry.delete" | "agent.lifecycle" | "agent.reassign" | "agent.update" | "agent.operators" | "agent.credential" | "agent.attestation" | "agent.evidence.offered" | "agent.delegation.cascaded" | "agent.platform" | "agent.workload" | "agent.workload.refused" | "agent.administration.refused" | "delegation.administration.refused" | "delegation.grant" | "delegation.suspend" | "delegation.resume" | "delegation.revoke" | "agent.session.opened" | "agent.session.terminated" | "agent.host.created" | "agent.host.updated" | "agent.host.deleted" | "agent.host.session-ended" | "agent.hold.placed" | "agent.hold.restored" | "agent.approval.requested" | "agent.approval.escalated" | "agent.approval.approved" | "agent.approval.denied" | "agent.approval.cancelled" | "agent.approval.expired" | "agent.approval.spent" | "agent.notice.failed" | "agent.standing.granted" | "agent.standing.ended" | "agent.standing.revoked" | "agent.standing.restored" | "agent.standing.shortened" | "agent.transaction-token.issued" | "agent.transaction-token.replaced" | "agent.session.administration.refused" | "agent.host.administration.refused" | "agent.hold.administration.refused" | "spiffe.agent.create" | "spiffe.agent.attest" | "spiffe.agent.ban" | "spiffe.agent.unban" | "spiffe.agent.delete" | "spiffe.bundle.read" | "spiffe.bundle.change" | "spiffe.call.refuse" | "conditional-access.decide" | "conditional-access.save" | "conditional-access.remove" | "conditional-access.import" | "conditional-access.simulate" | "conditional-access.clear" | "xacml.decision" | "xacml.enforcement" | "authzen.decision" | "xacml.remote.enforcement" | "authzen.remote.decision" | "xacml.remote.proxy" | "authzen.search" | "fga.decision" | "admin.authzen.attribute.set" | "admin.authzen.attribute.removed" | "admin.authzen.scope.set" | "admin.authzen.pep.granted" | "admin.authzen.callbacks.set" | "authzen.access-request.submitted" | "authzen.access-request.approved" | "authzen.access-request.denied" | "authzen.access-request.expired" | "authzen.access-request.cancelled" | "authzen.access-request.revoked" | "authzen.access-request.approver-refused" | "authzen.access-request.callback" | "authzen.access-request.failed" | "authzen.access-request.denials-full" | "admin.dual-control.held" | "admin.dual-control.approved" | "admin.dual-control.refused" | "admin.dual-control.withdrawn" | "admin.dual-control.expired" | "admin.dual-control.failed" | "admin.dual-control.decision-refused" | "admin.dual-control.proceeded" | "xacml.issuance.refused" | "xacml.access.refused" | "xacml.issuance.alarm" | "xacml.pep.register" | "xacml.pep.certificate" | "xacml.pep.credential" | "xacml.pep.binding" | "xacml.pep.scope" | "xacml.pip.query" | "saml2.request.signature" | "gnap.grant.request" | "gnap.grant.consent" | "gnap.grant.deny" | "gnap.grant.approve" | "gnap.grant.revoke" | "gnap.grant.owner-queued" | "gnap.grant.forward" | "uma.resource.register" | "uma.resource.update" | "uma.resource.delete" | "uma.permission.ticket" | "uma.decision" | "uma.grant" | "uma.pct.revoke" | "uma.approval.request" | "uma.approval.answer" | "uma.claims.gathered" | "uma.share.add" | "uma.share.remove" | "uma.policy.alfa" | "uma.resource-server.enable" | "uma.resource-server.disable" | "uma.owns-resources.set" | "uma.rpt.revoke" | "gnap.grant.finalize" | "gnap.token.issue" | "gnap.token.rotate" | "gnap.token.revoke" | "gnap.rs.introspect" | "gnap.rs.register" | "ssf.stream.create" | "ssf.stream.update" | "ssf.stream.delete" | "ssf.stream.status" | "ssf.subject.change" | "ssf.event.transmit" | "ssf.announcement.broadcast" | "ssf.event.refused" | "ssf.stream.dead" | "ssf.stream.revived" | "ssf.stream.delivery" | "ssf.deadletter.clear" | "ssf.event.receive" | "caep.event.auto" | "caep.event.emit" | "caep.session.reset" | "caep.session.clear" | "risc.event.auto" | "risc.event.emit" | "risc.account.reset" | "risc.account.clear" | "persistence.minted-drop" | "persistence.database-certificate-changed" | "persistence.unit-rolled-back" | "persistence.remote-compensation" | "admin.aud-sub.set" | "admin.mfa.backup-codes.cleared" | "admin.password.reset-keytab" | "admin.user.attribute" | "admin.service-account.set" | "admin.service-account.cleared" | "admin.service-account.owner-added" | "admin.service-account.owner-removed" | "admin.service-account.destination-set" | "admin.service-account.rotate" | "admin.app-password.created" | "admin.app-password.revoked" | "admin.ciba.answered" | "admin.device.removed" | "admin.ida.recorded" | "admin.ida.removed" | "admin.siop.enrolled" | "admin.siop.removed" | "admin.siop.preferred" | "admin.passkey.enrolment-started" | "admin.passkey.enrolment-refused" | "admin.passkey.enrolled" | "admin.passkey.upgrade-started" | "admin.passkey.upgrade-refused" | "admin.passkey.upgrade-proved" | "admin.passkey.upgrade-cancelled" | "admin.passkey.upgraded" | "ssf.signals.discover" | "ssf.signals.stream" | "ssf.signals.unblock" | "ssf.signals.read-stream" | "ssf.signals.update-stream" | "ssf.signals.delete-stream" | "ssf.signals.set-status" | "ssf.signals.add-subject" | "ssf.signals.remove-subject" | "ssf.signals.verify" | "application.key-issued" | "enrollment.acme.account.create" | "enrollment.acme.account.deactivate" | "enrollment.acme.account.key-change" | "enrollment.eab.create" | "enrollment.eab.delete" | "enrollment.challenge.create" | "enrollment.challenge.delete" | "enrollment.issue" | "enrollment.issue.refused" | "enrollment.revoke" | "federation.signal-block" | "federation.signal-unblock" | "federation.signout" | "federation.signout-answered" | "federation.unlink" | "federation.connected" | "federation.provider-notification" | "federation.group-ignored" | "group.add-member" | "group.add-owner" | "group.remove-owner" | "group.owner-protected" | "group.set-mail" | "group.set-policy" | "krb5.keytab.person" | "krb5.keytab.superseded" | "logout.backchannel.retry" | "oauth.device-secret.revoke" | "oauth2.ciba.notify" | "oauth2.claim-source-linked" | "oauth2.claim-source-link-refused" | "oauth2.claims-providers.add-provider" | "oauth2.claims-providers.update-provider" | "oauth2.claims-providers.remove-provider" | "oauth2.claims-providers.revoke-link" | "oauth2.command" | "oauth2.command.tenant" | "oauth2.grant-revoked" | "oauth2.authorization-change-revoked" | "oauth2.par.withdraw" | "password.set" | "service-account.rotated" | "service-account.rotation-failed" | "portal.app-password.created" | "portal.app-password.revoked" | "portal.app-password.csrf" | "portal.certificates.csrf" | "portal.device.remove" | "portal.device.remember-browser" | "portal.kerberos.keytab" | "portal.kerberos.refused" | "portal.kerberos.csrf" | "portal.key.started" | "portal.key.refused" | "portal.key.upgrade-started" | "portal.key.upgrade-refused" | "portal.key.upgraded" | "portal.mfa.backup-codes.generated" | "portal.mfa.backup-codes.confirmed" | "portal.mfa.backup-codes.discarded" | "portal.risc.optOutInitiated" | "portal.risc.optOutCancelled" | "portal.risc.optIn" | "portal.signing-key.issued" | "portal.signing-key.removed" | "portal.signing-key.csrf" | "portal.signing-key.revoked" | "ssh-user-ca.issue" | "ssh-user-ca.revoke" | "ssh-user-ca.entry-refused" | "did.person.published" | "did.person.version" | "did.person.authorized" | "did.person.deactivated" | "admin.did.deactivated" | "portal.siop.enrol" | "portal.siop.remove" | "portal.siop.prefer" | "portal.siop.view" | "portal.siop.did" | "siop.key.pinned" | "siop.key.refused" | "portal.vc.offer" | "portal.vc.remove" | "risk.feedback" | "risk.response" | "risk.terms.accept" | "attribute-sources.add" | "attribute-sources.update" | "attribute-sources.remove" | "attribute-sources.refresh" | "scim-client.change" | "scim-client.delivery" | "scim-client.reconcile" | "scim-client.queue" | "scim-client.kept-out" | "secret-destination.push" | "secret-destination.test-push" | "roles.add-owner" | "roles.remove-owner" | "roles.confer" | "roles.unconfer" | "roles.create" | "roles.delete" | "roles.describe" | "roles.set-mode" | "roles.set-selection" | "roles.eligibility" | "roles.selection.offered" | "roles.selection.chosen" | "roles.selection.refused" | "roles.selection.dropped" | "node-health.collect-garbage" | "saml2.authnrequest" | "saml2.artifact.resolve" | "saml2.attribute-query" | "saml2.metadata.mdq" | "saml2.metadata.refresh" | "account.add" | "account.select" | "account.switch" | "account.forget" | "account.ambiguous" | "session.reauthenticate" | "session.presented" | "session.refuse" | "session.refused" | "ssf.event.act" | "ssf.stream.swept" | "xacml.pep.enable" | "xacml.pep.disable" | "xacml.pep.forget" | "xacml.pep.proxy.set" | "xacml.pep.proxy.clear" | "xacml.pep.validate" | "xacml.pep.sync" | "xacml.pep.listener.certificate" | "xacml.pep.cluster.create" | "xacml.pep.cluster.delete" | "xacml.pep.cluster.member.add" | "xacml.pep.cluster.member.set" | "xacml.pep.cluster.member.remove" | "xacml.policy.write" | "xacml.policy.delete" | "report.definition.create" | "report.definition.update" | "report.definition.share" | "report.definition.delete" | "report.job.submit" | "report.job.start" | "report.job.complete" | "report.job.fail" | "report.job.cancel" | "report.notify" | "report.query" | "report.job.retrieve" | "admin.audit-export.add" | "admin.audit-export.update" | "admin.audit-export.remove" | "admin.audit-export.enable" | "admin.audit-export.disable" | "admin.audit-export.test" | "audit.export.test" | "certificate.stored" | "certificate.unstored" | "wstrust.decryption-key.issue" | "wstrust.decryption-key.upload" | "wstrust.decryption-key.remove" | "federation.link.add" | "federation.link.remove" | "roles.grant" | "roles.revoke" | "roles.authorize" | "roles.unauthorize" | "krb5.trust.add" | "krb5.trust.update" | "krb5.trust.enable" | "krb5.trust.disable" | "krb5.trust.rotate-key" | "krb5.trust.remove" | "krb5.trust.pair" | "admin.authn-policy.save-named" | "admin.authn-policy.delete-named" | "admin.service-account-policy.change" | "admin.passkey-policy.change" | "admin.passkey-client.clear" | "admin.attribute-policy.change" | "admin.attribute-policy.define" | "admin.attribute-policy.update" | "admin.attribute-policy.undefine" | "authn.session.registration.refused" | "authn.session.refresh.refused" | "account.disable" | "account.enable" | "account.dormant-delete" | "identity-assurance.evidence-expired" | "identity-assurance.evidence-retention" | "enrollment.hostname.add" | "enrollment.hostname.remove" | "device.risk" | "device.admin-requirement-armed" | "federation.create" | "federation.update" | "federation.delete" | "federation.encryption-key" | "federation.client-certificate" | "federation.refused" | "krb5.krbtgt.created" | "krb5.krbtgt.rotated" | "krb5.krbtgt.invalidated" | "admin.krb5.krbtgt.created" | "admin.krb5.krbtgt.rotated" | "admin.krb5.krbtgt.invalidated" | "ciba.approved" | "ciba.denied" | "oidfed.subordinate-suspended" | "oidfed.subordinate-reinstated" | "oidfed.collection-crawled" | "portal.device.approve" | "portal.device.deny" | "portal.device.prove" | "portal.device.link" | "portal.vc.view" | "risk.dataset.import" | "risk.dataset.activate" | "risk.dataset.delete" | "ssf.signals.replace-stream" | "ssf.signals.read-status" | "xacml.pep.listener.set" | "xacml.pep.listener.remove" | "xacml.pep.listener.renew" | "xacml.pep.listener.environment" | "xacml.pep.settings.set" | "xacml.pep.settings.clear" | "xacml.pep.cluster.listener.set" | "xacml.pep.cluster.listener.remove" | "xacml.pep.cluster.listener.renew" | "xacml.pep.cluster.listener.environment" | "xacml.pep.cluster.settings.set" | "xacml.pep.cluster.settings.clear" | "xacml.pep.cluster.proxy.set" | "xacml.pep.cluster.proxy.clear" | "transaction.created" | "transaction.redeemed" | "transaction.completed" | "transaction.failed" | "transaction.revoked" | "transaction.replay" | "transaction.context" | "transaction.unavailable" | "transaction.missing" | "transaction.unknown" | "transaction.expired" | "transaction.retired",
+`parameters/1/schema`: "authentication" | "authentication.refused" | "portal.activate" | "portal.activate.refused" | "portal.password.changed" | "authn.password.changed" | "portal.password.refused" | "portal.password.csrf" | "portal.signout" | "portal.signout.csrf" | "portal.key.enrolled" | "portal.key.removed" | "portal.key.renamed" | "portal.tls-client.issued" | "portal.tls-client.revoked" | "activation.issued" | "portal.password-reset" | "portal.password-reset.refused" | "authn.mfa.enrolment.required" | "authn.mfa.enrolment.started" | "authn.mfa.enrolment.offered" | "authn.mfa.enrolment.declined" | "authn.second-factor.skipped" | "authn.mfa.enrolment.at-risk" | "authn.mfa.enrolled" | "authn.recovery.refused" | "authn.recovery.limited" | "authn.recovery.completed" | "authn.sign-in.started-over" | "portal.mfa.started" | "portal.mfa.enrolled" | "portal.mfa.refused" | "portal.mfa.removed" | "portal.mfa.csrf" | "portal.hotp.started" | "portal.hotp.enrolled" | "portal.hotp.refused" | "portal.hotp.removed" | "portal.hotp.resynced" | "portal.hotp.resync-refused" | "portal.yubiotp.started" | "portal.yubiotp.enrolled" | "portal.yubiotp.refused" | "portal.yubiotp.removed" | "portal.yubiotp.claimed" | "portal.yubiotp.claim-refused" | "portal.activate.mfa.started" | "portal.activate.mfa.refused" | "portal.activate.key.started" | "portal.activate.key.enrolled" | "portal.activate.key.refused" | "session.start" | "session.end" | "session.renew" | "authn.session.bound" | "authn.session.refreshed" | "authn.session.binding-skipped" | "logout.global" | "logout.selective" | "logout.backchannel" | "mail.queued" | "mail.sent" | "mail.dead" | "mail.refused" | "mail.reset-requested" | "mail.retry" | "mail.template" | "branding.logo" | "mail.verified" | "mail.preferences" | "scheduler.run" | "scheduler.step-down" | "keys.rotate" | "keys.rotate.emergency" | "keys.next-replaced" | "application.secret-expiring" | "application.secret-expired" | "keys.retire" | "pki.ca.renew" | "pki.ca.hsm-key-destroy" | "tls.server-certificate.renew" | "keys.credential-signer.rotate" | "keys.encryption.rotate" | "cluster.secret-rotated" | "application.secret-rotated" | "persistence.database-password-changed" | "keys.data-key-rotate" | "keys.data-key-reencrypt" | "keys.data-key-destroy" | "keys.kek-rotate" | "keys.pin" | "keys.unpin" | "oidfed.key-minted" | "oidfed.key-rotated" | "oidfed.key-revoked" | "oidfed.subordinate-set" | "oidfed.subordinate-removed" | "oidfed.anchor-set" | "oidfed.anchor-removed" | "oidfed.mark-type-set" | "oidfed.remove-mark-type" | "oidfed.mark-policy-set" | "oidfed.remove-mark-policy" | "oidfed.mark-issued" | "oidfed.mark-revoked" | "oidfed.held-mark-added" | "oidfed.held-mark-removed" | "oidfed.act-refused" | "oidfed.resolved" | "device.create" | "device.browser.remembered" | "device.update" | "device.delete" | "device.evict" | "device.attestation-revoked" | "webauthn.ceremony" | "webauthn.algorithm-mismatch" | "webauthn.client.learned" | "webauthn.attestation-revoked" | "hardware-token.create" | "hardware-token.credential-add" | "hardware-token.holder-change" | "hardware-token.lost" | "hardware-token.unblock" | "hardware-token.entry-removed" | "hardware-token.entry-refused" | "oath-token.import" | "oath-token.assign" | "oath-token.claim" | "oath-token.remove" | "oath-token.retire" | "yubiotp.import" | "yubiotp.assign" | "yubiotp.claim" | "yubiotp.remove" | "yubiotp.retire" | "yubiotp.client-add" | "yubiotp.client-remove" | "ykval.verify" | "piv-escrow.recover" | "openpgp.challenge" | "openpgp.key-registered" | "openpgp.key-refused" | "openpgp.key-attested" | "openpgp.key-removed" | "openpgp.publication" | "openpgp.mail-encryption" | "openpgp.smime-certificate" | "openpgp.smime-kem-challenge" | "openpgp.smime-kem-refused" | "openpgp.classical-kept" | "openpgp.classical-retired" | "piv.reissued" | "piv.superseded" | "device.key-add" | "device.key-remove" | "device.compliance" | "device.enrol.refused" | "user.create" | "user.delete" | "user.update" | "user.rename" | "user.export" | "user.import" | "registration.create" | "registration.collision" | "registration.refuse" | "registration.verify" | "registration.approve" | "registration.reject" | "registration.expire" | "registration.delete-request" | "registration.delete" | "registration.link" | "registration.unlink" | "registration.export" | "registration.consent" | "directory.value-revealed" | "cells.rehome" | "user.query" | "group.create" | "group.delete" | "group.update" | "group.rename" | "entry.create" | "entry.delete" | "entry.update" | "entry.rename" | "directory.search" | "directory.compare" | "directory.bind" | "directory.unbind" | "directory.disconnect" | "directory.memberof-dropped" | "application.create" | "application.secret-revealed" | "application.export" | "application.import" | "application.add-owner" | "application.remove-owner" | "application.update" | "consent.grant" | "consent.deny" | "consent.revoke" | "application.delete" | "oidfed.registered" | "oidfed.registration-refused" | "admin.view" | "admin.change" | "admin.config-dump" | "claims.change" | "admin.role.change" | "admin.console.bootstrap" | "admin.mail.set" | "admin.pseudonym.set" | "admin.localized-claims.set" | "admin.mfa.totp.cleared" | "admin.mfa.hotp.cleared" | "admin.mfa.yubiotp.cleared" | "admin.mfa.key.cleared" | "admin.mfa.key.renamed" | "admin.mfa.key.imported" | "admin.password.reset" | "admin.password.reset-link" | "admin.mfa.primary-keys.removed" | "admin.mfa.disabled" | "admin.mfa.required" | "admin.mfa.unrequired" | "admin.delegation.not-delegated" | "admin.delegation.may-act" | "admin.delegation.semantics" | "portal.delegation.may-act" | "portal.delegation.search" | "admin.password-policy.change" | "admin.policies.export" | "admin.policies.import" | "admin.policies.trust-signer" | "admin.authn-policy.change" | "admin.locale-policy.change" | "admin.post-login-policy.change" | "authn.post-login.asked" | "authn.post-login.skipped" | "authn.post-login.done" | "authn.post-login.held" | "admin.post-login-activity.change" | "authn.post-login.activity-run" | "authn.post-login.unsupported" | "webauthn.key.possibly-replaced" | "authn.mail-factor.change" | "authn.mail-factor.sent" | "authn.mail-factor.accepted" | "authn.mail-factor.refused" | "admin.truststore.change" | "admin.pki.trust.change" | "admin.pki.truststore.change" | "krb5.keys.derived" | "krb5.trust.sid-filtered" | "admin.krb5.keys.cleared" | "admin.krb5.service.created" | "admin.krb5.service.rotated" | "admin.krb5.service.deleted" | "admin.krb5.previous.dropped" | "api.read" | "api.change" | "protocol.call" | "oauth.token.revoke" | "protocol.failure" | "service.failure" | "spiffe.svid.issue" | "spiffe.svid.validate" | "spiffe.entry.create" | "spiffe.entry.update" | "spiffe.entry.delete" | "agent.lifecycle" | "agent.reassign" | "agent.update" | "agent.operators" | "agent.decisions.dropped" | "agent.review" | "agent.review.due" | "agent.accountability.signed" | "agent.drill" | "agent.paused" | "agent.sponsor.offer" | "agent.sponsor.answer" | "agent.credential" | "agent.attestation" | "agent.evidence.offered" | "agent.delegation.cascaded" | "agent.platform" | "agent.workload" | "agent.workload.refused" | "agent.administration.refused" | "delegation.administration.refused" | "delegation.grant" | "delegation.suspend" | "delegation.resume" | "delegation.sponsor" | "delegation.narrow" | "delegation.complete" | "delegation.revoke" | "agent.session.opened" | "agent.session.terminated" | "agent.host.created" | "agent.host.updated" | "agent.host.deleted" | "agent.host.session-ended" | "agent.hold.placed" | "agent.hold.restored" | "agent.approval.requested" | "agent.approval.escalated" | "agent.approval.approved" | "agent.approval.denied" | "agent.approval.cancelled" | "agent.approval.expired" | "agent.approval.spent" | "agent.notice.failed" | "agent.standing.granted" | "agent.standing.ended" | "agent.standing.revoked" | "agent.standing.restored" | "agent.standing.shortened" | "agent.transaction-token.issued" | "agent.transaction-token.replaced" | "agent.session.administration.refused" | "agent.host.administration.refused" | "agent.hold.administration.refused" | "spiffe.agent.create" | "spiffe.agent.attest" | "spiffe.agent.ban" | "spiffe.agent.unban" | "spiffe.agent.delete" | "spiffe.bundle.read" | "spiffe.bundle.change" | "spiffe.call.refuse" | "conditional-access.decide" | "conditional-access.save" | "conditional-access.remove" | "conditional-access.import" | "conditional-access.simulate" | "conditional-access.clear" | "xacml.decision" | "xacml.enforcement" | "authzen.decision" | "xacml.remote.enforcement" | "authzen.remote.decision" | "xacml.remote.proxy" | "authzen.search" | "fga.decision" | "admin.authzen.attribute.set" | "admin.authzen.attribute.removed" | "admin.authzen.scope.set" | "admin.authzen.pep.granted" | "admin.authzen.callbacks.set" | "authzen.access-request.submitted" | "authzen.access-request.approved" | "authzen.access-request.denied" | "authzen.access-request.expired" | "authzen.access-request.cancelled" | "authzen.access-request.revoked" | "authzen.access-request.approver-refused" | "authzen.access-request.callback" | "authzen.access-request.failed" | "authzen.access-request.denials-full" | "admin.dual-control.held" | "admin.dual-control.approved" | "admin.dual-control.refused" | "admin.dual-control.withdrawn" | "admin.dual-control.expired" | "admin.dual-control.failed" | "admin.dual-control.decision-refused" | "admin.dual-control.proceeded" | "xacml.issuance.refused" | "xacml.access.refused" | "xacml.issuance.alarm" | "xacml.pep.register" | "xacml.pep.certificate" | "xacml.pep.credential" | "xacml.pep.binding" | "xacml.pep.scope" | "xacml.pip.query" | "saml2.request.signature" | "gnap.grant.request" | "gnap.grant.consent" | "gnap.grant.deny" | "gnap.grant.approve" | "gnap.grant.revoke" | "gnap.grant.owner-queued" | "gnap.grant.forward" | "uma.resource.register" | "uma.resource.update" | "uma.resource.delete" | "uma.permission.ticket" | "uma.decision" | "uma.grant" | "uma.pct.revoke" | "uma.approval.request" | "uma.approval.answer" | "uma.claims.gathered" | "uma.share.add" | "uma.share.remove" | "uma.policy.alfa" | "uma.resource-server.enable" | "uma.resource-server.disable" | "uma.owns-resources.set" | "uma.rpt.revoke" | "gnap.grant.finalize" | "gnap.token.issue" | "gnap.token.rotate" | "gnap.token.revoke" | "gnap.rs.introspect" | "gnap.rs.register" | "ssf.stream.create" | "ssf.stream.update" | "ssf.stream.delete" | "ssf.stream.status" | "ssf.subject.change" | "ssf.event.transmit" | "ssf.announcement.broadcast" | "ssf.event.refused" | "ssf.stream.dead" | "ssf.stream.revived" | "ssf.stream.delivery" | "ssf.deadletter.clear" | "ssf.event.receive" | "caep.event.auto" | "caep.event.emit" | "caep.session.reset" | "caep.session.clear" | "risc.event.auto" | "risc.event.emit" | "risc.account.reset" | "risc.account.clear" | "persistence.minted-drop" | "persistence.database-certificate-changed" | "persistence.unit-rolled-back" | "persistence.remote-compensation" | "admin.aud-sub.set" | "admin.mfa.backup-codes.cleared" | "admin.password.reset-keytab" | "admin.user.attribute" | "admin.service-account.set" | "admin.service-account.cleared" | "admin.service-account.owner-added" | "admin.service-account.owner-removed" | "admin.service-account.destination-set" | "admin.service-account.rotate" | "admin.app-password.created" | "admin.app-password.revoked" | "admin.ciba.answered" | "admin.device.removed" | "admin.ida.recorded" | "admin.ida.removed" | "admin.siop.enrolled" | "admin.siop.removed" | "admin.siop.preferred" | "admin.passkey.enrolment-started" | "admin.passkey.enrolment-refused" | "admin.passkey.enrolled" | "admin.passkey.upgrade-started" | "admin.passkey.upgrade-refused" | "admin.passkey.upgrade-proved" | "admin.passkey.upgrade-cancelled" | "admin.passkey.upgraded" | "ssf.signals.discover" | "ssf.signals.stream" | "ssf.signals.unblock" | "ssf.signals.read-stream" | "ssf.signals.update-stream" | "ssf.signals.delete-stream" | "ssf.signals.set-status" | "ssf.signals.add-subject" | "ssf.signals.remove-subject" | "ssf.signals.verify" | "application.key-issued" | "enrollment.acme.account.create" | "enrollment.acme.account.deactivate" | "enrollment.acme.account.key-change" | "enrollment.eab.create" | "enrollment.eab.delete" | "enrollment.challenge.create" | "enrollment.challenge.delete" | "enrollment.issue" | "enrollment.issue.refused" | "enrollment.revoke" | "federation.signal-block" | "federation.signal-unblock" | "federation.signout" | "federation.signout-answered" | "federation.unlink" | "federation.connected" | "federation.provider-notification" | "federation.group-ignored" | "group.add-member" | "group.add-owner" | "group.remove-owner" | "group.owner-protected" | "group.set-mail" | "group.set-policy" | "krb5.keytab.person" | "krb5.keytab.superseded" | "logout.backchannel.retry" | "oauth.device-secret.revoke" | "oauth2.ciba.notify" | "oauth2.claim-source-linked" | "oauth2.claim-source-link-refused" | "oauth2.claims-providers.add-provider" | "oauth2.claims-providers.update-provider" | "oauth2.claims-providers.remove-provider" | "oauth2.claims-providers.revoke-link" | "oauth2.command" | "oauth2.command.tenant" | "oauth2.grant-revoked" | "oauth2.authorization-change-revoked" | "oauth2.par.withdraw" | "password.set" | "service-account.rotated" | "service-account.rotation-failed" | "portal.app-password.created" | "portal.app-password.revoked" | "portal.app-password.csrf" | "portal.certificates.csrf" | "portal.device.remove" | "portal.device.remember-browser" | "portal.kerberos.keytab" | "portal.kerberos.refused" | "portal.kerberos.csrf" | "portal.key.started" | "portal.key.refused" | "portal.key.upgrade-started" | "portal.key.upgrade-refused" | "portal.key.upgraded" | "portal.mfa.backup-codes.generated" | "portal.mfa.backup-codes.confirmed" | "portal.mfa.backup-codes.discarded" | "portal.risc.optOutInitiated" | "portal.risc.optOutCancelled" | "portal.risc.optIn" | "portal.signing-key.issued" | "portal.signing-key.removed" | "portal.signing-key.csrf" | "portal.signing-key.revoked" | "ssh-user-ca.issue" | "ssh-user-ca.revoke" | "ssh-user-ca.entry-refused" | "did.person.published" | "did.person.version" | "did.person.authorized" | "did.person.deactivated" | "admin.did.deactivated" | "portal.siop.enrol" | "portal.siop.remove" | "portal.siop.prefer" | "portal.siop.view" | "portal.siop.did" | "siop.key.pinned" | "siop.key.refused" | "portal.vc.offer" | "portal.vc.remove" | "risk.feedback" | "risk.response" | "risk.terms.accept" | "attribute-sources.add" | "attribute-sources.update" | "attribute-sources.remove" | "attribute-sources.refresh" | "scim-client.change" | "scim-client.delivery" | "scim-client.reconcile" | "scim-client.queue" | "scim-client.kept-out" | "secret-destination.push" | "secret-destination.test-push" | "roles.add-owner" | "roles.remove-owner" | "roles.confer" | "roles.unconfer" | "roles.create" | "roles.delete" | "roles.describe" | "roles.set-mode" | "roles.set-selection" | "roles.eligibility" | "roles.selection.offered" | "roles.selection.chosen" | "roles.selection.refused" | "roles.selection.dropped" | "node-health.collect-garbage" | "saml2.authnrequest" | "saml2.artifact.resolve" | "saml2.attribute-query" | "saml2.metadata.mdq" | "saml2.metadata.refresh" | "account.add" | "account.select" | "account.switch" | "account.forget" | "account.ambiguous" | "session.reauthenticate" | "session.presented" | "session.refuse" | "session.refused" | "ssf.event.act" | "ssf.stream.swept" | "xacml.pep.enable" | "xacml.pep.disable" | "xacml.pep.forget" | "xacml.pep.proxy.set" | "xacml.pep.proxy.clear" | "xacml.pep.validate" | "xacml.pep.sync" | "xacml.pep.listener.certificate" | "xacml.pep.cluster.create" | "xacml.pep.cluster.delete" | "xacml.pep.cluster.member.add" | "xacml.pep.cluster.member.set" | "xacml.pep.cluster.member.remove" | "xacml.policy.write" | "xacml.policy.delete" | "report.definition.create" | "report.definition.update" | "report.definition.share" | "report.definition.delete" | "report.job.submit" | "report.job.start" | "report.job.complete" | "report.job.fail" | "report.job.cancel" | "report.notify" | "report.query" | "report.job.retrieve" | "admin.audit-export.add" | "admin.audit-export.update" | "admin.audit-export.remove" | "admin.audit-export.enable" | "admin.audit-export.disable" | "admin.audit-export.test" | "audit.export.test" | "certificate.stored" | "certificate.unstored" | "wstrust.decryption-key.issue" | "wstrust.decryption-key.upload" | "wstrust.decryption-key.remove" | "federation.link.add" | "federation.link.remove" | "roles.grant" | "roles.revoke" | "roles.authorize" | "roles.unauthorize" | "krb5.trust.add" | "krb5.trust.update" | "krb5.trust.enable" | "krb5.trust.disable" | "krb5.trust.rotate-key" | "krb5.trust.remove" | "krb5.trust.pair" | "admin.authn-policy.save-named" | "admin.authn-policy.delete-named" | "admin.service-account-policy.change" | "admin.passkey-policy.change" | "admin.passkey-client.clear" | "admin.attribute-policy.change" | "admin.attribute-policy.define" | "admin.attribute-policy.update" | "admin.attribute-policy.undefine" | "authn.session.registration.refused" | "authn.session.refresh.refused" | "account.disable" | "account.enable" | "account.dormant-delete" | "identity-assurance.evidence-expired" | "identity-assurance.evidence-retention" | "enrollment.hostname.add" | "enrollment.hostname.remove" | "device.risk" | "device.admin-requirement-armed" | "federation.create" | "federation.update" | "federation.delete" | "federation.encryption-key" | "federation.client-certificate" | "federation.refused" | "krb5.krbtgt.created" | "krb5.krbtgt.rotated" | "krb5.krbtgt.invalidated" | "admin.krb5.krbtgt.created" | "admin.krb5.krbtgt.rotated" | "admin.krb5.krbtgt.invalidated" | "ciba.approved" | "ciba.denied" | "oidfed.subordinate-suspended" | "oidfed.subordinate-reinstated" | "oidfed.collection-crawled" | "portal.device.approve" | "portal.device.deny" | "portal.device.prove" | "portal.device.link" | "portal.vc.view" | "risk.dataset.import" | "risk.dataset.activate" | "risk.dataset.delete" | "ssf.signals.replace-stream" | "ssf.signals.read-status" | "xacml.pep.listener.set" | "xacml.pep.listener.remove" | "xacml.pep.listener.renew" | "xacml.pep.listener.environment" | "xacml.pep.settings.set" | "xacml.pep.settings.clear" | "xacml.pep.cluster.listener.set" | "xacml.pep.cluster.listener.remove" | "xacml.pep.cluster.listener.renew" | "xacml.pep.cluster.listener.environment" | "xacml.pep.cluster.settings.set" | "xacml.pep.cluster.settings.clear" | "xacml.pep.cluster.proxy.set" | "xacml.pep.cluster.proxy.clear" | "transaction.created" | "transaction.redeemed" | "transaction.completed" | "transaction.failed" | "transaction.revoked" | "transaction.replay" | "transaction.context" | "transaction.unavailable" | "transaction.missing" | "transaction.unknown" | "transaction.expired" | "transaction.retired",
   `parameters/2/schema`: "success" | "refused" | "error",
   `parameters/3/schema`: string,
   `parameters/4/schema`: string,
@@ -52976,10 +52978,80 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `attestations`: AgentAttestation[];
   @js(#{`description`:"Declared capabilities. Each is a description, not a permission. Empty when none are stored."})
   `capabilities`: string[];
-  @js(#{`description`:"The people who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list."})
+  @js(#{`description`:"The people and groups who may administer this agent, by distinguished name. Empty when the owner has named none. An operator cannot change this list."})
   `operators`: string[];
   @js(#{`description`:"The name of the standing-approval policy that applies to this agent, or null when the realm default applies. A security administrator sets it. The name confers no authority."})
-  `approvalPolicy`: string | null
+  `approvalPolicy`: string | null;
+  @js(#{`description`:"When the agent may first be used. Before it, `effectiveLifecycle` is `pending` and `lifecycle` stays what was stored."})
+  `validFrom`: string | null;
+  @js(#{`description`:"How far the agent works by itself: `autonomous`, `semiAutonomous` or `supervised`. A statement for reviews and reports. No decision reads it."})
+  `autonomyLevel`: string | null;
+  @js(#{`description`:"The one person who has the owner's rights over the agent while the owner is disabled or gone, by distinguished name."})
+  `deputy`: string | null;
+  @js(#{`description`:"The last request to take over from a sponsor who left, or null."})
+  `sponsorOffer`: AgentSponsorOffer | null;
+  @js(#{`description`:"Operations this agent may never do, beside the realm's own list."})
+  `forbiddenOperations`: string[];
+  @js(#{`description`:"Resources and audiences this agent may never use, beside the realm's own list. An address that begins with one is refused too."})
+  `forbiddenResources`: string[];
+  @js(#{`description`:"What an operation does when this agent asks for it, as `operation=class`: `read`, `reversible` or `consequential`. It can only make an operation stricter than the realm does."})
+  `operationClasses`: string[];
+  `review`: AgentReviewView;
+  @js(#{`description`:"Conditions under which the agent is to be stopped, for a person to read. This service checks none of them."})
+  `pauseConditions`: string[];
+  @js(#{`description`:"Conditions this service checks every minute, each `<suspend or quarantine>:<condition>`."})
+  `pauseRules`: string[];
+  @js(#{`description`:"The last shutdown drill, or null."})
+  `lastDrill`: AgentDrillView | null
+}
+
+@hoisted model AgentReviewLast {
+  `at`: string;
+  @js(#{`description`:"Who reviewed it."})
+  `by`: string;
+  `answer`: "confirm" | "narrow" | "end";
+  `note`: string
+}
+
+@hoisted model AgentReviewView {
+  @js(#{`description`:"How often this agent is reviewed, in days. 0 is the realm's `agents.reviewIntervalDays`."})
+  `everyDays`: integer;
+  @js(#{`description`:"When the next review is due, or null when none is."})
+  `due`: string | null;
+  `overdue`: boolean;
+  `last`: AgentReviewLast | null
+}
+
+@hoisted model AgentDrillView {
+  `id`: string;
+  `at`: string;
+  @js(#{`description`:"Who ran it."})
+  `by`: string;
+  @js(#{`description`:"The lifecycle the agent had, which the drill restores."})
+  `from`: string;
+  @js(#{`description`:"`unfinished` is a drill whose node stopped, and `not-restored` one that could not give back what it took: either left the agent suspended."})
+  `state`: "running" | "restored" | "not-restored" | "unfinished";
+  @js(#{`description`:"The longest time a door took to refuse, in milliseconds, or null when a door did not refuse or none was measured."})
+  `longestMs`: integer | null;
+  @js(#{`description`:"Each door that was open when the drill began."})
+  `doors`: AgentDrillDoor[]
+}
+
+@hoisted model AgentDrillDoor {
+  `door`: string;
+  @js(#{`description`:"Milliseconds until it refused, or null when it did not."})
+  `ms`: integer | null
+}
+
+@hoisted model AgentSponsorOffer {
+  `id`: string;
+  @js(#{`description`:"The sponsor who left."})
+  `from`: string;
+  @js(#{`description`:"The person asked."})
+  `to`: string;
+  `at`: string;
+  `state`: "open" | "accepted" | "declined" | "withdrawn";
+  `answeredAt`: string | null
 }
 
 @hoisted model AgentFilter {
@@ -53011,7 +53083,17 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `perPage`?: integer;
   `agentsPaging`?: AgentPaging;
   `found`?: boolean;
-  `agent`?: AgentView | null
+  `agent`?: AgentView | null;
+  @js(#{`description`:"With `agent`: the delegations a review of it answers for, or null when they could not be read."})
+  `liveDelegations`?: AgentLiveDelegation[] | null
+}
+
+@hoisted model AgentLiveDelegation {
+  `id`: string;
+  `delegator`: string;
+  `status`: string;
+  `operations`: string[];
+  `audiences`: string[]
 }
 
 @hoisted model AgentMissingBody {
@@ -53044,7 +53126,7 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `expiresAt`?: string;
   @js(#{`description`:"The person who owns the agent, by username or distinguished name.",`maxLength`:1024})
   `owner`?: string;
-  @js(#{`description`:"The person who sponsors the agent. The same person may own it.",`maxLength`:1024})
+  @js(#{`description`:"The one enabled person who sponsors the agent. The same person may own it. Not a group, an application or an agent.",`maxLength`:1024})
   `sponsor`?: string;
   @js(#{`description`:"Why the lifecycle act was taken. Empty records none. Ignored on create and update.",`maxLength`:1024})
   `reason`?: string;
@@ -53064,8 +53146,60 @@ op `postRegistrationLinksRevoke`(`requestBody/content/application~1json/schema`:
   `attestation`?: string;
   @js(#{`description`:"Declared capabilities. A capability is a description, not a permission. An empty list clears it. Omitted on update keeps the stored list. At most 32 values, each at most 256 characters. A value is not a client id."})
   `capabilities`?: string[];
-  @js(#{`description`:"The people who may administer this agent, by username or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32 people. An operator cannot change this list."})
-  `operators`?: string[]
+  @js(#{`description`:"The people and groups who may administer this agent, by username, group name or distinguished name. An empty list clears it. Omitted on update keeps the stored list. At most 32. An operator cannot change this list."})
+  `operators`?: string[];
+  @js(#{`description`:"When the agent may first be used, as an ISO-8601 instant in UTC, or empty to clear it. Before the expiry.",`maxLength`:64})
+  `validFrom`?: string;
+  @js(#{`description`:"`autonomous`, `semiAutonomous` or `supervised`, or empty to clear it. It changes no decision.",`maxLength`:32})
+  `autonomyLevel`?: string;
+  @js(#{`description`:"One enabled person, not the owner, by username or distinguished name, or empty for none. An operator cannot change it.",`maxLength`:1024})
+  `deputy`?: string;
+  @js(#{`description`:"Operations this agent may never do, whatever its delegation allows and whoever approves. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it."})
+  `forbiddenOperations`?: string[];
+  @js(#{`description`:"Resources and audiences this agent may never use, or the start of them. They count beside the realm's list. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it."})
+  `forbiddenResources`?: string[];
+  @js(#{`description`:"What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class and can only make an operation stricter. An empty list clears it. Omitted on update keeps the stored list. At most 64. An operator cannot change it."})
+  `operationClasses`?: string[];
+  @js(#{`description`:"How often this agent is reviewed, in days, or 0 for the realm's interval. Only an administrator changes it.",`minimum`:0,`maximum`:3650})
+  `reviewEveryDays`?: integer;
+  @js(#{`description`:"Conditions under which the agent is to be stopped, for a person to read. At most 16. An operator cannot change it."})
+  `pauseConditions`?: string[];
+  @js(#{`description`:"Conditions this service checks, each `suspend` or `quarantine`, a colon, and one of `risk`, `refusals=<count>/<seconds>`, `review`, `review=<days overdue>` and `drill=<days since the last>`. An empty list clears it. At most 8. An operator cannot change it."})
+  `pauseRules`?: string[]
+}
+
+@hoisted model AgentRunDrillBody {
+  @js(#{`description`:"The agent.",`maxLength`:128})
+  `id`: string;
+  @js(#{`description`:"How long the agent is kept suspended, in seconds. 5 when it is left out.",`minimum`:0,`maximum`:30})
+  `seconds`?: integer
+}
+
+@hoisted model AgentReviewAnswer {
+  @js(#{`description`:"A live delegation the agent is the delegate of.",`maxLength`:128})
+  `id`: string;
+  @js(#{`description`:"`narrow` keeps what the members below say, `end` revokes it."})
+  `answer`: "confirm" | "narrow" | "end";
+  `scopes`?: string[];
+  `audiences`?: string[];
+  `resources`?: string[];
+  `operations`?: string[];
+  `delegates`?: string[];
+  @js(#{`description`:"No later than it is.",`maxLength`:64})
+  `expiresAt`?: string;
+  @js(#{`description`:"No weaker than it is."})
+  `approval`?: "none" | "ciba" | "webauthn"
+}
+
+@hoisted model AgentReviewBody {
+  @js(#{`description`:"The agent.",`maxLength`:128})
+  `id`: string;
+  @js(#{`description`:"`narrow` restricts the agent, `end` revokes it. `confirm` changes nothing and resumes nothing."})
+  `answer`: "confirm" | "narrow" | "end";
+  @js(#{`description`:"Why. Kept with the review.",`maxLength`:1024})
+  `note`?: string;
+  @js(#{`description`:"One answer for each live delegation of the agent."})
+  `delegations`?: AgentReviewAnswer[]
 }
 
 @hoisted model AgentApprovalPolicyBody {
@@ -53226,8 +53360,8 @@ op `activateAgent`(`requestBody/content/application~1json/schema`: AgentWriteBod
   "post",
   #{
     `operationId`:"suspendAgent",
-    `summary`:"Suspend an active agent (#3028)",
-    `description`:"Moves an active agent to suspended. Each active credential becomes suspended. A credential that was already inactive or revoked stays as it is. A suspended agent stays suspended after its expiry, so it can be resumed.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `summary`:"Suspend an active or restricted agent (#3028)",
+    `description`:"Moves an active or restricted agent to suspended. Each active credential becomes suspended. A credential that was already inactive or revoked stays as it is. A suspended agent stays suspended after its expiry, so it can be resumed.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The agent is suspended.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -53251,11 +53385,11 @@ op `suspendAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody
   "post",
   #{
     `operationId`:"resumeAgent",
-    `summary`:"Resume a suspended or restricted agent (#3028)",
-    `description`:"Moves a suspended or restricted agent to active. Credentials stay as they are. Refused when the agent is revoked, terminated, stored expired, or already effectively expired.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `summary`:"Resume a suspended agent (#3028)",
+    `description`:"Moves a suspended agent to active, or to restricted where it was restricted when it was stopped. Refused for a restricted agent: `unrestrict` lifts a restriction. Its sponsor must be an enabled person. Credentials stay as they are. Refused when the agent is revoked, terminated, stored expired, or already effectively expired.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
-      `200`:#{`description`:"The agent is active.",`content`:#{`application/json`:#{`schema`:null}}},
+      `200`:#{`description`:"The agent is active, or restricted again.",`content`:#{`application/json`:#{`schema`:null}}},
       `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
       `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
       `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -53277,7 +53411,7 @@ op `resumeAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
   #{
     `operationId`:"restrictAgent",
     `summary`:"Restrict an active agent (#3028)",
-    `description`:"Moves an active agent to restricted. Credentials stay as they are. Resume returns it to active, unless its expiry is already past.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `description`:"Moves an active agent to restricted. Credentials stay as they are. `unrestrict` returns it to active, unless its expiry is already past.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The agent is restricted.",`content`:#{`application/json`:#{`schema`:null}}},
@@ -53291,6 +53425,156 @@ op `resumeAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
     `x-mirrors`:"POST /admin/agents"
   })
 op `restrictAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/unrestrict",
+  "post",
+  #{
+    `operationId`:"unrestrictAgent",
+    `summary`:"Lift the restriction of an agent (#3028)",
+    `description`:"Moves a restricted agent to active. Its sponsor must be an enabled person. Credentials stay as they are. Refused from every other state, a suspended agent included: resume it first.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is active.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `unrestrictAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/quarantine",
+  "post",
+  #{
+    `operationId`:"quarantineAgent",
+    `summary`:"Put an agent in quarantine (#3028)",
+    `description`:"Moves an active, restricted or suspended agent to quarantined. Every access is refused, its active credentials and its delegations are suspended, its sessions end, and the entry cannot be changed. Only an administrator can release, expire, revoke or terminate it: its owner, deputy and operators cannot.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is in quarantine.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `quarantineAgent`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/releaseQuarantine",
+  "post",
+  #{
+    `operationId`:"releaseAgentQuarantine",
+    `summary`:"Lift an agent's quarantine (#3028)",
+    `description`:"Moves a quarantined agent to suspended. An administrator's act. Nothing is resumed: resuming the agent is a second act.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The agent is suspended.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `releaseAgentQuarantine`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/askSponsor",
+  "post",
+  #{
+    `operationId`:"askAgentSponsor",
+    `summary`:"Ask a person to sponsor an agent (#3028)",
+    `description`:"Asks the one enabled person named by `sponsor` to take over as the agent's sponsor, and as the sponsor of its delegations that name the one who left. It replaces a request that is open. Nothing changes until that person accepts on the portal, and accepting resumes nothing.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The person was asked. `sponsorOffer` is the request.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `askAgentSponsor`(`requestBody/content/application~1json/schema`: AgentWriteBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/review",
+  "post",
+  #{
+    `operationId`:"reviewAgent",
+    `summary`:"Review an agent and its delegations (#3028)",
+    `description`:"Records what a reviewer said of the agent and of each of its live delegations, and carries it out. One that leaves a live delegation out is refused. The owner, the deputy and the operators of the agent do not review it. A review is no authority: each act in it is decided as if it had been asked for alone. The next review is due one interval from now.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The review is recorded.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The review was refused; `errors` says why. It is still due, and may be sent again.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `reviewAgent`(`requestBody/content/application~1json/schema`: AgentReviewBody,
+  `responses/200/content/application~1json/schema`: AgentActOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agents/runDrill",
+  "post",
+  #{
+    `operationId`:"runAgentDrill",
+    `summary`:"Run a shutdown drill on an agent (#3028)",
+    `description`:"**This stops a live agent while it runs.** It suspends the agent, for five seconds unless `seconds` says otherwise, asks each door that was open to it until it refuses, and restores the agent, its delegations and its credentials as they were. `agent.lastDrill` has the times. Its execution sessions end. The owner of the agent may run one, and an operator may not. One drill of an agent runs at a time, on whichever node it was asked for. An agent whose drill could not restore it stays suspended.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The drill was run and the agent is as it was.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The drill was refused, or could not restore the agent; `errors` says which.",`content`:#{`application/json`:#{`schema`:null}}},
+      `404`:#{`description`:"No such agent.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The agent could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agents"
+  })
+op `runAgentDrill`(`requestBody/content/application~1json/schema`: AgentRunDrillBody,
   `responses/200/content/application~1json/schema`: AgentActOk,
   `responses/400/content/application~1json/schema`: AgentActNo,
   `responses/404/content/application~1json/schema`: AgentActNo,
@@ -53581,6 +53865,10 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `parent`: string | null;
   `delegates`: string[];
   `approval`: string;
+  @js(#{`description`:"The group asked to approve when the first approver is not available or has not answered in half of the time. The first delegation of a chain says, and this is null on one that was passed on."})
+  `backupApproverGroup`: string | null;
+  @js(#{`description`:"What an operation does under this delegation, as `operation=class`. It can only make an operation stricter than the realm does."})
+  `operationClasses`: string[];
   `notBefore`: string | null
 }
 
@@ -53613,7 +53901,7 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `delegator`?: string;
   @js(#{`description`:"Who receives it, in the same forms. The reverse order is a different relationship."})
   `delegate`?: string;
-  @js(#{`description`:"The sponsor: a person, a group or an application. Not an agent."})
+  @js(#{`description`:"The sponsor: one enabled person. Not a group, an application or an agent."})
   `sponsor`?: string;
   @js(#{`description`:"When the relationship expires, as an ISO-8601 instant. A root grant with none is refused. A child may omit it and cannot outlast the parent."})
   `expiresAt`?: string;
@@ -53625,14 +53913,18 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `audiences`?: AgentDelegationWord[];
   @js(#{`description`:"Resources the relationship allows. A child cannot add one. One that is an absolute URI, or that names an application, is asked about as an audience is.",`maxItems`:64})
   `resources`?: AgentDelegationWord[];
-  @js(#{`description`:"Operations the relationship allows. A child cannot add one.",`maxItems`:64})
+  @js(#{`description`:"Operations the relationship allows, at least one: a relationship that lists none is refused. Omitted on a child copies the parent. A child cannot add one.",`maxItems`:64})
   `operations`?: AgentDelegationWord[];
-  @js(#{`description`:"Downstream parties a child may name. A child cannot add one.",`maxItems`:64})
+  @js(#{`description`:"Agents a child may name. One may be named here before it is registered; a grant to anything that is not an agent of this realm is refused. A child cannot add one.",`maxItems`:64})
   `delegates`?: AgentDelegationWord[];
   @js(#{`description`:"How many hops this relationship may still cover, including itself. Omitted is 1 when the parent has a hop left. A child cannot take more."})
   `depth`?: integer;
   @js(#{`description`:"none, ciba or webauthn. A child may be stronger and may not be weaker. Omitted copies the parent, or none on a root."})
   `approval`?: string;
+  @js(#{`description`:"One group of this realm, by name or distinguished name. Its members with an email address are asked to approve when the first approver is not available, or has not answered in half of the time. Omitted, nobody else is asked. A child cannot name one: the first delegation of the chain says.",`maxLength`:1024})
+  `backupApproverGroup`?: string;
+  @js(#{`description`:"What an operation does, each `operation=class`, where the class is `read`, `reversible` or `consequential`. It counts beside the realm's class, the agent's and the parents', and can only make an operation stricter. At most 64."})
+  `operationClasses`?: string[];
   @js(#{`description`:"The parent relationship's id. An agent delegator with none is refused."})
   `parent`?: string;
   @js(#{`description`:"When the relationship may first be used, as an ISO-8601 instant. A child cannot start earlier than the parent."})
@@ -53644,6 +53936,15 @@ op `resolveCredential`(`requestBody/content/application~1json/schema`: AgentWrit
   `id`?: string;
   @js(#{`description`:"The relationship id, when `id` is empty."})
   `relationship`?: string
+}
+
+@hoisted model AgentDelegationCompleteBody {
+  @js(#{`description`:"The relationship id. `relationship` is read when this is empty. An agent id is not this id."})
+  `id`?: string;
+  @js(#{`description`:"The relationship id, when `id` is empty."})
+  `relationship`?: string;
+  @js(#{`description`:"The operations the relationship allows, at least one."})
+  `operations`?: string[]
 }
 
 @endpoint("/admin-api/agent-delegations",
@@ -53761,6 +54062,32 @@ op `suspendAgentDelegation`(
   })
 op `resumeAgentDelegation`(
   `requestBody/content/application~1json/schema`: AgentDelegationIdBody,
+  `responses/200/content/application~1json/schema`: AgentDelegationOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-delegations/complete",
+  "post",
+  #{
+    `operationId`:"completeAgentDelegation",
+    `summary`:"List the operations of a delegation that has none (#3028)",
+    `description`:"Lists the operations of the relationship named by `id` or `relationship`, which was stored with none and gets no token until they are listed. A list that is there is not changed: end the relationship and make another. The operations are judged as a new grant is, and the status stays. Of two requests at once, one counts. `authority` is false.\n\n**Mirrors** `POST /admin/agent-delegations` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{`description`:"The operations are listed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `400`:#{`description`:"The operation was refused; `errors` says why and nothing changed.",`content`:#{`application/json`:#{`schema`:null}}},
+      `403`:#{`description`:"The caller does not hold admin:write.",`content`:#{`application/json`:#{`schema`:null}}},
+      `503`:#{`description`:"The relationship could not be stored.",`content`:#{`application/json`:#{`schema`:null}}},
+      `default`:#{`description`:"A refusal or a failure.",`content`:#{`application/json`:#{`schema`:null}}}
+    },
+    `requestBody`:#{`required`:true,`content`:#{`application/json`:#{`schema`:null}}},
+    `security`:#[#{`oauth2`:#["admin:write"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"POST /admin/agent-delegations"
+  })
+op `completeAgentDelegation`(
+  `requestBody/content/application~1json/schema`: AgentDelegationCompleteBody,
   `responses/200/content/application~1json/schema`: AgentDelegationOk,
   `responses/400/content/application~1json/schema`: AgentActNo,
   `responses/403/content/application~1json/schema`: `RefusalFailure`,
@@ -54054,10 +54381,26 @@ op `removeAgentPlatform`(
 
 @hoisted model AgentSessionEvent {
   `at`: string;
-  @js(#{`description`:"`issuance`, `approval`, `risk`, `signal`, `workload` or `end`."})
+  @js(#{`description`:"`issuance`, `approval`, `risk`, `signal`, `workload`, `from`, `onward` or `end`."})
   `kind`: string;
-  @js(#{`description`:"What it was: a token's `jti`, an approval's id, a risk level, a host's id, or the reason the session ended."})
+  @js(#{`description`:"What it was: a token's `jti`, an approval's id, a risk level, a host's id, a signal's type and what it was about, the session a presented token came from (`from`) or the one its exchange went on in (`onward`), or the reason the session ended."})
   `ref`: string
+}
+
+// One session of a run. An agent that hands its token on to another agent, a
+// tool gateway for one, goes on in a session of that agent's.
+@hoisted model AgentSessionHop {
+  `session`: string;
+  @js(#{`description`:"The agent whose session it is."})
+  `agent`: string;
+  `person`: string;
+  `sponsor`: string;
+  @js(#{`description`:"What the session's tokens are for. Empty when the session is no longer kept."})
+  `audience`: string;
+  `chain`: string[];
+  `events`: AgentSessionEvent[];
+  @js(#{`description`:"What the authorization service was asked in this session, newest first: the operation, the resource, the policy with its revision, and the caller's request id."})
+  `decisions`: AgentDecisionView[]
 }
 
 // What the session id correlates. The audit log's rows carry the same id,
@@ -54068,7 +54411,9 @@ op `removeAgentPlatform`(
   `sponsor`: string;
   @js(#{`description`:"The delegation ids, from this session's to the root."})
   `chain`: string[];
-  `events`: AgentSessionEvent[]
+  `events`: AgentSessionEvent[];
+  @js(#{`description`:"Every session of the same run, the first one first, whichever of them was asked for. At most 50."})
+  `trail`: AgentSessionHop[]
 }
 
 // One schema for the list and for one session: each answer omits the
@@ -54224,6 +54569,19 @@ op `terminateAgentSession`(
   `policy`?: AgentDecisionPolicy
 }
 
+@hoisted model AgentDecisionRetention {
+  @js(#{`description`:"`agents.decisionRetentionDays`: how long a decision recorded now is kept."})
+  `days`: integer;
+  @js(#{`description`:"`agents.decisionsKept`: how many the realm holds at most."})
+  `kept`: integer;
+  @js(#{`description`:"How many were removed before their time because the realm held as many as it may."})
+  `droppedEarly`: integer;
+  @js(#{`description`:"When the oldest of those was recorded. Absent when there are none."})
+  `droppedFrom`?: string;
+  @js(#{`description`:"When the newest of those was recorded. Absent when there are none."})
+  `droppedTo`?: string
+}
+
 // One schema for one decision and for a list: each answer omits the
 // other's fields.
 @hoisted model AgentDecisionOk {
@@ -54231,7 +54589,8 @@ op `terminateAgentSession`(
   `decision`?: AgentDecisionView;
   `decisions`?: AgentDecisionView[];
   @js(#{`description`:"How many decisions the query matches. The list holds the newest 200."})
-  `total`?: integer
+  `total`?: integer;
+  `retention`?: AgentDecisionRetention
 }
 
 @endpoint("/admin-api/agent-decisions",
@@ -54239,7 +54598,7 @@ op `terminateAgentSession`(
   #{
     `operationId`:"getAgentDecisions",
     `summary`:"Why agents were permitted or refused (#3028)",
-    `description`:"The decisions this realm made about its agents, newest first. `id` is one decision, by the id the AuthZEN answer and the audit row carry. `agent` is one agent's, by its id. `session` is one execution session's. At most one of them is named, and with none the answer is the realm's. A decision is kept for 30 days, and a realm keeps the newest 10,000.\n\n**Mirrors** `GET /admin/agent-decisions` on the admin console.",
+    `description`:"The decisions this realm made about its agents, newest first. `id` is one decision, by the id the AuthZEN answer and the audit row carry. `agent` is one agent's, by its id. `session` is one execution session's. At most one of them is named, and with none the answer is the realm's. A decision is kept for `agents.decisionRetentionDays`, and a realm holds `agents.decisionsKept`; `retention` says how many that removed early.\n\n**Mirrors** `GET /admin/agent-decisions` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{
@@ -54274,6 +54633,111 @@ op `getAgentDecisions`(
   `responses/200/content/application~1json/schema`: AgentDecisionOk,
   `responses/400/content/application~1json/schema`: AgentActNo,
   `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@hoisted model AgentAccountabilityOk {
+  `ok`: boolean;
+  ...AgentAccountabilityBody;
+  `paging`: {
+    `page`: integer;
+    `pages`: integer;
+    `per`: integer;
+    `total`: integer;
+  }
+}
+
+@endpoint("/admin-api/agent-accountability",
+  "get",
+  #{
+    `operationId`:"getAgentAccountability",
+    `summary`:"The accountability record of the agents (#3028)",
+    `description`:"One row for each agent of the realm: what it is for, what it reaches through its live delegations, who owns, deputises, sponsors and operates it, who approves, what it may never do, when it is stopped, its last drill and its last review. Twenty-five agents a page. `signed` on a row says whether it is still what the person `agents.accountablePerson` names signed in the user portal. `check=true` compares the whole record, which reads every agent.\n\n**Mirrors** `GET /admin/agent-accountability` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"One page of the record.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The query was refused.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The agents could not all be read.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"page",`in`:"query",`required`:false,`schema`:null,`description`:"The page, from 1."},
+      #{`name`:"check",`in`:"query",`required`:false,`schema`:null,`description`:"`true` compares the whole record with what was signed."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/agent-accountability"
+  })
+op `getAgentAccountability`(
+  @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:128}) `parameters/1/schema`: string,
+  `responses/200/content/application~1json/schema`: AgentAccountabilityOk,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
+  `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
+
+@endpoint("/admin-api/agent-audit-trail",
+  "get",
+  #{
+    `operationId`:"exportAgentAuditTrail",
+    `summary`:"The audit trail of an agent or a session (#3028)",
+    `description`:"What this realm holds about one agent, or about one execution session, as JSON Lines in the record format of draft-sharif-agent-audit-trail-12, an individual Internet-Draft that may change: decisions, delegations, approvals and lifecycle changes, oldest first. Each record names the digest of the one before it and is signed with a key of the realm, which its JWK Set publishes. This service writes the records, never the agent, and it makes the chain when you export it: a verifier can tell that nothing was changed, removed or reordered since. The last record says how many decisions of the realm were removed before their retention ended. At most 5000 events; name a shorter period for more. Off by default, `agents.auditTrailExport`.\n\n**Mirrors** `GET /admin/agent-accountability` on the admin console.",
+    `tags`:#["Directory"],
+    `responses`:#{
+      `200`:#{
+        `description`:"The records, as an attachment.",
+        `content`:#{`application/jsonl`:#{`schema`:null}}
+      },
+      `400`:#{
+        `description`:"The query was refused.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `403`:#{
+        `description`:"The export is off in this realm.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `404`:#{
+        `description`:"No such agent or session.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `503`:#{
+        `description`:"The trail could not be read or signed. Nothing was exported.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      },
+      `default`:#{
+        `description`:"A refusal or a failure.",
+        `content`:#{`application/json`:#{`schema`:null}}
+      }
+    },
+    `parameters`:#[
+      #{`name`:"agent",`in`:"query",`required`:false,`schema`:null,`description`:"One agent, by its id. Not with `session`."},
+      #{`name`:"session",`in`:"query",`required`:false,`schema`:null,`description`:"One execution session, by its id. Not with `agent`."},
+      #{`name`:"from",`in`:"query",`required`:false,`schema`:null,`description`:"The first instant, ISO 8601."},
+      #{`name`:"to",`in`:"query",`required`:false,`schema`:null,`description`:"The instant it ends before, ISO 8601."}
+    ],
+    `security`:#[#{`oauth2`:#["admin:read"]},#{`bearerAuth`:#[]}],
+    `x-mirrors`:"GET /admin/agent-accountability"
+  })
+op `exportAgentAuditTrail`(
+  @js(#{`maxLength`:128}) `parameters/0/schema`: string,
+  @js(#{`maxLength`:128}) `parameters/1/schema`: string,
+  @js(#{`maxLength`:128}) `parameters/2/schema`: string,
+  @js(#{`maxLength`:128}) `parameters/3/schema`: string,
+  `responses/200/content/application~1jsonl/schema`: string,
+  `responses/400/content/application~1json/schema`: AgentActNo,
+  `responses/403/content/application~1json/schema`: `RefusalFailure`,
+  `responses/404/content/application~1json/schema`: AgentActNo,
+  `responses/503/content/application~1json/schema`: AgentActNo,
   `responses/default/content/application~1json/schema`: `RefusalFailure`): void;
 
 // #3028: STANDING APPROVALS (`mgmt-api/agent_standing_api.ts`). None of these

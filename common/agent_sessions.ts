@@ -87,7 +87,8 @@ const LIFETIME_MS = 90 * DAY_MS;
 const CHAIN_MAX = 64;
 
 /** Lifecycles that end a session for good. A pending agent has none. */
-const STOPPED = ['suspended', 'expired', 'revoked', 'terminated'];
+const STOPPED = ['suspended', 'quarantined', 'expired', 'revoked',
+  'terminated'];
 
 type Json = any;
 
@@ -926,6 +927,27 @@ class AgentSessions {
       });
     log.debug("Leaving AgentSessions.forAgent(). " + sessions.length);
     return { ok: true, authority: false, sessions: sessions };
+  }
+
+  /**
+   * The sessions of an agent, or on a delegation, that nobody has ended.
+   *
+   * @param id - the agent's or the delegation's id
+   * @returns the session ids, oldest first
+   */
+  openIds(id: unknown): string[] {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentSessions.openIds().");
+    const key = this.agentKey(id);
+    const out = this.ordered(key ? Array.from(new Set(
+      store.keys('open:' + key).concat(store.keys('agent:' + key)))) : [])
+      .filter(function (row: SessionRow): boolean {
+        return !row.endedAt;
+      }).map(function (row: SessionRow): string {
+        return row.id;
+      });
+    log.debug("Leaving AgentSessions.openIds(). " + out.length);
+    return out;
   }
 
   /**

@@ -929,6 +929,85 @@ How long ML-DSA ceremonies take, against classical ones, by client:
 }
 ```
 
+### Agents and their delegations
+
+`agents` is one row for each [agent](agents.md), and `agentDelegations` one for
+each live delegation to an agent, both as the registers are now. A delegation
+that is suspended, over, or stopped by one above it is not live.
+
+**A report shows the agents its owner may read**: every agent for somebody with
+Admin Read, otherwise those they own, operate or stand in for as the deputy. A
+role on the reports application alone shows none. A finished report is given
+to the person who ran it and to somebody with Admin Read, whoever else may see
+the job. When the agents cannot be read, the report fails and holds no rows.
+
+`agents`:
+
+| Field | Type | Meaning | Filter | Sort | Group |
+|---|---|---|---|---|---|
+| `id` | string | The agent's id. | yes | yes | no |
+| `name` | string | The agent's display name. | yes | yes | no |
+| `purpose` | string | What the agent is for. | yes | yes | no |
+| `state` | string | The lifecycle state now, with a passed expiry read as expired. | yes | yes | yes |
+| `owner` | string | The distinguished name of the owner. | yes | yes | no |
+| `ownerState` | string | Whether the owner can act now, by the directory. | yes | yes | yes |
+| `deputy` | string | The person who acts for the owner while the owner is disabled or gone. | yes | yes | no |
+| `sponsor` | string | The person who answers for the agent. | yes | yes | no |
+| `sponsorState` | string | Whether the sponsor can act now, by the directory. | yes | yes | yes |
+| `operators` | string | The operators, joined. | yes | yes | no |
+| `autonomyLevel` | string | What the owner states: autonomous, semiAutonomous or supervised. No decision reads it. | yes | yes | yes |
+| `validFrom` | timestamp | When it may first be used, or null. | yes | yes | no |
+| `expiresAt` | timestamp | When it expires, or null. | yes | yes | no |
+| `runsAs` | string | The credentials it can use now, each as its kind and reference, joined. | yes | yes | no |
+| `hosts` | string | The agent hosts its own clients run on, joined. | yes | yes | no |
+| `delegations` | number | How many live delegations it has. agentDelegations names each. | yes | yes | no |
+| `scopes` | string | The scopes of those delegations, joined. | yes | yes | no |
+| `audiences` | string | Their audiences, joined. | yes | yes | no |
+| `resources` | string | Their resources, joined. | yes | yes | no |
+| `operations` | string | Their operations, each with its classes, as operation=class, joined. The realm's policy about agents says which classes run alone. | yes | yes | no |
+| `approvers` | string | Who is asked to approve what does not run alone, joined. | yes | yes | no |
+| `never` | string | What this agent may never do or use, joined. The realm's own list applies to every agent and is not repeated. | yes | yes | no |
+| `pauseConditions` | string | When a person should stop the agent, as its people wrote it. | yes | yes | no |
+| `pauseRules` | string | When this service stops the agent by itself, joined. | yes | yes | no |
+| `lastDrillAt` | timestamp | The last shutdown drill, or null. | yes | yes | no |
+| `lastDrillBy` | string | Who ran it. | yes | yes | no |
+| `lastDrillState` | string | How it ended. | yes | yes | yes |
+| `lastDrillLongestMs` | number | The milliseconds until the last door refused; null when one never did. | yes | yes | no |
+| `lastReviewAt` | timestamp | The last review, or null. | yes | yes | no |
+| `lastReviewBy` | string | Who reviewed it. | yes | yes | no |
+| `lastReviewAnswer` | string | confirm, narrow or end. | yes | yes | yes |
+| `reviewDue` | timestamp | When the next review is due; null where none is. | yes | yes | no |
+| `reviewOverdue` | boolean | Whether that has passed. | yes | yes | yes |
+| `lastSession` | timestamp | When its newest session that is still recorded was opened, or null. | yes | yes | no |
+| `signed` | boolean | Whether the row is still what the accountable person signed. | yes | yes | yes |
+
+`agentDelegations`:
+
+| Field | Type | Meaning | Filter | Sort | Group |
+|---|---|---|---|---|---|
+| `agent` | string | The agent's id. | yes | yes | no |
+| `agentName` | string | The agent's display name. | yes | yes | no |
+| `state` | string | The agent's lifecycle state now. | yes | yes | yes |
+| `delegation` | string | The delegation's id. | yes | yes | no |
+| `delegator` | string | Who passed the authority on: a person's distinguished name, or another agent. | yes | yes | no |
+| `sponsor` | string | The person who answers for the delegation. | yes | yes | no |
+| `scopes` | string | Its scopes, joined. | yes | yes | no |
+| `audiences` | string | Its audiences, joined. | yes | yes | no |
+| `resources` | string | Its resources, joined. | yes | yes | no |
+| `operations` | string | Its operations, each with its classes, as operation=class, joined. | yes | yes | no |
+| `approval` | string | The approval the delegation itself asks for. | yes | yes | yes |
+| `approvers` | string | Who is asked for one, joined. | yes | yes | no |
+| `depth` | number | How many links its chain may have, as it is stored. | yes | yes | no |
+| `delegates` | string | To whom it may be passed on, joined. | yes | yes | no |
+| `expiresAt` | timestamp | When it expires, or null. | yes | yes | no |
+
+Five predefined queries read `agents`: *Inventory of agents*, *Summary of
+agents for a board* (counts by state, overdue review and signature), *Who
+answers for each agent*, *What each agent may do, and who approves* and *How
+each agent is stopped*. *Live delegations to agents* reads the other. `signed`
+says whether the row is still what was signed in the
+[accountability record](agent-governance.md#the-accountability-record).
+
 ### The AuthZEN search sources
 
 `authzenSubjects`, `authzenResources` and `authzenActions` are the three
@@ -962,8 +1041,9 @@ per permitted result.
 The candidates are those the search endpoints use, at most
 `authzen.searchMaxCandidates`. Past that the rows are the ones decided and
 the log says the search was incomplete. With `authzen.searchEnabled` off, or
-for an owner who is a person of another realm, a run fails with
-`STS-REPORT-0055`.
+for an owner who is a person of another realm or an application, a run fails
+with `STS-REPORT-0055`. An application asks the
+[search endpoints](authzen.md#searching) itself.
 
 The applications Alice may audit:
 

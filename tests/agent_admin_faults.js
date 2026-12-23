@@ -82,7 +82,7 @@ function delegationOf(from, agent, sponsor) {
   const made = delegations.grant({ delegator: from.dn, delegate: agent.urn,
     sponsor: sponsor.dn, scopes: ['faults.read'],
     heldScopes: ['faults.read'], audiences: ['https://faults.example'],
-    expiresAt: FUTURE });
+    expiresAt: FUTURE, operations: ['read'] });
   grantRefusal = JSON.stringify(made);
   log.debug('Leaving delegationOf().');
   return made.ok ? made.relationship.id : '';
@@ -199,7 +199,7 @@ async function people(t) {
   const held = personOf('held');
   const owner = personOf('owner');
   const host = hostOf([owner.dn]);
-  const placed = holds.place({ userId: held.dn, hostId: host,
+  const placed = await holds.place({ userId: held.dn, hostId: host,
     hosts: [{ id: host }] }, 'the-admin');
   t.check(placed.ok === true, 'fixture: a hold', JSON.stringify(placed));
   const ask = function (user) {
@@ -225,7 +225,7 @@ async function people(t) {
   });
   t.equal(errorCodes.codeOf(nobodyHeld), 'STS-AGENT-0522',
     '1. nor on a host where nobody is held');
-  const unplaced = holds.place({ userId: 'nobody-' + STAMP, hostId: empty,
+  const unplaced = await holds.place({ userId: 'nobody-' + STAMP, hostId: empty,
     hosts: [{ id: empty }] }, 'the-admin');
   t.equal(errorCodes.codeOf(unplaced), 'STS-AGENT-0522',
     '1. and no hold is placed on a name nobody has');
@@ -339,6 +339,17 @@ async function directory(t, mode) {
     [agent.dn, 'stsAgentExpiresAt', FUTURE],
     [agent.dn, 'stsAgentCredential', '{}'],
     [agent.dn, 'stsAgentApprovalPolicy', 'open'],
+    [agent.dn, 'stsAgentDeputy', thief.dn],
+    [agent.dn, 'stsAgentValidFrom', FUTURE],
+    [agent.dn, 'stsAgentForbiddenOperation', 'read'],
+    [agent.dn, 'stsAgentForbiddenResource', 'https://a.example'],
+    [agent.dn, 'stsAgentOperationClass', 'read=read'],
+    [agent.dn, 'stsAgentReview', '{"everyDays":0}'],
+    [agent.dn, 'stsAgentPauseRule', 'suspend:risk'],
+    [agent.dn, 'stsAgentPauseCondition', 'never'],
+    [agent.dn, 'stsAgentDrill', '{"id":"x"}'],
+    [relation, 'stsDelegationOperation', 'faults.write'],
+    [relation, 'stsDelegationBackupApproverGroup', thief.dn],
     [relation, 'stsDelegationScope', 'faults.write'],
     [relation, 'stsDelegationStatus', 'suspended'],
     [relation, 'stsDelegationExpiresAt', '2099-06-01T00:00:00Z'],

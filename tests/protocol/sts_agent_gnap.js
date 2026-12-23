@@ -433,6 +433,7 @@ async function test() {
     { finish: G.h.FINISH });
   await kit.permissions(G.base, cast, ['read', 'write']);
   const read = cast.esb.uri + 'read';
+  await kit.classify(G.base);
   const person = await kit.personDn(G.base, cast.user);
   const agent = await kit.agent(G.base, cast.user, tier.identifier,
     'gnap ' + TAG);

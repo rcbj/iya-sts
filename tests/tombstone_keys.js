@@ -52,6 +52,7 @@ const QUIET = { debug: function () {}, info: function () {},
 const KEYS = {
   'agents.evidence': 'a random id per offer',
   'agents.explanations': 'a random UUID per decision',
+  'agents.explanationDrops': 'a random UUID per removal',
   'agents.hosts': 'a random UUID per host',
   'agents.notices': 'a random UUID per notice',
   'agents.sessions': 'a random UUID per session',

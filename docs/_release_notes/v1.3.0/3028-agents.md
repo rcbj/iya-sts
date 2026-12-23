@@ -6,9 +6,10 @@ issue: 3028
 
 An agent is an entry under `ou=agents`. It is not a person, an application,
 a service account or a device. It starts pending. An administrator moves it
-with an explicit act: activate, suspend, resume, restrict, expire, revoke
-or terminate. The owner and the sponsor are a person, a group, or an
-application in the same realm. An agent cannot own or sponsor an agent.
+with an explicit act: activate, suspend, resume, restrict, unrestrict,
+expire, revoke or terminate. The owner is a person, a group, or an
+application in the same realm, and the sponsor is one enabled person in it.
+An agent cannot own or sponsor an agent.
 A disabled owner can still be replaced by an active person, a group, or
 an application, and the agent can still be revoked or terminated.
 
@@ -38,6 +39,9 @@ names that chain. A token about a person keeps the act the request already
 produced, and a SAML assertion about a person still names the RST delegates. A
 GNAP derived token's `act` still names the client that derived it, and names
 an agent's client as the agent. The chain does not grant anything.
+
+A restricted agent can be suspended or quarantined, and resuming it leaves it
+restricted. Only `unrestrict` lifts the restriction.
 
 Only an active or restricted agent is issued a token, and the same is asked
 of every agent above it on its delegation chain. An agent that authenticates
@@ -93,7 +97,8 @@ client or its gateway asks for one with a token exchange. It names the
 session, the delegation and the approved action from the realm's own records,
 goes beside a tool's access token in the `Txn-Token` header, and is refused
 everywhere as an access token or a client's credential. By default only a
-client bound to an agent host is issued one.
+client bound to an agent host is issued one. Work that began at another
+issuer is still marked as that in the token and in every replacement.
 [Transaction Tokens](agent-tokens.md) has the request and the claims.
 
 **In product mode an API's scope is declared before a person can delegate
@@ -110,6 +115,12 @@ portal**, at `/portal/agent-delegations`, and suspends, resumes and revokes
 what they granted; `portalPages.agentDelegations` hides the page. Every change
 of a delegation is a row of the audit log and an entry of its history. A token
 an agent is issued for a person names each agent of the delegation in `act`.
+
+**The governance of agents over SCIM**, off by default. With
+`scim.agentGovernance` and `scim.agents` on, an Agent carries the lifecycle
+state, autonomy level and validity of an individual Internet-Draft,
+`draft-kushwaha-scim-agent-governance-00`. A state written there is the same act
+as at the management API, and none lifts a restriction.
 
 **Agents over SCIM, and credentials about agents**, both off by default. With
 `scim.agents` on, `/scim/v2/Agents` manages the register under the rules of
@@ -145,14 +156,24 @@ the approval from this service's own records. An edit of the policy decides
 the next question, and a realm with none refuses its agents. Each decision is
 kept with its reason and the policy's revision, and read at
 `GET /admin-api/agent-decisions`.
-A remote PEP's edge PDP never decides an agent: it sends the question to the
-service, and refuses when the service cannot answer.
+A remote PEP never decides an agent, at its AuthZEN endpoints, at `/protected`
+or in its reverse proxy: it sends the question to the service, and refuses when
+the service cannot answer. **A route of the reverse proxy that agents use now
+needs the PEP in `AUTHZEN_PEPS` with the application in its scope, and a
+delegation that lists the route's resource and action.**
 
 A **Security Administrator** can register an outside agent platform: its
 issuer, its keys, who answers for it, and the most its agents may be given.
 A Workload Authorization Grant or an Identity Assertion Authorization Grant
 from it is then redeemed at the token endpoint, on a live delegation and
-within the realm's policy. With none registered, neither is accepted.
+within the realm's policy. With none registered, neither is accepted. A
+registration may let an agent be made at its first use; a grant that would be
+refused makes none.
+
+**One id leads an auditor to a whole run.** The session of any token in it,
+at `GET /admin-api/agent-sessions?session=`, answers each agent's session in
+order, with the person, the sponsor, the hosts, the tokens issued, the
+approvals, the signals and each decision with its policy's revision.
 
 **The same policy decides an agent's tokens**, with one built into the service
 that holds an agent to its delegation: every issue, renewal and use, in every
@@ -185,6 +206,19 @@ it. With no policy deciding, these operations are refused. The person held on a
 host no longer lifts that hold themselves, an administrator included, and the
 fields that say who owns an agent or what a delegation allows need Admin Write
 over LDAP in every mode.
+
+**An agent has somebody who answers for it and something that stops it.** The
+sponsor is one enabled person, and when that person leaves, their manager is
+asked to take over. An owner names a deputy for the time they cannot act. The
+realm and the owner list what an agent may never do, which no approval lifts,
+and **an operation nobody classified needs a person's approval**: list the
+operations your agents may do alone in `agents.operationClasses`. An agent can
+be put in quarantine, stopped by rules of its own, reviewed at an interval and
+put through a shutdown drill. Two report sources list the agents and their live
+delegations, one named person signs the accountability record, and an agent's
+history can be exported as a signed chain, which is off unless it is switched
+on. [Governance of agents](agent-governance.md) says which of these follow a
+published source.
 
 **Four MCP gateways are tested in front of tools with a realm of this service
 behind them**: agentgateway, ContextForge, Bifrost and Obot, each as its

@@ -87,6 +87,7 @@ import InstanceSlot = require('../common/instance_slot');
 import model = require('./xacml_model');
 // The access-control rules about AI agents (#3028), a leaf over the model.
 import AgentAdminRules = require('./agent_admin_rules');
+import AgentClassRule = require('./agent_class_rule');
 // THE SHARED VOCABULARY (#306): the identifiers a remote PEP must spell the
 // same way live with the one request builder, which that container copies;
 // the ones below that it needs are taken from there.
@@ -1129,6 +1130,12 @@ const AGENT_ATTRIBUTE = {
   // the approval the delegation asks for: `none`, `ciba` or `webauthn`.
   PRINCIPAL_KIND: 'urn:sts:xacml:agent:principal-kind',
   APPROVAL_KIND: 'urn:sts:xacml:agent:approval-kind',
+  // The classes of the operation asked about, `unclassified` where the realm
+  // gave it none; and what is asked for beside what a person approved, each
+  // "operation <name>" or "resource <value>".
+  OPERATION_CLASS: AgentClassRule.ATTRIBUTE.CLASS,
+  ASKS_FOR: AgentClassRule.ATTRIBUTE.ASKS_FOR,
+  APPROVED_FOR: AgentClassRule.ATTRIBUTE.APPROVED,
   // OF A STANDING APPROVAL, for `let-repeat` and `repeat` only. The days and
   // the runs a person asked for, or the day and the number of this run, each
   // counted from 1; who chose them (`policy`, `person`, `administrator`);
@@ -1170,6 +1177,8 @@ const TRANSACTION_TOKEN_ATTRIBUTE = {
   SIGN_ON: 'urn:sts:xacml:transaction-token:sign-on-session',
   // Which replacement of the transaction this would be. 0 for a new one.
   REPLACEMENT: 'urn:sts:xacml:transaction-token:replacement',
+  // The other issuer the work began at. Absent for work that began here.
+  ORIGIN_ISSUER: 'urn:sts:xacml:transaction-token:origin-issuer',
   // The obligation of a Deny, and the word it carries.
   REFUSAL: 'urn:sts:xacml:obligation:transaction-token-refusal',
   REASON: 'urn:sts:xacml:transaction-token:reason'
@@ -4540,7 +4549,8 @@ const TEMPLATES: TemplateRow[] = [
       { name: 'deniedOperations', label: 'Operations no agent may do',
         dflt: '', type: 'string',
         help: 'Comma separated operation names, as a delegation spells ' +
-              'them. Empty builds no such rule.' }
+              'them. Empty builds no such rule.' },
+      AgentClassRule.PARAMETER
     ],
     build: function (answers, options) {
       log.debug('Entering buildAgentAuthorization().');
@@ -4599,6 +4609,9 @@ const TEMPLATES: TemplateRow[] = [
                                       TYPE.INTEGER)]),
                B.value(TYPE.INTEGER, depth)]));
       }
+      rules.push(AgentClassRule.rule(B, listed(
+        AgentClassRule.PARAMETER.name, AgentClassRule.PARAMETER.dflt),
+      options.idBase));
       const states = listed('lifecycles', 'active, restricted');
       rule('delegated', model.EFFECT.PERMIT, 'Permit what the delegation ' +
            'covers to an agent that is ' + states.join(' or ') + '.',
@@ -4805,8 +4818,9 @@ const TEMPLATES: TemplateRow[] = [
     blurb: 'Which clients this service issues a Transaction Token to. By ' +
            'default, only a client that is bound to an agent host.',
     what: 'Produces Deny rules for another client\'s token, a scope beyond ' +
-          'the subject token\'s, an ended sign-on session and one ' +
-          'replacement too many, then a Permit rule for a client bound to an ' +
+          'the subject token\'s, an ended sign-on session, one ' +
+          'replacement too many and an outside issuer that is not named, ' +
+          'then a Permit rule for a client bound to an ' +
           'agent host and one for the clients named. The first rule that ' +
           'applies decides, and the last denies. The entry that decides is ' +
           'the one named transaction-token-issuance.',
@@ -4822,7 +4836,13 @@ const TEMPLATES: TemplateRow[] = [
         dflt: '8', type: 'string',
         help: 'How often one transaction\'s token may be replaced by a ' +
               'later one. 0 allows none. This service never makes more ' +
-              'than 32.' }
+              'than 32.' },
+      { name: 'outsideIssuers', label: 'Outside issuers', dflt: 'any',
+        type: 'string',
+        help: 'Comma separated issuers. Work that began at another issuer ' +
+              'is given a token only when that issuer is named. "any", or ' +
+              'an empty field, is every issuer whose assertions this realm ' +
+              'accepted, and "none" is none.' }
     ],
     build: function (answers, options) {
       log.debug('Entering buildTransactionTokenIssuance().');
@@ -4899,6 +4919,15 @@ const TEMPLATES: TemplateRow[] = [
                B.requiredDesignator(env,
                  TRANSACTION_TOKEN_ATTRIBUTE.REPLACEMENT, TYPE.INTEGER)]),
              B.value(TYPE.INTEGER, most)]));
+      // An empty answer is the default's (`build()`), so none has a word.
+      const outside = text('outsideIssuers', 'any');
+      if (outside.toLowerCase() !== 'any') {
+        // Absent for work that began here, which is beyond no list.
+        rule('origin', model.EFFECT.DENY, 'Work that began at another ' +
+             'issuer began at one of: ' + outside + '.', beyond(
+          bag(env, TRANSACTION_TOKEN_ATTRIBUTE.ORIGIN_ISSUER),
+          words(B.listOf(outside))));
+      }
       if (text('boundClients', 'yes').toLowerCase() === 'yes') {
         // An absent host is an ordinary client, and no error.
         rule('bound', model.EFFECT.PERMIT, 'Permit a client that is bound ' +

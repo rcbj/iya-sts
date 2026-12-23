@@ -7015,6 +7015,19 @@ question as each link of the delegation, so no subset is computed there. A
 check of authority added to that file is a bug. `tests/workload_grant.js`,
 `tests/identity_assertion_grant.js`.
 
+**An agent is made at its first use only after the policies were asked about
+it as it will be** (`wouldIssue()`, with `proposed` for the agent and `rows`
+for its delegation). It is `issue()`'s own question, so a new rule about
+issuing holds there too, and a refused grant leaves no agent and takes no
+place under the limit. `issue()` asks again of the agent that was made: a hold
+may have come in between.
+
+**Where work began at another issuer, `sts_origin` says so, and an ordinary
+client's token does not**, because that token is on released lines. The token
+register keeps it instead (`asserted_by`, `assertedByOfJti()`), through a
+renewal and an exchange, and an agent's token exchange states it. Once the
+register has forgotten the token, nothing does. It is never authority.
+
 **A Transaction Token (#3028, section 22) goes through neither of the two**,
 because it is no access token and names nobody new.
 `transaction_token.ts` takes the request in `tokenGrant()` before
@@ -7035,6 +7048,12 @@ apart:
   condition is a rule in one of the two and never an `if` here.
 * **A replacement asks it all again**, before and after it claims its number
   (`txn#n`, `cluster_claims.ts`): two processes cannot both be the eighth.
+* **`sts_origin` is copied off the subject token's claims, whole or not at
+  all**: one that is not exactly an issuer and a subject, with the tenant
+  where that issuer has several (section 20), refuses (0662),
+  because a token without it says the work began here. The token then ends no
+  later than its subject token, as an ordinary exchange's does. The issuer is
+  a fact of the first policy (`outsideIssuers`, 0663).
 * **The token is recorded nowhere**: not in the register of issued tokens,
   not in the log, and the audit row has its `txn`.
 

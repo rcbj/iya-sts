@@ -245,6 +245,7 @@ async function hostSession(mode) {
 
 async function test() {
   log.debug('Entering test().');
+  await kit.classify(BASE);
   const cast = chain.castFor(TAG, 'jwt');
   const tier = cast.webapp;
   await chain.provisionCast(BASE, cast, 'delegation',

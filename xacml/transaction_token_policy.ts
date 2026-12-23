@@ -49,6 +49,7 @@ const CODES: Record<string, string> = Object.freeze({
   'scope': 'STS-AGENT-0648',
   'sign-on': 'STS-AGENT-0653',
   'replacements': 'STS-AGENT-0655',
+  'origin': 'STS-AGENT-0663',
   'client': DENIED
 });
 
@@ -70,6 +71,8 @@ interface Facts {
   signOn: string;
   /** Which replacement this would be; 0 for a new token. */
   replacement: number;
+  /** The other issuer the work began at, or '' for work that began here. */
+  originIssuer: string;
 }
 
 /** What it answers: the code and an administrator's reason of a refusal. */
@@ -169,6 +172,7 @@ class TransactionTokenPolicy {
           .environment(TXN.SIGN_ON, one(facts.signOn))
           .environment(TXN.REPLACEMENT, [facts.replacement],
                        model.TYPE.INTEGER)
+          .environment(TXN.ORIGIN_ISSUER, one(facts.originIssuer))
           .build();
         answer = this.deps.pdp().evaluate(policy, request, {
           repository: this.deps.store().repository(),

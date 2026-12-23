@@ -508,6 +508,7 @@ async function main() {
   await chain.provisionCast(G, cast, { apigw1: DELEGATES },
     { finish: G.h.FINISH });
   await kit.permissions(G.base, cast, ['read']);
+  await kit.classify(G.base);
   const person = await kit.personDn(G.base, cast.user);
   const signIn = function () {
     return portalSignin.signInToThePortal(G.base, cast.user, null,

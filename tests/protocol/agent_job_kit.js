@@ -16,6 +16,7 @@ const assert = require('assert');
 const crypto = require('crypto');
 const bunyan = require('bunyan');
 const HttpStatus = require('../../common/http_status');
+const registry = require('./sts_applications.js');
 
 const log = bunyan.createLogger({
   name: 'agent_job_kit',
@@ -300,6 +301,41 @@ async function refusedAs(base, code, fn, refused) {
   return r;
 }
 
+/**
+ * Takes a person out of a group, over SCIM: `/admin-api` adds a member and
+ * removes none. A membership is a protected field, so the caller is somebody
+ * made for it who holds Admin Write.
+ *
+ * @param base - the realm's base URL
+ * @param group - the group's name
+ * @param who - `{ username, password }` of the member; the caller gets the
+ *   same password
+ */
+async function leaveGroup(base, group, who) {
+  log.debug('Entering leaveGroup(). ' + group);
+  const caller = 'leaving-' + stamp();
+  await registry.ensurePerson(base, caller, who.password);
+  await admin(base, '/rbac/grant', { username: caller, role: 'write' });
+  const headers = { authorization: 'Basic ' + Buffer.from(caller + ':' +
+    who.password).toString('base64') };
+  const idOf = async function (type, name, value) {
+    const r = await call('GET', base + '/scim/v2/' + type + '?filter=' +
+      encodeURIComponent(name + ' eq "' + value + '"'), undefined, headers);
+    assert.ok(r.json.Resources && r.json.Resources.length === 1,
+      type + ' ' + value + ': ' + r.status + ' ' + r.text.slice(0, 300));
+    return r.json.Resources[0].id;
+  };
+  const id = await idOf('Groups', 'displayName', group);
+  const member = await idOf('Users', 'userName', who.username);
+  const r = await call('PATCH', base + '/scim/v2/Groups/' + id, {
+    schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+    Operations: [{ op: 'remove', path: 'members[value eq "' + member +
+      '"]' }] }, headers);
+  assert.ok(r.status === HttpStatus.OK || r.status === HttpStatus.NO_CONTENT,
+    'leaving the group: ' + r.status + ' ' + r.text.slice(0, 300));
+  log.debug('Leaving leaveGroup().');
+}
+
 function stamp() {
   log.debug('Entering stamp().');
   const out = Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
@@ -307,7 +343,29 @@ function stamp() {
   return out;
 }
 
+// The operations these jobs' agents run with nobody asked. The realm says what
+// an operation does, and one it does not list needs a person's approval
+// (`xacml/agent_class_rule.ts`).
+const CLASSES = 'read=read,list=read';
+
+/**
+ * Classifies the operations a job uses, in the realm it uses them in. The two
+ * jobs that run in the default realm set this same value and leave it: one
+ * that took it back would do so under the other.
+ *
+ * @param base - the realm's base URL
+ * @param classes - `operation=class`, comma separated
+ */
+async function classify(base, classes) {
+  log.debug('Entering classify().');
+  await admin(base, '/config/set', { key: 'agents.operationClasses',
+                                     value: classes || CLASSES });
+  log.debug('Leaving classify().');
+}
+
 module.exports = {
+  classify: classify,
+  leaveGroup: leaveGroup,
   counter: counter,
   call: call,
   admin: admin,

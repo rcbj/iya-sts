@@ -247,6 +247,7 @@ async function setUp() {
     await kit.admin(ROOT, '/realms/create', { id: id,
       domain: id + '.example.net', name: 'agent authorization (#3028)',
       overrides: { 'mail.transport': 'off' } });
+    await kit.classify(ROOT + '/realm/' + id);
   }
   world.alice = await person(ALICE);
   world.bob = await person(BOB);

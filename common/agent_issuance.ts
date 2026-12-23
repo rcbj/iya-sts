@@ -51,8 +51,12 @@ interface Wanted extends Asking {
   targets?: string[];
   // A session the presented token was issued in, used when none is named.
   priorSessionId?: string;
-  // The door settles an approval next, where the delegation asks for one.
+  // The door settles an approval next, where one is asked for.
   settles?: boolean;
+  // Which of the scopes are operations: the actions of GNAP rights.
+  actions?: string[];
+  // The one action the request names for a person to approve.
+  transaction?: { operation: string, resource: string } | null;
   // Told the policies' refusal, where a protocol has more than one error.
   onRefusal?: (verdict: Verdict) => void;
 }
@@ -72,6 +76,12 @@ const EMPTY = 'The intersection of the request and the relationship ' +
   'is empty.';
 
 const NO_RELATIONSHIP = 'Name the relationship.';
+
+const NEEDS_TRANSACTION = 'No operation of the delegation runs without an ' +
+  'approval. Name the transaction in one authorization_details entry of ' +
+  'type agent_transaction.';
+
+const CLASS_REASON = 'class-approval';
 
 const { ACTION } = verdicts;
 
@@ -114,6 +124,21 @@ class AgentIssuance {
     };
   }
 
+  /**
+   * The operation a GNAP action is, for its class. A permission is delegated
+   * by its identifier, and an operation is classified and approved by its
+   * name.
+   *
+   * @param scope - the action as the delegation has it
+   * @returns the operation
+   */
+  static actNamed(scope: string): string {
+    helpers.log.debug("Entering AgentIssuance.actNamed().");
+    const permission = require('./applications').forPermission(scope);
+    helpers.log.debug("Leaving AgentIssuance.actNamed().");
+    return permission ? String(permission.name) : scope;
+  }
+
   // One question for each value of each list. An address asked for as an
   // audience and as a resource is one question, which needs both.
   private static questions(wanted: Json): Question[] {
@@ -125,7 +150,10 @@ class AgentIssuance {
       new Set<string>((wanted[one[1]] || []).map(String))
         .forEach(function (value) {
           if (both.indexOf(value) < 0) {
-            out.push({ [one[0]]: value });
+            out.push(one[0] === 'scope' &&
+              (wanted.actions || []).indexOf(value) >= 0
+              ? { scope: value, acts: AgentIssuance.actNamed(value) }
+              : { [one[0]]: value });
           } else if (one[0] === 'audience') {
             out.push({ audience: value, resource: value });
           }
@@ -160,11 +188,13 @@ class AgentIssuance {
     log.debug("Entering AgentIssuance.record().");
     const store = this.deps.explanations();
     const facts = about.facts as Json;
-    const why = verdict.refused || { why: 'the policies permitted it' };
+    const why = verdict.refused || { why: 'the policies permitted it',
+                                     code: '' };
     store.record(store.newId(), Object.assign({}, facts, {
       operation: action, resource: facts.audience,
       sessionId: sessionId || facts.sessionId }),
-    { permit: verdict.ok, why: why.why, policy: verdict.policy },
+    { permit: verdict.ok, code: why.code, why: why.why,
+      policy: verdict.policy },
     verdict.ok ? 'permit' : 'deny', '');
     log.debug("Leaving AgentIssuance.record().");
   }
@@ -193,24 +223,72 @@ class AgentIssuance {
   }
 
   /**
-   * Decides one issuance, and opens its session.
+   * Why a token would carry no operation, where the request named a
+   * delegation that lists some: every one of them needs an approval, or is
+   * forbidden. A token that left them out would read as one for all of them.
+   *
+   * @param verdict - the policies' answer
+   * @returns the refusal of the first, the one a person could lift before
+   *   any other, or null
+   */
+  private static idle(verdict: Verdict): Verdict['dropped'][number] | null {
+    helpers.log.debug("Entering AgentIssuance.idle().");
+    const lost = AgentIssuance.values(verdict.kept, 'operation').length ? []
+      : verdict.dropped.filter((one) => one.question.operation !== undefined);
+    const out = lost.filter((one) => one.reason === CLASS_REASON)[0] ||
+      lost[0] || null;
+    helpers.log.debug("Leaving AgentIssuance.idle(). " + !!out);
+    return out;
+  }
+
+  /**
+   * What the policies say of the action a request names, with no approval.
+   * `null` runs alone, and nobody has to be asked.
+   *
+   * @param about - what was gathered
+   * @param transaction - the action
+   * @returns the refusal, whose reason is `class-approval` where a person
+   *   could approve it
+   */
+  private unapproved(about: Gathered, transaction: { operation: string,
+      resource: string }): Verdict | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentIssuance.unapproved().");
+    const verdict = this.deps.verdicts.ask({ action: ACTION.ISSUE,
+      about: about, questions: [{ operation: transaction.operation,
+                                  resource: transaction.resource }] });
+    log.debug("Leaving AgentIssuance.unapproved(). " + verdict.ok);
+    return verdict.ok ? null : verdict;
+  }
+
+  /**
+   * Asks the policies one issuance, and writes a refusal down.
    *
    * @param wanted - the agent, the delegation and what is asked for
-   * @returns `{ ok: true }` with the lists of what is kept, `sessionId`, `risk` and
-   *   `approvalKind`, or a refusal marked with its code
+   * @returns the facts, the verdict, the action it was asked as, and whether
+   *   a person is asked before the token is issued
    */
-  issue(wanted: Wanted): Json {
+  private decided(wanted: Wanted): { about: Gathered, verdict: Verdict,
+      action: string, asks: boolean } {
     const { log } = this.deps;
-    log.debug("Entering AgentIssuance.issue(). " + wanted.door);
-    if (!wanted.relationshipId) {
-      log.debug("Leaving AgentIssuance.issue(). No relationship.");
-      return this.refuse('STS-AGENT-0105', NO_RELATIONSHIP);
-    }
+    log.debug("Entering AgentIssuance.decided().");
     const about = this.deps.question.gather(Object.assign({}, wanted, {
       sessionId: wanted.sessionId || wanted.priorSessionId || '' }));
     const facts = about.facts;
+    // The stricter of the delegation and the operation's class. An action
+    // that runs alone is not one to approve, and one the policies refuse
+    // whoever approves it is put to nobody.
+    const alone = wanted.settles && wanted.transaction &&
+      about.ok === true && facts.approvalKind === 'none'
+      ? this.unapproved(about, wanted.transaction) : null;
+    if (alone && (alone.refused as Json).reason !== CLASS_REASON) {
+      this.record(about, alone, ACTION.ISSUE, '');
+      log.debug("Leaving AgentIssuance.decided(). The transaction.");
+      return { about: about, verdict: alone, action: ACTION.ISSUE,
+               asks: false };
+    }
     const asks = !!wanted.settles && about.ok === true &&
-      facts.approvalKind !== 'none';
+      (facts.approvalKind !== 'none' || !!alone);
     const action = asks ? ACTION.OPEN_SESSION : ACTION.ISSUE;
     const questions = AgentIssuance.questions(Object.assign({}, wanted, {
       operations: wanted.operations || (facts.chain && facts.chain[0] &&
@@ -218,7 +296,8 @@ class AgentIssuance {
     const verdict = this.deps.verdicts.ask({ action: action, about: about,
                                              questions: questions });
     const left = verdict.ok
-      ? AgentIssuance.missing(verdict, String(wanted.audience || '')) : null;
+      ? AgentIssuance.missing(verdict, String(wanted.audience || '')) ||
+        AgentIssuance.idle(verdict) : null;
     if (left) {
       verdict.ok = false;
       verdict.refused = left;
@@ -228,7 +307,50 @@ class AgentIssuance {
       if (wanted.onRefusal) {
         wanted.onRefusal(verdict);
       }
+    }
+    log.debug("Leaving AgentIssuance.decided(). " + verdict.ok);
+    return { about: about, verdict: verdict, action: action, asks: asks };
+  }
+
+  /**
+   * Whether an agent that is not made yet would be issued this once it was.
+   * It is `issue()`'s own question, so what would refuse the agent refuses
+   * before there is one. It opens no session.
+   *
+   * @param wanted - as `issue()`'s, with `rows` and `proposed`
+   * @returns whether it would be issued
+   */
+  wouldIssue(wanted: Wanted): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentIssuance.wouldIssue(). " + wanted.door);
+    const ok = this.decided(wanted).verdict.ok;
+    log.debug("Leaving AgentIssuance.wouldIssue(). " + ok);
+    return ok;
+  }
+
+  /**
+   * Decides one issuance, and opens its session.
+   *
+   * @param wanted - the agent, the delegation and what is asked for
+   * @returns `{ ok: true }` with the lists of what is kept, `sessionId`,
+   *   `risk`, `approvalKind` and `asks`, whether a person is asked before
+   *   the token is issued; or a refusal marked with its code
+   */
+  issue(wanted: Wanted): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentIssuance.issue(). " + wanted.door);
+    if (!wanted.relationshipId) {
+      log.debug("Leaving AgentIssuance.issue(). No relationship.");
+      return this.refuse('STS-AGENT-0105', NO_RELATIONSHIP);
+    }
+    const { about, verdict, action, asks } = this.decided(wanted);
+    const facts = about.facts;
+    if (!verdict.ok) {
       log.debug("Leaving AgentIssuance.issue(). Refused.");
+      if (wanted.settles && !wanted.transaction &&
+          (verdict.refused as Json).reason === CLASS_REASON) {
+        return this.refuse('STS-AGENT-0490', NEEDS_TRANSACTION);
+      }
       return this.deps.verdicts.refusal(verdict,
         (verdict.refused as Json).reason === 'uncovered' ? EMPTY : undefined);
     }
@@ -246,7 +368,7 @@ class AgentIssuance {
     this.record(about, verdict, action, sessionId);
     this.deps.correlation().append(sessionId, 'risk', facts.risk);
     const out: Json = { ok: true, sessionId: sessionId, risk: facts.risk,
-                        approvalKind: facts.approvalKind };
+                        approvalKind: facts.approvalKind, asks: asks };
     LISTS.forEach(function (one) {
       out[one[1]] = AgentIssuance.values(verdict.kept, one[0]);
     });
@@ -298,7 +420,8 @@ class AgentIssuance {
     const about = this.deps.question.gather(wanted);
     const approved = wanted.approval;
     const questions = AgentIssuance.questions({ scopes: wanted.scopes,
-      audiences: wanted.audiences, targets: wanted.targets });
+      audiences: wanted.audiences, targets: wanted.targets,
+      actions: wanted.actions });
     if (approved) {
       questions.push({ operation: approved.operation,
                        resource: approved.resource });
@@ -309,6 +432,29 @@ class AgentIssuance {
     const out = verdict.ok ? null : this.deps.verdicts.refusal(verdict);
     log.debug("Leaving AgentIssuance.mayIssue(). " + (out ? 'No.' : 'Yes.'));
     return out;
+  }
+
+  /**
+   * Whether a person may be asked to approve an action. Everything that
+   * would refuse it whoever approved it is asked here first, so nobody is
+   * asked for what the agent may never do.
+   *
+   * @param wanted - as `issue()`'s, with `transaction`
+   * @returns null when they may, or the refusal
+   */
+  mayAsk(wanted: Wanted): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentIssuance.mayAsk().");
+    const about = this.deps.question.gather(wanted);
+    const verdict = this.whole(this.deps.verdicts.ask({
+      action: ACTION.OPEN_SESSION, about: about, questions: [{
+        operation: String(wanted.transaction?.operation),
+        resource: String(wanted.transaction?.resource) }] }));
+    if (!verdict.ok) {
+      this.record(about, verdict, ACTION.OPEN_SESSION, '');
+    }
+    log.debug("Leaving AgentIssuance.mayAsk(). " + verdict.ok);
+    return verdict.ok ? null : this.deps.verdicts.refusal(verdict);
   }
 
   // A verdict on something that cannot be narrowed any more.
@@ -371,9 +517,12 @@ const shared = new AgentIssuance(AgentIssuance.defaultDeps());
  */
 export = {
   AgentIssuance: AgentIssuance,
+  actNamed: AgentIssuance.actNamed,
   issue: (wanted: Wanted): Json => shared.issue(wanted),
+  wouldIssue: (wanted: Wanted): boolean => shared.wouldIssue(wanted),
   issueItself: (wanted: Wanted): Json => shared.issueItself(wanted),
   mayIssue: (wanted: Wanted): Json => shared.mayIssue(wanted),
+  mayAsk: (wanted: Wanted): Json => shared.mayAsk(wanted),
   mayRenew: (wanted: Wanted, questions: Question[]): Json =>
     shared.mayRenew(wanted, questions),
   mayUse: (token: Asking, questions: Question[]): Verdict =>

@@ -268,6 +268,7 @@ shim) are in git history.
 | `authzen_catalogue.rs`, `authzen_map.rs` | Ports of `authzen/authzen_catalogue.ts` and `authzen/authzen_map.ts`: the catalogue grammar, the request reading and the fail-closed mapping (#1179). Pure. |
 | `authzen_binding.rs` | Which tuples the OAuth token-exchange binding answers, classified as `authzen/authzen_exchange.ts`'s `plan()` and `strayContext()` classify them, from the pulled settings (#1205). Pure. |
 | `authzen.rs` | The AuthZEN edge PDP's endpoints, the admission of a caller by the pulled list and the optional local narrowing (#1189), the batch and the metadata (#1179), and the forward of an evaluation about an application that enforces fine-grained authorization to the service (#564, P7). |
+| `agent_edge.rs` | An AI agent at `/protected` and the reverse proxy (#3028): who acts, and the question to the service. |
 | `proxy.rs` | **The reverse proxy (#1760)**: its two listeners, the one handler, the session mechanism's `/.iya-pep/callback` and `/.iya-pep/logout`, and the streamed, bounded forward to the upstream. See *THE REVERSE PROXY*. |
 | `proxy_config.rs` | The pulled configuration (D2, D3) read again by D2's rules and refused whole, the route table and its matching. Pure. |
 | `proxy_request.rs` | The path normalised or refused, and the headers that may not cross in either direction. Pure. |
@@ -1281,11 +1282,42 @@ answers and the same 403 when the service cannot be asked.
 * **ABSENT IS NO AGENT** (a service older than agents); malformed refuses the
   whole catalogue (`STS-XPEP-0059`), as `fgaApplications` does.
 * **WHAT IT COSTS**: in a realm with an agent, a device, a service or a person
-  named by urn or DN is a round trip, and needs the PEP's own admission. And a
-  realm's FIRST agent is decided here until the next catalogue pull.
+  named by urn or DN is a round trip, and needs the PEP's own admission.
+* **A REALM'S FIRST AGENT IS NUDGED** (`Agents.tellPeps()`), so the window of
+  one poll is left only to a PEP the nudge does not reach. `held: true` from
+  the start was rejected: every realm would forward every question that is not
+  a person's, and a PEP that is not admitted would refuse them all.
 * `context.sts_agent` is a reserved member here as at the service, supplied and
   mapped to nothing. Before, it was refused as undeclared, so no question that
   named a session could have been forwarded.
+
+### AND AT /protected AND THE REVERSE PROXY (`agent_edge.rs`, #3028)
+
+* **THE PULLED POLICY FIRST, AND BOTH MUST PERMIT.** Its refusal costs no
+  round trip, and a route's own policy is its administrator's. It can refuse an
+  agent and never permit one.
+* **WHO ACTS IS READ FROM THE VERIFIED CREDENTIAL** (`Actors::of_claims()`,
+  `with_peer()`), never from the request: `proxy_auth.rs` puts it on the
+  `Identity`. At `/protected` it is the caller's word, as its subject is, and
+  the connection's certificate is the asker's and is not read.
+* **A STATED AGENT IS ASKED ABOUT WHATEVER `held` SAYS**, and an answer with no
+  `context.sts_agent` is then a refusal (0149): the token says that an agent
+  acts, so "not an agent" is a contradiction. For any other party that answer
+  is "somebody else", and the pulled decision stands. Without this difference
+  every machine client of a realm with an agent would be refused.
+* **ONE QUESTION FOR A STATED AGENT**: the service reads the delegation's whole
+  chain. Unstated parties are asked one by one within ONE timeout, at most
+  eight; a ninth, or a nameless one, refuses.
+* **`username` IS WHAT MAKES A TOKEN A PERSON'S.** The service sets it for a
+  person only. A session is a person's too: it holds a username, and no agent
+  has an entry a sign-in can be the subject of.
+* **THE CLIENT IS SENT, AND CAN ONLY REFUSE MORE** (`context.sts_agent.client`):
+  its hosts are asked for holds and never count as the agent's. A PEP can
+  therefore not supply the known host that a decision needs.
+* **THE SERVICE'S VALIDATION ENDPOINTS SAY WHO ACTED**: `introspect` passes the
+  actor and delegation claims through its closed set, and `saml` answers `act`
+  from the Delegation Restriction. Without either, an agent's opaque token or
+  assertion is the person's own here.
 
 ### Who may ask: mutual TLS, and the service's own list, pulled
 
@@ -1432,8 +1464,8 @@ before the first pull, one not on the local list 403 (`-0037`). No
   reports: the AuthZEN caller enforced these, in its own process, so the
   PDP's console never sees them — the same reason the service's monitor
   counts AuthZEN decisions and not enforcements.
-* **A CATALOGUE OR CALLER CHANGE IS NOT NUDGED**; each converges on the
-  poll.
+* **A CATALOGUE OR CALLER CHANGE IS NOT NUDGED**, except a realm's first
+  agent; each converges on the poll.
 
 ### The metadata
 

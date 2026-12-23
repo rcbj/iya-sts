@@ -40,7 +40,7 @@ const assert = require('assert');
 const crypto = require('crypto');
 const HttpStatus = require('../../common/http_status');
 const ownPassword = require('./own_password');
-const jobKit = require('./agent_job_kit.js');
+const agentKit = require('./agent_job_kit.js');
 const kit = require('./token_exchange_chain_kit');
 
 let appconfig;
@@ -246,7 +246,7 @@ async function client(identifier, grant, more) {
 // A person's own token for one of this service's two APIs.
 async function personToken(username, api, scope) {
   log.debug('Entering personToken(). ' + username);
-  const value = await jobKit.personToken(site(), { client: OWNERS,
+  const value = await agentKit.personToken(site(), { client: OWNERS,
     secret: SECRET, redirectUri: 'https://' + OWNERS + '.example.net/cb',
     username: username, password: PASSWORD, scope: scope,
     resource: site() + api });
@@ -325,6 +325,7 @@ async function setUp() {
   });
   realmMade = true;
   prefix = '/realm/' + REALM;
+  await agentKit.classify(base + prefix);
   const cast = { alice: await person(ALICE), bob: await person(BOB),
     ada: await person(ADA), eve: await person(EVE) };
   await done('/admin-api/rbac/grant', { username: ADA, role: 'write' });

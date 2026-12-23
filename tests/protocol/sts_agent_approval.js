@@ -28,9 +28,11 @@
 // 7. A hold and an ended delegation stop an approved payment. The hold
 //    spends nothing.
 // 8. A `webauthn` delegation: a password cannot approve, a passkey can.
-// 9. A request nobody answers goes to the sponsoring group at half its
-//    time, and one member approves it.
-// 10. An unanswered request expires.
+// 9. A request nobody answers goes to the delegation's backup approver
+//    group at half its time. Of two members who approve at once one counts,
+//    and one who left the group after being asked approves nothing. One who
+//    passes a delegation on names no group.
+// 10. With no such group nobody else is asked, and the request expires.
 // 11. A transaction is refused where nobody is asked, and when it is not
 //    whole.
 // 13. An action that is no payment, on a delegation that lists operations
@@ -82,7 +84,7 @@ const BASE = ROOT + '/realm/' + REALM;
 const TOKEN_LIFETIME_S = 300;
 const SHORTEST_S = 60;
 const AT_ONCE = 8;
-const CHECKS = 67;
+const CHECKS = 72;
 
 // What a payment is made from: under the address the delegations list, which
 // is this realm's own, so it is known once the realm is.
@@ -163,7 +165,7 @@ async function setting(key, value) {
 }
 
 // An agent whose delegation from Alice requires an approval.
-async function approvedAgent(w, name, terms) {
+async function approvedAgent(w, name, terms, raw) {
   log.debug('Entering approvedAgent(). ' + name);
   const made = await w.agent(name, true);
   const given = Object.assign({ scopes: [w.scope],
@@ -171,10 +173,23 @@ async function approvedAgent(w, name, terms) {
     operations: ['pay', 'refund'], approval: 'ciba' }, terms || {});
   const sponsor = given.sponsor || w.dn;
   delete given.sponsor;
+  if (raw) {
+    // The answer itself, for one that is to be refused.
+    log.debug('Leaving approvedAgent(). Raw.');
+    return kit.call('POST', BASE + '/admin-api/agent-delegations/grant',
+      Object.assign({ delegator: w.dn, delegate: made.urn, sponsor: sponsor,
+        expiresAt: '2099-01-01T00:00:00Z' }, given));
+  }
   made.delegation = (await kit.delegate(BASE, w.dn, made.urn, sponsor,
     given)).id;
   log.debug('Leaving approvedAgent().');
   return made;
+}
+
+function badRequest(r) {
+  log.debug('Entering badRequest().');
+  log.debug('Leaving badRequest().');
+  return r.status === HttpStatus.BAD_REQUEST;
 }
 
 // Asks for one payment and has it approved, as the ways to try it again.
@@ -397,50 +412,106 @@ async function withPasskey(w, alice) {
   log.debug('Leaving withPasskey().');
 }
 
-// The two that take a minute, asked together.
+// The ones that take a minute, asked together. Bob, Carl and Dora are the
+// backup approver group; Dora leaves it after she was asked.
 async function inTime(w, alice, bob, bobName) {
   log.debug('Entering inTime().');
   const group = 'agp-' + STAMP;
-  const made = await kit.admin(BASE, '/groups/create', { group: group });
-  await kit.admin(BASE, '/groups/add-member',
-                  { group: group, member: bobName });
+  await kit.admin(BASE, '/groups/create', { group: group });
+  const others = [];
+  for (const name of ['agp-carl-' + STAMP, 'agp-dora-' + STAMP]) {
+    await registry.ensurePerson(BASE, name, w.password);
+    others.push(await portalSignin.signInToThePortal(BASE, name, null,
+      { password: w.password }));
+  }
+  const [carl, dora] = others;
+  for (const member of [bobName, 'agp-carl-' + STAMP,
+    'agp-dora-' + STAMP]) {
+    await kit.admin(BASE, '/groups/add-member',
+                    { group: group, member: member });
+  }
   const bobDn = await kit.personDn(BASE, bobName);
   const groupDn = 'cn=' + group + ',ou=groups,' +
     bobDn.slice(bobDn.toLowerCase().indexOf(',ou=users,') +
                 ',ou=users,'.length);
-  log.debug('The group: ' + JSON.stringify(made).slice(0, 200));
   await setting('agents.approvalLifetimeS', SHORTEST_S);
-  const agent = await approvedAgent(w, 'slow', { sponsor: groupDn });
+  await kit.refusedAs(BASE, 'STS-AGENT-0706', function () {
+    return approvedAgent(w, 'badgroup', { backupApproverGroup: bobDn },
+                         true);
+  }, badRequest);
+  const agent = await approvedAgent(w, 'slow',
+    { backupApproverGroup: group });
+  const below = await w.agent('below', true);
+  const upper = await approvedAgent(w, 'upper', { delegates: [below.urn],
+    depth: 2, backupApproverGroup: groupDn });
+  await kit.refusedAs(BASE, 'STS-AGENT-0707', function () {
+    return kit.call('POST', BASE + '/admin-api/agent-delegations/grant', {
+      delegator: upper.urn, delegate: below.urn, sponsor: w.dn,
+      parent: upper.delegation, backupApproverGroup: groupDn });
+  }, badRequest);
+  job.check('9. a person is no backup group, and one who passes a ' +
+    'delegation on names none', function () {});
+  const alone = await approvedAgent(w, 'alone');
   const subject = await w.signIn();
   const go = function (id) {
     return w.exchange(agent.client, subject, detailsOf(payment(id)));
   };
   const began = Date.now();
   shows(await go('wide'), 'authorization_pending', '9. asked of Alice');
-  shows(await go('late'), 'authorization_pending', '10. and another');
+  shows(await go('left'), 'authorization_pending', '9. and a second');
+  const own = await w.signIn();
+  const late = function () {
+    return w.exchange(alone.client, own, detailsOf(payment('late')));
+  };
+  shows(await late(), 'authorization_pending',
+    '10. and one with no backup approver group');
   const early = await waiting(bob, 'wide');
-  job.check('9. the sponsoring group is not asked at first', function () {
+  job.check('9. the backup group is not asked at first', function () {
     assert.strictEqual(early, null);
   });
   await sleep(Math.max(0, began + SHORTEST_S * 500 + 1000 - Date.now()));
   shows(await go('wide'), 'authorization_pending',
     '9. at half its time nobody has answered');
+  shows(await go('left'), 'authorization_pending', '9. either of them');
+  shows(await late(), 'authorization_pending', '10. nor this one');
   const row = await waiting(bob, 'wide');
-  job.check('9. and a member of the group is asked', function () {
+  const seen = [await waiting(carl, 'wide'), await waiting(dora, 'left')];
+  job.check('9. and each member of the group is asked', function () {
     assert.ok(row && row.state === 'pending', JSON.stringify(row));
+    assert.ok(seen[0] && seen[1], JSON.stringify(seen));
   });
-  const said = await answer(bob, 'approve', row.id);
-  assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 300));
+  const nobody = [await waiting(bob, 'late'), await waiting(carl, 'late')];
+  job.check('10. without one nobody else is asked', function () {
+    assert.deepStrictEqual(nobody, [null, null]);
+  });
+  await kit.leaveGroup(BASE, group, { username: 'agp-dora-' + STAMP,
+                                      password: w.password });
+  const removed = await answer(dora, 'approve', seen[1].id);
+  const still = await waiting(alice, 'left');
+  job.check('9. one who left the group after being asked approves nothing',
+    function () {
+      assert.ok(removed.status !== HttpStatus.OK, removed.text.slice(0, 300));
+      assert.ok(still && still.state === 'pending', JSON.stringify(still));
+    });
+  const both = await Promise.all([answer(bob, 'approve', row.id),
+    answer(carl, 'approve', row.id)]);
+  job.check('9. of two members who approve at once one counts', function () {
+    assert.strictEqual(both.filter(function (one) {
+      return one.status === HttpStatus.OK;
+    }).length, 1, both.map(function (one) {
+      return one.status + ' ' + one.text.slice(0, 200);
+    }).join(' | '));
+  });
   const got = await go('wide');
-  job.check('9. who approves it', function () {
+  job.check('9. and it is issued', function () {
     assert.ok(exchangeKit.issued(got), got.text.slice(0, 300));
   });
-  const late = await waiting(alice, 'late');
-  assert.ok(late, 'late is not waiting');
-  await sleep(Math.max(0, Date.parse(late.expiresAt) + 1000 - Date.now()));
-  shows(await go('late'), 'expired_token',
+  const last = await waiting(alice, 'late');
+  assert.ok(last, 'late is not waiting');
+  await sleep(Math.max(0, Date.parse(last.expiresAt) + 1000 - Date.now()));
+  shows(await late(), 'expired_token',
     '10. a request nobody answered expires');
-  const tooLate = await answer(alice, 'approve', late.id);
+  const tooLate = await answer(alice, 'approve', last.id);
   job.check('10. and cannot be approved any more', function () {
     assert.strictEqual(tooLate.status, HttpStatus.BAD_REQUEST,
                        tooLate.text.slice(0, 300));
@@ -457,8 +528,11 @@ async function notOffered(w) {
     function () {
       assert.ok(exchangeKit.issued(ok), ok.text.slice(0, 300));
     });
+  // An operation of its delegation, which runs alone.
   await kit.refusedAs(BASE, 'STS-AGENT-0490', function () {
-    return w.exchange(plain.client, subject, detailsOf(payment('plain')));
+    return w.exchange(plain.client, subject, detailsOf({
+      type: 'agent_transaction', transaction_id: 'plain', actions: ['read'],
+      identifier: w.audience }));
   }, function (r) {
     return r.status === HttpStatus.BAD_REQUEST && !r.json.access_token;
   });
@@ -469,7 +543,7 @@ async function notOffered(w) {
     return r.status === HttpStatus.BAD_REQUEST &&
       r.json.error === 'invalid_authorization_details';
   });
-  job.check('11. so its token cannot claim an approved payment, and an ' +
+  job.check('11. so its token cannot claim an approved action, and an ' +
     'amount that is not a string is refused', function () {});
   log.debug('Leaving notOffered().');
 }

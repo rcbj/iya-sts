@@ -179,6 +179,26 @@
       "subject": "已在 {{service}} 上解除限制保留",
       "text": "{{actor}} 為 {{user}} 解除了代理程式主機 {{host}} 上的限制保留。\n\n長期核准予以保留。如果您未預期此訊息，請聯絡管理您帳戶的人。\n",
       "html": "<p><strong>{{actor}}</strong> 為 <strong>{{user}}</strong> 解除了代理程式主機 <strong>{{host}}</strong> 上的限制保留。</p><p>長期核准予以保留。如果您未預期此訊息，請聯絡管理您帳戶的人。</p>"
+    },
+    "agent-state": {
+      "subject": "{{service}} 上的一個代理程式狀態已變更",
+      "text": "代理程式 {{agent}} 目前的狀態為 {{state}}。原因：{{reason}}。\n",
+      "html": "<p>代理程式 <strong>{{agent}}</strong> 目前的狀態為 <strong>{{state}}</strong>。原因：{{reason}}。</p>"
+    },
+    "agent-sponsor-asked": {
+      "subject": "請您在 {{service}} 上擔任一個代理程式的發起人",
+      "text": "代理程式 {{agent}} 的發起人已離開，現請您接任。請登入使用者入口網站並開啟「代理程式發起人」以接受或拒絕。在您接受之前，不會有任何變更。\n",
+      "html": "<p>代理程式 <strong>{{agent}}</strong> 的發起人已離開，現請您接任。請登入使用者入口網站並開啟「代理程式發起人」以接受或拒絕。在您接受之前，不會有任何變更。</p>"
+    },
+    "agent-sponsor-missing": {
+      "subject": "{{service}} 上的一個代理程式沒有發起人",
+      "text": "代理程式 {{agent}} 的發起人已離開，且尚未請任何人接任。請在該代理程式的頁面上指定其他人。\n",
+      "html": "<p>代理程式 <strong>{{agent}}</strong> 的發起人已離開，且尚未請任何人接任。請在該代理程式的頁面上指定其他人。</p>"
+    },
+    "agent-review-due": {
+      "subject": "{{service}} 上的一個代理程式需要審查",
+      "text": "代理程式 {{agent}} 及其委派需要審查。審查的到期日為 {{due}}。\n",
+      "html": "<p>代理程式 <strong>{{agent}}</strong> 及其委派需要審查。審查的到期日為 {{due}}。</p>"
     }
   },
   "layout": {

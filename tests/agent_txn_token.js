@@ -179,8 +179,8 @@ async function standing(t, k) {
         world.must({ ok: credentials.delegationStore('writeDelegationEntry',
           [w.relationship, row]) }, 'the delegation as it was');
       }],
-    ['a hold', ['0223', '0223'], function (w) {
-      world.must(k.holds.place({ userId: w.owner.dn, hostId: w.agent.host,
+    ['a hold', ['0223', '0223'], async function (w) {
+      world.must(await k.holds.place({ userId: w.owner.dn, hostId: w.agent.host,
         hosts: [{ id: w.agent.host }] },
       { administrator: true, name: 'the-admin' }), 'hold');
     }],
@@ -210,7 +210,7 @@ async function standing(t, k) {
     const token = await access(w);
     const good = await issue(w, token);
     t.equal(said(good), 'issued', 'A. issued before ' + way[0]);
-    way[2](w);
+    await way[2](w);
     w.tokens = new TransactionToken(w.deps);
     t.equal([said(await issue(w, token)),
       said(await replace(w, good.response && good.response.access_token))]
@@ -421,6 +421,76 @@ async function permissions(t, k) {
   log.debug('Leaving permissions().');
 }
 
+// Work that began at another issuer says so in the token and in every
+// replacement, for no longer than that issuer's word for it.
+async function beginnings(t, k) {
+  log.debug('Entering beginnings().');
+  const w = setting(k);
+  const pair = { iss: 'https://partner.example', sub: 'worker-7' };
+  const now = Math.floor(Date.now() / 1000);
+  const token = await access(w, { sts_origin: pair, exp: now + 90 });
+  const mine = JSON.stringify({ sts_origin: { iss: 'https://mine.example',
+                                              sub: 'me' } });
+  const added = { request_details: mine, request_context: mine,
+                  sts_origin: mine };
+  const good = await issue(w, token, added);
+  t.equal(JSON.stringify(good.response && read(good).sts_origin),
+    JSON.stringify(pair), 'A. the originator, whatever the caller adds');
+  t.equal(good.response && read(good).exp, now + 90,
+    'A. and no longer than the token it is made from');
+  const next = await replace(w, good.response.access_token);
+  const last = await replace(w, next.response.access_token);
+  t.equal(JSON.stringify([read(next), read(last)].map(function (one) {
+    return [one.sts_origin, one.exp];
+  })), JSON.stringify([[pair, now + 90], [pair, now + 90]]),
+  'A. and so does every replacement');
+  // One issuer with several tenants: the subject is somebody else in each.
+  const tenanted = Object.assign({ tenant: 'north' }, pair);
+  const north = await issue(w, await access(w, { sts_origin: tenanted }));
+  t.equal(JSON.stringify(north.response && read(north).sts_origin),
+    JSON.stringify(tenanted), 'A. with its tenant, where it has one');
+  t.equal(JSON.stringify(read(await replace(w,
+    north.response.access_token)).sts_origin), JSON.stringify(tenanted),
+  'A. and in a replacement');
+  const here = await issue(w, await access(w), added);
+  t.check(here.response && !('sts_origin' in read(here)),
+    'A. work that began here has none, whatever the caller adds');
+  t.check(!('sts_origin' in read(await replace(w,
+    here.response.access_token))), 'A. nor has its replacement');
+  const wrong = [null, 'x', [], {}, { iss: pair.iss }, { sub: pair.sub },
+    { iss: '', sub: pair.sub }, { iss: pair.iss, sub: 7 },
+    Object.assign({ role: 'admin' }, pair),
+    Object.assign({ tenant: '' }, pair), Object.assign({ tenant: 7 }, pair),
+    { iss: pair.iss, tenant: 'north' },
+    Object.assign({ role: 'admin' }, tenanted)];
+  for (const one of wrong) {
+    t.equal(said(await issue(w, await access(w, { sts_origin: one }))),
+      'STS-AGENT-0662', 'A. not carried: ' + JSON.stringify(one));
+  }
+  // One this realm signed whose originator is not whole.
+  const broken = await helpers.signJwtAsOffLoop(Object.assign(read(good),
+    { sts_origin: { iss: pair.iss } }), 'RS256', undefined,
+  { header: { typ: helpers.TRANSACTION_TOKEN_TYPE } });
+  t.equal(said(await replace(w, broken)), 'STS-AGENT-0662',
+    'A. nor in a replacement');
+  const local = await access(w);
+  const both = async function () {
+    return [await issue(w, token), await replace(w,
+      good.response.access_token), await issue(w, local)].map(said).join();
+  };
+  edit(k, { outsideIssuers: 'none' });
+  t.equal(await both(), 'STS-AGENT-0663,STS-AGENT-0663,issued',
+    'A. policy: no outside issuer');
+  edit(k, { outsideIssuers: 'https://another.example' });
+  t.equal(await both(), 'STS-AGENT-0663,STS-AGENT-0663,issued',
+    'A. policy: another outside issuer');
+  edit(k, { outsideIssuers: 'https://another.example, ' + pair.iss });
+  t.equal(await both(), 'issued,issued,issued',
+    'A. policy: that issuer by name');
+  k.store.remove(POLICY);
+  log.debug('Leaving beginnings().');
+}
+
 async function meanwhile(t, k) {
   log.debug('Entering meanwhile().');
   const ends = {
@@ -601,6 +671,7 @@ async function run(t) {
     await people(t, k);
     await policies(t, k);
     await permissions(t, k);
+    await beginnings(t, k);
     await meanwhile(t, k);
     await counting(t, k);
     await lowered(t, k);

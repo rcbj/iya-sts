@@ -26,7 +26,7 @@ and the nudge.
 | `xacml_model.js` | The vocabulary: the identifiers the specification fixes, the shape of a policy tree, and the seven decision values. **No I/O.** |
 | `xacml_request.js` | **The one request builder (#306, part E of #88).** #88 section 7's AuthorizationRequest — principal and its type, roles, client, target, audience, requested action and scopes, protocol, grant type, intermediary — spelt from ONE vocabulary and grouped into XACML's categories. Every PEP builds through it: the issuance, access, risk and signal PEPs, the demonstration PEP at `/xacml/protected`, `/admin/xacml/decide`, and the remote PEP, which copies it beside the engine. It decides nothing; the shared identifiers (`ROLE`, `SUBJECT_KIND`) live here because a remote PEP cannot load `xacml_templates.ts`. `tests/xacml_request.js` fails on a module that goes back to building its own. **No I/O.** |
 | `xacml_attribute_rows.ts` | **The attribute-row grammar and value rules (#563, #564)**: the categories and datatypes a row may name, the reserved identifiers no row may name, the member-path grammar, and how a JSON value becomes XACML values under a row. Shared by AuthZEN's catalogue and FGA's `xacml` rows, never copied — see *Fine-grained authorization's request*, rule 3cy. **No I/O.** |
-| `transaction_token_policy.ts` | **Which clients are issued a Transaction Token (#3028, section 22)**: the realm's `transaction-token-issuance` policy, or the template's defaults where the realm has none. A disabled one refuses. It has only the rules no other policy has (whose token, the words of its scope, a person's sign-on session, how often one is replaced, which client); the agent's are `agent_boundary.ts`'s and `agent-authorization`'s, asked beside it, and are not to be repeated here. Withheld from every PEP by its fixed name. |
+| `transaction_token_policy.ts` | **Which clients are issued a Transaction Token (#3028, section 22)**: the realm's `transaction-token-issuance` policy, or the template's defaults where the realm has none. A disabled one refuses. It has only the rules no other policy has (whose token, the words of its scope, a person's sign-on session, how often one is replaced, which outside issuer the work began at, which client); the agent's are `agent_boundary.ts`'s and `agent-authorization`'s, asked beside it, and are not to be repeated here. Withheld from every PEP by its fixed name. |
 | `agent_verdicts.ts`, `agent_boundary.ts`, `agent_tool_policy.ts` | **What an AI agent may do (#3028).** The built-in `agent-boundary` policy, then the realm's `agent-authorization`. See *THE TWO AGENT POLICIES* below. |
 | `standing_policy.ts` | **Which entry of `ou=policies` decides standing approvals (#3028)**, and so is the Security Administrator's and not Admin Write's: the one named `agent-approval`, and any that carries the limits advice. An agent can name only such an entry, a single Policy, so no agent is looked up. Asked before and after an act at each door: the management API's gate (`xacml_admin.changesStanding()`, which makes the document the act would store), `ldap_server.js`'s `standingPolicyNeedOf()`, and `xacml_store.write()` and `remove()`, which refuse a door that does not say `security`. `tests/agent_standing_policy_doors.js`. |
 | `agent_explanations.ts` | **Why an agent was permitted or refused (#3028)**, a row each in the shared store; its job is `agents.decisions-retention`. |
@@ -4589,6 +4589,28 @@ attribute in `agent_boundary.ts` (or `XacmlTemplates.AGENT_ATTRIBUTE` where a
 realm's policy may use it), the request in `agent_verdicts.ts`, and for a rule
 its word in `CODES`. `tests/agent_authz.js` asks each rule by itself, and
 `tests/agent_verdicts.js` asks through the doors.
+
+### The never list, the classes and the pause rules (section 23)
+
+* **THE NEVER LIST IS THE BOUNDARY'S** (`forbidden`, STS-AGENT-0710), so no
+  policy an administrator writes lifts it. The fact is what the realm and
+  EVERY agent of the chain forbid. It is asked before the approval, so nobody
+  is asked to approve what would be refused.
+* **WHICH CLASS RUNS ALONE IS THE REALM'S POLICY'S** (`agent_class_rule.ts`,
+  the parameter `runsAlone`). The classes of an operation are a fact: the
+  realm's, the agent's and each delegation's, and one the realm gave none is
+  `unclassified`. Every class given has to run alone, so an agent's own can
+  only be stricter. The refusal carries `class-approval` in an obligation,
+  which `agent_tool_policy.ts` reads as "ask a person".
+* **A STORED POLICY FROM BEFORE THE RULE** is found by the rule's id
+  (`heldBy()`), and the built-in rule is asked beside it. Both have to permit.
+* **`continue` IS THE SCHEDULER'S QUESTION**: may this agent go on, given its
+  pause rules. `common/agent_watch.ts` asks it once for each consequence,
+  quarantine first, and the word that came back names the rule.
+* **The accountability record, a deputy, a review and a drill are asked of
+  `access-control`** (`agent_admin_rules.ts`). A deputy counts as the owner
+  only where the state says the owner cannot act: the code gathers both and
+  the policy joins them.
 
 ### The realm's policy
 

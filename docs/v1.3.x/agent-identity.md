@@ -30,6 +30,7 @@ record, and each is read again when a token is issued.
 | [Agent approvals](agent-approvals.md) | Asking a person before an action, once or for a recurring activity |
 | [Agent authorization, risk and signals](agent-authorization.md) | The policy decision, the risk facts, and telling others when something changes |
 | [Agent gateways](agent-gateways.md) | An MCP gateway in front of tools, with a worked example |
+| [Governance of agents](agent-governance.md) | Who answers for an agent, what it never does, reviews, drills, and what can be shown afterwards |
 
 ## The records
 
@@ -103,7 +104,7 @@ These checks are made in development mode and in product mode alike.
 | Authorization through AuthZEN and XACML | In place in this service |
 | Risk facts and security events for agents | Partly in place |
 | Agent-host metrics | Planned |
-| Workload Authorization Grant and ID-JAG from an outside issuer | Planned |
+| Workload Authorization Grant and ID-JAG from an outside issuer | In place. Off until a Security Administrator registers a platform |
 | Transaction Tokens | Planned |
 
 ## What this service does not do

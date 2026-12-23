@@ -116,6 +116,9 @@ const BUILT = {
     except: ["'agent.approval.' + state"],
     values: ['agent.approval.approved', 'agent.approval.denied',
              'agent.approval.cancelled'] },
+  // ---- common/agent_handover.ts: `audited()`, asked with literals.
+  'common/agent_handover.ts|action': {
+    via: { call: 'this.audited', arg: 0 } },
   // ---- common/agent_standing.ts: `record()`, whose `stop()` builds its own.
   'common/agent_standing.ts|action': {
     via: { call: 'this.record', arg: 1 },

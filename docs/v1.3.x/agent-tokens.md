@@ -142,7 +142,7 @@ a token with `sts_origin`.
 | `situation` | `agent-for-person`, `agent-for-sponsor` or `agent-for-agent`. Absent on a person's own token |
 | `relationshipId` | The delegation it was issued on |
 | `sessionId` | The execution session |
-| `sts_origin` | For work that began at another issuer: that `iss` and its own `sub`. It grants nothing |
+| `sts_origin` | For work that began at another issuer: that `iss` and its own `sub`, and the `tenant` where that issuer has several. It grants nothing |
 
 In a GNAP token `act` names each client that derived it, an agent's client as
 the agent.
@@ -177,7 +177,8 @@ An agent is known by the issuer and the `sub` together, with the tenant where
 the issuer has several. A `sub` that looks like a local name is nobody here.
 An agent the realm does not know is refused, unless the registration creates
 agents at their first use. One it creates gets a delegation from the sponsor,
-within the registration's limits and what the sponsor holds.
+within the registration's limits and what the sponsor holds. A grant that
+would be refused makes no agent.
 
 The token's scopes are those the request, the grant, the registration and the
 delegation all allow. The realm's [policy](agents.md#what-an-agent-may-do)
@@ -189,6 +190,10 @@ long-running agent presents a new grant each time, so retiring it at the
 platform takes effect within one grant's lifetime. A token exchanged from it
 keeps `sts_origin` and does not outlive it either. A refusal says who has to
 act: the realm's administrator or the platform.
+
+An ordinary client's token, for another issuer's assertion about a person,
+does not say `sts_origin`. An agent's token exchanged from it does, for as
+long as the realm still has the record of that ordinary token.
 
 ## A person from an outside identity provider
 
@@ -236,6 +241,7 @@ The answer has `token_type` `N_A`, and no refresh token.
 | `req_wl` | The client that asked. `req_wl_chain` lists every one since the first |
 | `tctx` | The session, delegation, agent, host, approval and risk, from the realm's own records, and the action that was approved |
 | `rctx` | The client the subject token was issued to |
+| `sts_origin` | For work that began at another issuer: the access token's own, unchanged |
 
 **It goes beside an access token and does not replace one.** Services pass it
 on unchanged in the `Txn-Token` header, and each tool still gets an access
@@ -252,6 +258,14 @@ token.
 `request_details` and `request_context` are JSON objects of at most 4096 bytes.
 They are carried as `tctx.requested` and `rctx.requested`: the caller's word,
 apart from what the realm knows. A credential in either is refused.
+
+**Work that began at another issuer says so here too.** A Transaction Token
+made from an access token with `sts_origin` carries it, as does every
+replacement, and ends no later than that access token. No request parameter
+sets or changes it, and a self-signed subject token that has one is refused.
+The policy's `outsideIssuers` names the issuers whose work may have a
+Transaction Token. `any`, the default, is every issuer the realm accepted an
+assertion from, and `none` is none. An empty value is the default.
 
 ### What a tool checks
 

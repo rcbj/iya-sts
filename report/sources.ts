@@ -62,6 +62,7 @@ import stores = require('./stores');
 import Catalog = require('./catalog');
 import Limits = require('./limits');
 import Holdings = require('./holdings');
+import AgentRows = require('./agent_rows');
 import Rows = require('./rows');
 import executor = require('./executor');
 // The passkey history source's projection (#1109): a library in a file of
@@ -2995,6 +2996,30 @@ async function reportReadPasskeyHistory(rows: any, control: any):
   log.debug("Leaving reportReadPasskeyHistory().");
 }
 
+// THE AGENTS AND THEIR DELEGATIONS (#3028), as far as the report's owner may
+// read them (`agent_rows.ts`). A filter that names agents reads those.
+async function reportReadAgents(plan: any, rows: any, control: any):
+    Promise<any> {
+  log.debug("Entering reportReadAgents().");
+  const catalog = new Catalog();
+  const lookups = reportIndexedLookups(plan.where, function (field: string):
+      string[] {
+    return catalog.indexedFor(String(plan.source), field);
+  }, 0) || [];
+  const ids: string[] = [].concat(...lookups.map(function (one: any): any {
+    return one.values.map(String);
+  }));
+  const held = control || {};
+  const refused = await AgentRows.read(plan.source, lookups.length
+    ? ids.filter((one, i) => ids.indexOf(one) === i) : null,
+  { name: String(held.owner || ''), kind: String(held.ownerKind || ''),
+    realm: String(held.ownerRealm || '') }, function (row: any): boolean {
+    return reportOfferNow(row, rows, control);
+  });
+  log.debug("Leaving reportReadAgents().");
+  return refused;
+}
+
 async function reportReadSource(plan: any, rows: any, control: any):
     Promise<void> {
   log.debug("Entering reportReadSource().");
@@ -3178,6 +3203,17 @@ async function reportReadAuthzen(plan: any, given: Record<string, string>,
       'this report\'s owner is ' + (owner ? 'of another realm' : 'unknown') +
       '.');
   }
+  // THE POLICY IS ASKED ABOUT A PERSON BY NAME (#3203), so the owner has to
+  // be recorded as one. A kind that is missing is refused as an
+  // application's is: it is never read as a person's.
+  if (String((control && control.ownerKind) || '') !== 'user') {
+    log.warn(errorCodes.tag('STS-REPORT-0055') + 'report: ' + plan.source +
+      ' refused; the owner is not a person.');
+    log.debug("Leaving reportReadAuthzen(). Not a person's.");
+    return refused('STS-REPORT-0055', 'forbidden', 'An AuthZEN search ' +
+      'runs as the report\'s owner, who has to be a person of this realm; ' +
+      'this report\'s owner is not a person.');
+  }
   const kind = plan.source === 'authzenSubjects' ? 'subject'
     : (plan.source === 'authzenResources' ? 'resource' : 'action');
   const body: any = {
@@ -3254,6 +3290,12 @@ async function reportReadWork(plan: any, control: any): Promise<any> {
     if (searched) {
       log.debug("Leaving reportReadWork(). The search was refused.");
       return searched;
+    }
+  } else if (AgentRows.reads(plan.source) && !reportReader) {
+    const refused = await reportReadAgents(plan, rows, held);
+    if (refused) {
+      log.debug("Leaving reportReadWork(). The agents were not read.");
+      return refused;
     }
   } else if (reportReader) {
     await reportReader(plan, function (row: any): boolean {
@@ -3667,6 +3709,8 @@ async function reportRunOne(job: any, ctx: any): Promise<void> {
     // policy with the owner as the caller.
     owner: reportActor(job),
     ownerRealm: String(job.ownerRealm || ''),
+    // As the job records it, with no default (#3203).
+    ownerKind: String(job.ownerKind || ''),
     cancelled: function (): boolean {
       const current = stores.getJob(job.id);
       return !!(current && (current.cancelRequested ||

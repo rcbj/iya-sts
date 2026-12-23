@@ -43,6 +43,8 @@
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
+// The operations the agents here run with nobody asked (`agent_class_rule.ts`).
+process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read,o=read,run=read';
 
 const nodeCrypto = require('crypto');
 const ldap = require('../ldap/ldap_server');
@@ -574,7 +576,8 @@ function gnapRights(t) {
   };
   const other = 'https://elsewhere-' + RUN + '.example/';
   t.equal(JSON.stringify(AgentRenewal.rights([right(['pay', 'view'],
-    [API])])), JSON.stringify({ scopes: [PAY, VIEW], targets: [API] }),
+    [API])])), JSON.stringify({ scopes: [PAY, VIEW],
+    actions: [PAY, VIEW], targets: [API] }),
   '10. a right\'s actions are the permissions of the API it is at');
   t.equal(AgentRenewal.rights([right(['pay'], [API, other])]).scopes.join(),
     [PAY, 'pay'].join(), '10. and at another API the action is itself, ' +
@@ -593,6 +596,30 @@ function gnapRights(t) {
     '10. a permission is no action of another API\'s');
   t.equal(kept(right(['view'], [API]), ['view'], [API]), '[]',
     '10. nor is a scope of the same name the permission');
+  // What an operation may do alone is said of its name.
+  const rights = AgentRenewal.rights([right(['pay'], [API])]);
+  const issuance = require('../common/agent_issuance');
+  const ask = verdicts.ask;
+  const acts = [];
+  verdicts.ask = function (asked) {
+    asked.questions.forEach(function (one) {
+      if (one.scope !== undefined) {
+        acts.push(one.scope + '=' + one.acts);
+      }
+    });
+    return ask(asked);
+  };
+  try {
+    issuance.wouldIssue({ agentId: agent(), relationshipId: 'none',
+      scopes: rights.scopes, actions: rights.actions,
+      targets: rights.targets, door: 'gnap', grant: 'gnap' });
+    AgentRenewal.refusal({ relationshipId: 'none', renews: rights }, []);
+  } finally {
+    verdicts.ask = ask;
+  }
+  t.equal(acts.join(), [PAY + '=pay', PAY + '=pay'].join(),
+    '10. the class of an action that is a permission is that of its name, ' +
+    'at issue and at renewal');
   log.debug('Leaving gnapRights().');
 }
 
@@ -850,5 +877,7 @@ module.exports = {
   name: 'agent_delegation_authority',
   describe: 'A delegation is found in every process and realm, and ' +
     'carries no more than its delegator holds now (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('read=read,o=read,run=read',
+    require('./tools/agents_all_registered')
+      .during(run))
 };
