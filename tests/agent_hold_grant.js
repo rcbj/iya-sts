@@ -26,6 +26,8 @@ delete process.env.CONFIG_FILE;
 
 const exchange = require('../oauth-oidc/agent_exchange');
 const oauth2 = require('../oauth-oidc/oauth2');
+const agents = require('../common/agents');
+const ldap = require('../ldap/ldap_server');
 const workload = require('../oauth-oidc/agent_workload_grant');
 const delegations = require('../common/agent_delegations');
 const holds = require('../common/agent_holds');
@@ -43,7 +45,9 @@ const log = require('bunyan').createLogger({
 const BASE = 'dc=example,dc=com';
 const PERSON = 'uid=hold3028-alice,ou=users,' + BASE;
 const SPONSOR = 'uid=hold3028-bob,ou=users,' + BASE;
-const AGENT = 'cn=hold3028-bot,ou=agents,' + BASE;
+// Registered by register(): an agent the register does not hold, or that
+// is not active, is issued nothing (STS-AGENT-0302).
+let AGENT = '';
 const CLIENT = 'hold3028-client';
 const CLIENT_URN = 'urn:sts:client:' + CLIENT;
 const PAY = 'https://payroll.example/api';
@@ -400,8 +404,23 @@ function authzenOf(t) {
   log.debug('Leaving authzenOf().');
 }
 
+function register(t) {
+  log.debug('Entering register().');
+  ldap.createUser('hold3028-alice', { invent: false, attributes: {
+    cn: 'Agent Owner', sn: 'Owner' } });
+  const made = agents.act('create', { owner: 'hold3028-alice',
+    sponsor: 'hold3028-alice', purpose: 'hold3028-alice agent' }, 'the-admin');
+  const id = made && made.agent ? made.agent.id : '';
+  const on = agents.act('activate', { id: id }, 'the-admin');
+  AGENT = 'cn=' + id + ',ou=agents,' + BASE;
+  t.check(on && on.ok === true && agents.lifecycleOf(AGENT) === 'active',
+    'fixture: the agent is registered and active', JSON.stringify(on));
+  log.debug('Leaving register().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
+  register(t);
   const server = serverOf();
   noAgent(t, server);
   const relationship = openGrant(t);

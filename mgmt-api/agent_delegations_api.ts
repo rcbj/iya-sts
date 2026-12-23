@@ -51,6 +51,8 @@ interface AgentDelegationsApiDeps {
   // The engine, lazily: requiring it while this module loads would
   // ask the slot before a composition root had a chance to install.
   loadDelegations(): Json;
+  // The register, lazily for the same reason.
+  loadAgents(): Json;
 }
 
 const NEEDS_WRITE = 'This operation needs admin:write.';
@@ -97,6 +99,9 @@ class AgentDelegationsApi {
       verifyOwnJws: helpers.verifyOwnJws,
       loadDelegations: function (): Json {
         return require('../common/agent_delegations');
+      },
+      loadAgents: function (): Json {
+        return require('../common/agents');
       }
     };
   }
@@ -364,11 +369,18 @@ class AgentDelegationsApi {
     const engine = this.deps.loadDelegations();
     let result: Json = null;
     if (action === 'grant') {
-      result = engine.grant(body);
+      // The register's door, not the engine's: it refuses a restricted
+      // delegator and an agent that is not active, and it sends the
+      // delegation-created signal.
+      result = this.deps.loadAgents().delegate(body);
     } else if (action === 'suspend') {
       result = engine.suspend(this.relationshipId(body));
     } else if (action === 'resume') {
-      result = engine.resume(this.relationshipId(body));
+      const id = this.relationshipId(body);
+      const row = engine.read(id);
+      result = (row && row.ok === true ?
+        this.deps.loadAgents().partiesRefusal(row.relationship) : null) ||
+        engine.resume(id);
     } else if (action === 'revoke') {
       result = engine.revoke(this.relationshipId(body));
     }

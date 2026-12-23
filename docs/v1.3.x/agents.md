@@ -62,6 +62,17 @@ activated. After that activation the stored lifecycle is active and a
 reader sees it as expired until the expiry is changed or the agent is
 suspended.
 
+**Only an active or restricted agent is issued anything.** The lifecycle is
+read each time a token is issued, for the agent and for every agent above it
+on its delegation chain, so an agent whose expiry passes stops at that
+moment. A delegation cannot be granted to or by an agent that is suspended,
+expired, revoked or terminated, and one that names such an agent cannot be
+resumed. A pending agent may be given a delegation before it is activated.
+
+An agent that authenticates as its own OAuth client needs a live delegation
+whatever `actor_token` it sends. An `actor_token` that names anyone but that
+agent is refused.
+
 Revoke and terminate keep the entry. They do not delete it.
 
 Suspending the agent suspends each credential that is active. Expiring

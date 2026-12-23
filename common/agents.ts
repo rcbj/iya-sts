@@ -295,6 +295,11 @@ const NOT_ACTIVE = 'That credential cannot be activated while the ' +
 const CRED_ACT = 'That credential act is not allowed from the ' +
   'credential\'s current state.';
 
+const AGENT_NOT_ACTIVE = 'That agent is not active.';
+
+// More hops than any delegation's depth allows, so a loop ends.
+const CHAIN_MAX = 64;
+
 const CANNOT_DELEGATE =
   'A restricted agent cannot delegate further.';
 
@@ -3716,11 +3721,99 @@ class Agents {
   }
 
   /**
-   * Grants a delegation unless the delegator is a restricted agent.
-   * Grant has no hook, so the refusal is here, before grant is
-   * called. A missing agent is left to grant. A delegator that is
-   * not an agent is forwarded. Grant's own refusal is returned as
-   * grant returned it.
+   * The lifecycle a reader sees for the agent this party names, now.
+   *
+   * @param party - a delegator, a delegate, or an agent id as a urn or DN
+   * @returns the effective lifecycle, `missing` when the text names an
+   *   agent the register does not hold, or '' when it names no agent
+   */
+  lifecycleOf(party: unknown): string {
+    const { log } = this.deps;
+    log.debug("Entering Agents.lifecycleOf().");
+    const delegations = require('./agent_delegations');
+    const named = delegations.AgentDelegations.party(party);
+    let out = '';
+    if (named && named.kind === 'agent') {
+      const identity = String(named.identity || '');
+      const id = identity.indexOf('agent:') === 0 ?
+        identity.slice('agent:'.length) : '';
+      const held = id ? this.one(id) : null;
+      out = held ? this.effective(held.lifecycle, held.expiresAt,
+        Date.now()) : 'missing';
+    }
+    log.debug("Leaving Agents.lifecycleOf(). " + (out || 'No agent.'));
+    return out;
+  }
+
+  /**
+   * Whether an agent party may not hold a delegation. A pending agent may
+   * be given one before it is activated; it is issued nothing until then.
+   *
+   * @param form - what names `delegator` and `delegate`
+   * @returns the refusal, or null
+   */
+  partiesRefusal(form: Json): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering Agents.partiesRefusal().");
+    const self = this;
+    const stopped = [form.delegator, form.delegate].some(
+      function (party: unknown): boolean {
+        const now = self.lifecycleOf(party);
+        return !!now && ['pending', 'active', 'restricted'].indexOf(now) < 0;
+      });
+    const out = stopped ? this.refuse('STS-AGENT-0302', AGENT_NOT_ACTIVE) : null;
+    log.debug("Leaving Agents.partiesRefusal(). " + stopped);
+    return out;
+  }
+
+  /**
+   * Whether anything may be issued for this agent on this relationship.
+   *
+   * ASKED AT EVERY ISSUANCE, because time expires an agent with no act to
+   * cascade from: its relationships stay stored as active. The agent and
+   * every agent above it on the chain must be active or restricted now. A
+   * restricted agent still acts; it cannot delegate further. A chain that
+   * cannot be read to its root is refused.
+   *
+   * @param agentId - the agent, as a urn or a DN
+   * @param relationship - the relationship the issuance rests on
+   * @returns the refusal, or null
+   */
+  issuanceRefusal(agentId: unknown, relationship: Json): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering Agents.issuanceRefusal().");
+    const delegations = require('./agent_delegations');
+    const self = this;
+    const live = function (party: unknown): boolean {
+      const now = self.lifecycleOf(party);
+      return now === 'active' || now === 'restricted';
+    };
+    let ok = live(agentId);
+    let row = relationship;
+    let hops = 0;
+    while (ok && row) {
+      hops += 1;
+      ok = hops <= CHAIN_MAX && (!self.lifecycleOf(row.delegator) ||
+        live(row.delegator));
+      if (ok && row.parent) {
+        const above = delegations.read(String(row.parent));
+        row = above && above.ok === true ? above.relationship : null;
+        ok = !!row;
+      } else {
+        row = null;
+      }
+    }
+    const out = ok ? null : this.refuse('STS-AGENT-0302', AGENT_NOT_ACTIVE);
+    log.debug("Leaving Agents.issuanceRefusal(). " + ok);
+    return out;
+  }
+
+  /**
+   * Grants a delegation unless the delegator is a restricted agent, or
+   * either party is an agent that may not hold one. Grant has no hook,
+   * so the refusal is here, before grant is called. A party that is not
+   * an agent is forwarded. Grant's own refusal is returned as grant
+   * returned it.
    *
    * @param body - the grant
    * @returns the relationship, or a refusal
@@ -3740,17 +3833,16 @@ class Agents {
       return refused;
     }
     const form = body && typeof body === 'object' ? body : {};
-    const party = delegations.AgentDelegations.party(form.delegator);
-    if (party && party.kind === 'agent') {
-      const identity = String(party.identity || '');
-      const id = identity.indexOf('agent:') === 0 ?
-        identity.slice('agent:'.length) : '';
-      const held = id ? this.one(id) : null;
-      if (held && held.lifecycle === 'restricted') {
-        const refused = this.refuse('STS-AGENT-0160', CANNOT_DELEGATE);
-        log.debug("Leaving Agents.delegate(). Restricted.");
-        return refused;
-      }
+    const from = this.lifecycleOf(form.delegator);
+    if (from === 'restricted') {
+      const refused = this.refuse('STS-AGENT-0160', CANNOT_DELEGATE);
+      log.debug("Leaving Agents.delegate(). Restricted.");
+      return refused;
+    }
+    const stopped = this.partiesRefusal(form);
+    if (stopped) {
+      log.debug("Leaving Agents.delegate(). Not active.");
+      return stopped;
     }
     const granted = delegations.grant(form);
     if (granted && granted.ok === true && granted.relationship &&
@@ -4170,6 +4262,9 @@ export = {
   person: slot.forward('person'),
   recordDigest: slot.forward('recordDigest'),
   delegate: slot.forward('delegate'),
+  lifecycleOf: slot.forward('lifecycleOf'),
+  partiesRefusal: slot.forward('partiesRefusal'),
+  issuanceRefusal: slot.forward('issuanceRefusal'),
   oauthClientBlock: slot.forward('oauthClientBlock'),
   agentForOauthClient: slot.forward('agentForOauthClient'),
   sponsorChanged: slot.forward('sponsorChanged'),

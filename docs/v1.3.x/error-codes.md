@@ -5513,6 +5513,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0299` | The lab does not start a container (#3028). | — |
 | `STS-AGENT-0300` | The workload-evidence link could not be mailed (#3028). | — |
 | `STS-AGENT-0301` | Name the correlation (#3028). | — |
+| `STS-AGENT-0302` | An agent of the exchange or of its delegation chain is not active: it is pending, suspended, expired, revoked, terminated or not in the register (#3028). | — |
 
 ## STS-HWTOKEN
 

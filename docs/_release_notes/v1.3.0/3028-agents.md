@@ -32,3 +32,8 @@ about an agent names that chain. A token about a person keeps the act the
 request already produced, and a SAML assertion about a person still names
 the RST delegates. A GNAP derived token's `act` is still the
 resource server that derived it. The chain does not grant anything.
+
+Only an active or restricted agent is issued a token, and the same is asked
+of every agent above it on its delegation chain. An agent that authenticates
+as its own OAuth client needs a live delegation whatever `actor_token` it
+sends.

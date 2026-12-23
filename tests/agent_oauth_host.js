@@ -25,6 +25,8 @@
 delete process.env.CONFIG_FILE;
 
 const oauth2 = require('../oauth-oidc/oauth2');
+const agents = require('../common/agents');
+const ldap = require('../ldap/ldap_server');
 const hosts = require('../common/agent_hosts');
 const exchange = require('../oauth-oidc/agent_exchange');
 const workload = require('../oauth-oidc/agent_workload_grant');
@@ -36,7 +38,9 @@ const log = require('bunyan').createLogger({
 
 const BASE = 'dc=example,dc=com';
 const PERSON = 'uid=oauth-host-ada,ou=users,' + BASE;
-const AGENT = 'cn=oauth-host-bot,ou=agents,' + BASE;
+// Registered by register(): an agent the register does not hold, or that
+// is not active, is issued nothing (STS-AGENT-0302).
+let AGENT = '';
 const CLIENT = 'oauth-host-3028';
 const HOST = 'host-oauth-3028';
 const EVIL = 'evil';
@@ -600,8 +604,23 @@ function faultClosed(t, server) {
   log.debug('Leaving faultClosed().');
 }
 
+function register(t) {
+  log.debug('Entering register().');
+  ldap.createUser('oauth-host-ada', { invent: false, attributes: {
+    cn: 'Agent Owner', sn: 'Owner' } });
+  const made = agents.act('create', { owner: 'oauth-host-ada',
+    sponsor: 'oauth-host-ada', purpose: 'oauth-host-ada agent' }, 'the-admin');
+  const id = made && made.agent ? made.agent.id : '';
+  const on = agents.act('activate', { id: id }, 'the-admin');
+  AGENT = 'cn=' + id + ',ou=agents,' + BASE;
+  t.check(on && on.ok === true && agents.lifecycleOf(AGENT) === 'active',
+    'fixture: the agent is registered and active', JSON.stringify(on));
+  log.debug('Leaving register().');
+}
+
 function run(t) {
   log.debug('Entering run().');
+  register(t);
   const previousHost = hosts.hostForClient;
   const previousEvaluate = exchange.evaluate;
   const previousIssue = workload.issue;

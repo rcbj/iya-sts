@@ -188,7 +188,7 @@ class AgentExchange {
   }
 
   /**
-   * The hold gate on a would-be agent issuance.
+   * The hold and the lifecycle gate on a would-be agent issuance.
    *
    * A refusal, and a call that names no agent, are returned as the
    * projection decided them. Only an acceptance that names an agent
@@ -206,7 +206,11 @@ class AgentExchange {
     if (answer && answer.ok === true && answer.applies === true) {
       const presenter = this.presenterOf(norm);
       if (presenter) {
-        const held = this.holdOf(presenter, hostId);
+        // The lifecycle is after the hold, and both must pass. It is read
+        // here because every protocol's projection leaves through here.
+        const held = this.holdOf(presenter, hostId) ||
+          require('../common/agents').issuanceRefusal(presenter,
+            norm.relationship) as Answer | null;
         if (held) {
           out = this.note(held, norm, presenter);
         }

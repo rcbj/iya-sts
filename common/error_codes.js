@@ -26331,6 +26331,11 @@ const CODES = [
   { code: 'STS-AGENT-0301',
     summary: 'Name the correlation (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0302',
+    summary: 'An agent of the exchange or of its delegation chain is not ' +
+      'active: it is pending, suspended, expired, revoked, terminated or ' +
+      'not in the register (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

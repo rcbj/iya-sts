@@ -4,6 +4,7 @@
 import "./management.tsp";
 import "./console.tsp";
 import "./account.tsp";
+import "./agent_portal.tsp";
 import "./authn.tsp";
 import "./report.tsp";
 import "./gnap.tsp";

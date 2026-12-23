@@ -9134,6 +9134,10 @@ class OAuth2Server {
       } else {
         held = this.agentGrantHold(agentId, hostId);
       }
+      if (!held) {
+        held = require('../common/agents').issuanceRefusal(agentId,
+          relationship);
+      }
       if (held) {
         const refused = this.agentGrantRefused(held);
         log.debug("Leaving OAuth2Server.applyAgentGrant(). Held.");
