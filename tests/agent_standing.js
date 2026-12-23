@@ -8,10 +8,10 @@
 // ===========================================================================
 // THE STANDING APPROVAL OF AN ACTION THAT REPEATS (#3028, section 13).
 //
-// The register, with rows of its own, a clock and a policy this file sets.
-// The run counter is the real one.
+// The register, with rows and a clock of its own. The policies, the engine
+// and the run counter are the real ones (`tools/agent_standing_kit.js`).
 //
-//   A  the policy decides whether there is one, and bounds its schedule
+//   A  the policies decide whether there is one, and bound its schedule
 //   B  the activity is what is hashed: no session and no transaction id, and
 //      every other field. Each detail is fixed, a ceiling, or free
 //   C  the approved transaction is run 1; the last run proceeds and the next
@@ -29,6 +29,7 @@ delete process.env.CONFIG_FILE;
 
 const errorCodes = require('../common/error_codes');
 const standing = require('../common/agent_standing');
+const kit = require('./tools/agent_standing_kit');
 
 const log = require('bunyan').createLogger({ name: 'agent_standing',
   level: process.env.LOG_LEVEL || 'info' });
@@ -37,30 +38,22 @@ const Standing = standing.constructor;
 const DAY = 24 * 60 * 60 * 1000;
 const AGENT = 'urn:uuid:77777777-7777-4777-8777-777777777777';
 const ALICE = 'uid=stand-alice,ou=users,dc=example,dc=com';
-const ON = { standing: true, personChooses: true, administratorChooses: true,
-             maxDays: 90, maxRuns: 100, endOnNewError: true,
-             endAtRisk: 'HIGH' };
 
 function world(policy) {
   log.debug('Entering world().');
   const w = { now: Date.parse('2026-01-01T00:00:00Z'), rows: [],
-              policy: Object.assign({}, ON, policy || {}) };
-  w.deps = {
+              risk: 'LOW',
+              policy: Object.assign({}, kit.CHOOSING, policy || {}) };
+  w.deps = Object.assign(kit.deps(w), {
     now: function () {
       return w.now;
-    },
-    policy: function () {
-      if (w.policy === 'unreadable') {
-        throw new Error('no directory');
-      }
-      return w.policy;
     },
     audit: function () {
       return { record: function (row) {
         w.rows.push(row);
       } };
     }
-  };
+  });
   w.store = Standing.localStore();
   w.engine = new Standing(Object.assign({ store: w.store }, w.deps));
   // Another node: rows of its own, and the same counters.
@@ -135,6 +128,57 @@ async function takes(engine, id, times) {
   });
 }
 
+// A Permit is worth what it says beside it.
+function advised(t) {
+  log.debug('Entering advised().');
+  const w = world();
+  const id = give(w).id;
+  // Changes the advice of the rule that permits.
+  const saying = function (change) {
+    log.debug('Entering saying().');
+    w.policy = function (model) {
+      const rule = model.rules[model.rules.length - 1];
+      rule.advice = change(rule.advice);
+      return model;
+    };
+    log.debug('Leaving saying().');
+  };
+  const value = function (days, runs) {
+    log.debug('Entering value().');
+    log.debug('Leaving value().');
+    return function (advice) {
+      advice[0].assignments[0].expression.lexical = days;
+      advice[0].assignments[0].expression.value = days;
+      advice[0].assignments[0].expression.dataType =
+        'http://www.w3.org/2001/XMLSchema#string';
+      advice[0].assignments[1].expression.lexical = runs;
+      advice[0].assignments[1].expression.value = runs;
+      advice[0].assignments[1].expression.dataType =
+        'http://www.w3.org/2001/XMLSchema#string';
+      return advice;
+    };
+  };
+  saying(value('30', '9'));
+  t.check((w.engine.offer(asking()) || {}).runs === 9,
+    'A. the limits are what the Permit says',
+  JSON.stringify(w.engine.offer(asking())));
+  [['nothing', function () {
+    return [];
+  }], ['no number', value('30', 'many')], ['no days', value('', '9')],
+   ['a part of one', value('30', '1.5')], ['zero', value('0', '9')],
+   ['more days than there may be', value('367', '9')],
+   ['more runs than there may be', value('30', '1001')]]
+    .forEach(function (one) {
+      saying(one[1]);
+      t.check(w.engine.offer(asking()) === null &&
+        errorCodes.codeOf(w.engine.terms(asking(), {})) ===
+          'STS-AGENT-0201',
+      'A. a Permit that says ' + one[0] + ' offers nothing');
+    });
+  log.debug('Leaving advised().');
+  return id;
+}
+
 function policyCases(t) {
   log.debug('Entering policyCases().');
   const w = world();
@@ -156,19 +200,32 @@ function policyCases(t) {
   });
   t.check(w.engine.terms(asking(), { days: 30, runs: 4 }).days === 30,
     'A. a shorter one is taken');
-  w.policy.personChooses = false;
+  w.policy.personChooses = 'no';
   t.equal(code({ days: 30 }), 'STS-AGENT-0506',
     'A. nobody chooses where the policy does not let them');
   t.equal(w.engine.terms(asking(), {}).ok, true,
     'A. who may still give one with the policy\'s own limits');
-  w.policy.standing = false;
-  t.equal(code({}), 'STS-AGENT-0201', 'A. off: none is given');
-  t.equal(w.engine.offer(AGENT), null, 'A. and none is offered');
-  w.policy = 'unreadable';
-  t.equal(code({}), 'STS-AGENT-0201', 'A. a policy nobody can read is off');
+  const kept = w.policy;
+  w.policy = null;
+  t.equal(code({}), 'STS-AGENT-0201', 'A. no policy: none is given');
+  t.equal(w.engine.offer(asking()), null, 'A. and none is offered');
+  w.policy = kept;
+  t.check(JSON.stringify(w.engine.offer(asking())) ===
+    JSON.stringify({ days: 90, runs: 100, choose: false }),
+  'A. only the policy put back, one is', JSON.stringify(
+    w.engine.offer(asking())));
+  w.realm = { deniedOperations: 'pay' };
+  t.equal(w.engine.offer(asking()), null,
+    'A. the realm\'s own policy has to permit it too');
+  w.realm = null;
+  w.unreadable = true;
+  t.equal(w.engine.offer(asking()), null,
+    'A. nor is one offered while a register cannot be read');
+  w.unreadable = false;
   t.equal(errorCodes.codeOf(new Standing({ store: Standing.localStore() })
     .terms(asking(), {})), 'STS-AGENT-0201',
   'A. and so is every realm that changed nothing');
+  advised(t);
   const full = world();
   for (let i = 0; i < Standing.ACTIVE_CAP; i += 1) {
     give(full);
@@ -199,15 +256,19 @@ async function activityCases(t) {
       'admin'] },
     audience: { audiences: ['https://other.example'] },
     delegation: { relationshipId: 'rel-2' },
-    agent: { agentId: AGENT.replace(/7$/, '8') },
-    risk: { risk: '' } };
+    agent: { agentId: AGENT.replace(/7$/, '8') } };
   for (const name of Object.keys(others)) {
     t.equal(await w.engine.covering(another(others[name])), '',
       'B. another ' + name + ' is not');
   }
-  w.policy.standing = false;
+  w.risk = '';
   t.equal(await w.engine.covering(another()), '',
-    'B. nor is anything once the policy is off');
+    'B. nor is one at a risk nobody knows');
+  w.risk = 'LOW';
+  t.equal(await w.engine.covering(another()), id, 'B. which ended nothing');
+  w.policy = null;
+  t.equal(await w.engine.covering(another()), '',
+    'B. nor is anything once the policy is gone');
   t.equal((await w.engine.take(id)).ok, false,
     'B. which gives no run either');
   log.debug('Leaving activityCases().');
@@ -269,23 +330,26 @@ async function limitCases(t) {
 async function runCases(t) {
   log.debug('Entering runCases().');
   const w = world();
-  const id = give(w).id;
+  const id = give(w, { runs: 10 }).id;
   const there = w.node();
-  const got = (await takes(w.engine, id, 60))
-    .concat(await takes(there.engine, id, 60)).sort(function (a, b) {
+  const got = (await takes(w.engine, id, 9))
+    .concat(await takes(there.engine, id, 9)).sort(function (a, b) {
       return a - b;
     });
-  t.check(got.length === 99 && got[0] === 2 && got[98] === 100 &&
-    new Set(got).size === 99, 'C. 120 at two nodes: runs 2 to 100, each once',
+  t.check(got.length === 9 && got[0] === 2 && got[8] === 10 &&
+    new Set(got).size === 9, 'C. 18 at two nodes: runs 2 to 10, each once',
   got.length + ': ' + got[0] + ' to ' + got[got.length - 1]);
   t.equal(await w.engine.covering(another()) === id &&
     (await w.engine.take(id)).ok, false,
-  'C. the 101st payment is not covered');
+  'C. the 11th payment is not covered');
   const low = world();
   const other = give(low, { runs: 10 }).id;
-  low.policy.maxRuns = 3;
+  low.policy.maxRuns = '3';
   t.equal((await takes(low.engine, other, 6)).length, 2,
     'C. a policy made tighter since holds');
+  low.policy.maxRuns = '100';
+  t.equal((await takes(low.engine, other, 1)).join(), '4',
+    'C. and what it refused used up no run');
   log.debug('Leaving runCases().');
 }
 
@@ -300,25 +364,29 @@ async function endCases(t) {
   t.equal(w.engine.get(id).reason, 'date', 'D. which is what it says');
   w = world();
   id = give(w).id;
-  w.policy.maxDays = 2;
+  w.policy.maxDays = '2';
   w.now += 2 * DAY;
   t.equal(await w.engine.covering(another()), '',
     'D. nor after a day the policy allows no more');
 
   w = world();
   id = give(w).id;
-  t.equal(await w.engine.covering(another({ risk: 'MEDIUM' })), id,
+  w.risk = 'MEDIUM';
+  t.equal(await w.engine.covering(another()), id,
     'D. MEDIUM does not end it');
-  t.equal(await w.engine.covering(another({ risk: 'HIGH' })), '',
-    'D. HIGH covers nothing');
+  w.risk = 'HIGH';
+  t.equal(await w.engine.covering(another()), '', 'D. HIGH covers nothing');
+  w.risk = 'LOW';
   t.check(w.engine.get(id).state === 'ended' &&
     w.engine.get(id).reason === 'risk' &&
     await w.engine.covering(another()) === '',
   'D. and ends it for the next one too', JSON.stringify(w.engine.get(id)));
   w = world({ endAtRisk: 'MEDIUM' });
   give(w);
-  t.equal(await w.engine.covering(another({ risk: 'MEDIUM' })), '',
+  w.risk = 'MEDIUM';
+  t.equal(await w.engine.covering(another()), '',
     'D. a policy can end it at MEDIUM');
+  w.risk = 'LOW';
   t.equal(await w.engine.covering(another()), '', 'D. for good');
 
   w = world();
@@ -338,7 +406,7 @@ async function endCases(t) {
       return row.action === 'agent.standing.ended' &&
         row.errorCode === 'STS-AGENT-0210';
     }), 'D. and the audit log says so');
-  w = world({ endOnNewError: false });
+  w = world({ endOnNewError: 'no' });
   give(w);
   t.equal(await w.engine.noteError('rel-1', 'STS-AGENT-0106'), 0,
     'D. unless the policy says that it does not');
@@ -368,8 +436,6 @@ async function revokeCases(t) {
   const other = give(down).id;
   const cut = new Standing(Object.assign({}, down.deps, { store: down.store,
     counters: { advance: function () {
-      return Promise.resolve({ ok: false, reason: 'store' });
-    }, next: function () {
       return Promise.resolve({ ok: false, reason: 'store' });
     } } }));
   t.equal((await cut.take(other, asking())).reason, 'store',
@@ -420,7 +486,7 @@ function shortenCases(t) {
   t.check(done.ok && done.standing.maxRuns === 10 && done.standing.endsAt ===
     new Date(w.now + 7 * DAY).toISOString(), 'G. shorter is done, and the ' +
     'rest stays', JSON.stringify(done));
-  w.policy.administratorChooses = false;
+  w.policy.administratorChooses = 'no';
   t.equal(code({ days: 6 }), 'STS-AGENT-0506',
     'G. not where the policy lets no administrator choose');
   log.debug('Leaving shortenCases().');

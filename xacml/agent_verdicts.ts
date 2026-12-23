@@ -609,7 +609,7 @@ class AgentVerdicts {
           out.dropped.push({ question: one, reason: 'policy',
                              code: said.code, why: said.why });
         } else {
-          out.advice.push(...said.advice);
+          out.advice.push(...(said.advice || []));
         }
         return said.permit;
       });
