@@ -215,12 +215,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "One node has no lead to give up.",
     ),
     (
-        "bins/sts-runtime/src/trust.rs|HeldKeys for NotYet",
-        "holds_signing_key",
-        "UNTIL FILLED: a pinned certificate of this service's own is not \
-         noticed as its own.",
-    ),
-    (
         "crates/sts-audit/src/export/mod.rs|SecretBox for NoSealing",
         "seal open",
         "An error, in a type of its own.",
@@ -563,7 +557,7 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-oauth/src/clients.rs|trait Clients",
-        "allowed_response_modes_of allowed_scopes_of holds_permission \
+        "sighting allowed_response_modes_of allowed_scopes_of holds_permission \
          permission_defined_by permission_row permission_of is_client_id \
          registered_target seeded setting_for declared_audiences \
          registered_by global_consents_of global_withdrawals_of ciba_mode_of \
