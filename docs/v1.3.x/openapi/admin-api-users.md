@@ -1085,6 +1085,7 @@ Scope: `admin:read`.
 | `(shape 2).page.mfa.devices.devices[].complianceChange` | object |  |  |
 | `(shape 2).page.mfa.devices.devices[].complianceChange.actor` | string |  |  |
 | `(shape 2).page.mfa.devices.devices[].complianceChange.at` | string, or number, or null |  |  |
+| `(shape 2).page.mfa.devices.devices[].complianceChange.beforeCompromise` | string |  |  |
 | `(shape 2).page.mfa.devices.devices[].complianceChange.compliance` | string |  |  |
 | `(shape 2).page.mfa.devices.devices[].complianceChange.level` | string |  |  |
 | `(shape 2).page.mfa.devices.devices[].complianceChange.previous` | string, or null |  |  |
@@ -1126,6 +1127,7 @@ Scope: `admin:read`.
 | `(shape 2).page.mfa.devices.devices[].riskChange` | object |  |  |
 | `(shape 2).page.mfa.devices.devices[].riskChange.actor` | string |  |  |
 | `(shape 2).page.mfa.devices.devices[].riskChange.at` | string, or number, or null |  |  |
+| `(shape 2).page.mfa.devices.devices[].riskChange.beforeCompromise` | string |  |  |
 | `(shape 2).page.mfa.devices.devices[].riskChange.compliance` | string |  |  |
 | `(shape 2).page.mfa.devices.devices[].riskChange.level` | string |  |  |
 | `(shape 2).page.mfa.devices.devices[].riskChange.previous` | string, or null |  |  |
@@ -1138,6 +1140,7 @@ Scope: `admin:read`.
 | `(shape 2).page.mfa.devices.devices[].statusChange` | object |  |  |
 | `(shape 2).page.mfa.devices.devices[].statusChange.actor` | string |  |  |
 | `(shape 2).page.mfa.devices.devices[].statusChange.at` | string, or number, or null |  |  |
+| `(shape 2).page.mfa.devices.devices[].statusChange.beforeCompromise` | string |  |  |
 | `(shape 2).page.mfa.devices.devices[].statusChange.compliance` | string |  |  |
 | `(shape 2).page.mfa.devices.devices[].statusChange.level` | string |  |  |
 | `(shape 2).page.mfa.devices.devices[].statusChange.previous` | string, or null |  |  |
@@ -3314,6 +3317,7 @@ Scope: `admin:read`.
 | `devices[].complianceChange` | object |  |  |
 | `devices[].complianceChange.actor` | string |  |  |
 | `devices[].complianceChange.at` | string, or number, or null |  |  |
+| `devices[].complianceChange.beforeCompromise` | string |  |  |
 | `devices[].complianceChange.compliance` | string |  |  |
 | `devices[].complianceChange.level` | string |  |  |
 | `devices[].complianceChange.previous` | string, or null |  |  |
@@ -3373,6 +3377,7 @@ Scope: `admin:read`.
 | `devices[].riskChange` | object |  |  |
 | `devices[].riskChange.actor` | string |  |  |
 | `devices[].riskChange.at` | string, or number, or null |  |  |
+| `devices[].riskChange.beforeCompromise` | string |  |  |
 | `devices[].riskChange.compliance` | string |  |  |
 | `devices[].riskChange.level` | string |  |  |
 | `devices[].riskChange.previous` | string, or null |  |  |
@@ -3385,6 +3390,7 @@ Scope: `admin:read`.
 | `devices[].statusChange` | object |  |  |
 | `devices[].statusChange.actor` | string |  |  |
 | `devices[].statusChange.at` | string, or number, or null |  |  |
+| `devices[].statusChange.beforeCompromise` | string |  |  |
 | `devices[].statusChange.compliance` | string |  |  |
 | `devices[].statusChange.level` | string |  |  |
 | `devices[].statusChange.previous` | string, or null |  |  |

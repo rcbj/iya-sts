@@ -210,7 +210,7 @@ namespace IyaSts.Api.Common;
 
 @hoisted union BooleanOrNumeric {boolean, numeric}
 
-@js(#{ `additionalProperties`:false, `properties`:#{ `status`:#{`type`:"string"}, `compliance`:#{`type`:"string"}, `level`:#{`type`:"string"}, `previous`:#{`type`:#["string","null"]}, `at`:#{ `oneOf`:#[#{`type`:"null"},#{`anyOf`:#[#{`type`:"string"},#{`type`:"number"}]}] }, `source`:#{`type`:"string"}, `actor`:#{`type`:"string"}, `reason`:#{`type`:"string"} }, `$types`:#["object","null"] }) @hoisted model NullableObject57 {}
+@js(#{ `additionalProperties`:false, `properties`:#{ `status`:#{`type`:"string"}, `compliance`:#{`type`:"string"}, `level`:#{`type`:"string"}, `previous`:#{`type`:#["string","null"]}, `at`:#{ `oneOf`:#[#{`type`:"null"},#{`anyOf`:#[#{`type`:"string"},#{`type`:"number"}]}] }, `source`:#{`type`:"string"}, `actor`:#{`type`:"string"}, `reason`:#{`type`:"string"}, `beforeCompromise`:#{`type`:"string"} }, `$types`:#["object","null"] }) @hoisted model NullableObject57 {}
 
 @js(#{ `additionalProperties`:false, `properties`:#{ `generation`:#{`type`:"number"}, `issuedAt`:#{`type`:"string"}, `browser`:#{`type`:"string"}, `secondFactorAt`:#{`type`:"string"} }, `$types`:#["object","null"] }) @hoisted model NullableObject58 {}
 

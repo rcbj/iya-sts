@@ -421,9 +421,15 @@ class Truststores {
         break;
       }
       case 'device-vendors':
-        pems = ders(pki.deviceAttestationAnchors('androidKeyAttestation', '')
-          .anchors).concat(ders(pki.deviceAttestationAnchors('appleAppAttest',
-            '').anchors));
+        // Asked for one platform's statements, it holds that platform's roots:
+        // Google's root vouches for nothing Apple attests.
+        pems = [['android', 'androidKeyAttestation'],
+                ['apple', 'appleAppAttest']].filter(function (one) {
+          return !context || !context.variant || context.variant === one[0];
+        }).reduce(function (all: any[], one) {
+          return all.concat(ders(pki.deviceAttestationAnchors(one[1], '')
+            .anchors));
+        }, []);
         break;
       case 'cloud-attestation':
         pems = ders(pki.azureImdsRoots());
