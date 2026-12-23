@@ -422,11 +422,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "A surface built without gates; the runtime installs `RealmChooser`.",
     ),
     (
-        "crates/sts-logout/src/wiring.rs|FrontChannelPort for Unported",
-        "notifications_for render frame_origins_of",
-        "UNTIL FILLED: no front-channel notice at a sign-out.",
-    ),
-    (
         "crates/sts-logout/src/wiring.rs|BackchannelPort for Unported",
         "plan dispatch deliveries_for summarize render",
         "UNTIL FILLED: no back-channel notice at a sign-out.",
@@ -507,6 +502,7 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "crates/sts-oauth/src/clients.rs|trait Clients",
         "sighting allowed_response_modes_of allowed_scopes_of holds_permission \
          permission_defined_by permission_row permission_of is_client_id \
+         native_sso_group \
          registered_target seeded setting_for declared_audiences \
          registered_by global_consents_of global_withdrawals_of ciba_mode_of \
          registered_client_name",
@@ -525,9 +521,8 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-oauth/src/logout_endpoint.rs|trait LogoutChannels",
-        "deliveries_for render_deliveries notifications_for \
-         render_notifications content_security_policy_for",
-        "a default: UNTIL FILLED: no notice is drawn or sent at a sign-out.",
+        "deliveries_for render_deliveries",
+        "a default: UNTIL FILLED: no back-channel notice at a sign-out.",
     ),
     (
         "crates/sts-oauth/src/secret_limit.rs|SharedWindows for Unshared",

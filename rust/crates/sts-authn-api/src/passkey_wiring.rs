@@ -95,6 +95,20 @@ impl PasskeyProfiles {
         self.registry.base_dn_of(&found)
     }
 
+    /// `deviceBoundRequiredOf()`'s profile: whether the one selected for an
+    /// application asks for a session bound to a key its browser holds.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn device_bound_required(&self, application: &str) -> bool {
+        let profiles = PasskeyPolicy::new(Ports {
+            directory: self,
+            applications: self,
+            env: self,
+        });
+        let realm = sts_core::realm::current_id();
+        let name = profiles.selection_for(&realm, "", application);
+        profiles.read(&realm, Some(&name))["deviceBoundRequired"] == true
+    }
+
     /// The authentication policy kind over the stored entries.
     #[tracing::instrument(level = "trace", skip_all)]
     pub(crate) fn authn(&self) -> AuthnPolicy<'_> {

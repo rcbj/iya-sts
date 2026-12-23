@@ -226,6 +226,18 @@ impl AdminFamilies {
         })
     }
 
+    /// The certificate authority, once it is open.
+    /// A hot path, so it carries no span (the logging rule's exemption).
+    pub(crate) fn authority(&self) -> Option<&Arc<Authority>> {
+        self.authority.get()
+    }
+
+    /// The enrollment families, once they are.
+    /// A hot path, so it carries no span (the logging rule's exemption).
+    pub(crate) fn enroll(&self) -> Option<&Arc<sts_enroll::wiring::Families>> {
+        self.enroll.get()
+    }
+
     fn stored_certificates(
         &self,
     ) -> Option<stored_certificates::StoredCertificates<'_>> {

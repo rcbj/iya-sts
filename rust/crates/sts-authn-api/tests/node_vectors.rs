@@ -82,6 +82,7 @@ fn build(version: &str) -> Built {
     let stack = SignInStack::declare(RuntimeParts {
         backchannel: None,
         devices: None,
+        binding: None,
         gate: Arc::new(gate::Gate::Everybody),
         transactions: sts_transactions::Transactions::new(
             sts_transactions::Parts::alone(settings.clone()),

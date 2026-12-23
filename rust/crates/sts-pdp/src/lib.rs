@@ -20,6 +20,7 @@ pub mod js;
 pub mod passkey_rules;
 pub mod pattern_safety;
 pub mod pip;
+pub mod pip_query;
 pub mod ports;
 pub mod reactions;
 pub mod request;

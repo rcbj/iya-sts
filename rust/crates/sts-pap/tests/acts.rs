@@ -13,6 +13,11 @@ use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
+use sts_core::mode::Mode;
+use sts_core::realm::{RealmEnvironment, RealmRegistry};
+use sts_core::realm_lifecycle::RealmLifecycle;
+use sts_core::realm_store::StoreHandles;
+use sts_core::settings::Settings;
 use sts_pap::admin::PolicyAdmin;
 use sts_pap::monitor::{Facts, Monitor};
 use sts_pap::{alfa, templates};
@@ -207,9 +212,76 @@ fn a_document_nested_without_end_is_refused() {
     assert!(on_a_worker(|| alfa::parse(&parens).is_err()));
 }
 
+struct Env;
+
+impl RealmEnvironment for Env {
+    fn enabled(&self) -> bool {
+        true
+    }
+    fn path_segment(&self) -> String {
+        "realm".to_string()
+    }
+    fn global_domain(&self) -> String {
+        "example.com".to_string()
+    }
+    fn reserved(&self) -> Vec<String> {
+        Vec::new()
+    }
+    fn est_labels(&self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+fn monitor(others: Vec<Json>) -> Monitor {
+    let settings = Arc::new(Settings::new(Json::Null, Default::default()));
+    let lifecycle = RealmLifecycle::new(
+        Arc::new(RealmRegistry::new(Arc::new(Env))),
+        settings.clone(),
+        Arc::new(Mode::new(settings)),
+    );
+    let others = move |_: &str, id: &str| match id {
+        "access" => others.clone(),
+        _ => Vec::new(),
+    };
+    Monitor::declare(&lifecycle, &StoreHandles::new(), Arc::new(others))
+}
+
+fn no_facts(remote: &[Json]) -> Facts<'_> {
+    Facts {
+        policies: json!({}),
+        remote,
+        enabled: true,
+        remote_peps_enabled: true,
+        realm: json!({}),
+    }
+}
+
+#[test]
+fn counts_made_at_once_and_at_other_nodes_are_all_counted() {
+    let elsewhere = json!({ "decisions": 5, "allowed": 5, "permit": 5,
+                            "lastAt": "2999-01-01T00:00:00.000Z",
+                            "lastDecision": "Permit", "lastAllowed": true });
+    let monitor = monitor(vec![elsewhere, Json::Null]);
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                for _ in 0..100 {
+                    monitor.record(REALM, "access", "Deny", false);
+                }
+            });
+        }
+    });
+    let of = monitor.snapshot(REALM, &no_facts(&[]));
+    let rows = of["rows"].as_array().unwrap();
+    let access = rows.iter().find(|row| row["id"] == "access").unwrap();
+    assert_eq!(access["decisions"], 805);
+    assert_eq!(access["refused"], 800);
+    assert_eq!(access["lastDecision"], "Permit");
+}
+
 #[test]
 fn every_total_adds_up() {
-    let monitor = Monitor::new();
+    let monitor = monitor(Vec::new());
     for (asker, decision, allowed) in [
         ("access", "Permit", true),
         ("access", "Deny", false),
@@ -221,16 +293,7 @@ fn every_total_adds_up() {
     }
     let remote = [json!({ "name": "pep-1", "decisions": 5, "allowed": 3,
                           "refused": 2, "enabled": true })];
-    let of = monitor.snapshot(
-        REALM,
-        &Facts {
-            policies: json!({}),
-            remote: &remote,
-            enabled: true,
-            remote_peps_enabled: true,
-            realm: json!({}),
-        },
-    );
+    let of = monitor.snapshot(REALM, &no_facts(&remote));
     assert_eq!(
         of["decisions"]["here"],
         json!({ "decisions": 4, "allowed": 1, "refused": 2, "unenforced": 1,

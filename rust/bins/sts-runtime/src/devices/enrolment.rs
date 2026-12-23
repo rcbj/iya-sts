@@ -312,6 +312,7 @@ impl Register {
         };
         let most = self.settings.value_of("devices.maxChallenges").as_int();
         let most = usize::try_from(most).unwrap_or(1).max(1);
+        let counters = self.counters.get().cloned();
         unit::after_commit(move || {
             let rows = rows.in_realm(&realm::current_id());
             if rows.len() <= most {
@@ -319,8 +320,12 @@ impl Register {
             }
             let mut all = rows.entries();
             all.sort_by_key(|(_, row)| row["issuedAt"].as_i64().unwrap_or(0));
-            for (key, _) in all.iter().take(all.len() - most) {
+            let over = all.len() - most;
+            for (key, _) in all.iter().take(over) {
                 rows.delete(key);
+            }
+            if let Some(counters) = counters {
+                counters.challenges.evicted(over);
             }
         });
     }

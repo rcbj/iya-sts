@@ -501,29 +501,6 @@ pub struct Unported {
     pub settings: Arc<Settings>,
 }
 
-impl FrontChannelPort for Unported {
-    // What rides on the session is read from it, so the row says so.
-    fn clients_of(&self, session: &Value) -> Vec<Value> {
-        session
-            .get("oidcClients")
-            .and_then(Value::as_object)
-            .map(|o| o.keys().map(|k| json!(k)).collect())
-            .unwrap_or_default()
-    }
-
-    fn notifications_for(&self, _session: &Value, _issuer: &str) -> Vec<Value> {
-        Vec::new()
-    }
-
-    fn render(&self, _notifications: &[Value]) -> String {
-        String::new()
-    }
-
-    fn frame_origins_of(&self, _notifications: &[Value]) -> Vec<String> {
-        Vec::new()
-    }
-}
-
 impl BackchannelPort for Unported {
     fn mark(&self) -> Value {
         Value::Null
