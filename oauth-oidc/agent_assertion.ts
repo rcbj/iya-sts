@@ -24,9 +24,8 @@
 //     nothing in another issuer's mouth, wherever the assertion puts it.
 //   * AN AGENT'S OWN CLIENT NEVER PRESENTS ONE: the policies are asked, and
 //     their boundary lets an agent act for nobody by client credentials
-//     only. What an agent may do for a
-//     person who signed in elsewhere is an ID-JAG's, whose subject is not
-//     matched to a local person by name.
+//     only. What an agent may do for a person who signed in elsewhere is
+//     an ID-JAG's, whose subject is not matched to a local person by name.
 //
 // The two are asked at the JWT and the SAML bearer grants and of both tokens
 // of an RFC 8693 exchange. A register that cannot answer is a refusal.
