@@ -33,7 +33,7 @@
 //! (SSF, RISC, the identity register, mail verification), which goes to the
 //! [`DirectoryObserver`] as a [`DirectoryNotice`] instead.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use sts_core::errors::{codes, ErrorCode};
 use sts_ldap::filter::Filter;
@@ -52,8 +52,7 @@ use crate::ports::{
     Clock, CryptoUuids, DefaultPersonRules, DirectoryAuthority,
     DirectoryJournal, DirectoryMode, DirectoryNotice, DirectoryObserver,
     DirectorySettings, FixedMode, FixedSettings, NoAuthority, NoJournal,
-    NoObserver, NoRegisters, PersonRules, RegisterCascade, SystemClock,
-    UuidSource,
+    NoObserver, Owed, PersonRules, SystemClock, Told, UuidSource,
 };
 use crate::protected::ProtectedFields;
 use crate::read_policy::{
@@ -350,7 +349,10 @@ pub struct Directory {
     journal: Arc<dyn DirectoryJournal>,
     authority: Arc<dyn DirectoryAuthority>,
     rules: Arc<dyn PersonRules>,
-    registers: Arc<dyn RegisterCascade>,
+    /// What the registers must hear, kept until [`Directory::act`] lets
+    /// the directory go; `None` where nobody listens.
+    told: Option<Vec<Told>>,
+    acting: bool,
     observer: Arc<dyn DirectoryObserver>,
     sasl_external: bool,
 }
@@ -535,7 +537,8 @@ impl Directory {
             journal: Arc::new(NoJournal),
             authority: Arc::new(NoAuthority),
             rules: Arc::new(DefaultPersonRules),
-            registers: Arc::new(NoRegisters),
+            told: None,
+            acting: false,
             observer: Arc::new(NoObserver),
             sasl_external: false,
         }
@@ -619,14 +622,43 @@ impl Directory {
         self
     }
 
-    /// The registers a delete or a rename reaches.
+    /// A directory whose deletes and renames reach the role and application
+    /// registers: it is written through [`Directory::act`] from here on.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn with_registers(
-        mut self,
-        registers: Arc<dyn RegisterCascade>,
-    ) -> Self {
-        self.registers = registers;
+    pub fn telling_registers(mut self) -> Self {
+        self.told = Some(Vec::new());
         self
+    }
+
+    /// Works on a shared directory, and answers what the work said to the
+    /// registers. They read the same directory, so they can be told only
+    /// once it is let go, and here it is: [`Owed`] has no other maker.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn act<R>(
+        shared: &Mutex<Directory>,
+        work: impl FnOnce(&mut Directory) -> R,
+    ) -> (R, Owed) {
+        let mut tree = shared.lock().unwrap_or_else(PoisonError::into_inner);
+        tree.acting = true;
+        let out = work(&mut tree);
+        tree.acting = false;
+        let told = tree.told.as_mut().map(std::mem::take);
+        drop(tree);
+        (out, Owed(told.unwrap_or_default()))
+    }
+
+    // A hot path (once per entry of a batch delete), so it carries no span.
+    fn tell(&mut self, told: Told) {
+        let Some(kept) = self.told.as_mut() else {
+            return;
+        };
+        // What is told outside an act would wait for somebody else's.
+        debug_assert!(
+            self.acting,
+            "a directory that tells the registers is written in \
+             Directory::act: {told:?}"
+        );
+        kept.push(told);
     }
 
     /// Where the notices go.
@@ -695,7 +727,7 @@ impl Directory {
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn forget(&mut self, realm: &str, dn: &str) {
         if let Some(tree) = self.realms.iter_mut().find(|t| t.id == realm) {
-            tree.entries.shift_remove(&normalize_dn(Some(dn)));
+            tree.entries.remove(&normalize_dn(Some(dn)));
         }
     }
 
@@ -1068,17 +1100,27 @@ impl Directory {
     // A HOT PATH: asked once per entry of a batch delete, so no span.
     /// `isBootstrapAdministratorEntry()`: the realm's bootstrap
     /// administrator — by name in the default realm, and in any other only
-    /// where the seeding marked the entry.
+    /// where the seeding marked the entry. The name is the configured one,
+    /// or the one product mode makes where that is a default (#1447,
+    /// `admin-` and sixteen hexadecimal digits), which only the seeding's
+    /// mark tells from a person of such a name.
     pub fn is_bootstrap_administrator(&self, r: usize, entry: &Entry) -> bool {
         let wanted = self.settings.bootstrap_username().trim().to_lowercase();
         let flagged = entry
             .values("stsbootstrapadministrator")
             .iter()
             .any(|v| v.to_uppercase() == "TRUE");
-        !wanted.is_empty()
-            && (r == 0 || flagged)
-            && self.is_person_dn(r, &entry.dn)
-            && Self::username_of_dn(&entry.dn).to_lowercase() == wanted
+        if !(r == 0 || flagged) || !self.is_person_dn(r, &entry.dn) {
+            return false;
+        }
+        let name = Self::username_of_dn(&entry.dn).to_lowercase();
+        let made = || {
+            name.strip_prefix("admin-").is_some_and(|digest| {
+                digest.len() == 16
+                    && digest.bytes().all(|b| b.is_ascii_hexdigit())
+            })
+        };
+        (!wanted.is_empty() && name == wanted) || (flagged && made())
     }
 
     fn is_service_account(attributes: &Attributes) -> bool {
@@ -1268,7 +1310,7 @@ impl Directory {
         via: &str,
     ) -> Option<Entry> {
         let key = normalize_dn(Some(dn));
-        let removed = self.realms.get_mut(r)?.entries.shift_remove(&key)?;
+        let removed = self.realms.get_mut(r)?.entries.remove(&key)?;
         self.touched(r, &key);
         self.follow_removal(r, &removed);
         self.observer.notice(DirectoryNotice::Removed {
@@ -2962,7 +3004,7 @@ Administrator of the realm"
             .group_rule(r, &stored.dn, &stored.attributes)
             .is_empty();
         let key = normalize_dn(Some(&stored.dn));
-        self.realms[r].entries.shift_remove(&key);
+        self.realms[r].entries.remove(&key);
         self.touched(r, &key);
         if !person {
             self.follow_removal(r, &stored);
@@ -2974,19 +3016,19 @@ Administrator of the realm"
         if person {
             // `removePersonEntry()`.
             self.forget_group_memberships(r, &stored.dn, "an LDAP delete");
-            self.registers.forget_member(
-                &self.realms[r].id,
-                "users",
-                &Self::username_of_dn(&stored.dn),
-            );
+            self.tell(Told::Gone {
+                realm: self.realms[r].id.clone(),
+                kind: "users",
+                name: Self::username_of_dn(&stored.dn),
+            });
             self.rewrite_owner_references(r, &stored.dn, "", "an LDAP delete");
         } else {
             if group {
-                self.registers.forget_member(
-                    &self.realms[r].id,
-                    "groups",
-                    stored.first("cn").unwrap_or(""),
-                );
+                self.tell(Told::Gone {
+                    realm: self.realms[r].id.clone(),
+                    kind: "groups",
+                    name: stored.first("cn").unwrap_or("").to_string(),
+                });
                 self.rewrite_owner_references(
                     r,
                     &stored.dn,
@@ -3114,7 +3156,7 @@ administrator, and a rename would delete that account under another name",
         };
         let group_cn_before = stored.first("cn").unwrap_or("").to_string();
         let old_key = normalize_dn(Some(&stored.dn));
-        self.realms[r].entries.shift_remove(&old_key);
+        self.realms[r].entries.remove(&old_key);
         let mut moved = stored.clone();
         moved.dn = target.clone();
         if delete_old_rdn {
@@ -3170,21 +3212,21 @@ administrator, and a rename would delete that account under another name",
         };
         self.move_group_memberships(r, &dn, &target, &name_before, &name_after);
         if person && !name_before.is_empty() {
-            self.registers.rename_member(
-                &self.realms[r].id,
-                "users",
-                &name_before,
-                &name_after,
-            );
+            self.tell(Told::Renamed {
+                realm: self.realms[r].id.clone(),
+                kind: "users",
+                old: name_before,
+                new: name_after,
+            });
         } else if !self.group_rule(r, &moved.dn, &moved.attributes).is_empty()
             && !group_cn_before.is_empty()
         {
-            self.registers.rename_member(
-                &self.realms[r].id,
-                "groups",
-                &group_cn_before,
-                moved.first("cn").unwrap_or(""),
-            );
+            self.tell(Told::Renamed {
+                realm: self.realms[r].id.clone(),
+                kind: "groups",
+                old: group_cn_before,
+                new: moved.first("cn").unwrap_or("").to_string(),
+            });
         }
         if person
             || !self.group_rule(r, &moved.dn, &moved.attributes).is_empty()
@@ -3462,7 +3504,7 @@ for less with a filter, or raise ldap.sizeLimit"
         let mut found = tree.entries.holding(Field::Member, key);
         if let Some(rdn) = key.strip_suffix(&under_users) {
             found.extend(tree.entries.holding(Field::MemberUid, rdn));
-            found.sort_by_key(|(k, _)| tree.entries.get_index_of(*k));
+            found.sort_by_key(|(k, _)| tree.entries.place(k));
             found.dedup_by_key(|(k, _)| *k);
         }
         found
@@ -3777,8 +3819,12 @@ for less with a filter, or raise ldap.sizeLimit"
         if key.is_empty() || key == normalize_dn(Some(&to)) {
             return 0;
         }
-        self.registers
-            .rewrite_owner(&self.realms[r].id, old_dn, &to, origin);
+        self.tell(Told::Owner {
+            realm: self.realms[r].id.clone(),
+            old: old_dn.to_string(),
+            to: to.clone(),
+            origin: origin.to_string(),
+        });
         let names = |values: &[String]| {
             values.iter().any(|v| normalize_dn(Some(v)) == key)
         };

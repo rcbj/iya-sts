@@ -14,6 +14,7 @@ pub mod errors;
 pub mod log;
 pub mod mode;
 mod mtls_base;
+pub mod ordered;
 pub mod realm;
 pub mod realm_lifecycle;
 pub mod realm_store;

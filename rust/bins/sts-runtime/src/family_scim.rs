@@ -212,34 +212,35 @@ impl People {
         };
         let absent = || DeleteRefused::Absent(Some(codes::STS_LDAP_0013));
         let (stored, rows) = self.door().act(
-            |dir| {
-                let mut tree =
-                    dir.tree.lock().unwrap_or_else(PoisonError::into_inner);
-                let r = LiveDir::realm_index(&tree, &realm::current_id())
-                    .ok_or_else(absent)?;
-                let stored = located(&tree, r, id, person)
-                    .cloned()
-                    .ok_or_else(absent)?;
-                if read.is_some_and(|one| {
-                    one.dn != stored.dn || one.attributes != stored.attributes
-                }) {
-                    return Err(DeleteRefused::Changed);
-                }
-                // Every refusal, the entry, its memberships, and the groups
-                // and service accounts it owned (`Directory::delete()`), as
-                // the directory's own act.
-                let _own = ProtectedFields::enter_directory();
-                let out = tree.perform(&sts_directory::Request {
-                    dn: stored.dn.clone(),
-                    bound_dn: String::new(),
-                    encrypted: true,
-                    operation: sts_directory::Operation::Delete,
+            |_| {
+                let (gone, rows) = self.shared.registers.act(via, |tree| {
+                    let r = LiveDir::realm_index(tree, &realm::current_id())
+                        .ok_or_else(absent)?;
+                    let stored = located(tree, r, id, person)
+                        .cloned()
+                        .ok_or_else(absent)?;
+                    if read.is_some_and(|one| {
+                        one.dn != stored.dn
+                            || one.attributes != stored.attributes
+                    }) {
+                        return Err(DeleteRefused::Changed);
+                    }
+                    // Every refusal, the entry, its memberships, and the
+                    // groups and service accounts it owned
+                    // (`Directory::delete()`), as the directory's own act.
+                    let _own = ProtectedFields::enter_directory();
+                    let out = tree.perform(&sts_directory::Request {
+                        dn: stored.dn.clone(),
+                        bound_dn: String::new(),
+                        encrypted: true,
+                        operation: sts_directory::Operation::Delete,
+                    });
+                    match out.error {
+                        Some(e) => Err(delete_refusal(&stored.dn, e)),
+                        None => Ok(stored),
+                    }
                 });
-                if let Some(e) = out.error {
-                    return Err(delete_refusal(&stored.dn, e));
-                }
-                drop(tree);
-                Ok((stored, self.shared.registers.follow(via)))
+                Ok((gone?, rows))
             },
             || DeleteRefused::Changed,
         )?;

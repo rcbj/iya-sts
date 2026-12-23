@@ -120,6 +120,8 @@ pub struct Stack {
     pub audit: Arc<sts_audit::AuditLog>,
     /// Its two stores, read back into it once the store is open.
     pub audit_ring: Arc<sts_audit::store::StoreRing>,
+    /// Certificate trust and the one way out (`trust.rs`, `outbound/`).
+    pub trust: Arc<crate::trust::Trust>,
 }
 
 /// The change-log pull the read barrier waits on: `syncNow()`, a pull that
@@ -808,6 +810,23 @@ impl Stack {
         let root = sts_http::files::WebRoot::from_env();
         let version_info = sts_core::version::load(&root.0);
         let version = version_info.version.clone();
+        let trust =
+            Arc::new(crate::trust::Trust::declare(&crate::trust::TrustParts {
+                settings: &settings,
+                mode: &mode,
+                registry: &registry,
+                lifecycle: &lifecycle,
+                handles: &handles,
+                live: &directory,
+                index: &index,
+                persistence: &persistence,
+                audit: &audit,
+                caches: &caches,
+                version: &version,
+            }));
+        for job in trust.jobs() {
+            scheduler.register(job)?;
+        }
         let surfaces = sts_http::surfaces::SurfaceHost::build(
             settings.clone(),
             mode.clone(),
@@ -929,6 +948,7 @@ impl Stack {
         });
         let oauth =
             crate::oauth::OAuthStack::declare(crate::oauth::OAuthParts {
+                trust: trust.clone(),
                 audit: audit.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
@@ -1103,6 +1123,7 @@ impl Stack {
             families,
             audit,
             audit_ring,
+            trust,
         })
     }
 
@@ -1164,6 +1185,7 @@ impl Stack {
             .run(move || starting.start(&realm_ids))
             .await
             .map_err(|e| e.to_string())?;
+        self.trust.certificates_of(authority.clone());
         if self.pki.set(authority).is_err() {
             tracing::debug!("pki: the authority was already made.");
         }
@@ -1177,6 +1199,13 @@ impl Stack {
         }
         .check()
         .map_err(|r| format!("{}{}", tag(r.code), r.why))?;
+        // A store with nothing in it is given this service's own entries,
+        // and every realm its administrator, before anything is served.
+        self.signin
+            .api
+            .share_csrf(&self.persistence.cluster_secrets().text("csrf")?);
+        self.admin.first_start(&self.units).await?;
+        self.oauth.reload_directory();
         // The node joined at the store's cluster gate, before the restore.
         // The run rows the store gave back went through the run store's
         // reconcile as they were restored: each shown to the scheduler's
@@ -1235,9 +1264,11 @@ impl Stack {
                     claims: self.claims.clone(),
                     http: self.http.clone(),
                     crypto: self.threads.crypto.clone(),
+                    fields: self.trust.clone(),
                 },
                 authority.clone(),
             );
+            self.trust.enrolled_by(families.core.clone());
             // The families' acts on `/admin-api`, once they exist.
             self.admin.families.install(
                 authority.clone(),

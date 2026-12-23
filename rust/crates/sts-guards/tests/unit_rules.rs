@@ -43,6 +43,8 @@ use sts_guards::{is_service_code, listed, ratchet, SourceFile, Workspace};
 /// `file|kind`, once for each.
 const DEPARTS: &[&str] = &[
     "bins/sts-runtime/src/admin_identity.rs|independent",
+    "bins/sts-runtime/src/trust.rs|independent",
+    "bins/sts-runtime/src/trust.rs|independent",
     "crates/sts-audit/src/store.rs|independent",
     "crates/sts-core/src/settings.rs|later stands",
     "crates/sts-enroll/src/acme/store.rs|independent",

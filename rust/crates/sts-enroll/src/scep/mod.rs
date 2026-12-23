@@ -1000,6 +1000,19 @@ impl Scep {
         if let Err(r) = pki_message::verify_signer(message) {
             return failed(r.code, r.why, &r.fail_info);
         }
+        // Under paranoid PKI mode the signer's own fields are asked too. A
+        // first request's signer is self-signed, so there is no path here;
+        // a renewal's is `authenticate_presented_certificate()`'s.
+        let der = message.signer.as_ref().map(|s| s.der.as_slice());
+        if let Err((code, why)) =
+            self.core.d.fields.signer(der.unwrap_or_default())
+        {
+            return failed(
+                code,
+                format!("The signer's certificate is refused: {why}"),
+                &pki_message::fail_info("badMessageCheck"),
+            );
+        }
         let key_type = message
             .signer
             .as_ref()

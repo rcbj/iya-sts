@@ -33,14 +33,17 @@
 //! `roles.*` setting takes the realm's name for it, and is not made where
 //! the setting is empty or carries DN syntax (`STS-LDAP-0041`), as Node
 //! does. The default realm's Kerberos trust and trust-anchor container are
-//! the default realm's alone and are not in the table.
+//! the default realm's alone: the container is in the table's `default`,
+//! with the protocol debugger's application, and the trust is not (its keys
+//! are sealed, and `sts-kdc` has no writer of one yet).
 //!
 //! STEP 3'S SPECS ARE NODE'S `internalApplications()`, exported the same
 //! way, their URLs written against `@@BASE@@`: the base is
 //! `internalBaseUrl()`'s — `global.publicBaseUrl` with the realm's prefix,
 //! else this service's own `scheme://localhost:port` (the API resources
-//! adding the prefix to that). `@@ISSUED@@` is the instant in seconds and
-//! every `@@RANDOM@@` is `randomId(24)`. A hosted application's own
+//! adding the prefix to that), and `@@DEBUGGER@@` the debugger's own
+//! listener's. `@@ISSUED@@` is the instant in seconds, `@@EXPIRES@@` when a
+//! client secret made then expires, and every `@@RANDOM@@` is `randomId(24)`. A hosted application's own
 //! listener (`helpers.rebaseTo()`, `listeners.applications`) is not
 //! ported in this runtime, so every address is on the base.
 //!
@@ -112,23 +115,35 @@ fn unmarked(text: &str, base: &str, domain: &str) -> String {
         .replace("@@DC@@", dc)
 }
 
-// A spec's markers replaced: the base URL, the instant, the random ids.
-fn spec_of(value: &Json, base: &str, issued: i64) -> Json {
+/// What a spec's markers stand for.
+struct Filled<'a> {
+    base: &'a str,
+    debugger: &'a str,
+    issued: i64,
+    expires: i64,
+}
+
+// A spec's markers replaced: the base URLs, the instants, the random ids.
+fn spec_of(value: &Json, with: &Filled) -> Json {
     match value {
         Json::Array(a) => {
-            Json::Array(a.iter().map(|v| spec_of(v, base, issued)).collect())
+            Json::Array(a.iter().map(|v| spec_of(v, with)).collect())
         }
         Json::Object(o) => Json::Object(
             o.iter()
-                .map(|(k, v)| (k.clone(), spec_of(v, base, issued)))
+                .map(|(k, v)| (k.clone(), spec_of(v, with)))
                 .collect(),
         ),
-        Json::String(s) if s == "@@ISSUED@@" => json!(issued),
+        Json::String(s) if s == "@@ISSUED@@" => json!(with.issued),
+        Json::String(s) if s == "@@EXPIRES@@" => json!(with.expires),
         Json::String(s) if s == "@@RANDOM@@" => json!(
             // `randomId(24)`: 24 random bytes, base64url.
             sts_crypto::random::random_token(Some(192)).unwrap_or_default()
         ),
-        Json::String(s) => Json::String(s.replace("@@BASE@@", base)),
+        Json::String(s) => Json::String(
+            s.replace("@@BASE@@", with.base)
+                .replace("@@DEBUGGER@@", with.debugger),
+        ),
         other => other.clone(),
     }
 }
@@ -166,6 +181,15 @@ impl RealmBuilder {
         });
     }
 
+    // What only the default realm is given.
+    fn own(realm_id: &str, what: &str) -> Vec<Json> {
+        if realm_id != realm::DEFAULT_ID {
+            return Vec::new();
+        }
+        let rows = TABLE["default"][what].as_array();
+        rows.cloned().unwrap_or_default()
+    }
+
     // `seed()` and `populateVcAttributes()` (see the module comment).
     fn seed_directory(&self, realm_id: &str, one: &realm::Realm) -> usize {
         let product = self.mode.current() == "product";
@@ -174,6 +198,7 @@ impl RealmBuilder {
         .as_array()
         .cloned()
         .unwrap_or_default();
+        let own = Self::own(realm_id, "seed");
         let base = self.registry.base_dn_of(one);
         let domain = self.registry.domain_of(one);
         let mut tree =
@@ -182,7 +207,7 @@ impl RealmBuilder {
             return 0;
         };
         let mut seeded = 0;
-        for row in rows {
+        for row in rows.into_iter().chain(own) {
             let mut dn =
                 unmarked(row["dn"].as_str().unwrap_or(""), &base, &domain);
             let mut attributes: Vec<(String, Vec<String>)> = Vec::new();
@@ -236,7 +261,29 @@ impl RealmBuilder {
         seeded
     }
 
-    // `seedInternalApplications({ scope: 'every' })`.
+    // `debuggerBaseUrl()`.
+    fn debugger_base(&self) -> String {
+        let text = |key: &str| {
+            let v = self.settings.value_of(key);
+            v.as_str().trim().trim_end_matches('/').to_string()
+        };
+        let pinned = text("debugger.publicBaseUrl");
+        if !pinned.is_empty() {
+            return pinned;
+        }
+        format!(
+            "{}://localhost:{}",
+            if self.settings.value_of("global.https").as_bool() {
+                "https"
+            } else {
+                "http"
+            },
+            self.settings.value_of("debugger.port").as_int()
+        )
+    }
+
+    // `seedInternalApplications()`: with `{ scope: 'every' }` in any realm
+    // but the default one.
     fn seed_applications(&self, realm_id: &str, one: &realm::Realm) -> usize {
         if !self
             .settings
@@ -278,14 +325,36 @@ impl RealmBuilder {
         let specs = TABLE["applications"]
             .as_array()
             .cloned()
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .into_iter()
+            .chain(Self::own(realm_id, "applications"))
+            .collect::<Vec<Json>>();
+        let debugger = self.debugger_base();
+        let mut with = Filled {
+            base: "",
+            debugger: &debugger,
+            issued,
+            expires: self.apps.default_client_secret_expiry(issued),
+        };
+        // The PINNED secret is the default realm's alone (2026-09-14, #32):
+        // one secret opening every realm's management API would be one
+        // credential for every realm.
+        let secret = if realm_id == realm::DEFAULT_ID {
+            let set = self.settings.value_of("adminApi.clientSecret");
+            set.as_str().to_string()
+        } else {
+            String::new()
+        };
         let mut made = 0;
         for spec in &specs {
             let resource = spec["kinds"].as_array().is_some_and(|k| {
                 k.iter().any(|x| x == "oauth2-resource-server")
             });
-            let filled =
-                spec_of(spec, if resource { &api_base } else { &base }, issued);
+            with.base = if resource { &api_base } else { &base };
+            let mut filled = spec_of(spec, &with);
+            if !secret.is_empty() && filled["identifier"] == "sts-api-client" {
+                filled["registration"]["client_secret"] = json!(secret);
+            }
             if self.apps.seed_internal_application(&filled) {
                 made += 1;
             }
@@ -317,14 +386,37 @@ mod tests {
             .any(|r| r["dn"] == json!("uid=alice,ou=users,@@BASE@@")));
         let specs = TABLE["applications"].as_array().unwrap();
         assert!(specs.iter().any(|s| s["identifier"] == "sts-admin-console"));
+        // Nothing of the process it was exported from: an address of its
+        // own was once every client's redirect URI, and the instant its
+        // secret expired everybody's.
+        let own = TABLE["default"]["applications"].as_array().unwrap();
+        for spec in specs.iter().chain(own) {
+            let text = spec.to_string();
+            assert!(!text.contains("localhost"), "{text}");
+            let expires = &spec["registration"]["client_secret_expires_at"];
+            assert!(expires.is_null() || expires == "@@EXPIRES@@");
+        }
     }
 
     #[test]
     fn a_spec_is_filled_with_the_realms_values() {
         let spec = json!({ "registration": {
             "client_uri": "@@BASE@@/admin", "client_id_issued_at": "@@ISSUED@@",
+            "client_secret_expires_at": "@@EXPIRES@@",
+            "redirect_uris": ["@@DEBUGGER@@/_sts/callback"],
             "registration_access_token": "@@RANDOM@@" } });
-        let filled = spec_of(&spec, "https://x/realm/r", 7);
+        let filled = spec_of(
+            &spec,
+            &Filled {
+                base: "https://x/realm/r",
+                debugger: "https://d",
+                issued: 7,
+                expires: 9,
+            },
+        );
+        let of = &filled["registration"];
+        assert_eq!(of["client_secret_expires_at"], 9);
+        assert_eq!(of["redirect_uris"], json!(["https://d/_sts/callback"]));
         assert_eq!(
             filled["registration"]["client_uri"],
             "https://x/realm/r/admin"

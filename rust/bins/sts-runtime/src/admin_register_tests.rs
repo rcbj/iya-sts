@@ -12,7 +12,7 @@ use rp::PersonWriter as _;
 use sts_core::errors::{codes, ErrorCode};
 use sts_directory::ports::{DirectoryAuthority, Roles as Held};
 use sts_directory::{Operation, Request};
-use sts_registers::cascade::{Deferred, Registers};
+use sts_registers::cascade::Registers;
 use sts_registers::persona::Persona;
 use sts_registers::roles::Roles;
 
@@ -117,6 +117,14 @@ fn person(base: &str, name: &str) -> String {
     format!("uid={name},ou=users,{base}")
 }
 
+/// Whoever is bound to the directory may write it.
+fn everyone_may(dir: &LiveDir) {
+    let mut tree = dir.tree.lock().unwrap();
+    let base = tree.realms()[0].base.clone();
+    let held = std::mem::replace(&mut *tree, Directory::new(&base));
+    *tree = held.with_authority(Arc::new(Everyone));
+}
+
 fn owners_of(registers: &Registers) -> Json {
     let entry = registers.applications.read_application("c-one").unwrap();
     json!(entry.attributes.get("appOwner"))
@@ -126,23 +134,17 @@ fn owners_of(registers: &Registers) -> Json {
 fn a_person_gone_or_renamed_is_so_in_both_registers() {
     let (dir, registers, rows) = registers();
     let base = dir.with(|t| t.realms()[0].base.clone());
-    let kept = Arc::new(Deferred::default());
-    // The directory of an LDAP door: it tells the registers under its lock.
+    everyone_may(&dir);
     let act = |dn: String, operation: Operation| {
-        let mut tree = dir.tree.lock().unwrap();
-        let held = std::mem::replace(&mut *tree, Directory::new(&base));
-        *tree = held
-            .with_authority(Arc::new(Everyone))
-            .with_registers(kept.clone());
-        let done = tree.perform(&Request {
-            dn,
-            bound_dn: person(&base, "dora"),
-            encrypted: true,
-            operation,
+        let done = registers.act(&dir.tree, &dir.copy.registry, |tree| {
+            tree.perform(&Request {
+                dn,
+                bound_dn: person(&base, "dora"),
+                encrypted: true,
+                operation,
+            })
         });
         assert_eq!(done.error, None);
-        drop(tree);
-        kept.apply(&registers, &dir.copy.registry);
     };
     act(
         person(&base, "eve"),
@@ -323,4 +325,110 @@ fn an_invented_person_has_an_address() {
     let pat = signs_in("pat");
     assert_eq!(pat.values("l"), ["Lund"]);
     assert_eq!(pat.first("st"), Persona::for_name("pat")["region"].as_str());
+}
+
+/// A door that writes the directory itself, and so would settle nothing or
+/// settle it under the lock, is told at its first delete.
+#[test]
+#[should_panic(expected = "is written in Directory::act")]
+fn a_door_cannot_go_round_the_registers() {
+    let (dir, _registers, _rows) = registers();
+    everyone_may(&dir);
+    let base = dir.with(|t| t.realms()[0].base.clone());
+    let _done = dir.tree.lock().unwrap().perform(&Request {
+        dn: person(&base, "eve"),
+        bound_dn: person(&base, "dora"),
+        encrypted: true,
+        operation: Operation::Delete,
+    });
+}
+
+/// A delete and what the roles owe it are stored together or not at all: a
+/// process that stops between the two has stored neither.
+#[tokio::test]
+async fn a_delete_and_its_roles_are_one_change() {
+    let dir = std::env::temp_dir()
+        .join(format!("sts-register-unit-{}", std::process::id()));
+    let start = || async {
+        let settings = Settings::new(
+            json!({ "persistence": { "mode": "ldif", "dataDir": dir,
+                                     "atomicUnits": true } }),
+            std::collections::HashMap::new(),
+        );
+        let stack = crate::stack::Stack::build(Arc::new(settings)).unwrap();
+        stack.start().await.unwrap();
+        stack.admin.dir.reload();
+        everyone_may(&stack.admin.dir);
+        stack
+    };
+    type Seen = (bool, Vec<String>, Vec<String>);
+    let seen = |stack: &crate::stack::Stack| -> Seen {
+        let role = stack.admin.registers.roles.read("readers").unwrap();
+        let there = stack
+            .admin
+            .dir
+            .with(|t| t.existing_user_entry(0, "alice").is_some());
+        (there, role.users, role.owners)
+    };
+    let delete = |stack: &crate::stack::Stack| {
+        let base = stack.admin.dir.with(|t| t.realms()[0].base.clone());
+        let done = stack.admin.act(|tree| {
+            tree.perform(&Request {
+                dn: person(&base, "alice"),
+                bound_dn: person(&base, "bob"),
+                encrypted: true,
+                operation: Operation::Delete,
+            })
+        });
+        assert_eq!(done.error, None);
+        assert_eq!(seen(stack), (false, vec!["bob".into()], vec![]));
+    };
+
+    let first = start().await;
+    assert!(first.units.on());
+    let base = first.admin.dir.with(|t| t.realms()[0].base.clone());
+    let made = first.units.run(
+        "a role",
+        async {
+            let made = first.admin.registers.roles.write(
+                "readers",
+                &json!({ "users": ["alice", "bob"],
+                         "owners": [person(&base, "alice")] }),
+            );
+            assert!(made.is_ok(), "{:?}", made.answer);
+            first.admin.dir.write_back();
+        },
+        |_| true,
+    );
+    assert!(matches!(made.await, sts_core::unit::Ended::Committed(())));
+    let before = seen(&first);
+    assert!(before.0);
+    // The process stops with the act done and its unit not ended.
+    let stopped = first.units.run(
+        "a delete",
+        async {
+            delete(&first);
+            std::future::pending::<()>().await
+        },
+        |_| true,
+    );
+    let long = std::time::Duration::from_millis(100);
+    assert!(tokio::time::timeout(long, stopped).await.is_err());
+    first.admin.dir.reload();
+    assert_eq!(seen(&first), before, "neither is shown");
+    first.stop().await;
+
+    let second = start().await;
+    assert_eq!(seen(&second), before, "neither was stored");
+    let ended = second
+        .units
+        .run("a delete", async { delete(&second) }, |_| true)
+        .await;
+    assert!(matches!(ended, sts_core::unit::Ended::Committed(())));
+    second.stop().await;
+
+    let third = start().await;
+    assert_eq!(seen(&third), (false, vec!["bob".into()], vec![]));
+    third.stop().await;
+    std::fs::remove_dir_all(&dir).unwrap();
 }

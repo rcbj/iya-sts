@@ -475,10 +475,59 @@ trait `Family`. **Adding one is that file, a line in `family::declare()`, a
 write to the directory is ONE `Door::act()`: the closure looks (a name, a
 federated subject, what a caller compared), refuses, and only then writes; it
 runs again where another door wrote. Writes that stand or fall together are
-one `unit::savepoint_blocking()`. After `Directory::perform()` deletes or
-renames, the act calls `Registers::follow()` once the tree is unlocked. A port
-nothing implements refuses. Its console operations move to `Handler::Family`,
+one `unit::savepoint_blocking()`. A delete or a rename (`Directory::perform()`)
+is made in `Registers::act()`, inside the `Door::act()`. A port nothing
+implements refuses. Its console operations move to `Handler::Family`,
 and its sentences are exported from Node (`tests/tools/export-scim-surface.js`).
+
+### 4.4b Certificate trust, and the one way out
+
+Certificate trust is a service of the same kind, not a family. `sts-trust` is
+the library (truststores, purposes, revocation of foreign certificates, the
+door every certificate is judged at), and `sts-runtime/src/trust.rs` fills its
+ports with the runtime's directory, stores, audit log and authority.
+
+**There is ONE outbound door**, `sts-runtime/src/outbound/`, and a protocol
+family opens no socket of its own to a server somebody configured. Node's rules
+were hooks on a process-wide TLS module; here they are what a connection cannot
+be made without. Two dialers are older: `sts-core::secrets`, which reads the
+secret store before anything is built and stays, and
+`sts-audit::export::transport`, which no part of the runtime uses yet and which
+is to take this door when the export is wired. The rules are `sts-trust::outbound` and dial nothing:
+
+| Module | What it decides |
+|---|---|
+| `metadata`, `hosts` | whether a host may be dialled, and at which address. The address judged is the address dialled |
+| `policy` | a family's settings: whether it sends, over `http`, unverified, and against which anchors |
+| `profiles` | the TLS profile of the target |
+| `identity` | whether a certificate names the host asked for |
+
+The dialler does the rest: a place among the sockets, the deadline, the
+handshake, the server's certificate path at the trust door, one HTTP/1.1
+exchange with a bounded answer. **It follows no redirect.** A family takes it at
+one of three heights: `send()` for a request, `connect()` for a protocol of its
+own over a socket (LDAP, SMTP, syslog), and `secure()` for STARTTLS on one it
+has.
+
+**A port nothing fills yet refuses.** Trust in a SPIFFE domain with no bundle,
+an exception for this service's own key where no key is known, and a chain to
+an authority that is not made yet all answer no.
+
+**Who a TLS client certificate is** is answered once, in
+`sts-runtime/src/trust/clients.rs` (`Trust::client_of()`), from what the
+listener read off the connection, and OAuth's endpoints are handed the answer.
+Presented, verified and an identity are three questions. A certificate this
+service issued is an identity only where a realm's own TLS client or enrollment
+authority signed it, for clientAuth, naming one person or application of the
+realm asked in, and it authenticates that holder alone. What a client
+REGISTERED (a subject, a self-signed certificate) is put to the trust door
+through `CertificateDoor`, once the registration is known.
+
+**Two of its stores are outside every unit of work**: the count of refusals,
+since the request a refusal is counted in is the one undone, and
+`tls.presentedChains`, since what a handshake presented is a fact. A row of the
+second completes the chain of a resumed session or lowers it to unverified; it
+never verifies one.
 
 ### 4.5 Code style in Rust
 

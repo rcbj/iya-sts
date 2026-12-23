@@ -41,6 +41,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 mod bootstrap;
 
 pub use bootstrap::ConsoleClaim;
+#[path = "admin_first_start.rs"]
+mod first_start;
 #[path = "admin_groups.rs"]
 pub(crate) mod groups;
 #[path = "admin_identity.rs"]
@@ -758,13 +760,17 @@ impl rp::Mode for RegMode {
 }
 
 /// The bootstrap administrator's name (`common/bootstrap_name.ts`).
-struct Bootstrap(Arc<Settings>, Arc<Mode>);
+struct Bootstrap(
+    Arc<Settings>,
+    Arc<Mode>,
+    Arc<sts_store::cluster_secrets::ClusterSecrets>,
+);
 
 impl rp::BootstrapName for Bootstrap {
     /// `BootstrapName.current()`, in the ambient realm's mode: the roster
     /// counts the account the seeding makes (`admin-<hmac>` in product).
     fn current(&self) -> String {
-        bootstrap::bootstrap_name(&self.0, &self.1)
+        bootstrap::bootstrap_name(&self.0, &self.1, &self.2)
     }
 }
 
@@ -974,7 +980,11 @@ impl RosterRoles {
             Arc::new(RegSettings(self.settings.clone())),
             Arc::new(LogAudit(self.audit.clone())),
             self.mode.clone(),
-            Arc::new(Bootstrap(self.settings.clone(), self.mode.mode.clone())),
+            Arc::new(Bootstrap(
+                self.settings.clone(),
+                self.mode.mode.clone(),
+                self.dir.persistence.cluster_secrets(),
+            )),
             self.claims(realm_id),
         )
     }
@@ -2606,28 +2616,30 @@ impl Registers {
 }
 
 impl Registers {
-    /// Does what the directory told the registers of somebody a
-    /// [`Directory::perform`] deleted or renamed: the roles and applications
-    /// that named them. **In the same act, once the directory's lock is let
-    /// go**, since the registers take it; so it is written, or worked out
-    /// again, or rolled back with the delete. Answers the audit rows, for
-    /// when the act is kept: one that is worked out again has not happened.
-    #[tracing::instrument(level = "debug", skip(self))]
-    pub(crate) fn follow(&self, via: &str) -> Vec<Json> {
-        let rows = Arc::new(KeptRows {
+    /// Deletes or renames ([`Directory::perform`]), and has the roles and
+    /// applications that named them follow, in the caller's one act
+    /// (`Door::act`): so both are written, worked out again or rolled back
+    /// together. Answers the audit rows too, for when the act is kept: one
+    /// that is worked out again has not happened.
+    #[tracing::instrument(level = "debug", skip(self, work))]
+    pub(crate) fn act<R>(
+        &self,
+        via: &str,
+        work: impl FnOnce(&mut Directory) -> R,
+    ) -> (R, Vec<Json>) {
+        let kept = Arc::new(KeptRows {
             via: format!("(deleted by {via})"),
             rows: Mutex::default(),
         });
         let registers = sts_registers::cascade::Registers {
             roles: self.roles.clone(),
             applications: self.apps.clone(),
-            audit: rows.clone(),
+            audit: kept.clone(),
         };
-        let copy = &self.dir.copy;
-        copy.deferred.apply(&registers, &copy.registry);
-        drop(registers);
-        let mut rows = rows.rows.lock().unwrap_or_else(PoisonError::into_inner);
-        std::mem::take(&mut *rows)
+        let realms = &self.dir.copy.registry;
+        let out = registers.act(&self.dir.tree, realms, work);
+        let mut rows = kept.rows.lock().unwrap_or_else(PoisonError::into_inner);
+        (out, std::mem::take(&mut *rows))
     }
 }
 
@@ -2672,6 +2684,10 @@ pub struct AdminStack {
     account: Arc<sts_mgmt_api::account::AccountApi>,
     /// The families' acts, answered once the router hands them over.
     pub families: Arc<crate::admin_families::AdminFamilies>,
+    /// What a start finds missing.
+    first: first_start::FirstStart,
+    /// The roles and applications that name who is deleted or renamed.
+    registers: sts_registers::cascade::Registers,
 }
 
 impl AdminStack {
@@ -2770,7 +2786,20 @@ impl AdminStack {
             registry: parts.registry.clone(),
             roster: roster.clone(),
             credentials: parts.credentials.clone(),
+            secrets: parts.persistence.cluster_secrets(),
+            audit: parts.audit.clone(),
         });
+        let registers = sts_registers::cascade::Registers {
+            roles: roles.clone(),
+            applications: apps.clone(),
+            audit: Arc::new(LogAudit(parts.audit.clone())),
+        };
+        let first = first_start::FirstStart {
+            builder: builder.clone(),
+            seeder: seeder.clone(),
+            claims: parts.claims.clone(),
+            persistence: parts.persistence.clone(),
+        };
         // The claim the console's sign-in makes, over the registers'
         // directory (refilled where it has not been yet: no request here
         // has run since the start).
@@ -2938,8 +2967,33 @@ impl AdminStack {
             dir,
             account,
             families,
+            first,
+            registers,
             serial: Arc::new(tokio::sync::Mutex::new(())),
         })
+    }
+
+    /// THE DOOR A DELETE OR A RENAME OF AN ENTRY GOES THROUGH, SCIM's and
+    /// LDAP's: the work on the directory, then what the registers owe it,
+    /// then both into the live directory together. In a unit of work they
+    /// are stored together or not at all.
+    #[allow(dead_code)] // until those doors are served
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn act<R>(&self, work: impl FnOnce(&mut Directory) -> R) -> R {
+        let realms = &self.dir.copy.registry;
+        let out = self.registers.act(&self.dir.tree, realms, work);
+        self.dir.write_back();
+        out
+    }
+
+    /// Seeds what a start finds missing (`admin_first_start.rs`), once the
+    /// store is open and before anything is served.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn first_start(
+        &self,
+        units: &Arc<sts_core::unit::Units>,
+    ) -> Result<(), String> {
+        self.first.run(units).await
     }
 
     /// The router, every path under `/admin-api`: the registers' directory

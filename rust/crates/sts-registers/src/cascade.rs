@@ -8,17 +8,23 @@
 //!
 //! **AFTER THE DIRECTORY'S LOCK, NEVER UNDER IT.** The directory finds out
 //! while it is being written, and both registers read the same directory.
-//! So a door that has the directory in its own hands calls [`Registers`]
-//! once it has let go, and the directory itself, whose `with_registers()`
-//! is asked under the lock, is given [`Deferred`]: it keeps what it was
-//! told, and the door runs [`Deferred::apply`] in the same act.
+//! So a door writes through [`Registers::act`], which does the work, lets
+//! the directory go and settles what the work owes. `Directory::act` is
+//! the only maker of an [`Owed`], and a directory that tells its registers
+//! panics, in a debug build, when it is written any other way.
+//!
+//! **THE TWO ARE ONE CHANGE WHERE THE CALLER MAKES THEM ONE.** Both are
+//! writes of the same directory. In a unit of work
+//! (`persistence.atomicUnits`) they are stored together or not at all.
+//! Without units a process that stops in between can leave a role naming
+//! somebody who is gone, as Node can.
 
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use serde_json::json;
 use sts_core::realm::{self, RealmRegistry};
-use sts_directory::ports::RegisterCascade;
+use sts_directory::ports::{Owed, Told};
+use sts_directory::Directory;
 
 use crate::applications::ApplicationRegistry;
 use crate::port::Audit;
@@ -33,6 +39,47 @@ pub struct Registers {
 }
 
 impl Registers {
+    /// Works on a shared directory, then does to the registers what the
+    /// work owes them. The caller holds no lock on it.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn act<R>(
+        &self,
+        shared: &Mutex<Directory>,
+        realms: &RealmRegistry,
+        work: impl FnOnce(&mut Directory) -> R,
+    ) -> R {
+        let (out, owed) = Directory::act(shared, work);
+        self.settle(owed, realms);
+        out
+    }
+
+    /// What a write owes, each in its realm, in the order it was told.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn settle(&self, owed: Owed, realms: &RealmRegistry) {
+        for told in owed {
+            let (Told::Gone { realm: id, .. }
+            | Told::Renamed { realm: id, .. }
+            | Told::Owner { realm: id, .. }) = &told;
+            let Some(one) = realms.get(id) else {
+                // The realm went, and its registers with it.
+                continue;
+            };
+            realm::run_sync(one, || match &told {
+                Told::Gone { kind, name, .. } => {
+                    self.roles.forget_member(kind, name);
+                }
+                Told::Renamed { kind, old, new, .. } => {
+                    self.roles.rename_member(kind, old, new);
+                }
+                Told::Owner {
+                    old, to, origin, ..
+                } => {
+                    self.owner_moved(old, to, origin);
+                }
+            });
+        }
+    }
+
     fn row(&self, action: &str, target: &str, xacml: bool, detail: String) {
         let mut row = json!({ "action": action, "actor": "",
             "target": target, "channel": "internal", "detail": detail });
@@ -103,101 +150,5 @@ impl Registers {
                 ),
             );
         }
-    }
-}
-
-enum Told {
-    Gone {
-        kind: String,
-        name: String,
-    },
-    Renamed {
-        kind: String,
-        old: String,
-        new: String,
-    },
-    Owner {
-        old: String,
-        to: String,
-        origin: String,
-    },
-}
-
-/// What a directory was told under its lock, for after it.
-#[derive(Default)]
-pub struct Deferred(Mutex<VecDeque<(String, Told)>>);
-
-impl Deferred {
-    fn keep(&self, realm: &str, told: Told) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push_back((realm.to_string(), told));
-    }
-
-    /// Does what was kept, each in its realm, in the order it was told.
-    /// Two callers at once share the work; neither does a thing twice.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn apply(&self, registers: &Registers, realms: &RealmRegistry) {
-        loop {
-            // Let go before the registers write: they are told more.
-            let next = self
-                .0
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .pop_front();
-            let Some((id, told)) = next else {
-                return;
-            };
-            let Some(one) = realms.get(&id) else {
-                // The realm went, and its registers with it.
-                continue;
-            };
-            realm::run_sync(one, || match told {
-                Told::Gone { kind, name } => {
-                    registers.roles.forget_member(&kind, &name);
-                }
-                Told::Renamed { kind, old, new } => {
-                    registers.roles.rename_member(&kind, &old, &new);
-                }
-                Told::Owner { old, to, origin } => {
-                    registers.owner_moved(&old, &to, &origin);
-                }
-            });
-        }
-    }
-}
-
-// HOT PATHS, the three below: once per entry of a batch delete, so none
-// carries a span.
-impl RegisterCascade for Deferred {
-    fn forget_member(&self, realm: &str, kind: &str, name: &str) {
-        self.keep(
-            realm,
-            Told::Gone {
-                kind: kind.to_string(),
-                name: name.to_string(),
-            },
-        );
-    }
-    fn rename_member(&self, realm: &str, kind: &str, old: &str, new: &str) {
-        self.keep(
-            realm,
-            Told::Renamed {
-                kind: kind.to_string(),
-                old: old.to_string(),
-                new: new.to_string(),
-            },
-        );
-    }
-    fn rewrite_owner(&self, realm: &str, old: &str, to: &str, origin: &str) {
-        self.keep(
-            realm,
-            Told::Owner {
-                old: old.to_string(),
-                to: to.to_string(),
-                origin: origin.to_string(),
-            },
-        );
     }
 }

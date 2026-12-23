@@ -85,6 +85,9 @@ pub struct AuthnApi {
     pub signin: Arc<SignIn>,
     /// The `csrf` secret's text, as `clusterSecrets.get('csrf')` reads it.
     pub csrf_secret: String,
+    /// The one every node of the store agrees on, once it is open: a form
+    /// one node drew is posted to another.
+    pub shared_csrf: std::sync::OnceLock<String>,
     /// The build's version, for the document.
     pub version: String,
     /// `global.https`, for the step cookie.
@@ -206,6 +209,15 @@ fn id_fits(id: &str) -> bool {
 }
 
 impl AuthnApi {
+    /// The `csrf` secret every node of the store agrees on
+    /// (`cluster/cluster_secrets.ts`), once the store is open.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn share_csrf(&self, secret: &str) {
+        if self.shared_csrf.set(secret.to_string()).is_err() {
+            tracing::debug!("authn: the csrf secret was already shared.");
+        }
+    }
+
     /// Fills the sign-out's page operations (once; a second fill is
     /// ignored and logged).
     #[tracing::instrument(level = "debug", skip_all)]
@@ -366,7 +378,10 @@ impl AuthnApi {
     #[tracing::instrument(level = "trace", skip_all)]
     pub fn token_for(&self, id: &str) -> String {
         match sts_crypto::raw_sig::hmac_sha256(
-            self.csrf_secret.as_bytes(),
+            self.shared_csrf
+                .get()
+                .unwrap_or(&self.csrf_secret)
+                .as_bytes(),
             id.as_bytes(),
         ) {
             Ok(mac) => sts_crypto::b64::encode(&mac),

@@ -61,6 +61,8 @@ use sts_threads::crypto::{CryptoPool, PoolError};
 
 /// What the composition root hands [`OAuthStack::declare`].
 pub struct OAuthParts {
+    /// Who a request's TLS client certificate is (RFC 8705).
+    pub trust: Arc<crate::trust::Trust>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
@@ -93,6 +95,7 @@ pub struct OAuthParts {
 
 /// The authorization server, built.
 pub struct OAuthStack {
+    trust: Arc<crate::trust::Trust>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
@@ -1194,6 +1197,7 @@ impl OAuthStack {
             channels: Arc::new(sts_oauth::logout_endpoint::NoChannels),
         });
         Arc::new(OAuthStack {
+            trust: parts.trust,
             copy: crate::live_copy::LiveCopy::new(
                 settings.clone(),
                 parts.registry.clone(),
@@ -1835,6 +1839,7 @@ impl OAuthStack {
         self.reload_directory();
         self.ensure_keys().await;
         let (base, headers, address, body) = self.arrived(&http, &request);
+        let peer = self.trust.client_of(connection_of(&request)).await;
         let ask = AuthorizeAsk {
             method: "POST".into(),
             content_type: header_of(&headers, "content-type"),
@@ -1879,7 +1884,7 @@ impl OAuthStack {
                     &ask,
                     &self.tokens,
                     &authorization,
-                    None,
+                    peer,
                     dpop.as_deref(),
                 )),
             )
@@ -1939,7 +1944,9 @@ impl OAuthStack {
             content_type: header_of(&headers, "content-type"),
             body,
             token_in_query,
-            peer_der: None,
+            peer_der: connection_of(&request)
+                .and_then(|c| c.tls)
+                .and_then(|tls| tls.peer_chain.into_iter().next()),
         };
         fn sendable<T: Send>(t: T) -> T {
             t
@@ -1957,13 +1964,14 @@ impl OAuthStack {
         self.reload_directory();
         self.ensure_keys().await;
         let (base, headers, address, body) = self.arrived(&http, &request);
+        let peer = self.trust.client_of(connection_of(&request)).await;
         let ask = sts_oauth::introspection::EndpointAsk {
             base,
             address,
             body,
             authorization: header_of(&headers, "authorization"),
             accept: header_of(&headers, "accept"),
-            peer: None,
+            peer,
         };
         fn sendable<T: Send>(t: T) -> T {
             t
@@ -1986,13 +1994,14 @@ impl OAuthStack {
         self.reload_directory();
         self.ensure_keys().await;
         let (base, headers, address, body) = self.arrived(&http, &request);
+        let peer = self.trust.client_of(connection_of(&request)).await;
         let ask = sts_oauth::introspection::EndpointAsk {
             base,
             address,
             body,
             authorization: header_of(&headers, "authorization"),
             accept: header_of(&headers, "accept"),
-            peer: None,
+            peer,
         };
         fn sendable<T: Send>(t: T) -> T {
             t
@@ -2011,6 +2020,7 @@ impl OAuthStack {
         self.reload_directory();
         self.ensure_keys().await;
         let (base, headers, address, body) = self.arrived(&http, &request);
+        let peer = self.trust.client_of(connection_of(&request)).await;
         let htu = format!("{}/oauth2/device_authorization", base);
         let dpop = headers
             .get("dpop")
@@ -2022,7 +2032,7 @@ impl OAuthStack {
             body,
             authorization: header_of(&headers, "authorization"),
             accept: header_of(&headers, "accept"),
-            peer: None,
+            peer,
         };
         fn sendable<T: Send>(t: T) -> T {
             t
@@ -2043,6 +2053,7 @@ impl OAuthStack {
         self.reload_directory();
         self.ensure_keys().await;
         let (base, headers, address, body) = self.arrived(&http, &request);
+        let peer = self.trust.client_of(connection_of(&request)).await;
         let ask = TokenAsk {
             base: base.clone(),
             address,
@@ -2053,6 +2064,7 @@ impl OAuthStack {
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_string),
             htu: format!("{}/oauth2/token", base),
+            peer,
             ..TokenAsk::default()
         };
         fn sendable<T: Send>(t: T) -> T {
@@ -2261,6 +2273,11 @@ impl OAuthStack {
 }
 
 /// `parMethodNotAllowed()`: 405, `Allow: POST`.
+/// The connection a request arrived on, as its listener described it.
+fn connection_of(request: &AxumRequest) -> Option<sts_tls::ConnectionFacts> {
+    request.extensions().get().cloned()
+}
+
 async fn par_method_not_allowed() -> Response {
     let mut a = sts_oauth::answer::Answer::refusal(
         sts_core::errors::codes::STS_OAUTH_0401,

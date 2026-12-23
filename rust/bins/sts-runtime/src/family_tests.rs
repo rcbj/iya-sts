@@ -85,6 +85,12 @@ fn number(e: &StoredEntry, name: &str) -> usize {
     e.first(name).unwrap().parse().unwrap()
 }
 
+// `sn` of this file's role among those of the realm.
+fn sn_of_one(rows: &[StoredEntry]) -> usize {
+    let one = rows.iter().find(|e| e.first("cn") == Some("one"));
+    number(one.unwrap(), "sn")
+}
+
 // `sn` one higher in the copy, from what the copy holds.
 fn one_more(dir: &LiveDir, key: &str) -> usize {
     let mut tree = dir.tree();
@@ -214,16 +220,16 @@ async fn an_act_that_refuses_writes_nothing() {
 async fn what_is_not_committed_is_not_kept() {
     let world = world(true).await;
     let dir = world.registers.dir.clone();
-    let sn = |rows: &[StoredEntry]| number(&rows[0], "sn");
+
     world.door.refresh();
     let (first, rows) = dir.container(REALM, "roles").unwrap();
-    assert_eq!((first.is_some(), sn(&rows)), (true, 0));
+    assert_eq!((first.is_some(), sn_of_one(&rows)), (true, 0));
     let seen = dir.clone();
     let kept = world.operation(false, move |door, key| {
         door.act(|dir| Ok::<_, ()>(one_more(dir, key)), || ())
             .unwrap();
         let (kept_as, rows) = seen.container(REALM, "roles").unwrap();
-        assert_eq!((kept_as, number(&rows[0], "sn")), (None, 1));
+        assert_eq!((kept_as, sn_of_one(&rows)), (None, 1));
         // A savepoint of it that fails takes back its own act alone.
         let failed: Result<(), ()> = unit::savepoint_blocking(
             &tokio::runtime::Handle::current(),
@@ -235,12 +241,12 @@ async fn what_is_not_committed_is_not_kept() {
         assert!(failed.is_err());
         door.refresh();
         let (_, rows) = seen.container(REALM, "roles").unwrap();
-        assert_eq!(number(&rows[0], "sn"), 1);
+        assert_eq!(sn_of_one(&rows), 1);
     });
     assert!(!kept.await);
     world.door.refresh();
     let (again, rows) = dir.container(REALM, "roles").unwrap();
-    assert_eq!((again, sn(&rows)), (first, 0));
+    assert_eq!((again, sn_of_one(&rows)), (first, 0));
     assert!(world.dn.starts_with("cn=one"));
     world.stack.stop().await;
 }
@@ -341,18 +347,18 @@ async fn a_delete_and_what_follows_it_are_one_act() {
                             let put = move || live.put(REALM, row);
                             std::thread::spawn(put).join().unwrap();
                         }
-                        let mut tree = dir.tree();
-                        administered(&mut tree);
-                        let _own = ProtectedFields::enter_directory();
-                        let done = tree.perform(&Request {
-                            dn: gone.clone(),
-                            bound_dn: other.clone(),
-                            encrypted: true,
-                            operation: operation.clone(),
+                        administered(&mut dir.tree());
+                        let (done, rows) = registers.act("a test", |tree| {
+                            let _own = ProtectedFields::enter_directory();
+                            tree.perform(&Request {
+                                dn: gone.clone(),
+                                bound_dn: other.clone(),
+                                encrypted: true,
+                                operation: operation.clone(),
+                            })
                         });
                         assert_eq!(done.error, None);
-                        drop(tree);
-                        Ok::<_, ()>(registers.follow("a test"))
+                        Ok::<_, ()>(rows)
                     },
                     || (),
                 );
