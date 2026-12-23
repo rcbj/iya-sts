@@ -2227,8 +2227,14 @@ curl -sk "https://localhost:8081/admin-api/pki/run?run=m-…" -H "$H"
 * **Accept a 200 as well.** Where that job is switched off
   (`scheduler.enabled`, `scheduler.disabledJobs`), the act runs in the request
   and answers as it does without `async`.
-* With two-person approval on, `build-scope` is held first, and the approval's
-  answer carries the 202.
+* A request that could not succeed, such as a signature algorithm the key cannot
+  produce, is refused with 400 and nothing is queued.
+* If the node running it stops, another takes the run over after the job's time
+  limit, fifteen minutes. A build that had already been kept is not made twice.
+* With two-person approval on, `build-scope` is held first. Approving it answers
+  200 when the run is **queued**, not when it has run: the approval's
+  `outcome.run`, and `result.runId` in the answer, name the run to follow, and
+  the run's `requestedVia` names the approval.
 * A finished run is kept as long as any other (`scheduler.runHistoryCount`,
   `scheduler.runHistoryHours`), and `GET /admin-api/pki` always has the
   hierarchy as it is.

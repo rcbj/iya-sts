@@ -17,12 +17,12 @@
 //   A. an async build answers at once with a run and changes nothing; the run
 //      is `queued`, then `done`, and its `answer` is what the same act
 //      answers without `async`, the chain included and no private key;
-//   B. a refused act is a FAILED run carrying the refusal's sentence, its
-//      code on the scheduler's row and nowhere in the answer;
+//   B. an act refused for what it asks is refused at once, and one that
+//      fails is a FAILED run with the reason, its code on the scheduler's
+//      row and nowhere in the answer;
 //   C. two builds asked together run one after the other; the same act asked
 //      twice while it waits is one run; the sixth waiting is refused
-//      (STS-SCHED-0025); a chain a later build replaced is not answered as
-//      an earlier run's;
+//      (STS-SCHED-0025);
 //   D. another realm's run, an unknown id and another job's run are not
 //      answered (STS-PKI-0336);
 //   E. the scheduler's own Run now refuses the job (STS-SCHED-0005), because
@@ -32,7 +32,11 @@
 //   G. a run's row holds only the act's own members, whatever a body held;
 //   H. a body run for the leader on a worker keeps its failure's own code;
 //   I. the console follows a run to its answer, stops when the page has
-//      moved on, and gives up after five failed polls.
+//      moved on, gives up after five failed polls or thirty minutes, and
+//      gives the form back when a sign-in begins;
+//   J. a second attempt of a run that was kept builds nothing more, a run
+//      that lost its ownership changes nothing (STS-PKI-0337), and two
+//      realms' rebuilds of the process branch wait for each other.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -57,18 +61,20 @@ const JOB = pkiAdminModule.HIERARCHY_JOB;
 // One page module over one simulated node. The kit's realms enter nothing,
 // so the job's body is entered into the real realm here, as the real
 // scheduler does.
-function bench(settings) {
+function bench(settings, stubs) {
   log.debug('Entering bench().');
   const w = kit.world({ clustered: false, settings: settings,
                         realmIds: ['default', REALM, OTHER] });
   const node = w.node('solo');
   const s = node.scheduler;
   const seen = { going: 0, most: 0 };
+  let body = null;
   const scheduler = {
     job: s.job.bind(s),
     requestRun: s.requestRun.bind(s),
     findRun: s.findRun.bind(s),
     register: function (spec) {
+      body = spec.run;
       s.register(Object.assign({}, spec, { run: function (ctx) {
         seen.going += 1;
         seen.most = Math.max(seen.most, seen.going);
@@ -84,7 +90,7 @@ function bench(settings) {
   const admin = new PkiAdmin(Object.assign(PkiAdmin.defaultDeps(), {
     scheduler: function () {
       return scheduler;
-    } }));
+    } }, stubs ? { pki: Object.assign({}, pki, stubs) } : {}));
   admin.registerJobs();
   s.start('front');
   const as = function (realm, fn) {
@@ -101,6 +107,11 @@ function bench(settings) {
     run: function (realm, runId) {
       return as(realm, function () {
         return admin.hierarchyRun(runId);
+      });
+    },
+    body: function (realm, ctx) {
+      return as(realm, function () {
+        return body(ctx);
       });
     },
     // Ticks until the run is over: the clock is the kit's, the signatures
@@ -171,39 +182,114 @@ async function sectionBuild(t) {
   t.check(built.state === 'done' && /branch was rebuilt/
     .test(built.answer.why), 'A9. and a branch', JSON.stringify(built));
   const old = await b.run(REALM, asked.runId);
-  t.check(old.state === 'done' && old.answer.ok && !old.answer.chain,
-          'C0. a chain built since is not answered as the first run\'s',
+  t.check(old.state === 'done' && old.answer.chain &&
+          old.answer.chain.tiers[1].certificatePem === now,
+          'A10. a run goes on answering the chain it built, not one since',
           JSON.stringify(old).slice(0, 300));
   log.debug('Leaving sectionBuild().');
 }
 
 async function sectionRefused(t) {
   log.debug('Entering sectionRefused().');
-  t.log.info('=== B. a refused act ===');
+  t.log.info('=== B. a refused act, and one that fails ===');
   const b = bench();
-  const body = { action: 'build', keyAlg: 'rsa-2048',
-                 signatureAlg: 'sha256-ecdsa' };
-  const sync = await b.act(REALM, body);
-  const asked = await b.act(REALM, Object.assign({ async: true }, body));
   const before = keystore.pkiFor(REALM).intermediate.certificatePem;
-  const over = await b.finish(REALM, asked.runId);
+  const refusals = [
+    [{ action: 'build', keyAlg: 'rsa-2048', signatureAlg: 'sha256-ecdsa' },
+     'STS-PKI-0004'],
+    [{ action: 'recertify', useCase: 'no-such-use' }, 'STS-PKI-0022'],
+    [{ action: 'build-scope', scope: OTHER }, 'STS-PKI-0112']];
+  for (const [body, code] of refusals) {
+    const sync = await b.act(REALM, body);
+    const asked = await b.act(REALM, Object.assign({ async: true }, body));
+    t.check(!asked.ok && !asked.runId && errorCodes.codeOf(asked) === code &&
+            asked.errors.join(' ') === sync.errors.join(' '),
+            'B1. ' + body.action + ' refused for what it asks is refused at ' +
+            'once, as without async', JSON.stringify([asked, sync]));
+  }
+  // The build itself fails, which only the run can find out.
+  const failing = bench({}, { buildChain: function () {
+    return Promise.resolve(errorCodes.mark({ ok: false,
+      errors: ['The Intermediate CA could not be issued.'] },
+                                           'STS-PKI-0006'));
+  } });
+  const asked = await failing.act(REALM, { action: 'build', async: true });
+  const over = await failing.finish(REALM, asked.runId);
   t.check(over.ok && over.state === 'failed' && over.answer.ok === false &&
-          over.answer.errors.join(' ') === sync.errors.join(' '),
-          'B1. is a failed run saying what the request would have',
-          JSON.stringify([over, sync.errors]));
-  t.check(!/STS-[A-Z]+-\d{4}/.test(JSON.stringify(over)),
-          'B2. with no code in the answer', JSON.stringify(over));
-  const row = await b.s.findRun(asked.runId);
-  t.equal(row.errorCode, errorCodes.codeOf(sync),
-          'B3. and the refusal\'s own code on the scheduler\'s row');
+          /could not be issued/.test(over.answer.errors.join(' ')) &&
+          !/STS-[A-Z]+-\d{4}/.test(JSON.stringify(over)),
+          'B2. a build that fails is a failed run with the reason and no ' +
+          'code', JSON.stringify(over));
+  const row = await failing.s.findRun(asked.runId);
+  t.equal(row.errorCode, 'STS-PKI-0006',
+          'B3. and the failure\'s own code on the scheduler\'s row');
   t.equal(keystore.pkiFor(REALM).intermediate.certificatePem, before,
           'B4. nothing was replaced');
-  const refused = await b.act(REALM, { action: 'build-scope', async: true,
-                                       scope: OTHER });
-  t.check(!refused.ok && errorCodes.codeOf(refused) === 'STS-PKI-0112',
-          'B5. another realm\'s branch is refused before anything is queued',
-          JSON.stringify(refused));
   log.debug('Leaving sectionRefused().');
+}
+
+// THE SECOND ATTEMPT OF A RUN, AND A RUN THAT IS NO LONGER ITS OWNER'S. The
+// body is called as the scheduler calls it, with the run context a takeover
+// and a time limit would give.
+async function sectionTakeover(t) {
+  log.debug('Entering sectionTakeover().');
+  t.log.info('=== J. a takeover, and a lost run ===');
+  const b = bench();
+  const attempt = function (runId, action, owner) {
+    return b.body(REALM, { runId: runId, params: { action: action },
+                           stillOwner: function () { return owner; } });
+  };
+  const tip = function () {
+    return keystore.pkiFor(REALM).intermediate.certificatePem;
+  };
+  for (const action of ['build', 'build-scope']) {
+    const runId = 'm-takeover-' + action;
+    const first = await attempt(runId, action, true);
+    const built = tip();
+    const second = await attempt(runId, action, true);
+    t.check(first.answer.ok && second.answer.ok && tip() === built,
+            'J1. a second attempt of a ' + action + ' run that was kept ' +
+            'builds nothing more', JSON.stringify(second).slice(0, 300));
+    const other = await attempt(runId + '-2', action, true);
+    t.check(other.answer.ok && tip() !== built,
+            'J2. and another run does build');
+  }
+  for (const action of ['build', 'build-scope']) {
+    const before = tip();
+    let failed = null;
+    try {
+      await attempt('m-lost-' + action, action, false);
+    } catch (e) {
+      failed = e;
+    }
+    t.check(failed && failed.schedulerCode === 'STS-PKI-0337' &&
+            tip() === before,
+            'J3. a ' + action + ' run that lost its ownership changes nothing',
+            String(failed));
+  }
+
+  // THE PROCESS BRANCH, asked for from two realms at once.
+  let going = 0;
+  let most = 0;
+  const shared = bench({}, { buildScope: async function () {
+    going += 1;
+    most = Math.max(most, going);
+    await new Promise(function (resolve) { setTimeout(resolve, 60); });
+    going -= 1;
+    return { ok: true };
+  }, recertifyUseCase: function () {
+    return Promise.resolve({ ok: true, recertified: 0 });
+  } });
+  const body = { action: 'build-scope', async: true,
+                 scope: pki.PROCESS_SCOPE };
+  const one = await shared.act(REALM, body);
+  const two = await shared.act(OTHER, body);
+  const ends = [await shared.finish(REALM, one.runId),
+                await shared.finish(OTHER, two.runId)];
+  t.check(ends.every(function (e) { return e.state === 'done'; }) &&
+          most === 1, 'J4. two realms\' rebuilds of the process branch run ' +
+          'one after the other', JSON.stringify([most, ends]).slice(0, 300));
+  log.debug('Leaving sectionTakeover().');
 }
 
 async function sectionQueue(t) {
@@ -298,7 +384,9 @@ async function sectionReach(t) {
 // a run under.
 function follower(answers) {
   log.debug('Entering follower().');
-  const line = { isConnected: true, setAttribute: function () {} };
+  const line = { isConnected: true, removed: false,
+                 setAttribute: function () {},
+                 remove: function () { line.removed = true; } };
   const button = { disabled: false };
   const rt = new ConsoleRuntime({ location: { pathname: '/admin/pki' },
     window: { setTimeout: function (fn) { setImmediate(fn); } },
@@ -317,7 +405,7 @@ function follower(answers) {
   const form = { appendChild: function () {},
                  querySelectorAll: function () { return [button]; } };
   log.debug('Leaving follower().');
-  return { button: button, polls: function () { return polls; },
+  return { button: button, line: line, polls: function () { return polls; },
            follow: function () { return rt.followRun('m-1', form); } };
 }
 
@@ -344,6 +432,17 @@ async function sectionConsole(t) {
   const gone = follower([{ status: 404, json: { ok: false,
                                                 errors: ['none'] } }]);
   const none = await gone.follow();
+  const signedOut = follower([running, null]);
+  const nothing = await signedOut.follow();
+  t.check(nothing === null && signedOut.button.disabled === false &&
+          signedOut.line.removed,
+          'I5. a sign-in that begins gives the form back as it was');
+  const endless = follower([running]);
+  const stopped = await endless.follow();
+  t.check(stopped.ok === false && endless.polls() === 600 &&
+          /stopped asking/.test(stopped.errors[0]),
+          'I6. a run that never ends is asked for thirty minutes',
+          JSON.stringify([stopped, endless.polls()]));
   t.check(none && none.errors[0] === 'none' && gone.polls() === 1,
           'I4. a run that is not there ends it at once', JSON.stringify(none));
   log.debug('Leaving sectionConsole().');
@@ -360,6 +459,7 @@ async function run(t) {
     }
     await sectionBuild(t);
     await sectionRefused(t);
+    await sectionTakeover(t);
     await sectionQueue(t);
     await sectionReach(t);
     await sectionConsole(t);

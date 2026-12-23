@@ -2412,9 +2412,20 @@ the console's three forms send it and follow it (`ConsoleRuntime.followRun()`).
 * **`async` is a preference, and its absence is the old answer.** The API has
   been compatible since 1.0.0, and scripts read the chain off the 200. With the
   job off the act runs in the request.
-* **The run row keeps counts, not the chain** (`facts`): a row holds 500
-  characters. `hierarchyAnswer()` makes the sentence from them in both forms,
-  and the chain is answered only while it is still the one that run built.
+* **The run row keeps the whole answer** (`keepsAnswer`), written with the
+  run's end. The first form read the chain from the asked process's own copy
+  of the hierarchy, which a worker's build reaches late, so the first `done`
+  had none. The answer crosses from a worker in `schedulerRunDone`, whose
+  members `common/request_pool.js` copies BY NAME: only a service with request
+  workers shows one that was left out (`sts_pki_async_build`).
+* **A run builds once.** Its id is saved in the branch's row by the write that
+  replaces the branch (`builds`), so a second attempt after a node stopped
+  finds it made. `mayCommit()` is asked just before that write, so a run past
+  its time limit, or taken over, changes nothing (STS-PKI-0337). A person whose
+  certificate the first attempt orphaned is not sent the signal by the second,
+  whose snapshot is taken after it.
+* **An approval of a held `build-scope` records a queued run, not a done
+  act**: `outcome.run` names it, and the run's `requestedVia` the approval.
 * **Only this page queues the job** (`askedAt`, `cluster/CLAUDE.md`). Run now
   takes any parameters, so it would pass by the two-person approval that holds
   `build-scope` and the rule that a realm's administrator does not edit the

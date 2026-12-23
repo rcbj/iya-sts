@@ -805,6 +805,8 @@ scheduler.register({
   manual: true,                       // may an administrator Run now
   askedAt: '/admin/pki',              // manualOnly: only its owner queues it
   maxQueued: 5,                       // runs by hand that may wait, per realm
+  keepsAnswer: true,                  // the row keeps the result's `answer`
+  exclusiveRealm: (realm, params) => 'default', // whose hold a run takes
   timeoutS: 600,                      // default scheduler.runTimeoutS
   run: async (ctx) => ({ summary })   // ctx.stillOwner(), ctx.nowMs(), …
 });

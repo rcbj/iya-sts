@@ -6762,6 +6762,11 @@ const CODES = [
       'an unknown id, another realm\'s run or another job\'s, or one the ' +
       'run history has since removed (#1651).',
     spec: '/admin-api HTTP 404 with {ok:false, errors}' },
+  { code: 'STS-PKI-0337',
+    summary: 'A scheduled run of a certificate authority build was stopped ' +
+      'before the new branch was kept, because it had timed out or another ' +
+      'node had taken it over (#1651); nothing was changed.',
+    spec: '' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },

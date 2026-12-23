@@ -103,6 +103,8 @@ const SCOPE = 'openid admin:read admin:console';
 // sign-in (#2168).
 // How often a hierarchy act that runs after its answer is asked about (#1651).
 const RUN_POLL_MS = 3000;
+// Thirty minutes of asking: twice the job's time limit.
+const RUN_POLLS_MAX = 600;
 const WRITE_SCOPES = ['admin:write', 'admin:security'];
 const FRESH_SCOPES = ['admin:security'];
 // What `sendOnce()` answers when the write token it sent met RFC 9470's
@@ -3001,9 +3003,20 @@ class ConsoleRuntime extends SpaClient {
     const path = '/admin-api/pki/run?run=' + encodeURIComponent(runId);
     let said = '';
     let failures = 0;
-    for (;;) {
+    for (let polls = 0; polls < RUN_POLLS_MAX; polls++) {
       const asked = await this.apiJson('GET', path);
-      if (!asked || (line && line.isConnected === false)) {
+      if (line && line.isConnected === false) {
+        return null;
+      }
+      if (!asked) {
+        // A sign-in began, or the identity changed: nothing is drawn, so the
+        // form is given back as it was.
+        for (let i = 0; i < buttons.length; i++) {
+          buttons[i].disabled = false;
+        }
+        if (line && line.remove) {
+          line.remove();
+        }
         return null;
       }
       const run = asked.json;
@@ -3033,6 +3046,9 @@ class ConsoleRuntime extends SpaClient {
         return null;
       }
     }
+    return { ok: false, errors: ['Run ' + runId + ' is not over yet, and ' +
+      'this page has stopped asking. Monitoring → Scheduler shows how it ' +
+      'ends.'] };
   }
 
   // Waits, in the page or in a test's window.

@@ -20808,7 +20808,7 @@ op `revokeAdminRole`(@js(#{`examples`:#[#{`username`:"rcbj",`role`:"read"}]}) `r
   }) @component model `DualControlRequest` {
     @js(#{`description`:"The held act's id, `dc_` and 22 characters."}) `id`: string;
     @js(#{
-      `description`:"`pending` until somebody decides it; then `done` (approved and run), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`."
+      `description`:"`pending` until somebody decides it; then `done` (approved and run, or queued as the run `outcome.run` names), `failed` (approved, and the act was refused when it ran, or its requester no longer held the authority), `refused`, `withdrawn` or `expired`."
     }) `status`: "pending" | "approved" | "done" | "failed" | "refused" | "withdrawn" | "expired";
     @js(#{`description`:"The /admin-api operation that was asked for."}) `operationId`: string;
     @js(#{`description`:"What it does, in a sentence."}) `what`?: string;
@@ -20823,7 +20823,7 @@ op `revokeAdminRole`(@js(#{`examples`:#[#{`username`:"rcbj",`role`:"read"}]}) `r
     @js(#{`description`:"Who decided it, or withdrew it."}) `decidedBy`?: string;
     `decidedAt`?: string;
     `reason`?: string;
-    @js(#{`description`:"How the act answered when it ran."}) `outcome`?: {`status`?: integer; `ok`?: boolean; `errors`?: (string)[]}
+    @js(#{`description`:"How the act answered when it ran."}) `outcome`?: {`status`?: integer; `ok`?: boolean; `errors`?: (string)[]; @js(#{`description`:"The run the act was queued as, when it answered before it ran (#1651): the act is over when that run is."}) `run`?: string}
   }
 
 @js(#{
@@ -35315,7 +35315,7 @@ op `setTruststoreKeys`(`requestBody/content/application~1json/schema`: {
   #{
     `operationId`:"getPkiRun",
     `summary`:"One hierarchy act that runs after its answer",
-    `description`:"A `build`, `build-scope` or `recertify` sent with `async` (#1651), by the `runId` its 202 named. `state` is `queued`, `running`, `done` or `failed`; once it is over, `answer` is what the same request without `async` would have answered. `answer.chain` is there while the hierarchy is still the one the run built. A run of another trust realm is 404 here, as is one the run history no longer keeps (`scheduler.runHistoryCount`, `scheduler.runHistoryHours`).\n\n**Mirrors** `GET /admin/pki while an act it queued runs` on the admin console.",
+    `description`:"A `build`, `build-scope` or `recertify` sent with `async` (#1651), by the `runId` its 202 named. `state` is `queued`, `running`, `done` or `failed`; once it is over, `answer` is what the same request without `async` would have answered. `answer.chain` is the hierarchy the run built, as it was then. A run of another trust realm is 404 here, as is one the run history no longer keeps (`scheduler.runHistoryCount`, `scheduler.runHistoryHours`).\n\n**Mirrors** `GET /admin/pki while an act it queued runs` on the admin console.",
     `tags`:#["PKI"],
     `responses`:#{
       `200`:#{

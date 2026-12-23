@@ -538,6 +538,27 @@ async function run(t) {
           'F3. a finished act is removed after its retention',
           JSON.stringify(cleared));
 
+  // K. AN ACT THAT ANSWERS BEFORE IT RUNS (#1651) is recorded as queued.
+  const heldK = lib.hold({ row: lib.rowOf('buildPkiScope'),
+                           operationId: 'buildPkiScope',
+                           route: '/admin-api/pki/:action',
+                           action: 'build-scope', body: { async: true },
+                           caller: callerOf(alice),
+                           authority: 'ADMIN_WRITE' });
+  const idK = heldK.request && heldK.request.id;
+  const queuedK = await lib.approve(idK, callerOf(bob), function () {
+    return Promise.resolve({ status: HttpStatus.ACCEPTED,
+      body: { ok: true, accepted: true, runId: 'm-k' } });
+  });
+  t.check(queuedK.ok === true && queuedK.queued === 'm-k' &&
+          queuedK.approval.outcome.run === 'm-k' &&
+          /was queued as run m-k/.test(queuedK.approval.reason) &&
+          !/the act ran/.test(queuedK.approval.reason),
+          'K. an approved act that was only queued is recorded as queued, ' +
+          'with its run', JSON.stringify(queuedK));
+  t.equal(modelProblem('DualControlRequest', queuedK.approval), '',
+          'K2. and the request with its run matches its model');
+
   // I. PARITY
   const operations = {};
   (adminApi.ROUTES || []).forEach(function (entry) {

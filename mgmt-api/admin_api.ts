@@ -2478,8 +2478,11 @@ class AdminApi {
              status: result.ok ? HttpStatus.OK : HttpStatus.CONFLICT,
              errorCode: result.ok ? '' : (result.recorded || 'STS-ADMIN-0980'),
              message: result.ok
-               ? 'Approved: ' + result.approval.what + ' ran as ' +
-                 result.approval.requester + '\'s act.'
+               ? 'Approved: ' + result.approval.what +
+                 (result.queued
+                   ? ' is queued as ' + result.approval.requester +
+                     '\'s act, run ' + result.queued + '. It has not run yet.'
+                   : ' ran as ' + result.approval.requester + '\'s act.')
                : (failed ? 'Approved, and the act failed when it ran; what ' +
                            'it changed was undone.'
                          : 'Approved, and the act was refused when it ran.'),
@@ -2521,7 +2524,8 @@ class AdminApi {
       originalUrl: url, url: url, path: url,
       __adminApiRoute: row.route,
       __adminApiHandlerOwnsBody: !!entry.handlerOwnsBody,
-      __dualControlReplay: true
+      __dualControlReplay: true,
+      __dualControlId: row.id
     };
     const checked = self.checkRequestBody(req);
     if (!checked.ok) {
@@ -9964,7 +9968,9 @@ class AdminApi {
           // an answer.
           pkiAdmin.pkiAction(self.withAction(req, body), {
             requestedBy: self.callerNameOf(res), channel: 'http',
-            via: 'the management API at /admin-api/pki' })
+            via: 'the management API at /admin-api/pki' +
+              (req.__dualControlId ? ', approval ' + req.__dualControlId
+                                   : '') })
             .then(function (result) {
             // QUEUED (#1651): the act was asked for with `async` and is a
             // run of the scheduler's now, followed at the address named.

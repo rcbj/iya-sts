@@ -332,7 +332,9 @@ const ASYNC_ACTIONS: Record<string, string[]> = {
 // One job for the three acts, so a realm runs one of them at a time and in
 // the order they were asked (the scheduler's hold on a job in its realm).
 const HIERARCHY_JOB = 'pki.hierarchy-now';
-const HIERARCHY_JOB_TIMEOUT_S = 1800;
+// A slow SLH-DSA branch took 143 s; this is also how long a run whose node
+// stopped waits before another node takes it over.
+const HIERARCHY_JOB_TIMEOUT_S = 900;
 const HIERARCHY_JOB_MAX_QUEUED = 5;
 
 // The run's state on the scheduler, as a caller of this API reads it.
@@ -925,26 +927,10 @@ class PkiAdmin {
   private signalsAfter(before: Json, action: string): string {
     const { log } = this.deps;
     log.debug('Entering PkiAdmin.signalsAfter(). ' + action);
-    log.debug('Leaving PkiAdmin.signalsAfter().');
-    return PkiAdmin.signalsSentence(this.signalsTold(before, action));
-  }
-
-  // The same act, answering its two counts: what a run of the job keeps.
-  private signalsTold(before: Json, action: string):
-      { updated: number; revoked: number } {
-    const { log } = this.deps;
-    log.debug('Entering PkiAdmin.signalsTold(). ' + action);
     const told = serviceSignals.hierarchyChanged(before,
       { via: '/admin/pki (' + action + ')' });
-    log.debug('Leaving PkiAdmin.signalsTold().');
-    return { updated: Number(told.updated) || 0,
-             revoked: Number(told.revoked) || 0 };
-  }
-
-  private static signalsSentence(told: Json): string {
-    helpers.log.debug('Entering PkiAdmin.signalsSentence().');
     const people = told.updated + told.revoked;
-    helpers.log.debug('Leaving PkiAdmin.signalsSentence(). ' + people + '.');
+    log.debug('Leaving PkiAdmin.signalsAfter(). ' + people + '.');
     return people ? ' ' + people + ' certificate(s) held by people were ' +
       'affected — ' + told.updated + ' re-issued, ' + told.revoked +
       ' orphaned — and each holder\'s Shared Signals receivers are sent a ' +
@@ -1848,61 +1834,99 @@ class PkiAdmin {
   }
 
   // -------------------------------------------------------------------------
-  // THE THREE ACTS THAT MAY RUN AFTER THE ANSWER (#1651): what each DOES,
-  // apart from what is said about it. `facts` is all a run of the job keeps,
-  // because a run row holds five hundred characters and a branch of SLH-DSA
-  // certificates is hundreds of kilobytes; `hierarchyAnswer()` makes the same
-  // sentence of them in the request and at a poll an hour later.
+  // THE THREE ACTS THAT MAY RUN AFTER THE ANSWER (#1651). What they are asked
+  // for is read and checked apart from the doing, so an act that will be
+  // queued is refused at once for what it asks.
   // -------------------------------------------------------------------------
-  private async hierarchyAct(action: string, body: Json): Promise<Json> {
+  // What a build is asked for, as `pki.js` takes it.
+  private buildOptions(action: string, body: Json): Json {
     const { log, config, pki } = this.deps;
+    log.debug('Entering PkiAdmin.buildOptions(). ' + action);
+    if (action === 'build-scope') {
+      log.debug('Leaving PkiAdmin.buildOptions(). A branch.');
+      return {
+        keyAlg: String(body.keyAlg || '').trim() || undefined,
+        altKeyAlg: String(body.altKeyAlg || '').trim() || undefined,
+        organisation: config.value('pki.organisation'),
+        replaceImported: !!body.replaceImported
+      };
+    }
+    const years = {};
+    pki.TIER_IDS.forEach(function (tier) {
+      const asked = Number(body['years_' + tier]);
+      if (isFinite(asked) && asked > 0) {
+        years[tier] = Math.floor(asked);
+      }
+    });
+    const commonNames = {};
+    pki.TIER_IDS.forEach(function (tier) {
+      const cn = String(body['cn_' + tier] || '').trim();
+      if (cn) {
+        commonNames[tier] = cn;
+      }
+    });
+    log.debug('Leaving PkiAdmin.buildOptions().');
+    return {
+      // The FORM wins over the setting and the setting is the default, which
+      // is the shape every settings-backed control in this console has. An
+      // empty `pki.signatureAlgorithm` means "the right one for the key
+      // algorithm" — see that row's description for why a fixed value there
+      // is wrong for EC. The signature algorithm's default is applied by
+      // `pki.js`'s `algorithmsFrom()`, not here (#181): it reads the setting
+      // AS IN FORCE, so a SHA-1 value stored in a product realm is the
+      // key's own default rather than a refused build, and skips a value
+      // the key cannot produce, as every other build does.
+      //
+      // **AND THE KEY ALGORITHM'S DEFAULT IS `pki.js`'s TOO (2026-11-12).**
+      // This sent `pki.keyAlgorithm` as though the form had named it, so a
+      // composite setting — which no branch may hold, every one being on a
+      // TLS listener's chain — was refused as a caller's choice
+      // (STS-PKI-0274) where the startup build, a new realm and a repair
+      // fall back to a classical key (STS-PKI-0275). Unnamed, it reads the
+      // setting in `algorithmsFrom()` exactly as those builds do, and
+      // as `build-root` and `build-scope` always did.
+      keyAlg: String(body.keyAlg || '').trim() || undefined,
+      signatureAlg: String(body.signatureAlg || '').trim(),
+      // Empty is the setting, read by `pki.js`'s algorithmsFrom() (#68).
+      altKeyAlg: String(body.altKeyAlg || '').trim() || undefined,
+      organisation: String(body.organisation || '').trim() ||
+                    config.value('pki.organisation'),
+      country: String(body.country || '').trim(),
+      commonNames: commonNames,
+      years: years
+    };
+  }
+
+  // The refusal an act would meet for what it asks, or null.
+  private hierarchyRefusal(action: string, body: Json): Json | null {
+    const { log, pki } = this.deps;
+    log.debug('Entering PkiAdmin.hierarchyRefusal(). ' + action);
+    if (action === 'recertify') {
+      const useCaseId = String(body.useCase || '').trim();
+      log.debug('Leaving PkiAdmin.hierarchyRefusal(). A renewal.');
+      return pki.useCase(useCaseId) ? null
+        : this.refuse('"' + useCaseId + '" is not a use case. They are ' +
+                      pki.USE_CASE_IDS.join(', ') + '.', 'STS-PKI-0022');
+    }
+    const checked = pki.scopeBuildChecks(
+      this.scopeFrom(action === 'build' ? {} : body),
+      this.buildOptions(action, body));
+    log.debug('Leaving PkiAdmin.hierarchyRefusal(). ' + checked.ok);
+    return checked.ok ? null : this.refusedBy(checked, 'STS-PKI-0105');
+  }
+
+  // Does one of the acts and answers it. `run` is the scheduler's run it is
+  // done for, or nothing in a request: `buildId` makes a build of a run
+  // happen once, and `mayCommit()` is asked before anything is changed.
+  private async hierarchyAct(action: string, body: Json,
+                             run?: Json): Promise<Json> {
+    const { log, pki } = this.deps;
     const self = this;
     log.debug('Entering PkiAdmin.hierarchyAct(). ' + action);
     if (action === 'build') {
-      const years = {};
-      pki.TIER_IDS.forEach(function (tier) {
-        const asked = Number(body['years_' + tier]);
-        if (isFinite(asked) && asked > 0) {
-          years[tier] = Math.floor(asked);
-        }
-      });
-      const commonNames = {};
-      pki.TIER_IDS.forEach(function (tier) {
-        const cn = String(body['cn_' + tier] || '').trim();
-        if (cn) {
-          commonNames[tier] = cn;
-        }
-      });
       const signalled = self.signalsBefore([self.scopeFrom({})]);
-      const built = await pki.buildChain(undefined, {
-        // The FORM wins over the setting and the setting is the default, which
-        // is the shape every settings-backed control in this console has. An
-        // empty `pki.signatureAlgorithm` means "the right one for the key
-        // algorithm" — see that row's description for why a fixed value there
-        // is wrong for EC. The signature algorithm's default is applied by
-        // `pki.js`'s `algorithmsFrom()`, not here (#181): it reads the setting
-        // AS IN FORCE, so a SHA-1 value stored in a product realm is the
-        // key's own default rather than a refused build, and skips a value
-        // the key cannot produce, as every other build does.
-        //
-        // **AND THE KEY ALGORITHM'S DEFAULT IS `pki.js`'s TOO (2026-11-12).**
-        // This sent `pki.keyAlgorithm` as though the form had named it, so a
-        // composite setting — which no branch may hold, every one being on a
-        // TLS listener's chain — was refused as a caller's choice
-        // (STS-PKI-0274) where the startup build, a new realm and a repair
-        // fall back to a classical key (STS-PKI-0275). Unnamed, it reads the
-        // setting in `algorithmsFrom()` exactly as those builds do, and
-        // as `build-root` and `build-scope` always did.
-        keyAlg: String(body.keyAlg || '').trim() || undefined,
-        signatureAlg: String(body.signatureAlg || '').trim(),
-        // Empty is the setting, read by `pki.js`'s algorithmsFrom() (#68).
-        altKeyAlg: String(body.altKeyAlg || '').trim() || undefined,
-        organisation: String(body.organisation || '').trim() ||
-                      config.value('pki.organisation'),
-        country: String(body.country || '').trim(),
-        commonNames: commonNames,
-        years: years
-      });
+      const built = await pki.buildChain(undefined,
+        Object.assign(self.buildOptions(action, body), run || {}));
       if (!built.ok) {
         log.debug('Leaving PkiAdmin.hierarchyAct(). The build failed.');
         return self.refusedBy(built, 'STS-PKI-0105');
@@ -1935,97 +1959,70 @@ class PkiAdmin {
       // rebuild lands is `certify()`'s to catch, and it does.
       // -----------------------------------------------------------------------
       const remint = await self.recertifyScope(self.scopeFrom({}));
-      const told = self.signalsTold(signalled, action);
+      const toldBuild = self.signalsAfter(signalled, action);
       log.debug('Leaving PkiAdmin.hierarchyAct(). Built.');
-      return { ok: true, chain: built.chain,
-               facts: { action: action, count: remint, updated: told.updated,
-                        revoked: told.revoked,
-                        tip: PkiAdmin.chainTip(built.chain) } };
+      return { ok: true,
+               why: 'A three-tier certificate authority was built for the "' +
+                    self.realmLabel() + '" realm, and ' + remint +
+                    ' certificate(s) this realm\'s own signing keys publish ' +
+                    'were re-minted from it. Anything else issued from a ' +
+                    'PREVIOUS hierarchy now chains to nothing — this service ' +
+                    'keeps no copy of what it issued, so none of it can be ' +
+                    'listed.' + toldBuild,
+               chain: built.chain };
     }
 
     if (action === 'build-scope') {
       const scope = self.scopeFrom(body);
       const signalled = self.signalsBefore([scope]);
-      const built = await pki.buildScope(scope, {
-        keyAlg: String(body.keyAlg || '').trim() || undefined,
-        altKeyAlg: String(body.altKeyAlg || '').trim() || undefined,
-        organisation: config.value('pki.organisation'),
-        replaceImported: !!body.replaceImported
-      });
+      const built = await pki.buildScope(scope,
+        Object.assign(self.buildOptions(action, body), run || {}));
       if (!built.ok) {
         log.debug('Leaving PkiAdmin.hierarchyAct(). The branch failed.');
         return self.refusedBy(built, 'STS-PKI-0105');
       }
       const again = await self.recertifyScope(scope);
-      const told = self.signalsTold(signalled, action);
+      const toldScope = self.signalsAfter(signalled, action);
       log.debug('Leaving PkiAdmin.hierarchyAct(). A branch was built.');
       return { ok: true,
-               facts: { action: action, count: again, updated: told.updated,
-                        revoked: told.revoked } };
+               why: 'That branch was rebuilt — a new Intermediate CA and a ' +
+                    'new Issuing CA for every use case under it — and ' +
+                    again + ' certificate(s) were re-minted from the new ' +
+                    'authorities. The Root is untouched, because every other ' +
+                    'scope hangs from it.' + toldScope };
     }
 
     if (action === 'recertify') {
       const scope = self.scopeFrom(body);
       const useCaseId = String(body.useCase || '').trim();
+      // Renewed again by a second attempt, which costs serials and no trust.
+      if (run && !(await run.mayCommit())) {
+        log.debug('Leaving PkiAdmin.hierarchyAct(). No longer its act.');
+        return self.refuse('The run was stopped, or taken over by another ' +
+                           'node, before it began. Nothing was changed.',
+                           'STS-PKI-0337');
+      }
       const signalled = self.signalsBefore([scope], useCaseId);
       const done = await pki.recertifyUseCase(scope, useCaseId);
       if (!done.ok) {
         log.debug('Leaving PkiAdmin.hierarchyAct(). The renewal failed.');
         return self.refusedBy(done, 'STS-PKI-0105');
       }
-      const told = self.signalsTold(signalled, action);
+      const toldRenew = self.signalsAfter(signalled, action);
       log.debug('Leaving PkiAdmin.hierarchyAct(). Renewed.');
       return { ok: true,
-               facts: { action: action, count: done.recertified,
-                        useCase: useCaseId, updated: told.updated,
-                        revoked: told.revoked } };
+               why: done.recertified +
+                    ' certificate(s) were renewed under the same ' + useCaseId +
+                    ' Issuing CA, with fresh serials and a fresh validity ' +
+                    'window. THE KEYS ARE UNTOUCHED — this is a renewal ' +
+                    'rather than a regeneration, so nothing that verifies ' +
+                    'against the published keys stops verifying.' +
+                    toldRenew };
     }
 
     log.debug('Leaving PkiAdmin.hierarchyAct(). No such act.');
     return self.refuse('"' + action + '" is not an act on the hierarchy.',
                        'STS-ADMIN-0012');
-  }
-
-  // Which hierarchy a build made: its lowest tier's certificate.
-  private static chainTip(chain: Json): string {
-    helpers.log.debug('Entering PkiAdmin.chainTip().');
-    const tiers = (chain && chain.tiers) || [];
-    helpers.log.debug('Leaving PkiAdmin.chainTip().');
-    return tiers.length ? String(tiers[tiers.length - 1].thumbprint || '')
-                        : '';
-  }
-
-  // What a finished act answers.
-  private hierarchyAnswer(facts: Json, chain?: Json): Json {
-    const { log } = this.deps;
-    log.debug('Entering PkiAdmin.hierarchyAnswer(). ' + facts.action);
-    const told = PkiAdmin.signalsSentence(facts);
-    let why = '';
-    if (facts.action === 'build') {
-      why = 'A three-tier certificate authority was built for the "' +
-            this.realmLabel() + '" realm, and ' + facts.count +
-            ' certificate(s) this realm\'s own signing keys publish ' +
-            'were re-minted from it. Anything else issued from a ' +
-            'PREVIOUS hierarchy now chains to nothing — this service ' +
-            'keeps no copy of what it issued, so none of it can be ' +
-            'listed.' + told;
-    } else if (facts.action === 'build-scope') {
-      why = 'That branch was rebuilt — a new Intermediate CA and a ' +
-            'new Issuing CA for every use case under it — and ' +
-            facts.count + ' certificate(s) were re-minted from the new ' +
-            'authorities. The Root is untouched, because every other ' +
-            'scope hangs from it.' + told;
-    } else {
-      why = facts.count +
-            ' certificate(s) were renewed under the same ' + facts.useCase +
-            ' Issuing CA, with fresh serials and a fresh validity ' +
-            'window. THE KEYS ARE UNTOUCHED — this is a renewal ' +
-            'rather than a regeneration, so nothing that verifies ' +
-            'against the published keys stops verifying.' + told;
-    }
-    log.debug('Leaving PkiAdmin.hierarchyAnswer().');
-    return chain ? { ok: true, why: why, chain: chain }
-                 : { ok: true, why: why };
   }
 
   // Queues one of the acts as a run of the job, in this request's realm.
@@ -2034,6 +2031,11 @@ class PkiAdmin {
                             opts: Json): Json | null {
     const { log, realms } = this.deps;
     log.debug('Entering PkiAdmin.queueHierarchyAct(). ' + action);
+    const refused = this.hierarchyRefusal(action, body);
+    if (refused) {
+      log.debug('Leaving PkiAdmin.queueHierarchyAct(). Refused as asked.');
+      return refused;
+    }
     const params: Json = { action: action };
     ASYNC_ACTIONS[action].forEach(function (name) {
       if (body[name] !== undefined && body[name] !== '') {
@@ -2070,7 +2072,17 @@ class PkiAdmin {
     const { log, errorCodes } = this.deps;
     log.debug('Entering PkiAdmin.runHierarchyAct().');
     const params = ctx.params || {};
-    const did = await this.hierarchyAct(String(params.action || ''), params);
+    const action = String(params.action || '');
+    const did = await this.hierarchyAct(action, params, {
+      buildId: String(ctx.runId || ''),
+      // After a turn of the event loop, so a renewed grant or a fence that
+      // arrived while the signatures were made has been read.
+      mayCommit: async function (): Promise<boolean> {
+        await new Promise(function (resolve) {
+          setImmediate(resolve);
+        });
+        return ctx.stillOwner();
+      } });
     if (!did.ok) {
       const failure: Json = new Error((did.errors || []).join(' ') ||
                                       'The act was refused.');
@@ -2079,7 +2091,7 @@ class PkiAdmin {
       throw failure;
     }
     log.debug('Leaving PkiAdmin.runHierarchyAct().');
-    return did.facts;
+    return { action: action, answer: did };
   }
 
   /**
@@ -2110,6 +2122,17 @@ class PkiAdmin {
       kind: 'cluster', scope: 'realm', manualOnly: true, manual: true,
       timeoutS: HIERARCHY_JOB_TIMEOUT_S,
       maxQueued: HIERARCHY_JOB_MAX_QUEUED,
+      // The answer is written with the run's end. Read off this process's
+      // own copy of the hierarchy it was late: the act runs on a worker, and
+      // the process that is asked takes the new row up afterwards.
+      keepsAnswer: true,
+      // The process branch is every realm's: its runs wait for each other
+      // whichever realm asked.
+      exclusiveRealm: function (realmId: string, params: Json): string {
+        return params.action === 'build-scope' &&
+               params.scope === pki.PROCESS_SCOPE
+          ? realms.DEFAULT_ID : realmId;
+      },
       run: function (ctx: Json): Promise<Json> {
         return self.runHierarchyAct(ctx);
       }
@@ -2127,9 +2150,10 @@ class PkiAdmin {
    *   such run
    */
   async hierarchyRun(runId: string): Promise<Json> {
-    const { log, realms, pki } = this.deps;
+    const { log, realms } = this.deps;
     log.debug('Entering PkiAdmin.hierarchyRun().');
-    const run = runId ? await this.deps.scheduler().findRun(runId) : null;
+    const run = runId ? await this.deps.scheduler().findRun(runId,
+      { answer: true }) : null;
     // Another realm's run, or another job's, is not here: a realm's own
     // administrator reads this, and the scheduler's page draws the rest.
     if (!run || run.jobId !== HIERARCHY_JOB ||
@@ -2151,20 +2175,7 @@ class PkiAdmin {
       out.answer = { ok: false,
                      errors: [run.why || 'The run did not finish.'] };
     } else if (state === 'done') {
-      let facts: Json = null;
-      try {
-        facts = JSON.parse(String(run.result || 'null'));
-      } catch (e) {
-        log.debug('Caught in PkiAdmin.hierarchyRun(): ' +
-                  ((e && e.message) || e));
-      }
-      // The chain only while it is still the one this run built. One built
-      // since is not this run's answer, and GET /admin-api/pki has it.
-      const chain = facts && facts.tip ? pki.describe(run.realm) : null;
-      out.answer = facts
-        ? this.hierarchyAnswer(facts, chain &&
-            PkiAdmin.chainTip(chain) === facts.tip ? chain : null)
-        : { ok: true };
+      out.answer = run.answer || { ok: true };
     }
     log.debug('Leaving PkiAdmin.hierarchyRun(). ' + state);
     return out;
@@ -2232,9 +2243,8 @@ class PkiAdmin {
           return queued;
         }
       }
-      const did = await self.hierarchyAct(action, body);
       log.debug('Leaving PkiAdmin.pkiAction(). ' + action + '.');
-      return did.ok ? self.hierarchyAnswer(did.facts, did.chain) : did;
+      return self.hierarchyAct(action, body);
     }
 
     if (action === 'clear') {

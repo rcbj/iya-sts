@@ -308,6 +308,15 @@ interface JobSpec {
   // takes on its job in its realm (#1757), so a run of one waits while a
   // run of another is going, on this node or any other.
   exclusiveGroup?: string;
+  // WHOSE HOLD A RUN TAKES when what it works on is not its own realm's
+  // (#1651): the realm the hold is kept under, from the run's realm and
+  // params. Two realms' runs over one shared thing then wait for each other.
+  exclusiveRealm?: (realmId: string, params: Json) => string;
+  // WHETHER THE RUN'S ROW KEEPS THE WHOLE `answer` member of what the body
+  // resolved to (#1651), beside the summary of 500 characters. It is written
+  // with the run's end, so whoever reads that the run is over reads what it
+  // answered; `findRun(id, { answer: true })` gives it, and no list does.
+  keepsAnswer?: boolean;
   // Runs the job. Resolves a small JSON summary, which the run row keeps.
   run: (ctx: RunContext) => Promise<Json> | Json;
 }
@@ -2720,7 +2729,8 @@ class Scheduler {
     // running; the claim decides between nodes. It lapses with the run's
     // own claim, so a crashed node's hold ends when its run can be taken
     // over.
-    const exclusiveKey = this.exclusiveKeyOf(job, realmId);
+    const holdRealm = this.holdRealmOf(job, realmId, row);
+    const exclusiveKey = this.exclusiveKeyOf(job, holdRealm);
     const holder = this.exclusiveHolders.get(exclusiveKey);
     if (holder && holder !== row.runId) {
       this.noteExclusiveWait(job, realmId, row, holder);
@@ -2766,7 +2776,7 @@ class Scheduler {
         return;
       }
       return claims.claim({ scope: scope, value: 'exclusive|' + exclusiveKey,
-                            realm: realmId, ttlMs: timeoutMs + 1000 })
+                            realm: holdRealm, ttlMs: timeoutMs + 1000 })
         .then(function (exclusive: Json): Json {
           if (!exclusive.ok) {
             // The run's own claim goes back, so the run can be attempted
@@ -2815,6 +2825,17 @@ class Scheduler {
     return group + '|' + String(realmId);
   }
 
+  // The realm a run's hold is kept under: its own, unless its job says what
+  // it works on belongs to another (`exclusiveRealm`, #1651).
+  private holdRealmOf(job: JobSpec, realmId: string, row: Json): string {
+    const { log } = this.deps;
+    log.debug("Entering Scheduler.holdRealmOf().");
+    log.debug("Leaving Scheduler.holdRealmOf().");
+    return job.exclusiveRealm
+      ? String(job.exclusiveRealm(realmId, (row && row.params) || {}))
+      : realmId;
+  }
+
   // A RUN THAT WAITS FOR ANOTHER RUN OF ITS JOB IN ITS REALM (#1757),
   // recorded once per run: one info line with STS-SCHED-0024, and on a
   // manual run's queued row the code and the reason, which the page and the
@@ -2856,7 +2877,8 @@ class Scheduler {
     log.debug("Entering Scheduler.runClaimed(). " + row.runId);
     // The run's hold on its job in its realm (#1757), given back however
     // the run ends, so the run that waited for it starts at the next tick.
-    const exclusiveKey = this.exclusiveKeyOf(job, realmId);
+    const exclusiveKey = this.exclusiveKeyOf(job,
+      this.holdRealmOf(job, realmId, row));
     const giveBackExclusive = function (): void {
       if (self.exclusiveHolders.get(exclusiveKey) === row.runId) {
         self.exclusiveHolders.delete(exclusiveKey);
@@ -3054,6 +3076,14 @@ class Scheduler {
       } else {
         final.state = 'succeeded';
         final.result = Scheduler.summaryOf(outcome.result);
+        if (job.keepsAnswer) {
+          final.answer = flight.delegatedAnswer ||
+            (outcome.result && outcome.result.answer) || null;
+          if (!flight.delegatedAnswer) {
+            final.result = Scheduler.summaryOf(
+              Scheduler.withoutAnswer(outcome.result));
+          }
+        }
         // A SUCCESS THAT DID LESS THAN A WHOLE RUN SAYS SO (#1313): a body
         // may answer a `why` beside its counts — the minted expiry purge
         // skipping its orphan check while the global registry is down —
@@ -3237,6 +3267,7 @@ class Scheduler {
         // The summary crossed the channel as text, so the body's `why`
         // crossed beside it (#1313, runDelegated()).
         flight.delegatedWhy = String(a.why || '');
+        flight.delegatedAnswer = a.answer || null;
         return a.result;
       }
       const e: Json = new Error(String(a.error || 'it failed'));
@@ -3572,8 +3603,10 @@ class Scheduler {
       // The leader keeps a summary of at most 500 characters; the same
       // reduction made here means what crosses the channel is text, which a
       // structured clone always carries.
-      return { ok: true, result: Scheduler.summaryOf(result),
-               why: Scheduler.whyOf(result) };
+      return { ok: true, why: Scheduler.whyOf(result),
+               result: Scheduler.summaryOf(job.keepsAnswer
+                 ? Scheduler.withoutAnswer(result) : result),
+               answer: (job.keepsAnswer && result && result.answer) || null };
     }, function (e: Json): Json {
       // A body that names its own failure (`schedulerCode`) keeps it across
       // the channel, as it does when it runs inline (#1651).
@@ -3725,6 +3758,19 @@ class Scheduler {
     return 'run ' + (runId ? runId + ' ' : '') + 'of ' + jobId +
       (realmId && realmId !== realms.DEFAULT_ID ? ' in realm ' + realmId
         : '');
+  }
+
+  // A result without the `answer` its row keeps apart (`keepsAnswer`).
+  static withoutAnswer(result: Json): Json {
+    helpers.log.debug("Entering Scheduler.withoutAnswer().");
+    if (!result || typeof result !== 'object') {
+      helpers.log.debug("Leaving Scheduler.withoutAnswer(). None.");
+      return result;
+    }
+    const out = Object.assign({}, result);
+    delete out.answer;
+    helpers.log.debug("Leaving Scheduler.withoutAnswer().");
+    return out;
   }
 
   static whyOf(result: Json): string {
@@ -5053,13 +5099,20 @@ class Scheduler {
    * Finds a run by id, in whichever realm holds it.
    *
    * @param runId - the run's id
+   * @param opts - `answer: true` for the whole answer a `keepsAnswer`
+   *   job's row keeps
    * @returns a promise of the run's view, or null
    */
-  async findRun(runId: string): Promise<Json | null> {
+  async findRun(runId: string, opts?: Json): Promise<Json | null> {
     const { log, realms } = this.deps;
     const self = this;
     log.debug("Entering Scheduler.findRun().");
     const id = String(runId);
+    const view = function (row: Json): Json {
+      const out = self.runView(row);
+      return opts && opts.answer
+        ? Object.assign(out, { answer: row.answer || null }) : out;
+    };
     let found: Json = null;
     realms.list().forEach(function (realm: Json): void {
       if (found) {
@@ -5067,7 +5120,7 @@ class Scheduler {
       }
       const row = self.storeOf(String(realm.id)).get(id);
       if (row && (row.kind === 'run' || row.kind === 'process')) {
-        found = self.runView(row);
+        found = view(row);
       }
     });
     if (!found) {
@@ -5076,7 +5129,7 @@ class Scheduler {
           return;
         }
         if (row.kind === 'run' || row.kind === 'process') {
-          found = self.runView(row);
+          found = view(row);
         }
       });
     }
@@ -5108,7 +5161,7 @@ class Scheduler {
       const row = got.get(id);
       if (row && (row.kind === 'run' || row.kind === 'process')) {
         log.debug("Leaving Scheduler.findRun(). Found in the store.");
-        return self.runView(row);
+        return view(row);
       }
     }
     log.debug("Leaving Scheduler.findRun(). None.");

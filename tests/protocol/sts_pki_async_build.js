@@ -16,7 +16,7 @@
 //   A. `POST /admin-api/pki/build` with `async` is 202 with a `runId` and a
 //      `Location`; `GET /admin-api/pki/run` answers it to `done`, and the
 //      chain in its answer is the one `GET /admin-api/pki` then has;
-//   B. a refused build is a `failed` run with the reason and no code;
+//   B. a build refused for what it asks is a 400, with nothing queued;
 //   C. another realm does not have the run (404, STS-PKI-0336);
 //   D. without `async` the answer is 200 with the chain, as it always was.
 //
@@ -98,13 +98,11 @@ async function test() {
 
   const bad = await ask(realm, { keyAlg: "rsa-2048", async: true,
                                  signatureAlg: "sha256-ecdsa" });
-  const failed = await finished(realm, bad.json.runId);
-  check("B. a refused build is a failed run with the reason and no code",
+  check("B. a build refused for what it asks is refused at once, unqueued",
         function () {
-    assert.strictEqual(failed.json.state, "failed", K.shown(failed));
-    assert.strictEqual(failed.json.answer.ok, false);
-    assert.ok(failed.json.answer.errors.join("").length > 10);
-    assert.ok(!/STS-[A-Z]+-\d{4}/.test(failed.text), K.shown(failed));
+    assert.strictEqual(bad.status, HttpStatus.BAD_REQUEST, K.shown(bad));
+    assert.ok(!bad.json.runId, K.shown(bad));
+    assert.ok(!/STS-[A-Z]+-\d{4}/.test(bad.text), K.shown(bad));
   });
 
   const foreign = await K.coded(other, "STS-PKI-0336", function () {
@@ -123,10 +121,11 @@ async function test() {
     assert.strictEqual(sync.json.chain.organisation, "Sync " + K.STAMP);
   });
   const old = await runOf(realm, asked.json.runId);
-  check("D2. and the first run no longer answers a chain that is gone",
+  check("D2. and the first run still answers the chain it built",
         function () {
     assert.strictEqual(old.json.state, "done", K.shown(old));
-    assert.ok(!old.json.answer.chain, "the replaced chain is still answered");
+    assert.strictEqual(old.json.answer.chain.organisation,
+                       "Async " + K.STAMP);
   });
   log.debug("Leaving test().");
 }
