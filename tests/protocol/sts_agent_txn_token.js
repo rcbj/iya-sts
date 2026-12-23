@@ -611,7 +611,7 @@ async function doors(w, agent) {
     ['the evidence', 'POST', '/admin-api/agent-evidence/reveal', {}],
     ['the standing approvals', 'POST', '/admin-api/agent-standing/revoke',
      { id: 'none' }],
-    ['the account API', 'GET', '/account-api/profile'],
+    ['the account API', 'GET', '/account-api/agent-delegations'],
     ['the reports API', 'GET', '/report-api/catalog'],
     ['SCIM', 'GET', '/scim/v2/Users'],
     ['Shared Signals', 'GET', '/ssf/stream'],

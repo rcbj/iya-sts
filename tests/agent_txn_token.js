@@ -436,6 +436,22 @@ async function counting(t, k) {
   }).sort().join(), '1,2,3,4,5,6,7,8', 'C. each with a number of its own');
   t.equal(said(await replace(w, good, there)), 'STS-AGENT-0655',
     'C. and no more');
+  // A refused replacement takes no number from the ones that are allowed.
+  const spared = setting(k);
+  const kept = (await issue(spared, await access(spared))).response
+    .access_token;
+  let counted = 0;
+  spared.claim = function (opts) {
+    counted += 1;
+    return claims.claim(opts);
+  };
+  edit(k, { maximumReplacements: '0' });
+  const no = said(await replace(spared, kept));
+  k.store.remove(POLICY);
+  t.equal(no + ' ' + counted, 'STS-AGENT-0655 0',
+    'C. one the policy refuses is not counted');
+  t.equal(read(await replace(spared, kept)).replacements, 1,
+    'C. so the next one is the first');
   const down = setting(k);
   const other = (await issue(down, await access(down))).response.access_token;
   down.claim = function () {
