@@ -69,8 +69,10 @@ mod roles;
 mod service_accounts_views;
 #[path = "admin_sessions.rs"]
 mod sessions;
+#[path = "admin_user_rows.rs"]
+pub(crate) mod user_rows;
 #[path = "admin_views.rs"]
-mod views;
+pub(crate) mod views;
 #[path = "admin_xacml.rs"]
 mod xacml;
 
@@ -2732,6 +2734,7 @@ impl Registers {
             Some(Arc::new(RoleDir(dir.clone(), settings.clone()))),
             Arc::new(RegSettings(settings.clone())),
         ));
+        roles.set_selection_reader(Arc::new(parts.forgetters.clone()));
         // THE OWNERSHIP REGISTER (rule 3cn), which the owner roles are
         // computed from and the access policy's owner PIP reads.
         let service_accounts =

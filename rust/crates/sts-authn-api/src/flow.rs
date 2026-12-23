@@ -45,6 +45,7 @@ use crate::pending::PendingStores;
 use crate::ports::{PostLogin, SignInFacts};
 
 mod passkeys;
+pub mod roles;
 pub use passkeys::POST_LOGIN_PATH;
 
 /// The screen.
@@ -134,6 +135,8 @@ pub struct Fields {
     pub use_webauthn: String,
     pub webauthn_only: String,
     pub remember_browser: String,
+    /// `choose_roles`: whether to be asked which dynamic roles to use.
+    pub choose_roles: String,
     pub device_fp: String,
     /// `passkey_credential`: the ceremony's JSON (#474).
     pub passkey_credential: String,
@@ -277,6 +280,11 @@ impl SignIn {
         let step = self.stores.mfa.get(id)?;
         if number(step.get("expires")) < self.now() {
             self.stores.mfa.delete(id);
+            return None;
+        }
+        // A role step likewise: only its own answer ends it, or a code
+        // posted to its id would start the held session with no choice.
+        if step["roles"].is_object() && accepts != "any" && accepts != "roles" {
             return None;
         }
         if truthy(step.get("postLogin"))
@@ -675,8 +683,8 @@ impl SignIn {
                          "passwordless": truthy(record.get("forcePasswordless")),
                          "via": text(record.get("mechanismVia")) },
             "remember": remember,
-            // The dynamic role choice (#1072) is not drawn by this runtime.
-            "chooseRoles": false,
+            "chooseRoles": locked.is_empty() && self.facts.roles()
+                .role_box_offered(&text(record.get("application"))),
             "anonymous": anonymous,
             "passkey": passkey,
             "usernameless": usernameless,
@@ -838,6 +846,9 @@ impl SignIn {
             ));
         }
         record["rememberBrowser"] = json!(fields.remember_browser == "1");
+        // Carried the same way, so that whichever step finishes the sign-in
+        // knows whether to ask.
+        record["chooseRoles"] = json!(fields.choose_roles == "1");
         match action {
             "certificate" => {
                 return Outcome::Unported("continueWithCertificate")
@@ -1630,6 +1641,12 @@ impl SignIn {
             answer.cookies = response.cookies;
             return answer;
         }
+        // A SESSION HELD FOR THE ROLE STEP (#1072): its step, or at once the
+        // session with no dynamic role, in place of the refusal.
+        if let Some(mut answer) = self.role_step(call, record, username, said) {
+            answer.cookies.extend(response.cookies);
+            return answer;
+        }
         // A SESSION HELD FOR A POST-LOGIN ACTIVITY (#1096): its step, in
         // place of the refusal.
         if let Some(mut answer) =
@@ -1762,6 +1779,16 @@ impl SignIn {
             ));
         }
         let step = self.mfa_step_for(id, page);
+        if page == "roles" {
+            return step
+                .filter(|s| text(s.get("factor")) == "roles")
+                .filter(|s| s["roles"].is_object())
+                .ok_or_else(|| {
+                    let why =
+                        Sentence::say("refusals.authn.afterStepGone", &[]);
+                    (codes::STS_AUTHN_0019, why)
+                });
+        }
         if page == "post-login" {
             return match step {
                 Some(s) if text(s.get("factor")) == "post-login" && truthy(s.get("postLogin")) => Ok(s),
@@ -2043,6 +2070,9 @@ impl SignIn {
             }
             "setup" => {
                 view["setup"] = self.mfa_setup_facts(call, &step);
+            }
+            "roles" => {
+                view["roles"] = SignIn::roles_view(&step);
             }
             "post-login" => {
                 view["postLogin"] = self.post_login_view(&step);

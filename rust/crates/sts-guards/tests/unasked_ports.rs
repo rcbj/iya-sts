@@ -686,6 +686,14 @@ const UNFILLED: &[(&str, &str)] = &[
         "each register of the runtime is given its value sources as it is built",
     ),
     (
+        "crates/sts-registers/src/cascade.rs|selected_for",
+        "the roles a session chose; without the reader it holds none of them, and an application that requires one refuses",
+    ),
+    (
+        "crates/sts-registers/src/roles.rs|selected_roles_of",
+        "the roles a session chose; without the reader it holds none of them, and an application that requires one refuses",
+    ),
+    (
         "bins/sts-runtime/src/account_events.rs|credential_compromised",
         "its answer is whether anybody hears, and nobody does",
     ),
@@ -728,6 +736,22 @@ const UNFILLED: &[(&str, &str)] = &[
     (
         "bins/sts-runtime/src/family_issuance.rs|device_requirement",
         "a compliant device is required",
+    ),
+    (
+        "bins/sts-runtime/src/family_issuance.rs|role_application",
+        "the name as given; the check of the session refuses it",
+    ),
+    (
+        "bins/sts-runtime/src/family_issuance.rs|role_box_offered",
+        "no box is drawn, and no dynamic role is chosen",
+    ),
+    (
+        "bins/sts-runtime/src/family_issuance.rs|role_eligible",
+        "nobody is eligible for the role",
+    ),
+    (
+        "bins/sts-runtime/src/family_issuance.rs|role_offer",
+        "a role is required and none is offered, so no session starts",
     ),
     (
         "bins/sts-runtime/src/family_oid4vc/keys.rs|certificate_header",

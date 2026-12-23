@@ -765,8 +765,31 @@ impl Resolver {
                 Who::subject(true, &client, true)
             }
         };
+        let applications = self.applications_of(context);
+        // THE SESSION'S CHOSEN DYNAMIC ROLES (#1072) are for the application
+        // the sign-in was for: the client a token is issued to, never the
+        // resource it is for; with no client, the application the caller
+        // resolved, or the one an assertion is for.
+        let session_id = [context.get("session_id"), context.get("sessionId")]
+            .into_iter()
+            .map(js::or_empty)
+            .find(|id| !id.is_empty())
+            .unwrap_or_default();
+        let client = js::or_empty(context.get("client_id"));
+        let resolved = js::or_empty(context.get("application"));
+        let chosen_for = if !client.is_empty() {
+            let found = self.apps.for_client_id(&client);
+            let id = found.map(|view| js::unless_null(view.get("identifier")));
+            vec![id.filter(|id| !id.is_empty()).unwrap_or(client)]
+        } else if !resolved.is_empty() {
+            vec![resolved]
+        } else {
+            applications.clone()
+        };
         let who = Who {
-            applications: self.applications_of(context),
+            session_id,
+            selection_applications: Some(chosen_for),
+            applications,
             ..who
         };
         match self.roles.claim_for(&who) {

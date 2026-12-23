@@ -368,6 +368,20 @@ impl DirectoryPorts {
         self.write(name, attribute, values)
     }
 
+    /// Several attributes of a person's entry in one write, so no reader and
+    /// no other node sees half of the change.
+    #[tracing::instrument(level = "trace", skip_all)]
+    pub fn write_attributes(
+        &self,
+        name: &str,
+        values: &[(&str, Option<Vec<String>>)],
+    ) -> Hook<bool> {
+        let Some((realm, key, _)) = self.person(name) else {
+            return Ok(false);
+        };
+        Ok(self.write_all(&realm, &key, None, values) == Some(true))
+    }
+
     /// `webauthnUserHandleOwner(handle)` (#474): the person whose entry
     /// holds the handle, in either lane. A walk of the realm's people
     /// from the index Node keeps too (`userHandleIndexes()`).
@@ -927,6 +941,17 @@ struct SessionGate(Arc<dyn SignInGate>);
 
 // Hot path (every session's start, twice): no span; the gate has its own.
 impl authn_ports::Gate for SessionGate {
+    fn role_offer(
+        &self,
+        asked: &authn_ports::RoleQuestion<'_>,
+    ) -> authn_ports::RoleOffer {
+        self.0.role_offer(asked)
+    }
+
+    fn role_application(&self, named: &str) -> String {
+        self.0.role_application(named)
+    }
+
     fn check(&self, ask: &Json) -> Json {
         self.0.check(ask)
     }
@@ -1253,6 +1278,10 @@ impl SignInFacts for Facts {
             application,
             username,
         )
+    }
+
+    fn roles(&self) -> &dyn SignInGate {
+        &*self.unconfigured.gate
     }
 
     fn client_display(&self, _application: &str) -> Json {

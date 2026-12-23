@@ -302,6 +302,15 @@ impl Gate for Replay {
     fn device_requirement(&self) -> Vec<String> {
         strings(&self.answer("gate", "deviceRequirementOf", json!([])))
     }
+    fn role_offer(
+        &self,
+        _: &sts_authn::ports::RoleQuestion<'_>,
+    ) -> sts_authn::ports::RoleOffer {
+        sts_authn::ports::RoleOffer::default()
+    }
+    fn role_application(&self, named: &str) -> String {
+        named.to_string()
+    }
 }
 
 fn opt(v: Value) -> Option<Value> {

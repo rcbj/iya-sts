@@ -117,6 +117,8 @@ pub struct IssuedUnder {
     pub grant_id: String,
     pub grant_refresh: bool,
     pub cert_spki: String,
+    /// The grant a refreshed chain descends from; empty for any other.
+    pub origin_grant: String,
 }
 
 /// `admin_stats.tokens`.
@@ -241,7 +243,7 @@ impl TokenRegister {
         };
         let cnf = payload.get("cnf");
         let x5t = or_text(cnf.and_then(|c| c.get("x5t#S256")));
-        let record = json!({
+        let mut record = json!({
             "key": jti,
             "jti": jti,
             "kind": kind,
@@ -277,6 +279,10 @@ impl TokenRegister {
             "revokedVia": "",
             "length": signed.encode_utf16().count(),
         });
+        // Only on a refresh, so every other row is the shape it always was.
+        if !under.origin_grant.is_empty() {
+            record["originGrant"] = json!(under.origin_grant);
+        }
         if !jti.is_empty() {
             self.tokens.in_realm(realm).set(&jti, record.clone());
         }

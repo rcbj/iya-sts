@@ -584,10 +584,23 @@ impl TokenEndpoint {
 
     async fn answer_inner(&self, ask: &TokenAsk) -> Answer {
         let pairs = crate::js::form_decode(&ask.body);
-        let spent = self.spend_presented_code(&crate::js::fold(&pairs)).await;
-        let folded = crate::js::fold(&pairs);
-        let body = match crate::model::check("token", &folded, "body") {
-            Ok(b) => b,
+        // `parseBody()`: of a name given twice the last value is read, and
+        // `bodyValues()` finds every one of those a grant may repeat.
+        let last: Map<String, Json> = pairs
+            .iter()
+            .map(|(name, value)| (name.clone(), json!(value)))
+            .collect();
+        let spent = self.spend_presented_code(&last).await;
+        let body = match crate::model::check("token", &last, "body") {
+            Ok(mut read) => {
+                let every = crate::js::fold(&pairs);
+                for name in ["audience", "resource", "exchange_semantics"] {
+                    if let Some(all @ Json::Array(_)) = every.get(name) {
+                        read.insert(name.to_string(), all.clone());
+                    }
+                }
+                read
+            }
             Err(r) => {
                 let mut a = self.refusal(
                     codes::STS_OAUTH_0196,
@@ -1321,6 +1334,7 @@ impl TokenEndpoint {
                     "session_id": f.session_id, "grant": f.grant,
                     "set_id": set_id, "access_token": out.access_token,
                     "code": f.code, "scope": f.scope,
+                    "session_authenticated": f.session_authenticated,
                 });
                 if let Some(state) = &f.state {
                     facts["state"] = json!(state);
@@ -1365,6 +1379,31 @@ impl TokenEndpoint {
         } else {
             issuing.client.client_id.clone()
         };
+        // Recorded as a client rather than a person: these tokens have a
+        // subject and are in the token register, so the page of who signed
+        // in knows the name as well.
+        if let Some(records) = &self.records {
+            let proved = if issuing.observed_authenticated {
+                let method = match issuing.observed_method.as_str() {
+                    "" => "client authentication",
+                    method => method,
+                };
+                format!("its credential ({method}) was verified.")
+            } else {
+                "no client credential was verified.".to_string()
+            };
+            records.record_authentication(
+                &json!({
+                    "presented": id, "protocol": "OAuth 2.0",
+                    "method": "client_credentials", "isClient": true,
+                    "sub": id, "client_id": issuing.client.client_id,
+                    "note": format!("A client authenticating as itself. No \
+                        human and no browser is behind this token, and \
+                        {proved}"),
+                }),
+                None,
+            );
+        }
         let subject = if self.bcp_mode().enabled {
             format!("urn:sts:client:{}", id)
         } else {
@@ -2769,6 +2808,9 @@ impl TokenEndpoint {
                 }
             }
         }
+        // Before the policy is asked: a role may be held by an
+        // authenticated application alone.
+        opts.client_authenticated = issuing.observed_authenticated;
         let subject = opts.issuance_subject();
         if let Err(refused) = crate::issuance::check_tokens(
             self.issuance.as_ref(),
@@ -2850,7 +2892,6 @@ impl TokenEndpoint {
                 ));
             }
         }
-        opts.client_authenticated = issuing.observed_authenticated;
         opts.x5t = issuing.x5t.clone();
         // A direct grant's details are the ones it asks for; a code's and a
         // refresh token's were narrowed out of the grant already.
@@ -2936,6 +2977,7 @@ impl TokenEndpoint {
                 &subject,
                 &opts.client_id,
                 &opts.grant,
+                opts.selection_session(),
             );
             if narrowed.get("emptied") == Some(&Json::Bool(true)) {
                 return Err(self.refusal(
@@ -3027,6 +3069,11 @@ impl TokenEndpoint {
                 .as_ref()
                 .map(|p| crate::mtls::certificate_key_thumbprint(&p.der))
                 .unwrap_or_default(),
+            origin_grant: if opts.grant == "refresh_token" {
+                opts.origin_grant.clone()
+            } else {
+                String::new()
+            },
             ..IssuedUnder::default()
         };
         let (access, payload) = self
@@ -3085,7 +3132,11 @@ impl TokenEndpoint {
                     "nonce": opts.nonce, "auth_time": opts.auth_time,
                     "amr": opts.amr, "acr": opts.acr,
                     "session_id": opts.session_id, "grant": opts.grant,
+                    "origin_grant": opts.origin_grant,
                     "set_id": set_id, "access_token": access, "scope": scope,
+                    "session_authenticated": under.session_authenticated,
+                    "grant_id": under.grant_id,
+                    "grant_refresh": under.grant_refresh,
                     "sub": own_sub,
                     "requested_claims": self.id_token_requested(opts),
                 });
@@ -3327,7 +3378,7 @@ impl TokenEndpoint {
             &payload,
             &opts.user,
             &opts.grant,
-            &opts.session_id,
+            opts.selection_session(),
         );
         let mut configured = custom.jwt_claims("access_token", &context);
         let mut also = Vec::new();
@@ -3736,6 +3787,15 @@ struct Mint {
 }
 
 impl Mint {
+    /// `selectionSessionOf(opts)`.
+    fn selection_session(&self) -> &str {
+        crate::issuance::selection_session(
+            &self.grant,
+            &self.origin_grant,
+            &self.session_id,
+        )
+    }
+
     /// `issuanceSubjectOf(opts)`: the client is the subject of a
     /// client-credentials grant, and a person of every other one. Asked
     /// even where no name is known: nobody holds a role.

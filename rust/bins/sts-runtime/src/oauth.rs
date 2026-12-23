@@ -1006,6 +1006,10 @@ impl OAuthStack {
                 &parts.lifecycle,
                 &parts.handles,
             ),
+            tally: sts_oauth::delegation_acts::DelegationActs::declare_tally(
+                &parts.lifecycle,
+                &parts.handles,
+            ),
             // THIS PROCESS'S OWN `seq`, rising from the instant it
             // started: unique within the process, and told apart from
             // Node's blocks (`seq_allocator.ts`) by `origin`.
@@ -1089,7 +1093,7 @@ impl OAuthStack {
                     },
                 )),
             ),
-            register,
+            register: register.clone(),
             status: Arc::new(
                 sts_oauth::token_endpoint::LocalStatusList::default(),
             ),
@@ -1098,6 +1102,7 @@ impl OAuthStack {
             clock: Arc::new(SystemClock),
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
                 custom: Some(parts.custom.clone()),
+                register: register.clone(),
                 settings: settings.clone(),
                 clients: clients.clone(),
                 signer: signer.clone(),

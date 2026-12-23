@@ -5965,6 +5965,7 @@ dependencies = [
  "prost",
  "prost-types",
  "reqwest 0.12.28",
+ "roxmltree",
  "rustix",
  "serde",
  "serde_json",

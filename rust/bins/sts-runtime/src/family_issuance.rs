@@ -19,6 +19,7 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use serde_json::{json, Map, Value as Json};
 use sts_authn::mechanisms;
+use sts_authn::ports::{RoleOffer, RoleQuestion};
 use sts_authn_api::ports::SignInGate;
 use sts_authn_api::wiring::DirectoryPorts;
 use sts_core::errors::codes;
@@ -362,7 +363,80 @@ pub struct Issuance {
     eligibility: RoleEligibility,
 }
 
+/// What nobody could decide: a role is required, and none can be chosen.
+const NOBODY_KNOWS: RoleOffer = RoleOffer {
+    offered: Vec::new(),
+    required: true,
+};
+
+fn question_of(asked: &RoleQuestion<'_>) -> eligibility::Question {
+    eligibility::Question {
+        username: asked.username.to_string(),
+        application: asked.application.to_string(),
+        acr: asked.acr.to_string(),
+        amr: asked.amr.to_vec(),
+        ..eligibility::Question::default()
+    }
+}
+
 impl Issuance {
+    /// `roleBoxOffered()`: the choice is on for the application, and the
+    /// realm has a dynamic role. A register that cannot be read draws none.
+    fn offers_roles(&self, application: &str) -> bool {
+        let realm = realm::current_id();
+        !application.is_empty()
+            && self.eligibility.selection_on(&realm, application)
+            && self
+                .facts
+                .dynamic_roles(&realm)
+                .is_ok_and(|roles| !roles.is_empty())
+    }
+
+    /// `roleOfferFor()`, and for a sign-in to no application the roles the
+    /// realm requires of everybody.
+    fn role_offer(&self, asked: &RoleQuestion<'_>) -> Asked<RoleOffer> {
+        let realm = realm::current_id();
+        let question = question_of(asked);
+        if asked.application.is_empty() {
+            let needed = self.eligibility.required_for(&realm, &question)?;
+            return Ok(RoleOffer {
+                offered: Vec::new(),
+                required: !needed.roles.is_empty(),
+            });
+        }
+        if !self.eligibility.selection_on(&realm, asked.application) {
+            return Ok(RoleOffer::default());
+        }
+        let offered = self.eligibility.offer(&realm, &question)?;
+        let row = |role: &RoleRow| {
+            let local = if role.local_name.is_empty() {
+                &role.name
+            } else {
+                &role.local_name
+            };
+            json!({ "name": role.name, "localName": local,
+                    "displayName": role.display_name,
+                    "description": role.description,
+                    "selection":
+                        if role.is_required { "required" } else { "optional" },
+                    "exclusiveGroup": role.exclusive_group })
+        };
+        Ok(RoleOffer {
+            required: offered.iter().any(|role| role.is_required),
+            offered: offered.iter().map(row).collect(),
+        })
+    }
+
+    fn role_eligible(&self, role: &str, asked: &RoleQuestion<'_>) -> bool {
+        let question = eligibility::Question {
+            role: role.to_string(),
+            stage: eligibility::Stage::Issue,
+            ..question_of(asked)
+        };
+        let realm = realm::current_id();
+        self.eligibility.decide(&realm, &question).is_eligible
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn new(
         deps: &FamilyDeps,
@@ -449,61 +523,165 @@ impl Issuance {
         self.gate.check(&realm::current_id(), asked)
     }
 
-    /// `authn.roleChoiceOwed(session, application)`: whether the person has
-    /// still to choose a dynamic role this application requires. One that
-    /// cannot be decided is not owed: the issuance reads the roles the
-    /// session holds, and it holds none for it.
+    /// `authn.roleChoiceOwed(session, application)`, of this realm.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn role_choice_owed(&self, session: &Json, application: &str) -> bool {
-        let user = &session["user"];
-        let username = user["username"].as_str().or(user.as_str());
-        let username = username.unwrap_or("");
-        if username.is_empty()
-            || application.is_empty()
-            || session["authenticated"] == json!(false)
-        {
+        role_choice_owed(&self.eligibility, session, application)
+    }
+}
+
+/// `authn.roleChoiceOwed(session, application)`: whether the person has
+/// still to choose a dynamic role this application requires. One that
+/// cannot be decided is not owed: the issuance reads the roles the
+/// session holds, and it holds none for it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn role_choice_owed(
+    eligibility: &RoleEligibility,
+    session: &Json,
+    application: &str,
+) -> bool {
+    let user = &session["user"];
+    let username = user["username"].as_str().or(user.as_str());
+    let username = username.unwrap_or("");
+    if username.is_empty()
+        || application.is_empty()
+        || session["authenticated"] == json!(false)
+    {
+        return false;
+    }
+    let realm = realm::current_id();
+    let needed = eligibility.required_for(
+        &realm,
+        &eligibility::Question {
+            username: username.to_string(),
+            application: application.to_string(),
+            acr: text(&session["acr"]).to_string(),
+            amr: list(&session["amr"]),
+            ..eligibility::Question::default()
+        },
+    );
+    let needed = match needed {
+        Ok(needed) if needed.roles.is_empty() => return false,
+        Ok(needed) => needed,
+        Err(e) => {
+            tracing::error!(
+                "{}authn: whether a role choice is owed for \
+                 \"{application}\" could not be decided: {e}",
+                tag(codes::STS_XACML_0318)
+            );
             return false;
         }
-        let realm = realm::current_id();
-        let needed = self.eligibility.required_for(
-            &realm,
-            &eligibility::Question {
-                username: username.to_string(),
-                application: application.to_string(),
-                acr: text(&session["acr"]).to_string(),
-                amr: list(&session["amr"]),
-                ..eligibility::Question::default()
-            },
+    };
+    let chosen = session["selectedRoles"].as_array();
+    let held = chosen.into_iter().flatten().any(|row| {
+        !text(&row["role"]).is_empty()
+            && eligibility.application_of(&realm, text(&row["application"]))
+                == needed.application
+    });
+    if !held {
+        tracing::info!(
+            "{}authn: the session of \"{username}\" chose no dynamic \
+             role for \"{application}\", which requires one; the person \
+             signs in again to choose.",
+            tag(codes::STS_XACML_0333)
         );
-        let needed = match needed {
-            Ok(needed) if needed.roles.is_empty() => return false,
-            Ok(needed) => needed,
-            Err(e) => {
-                tracing::error!(
-                    "{}authn: whether a role choice is owed for \
-                     \"{application}\" could not be decided: {e}",
-                    tag(codes::STS_XACML_0318)
-                );
-                return false;
-            }
+    }
+    !held
+}
+
+/// `authn/role_selection.ts`'s `selectedFor()`: the dynamic roles a session
+/// chose for an application, each asked of its policy again at every
+/// issuance. One no longer permitted is dropped from the token and audited;
+/// one the person did not choose is never added.
+///
+/// The directory's copy is not brought up to date here: whoever asks for the
+/// roles is reading it, and has done so.
+pub(crate) struct RoleSelection(Weak<Shared>);
+
+impl RoleSelection {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn over(shared: &Arc<Shared>) -> RoleSelection {
+        RoleSelection(Arc::downgrade(shared))
+    }
+}
+
+impl sts_registers::roles::SelectedRoles for RoleSelection {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn selected_for(
+        &self,
+        username: &str,
+        session_id: &str,
+        applications: &[String],
+    ) -> Vec<String> {
+        let Some(shared) = self.0.upgrade() else {
+            return Vec::new();
         };
-        let chosen = session["selectedRoles"].as_array();
-        let held = chosen.into_iter().flatten().any(|row| {
-            !text(&row["role"]).is_empty()
-                && self
-                    .eligibility
-                    .application_of(&realm, text(&row["application"]))
-                    == needed.application
-        });
-        if !held {
-            tracing::info!(
-                "{}authn: the session of \"{username}\" chose no dynamic \
-                 role for \"{application}\", which requires one; the person \
-                 signs in again to choose.",
-                tag(codes::STS_XACML_0333)
-            );
+        // A SESSION THAT ENDED, EXPIRED, OR IS SOMEBODY ELSE'S HAS NO
+        // CHOICE.
+        let Some(session) =
+            shared.deps.oauth.sessions.session_by_id(session_id)
+        else {
+            return Vec::new();
+        };
+        let expires = session["expires"].as_f64().unwrap_or(0.0);
+        let now = chrono::Utc::now().timestamp_millis() as f64;
+        let user = &session["user"];
+        let holder = user["username"].as_str().or(user.as_str()).unwrap_or("");
+        if (expires != 0.0 && expires <= now)
+            || holder.to_lowercase() != username.to_lowercase()
+        {
+            return Vec::new();
         }
-        !held
+        // ONLY WHERE THE CHOICE IS ON for the application: turned off, a
+        // choice stored while it was on is not carried.
+        let realm = realm::current_id();
+        let eligibility = &shared.issuance.eligibility;
+        let wanted: Vec<String> = applications
+            .iter()
+            .map(|one| eligibility.application_of(&realm, one))
+            .filter(|one| {
+                !one.is_empty() && eligibility.selection_on(&realm, one)
+            })
+            .collect();
+        let amr = list(&session["amr"]);
+        let mut out = Vec::new();
+        for row in session["selectedRoles"].as_array().into_iter().flatten() {
+            let named = text(&row["application"]);
+            let application = eligibility.application_of(&realm, named);
+            let role = text(&row["role"]);
+            if role.is_empty() || !wanted.contains(&application) {
+                continue;
+            }
+            let answer = eligibility.decide(
+                &realm,
+                &eligibility::Question {
+                    role: role.to_string(),
+                    username: holder.to_string(),
+                    application: application.clone(),
+                    acr: text(&session["acr"]).to_string(),
+                    amr: amr.clone(),
+                    stage: eligibility::Stage::Issue,
+                    ..eligibility::Question::default()
+                },
+            );
+            if answer.is_eligible {
+                out.push(role.to_string());
+                continue;
+            }
+            shared.issuance.facts.audit.audit(&json!({
+                "action": "roles.selection.dropped",
+                "actor": holder,
+                "target": role,
+                "protocol": "XACML",
+                "errorCode": answer.code.map(|c| c.to_string()),
+                "detail": format!(
+                    "the dynamic role \"{role}\", chosen for \
+                     \"{application}\", was left off a token: the person is \
+                     no longer eligible"
+                ),
+            }));
+        }
+        out
     }
 }
 
@@ -570,6 +748,34 @@ impl sts_authn::ports::Gate for SignInGateSlot {
         answered(&gate.check(&realm::current_id(), ask))
     }
 
+    // With nobody to ask, no sign-in goes on as if nothing were required.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn role_offer(&self, asked: &RoleQuestion<'_>) -> RoleOffer {
+        let Some(shared) = self.asked() else {
+            return NOBODY_KNOWS;
+        };
+        shared.issuance.role_offer(asked).unwrap_or_else(|fault| {
+            tracing::error!(
+                "{}authn: which dynamic roles \"{}\" may choose could not be \
+                 decided, and no session starts: {fault}",
+                tag(codes::STS_XACML_0318),
+                asked.username
+            );
+            NOBODY_KNOWS
+        })
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn role_application(&self, named: &str) -> String {
+        self.asked().map_or_else(
+            || named.to_string(),
+            |shared| {
+                let eligibility = &shared.issuance.eligibility;
+                eligibility.application_of(&realm::current_id(), named)
+            },
+        )
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
     fn device_requirement(&self) -> Vec<String> {
         // With nobody to ask, the session is refused by `check` instead.
@@ -585,6 +791,18 @@ impl sts_authn::ports::Gate for SignInGateSlot {
 }
 
 impl SignInGate for SignInGateSlot {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn role_box_offered(&self, application: &str) -> bool {
+        self.asked()
+            .is_some_and(|shared| shared.issuance.offers_roles(application))
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn role_eligible(&self, role: &str, asked: &RoleQuestion<'_>) -> bool {
+        self.asked()
+            .is_some_and(|shared| shared.issuance.role_eligible(role, asked))
+    }
+
     // The GROUPS a person is in, and not `read` and `write`: those are true
     // of everybody while the console is open.
     #[tracing::instrument(level = "debug", skip(self))]

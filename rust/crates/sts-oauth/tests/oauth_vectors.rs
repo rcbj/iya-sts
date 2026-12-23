@@ -712,6 +712,9 @@ impl sts_oauth::issuance::IssuanceGate for Issues {
     ) -> Result<(), sts_oauth::issuance::Refused> {
         Ok(())
     }
+    fn role_choice_owed(&self, _: &Json, _: &str) -> bool {
+        false
+    }
 }
 
 /// Credential Offers of which none was made.

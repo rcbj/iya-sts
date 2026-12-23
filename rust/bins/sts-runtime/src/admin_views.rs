@@ -54,6 +54,7 @@ use sts_store::persistence::Persistence;
 use super::claims::Door;
 use super::factors;
 use super::groups::Groups;
+use super::user_rows::UserRows;
 use super::LiveDir;
 
 /// `admin_stats.users`' handle.
@@ -196,43 +197,13 @@ impl IdentityRegister {
     }
 }
 
-/// The views.
 /// `MAX_USERS`, the identity register's cap (`registryKeeps`).
 const MAX_USERS: i64 = 2000;
 
 /// `holdingAttributes()`: whose credential facts the tiles read.
 const CREDENTIALS: [&str; 2] = ["stswebauthncredential", "ststotpcredential"];
 
-/// `countedRows(counts, nameKey)`: one row per name, by count, highest
-/// first (a stable sort, as `Array.prototype.sort` is).
-fn counted_rows(counts: &Json, name_key: &str) -> Json {
-    let mut rows: Vec<Json> = counts
-        .as_object()
-        .map(|o| {
-            o.iter()
-                .map(|(name, count)| {
-                    let mut row = Map::new();
-                    row.insert("count".into(), count.clone());
-                    row.insert(name_key.into(), json!(name));
-                    Json::Object(row)
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    rows.sort_by(|a, b| {
-        let n = |v: &Json| v["count"].as_f64().unwrap_or(0.0);
-        n(b).partial_cmp(&n(a)).unwrap_or(std::cmp::Ordering::Equal)
-    });
-    Json::Array(rows)
-}
-
-fn bump(map: &mut Json, key: &str) {
-    if let Some(o) = map.as_object_mut() {
-        let n = o.get(key).and_then(Json::as_f64).unwrap_or(0.0) + 1.0;
-        o.insert(key.into(), json!(n as i64));
-    }
-}
-
+/// The views.
 pub struct Views {
     pub mode: Arc<sts_core::mode::Mode>,
     pub roster: Arc<super::RosterRoles>,
@@ -1356,7 +1327,7 @@ impl Views {
         let mut by: indexmap::IndexMap<String, Json> =
             indexmap::IndexMap::new();
         for key in self.register.user_keys() {
-            if let Some(mut row) = self.user_row(&key) {
+            if let Some(mut row) = self.rows().one(&key) {
                 row["inDirectory"] = json!(false);
                 by.insert(key, row);
             }
@@ -1657,7 +1628,7 @@ impl Views {
             .into_iter()
             .enumerate()
             .map(|(i, mut r)| {
-                let state = self.token_state(&r, now_ms);
+                let state = self.rows().state(&r, now_ms);
                 let exp = r.get("exp").and_then(Json::as_f64).unwrap_or(0.0);
                 let issued =
                     r.get("issuedAt").and_then(Json::as_f64).unwrap_or(0.0);
@@ -1678,8 +1649,9 @@ impl Views {
         });
         let rows: Vec<Json> = rows
             .into_iter()
-            .enumerate()
-            .map(|(i, (_, _, mut r))| {
+            .map(|(_, i, mut r)| {
+                // As recorded: a set lists its members in the order they
+                // were issued, which one millisecond does not tell.
                 r["order"] = json!(i);
                 r
             })
@@ -1838,146 +1810,12 @@ impl Views {
         })
     }
 
-    /// `tokenStateOf(record, now)`.
-    fn token_state(&self, record: &Json, now_ms: f64) -> &'static str {
-        let skew = self.settings.value_of("oauth2.clockSkewS").as_int() as f64
-            * 1000.0;
-        let num = |k: &str| record.get(k).and_then(Json::as_f64).unwrap_or(0.0);
-        if record
-            .get("revoked")
-            .is_some_and(|v| !matches!(v, Json::Null | Json::Bool(false)))
-            || record
-                .get("jti")
-                .and_then(Json::as_str)
-                .is_some_and(|j| self.register.tokens.is_revoked(j))
-        {
-            return "revoked";
+    /// The identity register's rows.
+    fn rows(&self) -> UserRows<'_> {
+        UserRows {
+            register: &self.register,
+            settings: &self.settings,
         }
-        let (exp, nbf) = (num("exp"), num("nbf"));
-        if exp != 0.0 && exp * 1000.0 + skew <= now_ms {
-            return "expired";
-        }
-        if nbf != 0.0 && nbf * 1000.0 - skew > now_ms {
-            return "not yet valid";
-        }
-        if exp == 0.0 {
-            return "no expiry stated";
-        }
-        "valid"
-    }
-
-    /// `userRow(key)` (`buildUserRowsResolved(key)`): the register's record
-    /// and the tokens it holds, or None for nobody either names.
-    fn user_row(&self, wanted: &str) -> Option<Json> {
-        let record = self
-            .register
-            .records()
-            .into_iter()
-            .map(|(_, v)| v)
-            .find(|v| v.get("key").and_then(Json::as_str) == Some(wanted));
-        let blank = |key: &str, name: &str| {
-            json!({ "key": key, "name": name, "forms": {}, "realms": {},
-                    "protocols": {}, "authentications": 0, "firstAt": 0,
-                    "lastAt": 0, "isClient": false, "authenticated": false,
-                    "events": [], "eventsForgotten": 0,
-                    "tokens": { "issued": 0, "valid": 0, "expired": 0,
-                                "revoked": 0, "other": 0 },
-                    "artifactKinds": {}, "artifacts": 0,
-                    "lastActivityAt": 0 })
-        };
-        let mut row: Option<Json> = record.map(|r| {
-            let name = r["name"].as_str().unwrap_or(wanted).to_string();
-            let mut row = blank(wanted, &name);
-            for k in [
-                "forms",
-                "realms",
-                "protocols",
-                "authentications",
-                "firstAt",
-                "lastAt",
-                "isClient",
-                "eventsForgotten",
-            ] {
-                if let Some(v) = r.get(k) {
-                    row[k] = v.clone();
-                }
-            }
-            let known_by = r
-                .get("knownBy")
-                .and_then(Json::as_str)
-                .filter(|k| !k.is_empty());
-            row["authenticated"] = json!(known_by.is_none());
-            row["knownBy"] = json!(known_by.unwrap_or("authentication"));
-            row["events"] = r.get("events").cloned().unwrap_or(json!([]));
-            row["lastActivityAt"] =
-                r.get("lastAt").cloned().unwrap_or(json!(0));
-            row
-        });
-        let now_ms = chrono::Utc::now().timestamp_millis() as f64;
-        for record in self.register.tokens.records_in(&realm::current_id()) {
-            let text = |k: &str| {
-                record
-                    .get(k)
-                    .and_then(Json::as_str)
-                    .unwrap_or("")
-                    .to_string()
-            };
-            let holder =
-                self.register.holder_key_of(&text("username"), &text("sub"));
-            let (key, _) = self.register.identity_of(&holder);
-            if key.is_empty() || key != wanted {
-                continue;
-            }
-            let row = row.get_or_insert_with(|| blank(&key, &key));
-            bump(&mut row["forms"], holder.trim());
-            if !text("sub").is_empty() && !text("username").is_empty() {
-                bump(&mut row["forms"], &text("sub"));
-            }
-            if text("grant") == "client_credentials" {
-                row["isClient"] = json!(true);
-            }
-            bump(&mut row["tokens"], "issued");
-            let state = match self.token_state(&record, now_ms) {
-                "valid" => "valid",
-                "expired" => "expired",
-                "revoked" => "revoked",
-                _ => "other",
-            };
-            bump(&mut row["tokens"], state);
-            let issued =
-                record.get("issuedAt").and_then(Json::as_f64).unwrap_or(0.0);
-            if issued > row["lastActivityAt"].as_f64().unwrap_or(0.0) {
-                row["lastActivityAt"] = record["issuedAt"].clone();
-            }
-        }
-        let mut row = row?;
-        let forms = counted_rows(&row["forms"], "form");
-        let realms = counted_rows(&row["realms"], "realm");
-        let kinds = counted_rows(&row["artifactKinds"], "kind");
-        let mut protocols: Vec<Json> = row["protocols"]
-            .as_object()
-            .map(|o| {
-                o.values()
-                    .map(|f| {
-                        json!({ "protocol": f["protocol"],
-                                     "count": f["count"],
-                                     "firstAt": f["firstAt"],
-                                     "lastAt": f["lastAt"],
-                                     "methods": counted_rows(&f["methods"],
-                                                             "method") })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        protocols.sort_by(|a, b| {
-            let n = |v: &Json| v["lastAt"].as_f64().unwrap_or(0.0);
-            n(b).partial_cmp(&n(a)).unwrap_or(std::cmp::Ordering::Equal)
-        });
-        row["forms"] = forms;
-        row["realms"] = realms;
-        row["artifactKinds"] = kinds;
-        row["protocols"] = json!(protocols);
-        Some(row)
     }
 
     /// `ldapObjectJson(key)` (`withoutSecrets(objectFor(name))`): where the
@@ -2079,7 +1917,7 @@ impl Views {
             return Some(self.users_list_json(asked));
         }
         let realm_id = realm::current_id();
-        let row = self.user_row(&wanted).or_else(|| {
+        let row = self.rows().one(&wanted).or_else(|| {
             let in_directory = self.dir.with(|t| {
                 t.realms()
                     .iter()

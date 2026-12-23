@@ -157,6 +157,8 @@ pub trait Applications: Send + Sync {
     fn role_gating_for(&self, id: &str) -> Value;
     /// `applications.forPermission(permissionId)`: as above without `gated`.
     fn for_permission(&self, id: &str) -> Value;
+    /// `applications.forClientId(clientId)`: the view, or `null`.
+    fn for_client_id(&self, client_id: &str) -> Value;
     /// `applications.settingFor(identifier, key, config)`: the
     /// application's own override of a setting, else the setting.
     fn setting_for(&self, identifier: &str, key: &str) -> Value;

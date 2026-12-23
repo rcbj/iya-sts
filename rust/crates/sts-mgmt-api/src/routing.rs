@@ -429,6 +429,20 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::UploadApplicationWsTrustDecryptionKey
         | Operation::RemoveApplicationWsTrustDecryptionKey
         | Operation::GetSamlIdpInitiatedApplications
+        | Operation::SetUserNotDelegated
+        | Operation::SetUserMayAct
+        | Operation::SetUserDelegationSemantics
+        | Operation::GetDelegation
+        | Operation::GetDelegationUser
+        | Operation::GetDelegationApplication
+        | Operation::GetDelegationPolicy
+        | Operation::GetDelegationMap
+        | Operation::GetDelegationCluster
+        | Operation::GetDelegationAllowed
+        | Operation::GetDelegationSettings
+        | Operation::GetDelegationChain
+        | Operation::GetConsoleDelegationUser
+        | Operation::GetConsoleDelegationApplication
         | Operation::GetCredentialStatus
         | Operation::SuspendCredential
         | Operation::ReinstateCredential

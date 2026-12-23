@@ -204,6 +204,7 @@ const STEP_PAGES: &[(&str, &str)] = &[
     ("password", "/authn/password-factor"),
     ("setup", "/authn/mfa-setup"),
     ("post-login", "/authn/post-login"),
+    ("roles", "/authn/roles"),
 ];
 
 const SHELLS: &[&str] = &[
