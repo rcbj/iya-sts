@@ -1307,7 +1307,6 @@ impl OAuthStack {
             logout,
             pairwise,
             gnap,
-            custom: parts.custom,
             used,
             settings,
             mode,
