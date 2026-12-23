@@ -437,6 +437,42 @@ function clientCases(t) {
   log.debug('Leaving clientCases().');
 }
 
+// A process's own rows about a host that is gone, whoever deleted it.
+function orphanCases(t) {
+  log.debug('Entering orphanCases().');
+  const one = world();
+  const id = one.grant({ refresh: null });
+  one.request = { stsAgentHostSession: id };
+  one.metrics.registered('agent-1');
+  one.metrics.dropped(one.id, 3);
+  const rows = one.metrics.deps.sessions;
+  one.metrics.sweep();
+  const kept = one.metrics.sweep();
+  t.check(kept === 0 && rows.has(id) && one.metrics.dropped(one.id) === 3,
+          '10. the counters of a host that is there are kept',
+          JSON.stringify([kept, Array.from(rows.keys())]));
+  // Deleted at another process: only the register hears of it.
+  one.hosts.deps.hosts.remove(one.id);
+  one.hosts.deps.sessions.all().forEach(function (row) {
+    one.hosts.deps.sessions.remove(row.host + ' ' + row.id);
+  });
+  const first = one.metrics.sweep();
+  const second = one.metrics.sweep();
+  t.check(first === 0 && second === 2 && rows.size === 0,
+          '10. those of a host deleted elsewhere go at the second sweep',
+          JSON.stringify([first, second, Array.from(rows.keys())]));
+  const two = world();
+  two.metrics.dropped(two.id, 3);
+  two.hosts.delete(ADMIN, two.id);
+  t.check(two.metrics.deps.sessions.size === 0 &&
+          two.metrics.dropped(two.id) === 0,
+          '10. and here, with the host');
+  const job = require('../cluster/scheduler').job('agents.host-counters');
+  t.check(!!job && job.kind === 'per-process' && job.scope === 'realm',
+          '10. each process has the job', JSON.stringify(job));
+  log.debug('Leaving orphanCases().');
+}
+
 function sweepCases(t) {
   log.debug('Entering sweepCases().');
   const one = world();
@@ -457,6 +493,7 @@ function sweepCases(t) {
   one.hosts.delete(ADMIN, one.id);
   t.check(one.hosts.sessionList().held === 0,
           '9. a deleted host has no sessions left');
+  orphanCases(t);
   log.debug('Leaving sweepCases().');
 }
 

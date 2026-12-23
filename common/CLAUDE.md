@@ -20200,7 +20200,11 @@ sum. `tests/agent_metrics_nodes.js` runs three processes over one store.
    met with their number an hour after it ended.
 7. **The caps keep the counts**: a session row dropped at a host's 5000 is
    added to the host's `dropped`, which `unique` includes.
-8. **An approval request is counted by the node that won its claim**
+8. **A counter row is its process's own, so no other process can remove it.**
+   `agents.host-counters`, a per-process job, removes the rows of a host that
+   was deleted and of a session no host keeps, at the second run that finds
+   nothing for one: another process's session may arrive after its first use.
+9. **An approval request is counted by the node that won its claim**
    (`AgentApprovals.ASK_SCOPE`), which is the one that writes it and tells the
    people.
 

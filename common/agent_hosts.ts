@@ -485,7 +485,7 @@ function newestTokens(tokens: string[]): string[] {
 const SESSION_ROWS = {
   persist: 'agents.hostSessions',
   indexBy: function (row: SessionRow): string[] {
-    return [(row.live ? 'live:' : 'ended:') + row.host]
+    return [(row.live ? 'live:' : 'ended:') + row.host, 'id:' + row.id]
       .concat(row.grant ? ['grant:' + row.grant] : [])
       .concat((row.tokens || []).map(function (one) {
         return 'token:' + one.slice(one.indexOf(':') + 1);
@@ -1349,8 +1349,22 @@ class AgentHosts {
     // of no host, which `sweep()` removes and nothing shows.
     this.drop(id, sessions.keys('live:' + id)
       .concat(sessions.keys('ended:' + id)));
+    this.deps.metrics().forgetHost(id);
     log.debug("Leaving AgentHosts.delete().");
     return { ok: true, id: id };
+  }
+
+  /**
+   * Whether this register holds a session, on whichever host.
+   *
+   * @param sessionId - the session's id
+   * @returns true while its row is kept
+   */
+  holdsSession(sessionId: string): boolean {
+    const { log, sessions } = this.deps;
+    log.debug("Entering AgentHosts.holdsSession().");
+    log.debug("Leaving AgentHosts.holdsSession().");
+    return sessions.keys('id:' + sessionId).length > 0;
   }
 
   /**
