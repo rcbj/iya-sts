@@ -623,7 +623,7 @@ class PortalRuntime extends SpaClient {
    * @param opts - `protect: false` sends the call as it is. The default
    *   asks for an identifier when the index says this operation redeems
    *   one (#2447). Until that index is loaded, and for every operation it
-   *   does not mark, the call is unchanged.
+   *   does not mark, the call is unchanged. `headers` go with the call.
    * @returns the response, or NEEDS_SIGN_IN
    */
   async sendOnce(method: string, target: string, body?: Json,
@@ -632,7 +632,8 @@ class PortalRuntime extends SpaClient {
     if (protect && this.transactionSpec(method, target)) {
       return this.sendProtected(method, target, body);
     }
-    return this.dispatch(method, target, body);
+    return this.dispatch(method, target, body, undefined,
+                         opts && opts.headers);
   }
 
   /**
@@ -643,10 +644,11 @@ class PortalRuntime extends SpaClient {
    * @param target - the absolute URL
    * @param body - an object, sent as JSON, or nothing
    * @param transactionId - the identifier, or nothing
+   * @param more - further headers, or nothing
    * @returns the response, NEEDS_SIGN_IN or ABORTED
    */
   async dispatch(method: string, target: string, body?: Json,
-                 transactionId?: string): Promise<Json> {
+                 transactionId?: string, more?: Json): Promise<Json> {
     // THE IDENTITY IT IS SENT FOR (#561): a switch aborts it, and whatever
     // comes back after one is ABORTED, never drawn.
     const identity = this.identity;
@@ -665,11 +667,11 @@ class PortalRuntime extends SpaClient {
       // ONE IS HELD (#2168).
       const token = this.tokenFor(method, this.resource());
       const writing = token !== this.accessToken;
-      const headers: Json = {
+      const headers: Json = Object.assign({}, more, {
         'Authorization': 'DPoP ' + token,
         'DPoP': await this.proof(method, target, token),
         'Accept': 'application/json'
-      };
+      });
       if (body !== undefined && body !== null) {
         headers['Content-Type'] = 'application/json';
       }
@@ -974,11 +976,14 @@ class PortalRuntime extends SpaClient {
    * @param path - the path under the realm, `/account-api/...` with its
    *   query
    * @param body - for a POST, an object
+   * @param headers - further headers, or nothing
    * @returns `{ status, json, res }`, or null when a sign-in began
    */
-  async apiJson(method: string, path: string, body?: Json): Promise<Json> {
+  async apiJson(method: string, path: string, body?: Json,
+                headers?: Json): Promise<Json> {
     const identity = this.identity;
-    let res = await this.sendOnce(method, this.url(path), body);
+    const opts = headers ? { headers: headers } : undefined;
+    let res = await this.sendOnce(method, this.url(path), body, opts);
     // A WRITE THE READ TOKEN CANNOT MAKE (#2168): the account API names
     // `account:manage`, the second authorization gets it, and the write is
     // sent once more — the same closure, so it never leaves memory. A step
@@ -989,7 +994,7 @@ class PortalRuntime extends SpaClient {
       if (identity !== this.identity) {
         return null;
       }
-      res = await this.sendOnce(method, this.url(path), body);
+      res = await this.sendOnce(method, this.url(path), body, opts);
     }
     if (res === ABORTED) {
       return null;
@@ -1427,10 +1432,11 @@ class PortalRuntime extends SpaClient {
     // it is in no address a server or a log sees: it goes in a header.
     const linkToken = new URLSearchParams(
       String(this.env.location.hash || '').replace(/^#/, '')).get('token');
+    const linkHeader = linkToken ? { 'X-Link-Token': linkToken } : {};
     const answer = forNobody
-      ? await this.publicJson('GET', target, undefined,
-                              linkToken ? { 'X-Link-Token': linkToken } : {})
-      : await this.apiJson('GET', target);
+      ? await this.publicJson('GET', target, undefined, linkHeader)
+      : await this.apiJson('GET', target, undefined,
+                           page.linkToken ? linkHeader : undefined);
     if (!answer) {
       return;
     }

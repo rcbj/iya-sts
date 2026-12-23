@@ -1874,43 +1874,30 @@ async function sections(t, alice, bob, stamp) {
     });
     const workloadCred = credByRef(workload.agent,
       'spiffe://example.test/digest/' + stamp);
-    const planted = nodeCrypto.createHash('sha256')
-      .update('planted-' + stamp).digest('hex');
+    const planted = 'planted-' + stamp;
     const claims = require('../cluster/cluster_claims');
     const realm = require('../common/realms').currentId();
     const spent = await claims.claim({
-      scope: 'agent-attestation', value: planted, ttlMs: 60000,
+      scope: 'agent-attestation',
+      value: nodeCrypto.createHash('sha256').update(planted).digest('hex'),
+      ttlMs: 60000,
       realm: realm
     });
-    const replayed = await agents.recordDigest({
-      agent: digestId, credential: workloadCred && workloadCred.id,
-      digest: planted, expiresAt: FUTURE
-    });
+    const attest = function (text, expiresAt) {
+      return move(digestId, 'attestWorkload', {
+        credential: workloadCred && workloadCred.id,
+        attestation: text, expiresAt: expiresAt
+      });
+    };
+    const replayed = await attest(planted, FUTURE);
     const empty = agents.list({ agent: digestId });
-    const missingExpiry = await agents.recordDigest({
-      agent: digestId, credential: workloadCred && workloadCred.id,
-      digest: nodeCrypto.createHash('sha256')
-        .update('missing-' + stamp).digest('hex')
-    });
-    const garbageExpiry = await agents.recordDigest({
-      agent: digestId, credential: workloadCred && workloadCred.id,
-      digest: nodeCrypto.createHash('sha256')
-        .update('garbage-' + stamp).digest('hex'),
-      expiresAt: 'tomorrow'
-    });
-    const badDigest = await agents.recordDigest({
-      agent: digestId, credential: workloadCred && workloadCred.id,
-      digest: 'zzzz', expiresAt: FUTURE
-    });
+    const missingExpiry = await attest('missing-' + stamp, undefined);
+    const garbageExpiry = await attest('garbage-' + stamp, 'tomorrow');
+    const badDigest = await attest('', FUTURE);
     const revokedWorkload = move(digestId, 'revokeCredential', {
       credential: workloadCred && workloadCred.id
     });
-    const afterRevokeDigest = await agents.recordDigest({
-      agent: digestId, credential: workloadCred && workloadCred.id,
-      digest: nodeCrypto.createHash('sha256')
-        .update('revoked-' + stamp).digest('hex'),
-      expiresAt: FUTURE
-    });
+    const afterRevokeDigest = await attest('revoked-' + stamp, FUTURE);
     const stillEmpty = agents.list({ agent: digestId });
     expect(t, replayed, 'STS-AGENT-0012', REPLAY,
       '13r. a digest already spent is refused and not stored');
@@ -1919,7 +1906,7 @@ async function sections(t, alice, bob, stamp) {
     expect(t, garbageExpiry, 'STS-AGENT-0014', BAD_ATT_EXP,
       '13r. a garbage attestation expiry is refused');
     expect(t, badDigest, 'STS-AGENT-0009', BAD_ATT,
-      '13r. a digest that is not hex is rejected');
+      '13r. an attestation with no text is rejected');
     expect(t, afterRevokeDigest, 'STS-AGENT-0015', CRED_ACT,
       '13r. a revoked SPIFFE credential cannot attest');
     t.check(digestAgent.ok === true && workload.ok === true &&

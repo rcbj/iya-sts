@@ -20155,6 +20155,22 @@ in RFC 8693, GNAP and WS-Trust. An exchange binding outlives its subject
 token and no longer, and its cap is per agent, so one agent cannot push out
 another's. The caps make room at the write; `agent_retention.ts` only tidies.
 
+**Token requests of one agent write no row in common.** Each is a unit of
+work (#1590), so a write on a row another open one wrote waits for it, and
+two that wait for each other cost one a 503 (`STS-STORE-0195`), which
+exchanges at once for one agent did. **An event of a session's record is
+therefore a row of its own**, in the token's own unit: every token issued is in
+the record and no other is, up to the newest 1000 events of a session. It is
+not written after the commit, because a crash between the two would leave a
+token out. A session is opened outside the request that opens it, since the
+next request is issued in it while the first is still open; the binding of a
+subject token to its agent and the host's own session are written the same
+way. A standing
+approval's count, its end and the errors it has seen are `AgentStore.touch()`,
+and its used transactions are noted after the commit.
+`tests/agent_token_units.js` holds all of it; a new write on the token path
+that two requests of one agent share fails there.
+
 **`agent_approvals.ts` has one entry for the token endpoint, `settle()`, and
 it asks or spends in the same call.** A transaction is any action: one
 operation (`actions`) on one resource (`identifier`), and a payment is the

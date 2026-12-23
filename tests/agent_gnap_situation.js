@@ -21,6 +21,8 @@
 
 delete process.env.CONFIG_FILE;
 
+// The delegation's person is read in the directory.
+require('../ldap/ldap_server');
 const { GnapGrants } = require('../gnap/gnap_grants');
 const hosts = require('../common/agent_hosts');
 const agents = require('../common/agents');
