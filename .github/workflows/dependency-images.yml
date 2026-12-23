@@ -137,6 +137,7 @@ on:
       - rust/crates/sts-core/Cargo.toml
       - rust/crates/sts-xacml/Cargo.toml
       - rust/crates/sts-model-pep/Cargo.toml
+      - rust/crates/sts-authzen/Cargo.toml
       - rust/bins/xacml-pep/Cargo.toml
       - tests/client-lab/build-cards.sh
       - tests/client-lab/patches/**

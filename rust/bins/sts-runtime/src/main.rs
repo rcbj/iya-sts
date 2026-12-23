@@ -69,11 +69,15 @@ mod browser_sso;
 mod certificates;
 mod claim_sets;
 mod client_registration;
+mod conditional_access;
 #[cfg(test)]
 mod decision_count_tests;
 mod devices;
+mod external_pdp;
 mod family;
 mod family_account;
+mod family_authzen;
+mod family_conditional_access;
 mod family_delegation;
 mod family_device_bound;
 mod family_devices;
@@ -331,6 +335,7 @@ async fn shutdown_signal() {
 /// Step 2: what `tls_server.js` checks when it is required.
 fn tls_at_require(settings: &Arc<Settings>, truststore: &Truststore) {
     PolicyWriteRule::install(settings);
+    sts_tls::unserved::refuse_writes(settings);
     if let Some(problem) = sts_tls::policy::startup_problem(settings) {
         fatal(problem.code, &problem.message);
     }
@@ -511,6 +516,10 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
             ),
         ),
     };
+    let realms = stack.lifecycle.rows();
+    if let Some(p) = sts_tls::unserved::startup_problem(&settings, &realms) {
+        fatal(codes::STS_CORE_0157, &format!("sts: NOT STARTING. {p}"));
+    }
     settings.set_advertised_base(Arc::new(listeners::AdvertisedListeners {
         definitions: custom.clone(),
     }));

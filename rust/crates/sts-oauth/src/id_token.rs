@@ -196,7 +196,12 @@ impl CoreIdTokens {
     }
 
     /// `idToken()`: the claims, and the token over them.
-    async fn minted(&self, base: &str, issuing: &Json) -> Option<String> {
+    async fn minted(
+        &self,
+        base: &str,
+        issuing: &Json,
+        caps: &crate::issuance::Caps,
+    ) -> Option<String> {
         let client_id = s(issuing.get("client_id"));
         let registered = self.clients.client_config_of(&client_id);
         let alg = match s(registered.get("id_token_signed_response_alg")) {
@@ -229,6 +234,7 @@ impl CoreIdTokens {
             .unwrap_or_else(|| {
                 self.settings.value_of("oauth2.idTokenTtlS").as_int()
             });
+        let ttl = crate::issuance::capped(ttl, caps);
         let user = issuing.get("user").cloned().unwrap_or(Json::Null);
         let sub = match s(issuing.get("sub")) {
             v if !v.is_empty() => v,
@@ -402,7 +408,8 @@ impl IdTokens for CoreIdTokens {
         &'a self,
         base: &'a str,
         issuing: &'a Json,
+        caps: &'a crate::issuance::Caps,
     ) -> Awaited<'a, Option<String>> {
-        Box::pin(self.minted(base, issuing))
+        Box::pin(self.minted(base, issuing, caps))
     }
 }

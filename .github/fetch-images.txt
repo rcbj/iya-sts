@@ -48,7 +48,7 @@ tests-heimdal             tests/Dockerfile  .        heimdal-fetch           apt
 tests-node                tests/Dockerfile  .        node-fetch              -
 tests-chrome              tests/Dockerfile  .        chrome-fetch            -
 tests-python              tests/Dockerfile  .        python-fetch            apt:tests-runner,file:tests/tools/certbot-requirements.txt,file:tests/scim-conformance/requirements.txt,file:tests/schemathesis/requirements.txt,file:tests/tlsfuzzer/build-tlsfuzzer.sh,file:tests/tlsfuzzer/requirements.txt
-xacml-pep-cargo           xacml-pep/Dockerfile                       .                               cargo-fetch   file:rust/Cargo.toml,file:rust/Cargo.lock,file:rust/crates/sts-core/Cargo.toml,file:rust/crates/sts-xacml/Cargo.toml,file:rust/crates/sts-model-pep/Cargo.toml,file:rust/bins/xacml-pep/Cargo.toml
+xacml-pep-cargo           xacml-pep/Dockerfile                       .                               cargo-fetch   file:rust/Cargo.toml,file:rust/Cargo.lock,file:rust/crates/sts-core/Cargo.toml,file:rust/crates/sts-xacml/Cargo.toml,file:rust/crates/sts-model-pep/Cargo.toml,file:rust/crates/sts-authzen/Cargo.toml,file:rust/bins/xacml-pep/Cargo.toml
 xacml-pep-audit           xacml-pep/Dockerfile                       .                               audit-fetch   -
 client-lab-cards          tests/client-lab/Dockerfile                tests/client-lab                cards-fetch   apt:client-lab-cards,file:tests/client-lab/build-cards.sh,dir:tests/client-lab/patches
 saml-shibboleth           tests/saml-peers/shibboleth/Dockerfile     tests/saml-peers/shibboleth     peer-fetch    file:tests/saml-peers/shibboleth/shibboleth.repo,file:tests/saml-peers/shibboleth/shibboleth-cantor.repomd.xml.key

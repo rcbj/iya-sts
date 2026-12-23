@@ -143,6 +143,8 @@ pub struct FamilyDeps {
     /// The issuance policy and the registers it reads, which the token
     /// endpoint asks too: one copy of the directory for both.
     pub policies: Arc<crate::family_kerberos::policy::Policies>,
+    /// Conditional access, which both issuance gates ask.
+    pub conditional: Arc<crate::conditional_access::Conditional>,
     /// What is counted of every decision, and who numbers a policy change.
     pub watch: Arc<crate::policy_watch::PolicyWatch>,
     /// The claims one node of the cluster at a time may hold.
@@ -424,6 +426,9 @@ pub struct Shared {
     /// A partner's Shared Signals, for its relationship's page and acts.
     /// Unset until that family is declared.
     pub(crate) partner_signals: OnceLock<Weak<crate::family_ssf::Ssf>>,
+    /// The partners a person may connect, for the portal's own page. Unset
+    /// until that family is declared.
+    pub(crate) federation: OnceLock<Weak<crate::family_federation::Federation>>,
 }
 
 /// `federationVerifierMetadata()` of the ambient realm at a base URL.
@@ -497,6 +502,7 @@ impl Shared {
         let shared = Arc::new(Shared {
             intents,
             partner_signals: OnceLock::new(),
+            federation: OnceLock::new(),
             deps,
             door,
             registers,
@@ -623,6 +629,7 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         saml11,
         ws_federation,
         ws_trust,
+        crate::family_authzen::Authzen::family(shared.clone()),
         crate::family_home::Home::family(shared.clone()),
         crate::family_launch::Launch::family(shared.clone()),
         crate::family_account::AccountFamily::family(shared.clone()),
@@ -637,6 +644,9 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_oid4vc::Vc::family(shared.clone()),
         crate::family_gnap::Gnap::family(shared.clone()),
         crate::family_federation::Federation::family(shared.clone()),
+        crate::family_conditional_access::ConditionalAccessFamily::family(
+            shared.clone(),
+        ),
         crate::family_xacml::Xacml::family(shared, saml),
     ]))
 }

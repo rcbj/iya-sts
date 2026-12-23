@@ -23,7 +23,8 @@
 //   decisions   whose session a partner's subject is, under every policy;
 //   providers   what is read through a consumer provider;
 //   patterns    fedSubjectPattern;
-//   uses        the counters.
+//   uses        the counters;
+//   pictures    the register as a graph, and the words of its drawing.
 //
 // The functions are the real ones over a directory of this file's. A builder
 // is a tool, not service code, and logs nothing.
@@ -504,6 +505,95 @@ function relyingRules(mod) {
   };
 }
 
+// Every state a line of the picture is drawn in: used and configured, one of
+// the two, brokered to a partner in use and to one that is off, disabled,
+// enabled and half configured, and a partner that sends signals alone.
+const DRAWN = {
+  op: Object.assign({}, OIDC, {
+    fedName: 'The Partner', fedAuthentications: '9', fedUsers: '3',
+    fedLastUser: 'ann', fedLastSeen: '20261201120000Z',
+    fedApplicationUse: ['web|4|2|ann|20261201120000Z',
+                        'gone|1|1|bob|20261201110000Z',
+                        'https://sp.example/a|2|1|cy|20261201100000Z'],
+    fedLastError: 'it was <refused> & "noted"' }),
+  second: Object.assign({}, OIDC, { fedSignalsEnabled: 'TRUE',
+    fedPeer: 'https://a-very-long-partner-name.example.com/with/a/path' }),
+  off: Object.assign({}, OIDC, { fedEnabled: 'FALSE' }),
+  half: { fedProtocol: 'saml2' },
+  signals: { fedProtocol: 'ssf', fedSignalsBearer: 'b',
+             fedPeer: 'https://tx.example' },
+  asks: { fedRole: 'identity-provider', fedProtocol: 'saml2',
+          fedApplication: 'https://sp.example/a', fedPeer: 'urn:sp',
+          fedAuthnMechanism: 'federation', fedAuthnRelationship: 'op',
+          fedRelease: ['mail', 'cn'] },
+  stuck: { fedRole: 'identity-provider', fedProtocol: 'wsfed',
+           fedApplication: 'stuck', fedAuthnMechanism: 'federation',
+           fedAuthnRelationship: 'off' },
+  plain: { fedRole: 'identity-provider', fedProtocol: 'saml11',
+           fedPeer: 'plain' },
+  magic: { fedRole: 'identity-provider', fedProtocol: 'saml2',
+           fedApplication: 'magic', fedAuthnMechanism: 'magic' }
+};
+
+const REGISTERED = [
+  { identifier: 'web', fields: { appFederationRelationship: ['op'] } },
+  { identifier: 'both', fields: { appFederationRelationship:
+                                  ['op', 'second'] } },
+  { identifier: 'none', fields: {} }
+];
+
+const NARROWED = [{}, { role: 'identity-provider' }, { protocol: 'oidc' },
+                  { q: 'SP.example' }, { q: 'nothing at all' },
+                  { role: 'service-provider', protocol: 'saml2' }];
+
+const STROKE =
+  /stroke="[^"]*" stroke-width="[^"]*"( stroke-dasharray="[^"]*")?/g;
+
+function pictures(mod, federation, set) {
+  const graphs = mod('federation/federation_graph');
+  const diagram = mod('admin-ui/federation_diagram');
+  const applications = mod('common/applications');
+  const listed = applications.list;
+  applications.list = function () { return REGISTERED; };
+  const held = new Directory(99);
+  federation.setDirectory(held);
+  const out = [];
+  const drawn = function (mode, asked) {
+    const graph = graphs.graph(asked);
+    const svg = diagram.render(graph, { links: false, label: 'L' }).svg;
+    return {
+      mode: mode, asked: asked, realm: graph.realm, counts: graph.counts,
+      empty: graph.empty, filtered: graph.filtered,
+      relationships: graph.relationships,
+      nodes: graph.nodes.map(function (one) {
+        return Object.assign({ relationships: [] }, one);
+      }),
+      edges: graph.edges.map(function (one) {
+        return { id: one.id, from: one.from, to: one.to,
+                 relation: one.relation, relationship: one.relationship,
+                 brokeredTo: one.brokeredTo || '', use: one.use || null };
+      }),
+      words: (svg.match(/<(title|text)\b[^>]*>[^<]*/g) || [])
+        .map(function (one) { return one.replace(/^<[^>]*>/, ''); }).sort(),
+      strokes: (svg.match(STROKE) || []).sort()
+    };
+  };
+  set('global.mode', 'development');
+  out.push(drawn('development', {}));
+  Object.keys(DRAWN).forEach(function (id) {
+    held.writeFederation(id, base(Object.assign({ fedId: id, cn: id },
+                                                DRAWN[id])));
+  });
+  ['development', 'product'].forEach(function (mode) {
+    set('global.mode', mode);
+    NARROWED.forEach(function (asked) { out.push(drawn(mode, asked)); });
+  });
+  applications.list = listed;
+  return { register: Object.keys(DRAWN).map(function (id) {
+    return held.readFederation(id).attributes;
+  }), applications: REGISTERED, drawn: out };
+}
+
 function build(ROOT) {
   const mod = function (name) {
     return require(path.join(ROOT, name));
@@ -793,6 +883,7 @@ function build(ROOT) {
   });
   federation.recordFailure('p', '');
   out.failed = counted.readFederation('p').attributes;
+  out.pictures = pictures(mod, federation, set);
   global.Date = RealDate;
   out.relying = relyingRules(mod);
   return out;

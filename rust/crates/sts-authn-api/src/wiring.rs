@@ -1469,6 +1469,7 @@ impl SignInStack {
                 env: env.clone(),
                 profiles: profiles.clone(),
                 directory: directory.clone(),
+                gate: parts.gate.clone(),
             },
         )));
         let ceremonies = Arc::new(Ceremonies::new(Arc::new(

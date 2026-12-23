@@ -840,6 +840,8 @@ pub struct Trust {
     pub rules: Arc<Rules>,
     pub pins: Arc<Pins>,
     pub truststores: Arc<Truststores>,
+    /// The files a setting names, confined to `security.fileRoots`.
+    pub files: Arc<ConfinedFiles>,
     directory: Arc<TrustDirectory>,
     authority: Arc<OwnAuthority>,
     client: Arc<ClientAnchors>,
@@ -916,7 +918,7 @@ impl Trust {
             checks: checks.clone(),
             paths: paths.clone(),
             outbound: outbound.clone(),
-            files,
+            files: files.clone(),
             chains: Arc::new(TrustChains {
                 rows: SharedMap::new(
                     from.handles,
@@ -977,6 +979,7 @@ impl Trust {
             authority: own,
             client,
             bundles,
+            files,
             enrolled: OnceLock::new(),
             registry: from.registry.clone(),
             mode: from.mode.clone(),

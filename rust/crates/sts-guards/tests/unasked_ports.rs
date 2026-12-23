@@ -62,12 +62,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
          revokes is not noted.",
     ),
     (
-        "bins/sts-runtime/src/admin_api.rs|GatePorts for Gate",
-        "realm_refusal",
-        "None hands the question to the crate's own `admin_scope`, which \
-         refuses.",
-    ),
-    (
         "bins/sts-runtime/src/admin_api.rs|SetupPorts for Setup",
         "listeners_of advertised_base",
         "Addresses drawn on a page.",
@@ -81,6 +75,11 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "bins/sts-runtime/src/family_account.rs|AccountPorts for Account",
         "photo_path custom_attributes",
         "A photo and custom attributes, drawn as none.",
+    ),
+    (
+        "bins/sts-runtime/src/conditional_access.rs|Rows for Rows",
+        "new_key",
+        "Draws the key of a new row, which depends on nothing it is given.",
     ),
     (
         "bins/sts-runtime/src/family_issuance.rs|IssuanceFacts for Facts",
@@ -370,8 +369,8 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-credentials/src/webauthn/policy.rs|trait PolicySource",
-        "person_attribute_values client_rule_for",
-        "a default: no rule matches; `Source` answers the attributes.",
+        "person_attribute_values",
+        "a default: `Source` answers the attributes.",
     ),
     (
         "crates/sts-credentials/src/webauthn/trust.rs|trait AttestationPorts",
@@ -783,10 +782,6 @@ const UNFILLED: &[(&str, &str)] = &[
         "the register is named as it is made; without one GNAP reads the application as gone and ends its grants",
     ),
     (
-        "crates/sts-authn/src/home_realms.rs|offered",
-        "filled with the federation family: without it no partner is offered on the sign-in screen",
-    ),
-    (
         "crates/sts-logout/src/wiring.rs|can_tell_partner",
         "filled with the federation family: without it the answer is that no partner can be told, and why",
     ),
@@ -805,6 +800,10 @@ const UNFILLED: &[(&str, &str)] = &[
     (
         "bins/sts-runtime/src/family_issuance.rs|bootstrap_name",
         "nobody is left out of the administrators' second factor",
+    ),
+    (
+        "bins/sts-runtime/src/family_issuance.rs|check_passkey",
+        "the passkey is refused, and says so in the log",
     ),
     (
         "bins/sts-runtime/src/family_issuance.rs|console_roles_of",

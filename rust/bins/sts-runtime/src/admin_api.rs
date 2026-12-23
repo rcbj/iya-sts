@@ -35,7 +35,7 @@
 //! (`admin_scope.refusalFor()` answers none for the operations ported).
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 #[path = "admin_back_links.rs"]
 pub mod back_links;
@@ -73,9 +73,13 @@ mod realm_seed;
 pub(crate) mod remote_peps;
 #[path = "admin_roles.rs"]
 pub(crate) mod roles;
-pub(crate) use roles::application_choices;
+#[path = "admin_scheduler.rs"]
+mod scheduler;
 #[path = "admin_service_accounts.rs"]
 mod service_accounts_views;
+pub(crate) use roles::application_choices;
+#[path = "admin_authzen.rs"]
+pub(crate) mod authzen;
 #[path = "admin_sessions.rs"]
 mod sessions;
 #[path = "admin_tokens.rs"]
@@ -213,6 +217,8 @@ pub struct AdminParts {
     pub audit: Arc<sts_audit::AuditLog>,
     /// What is counted of every decision, and who numbers a policy change.
     pub watch: Arc<crate::policy_watch::PolicyWatch>,
+    /// The jobs, their runs, and who leads them.
+    pub scheduler: Arc<sts_cluster::scheduler::Scheduler>,
     /// The cluster's claims, which the console roster takes one of.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     /// This process's threads: the work the acts are done on, and what
@@ -2010,6 +2016,7 @@ struct Gate {
     ownership: Arc<sts_registers::ownership::Ownership>,
     dir: Arc<LiveDir>,
     apps: Arc<ApplicationRegistry>,
+    scheduler: Weak<sts_cluster::scheduler::Scheduler>,
 }
 
 /// `securityChangeOf()`'s hooks: what the Security Administrator rules read
@@ -2335,10 +2342,11 @@ impl GatePorts for Gate {
     fn realm_refusal(
         &self,
         _realm: &str,
-        _operation: &ConsoleOperation,
-        _body: Option<&Json>,
+        operation: &ConsoleOperation,
+        body: Option<&Json>,
     ) -> Option<String> {
-        None
+        let jobs = self.scheduler.upgrade()?;
+        scheduler::refused_to_a_realm(&jobs, operation, body)
     }
 }
 
@@ -2366,6 +2374,7 @@ impl KeySource for Keys {
 struct Setup {
     documents: Arc<ApplicationDocuments>,
     node: crate::admin_node::NodeViews,
+    scheduler: scheduler::ConsoleScheduler,
     settings: Arc<Settings>,
     families: Arc<crate::admin_families::AdminFamilies>,
     /// A new realm's subtree, applications and native roles
@@ -2491,6 +2500,9 @@ impl SetupPorts for Setup {
             .collect();
         Some(self.views.roles.of_application(identifier, &required))
     }
+    fn application_fga(&self, identifier: &str) -> Option<Json> {
+        self.views.fga.state(identifier)
+    }
     fn application_software_statements(&self, row: &Json) -> Option<Json> {
         self.families.application_software_statements(row)
     }
@@ -2509,6 +2521,7 @@ impl SetupPorts for Setup {
         asked: &sts_mgmt_api::families::Asked<'_>,
     ) -> Option<sts_mgmt_api::setup::Answered> {
         let answered = self.node.answer(asked);
+        let answered = answered.or_else(|| self.scheduler.answer(asked));
         let mut answered = answered.or_else(|| self.views.answer(asked))?;
         if asked.operation_id == "getUsers" && answered.body["known"] == true {
             // The key pairs are the enrollment register's, which is made
@@ -2979,6 +2992,19 @@ pub struct AdminStack {
     pub(crate) registers: sts_registers::cascade::Registers,
 }
 
+/// The request with its body here in full, before it takes the turn: a
+/// client may take its time over it. One that is too long, or that breaks
+/// off, is none, as the handlers read it.
+async fn received(request: axum::extract::Request) -> axum::extract::Request {
+    let (head, body) = request.into_parts();
+    let body = axum::body::to_bytes(body, sts_http::body::LIMIT).await;
+    let body = body.unwrap_or_else(|e| {
+        tracing::debug!("the body could not be read: {e}");
+        axum::body::Bytes::new()
+    });
+    axum::extract::Request::from_parts(head, body.into())
+}
+
 /// The remote PEPs' service accounts, over a directory of the registers.
 fn designator_over(
     parts: &AdminParts,
@@ -2993,19 +3019,6 @@ fn designator_over(
         logout: parts.logout.clone(),
         audit: parts.audit.clone(),
     }
-}
-
-/// The request with its body here in full, before it takes the turn: a
-/// client may take its time over it. One that is too long, or that breaks
-/// off, is none, as the handlers read it.
-async fn received(request: axum::extract::Request) -> axum::extract::Request {
-    let (head, body) = request.into_parts();
-    let body = axum::body::to_bytes(body, sts_http::body::LIMIT).await;
-    let body = body.unwrap_or_else(|e| {
-        tracing::debug!("the body could not be read: {e}");
-        axum::body::Bytes::new()
-    });
-    axum::extract::Request::from_parts(head, body.into())
 }
 
 impl AdminStack {
@@ -3086,14 +3099,13 @@ impl AdminStack {
         });
         let permissions =
             registers.permissions(reg_mode.clone(), parts.audit.clone());
-        registers
-            .apps
-            .set_fga_lifecycle(Some(Arc::new(fga::FgaPolicies {
-                settings: settings.clone(),
-                store: console_roles.store.clone(),
-                audit: parts.audit.clone(),
-                apps: Arc::downgrade(&registers.apps),
-            })));
+        let fga_policies = Arc::new(fga::FgaPolicies {
+            settings: settings.clone(),
+            store: console_roles.store.clone(),
+            audit: parts.audit.clone(),
+            apps: Arc::downgrade(&registers.apps),
+        });
+        registers.apps.set_fga_lifecycle(Some(fga_policies.clone()));
         let Registers {
             dir,
             apps,
@@ -3129,6 +3141,18 @@ impl AdminStack {
                 webauthn: parts.webauthn.clone(),
             });
         let designator = Arc::new(designator_over(&parts, dir.clone()));
+        let callers = Arc::new(authzen::Callers {
+            dir: dir.clone(),
+            apps: apps.clone(),
+            settings: settings.clone(),
+            audit: parts.audit.clone(),
+            groups: Arc::new(groups::GroupWriter {
+                dir: dir.clone(),
+                settings: settings.clone(),
+                audit: Some(parts.audit.clone()),
+                remote_peps: Some(designator.clone()),
+            }),
+        });
         let people = Arc::new(sts_registers::people::People::new(
             sts_registers::people::PeopleDeps {
                 people: Some(Arc::new(PersonWriter {
@@ -3255,6 +3279,7 @@ impl AdminStack {
                 ownership: ownership.clone(),
                 dir: dir.clone(),
                 apps: apps.clone(),
+                scheduler: Arc::downgrade(&parts.scheduler),
             }),
             acts: Arc::new(sts_mgmt_api::acts::ProcessCounter::default()),
             transactions: parts.transactions.clone(),
@@ -3268,6 +3293,9 @@ impl AdminStack {
                 }),
                 settings: settings.clone(),
                 families: families.clone(),
+                scheduler: scheduler::ConsoleScheduler(Arc::downgrade(
+                    &parts.scheduler,
+                )),
                 node: crate::admin_node::NodeViews::new(
                     settings.clone(),
                     parts.threads.clone(),
@@ -3312,6 +3340,17 @@ impl AdminStack {
                             mode: mode.clone(),
                         },
                     xacml: console_xacml,
+                    authzen: authzen::ConsoleAuthzen {
+                        callers: callers.clone(),
+                        watch: parts.watch.clone(),
+                    },
+                    fga: fga::FgaSwitch {
+                        policies: fga_policies,
+                        apps: apps.clone(),
+                        engine: engines.engine.clone(),
+                        callers,
+                        watch: parts.watch.clone(),
+                    },
                     consents: consents::ConsoleConsents {
                         apps: apps.clone(),
                         dir: dir.clone(),

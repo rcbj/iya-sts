@@ -146,6 +146,9 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetMultiFactor
         | Operation::GetWorkerPools
         | Operation::GetNodeHealth
+        | Operation::GetScheduler
+        | Operation::RunSchedulerJob
+        | Operation::StepDownScheduler
         | Operation::CollectGarbage
         | Operation::GrantGlobalConsent
         | Operation::GetConsent
@@ -276,6 +279,15 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetPolicies
         | Operation::GetConfigDump
         | Operation::GetXacml
+        | Operation::GetXacmlAuthzen
+        | Operation::SetAuthzenAttribute
+        | Operation::RemoveAuthzenAttribute
+        | Operation::SetAuthzenScope
+        | Operation::SetAuthzenCallbacks
+        | Operation::EnableApplicationFga
+        | Operation::DisableApplicationFga
+        | Operation::CreateApplicationFgaPolicy
+        | Operation::ResetApplicationFgaPolicy
         | Operation::GetXacmlPolicies
         | Operation::GetXacmlEditor
         | Operation::GetXacmlDecision
@@ -526,6 +538,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::DeleteSpiffeAgent
         | Operation::CreateSpiffeJoinToken
         | Operation::GetFederationRelationships
+        | Operation::GetFederationMap
         | Operation::LinkUserFederation
         | Operation::UnlinkUserFederation
         | Operation::CreateFederationRelationship
@@ -595,6 +608,14 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::AddCredentialClaim
         | Operation::RemoveCredentialClaim
         | Operation::ResetCredentialClaims
+        | Operation::GetConditionalAccess
+        | Operation::SaveConditionalAccess
+        | Operation::RemoveConditionalAccess
+        | Operation::ImportConditionalAccess
+        | Operation::ExportConditionalAccess
+        | Operation::SimulateConditionalAccess
+        | Operation::HistoryConditionalAccess
+        | Operation::ClearConditionalAccess
         | Operation::PopulateDirectory
         | Operation::GetDevices
         | Operation::CreateDevice
@@ -647,7 +668,9 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/consent/:action"
         | "/admin-api/saml-attributes/:action"
         | "/admin-api/userinfo-claims/:action"
-        | "/admin-api/xacml/:action" => Some(Handler::View),
+        | "/admin-api/scheduler/:action"
+        | "/admin-api/xacml/:action"
+        | "/admin-api/xacml/authzen/:action" => Some(Handler::View),
         "/admin-api/acme/:action"
         | "/admin-api/est/:action"
         | "/admin-api/gnap/:action"
@@ -673,6 +696,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/federation/:action"
         | "/admin-api/saml11/:action"
         | "/admin-api/saml2/:action"
+        | "/admin-api/conditional-access/:action"
         | "/admin-api/devices/:action" => Some(Handler::Family),
         _ => None,
     }

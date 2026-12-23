@@ -3052,6 +3052,11 @@ const JOBS = [
   { file: 'sts_federation_consumer_providers.js', browser: false,
     optIn: '444',
     local: true },
+  // #444: a person's connected accounts through the portal's own token:
+  // connected, refused, asked to sign in again and taken away. Dialled at
+  // OUTBOUND_TEST_HOST.
+  { file: 'sts_connected_accounts.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): one sign-in through each named social provider's dummy —
   // companion/social_idps.js served by this job, dialled at
   // OUTBOUND_TEST_HOST (social_idp_signins).
@@ -3239,6 +3244,12 @@ const JOBS = [
   // D12 (#444): UMA's PAT refusals and the claims interaction endpoint by
   // code (uma_protection 0103, 0105-0107; uma_claims 0400, 0407).
   { file: 'sts_uma_pat_codes.js', browser: false, local: true,
+    optIn: '444' },
+  // D12 (#444): conditional access over the wire — its operations and their
+  // refusals, a document refusing one application and no other, a report-only
+  // one, the switch, and a restriction holding what is issued
+  // (conditional_access, conditional_access_doors).
+  { file: 'sts_conditional_access_wire.js', browser: false, local: true,
     optIn: '444' },
   // #293 WP1 (2026-10-13): clients an administrator created through
   // /admin-api, in a development and a product realm — the device grant

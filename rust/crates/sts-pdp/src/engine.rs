@@ -144,6 +144,38 @@ impl Engine {
         self.evaluate_with(realm, policy, request, Some(&repository))
     }
 
+    /// `decidePolicy(policy, request, { repository, resolve })`. Without
+    /// `resolve` there is no PIP, for a question whose subject is nobody in
+    /// the directory.
+    pub(crate) fn evaluate_in(
+        &self,
+        realm: &str,
+        policy: &PolicyNode,
+        request: &Request,
+        repository: &Repository,
+        resolve: bool,
+    ) -> Response {
+        if resolve {
+            return self.evaluate_with(
+                realm,
+                policy,
+                request,
+                Some(repository),
+            );
+        }
+        let options = EvaluationOptions {
+            repository: Some(repository),
+            ..EvaluationOptions::default()
+        };
+        let mut answer = self.pdp.evaluate(policy, request, &options);
+        answer.decision = answer.decision.external();
+        answer
+    }
+
+    pub(crate) fn store(&self) -> &PolicyStore {
+        &self.store
+    }
+
     /// `decidePolicy(policy, request, { repository: null })`: a policy that
     /// is an owner's own, with the PIP and nothing else to refer to.
     pub fn evaluate_owned(

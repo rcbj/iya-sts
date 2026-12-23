@@ -35,6 +35,7 @@ use serde_json::{json, Map, Value as Json};
 use sts_authn::ports::Request;
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::sentence::Sentence;
+use sts_credentials::webauthn::policy::with_own_selection;
 
 use crate::body;
 use crate::flow::{Answer, Call, Fields, Outcome, SignIn, LOGIN_PATH};
@@ -755,8 +756,11 @@ impl AuthnApi {
     #[tracing::instrument(level = "debug", skip_all, fields(method = %arrived.method, path = %arrived.path))]
     pub async fn serve(&self, arrived: &Arrived) -> Sent {
         // The passkey profile a door selects is the request's own (Node's
-        // `byRequest`): nothing selected by the previous one is read.
-        sts_credentials::webauthn::policy::clear_selection();
+        // `byRequest`): nothing another one selected is read.
+        with_own_selection(self.served(arrived)).await
+    }
+
+    async fn served(&self, arrived: &Arrived) -> Sent {
         let call = self.call_of(arrived);
         let mut arrived = arrived.clone();
         arrived.query = without_ticket(&arrived.query);

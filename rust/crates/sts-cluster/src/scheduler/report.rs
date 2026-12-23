@@ -10,6 +10,10 @@
 //! The shapes are Node's, `undefined` included: a field Node would leave
 //! out of its JSON is left out here.
 
+use std::collections::HashMap;
+use std::ops::Range;
+use std::sync::Arc;
+
 use chrono::{TimeZone, Utc};
 use serde_json::{json, Map, Value as Json};
 use sts_core::realm::DEFAULT_ID;
@@ -144,9 +148,61 @@ pub fn run_view(row: &Json) -> Json {
     Json::Object(out)
 }
 
+/// What the report is asked for.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ReportAsked<'a> {
+    /// One realm's own, for its administrator; `None` for everything.
+    pub realm: Option<&'a str>,
+    /// Only the runs of this job.
+    pub job: Option<&'a str>,
+    /// Only the runs in this state.
+    pub outcome: Option<&'a str>,
+}
+
+/// The lists of the report that are answered a page at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Listed {
+    Jobs,
+    Runs,
+}
+
+/// How long the lists are, and every job that is in the first one, once.
+#[derive(Clone, Debug, Default)]
+pub struct ReportSizes {
+    pub jobs: usize,
+    pub runs: usize,
+    pub job_ids: Vec<String>,
+}
+
+/// A report's run rows by realm and job: each realm is read once.
+type RunRows = HashMap<String, HashMap<String, Vec<Json>>>;
+
+fn part<T>(rows: &[T], wanted: Range<usize>) -> &[T] {
+    let from = wanted.start.min(rows.len());
+    &rows[from..wanted.end.clamp(from, rows.len())]
+}
+
 impl Scheduler {
     /// The whole report, or one realm's.
+    #[tracing::instrument(level = "debug", skip(self))]
     pub async fn status(&self, realm: Option<&str>) -> Json {
+        let asked = ReportAsked {
+            realm,
+            ..ReportAsked::default()
+        };
+        self.report(asked, |_, all| 0..all).await.0
+    }
+
+    /// The report with a page of its jobs and of its runs. `page` is told
+    /// how long each list is and answers which rows are wanted: only their
+    /// views are made, since every job has a row in every realm (#1766).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn report(
+        &self,
+        asked: ReportAsked<'_>,
+        page: impl Fn(Listed, usize) -> Range<usize> + Send,
+    ) -> (Json, ReportSizes) {
+        let realm = asked.realm;
         if let Err(e) = self.refresh_clock().await {
             tracing::debug!("scheduler: the clock could not be read: {}", e);
         }
@@ -154,22 +210,42 @@ impl Scheduler {
         let only = realm.unwrap_or("");
         let leader_row = self.deps.rows.get(DEFAULT_ID, LEADER_KEY);
         let leader = self.leader_view(leader_row.as_ref(), at).await;
-        let mut jobs = Vec::new();
+        let mut pairs: Vec<(Arc<JobSpec>, String)> = Vec::new();
+        let mut job_ids = Vec::new();
         for id in self.job_ids() {
             let Some(job) = self.job(&id) else {
                 continue;
             };
+            let job = Arc::new(job);
+            let before = pairs.len();
             for realm_id in self.realm_ids_for(&job) {
                 if only.is_empty()
                     || job.scope == Scope::Service
                     || realm_id == only
                 {
-                    jobs.push(
-                        self.job_view(&job, &realm_id, at, &leader, only),
-                    );
+                    pairs.push((job.clone(), realm_id));
                 }
             }
+            if pairs.len() > before {
+                job_ids.push(id);
+            }
         }
+        let mut rows = RunRows::default();
+        let jobs: Vec<Json> = part(&pairs, page(Listed::Jobs, pairs.len()))
+            .iter()
+            .map(|(job, realm_id)| {
+                self.job_view(job, realm_id, at, &leader, only, &mut rows)
+            })
+            .collect();
+        let runs = self
+            .recent_runs_at(asked.job, realm, asked.outcome, at)
+            .await;
+        let shown = part(&runs, page(Listed::Runs, runs.len())).to_vec();
+        let sizes = ReportSizes {
+            jobs: pairs.len(),
+            runs: runs.len(),
+            job_ids,
+        };
         let (node, name) = self.who();
         let schedules = self.schedules();
         let unknown: Vec<String> = schedules
@@ -177,7 +253,7 @@ impl Scheduler {
             .into_iter()
             .filter(|id| schedules.job(id).is_none())
             .collect();
-        json!({
+        let report = json!({
             "generatedAt": iso(at),
             "nowMs": at,
             "clock": self.deps.clock.source(),
@@ -187,9 +263,10 @@ impl Scheduler {
             "enabled": schedules.setting_flag("scheduler.enabled"),
             "unknownDisabledIds": unknown,
             "jobs": jobs,
-            "runs": self.recent_runs(None, realm, None),
+            "runs": shown,
             "commands": self.command_views(),
-        })
+        });
+        (report, sizes)
     }
 
     async fn leader_view(&self, row: Option<&Json>, at: f64) -> Json {
@@ -286,19 +363,34 @@ impl Scheduler {
         Json::Object(out)
     }
 
-    /// Every run row of one job in one realm, newest first.
-    fn runs_of(&self, job_id: &str, realm_id: &str) -> Vec<Json> {
-        let mut out: Vec<Json> = self
-            .deps
-            .rows
-            .rows(realm_id)
-            .into_iter()
-            .filter(|r| {
-                text(r, "kind") == "run"
-                    && text(r, "jobId") == job_id
-                    && text(r, "realm") == realm_id
-            })
-            .collect();
+    /// Every run row of one job in one realm, newest first. The body of a
+    /// finished interval run is not kept (#883), so the latest one comes
+    /// from the index: without it a job that ran a second ago is one that
+    /// never ran.
+    fn runs_of(
+        &self,
+        job_id: &str,
+        realm_id: &str,
+        rows: &mut RunRows,
+    ) -> Vec<Json> {
+        let by_job = rows.entry(realm_id.to_string()).or_insert_with(|| {
+            let mut by_job: HashMap<String, Vec<Json>> = HashMap::new();
+            for row in self.deps.rows.rows(realm_id) {
+                if text(&row, "kind") == "run"
+                    && text(&row, "realm") == realm_id
+                {
+                    let job = text(&row, "jobId").to_string();
+                    by_job.entry(job).or_default().push(row);
+                }
+            }
+            by_job
+        });
+        let mut out = by_job.get(job_id).cloned().unwrap_or_default();
+        let latest = self.state().index.latest_of(job_id, realm_id);
+        out.extend(latest.filter(|latest| {
+            let id = text(latest, "runId");
+            out.iter().all(|held| text(held, "runId") != id)
+        }));
         let started = |r: &Json| {
             let s = num(r, "startedAt");
             if s != 0.0 {
@@ -322,6 +414,7 @@ impl Scheduler {
         at: f64,
         leader: &Json,
         only: &str,
+        rows: &mut RunRows,
     ) -> Json {
         let schedules = self.schedules();
         let off = schedules.off_reason(job, realm_id);
@@ -387,7 +480,7 @@ impl Scheduler {
             });
             return view;
         }
-        let runs = self.runs_of(&job.id, realm_id);
+        let runs = self.runs_of(&job.id, realm_id, rows);
         let mut finished: Vec<&Json> = runs
             .iter()
             .filter(|r| FINAL.contains(&text(r, "state")))
@@ -453,12 +546,18 @@ impl Scheduler {
             view["nextRunState"] = json!("manual-only");
             return;
         };
-        let current = slot.slot.and_then(|n| {
-            self.deps
-                .rows
-                .get(realm_id, &run_id_for(&job.id, realm_id, n))
-        });
+        let current_id = slot.slot.map(|n| run_id_for(&job.id, realm_id, n));
+        let current = current_id
+            .as_ref()
+            .and_then(|id| self.deps.rows.get(realm_id, id));
+        // The body of a finished run is not kept: the index says it ended,
+        // and the next one is the next slot's, not this one's, overdue.
+        let ended = current.is_none()
+            && current_id.is_some_and(|id| {
+                self.state().index.finished_slots.contains(&id)
+            });
         if slot.slot.is_none()
+            || ended
             || current
                 .as_ref()
                 .is_some_and(|c| text(c, "state") != "queued")
