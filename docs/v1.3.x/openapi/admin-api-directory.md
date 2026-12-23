@@ -1239,7 +1239,7 @@ Scope: `admin:write`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `clientId` | string |  | The host's OAuth client id. Omitted is none. A client id is not an agent id and is not a session. |
+| `clientId` | string |  | The host's OAuth client id. Omitted is none. One another host has is refused. A client id is not an agent id and is not a session. |
 | `displayName` | string |  | The name an administrator sees. Empty is refused. The body does not choose the host id. |
 | `operators` | list, or string |  |  |
 | `operators[]` | string |  |  |
@@ -1369,7 +1369,7 @@ Scope: `admin:write`.
 
 **End an agent-host session (#3028)**
 
-Ends the session `sessionId` on the host named by `host`, or by `id` when `host` is absent. A client id is not that session. The live count decreases by one. The unique count does not, and the ended id stays counted. This does not open a session and does not delete the host.
+Ends the session `sessionId` on the host named by `host`, or by `id` when `host` is absent. A client id is not that session. The live count decreases by one. The unique count does not, and the ended id stays counted. The refresh token and the access tokens the session rests on are revoked. This does not open a session and does not delete the host.
 
 **Mirrors** `POST /admin/agent-hosts/end-session` on the admin console.
 

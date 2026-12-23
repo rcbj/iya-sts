@@ -212,6 +212,8 @@ const RULES = [
     attributes: ['owners'] }, 'STS-AGENT-0250'],
   ['agent-host', 'update', PERSON, { relations: ['operator'],
     attributes: ['operators'] }, 'STS-AGENT-0251'],
+  ['agent-host', 'update', PERSON, { relations: ['operator'],
+    attributes: ['roles'] }, 'STS-AGENT-0581'],
   // A hold.
   ['agent-hold', 'restore', ADMIN, {}, 'Permit'],
   ['agent-hold', 'restore', ADMIN, { relations: ['held-person'] },

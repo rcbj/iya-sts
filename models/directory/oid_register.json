@@ -887,7 +887,8 @@
   "stsDelegationParent": 1728,
   "stsDelegationDownstream": 1729,
   "stsDelegationApproval": 1730,
-  "stsDelegationNotBefore": 1731
+  "stsDelegationNotBefore": 1731,
+  "stsAgentCounted": 1740
  },
  "classes": {
   "spiffeAgent": 1,

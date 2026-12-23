@@ -96,7 +96,7 @@ const DEFAULTS = {
     'activateCredential, suspendCredential, revokeCredential, ' +
     'attestWorkload',
   host: 'read, place, restore, update',
-  operator: 'owner, sponsor, operators, owners'
+  operator: 'owner, sponsor, operators, owners, roles'
 };
 
 /** The template's parameters these rules read. */
@@ -114,8 +114,8 @@ const PARAMETERS = [
     label: 'What an operator may not change',
     dflt: DEFAULTS.operator, type: 'list',
     help: 'Comma- or newline-separated: `owner`, `sponsor` and ' +
-          '`operators` of an agent, `owners` and `operators` of an agent ' +
-          'host. An operator is a person listed as one who is neither its ' +
+          '`operators` of an agent, and `owners`, `operators` and ' +
+          '`roles` of an agent host. An operator is a person listed as one who is neither its ' +
           'owner nor an administrator.' },
   { name: 'forbidLiftingOwnHold',
     label: 'Refuse a person who lifts the hold on themselves',
@@ -333,6 +333,8 @@ class AgentAdminRules {
         and(operatorOnly, guards('owner', 'sponsor', 'owners'))],
       ['operator-operators', 'An operator does not change the operators.',
         and(operatorOnly, guards('operators'))],
+      ['operator-roles', 'An operator does not change the roles.',
+        and(operatorOnly, guards('roles'))],
       ['owner-only', 'An operator does not run a shutdown drill.',
         and(operatorOnly, act('runDrill'))],
       ['last-owner', 'The last owner is not taken off.',

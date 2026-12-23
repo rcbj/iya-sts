@@ -15,8 +15,8 @@
 // THE ACCOUNT API IS THE ONLY DOOR, and the person is the token's subject.
 // WHAT THEY MAY DO IS THE ACCESS-CONTROL POLICY'S (`portal_agent_door.ts`):
 // an owner changes the operators, the roles and the owners, and never leaves
-// a host with none or with only themselves; an operator changes neither
-// list; nobody creates, deletes, renames or binds a host here, or sets what
+// a host with none or with only themselves; an operator changes
+// none of the three; nobody creates, deletes, renames or binds a host here, or sets what
 // a Security Administrator decides. The caller is never an administrator
 // here, so one who is not an owner does not change a host in the portal.
 //
@@ -42,6 +42,9 @@ const PER_PAGE = PortalProperties.PER_PAGE;
 
 const NAME_HOST = 'Name the host.';
 
+const NO_PRINCIPAL = 'The directory holds no person and no group by one ' +
+  'of those names.';
+
 const NO_HOST = 'No such host.';
 
 const NAME_CALLER = 'Name the caller.';
@@ -49,7 +52,17 @@ const NAME_CALLER = 'Name the caller.';
 interface HostDeps {
   log: { debug(message: string): void };
   hosts: () => Json;
+  agents: () => Json;
+  audit: () => Json;
   errorCodes: { codeOf(target: object): string };
+}
+
+// A DN as the directory compares it. Case and the spaces around a
+// comma do not matter.
+function dnKey(dn: unknown): string {
+  helpers.log.debug("Entering dnKey().");
+  helpers.log.debug("Leaving dnKey().");
+  return String(dn || '').trim().toLowerCase().replace(/\s*,\s*/g, ',');
 }
 
 function querySchema(operationId: string, names: string[]): Json {
@@ -128,6 +141,12 @@ class PortalAgentHosts {
         helpers.log.debug("Entering hosts().");
         helpers.log.debug("Leaving hosts().");
         return require('../common/agent_hosts');
+      },
+      agents: function (): Json {
+        return require('../common/agents');
+      },
+      audit: function (): Json {
+        return require('../common/audit');
       },
       errorCodes: require('../common/error_codes')
     };
@@ -337,6 +356,54 @@ class PortalAgentHosts {
   }
 
   /**
+   * Puts the directory's own name in place of each owner and operator the
+   * host does not have yet. A person and a group are the only two there are.
+   *
+   * @param patch - the change, whose lists are rewritten
+   * @param host - the host as it is
+   * @returns false when a name is neither
+   */
+  private resolved(patch: Json, host: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentHosts.resolved().");
+    let ok = true;
+    ['owners', 'operators'].forEach((field) => {
+      const held = (host[field] || []).map(dnKey);
+      if (patch[field]) {
+        patch[field] = patch[field].map((name: string): string => {
+          if (held.indexOf(dnKey(name)) >= 0) {
+            return name;
+          }
+          const found = this.deps.agents().principal(name);
+          ok = ok && (found.kind === 'person' || found.kind === 'group');
+          return found.dn;
+        });
+      }
+    });
+    log.debug("Leaving PortalAgentHosts.resolved(). " + ok);
+    return ok;
+  }
+
+  /**
+   * The audit row of a change, as `/admin-api` writes it.
+   *
+   * @param username - who made it
+   * @param host - the host as it is now
+   */
+  private recorded(username: string, host: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentHosts.recorded().");
+    this.deps.audit().audit({
+      action: 'agent.host.updated', actor: username, outcome: 'success',
+      protocol: 'User portal', channel: 'portal', target: host.id,
+      summary: 'An agent host was changed in the portal.',
+      detail: { displayName: host.displayName, owners: host.owners,
+                operators: host.operators, clientId: host.clientId }
+    });
+    log.debug("Leaving PortalAgentHosts.recorded().");
+  }
+
+  /**
    * Changes operators, roles or owners. The store decides the owner
    * rules. This method does not pass a display name, a client id, or
    * `administrator: true`.
@@ -427,6 +494,10 @@ class PortalAgentHosts {
         view: { kind: 'host', host: this.shown(got.host), role: role }
       });
     }
+    if (!this.resolved(patch, got.host)) {
+      log.debug("Leaving PortalAgentHosts.update(). Nobody by that name.");
+      return ctx.refuse(res, 400, 'STS-AGENT-0583', NO_PRINCIPAL);
+    }
     let saved: Json = { ok: false, errors: [NO_HOST] };
     try {
       saved = this.deps.hosts().update(person, id, patch);
@@ -439,6 +510,7 @@ class PortalAgentHosts {
       return ctx.refuse(res, 403, codes.codeOf(saved) ||
         'STS-AGENT-0254', saved.errors || [NO_HOST]);
     }
+    this.recorded(caller.username, saved.host);
     const nextRole = this.place(person, saved.host);
     log.debug("Leaving PortalAgentHosts.update().");
     return ctx.json(res, 200, {
