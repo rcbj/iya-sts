@@ -227,7 +227,9 @@ refusal that is committed, and each has its answer:
   doors share.
 
 What the unit itself writes does not count: an administrator may lock their
-own account. A unit that wrote nothing is not asked again. With units off
+own account. A unit that wrote nothing is not asked again. Nor is one that
+answers with a refusal (a 4xx): it let nobody act, so what it recorded is kept
+and its answer stands (`unit::let_nobody_act()`). With units off
 there is no end to ask at, as in Node, and a lock committed on another node is
 seen once its change arrives. With units on, a unit that is asked this reads
 the change log before its commit (`Persistence::caught_up()`, one pull, shared

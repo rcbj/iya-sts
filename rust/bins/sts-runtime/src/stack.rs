@@ -397,10 +397,14 @@ async fn guarded(
     // a refusal keeps what it recorded (a failed attempt counted, a code
     // spent), and a failure keeps nothing.
     let name = format!("{} {}", request.method(), request.uri().path());
-    let ended = guard
-        .units
-        .run(&name, next.run(request), |r| !sts_http::undoes(r))
-        .await;
+    let work = async {
+        let response = next.run(request).await;
+        if response.status().is_client_error() {
+            sts_core::unit::let_nobody_act();
+        }
+        response
+    };
+    let ended = guard.units.run(&name, work, |r| !sts_http::undoes(r)).await;
     let response = match ended {
         Ended::Committed(response) | Ended::RolledBack(response) => response,
         // Never the success of an operation that was undone.

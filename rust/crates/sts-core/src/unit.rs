@@ -1066,6 +1066,19 @@ pub fn provided(
     }
 }
 
+/// THE OPERATION ANSWERS WITH A REFUSAL, so nobody was let act by it and it
+/// rests on nothing that was [`provided`]: what it recorded (the refusal, an
+/// attempt that is counted) is kept, whoever was signed out or locked
+/// meanwhile. Of two requests with one single-use sign-out the second found
+/// it used; the first had ended the session the second was read under, and
+/// the second was told to come back instead of being refused.
+// Hot path (every refused request): no span.
+pub fn let_nobody_act() {
+    if let Some(scope) = scope() {
+        lock(&scope.held.provided).clear();
+    }
+}
+
 /// How long the caller's operation may still wait; outside a unit it begins
 /// now.
 // Hot path (every operation whose standing is asked again): no span.
