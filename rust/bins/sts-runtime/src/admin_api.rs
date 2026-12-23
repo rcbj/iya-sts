@@ -2588,6 +2588,28 @@ impl Registers {
             roster,
         }
     }
+
+    /// The role permissions (`role_permissions.ts`) over these registers.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn permissions(
+        &self,
+        mode: Arc<RegMode>,
+        audit: Arc<sts_audit::AuditLog>,
+    ) -> Arc<sts_registers::role_permissions::RolePermissions> {
+        use sts_registers::role_permissions::{
+            RolePermissions, RolePermissionsDeps,
+        };
+        Arc::new(RolePermissions::new(RolePermissionsDeps {
+            roles: self.roles.clone(),
+            applications: Arc::new(RegApps(self.apps.clone())),
+            audit: Arc::new(LogAudit(audit)),
+            roster: self.roster.clone(),
+            ownership: Arc::new(owners::Owns(self.ownership.clone())),
+            gate: Arc::new(RoleIssuance),
+            subjects: Arc::new(Subjects(self.dir.clone())),
+            mode,
+        }))
+    }
 }
 
 /// `/admin-api`, built.
@@ -2616,15 +2638,7 @@ impl AdminStack {
         let mode = parts.mode.clone();
         // The registers over the directory this module keeps, made as each
         // protocol family's own are (`family.rs`).
-        let Registers {
-            dir,
-            apps,
-            clients,
-            scopes,
-            roles,
-            ownership,
-            roster,
-        } = Registers::over(&RegisterParts {
+        let register_parts = RegisterParts {
             signals: parts.signals.clone(),
             claims: parts.claims.clone(),
             settings: settings.clone(),
@@ -2633,11 +2647,23 @@ impl AdminStack {
             persistence: parts.persistence.clone(),
             live: parts.live.clone(),
             audit: parts.audit.clone(),
-        });
+        };
+        let registers = Registers::over(&register_parts);
         let reg_mode = Arc::new(RegMode {
             mode: mode.clone(),
             registry: parts.registry.clone(),
         });
+        let permissions =
+            registers.permissions(reg_mode.clone(), parts.audit.clone());
+        let Registers {
+            dir,
+            apps,
+            clients,
+            scopes,
+            roles,
+            ownership,
+            roster,
+        } = registers;
         let builder = Arc::new(realm_seed::RealmBuilder {
             dir: dir.clone(),
             apps: apps.clone(),
@@ -2646,19 +2672,6 @@ impl AdminStack {
             mode: mode.clone(),
             registry: parts.registry.clone(),
         });
-        let permissions =
-            Arc::new(sts_registers::role_permissions::RolePermissions::new(
-                sts_registers::role_permissions::RolePermissionsDeps {
-                    roles: roles.clone(),
-                    applications: Arc::new(RegApps(apps.clone())),
-                    audit: Arc::new(LogAudit(parts.audit.clone())),
-                    roster: roster.clone(),
-                    ownership: Arc::new(owners::Owns(ownership.clone())),
-                    gate: Arc::new(RoleIssuance),
-                    subjects: Arc::new(Subjects(dir.clone())),
-                    mode: reg_mode,
-                },
-            ));
         let register = parts.oauth.tokens.register.clone();
         let dpop = parts.oauth.tokens.dpop.clone();
         let credentials: Arc<dyn rp::Credentials> =
@@ -2705,40 +2718,22 @@ impl AdminStack {
             roster: roster.clone(),
             credentials: parts.credentials.clone(),
         });
-        // The claim the console's sign-in makes, over the registers'
-        // directory (refilled where it has not been yet: no request here
-        // has run since the start).
-        // THE SCOPES A RESOURCE GATES BY ROLE, at the authorization and
-        // token endpoints (rule 3bq), over the same role permissions.
-        let filler = dir.clone();
-        parts.oauth.console_claim.install_gating(bootstrap::Gating {
-            permissions: permissions.clone(),
-            filled: Box::new(move || {
-                let realm_id = realm::current_id();
-                let filled = filler.with(|t| {
-                    LiveDir::realm_index(t, &realm_id)
-                        .is_some_and(|r| !t.realms()[r].entries.is_empty())
-                });
-                if !filled {
-                    filler.reload();
-                }
-            }),
+        // WHAT THE ROLES GRANT AT THE AUTHORIZATION AND TOKEN ENDPOINTS
+        // (rule 3bq), and the claim the console's sign-in makes, over
+        // registers of their own.
+        let live = Registers::over(&register_parts);
+        parts.oauth.console_claim.install(bootstrap::Gating {
+            permissions: live.permissions(reg_mode, parts.audit.clone()),
+            seeder: bootstrap::Seeder {
+                dir: live.dir,
+                settings: settings.clone(),
+                mode: mode.clone(),
+                registry: parts.registry.clone(),
+                roster: live.roster,
+                credentials: parts.credentials.clone(),
+            },
+            one: Mutex::default(),
         });
-        let claimer = seeder.clone();
-        parts
-            .oauth
-            .console_claim
-            .install(Box::new(move |who, amr, how| {
-                let realm_id = realm::current_id();
-                let filled = claimer.dir.with(|t| {
-                    LiveDir::realm_index(t, &realm_id)
-                        .is_some_and(|r| !t.realms()[r].entries.is_empty())
-                });
-                if !filled {
-                    claimer.dir.reload();
-                }
-                claimer.note_console_sign_in(who, amr, how);
-            }));
         let families =
             Arc::new(crate::admin_families::AdminFamilies::default());
         families.set_apps(apps.clone());
