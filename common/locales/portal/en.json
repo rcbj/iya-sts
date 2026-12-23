@@ -76,6 +76,8 @@
   "nav.agent-notifications.heading": "Notifications for you",
   "nav.agent-hosts.label": "Agent hosts",
   "nav.agent-hosts.heading": "Agent hosts you own or operate",
+  "nav.agent-delegations.label": "Agent delegations",
+  "nav.agent-delegations.heading": "What agents may do for you",
   "nav.device.label": "Sign in a device",
   "nav.device.heading": "Sign in a device",
   "nav.claim-sources.label": "Claim sources",
