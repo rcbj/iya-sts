@@ -24,15 +24,26 @@
 //   I. THE IDENTITY: the claims of a headers route and no others, a token
 //      and an assertion for the route's application, and the refusals;
 //   Q. a policy information request about a person;
-//   L. a listener's certificate, certified from the PEP's own request.
+//   L. a listener's certificate, certified from the PEP's own request;
+//   C. THE DOORS OF XACML_USER, by a client certificate the realm issued:
+//      none, one whose holder has no role, one whose holder has it, the same
+//      once they are deleted, and that it is no PEP's credential here.
 //
 // OWNED HERE (local: true): the PEP control plane and /admin-api are ours.
 // ===========================================================================
 
 const assert = require("assert");
+const https = require("https");
+const path = require("path");
 const K = require("./oauth_wire_kit.js").kit("sts_xacml_pep_doors");
 const credentials = require("../tools/pep-credential.js");
+const est = require("./est_client.js");
 const HttpStatus = require('../../common/http_status');
+
+const REPO = process.env.MOCK_STS_DIR || path.join(__dirname, "..", "..");
+const x509 = require(path.join(REPO, "common", "crypto_impl", "x509.js"));
+const keyMaterial = require(path.join(REPO, "common", "crypto_impl",
+                                      "key_material.js"));
 
 const log = K.log;
 const check = K.check;
@@ -416,6 +427,145 @@ async function clustered() {
   log.debug("Leaving clustered().");
 }
 
+// A TLS client certificate for the person, enrolled over EST with the
+// chain it is presented with.
+async function enrol() {
+  log.debug("Entering enrol().");
+  const pair = await keyMaterial.generateKeyPair("ec-p256");
+  const csr = await x509.certificationRequest({ subject: "CN=" + PERSON,
+    publicKeyPem: pair.publicPem, privateKeyPem: pair.privatePem });
+  const root = K.rb(realm) + "/.well-known/est/tls-client/";
+  const r = await est.send({ method: "POST", url: root + "simpleenroll",
+    headers: { "Content-Type": "application/pkcs10",
+               "Content-Transfer-Encoding": "base64" },
+    body: est.requestBody(csr.der), basic: [PERSON, PASSWORD] });
+  assert.strictEqual(r.status, HttpStatus.OK, "EST answered " + r.status +
+                     " " + String(r.body).slice(0, 300));
+  const read = function (body) {
+    return est.parseCertsOnly(Buffer.from(String(body).replace(/\s+/g, ""),
+                                          "base64")).certificates;
+  };
+  const chain = await est.send({ method: "GET", url: root + "cacerts" });
+  log.debug("Leaving enrol().");
+  return { cert: read(r.body)[0] + read(chain.body).join(""),
+           key: pair.privatePem };
+}
+
+// One request on a connection of its own, presenting `tls` where given.
+function over(tls, method, where, body) {
+  log.debug("Entering over(). " + method + " " + where);
+  const sent = body === undefined ? "" : JSON.stringify(body);
+  const u = new URL(K.rb(realm) + where);
+  const headers = { accept: "application/json" };
+  if (sent) {
+    headers["content-type"] = "application/json";
+    headers["content-length"] = Buffer.byteLength(sent);
+  }
+  log.debug("Leaving over().");
+  return new Promise(function (resolve, reject) {
+    const req = https.request(Object.assign({ host: u.hostname,
+      port: u.port, path: u.pathname + u.search, method: method,
+      headers: headers, agent: false }, tls || {}), function (res) {
+      let text = "";
+      res.setEncoding("utf8");
+      res.on("data", function (chunk) {
+        text += chunk;
+      });
+      res.on("end", function () {
+        resolve({ status: res.statusCode, text: text });
+      });
+    });
+    req.on("error", reject);
+    req.end(sent || undefined);
+  });
+}
+
+// A person deleted, over SCIM.
+async function deleted(name) {
+  log.debug("Entering deleted(). " + name);
+  const id = "door-scim-" + K.STAMP;
+  const secret = "Door-" + K.rand(24);
+  await K.app(realm, id, { oauthClientId: [id], oauthClientSecret: secret,
+    oauthTokenEndpointAuthMethod: "client_secret_post",
+    oauthAllowedScope: ["scim:read", "scim:write"],
+    oauthGrantType: ["client_credentials"] },
+  { protocols: ["oauth2"], kind: "oauth2-client" });
+  const got = await K.send(K.rb(realm) + "/oauth2/token", { form: {
+    grant_type: "client_credentials", client_id: id, client_secret: secret,
+    scope: "scim:read scim:write" } });
+  assert.strictEqual(got.status, HttpStatus.OK, "a SCIM token: " +
+                     String(got.text).slice(0, 300));
+  const headers = { Authorization: "Bearer " + got.json.access_token,
+                    "Content-Type": "application/scim+json" };
+  const users = K.rb(realm) + "/scim/v2/Users";
+  const found = await K.send(users + "?filter=" +
+    encodeURIComponent("userName eq \"" + name + "\""),
+  { headers: headers });
+  const row = ((found.json && found.json.Resources) || [])[0];
+  assert.ok(row, "SCIM found no " + name + ": " +
+            String(found.text).slice(0, 300));
+  const r = await K.send(users + "/" + row.id,
+                         { method: "DELETE", headers: headers });
+  assert.strictEqual(r.status, HttpStatus.NO_CONTENT, "deleting " + name +
+                     " answered " + r.status + " " +
+                     String(r.text).slice(0, 300));
+  log.debug("Leaving deleted().");
+}
+
+async function byCertificate() {
+  log.debug("Entering byCertificate().");
+  log.info("=== C. the doors of XACML_USER ===");
+  const question = { Request: { Resource: { Attribute: [{ AttributeId:
+    XACML + "1.0:resource:resource-id", Value: "thing" }] } } };
+  const doors = [["GET", "/xacml"], ["GET", "/xacml/policies"],
+                 ["POST", "/xacml/pdp", question]];
+  const ask = async function (tls) {
+    const out = [];
+    for (const [method, where, body] of doors) {
+      const r = await over(tls, method, where, body);
+      out.push(r.status);
+    }
+    return out;
+  };
+  const tls = await enrol();
+  const nobody = await ask(null);
+  const roleless = await ask(tls);
+  await K.ok(api("/groups/add-member"), { group: "xacml-users",
+                                          member: PERSON },
+             "put " + PERSON + " in xacml-users");
+  const holding = await ask(tls);
+  const pep = await over(tls, "GET", "/xacml/pep/policies");
+  await deleted(PERSON);
+  const gone = await ask(tls);
+  const each = function (statuses) {
+    return statuses.map(function () {
+      return true;
+    });
+  };
+  const denied = function (statuses) {
+    return statuses.map(function (status) {
+      return refused({ status: status });
+    });
+  };
+  check("C1. a caller with no certificate, and one whose certificate's " +
+        "holder has no role, are refused at each", function () {
+    assert.deepStrictEqual(denied(nobody), each(doors), String(nobody));
+    assert.deepStrictEqual(denied(roleless), each(doors), String(roleless));
+  });
+  check("C2. the holder of XACML_USER is answered at each, and not at a " +
+        "PEP's door", function () {
+    assert.deepStrictEqual(holding, doors.map(function () {
+      return HttpStatus.OK;
+    }));
+    assert.ok(refused(pep), String(pep.status));
+  });
+  check("C3. the holder deleted, the same certificate is refused at each",
+        function () {
+    assert.deepStrictEqual(denied(gone), each(doors), String(gone));
+  });
+  log.debug("Leaving byCertificate().");
+}
+
 async function takenOut() {
   log.debug("Entering takenOut().");
   log.info("=== G. out of the group ===");
@@ -438,8 +588,9 @@ async function test() {
   await information();
   await certificates();
   await clustered();
+  await byCertificate();
   await takenOut();
   log.debug("Leaving test().");
 }
 
-K.main(test, 15);
+K.main(test, 18);
