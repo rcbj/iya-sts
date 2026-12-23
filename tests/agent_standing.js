@@ -524,8 +524,8 @@ async function holdCases(t) {
   'H. nobody else\'s, and none for no person and no host');
   t.equal(w.engine.get(id).state, 'active', 'H. asking ends none');
   const Holds = require('../common/agent_holds').constructor;
-  const holds = new Holds({ holds: Holds.localStore(), standing:
-    w.engine.forPersonOnHost.bind(w.engine), notify: function () {
+  const holds = new Holds({ holds: Holds.localStore(), person: String,
+    standing: w.engine.forPersonOnHost.bind(w.engine), notify: function () {
     log.debug('Nobody is told here.');
   } });
   const placed = await holds.place({ userId: ALICE, hostId: 'host-1',
