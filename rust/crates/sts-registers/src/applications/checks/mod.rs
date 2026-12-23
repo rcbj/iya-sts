@@ -107,7 +107,23 @@ pub fn address_kind(name: &str) -> Option<&'static str> {
         .map(|(_, k)| *k)
 }
 
+/// `XML_SIGNER_ATTRIBUTES`: the certificates an XML signature is verified
+/// with, each held to the realm's RSA floor where it is written.
+pub const XML_SIGNER_ATTRIBUTES: &[&str] = &[
+    "samlSigningCertificate",
+    "samlSpMetadataSigningCertificate",
+    "oauthSamlAssertionSigningCertificate",
+];
+
 impl ApplicationRegistry {
+    /// Why a certificate is under the realm's RSA floor for a key that
+    /// signs XML; one that cannot be read is another rule's to refuse.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn under_the_xml_rsa_floor(&self, value: &str) -> Option<String> {
+        let der = values::saml_certificate_der(value)?;
+        self.effects.xml_rsa_floor_problem(&der)
+    }
+
     /// `sealFieldValue(name, value)`: a private key sealed under the
     /// key-encryption key where keys persist; `None` when it could not be.
     #[tracing::instrument(level = "debug", skip(self, value))]
@@ -187,6 +203,15 @@ impl ApplicationRegistry {
                 }
                 out.fields.insert(name.clone(), Value::String(stated));
                 continue;
+            }
+            if XML_SIGNER_ATTRIBUTES.contains(&name.as_str()) {
+                let weak =
+                    values.iter().find_map(|v| self.under_the_xml_rsa_floor(v));
+                if let Some(weak) = weak {
+                    out.errors.push(format!("\"{name}\" is refused: {weak}."));
+                    note(codes::STS_KEYS_0256, &mut code);
+                    continue;
+                }
             }
             if name == "oauthPermissionBaseUri" {
                 if let Some(problem) = uris::permission_base_problem(&first) {

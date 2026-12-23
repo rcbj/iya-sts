@@ -1038,6 +1038,13 @@ impl RosterRoles {
         )
     }
 
+    /// `BootstrapName.current()`, in the ambient realm's mode.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn bootstrap_name(&self) -> String {
+        let secrets = self.dir.persistence.cluster_secrets();
+        bootstrap::known_name(&self.settings, &self.mode.mode, &secrets)
+    }
+
     /// What keeps two removals of a realm's last Security Administrators
     /// apart, on any nodes.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -2554,6 +2561,8 @@ pub(crate) struct RegisterParts {
     pub persistence: Arc<Persistence>,
     pub live: Arc<MemoryDirectory>,
     pub audit: Arc<sts_audit::AuditLog>,
+    /// Which certificates an application may register.
+    pub trust: Arc<sts_trust::door::Door>,
     pub forgetters: sts_registers::cascade::Forgetters,
     pub gnap: crate::family_gnap::Seam,
 }
@@ -2590,6 +2599,9 @@ impl Registers {
         );
         let effects = crate::solo::AuditedEffects::new(
             parts.audit.clone(),
+            parts.trust.clone(),
+            settings.clone(),
+            parts.mode.clone(),
             parts.signals.clone(),
             parts.gnap.clone(),
         );
@@ -2799,6 +2811,7 @@ impl AdminStack {
             persistence: parts.persistence.clone(),
             live: parts.live.clone(),
             audit: parts.audit.clone(),
+            trust: parts.trust.door.clone(),
             forgetters: parts.forgetters.clone(),
             gnap: parts.oauth.gnap.clone(),
         };
