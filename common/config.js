@@ -22000,6 +22000,84 @@ function valueWithout(where, key) {
 const overrides = {};
 
 // ---------------------------------------------------------------------------
+// THE STORED SETTINGS THIS PROCESS REFUSED, BY SCOPE (#3127).
+//
+// A stored override that is not a valid value of its row, or names no row, is
+// reported (STS-CORE-0008) and left in the store. It is in no override map,
+// so a flush read it as one CLEARED HERE and deleted it with the next
+// unrelated change. This says which those are: the service's under '', a
+// realm's under its id. persistence.js neither writes nor deletes a key named
+// here. A key leaves by a decision made here, a set or a clear, and the whole
+// scope is replaced whenever the stored settings are applied again.
+// ---------------------------------------------------------------------------
+const refusedStored = new Map();
+
+/**
+ * Records which stored overrides of one scope were refused, replacing what
+ * was recorded for it.
+ *
+ * @param realmId - the realm, or null for the service's own settings
+ * @param keys - the refused keys; none forgets the scope
+ */
+function noteRefusedStored(realmId, keys) {
+  log.debug("Entering noteRefusedStored().");
+  const scope = String(realmId || '');
+  if (keys && keys.length) {
+    refusedStored.set(scope, new Set(keys));
+  } else {
+    refusedStored.delete(scope);
+  }
+  log.debug("Leaving noteRefusedStored().");
+}
+
+/**
+ * The stored overrides of one scope that were refused and not decided since.
+ *
+ * @param realmId - the realm, or null for the service's own settings
+ * @returns their keys
+ */
+function refusedStoredKeys(realmId) {
+  log.debug("Entering refusedStoredKeys().");
+  const held = refusedStored.get(String(realmId || ''));
+  log.debug("Leaving refusedStoredKeys().");
+  return held ? Array.from(held) : [];
+}
+
+/**
+ * Whether one stored override was refused and not decided since.
+ *
+ * @param realmId - the realm, or null for the service's own settings
+ * @param key - the setting
+ * @returns true when it was
+ */
+function isRefusedStored(realmId, key) {
+  log.debug("Entering isRefusedStored().");
+  const held = refusedStored.get(String(realmId || ''));
+  log.debug("Leaving isRefusedStored().");
+  return !!held && held.has(key);
+}
+
+/**
+ * Marks one stored override refused, or decided: set or cleared here.
+ *
+ * @param realmId - the realm, or null for the service's own settings
+ * @param key - the setting
+ * @param refused - true to mark it, false once it is decided
+ */
+function markRefusedStored(realmId, key, refused) {
+  log.debug("Entering markRefusedStored().");
+  const scope = String(realmId || '');
+  const held = refusedStored.get(scope) || new Set();
+  if (refused) {
+    held.add(key);
+  } else {
+    held.delete(key);
+  }
+  noteRefusedStored(scope, Array.from(held));
+  log.debug("Leaving markRefusedStored().");
+}
+
+// ---------------------------------------------------------------------------
 // THE VALUES DELIVERED AS FILES AT START (#254, 2026-10-06), by key, raw.
 //
 // `common/delivered_secrets.ts` fills this once, in the front process, before
@@ -23093,6 +23171,7 @@ function setOverride(key, raw) {
   } else {
     overrides[key] = raw;
   }
+  markRefusedStored(realm ? realm.id : null, key, false);
   // Before the log line, so that a change to the level is in force for the
   // line that announces it rather than one line late.
   applyLogLevel();
@@ -23143,7 +23222,10 @@ function clearOverride(key) {
   // runtime override, and is left alone.
   const realm = realmFor(key);
   const where = realm ? realm.overrides : overrides;
-  if (!Object.prototype.hasOwnProperty.call(where, key)) {
+  // A stored value this process refused is in no map, and clearing it is how
+  // it leaves the store (#3127).
+  const refused = isRefusedStored(realm ? realm.id : null, key);
+  if (!refused && !Object.prototype.hasOwnProperty.call(where, key)) {
     log.debug("Leaving clearOverride(). Nothing was overridden.");
     return errorCodes.mark({ ok: false, errors: ['"' + key + '" has no ' +
       (realm ? 'value set in the "' + realm.id + '" realm' :
@@ -23160,6 +23242,7 @@ function clearOverride(key) {
   }
   const shape = claimShapeBefore(key);
   delete where[key];
+  markRefusedStored(realm ? realm.id : null, key, false);
   applyLogLevel();
   log.info('config: ' + key + ' is back to its ' + sourceOf(key) + ' value' +
            (realm ? ' in the "' + realm.id + '" realm.' : '.'));
@@ -23201,8 +23284,14 @@ function clearAllOverrides() {
                              'STS-PKI-0215');
     }
   }
-  const keys = Object.keys(where);
-  keys.forEach(function (key) { delete where[key]; });
+  // The stored values this process refused go with the rest (#3127).
+  const scope = realm ? realm.id : null;
+  const keys = Array.from(new Set(Object.keys(where)
+    .concat(refusedStoredKeys(scope))));
+  keys.forEach(function (key) {
+    delete where[key];
+  });
+  noteRefusedStored(scope, []);
   applyLogLevel();
   log.info('config: ' + keys.length +
            (realm ? ' setting(s) cleared in the "' + realm.id + '" realm.'
@@ -23282,6 +23371,7 @@ function persistableOverrides() {
 function applyPersistedOverrides(saved) {
   log.debug("Entering applyPersistedOverrides().");
   const applied = [];
+  const refused = [];
   Object.keys(saved || {}).forEach(function (key) {
     const problem = checkOverride(key, saved[key]);
     if (problem) {
@@ -23289,11 +23379,13 @@ function applyPersistedOverrides(saved) {
                'config: the saved override for "' + key + '" was not ' +
                'applied: ' + problem + ' It is left in the store; nothing is ' +
                'deleted on the strength of one start refusing it.');
+      refused.push(key);
       return;
     }
     overrides[key] = saved[key];
     applied.push(key);
   });
+  noteRefusedStored(null, refused);
   // ------------------------------------------------------------------------
   // AND WHAT IS NO LONGER THERE IS CLEARED (2026-09-08). This function used to
   // only ADD, which is correct at STARTUP — `overrides` is empty then, so
@@ -24106,6 +24198,10 @@ module.exports = {
   processValue: processValue,
   clearAllOverrides: clearAllOverrides,
   setOverrideStore: setOverrideStore,
+  noteRefusedStored: noteRefusedStored,
+  refusedStoredKeys: refusedStoredKeys,
+  isRefusedStored: isRefusedStored,
+  markRefusedStored: markRefusedStored,
   persistableOverrides: persistableOverrides,
   applyPersistedOverrides: applyPersistedOverrides,
   describe: describe,
