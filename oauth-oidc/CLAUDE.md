@@ -6999,6 +6999,25 @@ the agent whose credential the client is counts as a party, so an assertion
 about a person is not that person's delegation. A new grant that names a
 person asks one of the two.
 
+**A Transaction Token (#3028, section 22) is the one exchange that asks
+neither**, because it is no access token and names nobody new.
+`transaction_token.ts` takes the request in `tokenGrant()` before
+any subject token is read, and refuses it, or answers it, alone. Four things
+hold it apart:
+
+* **Its kind is refused by the verifier.** `helpers.verifyOwnJws()` and
+  `verifyOwnCompactJws()` refuse `txntoken+jwt` unless the caller asks for it,
+  and refuse everything else when it does, so a new door is closed without
+  knowing the type. The doors that read a token some other way ask
+  `helpers.isTransactionToken()`: `dpop.ts`, `client_auth.js`,
+  `assertion_grant.js`, `verifyIdTokenHint()` and WS-Trust's `readOwnJwt()`.
+* **`tctx` is read from the registers**, never from the subject token's word
+  alone, and the caller's own is under `requested`.
+* **A replacement asks it all again**, before and after it claims its number
+  (`txn#n`, `cluster_claims.ts`): two processes cannot both be the eighth.
+* **The token is recorded nowhere**: not in the register of issued tokens,
+  not in the log, and the audit row has its `txn`.
+
 **The transaction to approve is the request's `authorization_details`, never
 a claim** (`settleTokenExchangeApproval()`). The `agent_transaction` type is
 accepted at the token exchange alone, and `withoutStrayTransaction()` refuses
