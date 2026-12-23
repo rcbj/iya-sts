@@ -4,7 +4,7 @@
 //! `spire.api.server.agent.v1.Agent`: attestation, agents and join tokens
 //! (`spiffe_api.ts`'s `buildAgentHandlers()`). **An attestation is verified
 //! or refused**; an attestor that needs something this runtime does not
-//! have yet refuses (`ports::NotHere`).
+//! have yet refuses.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,12 +27,13 @@ use sts_spiffe::authority::svid::{SvidAsk, X509Svid};
 use sts_spiffe::proto::spire::api::server::agent::v1 as wire;
 use sts_spiffe::proto::spire::api::types;
 use sts_spiffe::registry::{Agent, Attestation, Recorded};
+use sts_trust::files::ConfinedFiles;
 use tonic::{Code, Request, Streaming};
 use wire::attest_agent_request::Step as Asked;
 use wire::attest_agent_response::{Result as Admitted, Step as Told};
 
 use super::calls::{Answers, Call, Challenge, Fault, Method, Talk};
-use super::ports::NotHere;
+use super::evidence::Evidence;
 use super::server_api::{Answer, ServerApi};
 use super::wire::{
     agent_to_proto, count, id_from_proto, page, svid_to_proto, AgentFilter,
@@ -108,13 +109,27 @@ impl Spiffe {
         Ok(rows)
     }
 
-    /// `nodeAttestation()`: every attestor of the build.
+    /// `nodeAttestation()`: every attestor of the build, made once: one may
+    /// keep what it fetched for as long as the answer said.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn node_attestation(
         &self,
-    ) -> Result<NodeAttestation<'static>, String> {
+    ) -> Result<&NodeAttestation<'static>, String> {
+        if let Some(made) = self.attestors.get() {
+            return Ok(made);
+        }
+        let made = self.make_attestors()?;
+        Ok(self.attestors.get_or_init(|| made))
+    }
+
+    fn make_attestors(&self) -> Result<NodeAttestation<'static>, String> {
         let service = self.service.clone();
-        let absent = Arc::new(NotHere);
+        let evidence = Arc::new(Evidence {
+            trust: self.shared.deps.trust.clone(),
+            settings: self.settings.clone(),
+            files: ConfinedFiles::new(self.settings.clone(), self.mode.clone()),
+            authority: self.authority()?.clone(),
+        });
         let all: Vec<Box<dyn NodeAttestor>> = vec![
             Box::new(JoinToken {
                 tokens: Arc::new(self.stores.clone()),
@@ -124,46 +139,46 @@ impl Spiffe {
             Box::new(X509pop {
                 settings: service.clone(),
                 random: service.clone(),
-                trust: absent.clone(),
+                trust: evidence.clone(),
             }),
             Box::new(Sshpop {
                 settings: service.clone(),
                 random: service.clone(),
                 clock: service.clone(),
-                trust: absent.clone(),
+                trust: evidence.clone(),
             }),
             Box::new(HttpChallenge {
                 settings: service.clone(),
                 random: service.clone(),
-                outbound: absent.clone(),
+                outbound: evidence.clone(),
             }),
             Box::new(K8sPsat {
                 settings: service.clone(),
-                deployment: absent.clone(),
-                outbound: absent.clone(),
+                deployment: evidence.clone(),
+                outbound: evidence.clone(),
             }),
             Box::new(TpmDevid {
                 random: service.clone(),
-                trust: absent.clone(),
+                trust: evidence.clone(),
             }),
             Box::new(AwsIid::new(
                 service.clone(),
                 service.clone(),
-                absent.clone(),
+                evidence.clone(),
                 None,
             )),
             Box::new(GcpIit::new(
                 service.clone(),
                 service.clone(),
-                absent.clone(),
-                absent.clone(),
+                evidence.clone(),
+                evidence.clone(),
                 None,
             )),
             Box::new(AzureImds::new(
                 service.clone(),
                 service,
-                absent.clone(),
-                absent,
+                evidence.clone(),
+                evidence,
                 None,
             )),
         ];
@@ -312,11 +327,13 @@ async fn attest(
     };
     let (trust_domain, _) = me.domain()?;
     let client_ip = address_of(&call.caller.peer).to_string();
-    let (of, service) = (kind.clone(), me.service.clone());
+    let (of, held) = (kind.clone(), me.clone());
     let verified = me
         .poll_on_crypto(async move {
-            let attestor =
-                table.attestor_for(&*service, &of).ok_or_else(|| {
+            let attestor = held
+                .node_attestation()?
+                .attestor_for(&*held.service, &of)
+                .ok_or_else(|| {
                     Fault::from(format!("the {of} attestor is gone"))
                 })?;
             let context = Context {

@@ -58,7 +58,7 @@ type Answering = Pin<
 
 /// One HTTP/2 connection, gone when its last clone is dropped.
 #[derive(Clone)]
-struct Channel(http2::SendRequest<tonic::body::Body>);
+pub(super) struct Channel(http2::SendRequest<tonic::body::Body>);
 
 impl tower::Service<hyper::Request<tonic::body::Body>> for Channel {
     type Response = hyper::Response<hyper::body::Incoming>;
@@ -117,10 +117,11 @@ async fn plain(port: u16) -> Channel {
 
 /// An SVID and its key, as a client presents them.
 #[derive(Clone)]
-struct Identity(ListenerCertificate);
+pub(super) struct Identity(pub(super) ListenerCertificate);
 
 impl Identity {
-    fn new(chain_der: &[Vec<u8>], key_pem: String) -> Identity {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn new(chain_der: &[Vec<u8>], key_pem: String) -> Identity {
         let pem =
             |der: &Vec<u8>| sts_pki::x509::keys::der_to_pem(der, "CERTIFICATE");
         Identity(ListenerCertificate {
@@ -137,7 +138,8 @@ impl Identity {
     }
 
     /// From the Workload API's answer: concatenated DER, and PKCS#8.
-    fn of(svid: &wire::X509svid) -> Identity {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn of(svid: &wire::X509svid) -> Identity {
         let mut rest = &svid.x509_svid[..];
         let mut chain = Vec::new();
         while !rest.is_empty() {
@@ -154,7 +156,8 @@ impl Identity {
 }
 
 /// The TLS of a client, and the names the server's certificate carries.
-async fn tls(port: u16, identity: Option<&Identity>) -> Channel {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) async fn tls(port: u16, identity: Option<&Identity>) -> Channel {
     let mut b = SslContext::builder(SslMethod::tls_client()).unwrap();
     b.set_verify(SslVerifyMode::NONE);
     b.set_alpn_protos(b"\x02h2").unwrap();
@@ -178,6 +181,7 @@ macro_rules! client {
         $of::with_origin($channel, "http://localhost".parse().unwrap())
     };
 }
+pub(super) use client;
 
 /// A Workload API call, with the header the specification asks for.
 fn asking<T>(message: T) -> Request<T> {
@@ -211,7 +215,7 @@ fn free_port() -> u16 {
 }
 
 /// A directory of the test's own, gone with it.
-struct Place(PathBuf);
+pub(super) struct Place(PathBuf);
 
 impl Place {
     fn new(name: &str) -> Place {
@@ -220,7 +224,8 @@ impl Place {
         std::fs::create_dir_all(&at).unwrap();
         Place(at)
     }
-    fn at(&self, name: &str) -> PathBuf {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn at(&self, name: &str) -> PathBuf {
         self.0.join(name).join("api.sock")
     }
 }
@@ -235,15 +240,16 @@ impl Drop for Place {
 
 /// A service that listens: the Workload API on a socket and a port, the
 /// Server API on both too.
-struct Service {
-    stack: Stack,
-    place: Place,
+pub(super) struct Service {
+    pub(super) stack: Stack,
+    pub(super) place: Place,
     workload_port: u16,
-    server_port: u16,
+    pub(super) server_port: u16,
 }
 
 impl Service {
-    async fn new(units: bool, name: &str, own: Json) -> Service {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn new(units: bool, name: &str, own: Json) -> Service {
         let place = Place::new(&format!("{name}-{units}"));
         let (workload_port, server_port) = (free_port(), free_port());
         let mut spiffe = json!({
@@ -275,12 +281,18 @@ impl Service {
     }
 
     /// This server's own operator, on its private socket.
-    async fn local(&self) -> Channel {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn local(&self) -> Channel {
         unix(&self.place.at("server")).await
     }
 
     /// Registers a workload of the Unix socket.
-    async fn register(&self, path: &str, more: types::Entry) -> String {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn register(
+        &self,
+        path: &str,
+        more: types::Entry,
+    ) -> String {
         let id = |path: &str| {
             Some(types::Spiffeid {
                 trust_domain: "one.example".into(),
@@ -310,7 +322,8 @@ impl Service {
     }
 
     /// The SVID the Workload API gives for one SPIFFE ID.
-    async fn svid(&self, path: &str) -> wire::X509svid {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn svid(&self, path: &str) -> wire::X509svid {
         let mut stream = self
             .workload()
             .await
@@ -324,12 +337,14 @@ impl Service {
         all.rfind(|s| s.spiffe_id == id).unwrap()
     }
 
-    async fn stop(self) {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn stop(self) {
         self.stack.stop().await;
     }
 }
 
-fn request_for(path: Option<&str>) -> (Vec<u8>, String) {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn request_for(path: Option<&str>) -> (Vec<u8>, String) {
     let (private, public) = sts_crypto::pkcs7::generate_rsa(2048).unwrap();
     let mut spec = json!({
         "subject": "O=SPIRE,C=US",
@@ -343,7 +358,8 @@ fn request_for(path: Option<&str>) -> (Vec<u8>, String) {
     (made.der, private)
 }
 
-fn refused<T>(answer: Result<T, Status>) -> Status {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn refused<T>(answer: Result<T, Status>) -> Status {
     match answer {
         Ok(_) => panic!("it was answered"),
         Err(status) => status,
@@ -765,9 +781,7 @@ async fn the_operator_mints_and_federates_on_the_private_socket(units: bool) {
         ..with_x509.clone()
     };
     let mut api = client!(BundleClient, channel.clone());
-    // An X.509 authority is held to the realm's certificate trust, and
-    // nothing answers for that in this runtime yet.
-    for (bundle, wanted) in [(&with_x509, 3), (&theirs, 0), (&theirs, 6)] {
+    for (bundle, wanted) in [(&with_x509, 0), (&theirs, 6)] {
         let create = bundles::BatchCreateFederatedBundleRequest {
             bundle: vec![bundle.clone()],
             output_mask: None,
@@ -1302,6 +1316,7 @@ macro_rules! both {
         }
     };
 }
+pub(super) use both;
 
 both! {
     a_workload_is_given_its_svids_and_the_bundles,

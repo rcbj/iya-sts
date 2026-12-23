@@ -5,11 +5,7 @@
 //! holds: settings, mode, clock, randomness, the realms and the audit log.
 //! The authorities' rows are in [`super::stores`] and the registry's
 //! entries in [`super::directory`].
-//!
-//! **WHAT HAS NOTHING BEHIND IT YET REFUSES** ([`NotHere`]): certificate
-//! trust (the realm's truststores), the outbound HTTP door and the
-//! deployment's files. A node attestor that needs one of them refuses its
-//! caller; none of them ever answers that something is trusted.
+//! Certificate trust and the way out are in [`super::evidence`].
 
 use std::sync::Arc;
 
@@ -20,12 +16,8 @@ use sts_core::realm;
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::settings::SettingValue;
 use sts_spiffe::attest::join_token::{Claim, ClaimHandle, OneTimeValues};
-use sts_spiffe::authority::bundle::FederationTrust;
 use sts_spiffe::authority::{AuthorityObserver, Realms, Rotation};
-use sts_spiffe::ports::{
-    Clock, Deployment, Mode, Outbound, OutboundAnswer, OutboundAsk, PathAsk,
-    Random, Settings, SshAuthorities, Trust,
-};
+use sts_spiffe::ports::{Clock, Mode, Random, Settings};
 use sts_spiffe::registry::{AuditNote, EntryRemoved, RegistryObserver};
 
 /// `config.value(key)` as the JSON Node's callers see.
@@ -197,94 +189,5 @@ impl AuthorityObserver for Observer {
         // A listener reads the federated authorities when it is asked for a
         // context (`listeners.rs`), so nothing is told here.
         tracing::debug!("spiffe: the federated bundles of \"{realm}\" changed");
-    }
-}
-
-/// The parts of the service that are not in this runtime, each refusing.
-pub struct NotHere;
-
-const NO_TRUST: &str = "certificate trust for SPIFFE attestation is not in \
-                        this runtime yet, so nothing is trusted";
-const NO_OUTBOUND: &str =
-    "this runtime sends no outbound request for SPIFFE yet";
-
-#[async_trait]
-impl Trust for NotHere {
-    fn configured_pems(&self, _use_case: &str) -> Vec<String> {
-        Vec::new()
-    }
-    fn anchors_available(&self, _configured: usize) -> bool {
-        false
-    }
-    async fn path(
-        &self,
-        _leaf: &[u8],
-        _intermediates: &[Vec<u8>],
-        _anchors: &[Vec<u8>],
-        _ask: PathAsk,
-    ) -> Result<Vec<Vec<u8>>, String> {
-        Err(NO_TRUST.into())
-    }
-    fn ssh_authorities(&self) -> SshAuthorities {
-        SshAuthorities::default()
-    }
-    fn bundle_anchors(&self) -> Result<Vec<Vec<u8>>, String> {
-        Err(NO_TRUST.into())
-    }
-    fn aws_iid_certificate(
-        &self,
-        _region: &str,
-        _rsa2048: bool,
-    ) -> Result<Option<Vec<u8>>, String> {
-        Err(NO_TRUST.into())
-    }
-    fn azure_imds_roots(&self) -> Vec<Vec<u8>> {
-        Vec::new()
-    }
-}
-
-#[async_trait]
-impl Outbound for NotHere {
-    async fn request(
-        &self,
-        _url: &str,
-        _ask: OutboundAsk,
-    ) -> Result<OutboundAnswer, String> {
-        Err(NO_OUTBOUND.into())
-    }
-    async fn http_challenge(
-        &self,
-        _host: &str,
-        _port: u16,
-        _path: &str,
-    ) -> Result<Vec<u8>, String> {
-        Err(NO_OUTBOUND.into())
-    }
-    async fn lookup(&self, _host: &str) -> Result<Vec<String>, String> {
-        Err(NO_OUTBOUND.into())
-    }
-}
-
-impl Deployment for NotHere {
-    fn env(&self, _name: &str) -> String {
-        String::new()
-    }
-    fn read_named_file(&self, _path: &str) -> Result<String, String> {
-        Err("this runtime reads no file a SPIFFE setting names yet".into())
-    }
-    fn assigned_ca(&self, _use_case: &str) -> Option<String> {
-        None
-    }
-}
-
-/// `truststores.trustsSpiffeDomain()` and the field rules of a federated
-/// authority: the truststore assignments are not readable here, and a realm
-/// may have narrowed whom it trusts, so NO foreign trust domain is trusted.
-impl FederationTrust for NotHere {
-    fn trusts(&self, _realm: &str, _trust_domain: &str) -> bool {
-        false
-    }
-    fn authority_problem(&self, _realm: &str, _x5c: &Json) -> Option<String> {
-        Some(NO_TRUST.into())
     }
 }

@@ -33,6 +33,9 @@ mod calls;
 mod connection;
 mod console;
 mod directory;
+mod evidence;
+#[cfg(test)]
+mod evidence_tests;
 #[cfg(test)]
 mod grpc_tests;
 mod listeners;
@@ -71,6 +74,7 @@ use sts_directory::LiveIndex;
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::setup::Answered;
 use sts_spiffe::attest::join_token::JoinTokens;
+use sts_spiffe::attest::NodeAttestation;
 use sts_spiffe::authority::SpiffeAuthority;
 use sts_spiffe::id::trust_domain_id;
 use sts_spiffe::registry::Registry;
@@ -82,8 +86,9 @@ use crate::family::{
 use crate::threads::Threads;
 
 use self::directory::SpiffeDirectory;
+use self::evidence::{Bundles, Foreign};
 use self::ports::{
-    ambient, realm_named, ClaimPorts, NotHere, Observer, RealmPorts, Service,
+    ambient, realm_named, ClaimPorts, Observer, RealmPorts, Service,
 };
 use self::stores::{Hierarchy, Stores};
 
@@ -108,6 +113,7 @@ pub struct Spiffe {
     /// When this process started, which `Debug.GetInfo` counts from.
     pub(crate) started_ms: i64,
     authority: OnceLock<Arc<SpiffeAuthority>>,
+    pub(crate) attestors: OnceLock<NodeAttestation<'static>>,
     /// One maker of authorities at a time.
     making: tokio::sync::Mutex<()>,
     pub(crate) sockets: Arc<listeners::Sockets>,
@@ -221,6 +227,7 @@ impl Spiffe {
             directory,
             services: OnceLock::new(),
             authority: OnceLock::new(),
+            attestors: OnceLock::new(),
             making: tokio::sync::Mutex::default(),
             sockets: Arc::default(),
             shared,
@@ -239,7 +246,7 @@ impl Spiffe {
             branch: Arc::new(Hierarchy { pki: pki.clone() }),
             store: stores.clone(),
             federated: stores,
-            federation: Arc::new(NotHere),
+            federation: Arc::new(Foreign(self.shared.deps.trust.clone())),
             realms: Arc::new(RealmPorts {
                 settings: self.settings.clone(),
                 lifecycle: self.lifecycle.clone(),
@@ -257,8 +264,10 @@ impl Spiffe {
             units: services.units.clone(),
             load: services.load.clone(),
         };
-        if self.services.set(kept).is_err()
-            || self.authority.set(Arc::new(made)).is_err()
+        let made = Arc::new(made);
+        let bundles = Bundles(Arc::downgrade(&made));
+        self.shared.deps.trust.bundles_of(Arc::new(bundles));
+        if self.services.set(kept).is_err() || self.authority.set(made).is_err()
         {
             tracing::debug!("spiffe: the authority was already made.");
         }

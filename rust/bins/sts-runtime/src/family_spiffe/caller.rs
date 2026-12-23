@@ -14,19 +14,22 @@ use std::sync::Arc;
 use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
-use sts_pki::fields::{
-    certificate_facts, certificate_field_problems, EkuRule, FieldOptions,
-};
-use sts_pki::path::build::{verify_issued_directly, PathOptions};
-use sts_pki::path::rules::RuleOptions;
+use sts_pki::fields::certificate_facts;
 use sts_pki::x509::keys::pem_to_der;
 use sts_pki::x509::read::Certificate;
 use sts_spiffe::id::SpiffeId;
 use sts_spiffe::registry::Selector;
+use sts_trust::checks::Ask;
+use sts_trust::material::Cert;
+use sts_trust::revocation::Presented;
 
+use super::evidence::trusts_domain;
 use super::peer::{Boundary, Observed};
 use super::ports::ambient;
 use super::Spiffe;
+
+/// The purpose an X509-SVID is judged under.
+const SVID: &str = "spiffe-svid";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Surface {
@@ -457,6 +460,7 @@ impl Spiffe {
         realm: &str,
     ) -> Result<(String, Vec<AuthorityOf>), String> {
         let authority = self.authority()?;
+        let trust = &self.shared.deps.trust;
         let own = authority.trust_domain(realm)?;
         let mut out = Vec::new();
         let state = authority.state(realm)?;
@@ -475,7 +479,7 @@ impl Spiffe {
             }
         }
         for (name, pem) in authority.federated_x509_authorities_pem(realm)? {
-            if name == own || !authority.federation.trusts(realm, &name) {
+            if name == own || !trusts_domain(trust, SVID, &name, realm) {
                 continue;
             }
             match der_of(&pem) {
@@ -490,47 +494,6 @@ impl Spiffe {
             }
         }
         Ok((own, out))
-    }
-
-    // `CertificateTrust.applies('spiffe-svid')`.
-    fn paranoid(&self) -> bool {
-        let master = match self.text("pki.paranoid").as_str() {
-            "on" => true,
-            "off" => false,
-            _ => self.may("enforcesParanoidPki"),
-        };
-        master && self.on("pki.paranoidSpiffeSvid")
-    }
-
-    /// `revocationStatus.localVerdictFor()`: this service's own register,
-    /// asked about a leaf one of its authorities signed. `None` is "not
-    /// revoked, or not this service's to say".
-    fn revoked(&self, authority: &[u8], serial: &str) -> Option<Json> {
-        let pki = &self.services.get()?.pki;
-        let is = |tier: &Json| {
-            tier["certificatePem"]
-                .as_str()
-                .and_then(der_of)
-                .is_some_and(|der| der == authority)
-        };
-        for realm in self.lifecycle.registry().list() {
-            let Some(row) = pki.raw_row_for(&realm.id) else {
-                continue;
-            };
-            if is(&row["intermediate"]) {
-                return pki.is_revoked(&realm.id, "intermediate", serial);
-            }
-            let issuing = row["issuing"].as_object();
-            let held = issuing.into_iter().flatten().find(|(_, t)| is(t));
-            if let Some((ca, _)) = held {
-                return pki.is_revoked(&realm.id, ca, serial);
-            }
-        }
-        if pki.service_root().is_some_and(|root| is(&root)) {
-            let scope = sts_pki::authority::catalog::SERVICE_SCOPE;
-            return pki.is_revoked(scope, "root", serial);
-        }
-        None
     }
 
     /// `verifyPresentedCertificate()`: the SPIFFE ID a certificate proves
@@ -623,18 +586,25 @@ impl Spiffe {
         if authorities.is_empty() {
             return Err(none("none is held".into()));
         }
-        let options = PathOptions {
-            rules: RuleOptions::default(),
-            now_ms,
-            skew_ms: skew * 1000,
-        };
         for one in &authorities {
-            let anchors = [one.der.clone()];
-            let (path, _) = verify_issued_directly(der, &anchors, &options);
+            let ask = Ask {
+                now_ms: Some(now * 1000),
+                skew_ms: skew * 1000,
+                variant: if one.trust_domain == own {
+                    String::new()
+                } else {
+                    "federated".into()
+                },
+                ..Ask::default()
+            };
+            let by = [Cert::from(one.der.as_slice())];
+            let door = &self.shared.deps.trust.door;
+            let path = door.direct(SVID, &Cert::from(der), &by, &ask);
+            let path = path.map_err(|e| none(e.why))?;
             if !path.ok && path.check == "no-path" {
                 continue;
             }
-            return self.judge(der, facts, id, one, &own, path, &options);
+            return self.judge(der, facts, id, one, path);
         }
         Err(refused(
             codes::STS_SPIFFE_0024,
@@ -649,55 +619,22 @@ impl Spiffe {
     }
 
     /// The certificate once an authority is known to have signed it.
-    #[allow(clippy::too_many_arguments)]
     fn judge(
         &self,
         der: &[u8],
         facts: &sts_pki::fields::CertificateFacts,
         id: &SpiffeId,
         by: &AuthorityOf,
-        own: &str,
-        path: sts_pki::path::build::PathVerdict,
-        options: &PathOptions,
+        path: sts_trust::door::PathAnswer,
     ) -> Result<(), Refusal> {
         let domain = &by.trust_domain;
-        let revocation = self.text("pki.revocationCheck") != "off";
-        let mut problem = (!path.ok).then_some(path.reason);
-        if self.paranoid() {
-            // `CertificateTrust.direct()` in force: the leaf's own fields
-            // are named before the path that failed.
-            let asked = FieldOptions {
-                now_ms: Some(options.now_ms),
-                skew_ms: options.skew_ms,
-                key_usage: vec!["digitalSignature".into()],
-                eku: Some(EkuRule {
-                    oids: vec![
-                        "1.3.6.1.5.5.7.3.2".into(),
-                        "1.3.6.1.5.5.7.3.1".into(),
-                    ],
-                    required: true,
-                }),
-                ..FieldOptions::default()
-            };
-            let fields = match certificate_field_problems(der, &asked) {
-                Ok(found) => found.into_iter().next().map(|p| p.why),
-                Err(why) => Some(why),
-            };
-            problem = fields.or(problem);
-            if problem.is_none() && domain == own && !revocation {
-                problem = Some(
-                    "revocation was not consulted (pki.revocationCheck is \
-                     off)"
-                        .into(),
-                );
-            }
-        }
-        if let Some(why) = problem {
+        if !path.ok {
             return Err(refused(
                 codes::STS_SPIFFE_0144,
                 format!(
                     "The presented SVID was signed by {domain}'s authority \
-                     and its path is refused: {why}."
+                     and its path is refused: {}.",
+                    path.reason
                 ),
             ));
         }
@@ -724,34 +661,24 @@ impl Spiffe {
                 ),
             ));
         }
-        if !revocation {
+        // This service's own register, and never a fetch: a trust domain
+        // stops vouching for a foreign key by taking it out of its bundle.
+        let revocation = self.shared.deps.trust.door.revocation();
+        let asked = Presented {
+            leaf: der.to_vec(),
+            chain: Vec::new(),
+            verified: true,
+        };
+        let verdict = revocation.local_verdict_for(&asked);
+        if !verdict.refused {
             return Ok(());
         }
-        let Some(row) = self.revoked(&by.der, &facts.serial_hex) else {
-            return Ok(());
-        };
-        let policy = match self.text("pki.revocationCheck").as_str() {
-            said @ ("hard-fail" | "soft-fail") => said.to_string(),
-            _ if self.may("refusesUnknownRevocationStatus") => {
-                "hard-fail".to_string()
-            }
-            _ => "soft-fail".to_string(),
-        };
-        let said = |key: &str, or: &str| match row[key].as_str() {
-            Some(text) if !text.is_empty() => text.to_string(),
-            _ => or.to_string(),
-        };
         Err(refused(
-            codes::STS_PKI_0118,
+            verdict.code.unwrap_or(codes::STS_PKI_0118),
             format!(
                 "The presented SVID was signed by {domain}'s authority and \
-                 was REFUSED ON REVOCATION (pki.revocationCheck is \
-                 {policy}): REVOKED: \"{}\" (serial {}) was revoked at {} \
-                 for \"{}\", according to this service's own register.",
-                facts.subject,
-                facts.serial_hex,
-                said("revokedAt", "an unstated time"),
-                said("reason", "unspecified"),
+                 was REFUSED ON REVOCATION (pki.revocationCheck is {}): {}",
+                verdict.policy, verdict.why
             ),
         ))
     }
