@@ -767,7 +767,7 @@ impl Units {
 async fn finish<T: Send + 'static>(
     work: impl Future<Output = T> + Send + 'static,
 ) -> Option<T> {
-    match tokio::spawn(work).await {
+    match tokio::spawn(boxed(work)).await {
         Ok(out) => Some(out),
         Err(e) => {
             tracing::error!(
@@ -1208,6 +1208,14 @@ pub fn after_commit(effect: impl FnOnce() + Send + 'static) {
     lock(&scope.unit().after).push(effect);
 }
 
+/// The work of a task, its type forgotten. A task is started from hundreds of
+/// places, and each type of future is a copy of the whole of tokio's task:
+/// 30% of all the functions the runtime's build made (2026-12-23).
+// A hot path (every request), so it carries no span.
+fn boxed<T>(work: impl Future<Output = T> + Send + 'static) -> Later<T> {
+    Box::pin(work)
+}
+
 /// Starts a task that is part of the operation: it writes into the unit, and
 /// the unit waits for it. Its panic refuses the operation.
 #[tracing::instrument(level = "debug", skip_all)]
@@ -1215,12 +1223,12 @@ pub fn within<T: Send + 'static>(
     work: impl Future<Output = T> + Send + 'static,
 ) -> JoinHandle<T> {
     let Some(scope) = scope() else {
-        return tokio::spawn(realm::run(realm::current(), work));
+        return tokio::spawn(boxed(realm::run(realm::current(), work)));
     };
     let unit = scope.unit();
     let (tx, done) = oneshot::channel();
     let ambient = realm::current();
-    let task = tokio::spawn(SCOPE.scope(
+    let task = tokio::spawn(boxed(SCOPE.scope(
         Some(scope),
         realm::run(ambient, async move {
             let out = work.await;
@@ -1230,7 +1238,7 @@ pub fn within<T: Send + 'static>(
             }
             out
         }),
-    ));
+    )));
     lock(&unit.members).push(Member {
         stop: Some(task.abort_handle()),
         done,
@@ -1296,5 +1304,5 @@ pub fn background<T: Send + 'static>(
     why: &'static str,
     work: impl Future<Output = T> + Send + 'static,
 ) -> JoinHandle<T> {
-    tokio::spawn(work)
+    tokio::spawn(boxed(work))
 }
