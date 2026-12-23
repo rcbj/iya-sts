@@ -2,6 +2,7 @@
 title: "A YubiKey's attestation of an OpenPGP key records the device that holds it"
 kind: added
 issue: 3148
+pr: 3172
 ---
 
 A YubiKey with firmware 5.2 or later can attest the OpenPGP keys it generated.
