@@ -180,11 +180,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "UNTIL FILLED: a partner's event names a device nobody knows.",
     ),
     (
-        "bins/sts-runtime/src/family_ws_trust/ports.rs|Claims for Asking",
-        "access_token saml2 saml11",
-        "UNTIL FILLED: no configured claim is added to a token.",
-    ),
-    (
         "bins/sts-runtime/src/listeners.rs|AdvertisedBase for AdvertisedListeners",
         "advertised_base",
         "No address is configured on this listener.",

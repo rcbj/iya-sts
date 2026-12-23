@@ -230,6 +230,7 @@ impl Metadata {
 
     // `realmAnchorValues()`. One that cannot be read is no empty list: an
     // unsigned document would pass.
+    #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn realm_anchors(&self) -> Result<Vec<String>, String> {
         const USE_CASE: &str = "saml-metadata-signer";
         let stores = &self.shared.deps.trust.truststores;
@@ -1414,6 +1415,7 @@ fn apply(fields: &mut Map<String, Json>, plan: &Plan) {
 }
 
 // `clearObservedMark()`: the address is registered, no longer only seen.
+#[tracing::instrument(level = "debug", skip_all)]
 pub(crate) fn unmark(fields: &mut Map<String, Json>, name: &str, value: &str) {
     let mark = format!("{name} {value}");
     let mut held = values_of(fields.get(OBSERVED_ADDRESS_ATTRIBUTE));
