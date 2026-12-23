@@ -367,7 +367,7 @@ pub static OPERATIONS: &[Operation] = &[
         "/authn-api/mfa/:id/roles",
         "chooseRoles",
         A::Mfa,
-        None,
+        Some("choose"),
         H::MfaAct,
         Some(codes::STS_XACML_0325),
     ),

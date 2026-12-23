@@ -2938,6 +2938,7 @@ impl TokenEndpoint {
                 &subject,
                 &opts.client_id,
                 &opts.grant,
+                opts.selection_session(),
             );
             if narrowed.get("emptied") == Some(&Json::Bool(true)) {
                 return Err(self.refusal(
@@ -3029,6 +3030,11 @@ impl TokenEndpoint {
                 .as_ref()
                 .map(|p| crate::mtls::certificate_key_thumbprint(&p.der))
                 .unwrap_or_default(),
+            origin_grant: if opts.grant == "refresh_token" {
+                opts.origin_grant.clone()
+            } else {
+                String::new()
+            },
             ..IssuedUnder::default()
         };
         let (access, payload) = self
@@ -3087,6 +3093,7 @@ impl TokenEndpoint {
                     "nonce": opts.nonce, "auth_time": opts.auth_time,
                     "amr": opts.amr, "acr": opts.acr,
                     "session_id": opts.session_id, "grant": opts.grant,
+                    "origin_grant": opts.origin_grant,
                     "set_id": set_id, "access_token": access, "scope": scope,
                     "sub": own_sub,
                     "requested_claims": self.id_token_requested(opts),
@@ -3329,7 +3336,7 @@ impl TokenEndpoint {
             &payload,
             &opts.user,
             &opts.grant,
-            &opts.session_id,
+            opts.selection_session(),
         );
         let mut configured = custom.jwt_claims("access_token", &context);
         let mut also = Vec::new();
@@ -3738,6 +3745,15 @@ struct Mint {
 }
 
 impl Mint {
+    /// `selectionSessionOf(opts)`.
+    fn selection_session(&self) -> &str {
+        issuance::selection_session(
+            &self.grant,
+            &self.origin_grant,
+            &self.session_id,
+        )
+    }
+
     /// `issuanceSubjectOf(opts)`: the client is the subject of a
     /// client-credentials grant, and a person of every other one. Asked
     /// even where no name is known: nobody holds a role.

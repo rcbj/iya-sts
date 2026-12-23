@@ -581,6 +581,102 @@ impl Issuance {
     }
 }
 
+/// `authn/role_selection.ts`'s `selectedFor()`: the dynamic roles a session
+/// chose for an application, each asked of its policy again at every
+/// issuance. One no longer permitted is dropped from the token and audited;
+/// one the person did not choose is never added.
+///
+/// The directory's copy is not brought up to date here: whoever asks for the
+/// roles is reading it, and has done so.
+pub(crate) struct RoleSelection(Weak<Shared>);
+
+impl RoleSelection {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn over(shared: &Arc<Shared>) -> RoleSelection {
+        RoleSelection(Arc::downgrade(shared))
+    }
+}
+
+impl sts_registers::roles::SelectedRoles for RoleSelection {
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn selected_for(
+        &self,
+        username: &str,
+        session_id: &str,
+        applications: &[String],
+    ) -> Vec<String> {
+        let Some(shared) = self.0.upgrade() else {
+            return Vec::new();
+        };
+        // A SESSION THAT ENDED, EXPIRED, OR IS SOMEBODY ELSE'S HAS NO
+        // CHOICE.
+        let Some(session) =
+            shared.deps.oauth.sessions.session_by_id(session_id)
+        else {
+            return Vec::new();
+        };
+        let expires = session["expires"].as_f64().unwrap_or(0.0);
+        let now = chrono::Utc::now().timestamp_millis() as f64;
+        let user = &session["user"];
+        let holder = user["username"].as_str().or(user.as_str()).unwrap_or("");
+        if (expires != 0.0 && expires <= now)
+            || holder.to_lowercase() != username.to_lowercase()
+        {
+            return Vec::new();
+        }
+        // ONLY WHERE THE CHOICE IS ON for the application: turned off, a
+        // choice stored while it was on is not carried.
+        let realm = realm::current_id();
+        let eligibility = &shared.issuance.eligibility;
+        let wanted: Vec<String> = applications
+            .iter()
+            .map(|one| eligibility.application_of(&realm, one))
+            .filter(|one| {
+                !one.is_empty() && eligibility.selection_on(&realm, one)
+            })
+            .collect();
+        let amr = list(&session["amr"]);
+        let mut out = Vec::new();
+        for row in session["selectedRoles"].as_array().into_iter().flatten() {
+            let named = text(&row["application"]);
+            let application = eligibility.application_of(&realm, named);
+            let role = text(&row["role"]);
+            if role.is_empty() || !wanted.contains(&application) {
+                continue;
+            }
+            let answer = eligibility.decide(
+                &realm,
+                &eligibility::Question {
+                    role: role.to_string(),
+                    username: holder.to_string(),
+                    application: application.clone(),
+                    acr: text(&session["acr"]).to_string(),
+                    amr: amr.clone(),
+                    stage: eligibility::Stage::Issue,
+                    ..eligibility::Question::default()
+                },
+            );
+            if answer.is_eligible {
+                out.push(role.to_string());
+                continue;
+            }
+            shared.issuance.facts.audit.audit(&json!({
+                "action": "roles.selection.dropped",
+                "actor": holder,
+                "target": role,
+                "protocol": "XACML",
+                "errorCode": answer.code.map(|c| c.to_string()),
+                "detail": format!(
+                    "the dynamic role \"{role}\", chosen for \
+                     \"{application}\", was left off a token: the person is \
+                     no longer eligible"
+                ),
+            }));
+        }
+        out
+    }
+}
+
 /// WHETHER A SESSION MAY START (`gate.check()` with `ISSUANCE.SESSION`):
 /// the issuance policy as the sign-in screen and the session core ask it,
 /// over the families' registers. The sign-in is built before the families

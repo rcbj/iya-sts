@@ -311,7 +311,7 @@ async fn every_role_a_scope_needs_is_read_as_it_is() {
     let gate = on.stack.oauth.console_claim.clone();
     let granted = |who: &IssuanceSubject, scope: &str| {
         !gate.asks_for(scope, who)
-            || gate.narrow(scope, who, "reader", "g")["scope"] == scope
+            || gate.narrow(scope, who, "reader", "g", "")["scope"] == scope
     };
     let ida = whom(false, &names.admin);
     assert!(granted(&ida, "admin:write"));
@@ -408,8 +408,9 @@ async fn an_operation_that_has_not_ended_grants_nobody_else_a_role() {
     on.role("somebody-else", None);
     let gate = on.stack.oauth.console_claim.clone();
     let own = whom(true, &names.app);
-    let granted =
-        || gate.narrow("ssf.read", &own, &names.app, "g")["emptied"] == false;
+    let granted = || {
+        gate.narrow("ssf.read", &own, &names.app, "g", "")["emptied"] == false
+    };
     assert!(!granted());
     for kept in [false, true] {
         let act = async {
@@ -479,7 +480,7 @@ async fn no_directory_grants_nothing() {
     let own = whom(true, &names.app);
     for scope in ["ssf.read", "openid", "a:permission"] {
         assert!(gate.asks_for(scope, &own) && gate.asks_for_gated(scope));
-        let none = gate.narrow(scope, &own, &names.app, "g");
+        let none = gate.narrow(scope, &own, &names.app, "g", "");
         assert_eq!(none["emptied"], true, "{none}");
         assert_eq!(none["scope"], "", "{none}");
     }

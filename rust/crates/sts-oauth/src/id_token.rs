@@ -251,12 +251,17 @@ impl CoreIdTokens {
                 }
             }
         }
+        let grant = s(issuing.get("grant"));
         let context = crate::custom_claims::context_of(
             base,
             &p,
             &user,
-            &s(issuing.get("grant")),
-            &sid,
+            &grant,
+            crate::issuance::selection_session(
+                &grant,
+                &s(issuing.get("origin_grant")),
+                &sid,
+            ),
         );
         if let Some(custom) = &self.custom {
             let mut configured = custom.jwt_claims("id_token", &context);

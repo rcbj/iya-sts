@@ -737,6 +737,22 @@ const UNFILLED: &[(&str, &str)] = &[
         "a compliant device is required",
     ),
     (
+        "bins/sts-runtime/src/family_issuance.rs|role_application",
+        "the name as given; the check of the session refuses it",
+    ),
+    (
+        "bins/sts-runtime/src/family_issuance.rs|role_box_offered",
+        "no box is drawn, and no dynamic role is chosen",
+    ),
+    (
+        "bins/sts-runtime/src/family_issuance.rs|role_eligible",
+        "nobody is eligible for the role",
+    ),
+    (
+        "bins/sts-runtime/src/family_issuance.rs|role_offer",
+        "a role is required and none is offered, so no session starts",
+    ),
+    (
         "bins/sts-runtime/src/family_oid4vc/keys.rs|certificate_header",
         "a credential is signed with no certificate named in its header",
     ),

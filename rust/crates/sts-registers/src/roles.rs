@@ -28,7 +28,7 @@
 //! console roster by being one of the three groups its settings name.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use regex::Regex;
 use serde::Serialize;
@@ -264,6 +264,25 @@ pub struct Who {
     pub owns: bool,
     pub cross_realm: bool,
     pub sids: Vec<String>,
+    /// The sign-on session the roles are asked for, whose chosen dynamic
+    /// roles count (#1072). Empty is no session.
+    pub session_id: String,
+    /// The applications a choice may be for, where they are not
+    /// `applications`.
+    pub selection_applications: Option<Vec<String>>,
+}
+
+/// `roles.setSelectionReader()`: the dynamic roles a sign-on session chose
+/// for the applications named, by their full names, each one its policy
+/// still permits. Filled over the sessions, which rest on this register.
+pub trait SelectedRoles: Send + Sync {
+    /// `reader.selectedFor({username, sessionId, applications})`.
+    fn selected_for(
+        &self,
+        username: &str,
+        session_id: &str,
+        applications: &[String],
+    ) -> Vec<String>;
 }
 
 impl Who {
@@ -309,6 +328,8 @@ impl Who {
                 .into_iter()
                 .filter(|one| !one.is_empty())
                 .collect(),
+            session_id: js::or_empty(get("sessionId")),
+            selection_applications: list(get("selectionApplications")),
         }
     }
 
@@ -572,6 +593,7 @@ pub struct Roles {
     directory: Option<Arc<dyn RoleDirectory>>,
     settings: Arc<dyn Settings>,
     warned: AtomicBool,
+    selection: OnceLock<Arc<dyn SelectedRoles>>,
 }
 
 impl Roles {
@@ -585,7 +607,32 @@ impl Roles {
             directory,
             settings,
             warned: AtomicBool::new(false),
+            selection: OnceLock::new(),
         }
+    }
+
+    /// `setSelectionReader(reader)`. The first one given stands.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set_selection_reader(&self, reader: Arc<dyn SelectedRoles>) {
+        if self.selection.set(reader).is_err() {
+            tracing::debug!("roles: a selection reader is set already");
+        }
+    }
+
+    /// `selectedRolesOf(context)`: nothing without a session, a person of
+    /// this realm and a reader.
+    fn selected_roles_of(&self, who: &Who) -> Vec<String> {
+        if !who.is_user() || who.session_id.is_empty() || who.cross_realm {
+            return Vec::new();
+        }
+        let applications = who
+            .selection_applications
+            .as_ref()
+            .unwrap_or(&who.applications);
+        self.selection
+            .get()
+            .map(|r| r.selected_for(&who.name, &who.session_id, applications))
+            .unwrap_or_default()
     }
 
     fn setting_text(&self, key: &str) -> String {
@@ -1686,8 +1733,7 @@ impl Roles {
 
     /// `configuredRolesOf(context)`. A dynamic role is held by being chosen
     /// at a sign-in and never by what its entry lists, which an ldapmodify
-    /// can put there. No session's choice is read here yet
-    /// (`setSelectionReader()`), and with no reader Node holds none either.
+    /// can put there.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn configured_roles_of(&self, who: &Who) -> Vec<String> {
         if who.name.is_empty() {
@@ -1703,10 +1749,13 @@ impl Roles {
         };
         let lower_groups: Vec<String> =
             groups.iter().map(|one| js::lower(one)).collect();
+        let chosen = self.selected_roles_of(who);
         self.all()
             .into_iter()
-            .filter(|role| !role.is_dynamic())
             .filter(|role| {
+                if role.is_dynamic() {
+                    return contains(&chosen, &role.name);
+                }
                 if !who.is_user() {
                     return contains(&role.applications, &who.name);
                 }

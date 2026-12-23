@@ -38,7 +38,6 @@ use sts_gnap::ownership::{
     DirectoryFacts, Fetched, OwnershipPorts, MAX_CACHED_OWNERS,
 };
 use sts_gnap::proof::{Claimed, MtlsTrust, ProofHistory};
-use sts_oauth::delegation_acts::Act;
 use sts_gnap::push::{url_verdict, PushRefusal, PushSettings};
 use sts_gnap::rights::{
     Interaction, LeftOut, Nonconformance, Question, Ruling, Verdict,
@@ -50,6 +49,7 @@ use sts_gnap::service::{
 use sts_gnap::store::{Claim, Claiming, StorePorts, Table};
 use sts_gnap::subject::{Person, Release, SamlRead, SubjectPorts};
 use sts_oauth::client_auth::CertificateDoor as _;
+use sts_oauth::delegation_acts::Act;
 use sts_oauth::delegation_policy;
 use sts_trust::checks::Ask;
 use sts_trust::material::Cert;
@@ -670,19 +670,22 @@ impl DelegationPorts for World {
             GnapAct::Impersonation => Act::GnapImpersonation,
             GnapAct::Derivation => Act::GnapDerivation,
         };
-        acts.record(act, &json!({
-            "protocol": PROTOCOL,
-            "outcome": if row.issued { "issued" } else { "refused" },
-            "initial": { "presented": row.subject, "what": row.subject_is },
-            "intermediary": { "presented": row.actor,
-                              "application": row.actor,
-                              "what": row.actor_is },
-            "target": { "application": row.target, "what": row.target_is },
-            "authorizedBy": row.authorized_by, "reason": row.reason,
-            "consumed": [{ "kind": kind, "identifier": identifier,
-                           "note": note }],
-            "produced": produced, "sessionId": "", "note": row.note,
-        }));
+        acts.record(
+            act,
+            &json!({
+                "protocol": PROTOCOL,
+                "outcome": if row.issued { "issued" } else { "refused" },
+                "initial": { "presented": row.subject, "what": row.subject_is },
+                "intermediary": { "presented": row.actor,
+                                  "application": row.actor,
+                                  "what": row.actor_is },
+                "target": { "application": row.target, "what": row.target_is },
+                "authorizedBy": row.authorized_by, "reason": row.reason,
+                "consumed": [{ "kind": kind, "identifier": identifier,
+                               "note": note }],
+                "produced": produced, "sessionId": "", "note": row.note,
+            }),
+        );
     }
     fn max_depth(&self) -> i64 {
         self.number("gnap.maxDerivationDepth")

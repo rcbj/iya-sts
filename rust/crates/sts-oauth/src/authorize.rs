@@ -280,13 +280,15 @@ pub trait GatedScopes: Send + Sync {
     fn asks_for_gated(&self, scope: &str) -> bool;
     /// Whether the scope names anything this subject's roles decide.
     fn asks_for(&self, scope: &str, subject: &IssuanceSubject) -> bool;
-    /// `{ scope, emptied, why }` for that subject.
+    /// `{ scope, emptied, why }` for that subject. `session_id` is the
+    /// sign-on session whose chosen dynamic roles count, or empty.
     fn narrow(
         &self,
         scope: &str,
         subject: &IssuanceSubject,
         client_id: &str,
         grant: &str,
+        session_id: &str,
     ) -> Json;
     /// `rolePermissions.noteConsoleSignIn(person, {clientId, amr,
     /// signInAuthority})`: THE BOOTSTRAP ADMINISTRATOR'S CLAIM (#446),
@@ -318,6 +320,7 @@ impl GatedScopes for NoGatedScopes {
         &self,
         scope: &str,
         _: &IssuanceSubject,
+        _: &str,
         _: &str,
         _: &str,
     ) -> Json {

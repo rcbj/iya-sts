@@ -407,6 +407,9 @@ impl Shared {
             tracing::debug!("the token endpoint writes its clients already");
         }
         shared.deps.signin_gate.set(&shared);
+        let chosen =
+            Arc::new(crate::family_issuance::RoleSelection::over(&shared));
+        shared.registers.roles.set_selection_reader(chosen);
         shared
     }
 

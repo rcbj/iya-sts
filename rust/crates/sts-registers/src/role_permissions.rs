@@ -183,12 +183,25 @@ impl RolePermissions {
     /// `heldRoles(subject)`.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn held_roles(&self, subject: &Subject) -> Held {
+        self.held_in_session(subject, "", &[])
+    }
+
+    // `heldRoles()` of a subject on a sign-on session, whose dynamic roles
+    // chosen for `chosen_for` count.
+    fn held_in_session(
+        &self,
+        subject: &Subject,
+        session_id: &str,
+        chosen_for: &[String],
+    ) -> Held {
         let name = js::trim(&subject.name).to_string();
         let everything = self.deps.roles.roles_of(&Who {
             kind_application: subject.application,
             name: name.clone(),
             authenticated: subject.authenticated,
             ids: true,
+            session_id: session_id.to_string(),
+            selection_applications: Some(chosen_for.to_vec()),
             ..Who::default()
         });
         let built_in: Vec<String> = everything
@@ -446,7 +459,7 @@ impl RolePermissions {
 
     /// `narrowScope(scope, subject, context)`: the scope with every
     /// permission the subject's roles do not authorize taken off.
-    /// `context` is `{clientId, grant, stage, record}`.
+    /// `context` is `{clientId, grant, stage, record, sessionId}`.
     #[tracing::instrument(level = "debug", skip(self, context))]
     pub fn narrow_scope(
         &self,
@@ -477,7 +490,18 @@ impl RolePermissions {
             return unchanged;
         }
         let client = js::or_empty(context.get("clientId"));
-        let mut held = self.held_roles(who);
+        // THE SESSION'S CHOSEN DYNAMIC ROLES (#1072) count for the client
+        // the token is issued to, and never for the resource it is for.
+        let session_id = js::or_empty(context.get("sessionId"));
+        let mut chosen_for = Vec::new();
+        if !session_id.is_empty() && !client.is_empty() {
+            let found = self.deps.applications.for_client_id(&client);
+            chosen_for.push(match js::or_empty(found.get("identifier")) {
+                none if none.is_empty() => client.clone(),
+                identifier => identifier,
+            });
+        }
+        let mut held = self.held_in_session(who, &session_id, &chosen_for);
         for role in self.conferred_on(who, &client) {
             if !held.configured.contains(&role) {
                 held.configured.push(role.clone());

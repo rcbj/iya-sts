@@ -475,7 +475,7 @@ async fn the_wire_rules_are_those_of_the_requests_realm() {
             .unwrap();
         request.extensions_mut().insert(OverTls);
         let got = send(&app, request).await;
-        let hsts = got.header("strict-transport-security") != "";
+        let hsts = !got.header("strict-transport-security").is_empty();
         (got.header("set-cookie").to_string(), hsts, got.body)
     };
     let product = |got: (String, bool, String)| {
