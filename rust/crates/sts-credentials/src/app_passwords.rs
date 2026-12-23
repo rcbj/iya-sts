@@ -28,7 +28,7 @@ const GROUP: usize = 4;
 pub const MAX_NAME: usize = 64;
 
 /// One password-only door: `(id, label, what it takes)`.
-pub const DOORS: [(&str, &str, &str); 5] = [
+pub const DOORS: [(&str, &str, &str); 6] = [
     (
         "ldap",
         "LDAP bind",
@@ -49,6 +49,14 @@ pub const DOORS: [(&str, &str, &str); 5] = [
         "est",
         "EST",
         "HTTP Basic at /.well-known/est (RFC 7030 section 3.2.3)",
+    ),
+    // A remote XACML PEP's reverse proxy (#1760): checked here at
+    // `POST /xacml/pep/basic` and never in the PEP.
+    (
+        "xacml-pep",
+        "Remote PEP proxy",
+        "HTTP Basic at a remote XACML PEP's reverse proxy, checked at POST \
+         /xacml/pep/basic",
     ),
 ];
 

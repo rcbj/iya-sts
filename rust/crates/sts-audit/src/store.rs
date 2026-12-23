@@ -33,7 +33,7 @@ use std::sync::Arc;
 use serde_json::Value as Json;
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{
-    Merge, RealmObj, RealmVec, StoreHandles, StoreSpec,
+    Merge, RealmObj, RealmVec, Reason, StoreHandles, StoreSpec,
 };
 
 use crate::log::{AuditLog, Nums, Replication, RingSink};
@@ -70,6 +70,9 @@ impl StoreRing {
     ) -> Arc<StoreRing> {
         let own = |handle: &str| StoreSpec {
             merge: Merge::Own,
+            independent: Some(Reason::new(
+                "an audit row recorded was recorded",
+            )),
             ..StoreSpec::persisted(handle)
         };
         Arc::new(StoreRing {

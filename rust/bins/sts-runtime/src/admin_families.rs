@@ -653,7 +653,8 @@ impl AdminFamilies {
 /// Runs one of the families' async acts to its end on this request's
 /// thread, as `kid_of()` makes a key set: the router's handler is
 /// synchronous, and the runtime is multi-threaded.
-fn finish<T>(work: impl std::future::Future<Output = T>) -> T {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn finish<T>(work: impl std::future::Future<Output = T>) -> T {
     tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(work)
     })

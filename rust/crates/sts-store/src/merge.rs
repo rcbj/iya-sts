@@ -128,7 +128,8 @@ pub struct Merge {
     pub entry: Option<StoredEntry>,
 }
 
-fn uuid_of(entry: &StoredEntry) -> String {
+// Hot path (every merge): no span.
+pub(crate) fn uuid_of(entry: &StoredEntry) -> String {
     entry
         .attributes
         .get("entryuuid")
@@ -374,6 +375,27 @@ pub fn entry_json(entry: &StoredEntry) -> Json {
         out["origin"] = json!(origin);
     }
     out
+}
+
+/// An entry is staged like any other row (`sts_core::cells`), whose rows
+/// can be written as JSON: this module's.
+impl serde::Serialize for StoredEntry {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        to: S,
+    ) -> Result<S::Ok, S::Error> {
+        serde::Serialize::serialize(&entry_json(self), to)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for StoredEntry {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        from: D,
+    ) -> Result<Self, D::Error> {
+        let json = Json::deserialize(from)?;
+        entry_of_json(&json)
+            .ok_or_else(|| serde::de::Error::custom("not a directory entry"))
+    }
 }
 
 /// `canonicalJson()`: an entry read out of the store in the key order a live

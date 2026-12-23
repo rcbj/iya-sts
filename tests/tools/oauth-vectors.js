@@ -545,7 +545,8 @@ async function tokenVectors(ROOT, port, mods) {
       let body = r.text;
       try {
         body = JSON.parse(r.text);
-      } catch (e) {
+      } catch {
+        // Not JSON: the text is the body.
         body = r.text;
       }
       const kept = {};
@@ -816,7 +817,8 @@ async function codeVectors(ROOT, port, mods) {
       let body = r.text;
       try {
         body = JSON.parse(r.text);
-      } catch (e) {
+      } catch {
+        // Not JSON: the text is the body.
         body = r.text;
       }
       const row = Object.assign({ kind: 'token', name: name, realm: id,
@@ -840,7 +842,7 @@ async function codeVectors(ROOT, port, mods) {
       out.push(row);
       return body;
     };
-    const redeem = function (caseName, client, extra, headers) {
+    const redeem = function (caseName, client, extra, _headers) {
       const held = codes[caseName];
       const form = Object.assign({ grant_type: 'authorization_code',
         code: held ? held.code : 'nope', redirect_uri: REDIRECT,
@@ -930,7 +932,8 @@ async function codeVectors(ROOT, port, mods) {
       let body = r.text;
       try {
         body = JSON.parse(r.text);
-      } catch (e) {
+      } catch {
+        // Not JSON: the text is the body.
         body = r.text;
       }
       out.push({ kind: 'metadata', name: doc, realm: id, mode: realmMode,

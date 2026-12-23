@@ -26,7 +26,9 @@ use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
 use sts_core::realm_lifecycle::RealmLifecycle;
-use sts_core::realm_store::{RealmMap, Retain, StoreHandles, StoreSpec};
+use sts_core::realm_store::{
+    OnConflict, RealmMap, Reason, Retain, StoreHandles, StoreSpec,
+};
 use sts_core::settings::Settings;
 
 use crate::revocation::RevokedTokens;
@@ -134,6 +136,12 @@ impl TokenRegister {
         let keep = settings.clone();
         let spec = StoreSpec {
             retain: Retain::Keep,
+            // Two replays of one code revoke the same tokens at once.
+            on_conflict: OnConflict::LaterStands(Reason::new(
+                "the one change made to a record is the note that its token \
+                 is revoked, and the revocation itself is in \
+                 admin_stats.revokedJtis",
+            )),
             expires_at: Some(Arc::new(move |record: &Json, _key: &str| {
                 let exp = record.get("exp").map_or(0.0, crate::js::to_number);
                 let skew = keep.value_of("oauth2.clockSkewS").as_int().max(0);

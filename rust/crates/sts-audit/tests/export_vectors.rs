@@ -31,10 +31,11 @@ use sts_audit::export::transport::{
     Resolver, SendError, SyslogPipe, SyslogTransport,
 };
 use sts_audit::export::{
-    event, AuditExport, AuditSink, ExportPorts, MemoryMaps, NoSealing,
+    address, event, AuditExport, AuditSink, ExportPorts, MemoryMaps, NoSealing,
 };
 use sts_cluster::schedule::BoxFuture;
 use sts_core::mode::Mode;
+use sts_core::realm::{RealmRegistry, SettingsEnvironment};
 use sts_core::settings::Settings;
 
 type Sent = Arc<Mutex<Vec<Json>>>;
@@ -229,8 +230,8 @@ impl Files for RealFiles {
     ) -> Result<Box<dyn AppendFile>, String> {
         RealTransports.open_append(path, mode)
     }
-    fn exists(&self, path: &str) -> bool {
-        RealTransports.exists(path)
+    fn claim(&self, path: &str) -> bool {
+        RealTransports.claim(path)
     }
     fn rename(&self, from: &str, to: &str) -> Result<(), String> {
         RealTransports.rename(from, to)
@@ -275,6 +276,50 @@ fn files_of(dir: &str) -> Json {
     )
 }
 
+/// What `outboundListPermits()` answers under the mode's default list, for
+/// the hosts these vectors name: `*` in development and `private,loopback`
+/// in product, neither of which names a public address. The list itself is
+/// the outbound door's.
+fn default_list(mode: &Mode, host: &str) -> Option<String> {
+    let reserved = host.starts_with("2001:db8:");
+    let inside = address::is_private(host) || address::is_loopback_host(host);
+    let list = "security.outboundAllowedHosts";
+    if host.parse::<std::net::IpAddr>().is_ok() {
+        return (!inside && !reserved).then(|| {
+            format!(
+                "\"{host}\" is a public IP address and is not in {list}. A * \
+                 entry does not name a public IP address; write the address \
+                 itself, or a CIDR holding it."
+            )
+        });
+    }
+    (!mode.dials_plain_http_outbound())
+        .then(|| format!("\"{host}\" is not in {list}."))
+}
+
+/// A rotation name is created, not looked for (ASVS 5.0.0 15.4.2): one taken
+/// in any way, a dangling link included, is not claimed, and one claimed is
+/// readable by its owner alone.
+#[test]
+fn a_rotation_name_is_claimed_by_creating_it() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let dir = std::env::temp_dir()
+        .join(format!("sts-audit-claim-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = |name: &str| dir.join(name).to_str().unwrap().to_string();
+    symlink(dir.join("nowhere"), path("dangling")).unwrap();
+    assert!(!RealTransports.claim(&path("dangling")));
+    assert!(!dir.join("nowhere").exists());
+    assert!(RealTransports.claim(&path("free")));
+    let mode = std::fs::metadata(path("free"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+    assert!(!RealTransports.claim(&path("free")));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[tokio::test]
 async fn export_vectors() {
     let Some(v) = vectors() else {
@@ -293,7 +338,14 @@ async fn export_vectors() {
     std::fs::create_dir_all(&work).unwrap();
     for scenario in e["scenarios"].as_array().unwrap() {
         let name = scenario["name"].as_str().unwrap();
-        let settings = Arc::new(Settings::new(Json::Null, HashMap::new()));
+        // What the process was started with, as its environment says it.
+        let configured = scenario["configured"].as_object().unwrap();
+        let environment = configured.iter().map(|(key, value)| {
+            let name = sts_core::settings::row(key).unwrap().env.unwrap();
+            (name.to_string(), value.to_string())
+        });
+        let settings =
+            Arc::new(Settings::new(Json::Null, environment.collect()));
         for (k, val) in e["settings"].as_object().unwrap() {
             settings.set_override(k, val.clone()).unwrap();
         }
@@ -334,7 +386,14 @@ async fn export_vectors() {
             pid: v["pid"].as_u64().unwrap() as u32,
             user_agent: v["userAgent"].as_str().unwrap().to_string(),
             origin: Arc::new(String::new),
-            realms: None,
+            outbound_list: {
+                let mode = mode.clone();
+                Arc::new(move |host: &str| default_list(&mode, host))
+            },
+            kept: Arc::new(|| false),
+            realms: Some(Arc::new(RealmRegistry::new(Arc::new(
+                SettingsEnvironment::new(settings.clone(), Vec::new()),
+            )))),
         });
         let steps = scenario["steps"].as_array().unwrap();
         let answers = scenario["answers"].as_array().unwrap();
@@ -431,6 +490,9 @@ async fn export_vectors() {
                         &g["cursors"],
                         &w["cursors"],
                     );
+                }
+                "startup" => {
+                    same(&what, &json!(exporter.startup_problem()), &want)
                 }
                 "view" => {
                     let got = exporter.view();

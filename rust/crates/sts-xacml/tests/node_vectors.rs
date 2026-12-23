@@ -12,10 +12,11 @@
 //! * a document carrying a declaration is refused in Node's sentence;
 //! * every policy the service builds — each template under its defaults and
 //!   each parameter changed, a UMA owner's shares — written by Node, reads
-//!   and writes back identically here; and the access-control document this
-//!   crate builds itself is, read and written, Node's document;
-//! * every request the builder is asked for is the request Node's builds;
-//! * every access question gets Node's request, decision and sentence.
+//!   and writes back identically here;
+//! * every request the builder is asked for is the request Node's builds.
+//!
+//! The file's access questions are the access policy's, so sts-pdp's
+//! `tests/access_vectors.rs` holds them.
 //!
 //! With `STS_WRITE_VECTORS=1` it writes what this crate produced as
 //! `xacml-rust.json`, which `tests/rust_crypto_vectors.js` holds to Node.
@@ -28,18 +29,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde_json::{json, Map, Value as Json};
-use sts_xacml::access::{
-    self, AccessRequestObject, OwnedObject, Parameters, Question, ReportObject,
-};
 use sts_xacml::builder::{
     self, vocabulary, AuthorizationRequest, AuthzenApproval, AuthzenAttribute,
     AuthzenFacts, Fact, FgaFacts, UmaFacts, UmaParty, UmaResource,
 };
-use sts_xacml::datatypes::DataTypes;
-use sts_xacml::pdp::{AttributeResolver, EvaluationOptions};
-use sts_xacml::policy::Designator;
 use sts_xacml::request::Request;
-use sts_xacml::value::Value;
 use sts_xacml::xml::{parse_policy, write_policy};
 
 fn text(v: &Json) -> String {
@@ -119,6 +113,8 @@ fn authzen_facts(f: &Json) -> AuthzenFacts {
             approval_id: text(&approval["approvalId"]),
             approved_until: text(&approval["approvedUntil"]),
             approver: text(&approval["approver"]),
+            entitlement: text(&approval["approvedEntitlement"]),
+            entitlement_scope: text(&approval["approvedEntitlementScope"]),
         }),
     }
 }
@@ -285,78 +281,6 @@ fn build_row(row: &Json) -> Request {
     b.build()
 }
 
-fn question(asked: &Json) -> Question {
-    let s = &asked["subject"];
-    let owned = &asked["ownedObject"];
-    let report = &asked["reportObject"];
-    let ask = &asked["accessRequestObject"];
-    Question {
-        resource: text(&asked["resource"]),
-        action: text(&asked["action"]),
-        owner: optional(&asked["owner"]),
-        subject: text(&s["name"]),
-        label: text(&s["label"]),
-        kind: optional(&s["kind"]),
-        authenticated: s["authenticated"] != false,
-        required_all_roles: texts(&asked["requiredAllRoles"]),
-        owned_object: owned.is_object().then(|| OwnedObject {
-            kind: text(&owned["kind"]),
-            id: text(&owned["id"]),
-            action: text(&owned["action"]),
-            required_role: text(&owned["requiredRole"]),
-            attributes: texts(&owned["attributes"]),
-            person: text(&owned["person"]),
-        }),
-        report_object: report.is_object().then(|| ReportObject {
-            kind: text(&report["kind"]),
-            owner: text(&report["owner"]),
-            groups: texts(&report["groups"]),
-            person: text(&report["person"]),
-        }),
-        access_request_object: ask.is_object().then(|| AccessRequestObject {
-            id: text(&ask["id"]),
-            requester: text(&ask["requester"]),
-            subject: text(&ask["subject"]),
-            subject_type: text(&ask["subjectType"]),
-            action: text(&ask["action"]),
-            resource: text(&ask["resource"]),
-            resource_type: text(&ask["resourceType"]),
-            application: text(&ask["application"]),
-            eligible: ask["eligible"] == true,
-            door: text(&ask["door"]),
-            approver_identity: texts(&ask["approverIdentity"]),
-        }),
-    }
-}
-
-/// The PIP's answers, as the question gives them.
-struct Pip(Vec<AuthzenAttribute>);
-
-impl AttributeResolver for Pip {
-    fn resolve(&self, designator: &Designator) -> Vec<Value> {
-        self.0
-            .iter()
-            .filter(|row| {
-                row.category == designator.category
-                    && row.attribute_id == designator.attribute_id
-                    && row.data_type == designator.data_type
-            })
-            .flat_map(|row| row.values.iter())
-            .filter_map(|lexical| {
-                DataTypes::standard()
-                    .parse(&designator.data_type, lexical)
-                    .ok()
-            })
-            .collect()
-    }
-}
-
-fn answers_of(v: &Json) -> BTreeMap<String, String> {
-    v.as_object()
-        .map(|m| m.iter().map(|(k, v)| (k.clone(), text(v))).collect())
-        .unwrap_or_default()
-}
-
 #[test]
 fn the_engine_answers_as_node_does() {
     let Ok(dir) = std::env::var("STS_CRYPTO_VECTORS") else {
@@ -437,8 +361,7 @@ fn the_engine_answers_as_node_does() {
         }
     }
 
-    // THE SERVICE'S OWN POLICIES, and the access-control document as this
-    // crate builds it.
+    // THE SERVICE'S OWN POLICIES, each as this crate reads and writes it.
     let mut service_out = Vec::new();
     for row in v["service"].as_array().unwrap() {
         let template = text(&row["template"]);
@@ -455,40 +378,20 @@ fn the_engine_answers_as_node_does() {
         }
         match parse_policy(&written) {
             Ok(policy) => {
-                if write_policy(&policy) != written {
+                let mine = write_policy(&policy);
+                if mine != written {
                     failures.push(format!(
                         "service {} {}: written back differently",
                         template, row["answers"]
                     ));
                 }
+                service_out.push(json!({ "template": template,
+                    "answers": row["answers"], "written": mine }));
             }
             Err(e) => failures.push(format!(
                 "service {} {}: does not read: {}",
                 template, row["answers"], e.message
             )),
-        }
-        if template == access::DEFAULT_NAME {
-            *checked.entry("access document").or_default() += 1;
-            let p = Parameters::from_answers(&answers_of(&row["answers"]));
-            let document = access::document(&template, &p);
-            match parse_policy(&document) {
-                Ok(policy) => {
-                    let mine = write_policy(&policy);
-                    if mine != written {
-                        failures.push(format!(
-                            "access document {}: not Node's\n{}\n{}",
-                            row["answers"], mine, written
-                        ));
-                    }
-                    service_out.push(json!({ "template": template,
-                        "answers": row["answers"], "document": document,
-                        "written": mine }));
-                }
-                Err(e) => failures.push(format!(
-                    "access document {}: does not read: {}",
-                    row["answers"], e.message
-                )),
-            }
         }
     }
     out.insert("service".into(), Json::Array(service_out));
@@ -568,50 +471,6 @@ fn the_engine_answers_as_node_does() {
         requests_out.push(json!({ "row": i, "built": built }));
     }
     out.insert("requests".into(), Json::Array(requests_out));
-
-    // THE ACCESS PEP.
-    let name = text(&v["access"]["name"]);
-    let policy = access::built_in(&name, &Parameters::default()).unwrap();
-    let mut access_out = Vec::new();
-    for (i, row) in v["access"]["rows"].as_array().unwrap().iter().enumerate() {
-        *checked.entry("access").or_default() += 1;
-        let q = question(&row["asked"]);
-        let held = texts(&row["held"]);
-        let required = texts(&row["required"]);
-        let built = request_json(&access::request(&q, &held, &required));
-        if built != row["request"] {
-            failures.push(format!(
-                "access {}: request\n{}\nNode\n{}",
-                i, built, row["request"]
-            ));
-        }
-        let pip = Pip(rows_of(&row["asked"]["pip"]));
-        let options = EvaluationOptions {
-            resolver: Some(&pip),
-            ..EvaluationOptions::default()
-        };
-        let answer =
-            access::decide_with(&policy, &q, &held, &required, &options);
-        if answer.allowed != (row["allowed"] == true)
-            || answer.decision.as_str() != text(&row["decision"])
-            || answer.why != text(&row["why"])
-        {
-            failures.push(format!(
-                "access {}: {} {} \"{}\", Node {} {} \"{}\"",
-                i,
-                answer.allowed,
-                answer.decision.as_str(),
-                answer.why,
-                row["allowed"],
-                row["decision"],
-                text(&row["why"])
-            ));
-        }
-        access_out.push(json!({ "row": i, "request": built,
-            "allowed": answer.allowed, "decision": answer.decision.as_str(),
-            "why": answer.why }));
-    }
-    out.insert("access".into(), Json::Array(access_out));
 
     eprintln!("checked against Node: {:?}", checked);
     if std::env::var("STS_WRITE_VECTORS").as_deref() == Ok("1") {

@@ -117,7 +117,8 @@ function childMain() {
             let json = null;
             try {
               json = JSON.parse(text);
-            } catch (e) {
+            } catch {
+              // Not JSON: the row carries the text.
               json = null;
             }
             resolve({ status: res.statusCode, json: json, text: text,
@@ -584,7 +585,8 @@ function build(ROOT) {
   } catch (e) {
     throw new Error('authn-api-vectors: the child wrote nothing (exit ' +
                     result.status + '): ' +
-                    String(result.stderr || '').slice(-2000));
+                    String(result.stderr || '').slice(-2000),
+                    { cause: e });
   }
   if (doc.error) {
     throw new Error('authn-api-vectors: ' + doc.error);

@@ -25,7 +25,18 @@
 //! * [`SharedMap`] is one map for the whole process, reported under the
 //!   realm `''`.
 //!
-//! The array and object shapes are a later piece.
+//! * **Inside a unit of work a write is private** (`unit.rs`): it goes into
+//!   the unit's write set, a read of the same unit sees it, and the shared
+//!   copy, the journal and everybody else learn of it when the unit is
+//!   committed. What happens when two units wrote one key is DECLARED
+//!   ([`OnConflict`], `tombstone`, `merge_row`), and the default refuses the
+//!   later one.
+//! * **An INDEPENDENT store is outside every unit** ([`StoreSpec::independent`]):
+//!   a replay cache, a rate limit, a revocation, a counter. Its write stands
+//!   whatever becomes of the operation, for the reason it is declared with.
+//!   The array and object shapes ([`RealmVec`], [`RealmObj`]) hold rings and
+//!   counters only and are always independent; the test over the register of
+//!   stores holds that each declaration says so.
 
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -36,10 +47,13 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value as Json;
 
+pub use crate::cells::Reason;
+use crate::cells::{Cells, Kind, Opening, Place, Row, Settle, Settled, Staged};
 use crate::errors::codes;
 use crate::log::tag;
 use crate::realm::{self, DEFAULT_ID};
 use crate::realm_lifecycle::RealmLifecycle;
+use crate::unit;
 
 /// How two processes' copies of a store combine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +75,17 @@ pub enum Retain {
     Age,
 }
 
+/// What happens to the later of two units that wrote one key, where neither
+/// `tombstone` nor `merge_row` settles it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OnConflict {
+    /// It is refused, and the client sends it again.
+    #[default]
+    Checked,
+    /// Its value stands.
+    LaterStands(Reason),
+}
+
 pub type MergeRow = Arc<dyn Fn(&Json, &Json) -> Json + Send + Sync>;
 pub type ExpiresAt = Arc<dyn Fn(&Json, &str) -> Option<f64> + Send + Sync>;
 
@@ -77,6 +102,10 @@ pub struct StoreSpec {
     /// The row is edited in place by several nodes; the flush writes what
     /// this answers. Pure, and convergent.
     pub merge_row: Option<MergeRow>,
+    pub on_conflict: OnConflict,
+    /// A write is made at once and stands whatever becomes of the operation
+    /// that made it (Node's `independent:`).
+    pub independent: Option<Reason>,
     /// A write is a tally of what a request did, not a thing it did.
     pub observation: bool,
     pub retain: Retain,
@@ -92,6 +121,8 @@ impl StoreSpec {
             merge: Merge::Replace,
             tombstone: false,
             merge_row: None,
+            on_conflict: OnConflict::Checked,
+            independent: None,
             observation: false,
             retain: Retain::Keep,
             expires_at: None,
@@ -103,6 +134,85 @@ impl StoreSpec {
         StoreSpec {
             persist: Some(handle.to_string()),
             ..StoreSpec::memory()
+        }
+    }
+}
+
+fn name_of(spec: &StoreSpec) -> String {
+    spec.persist
+        .clone()
+        .unwrap_or_else(|| "(undeclared)".to_string())
+}
+
+/// A store's declaration, put to a key whose base moved. The same function
+/// settles two nodes that wrote one row (`merge_row`), so a conflict inside
+/// a process and one between nodes have one answer.
+struct ByDeclaration {
+    name: String,
+    spec: StoreSpec,
+}
+
+impl ByDeclaration {
+    fn of(spec: &StoreSpec) -> ByDeclaration {
+        ByDeclaration {
+            name: name_of(spec),
+            spec: spec.clone(),
+        }
+    }
+
+    /// Two values of a store that merges its rows.
+    fn merged<V>(&self, merge: &MergeRow, mine: &V, theirs: &V) -> Settled<V>
+    where
+        V: Serialize + DeserializeOwned,
+    {
+        let sent = serde_json::to_value(mine)
+            .and_then(|m| serde_json::to_value(theirs).map(|t| (m, t)))
+            .and_then(|(m, t)| serde_json::from_value::<V>(merge(&m, &t)));
+        match sent {
+            Ok(v) => Settled::Row(Some(Arc::new(v))),
+            Err(e) => {
+                tracing::error!(
+                    "{}realms: \"{}\" could not merge a row two operations \
+                     wrote, so the later one is refused: {}",
+                    tag(codes::STS_CORE_0042),
+                    self.name,
+                    e
+                );
+                Settled::Refused
+            }
+        }
+    }
+}
+
+impl<V> Settle<V> for ByDeclaration
+where
+    V: Serialize + DeserializeOwned,
+{
+    fn settle(
+        &self,
+        _key: &str,
+        _base: Option<&V>,
+        mine: Option<&V>,
+        theirs: Option<&V>,
+    ) -> Settled<V> {
+        let merge = self.spec.merge_row.as_ref();
+        match (mine, theirs, merge) {
+            (Some(m), Some(t), Some(f)) => return self.merged(f, m, t),
+            // Ended is ended, whichever of the two ended it.
+            (None, Some(_), _) if self.spec.tombstone => return Settled::Mine,
+            (Some(_), None, _) if self.spec.tombstone => {
+                return Settled::Theirs
+            }
+            // Both took the row out. Where a row merges it is an edited
+            // record and it is gone, as each of them meant. Anywhere else a
+            // delete may be how a single-use value is SPENT, and it is
+            // spent once.
+            (None, None, Some(_)) => return Settled::Theirs,
+            _ => {}
+        }
+        match self.spec.on_conflict {
+            OnConflict::Checked => Settled::Refused,
+            OnConflict::LaterStands(_) => Settled::Mine,
         }
     }
 }
@@ -140,7 +250,38 @@ pub trait StoreAccess: Send + Sync {
     fn restore(&self, realm: &str, key: &str, value: Json);
     /// Removes a row another process deleted, without reporting it.
     fn remove(&self, realm: &str, key: &str);
+    /// Writes or deletes a row AS A CALLER OF THE STORE DOES, into its unit
+    /// of work and reported: how a test that knows a store only by its
+    /// handle holds it to its declaration. `Err` for a store whose rows are
+    /// not written one key at a time, and for a value that is not a row.
+    fn write(
+        &self,
+        _realm: &str,
+        _key: &str,
+        _value: Option<Json>,
+    ) -> Result<(), String> {
+        Err("its rows are not written by key".to_string())
+    }
+    /// Decides a row under the lock every write of it takes, without
+    /// reporting it: `f` is handed the row held and answers what to hold
+    /// (`Some(None)`: nothing), or `None` to leave it. The compare-and-set
+    /// another node's row is applied with: a write made here since the row
+    /// was read is not undone by it. `f` may not ask any store anything.
+    ///
+    /// What is here serves the array and object shapes: their rows are
+    /// this process's own (`Merge::Own`), so no other node's row is ever
+    /// applied over one, and there is nothing to compare with.
+    fn decide(&self, realm: &str, key: &str, f: Decide<'_>) {
+        match f(self.read(realm, key).as_ref()) {
+            Some(Some(value)) => self.restore(realm, key, value),
+            Some(None) => self.remove(realm, key),
+            None => {}
+        }
+    }
 }
+
+/// What [`StoreAccess::decide`] asks.
+pub type Decide<'a> = &'a mut dyn FnMut(Option<&Json>) -> Option<Option<Json>>;
 
 /// One declared store.
 pub struct DeclaredHandle {
@@ -292,7 +433,7 @@ pub trait Reconcile<V>: Send + Sync {
     }
 }
 
-type Partition<V> = Arc<RwLock<IndexMap<String, V>>>;
+type Partition<V> = Arc<Cells<V>>;
 
 struct Inner<V> {
     partitions: RwLock<HashMap<String, Partition<V>>>,
@@ -303,6 +444,8 @@ struct Inner<V> {
     reconcile: Option<Arc<dyn Reconcile<V>>>,
     /// A shared store reports every write under the realm `''`.
     shared: bool,
+    independent: bool,
+    settle: Arc<ByDeclaration>,
 }
 
 impl<V> Inner<V> {
@@ -349,6 +492,87 @@ impl<V> Inner<V> {
             .upgrade()
             .is_none_or(|l| l.accepts_rows(partition_id(realm)))
     }
+
+    /// Whether `part` is still this realm's partition: a realm removed took
+    /// its rows with it, and one defined again has others.
+    fn holds(&self, realm: &str, part: &Partition<V>) -> bool {
+        self.partitions
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(partition_id(realm))
+            .is_some_and(|p| Arc::ptr_eq(p, part))
+    }
+}
+
+impl<V: DeserializeOwned> Inner<V> {
+    /// The row to hold for one another process sent, by this store's rule.
+    fn incoming(
+        &self,
+        realm: &str,
+        key: &str,
+        value: Json,
+        held: Option<&V>,
+    ) -> Option<Row<V>> {
+        if !self.accepts(realm) {
+            return None;
+        }
+        let value: V = match serde_json::from_value(value) {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::error!(
+                    "{}realms: \"{}\" could not read a stored row under \"{}\", so it was NOT applied: {}",
+                    tag(codes::STS_CORE_0042),
+                    self.name,
+                    key,
+                    e
+                );
+                return None;
+            }
+        };
+        let Some(rule) = &self.reconcile else {
+            return Some(Some(Arc::new(value)));
+        };
+        match rule.restore(key, value, held, partition_id(realm)) {
+            Ok(v) => v.map(|v| Some(Arc::new(v))),
+            Err(e) => {
+                tracing::error!(
+                    "{}realms: \"{}\" could not reconcile a stored row under \"{}\", so it was NOT applied and what \
+                     this process held is unchanged: {}",
+                    tag(codes::STS_CORE_0042),
+                    self.name,
+                    key,
+                    e
+                );
+                None
+            }
+        }
+    }
+
+    /// Whether a row another process removed goes, by this store's rule.
+    fn outgoing(
+        &self,
+        realm: &str,
+        key: &str,
+        held: Option<&V>,
+    ) -> Option<Row<V>> {
+        let Some(rule) = &self.reconcile else {
+            return Some(None);
+        };
+        match rule.remove(key, held, partition_id(realm)) {
+            Ok(allowed) => allowed.then_some(None),
+            Err(e) => {
+                tracing::error!(
+                    "{}realms: \"{}\" could not reconcile a stored removal of \"{}\", so it was NOT applied and \
+                     what this process held is unchanged: {}",
+                    tag(codes::STS_CORE_0042),
+                    self.name,
+                    key,
+                    e
+                );
+                None
+            }
+        }
+    }
 }
 
 /// A map per trust realm.
@@ -374,93 +598,62 @@ where
         let Some(inner) = self.0.upgrade() else {
             return Vec::new();
         };
-        let p = inner.partition(realm);
-        let held = p.read().unwrap_or_else(PoisonError::into_inner);
-        held.iter()
+        inner
+            .partition(realm)
+            .entries()
+            .into_iter()
             .filter_map(|(k, v)| {
-                serde_json::to_value(v).ok().map(|j| (k.clone(), j))
+                serde_json::to_value(v.as_ref()).ok().map(|j| (k, j))
             })
             .collect()
     }
 
     fn read(&self, realm: &str, key: &str) -> Option<Json> {
         let inner = self.0.upgrade()?;
-        let p = inner.partition(realm);
-        let held = p.read().unwrap_or_else(PoisonError::into_inner);
-        held.get(key).and_then(|v| serde_json::to_value(v).ok())
+        let row = inner.partition(realm).get(key)?;
+        serde_json::to_value(row.as_ref()).ok()
     }
 
     fn restore(&self, realm: &str, key: &str, value: Json) {
-        let Some(inner) = self.0.upgrade() else {
-            return;
-        };
-        if !inner.accepts(realm) {
-            return;
-        }
-        let value: V = match serde_json::from_value(value) {
-            Ok(v) => v,
-            Err(e) => {
-                tracing::error!(
-                    "{}realms: \"{}\" could not read a stored row under \"{}\", so it was NOT applied: {}",
-                    tag(codes::STS_CORE_0042),
-                    inner.name,
-                    key,
-                    e
-                );
-                return;
-            }
-        };
-        let p = inner.partition(realm);
-        let mut held = p.write().unwrap_or_else(PoisonError::into_inner);
-        match &inner.reconcile {
-            None => {
-                held.insert(key.to_string(), value);
-            }
-            Some(r) => match r.restore(key, value, held.get(key), partition_id(realm)) {
-                Ok(Some(v)) => {
-                    held.insert(key.to_string(), v);
-                }
-                Ok(None) => {}
-                Err(e) => tracing::error!(
-                    "{}realms: \"{}\" could not reconcile a stored row under \"{}\", so it was NOT applied and what \
-                     this process held is unchanged: {}",
-                    tag(codes::STS_CORE_0042),
-                    inner.name,
-                    key,
-                    e
-                ),
-            },
-        }
+        self.decide(realm, key, &mut |_| Some(Some(value.clone())));
     }
 
     fn remove(&self, realm: &str, key: &str) {
+        self.decide(realm, key, &mut |_| Some(None));
+    }
+
+    fn write(
+        &self,
+        realm: &str,
+        key: &str,
+        value: Option<Json>,
+    ) -> Result<(), String> {
+        let inner = self.0.upgrade().ok_or("the store is gone")?;
+        let view = RealmMap { inner }.in_realm(realm);
+        match value {
+            Some(v) => view.set(
+                key,
+                serde_json::from_value(v).map_err(|e| e.to_string())?,
+            ),
+            None => {
+                view.delete(key);
+            }
+        }
+        Ok(())
+    }
+
+    fn decide(&self, realm: &str, key: &str, f: Decide<'_>) {
         let Some(inner) = self.0.upgrade() else {
             return;
         };
-        let p = inner.partition(realm);
-        let mut held = p.write().unwrap_or_else(PoisonError::into_inner);
-        let allowed = match &inner.reconcile {
-            None => true,
-            Some(r) => {
-                match r.remove(key, held.get(key), partition_id(realm)) {
-                    Ok(a) => a,
-                    Err(e) => {
-                        tracing::error!(
-                        "{}realms: \"{}\" could not reconcile a stored removal of \"{}\", so it was NOT applied and \
-                         what this process held is unchanged: {}",
-                        tag(codes::STS_CORE_0042),
-                        inner.name,
-                        key,
-                        e
-                    );
-                        false
-                    }
-                }
+        let decided = |held: Option<&V>| {
+            let held_json = held.and_then(|v| serde_json::to_value(v).ok());
+            match f(held_json.as_ref())? {
+                Some(value) => inner.incoming(realm, key, value, held),
+                None => inner.outgoing(realm, key, held),
             }
         };
-        if allowed {
-            held.shift_remove(key);
-        }
+        inner.partition(realm).decide(key, decided, || {});
     }
 }
 
@@ -494,14 +687,13 @@ where
         let inner = Arc::new(Inner {
             partitions: RwLock::new(HashMap::new()),
             handle: RwLock::new(None),
-            name: spec
-                .persist
-                .clone()
-                .unwrap_or_else(|| "(undeclared)".to_string()),
+            name: name_of(&spec),
             handles: handles.clone(),
             lifecycle: Arc::downgrade(lifecycle),
             reconcile,
             shared: false,
+            independent: spec.independent.is_some(),
+            settle: Arc::new(ByDeclaration::of(&spec)),
         });
         let handle = handles.declare(
             &spec,
@@ -583,6 +775,21 @@ where
     pub fn entries(&self) -> Vec<(String, V)> {
         self.current().entries()
     }
+    /// [`RealmView::overwrite`].
+    // Hot path (a store's own operations): no span.
+    pub fn overwrite(&self, key: &str, value: V, why: Reason) {
+        self.current().overwrite(key, value, why)
+    }
+    /// [`RealmView::rely_on`].
+    // Hot path (a store's own operations): no span.
+    pub fn rely_on(&self, key: &str) {
+        self.current().rely_on(key)
+    }
+    /// [`RealmView::evict`].
+    // Hot path (a store's own operations): no span.
+    pub fn evict(&self, key: &str) -> bool {
+        self.current().evict(key)
+    }
     /// Edits a row in place, and reports it.
     pub fn update<R>(
         &self,
@@ -593,43 +800,124 @@ where
     }
 }
 
-impl<V: Clone> RealmView<V> {
+impl<V> RealmView<V>
+where
+    V: Clone + Serialize + DeserializeOwned + Send + Sync + 'static,
+{
     pub fn realm(&self) -> &str {
         &self.realm
     }
 
-    fn held(&self) -> std::sync::RwLockReadGuard<'_, IndexMap<String, V>> {
-        self.part.read().unwrap_or_else(PoisonError::into_inner)
+    /// The current unit's writes over this partition; `None` outside every
+    /// unit and in an independent store, whose writes are nobody's.
+    fn staged(&self) -> Option<Arc<Staged<V>>> {
+        if self.inner.independent {
+            return None;
+        }
+        unit::staged(Arc::as_ptr(&self.part) as usize, || self.opening())
     }
 
-    fn held_mut(&self) -> std::sync::RwLockWriteGuard<'_, IndexMap<String, V>> {
-        self.part.write().unwrap_or_else(PoisonError::into_inner)
+    fn opening(&self) -> Opening<V> {
+        let noted = (Arc::downgrade(&self.inner), self.realm.clone());
+        let there = (
+            Arc::downgrade(&self.inner),
+            self.realm.clone(),
+            self.part.clone(),
+        );
+        Opening {
+            place: Place {
+                kind: Kind::Store,
+                store: self.inner.name.clone(),
+                realm: self.realm.clone(),
+            },
+            cells: self.part.clone(),
+            settle: self.inner.settle.clone(),
+            published: Arc::new(|_| {}),
+            journal: Arc::new(move |key: &str| {
+                if let Some(inner) = noted.0.upgrade() {
+                    inner.note(&noted.1, key);
+                }
+            }),
+            there: Arc::new(move || {
+                there
+                    .0
+                    .upgrade()
+                    .is_some_and(|inner| inner.holds(&there.1, &there.2))
+            }),
+        }
     }
 
     pub fn get(&self, key: &str) -> Option<V> {
-        self.held().get(key).cloned()
+        let row = match self.staged() {
+            Some(mine) => mine.get(key),
+            None => self.part.get(key),
+        };
+        row.map(|v| V::clone(&v))
     }
 
     pub fn set(&self, key: &str, value: V) {
-        self.held_mut().insert(key.to_string(), value);
-        self.inner.note(&self.realm, key);
+        let row = Some(Arc::new(value));
+        match self.staged() {
+            Some(mine) => {
+                mine.put(key, row);
+            }
+            None => {
+                self.part
+                    .put(key, row, || self.inner.note(&self.realm, key));
+            }
+        }
+    }
+
+    /// Replaces whatever the key holds when the unit is committed, for the
+    /// reason given: [`RealmView::set`] is refused when another unit wrote
+    /// the key first.
+    // Hot path (a store's own operations): no span.
+    pub fn overwrite(&self, key: &str, value: V, _why: Reason) {
+        match self.staged() {
+            Some(mine) => mine.overwrite(key, Some(Arc::new(value))),
+            None => self.set(key, value),
+        }
+    }
+
+    /// The operation's answer rests on this row being what it is now, though
+    /// it does not write it: moved when the unit ends, the unit is refused.
+    // Hot path (a store's own operations): no span.
+    pub fn rely_on(&self, key: &str) {
+        if let Some(mine) = self.staged() {
+            mine.rely_on(key);
+        }
     }
 
     pub fn has(&self, key: &str) -> bool {
-        self.held().contains_key(key)
+        match self.staged() {
+            Some(mine) => mine.get(key).is_some(),
+            None => self.part.has(key),
+        }
     }
 
     /// Reported whether or not the key was held: a row restored and swept
     /// before anything read it still has a stored row to delete.
     pub fn delete(&self, key: &str) -> bool {
-        let gone = self.held_mut().shift_remove(key).is_some();
-        self.inner.note(&self.realm, key);
-        gone
+        match self.staged() {
+            Some(mine) => mine.put(key, None).is_some(),
+            None => {
+                let was = self
+                    .part
+                    .put(key, None, || self.inner.note(&self.realm, key));
+                was.is_some()
+            }
+        }
     }
 
     /// Every key reported BEFORE the clear: afterwards there is nothing
     /// left to name.
     pub fn clear(&self) {
+        if let Some(mine) = self.staged() {
+            for key in mine.keys() {
+                mine.put(&key, None);
+            }
+            return;
+        }
         let keys: Vec<String> = if self.inner.journals() {
             self.keys()
         } else {
@@ -638,11 +926,14 @@ impl<V: Clone> RealmView<V> {
         for k in &keys {
             self.inner.note(&self.realm, k);
         }
-        self.held_mut().clear();
+        self.part.clear();
     }
 
     pub fn len(&self) -> usize {
-        self.held().len()
+        match self.staged() {
+            Some(mine) => mine.keys().len(),
+            None => self.part.len(),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -650,14 +941,18 @@ impl<V: Clone> RealmView<V> {
     }
 
     pub fn keys(&self) -> Vec<String> {
-        self.held().keys().cloned().collect()
+        match self.staged() {
+            Some(mine) => mine.keys(),
+            None => self.part.keys(),
+        }
     }
 
     pub fn entries(&self) -> Vec<(String, V)> {
-        self.held()
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect()
+        let rows = match self.staged() {
+            Some(mine) => mine.entries(),
+            None => self.part.entries(),
+        };
+        rows.into_iter().map(|(k, v)| (k, V::clone(&v))).collect()
     }
 
     pub fn update<R>(
@@ -665,25 +960,46 @@ impl<V: Clone> RealmView<V> {
         key: &str,
         f: impl FnOnce(&mut V) -> R,
     ) -> Option<R> {
-        let answer = self.held_mut().get_mut(key).map(f);
-        if answer.is_some() {
-            self.inner.note(&self.realm, key);
+        if let Some(mine) = self.staged() {
+            return mine.update(key, f);
         }
-        answer
+        self.part
+            .update(key, f, || self.inner.note(&self.realm, key))
     }
 
-    /// Removes every row for which `keep` answers false, reporting each.
+    /// Takes out every row for which `keep` answers false, reporting each:
+    /// HOUSEKEEPING, for rows past their life. It is no unit's, whoever asks
+    /// for it: two requests that sweep one expired row would otherwise
+    /// conflict on a row neither of them means anything by, and a sweep
+    /// undone leaves only what the next one takes out. A row the unit wrote
+    /// itself is left alone.
     pub fn retain(&self, mut keep: impl FnMut(&str, &V) -> bool) -> usize {
-        let gone: Vec<String> = self
-            .held()
-            .iter()
-            .filter(|(k, v)| !keep(k, v))
-            .map(|(k, _)| k.clone())
-            .collect();
-        for k in &gone {
-            self.delete(k);
+        let mine = self.staged();
+        let mut gone = 0;
+        for (key, row) in self.part.entries() {
+            if keep(&key, &row) || mine.as_ref().is_some_and(|m| m.wrote(&key))
+            {
+                continue;
+            }
+            // Only the row that was asked about: one written since is new.
+            let note = || self.inner.note(&self.realm, &key);
+            if self.part.swap(&key, &Some(row), None, note) {
+                gone += 1;
+            }
         }
-        gone.len()
+        gone
+    }
+
+    /// Takes out one row to make room, by the same rule as
+    /// [`RealmView::retain`]: whether a row went.
+    // Hot path (a store's own operations): no span.
+    pub fn evict(&self, key: &str) -> bool {
+        if self.staged().is_some_and(|m| m.wrote(key)) {
+            return false;
+        }
+        self.part
+            .put(key, None, || self.inner.note(&self.realm, key))
+            .is_some()
     }
 }
 
@@ -702,14 +1018,13 @@ where
         let inner = Arc::new(Inner {
             partitions: RwLock::new(HashMap::new()),
             handle: RwLock::new(None),
-            name: spec
-                .persist
-                .clone()
-                .unwrap_or_else(|| "(undeclared)".to_string()),
+            name: name_of(&spec),
             handles: handles.clone(),
             lifecycle: Weak::new(),
             reconcile: None,
             shared: true,
+            independent: spec.independent.is_some(),
+            settle: Arc::new(ByDeclaration::of(&spec)),
         });
         let handle = handles.declare(
             &spec,
@@ -772,6 +1087,17 @@ where
     }
     fn remove(&self, _realm: &str, key: &str) {
         MapAccess(self.0.clone()).remove(DEFAULT_ID, key)
+    }
+    fn write(
+        &self,
+        _realm: &str,
+        key: &str,
+        value: Option<Json>,
+    ) -> Result<(), String> {
+        MapAccess(self.0.clone()).write(DEFAULT_ID, key, value)
+    }
+    fn decide(&self, _realm: &str, key: &str, f: Decide<'_>) {
+        MapAccess(self.0.clone()).decide(DEFAULT_ID, key, f)
     }
 }
 

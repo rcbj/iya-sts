@@ -334,12 +334,90 @@ files that hold these stores compile unchanged. What does change:
 | `sts-cluster` | `CommitGate` ends the unit: commit on 2xx to 4xx, roll back on 5xx, a panic or an error marked by the handler |
 | `sts-http`, `sts-ldap`, `sts-kerberos` | open a unit per request, operation and exchange |
 | handlers | those that turn a refusal into their protocol's answer, spawn, call a partner, or hold a value across an `await` and write it back |
-| `sts-guards` | the checks of 5.3; no bare `tokio::spawn`; an outbound write asks `inside_unit()` |
+| `sts-guards` | the checks of 5.3; no bare `tokio::spawn`; every job and every outward connection says why |
 
 **Order of work**: (1) one transaction per flush, realms first, which is right
 under every design (done, 2026-12-22); (2) the unit and the stores, with units off by default
-(`persistence.atomicUnits`); (3) the committer; (4) the doors, one protocol at
-a time; (5) partner calls and jobs. Each step leaves the runtime working.
+(`persistence.atomicUnits`; done, 2026-12-22); (3) the committer (done,
+2026-12-22); (4) the doors, one protocol at a time (HTTP done, 2026-12-22; LDAP
+and Kerberos when the runtime has them); (5) partner calls and jobs (done for
+what the runtime runs, 2026-12-22). Each step leaves the runtime working.
+
+**What is on when.** `persistence.atomicUnits` counts only where somebody SET
+it: the row's own default is Node's, `true`. Off, `Units::run()` runs the
+operation as it is and every store writes at once, as before.
+
+**Where steps 2 to 4 are, and what they leave:**
+
+| | |
+|---|---|
+| The rows, the write set, the check, the publication | `sts-core/src/cells.rs`; loom runs this source (`sts-store/tests/unit_model.rs`) |
+| The unit, savepoints, steps, compensations | `sts-core/src/unit.rs` |
+| The declarations | `StoreSpec` (`realm_store.rs`), settings (`settings.rs`), the directory (`sts-store/src/live_directory.rs`) |
+| The committer | `sts-store/src/unit_commit.rs` |
+| The HTTP door | `guarded()` in `sts-runtime/src/stack.rs` |
+| The guards of 5.3 and 5.6 | `sts-guards/tests/unit_rules.rs`; the test over the register of stores is in `sts-runtime/src/unit_tests.rs` |
+
+* **A realm's settings, name and description are changed at once**, like its
+  creation (5.4), with a compensation that puts back, key by key, what nobody
+  changed since. So they can be seen before the commit. Moving them into the
+  write set is open.
+* **The registers' directory** (`LiveDir`) is a copy that shows a request's
+  writes before they are committed. Requests that write it wait for each
+  other's end. A reader outside `/admin-api` (the scopes a role gates) can see
+  them early. **The protocol families have one copy between them** (`Door`,
+  `sts-runtime/src/family.rs`) and take turns with `/admin-api`: the first
+  act of an operation takes the turn and keeps it to the end
+  (`unit::hold_once()`), and a read in another request can see it early too.
+  A decision made from a copy is not kept while the copy differs from what is
+  committed (`LiveCopy::differs()`).
+* **What a copy's writer decided from other entries** is held in one of two
+  ways, both in `MemoryDirectory::write_all_over()`: `/admin-api` merges its
+  writes with what was written since; a family's act is refused where anybody
+  wrote to the realm since it looked, and is worked out again. With units off
+  that is one step under the lock of the realm's rows.
+* **A secret setting is sealed on both ways to the store**: a flush and the
+  unit committer each call `Persistence::seal_settings()` on their batch. What
+  is prepared for one of them (sealing, or a part added later) is owed to the
+  other.
+* **What several requests share is made of what is committed**: the index of
+  people (`sts-directory/src/live_index.rs`) and the copies
+  (`sts-runtime/src/live_copy.rs`) read `MemoryDirectory::committed_row()`.
+  The index lays the caller's own writes over its answer. Anything new that
+  is kept from one request to the next reads the same way.
+* **The directory's rule is the merge of 5.3**, so two units that change ONE
+  attribute of an entry do not refuse each other: the later one stands, as
+  between two nodes. A value spent out of an entry needs its claim.
+* **The certificate authority** is not a part of a unit.
+* **Work on a crypto thread is its caller's** (`unit::carried()`, given to
+  `CryptoPool::carry()` in `Threads::start()`): it writes into the unit, and
+  the unit ends after it, also when the client has gone. A request the pool
+  refused is a 503, so it leaves nothing, whatever it had written. The
+  blocking threads carry none by themselves, because only keys are made
+  there. A family's request does its work on one, and takes its unit along
+  (`Shared::waiting()`).
+* **The policy repository's revisions** (`sts-pdp`, `revisions.rs`; not in
+  the runtime yet) are numbered by one task that every waiting request
+  shares, so it does not see what a unit has not committed. An act that
+  writes a policy and waits for its number has to wait after its commit.
+* **A job is nobody's unit** (Node's writer 0), and the scheduler opens none.
+  A body that changes several rows for one thing runs them in a unit. One that
+  goes through many rows uses `Units::in_steps()`: a hundred items to a step,
+  each read again inside it. What a step did is reported after it is stored. A
+  step refused for one item is done again an item at a time, so that item
+  loses only itself; a store that is out ends the run, which is then a failed
+  run, and the next one goes on from there. The session sweep and the
+  account-set sweep work this way.
+* **An outbound write is held back inside a unit** (`unit::held_back()`,
+  STS-STORE-0212). The mail channel asks it; a message handed over inside a
+  unit stays queued. GNAP's push and the SCIM client ask it through the port
+  the runtime will fill.
+* **Step 5 is done for what the runtime runs.** No request of the runtime
+  calls a partner yet, so `unit::outside()` has no caller outside the tests:
+  each family that is wired in puts its call there. Nor is an import wired in;
+  when it is, it declares its steps with `unit::step()`. `unit_rules.rs` lists
+  every job and every outward connection with its reason, both ways, so a new
+  one fails until somebody has said which it is.
 
 **Tests under real concurrency:**
 

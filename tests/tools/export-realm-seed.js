@@ -145,20 +145,19 @@ function seedRow(stored, names, groups) {
  *
  * @param {any} value - a spec, or a part of one
  * @param {any} names - the realm's names
- * @param {number} issued - the instant the specs were made at
  * @param {string} key - the member's name
  * @returns {any} the spec
  */
-function specOf(value, names, issued, key) {
+function specOf(value, names, key) {
   if (Array.isArray(value)) {
     return value.map(function (one) {
-      return specOf(one, names, issued, '');
+      return specOf(one, names, '');
     });
   }
   if (value && typeof value === 'object') {
     const out = {};
     Object.keys(value).forEach(function (k) {
-      out[k] = specOf(value[k], names, issued, k);
+      out[k] = specOf(value[k], names, k);
     });
     return out;
   }
@@ -228,11 +227,10 @@ async function tables() {
     firsts[mode] = rows;
     if (mode === 'product') {
       out.applications = realms.run(realms.get(one.id), function () {
-        const issued = Math.floor(Date.now() / 1000);
         return applications.__internalApplications().filter(function (s) {
           return s.realmScope === 'every';
         }).map(function (s) {
-          return specOf(s, names, issued, '');
+          return specOf(s, names, '');
         });
       });
     }

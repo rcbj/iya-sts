@@ -5145,6 +5145,7 @@ dependencies = [
  "sts-http",
  "sts-model",
  "sts-oauth",
+ "sts-pdp",
  "sts-registers",
  "sts-store",
  "sts-threads",
@@ -5690,15 +5691,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-trust"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "indexmap 2.14.2",
+ "regex",
+ "serde",
+ "serde_json",
+ "sts-cache",
+ "sts-cluster",
+ "sts-core",
+ "sts-crypto",
+ "sts-pki",
+ "tokio",
+ "tracing",
+ "unicode-normalization",
+ "url",
+]
+
+[[package]]
 name = "sts-ws-federation"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "openssl",
  "serde_json",
  "sts-core",
  "sts-credentials",
  "sts-crypto",
  "sts-http",
+ "sts-pki",
  "sts-saml",
  "sts-ws-trust",
  "sts-xml",

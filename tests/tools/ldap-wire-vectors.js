@@ -323,7 +323,9 @@ function harness(ROOT) {
  */
 function build(ROOT) {
   const h = harness(ROOT);
-  const { vm, ldap, messages, ldapFilter, DN, escapeFilterValue, escapeDnValueLib, UNDEF, HANG_MS, hex, u, len, tlv, str, int, msg, bool, describeFilter, describeControl, describeAttribute, text, describeRequest, front } = h;
+  const { vm, ldap, messages, ldapFilter, DN, escapeFilterValue,
+          escapeDnValueLib, UNDEF, HANG_MS, hex, u, tlv, str, int, msg, bool,
+          describeFilter, front } = h;
   // ---- the request corpus --------------------------------------------------
   const corpus = [];
   function add(name, pdu, chunks) {
@@ -861,7 +863,8 @@ function build(ROOT) {
           result = { ok: false, error: e.message };
         }
       } }, { timeout: HANG_MS });
-    } catch (e) {
+    } catch {
+      // The parser ran past HANG_MS.
       hung = true;
     }
     return Object.assign({ input: input }, hung ? { hang: true } : result);

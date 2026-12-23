@@ -23,6 +23,7 @@ pub mod fields;
 pub mod foreign;
 pub mod listener;
 pub mod path;
+pub mod status;
 pub mod x509;
 
 pub use error::{PkiError, PkiResult};

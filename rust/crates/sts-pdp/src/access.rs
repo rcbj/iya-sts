@@ -5,10 +5,9 @@
 //! and `common/access_gate.ts`, what decides who reaches the console, the
 //! management API, the portal, the reports and the machine surfaces.
 //!
-//! `sts_xacml::access` is the same policy as it was when the engine crate
-//! was written, and is that crate's own; the request here is the one Node
-//! makes now, with an SSH principal, an escrowed key and a report's sources
-//! in it.
+//! [`AccessPep`] asks the policy in force of a realm, with its registers.
+//! A caller holding a document and the subject's roles already asks
+//! [`decide`], which is the same request, evaluation and sentence.
 //!
 //! **THE GATE NEVER TURNS "NO ANSWER" INTO "YES" IN PRODUCT MODE**: no
 //! decider, a question with no resource or action, and a decider that
@@ -21,7 +20,9 @@ use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_xacml::builder::AuthorizationRequest;
 use sts_xacml::model::{category, types, Decision};
-use sts_xacml::request::Request;
+use sts_xacml::pdp::{EvaluationOptions, Pdp};
+use sts_xacml::policy::PolicyNode;
+use sts_xacml::request::{Request, Response};
 
 use crate::answer::Answer;
 use crate::builtin::BuiltIn;
@@ -60,6 +61,8 @@ pub mod action {
 }
 
 static NOTHING: Value = Value::Null;
+
+const PERMITTED: &str = "The access policy permitted it.";
 
 fn part<'a>(of: &'a Value, name: &str) -> &'a Value {
     get(of, name).unwrap_or(&NOTHING)
@@ -163,6 +166,113 @@ fn access_request_attributes(req: &mut AuthorizationRequest, ask: &Value) {
         .environment(id::APPROVER_DOOR, said(ask, "door"));
 }
 
+/// How the subject is named in a sentence: its label, or its name.
+fn name_of(subject: &Value) -> String {
+    let label = text(get(subject, "label"));
+    if label.is_empty() {
+        text(get(subject, "name"))
+    } else {
+        label
+    }
+}
+
+/// What was asked, in the words of a refusal.
+fn what_of(asked: &Value) -> String {
+    let owner = text(get(asked, "owner"));
+    format!(
+        "{} on {}{}",
+        js::string(get(asked, "action")),
+        js::string(get(asked, "resource")),
+        if owner.is_empty() {
+            String::new()
+        } else {
+            format!(", owned by \"{owner}\"")
+        }
+    )
+}
+
+/// Why a decision other than Permit is a refusal, with its code.
+fn refusal(
+    asked: &Value,
+    held: &[String],
+    required: &[String],
+    answer: &Response,
+) -> (ErrorCode, String) {
+    let subject = part(asked, "subject");
+    let name = name_of(subject);
+    let who = if name.is_empty() {
+        "an unauthenticated caller".to_string()
+    } else if is_false(get(subject, "authenticated")) {
+        format!("\"{name}\" (who did not authenticate)")
+    } else {
+        format!("\"{name}\"")
+    };
+    let what = what_of(asked);
+    let or = |list: String, nothing: &str| {
+        if list.is_empty() {
+            nothing.to_string()
+        } else {
+            list
+        }
+    };
+    match answer.decision {
+        Decision::Deny => (
+            codes::STS_XACML_0044,
+            format!(
+                "The access policy denied {what} for {who}. They hold \
+                 {}; it requires {}.",
+                or(held.join(", "), "no role"),
+                or(required.join(" or "), "nothing")
+            ),
+        ),
+        Decision::NotApplicable => (
+            codes::STS_XACML_0046,
+            format!(
+                "The access policy did not cover {what}, and its \
+                 combining algorithm is deny-unless-permit — so a \
+                 question it does not answer is a refusal rather than a \
+                 permission."
+            ),
+        ),
+        _ => {
+            let status = answer.status.message.clone();
+            (
+                codes::STS_XACML_0045,
+                format!(
+                    "The access policy could not be evaluated for {what} \
+                     ({}), which is a fault in the policy rather than a \
+                     decision about {who}.",
+                    or(status.unwrap_or_default(), "no reason given")
+                ),
+            )
+        }
+    }
+}
+
+/// The decision of a policy the caller loaded, for roles the caller read:
+/// the request, the evaluation and the sentence [`AccessPep::decide`] uses.
+/// `options` carry the PIP; `held` are every role of the subject.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn decide(
+    policy: &PolicyNode,
+    asked: &Value,
+    held: &[String],
+    required: &[String],
+    options: &EvaluationOptions<'_>,
+) -> Answer {
+    let request = build_request(asked, held, required);
+    let mut answered = Pdp::new().evaluate(policy, &request, options);
+    answered.decision = answered.decision.external();
+    let decision = answered.decision;
+    if decision == Decision::Permit {
+        let mut answer = Answer::unasked(PERMITTED);
+        answer.decision = decision.as_str().to_string();
+        return answer;
+    }
+    let (code, why) = refusal(asked, held, required, &answered);
+    Answer::refused(decision.as_str(), why, Some(code))
+}
+
 /// The access enforcement point.
 pub struct AccessPep {
     engine: Arc<Engine>,
@@ -229,72 +339,11 @@ impl AccessPep {
         let request = build_request(asked, &held, &required);
         let answer = self.engine.evaluate(realm, &policy, &request, &snapshot);
         if answer.decision == Decision::Permit {
-            let why = "The access policy permitted it.".to_string();
+            let why = PERMITTED.to_string();
             return Ok(self.settled(realm, true, Decision::Permit, why));
         }
-        let label = text(get(subject, "label"));
-        let name = if label.is_empty() {
-            text(get(subject, "name"))
-        } else {
-            label
-        };
-        let who = if name.is_empty() {
-            "an unauthenticated caller".to_string()
-        } else if is_false(get(subject, "authenticated")) {
-            format!("\"{name}\" (who did not authenticate)")
-        } else {
-            format!("\"{name}\"")
-        };
-        let owner = text(get(asked, "owner"));
-        let what = format!(
-            "{} on {}{}",
-            js::string(get(asked, "action")),
-            js::string(get(asked, "resource")),
-            if owner.is_empty() {
-                String::new()
-            } else {
-                format!(", owned by \"{owner}\"")
-            }
-        );
-        let or = |list: String, nothing: &str| {
-            if list.is_empty() {
-                nothing.to_string()
-            } else {
-                list
-            }
-        };
-        let (code, why) = match answer.decision {
-            Decision::Deny => (
-                codes::STS_XACML_0044,
-                format!(
-                    "The access policy denied {what} for {who}. They hold \
-                     {}; it requires {}.",
-                    or(held.join(", "), "no role"),
-                    or(required.join(" or "), "nothing")
-                ),
-            ),
-            Decision::NotApplicable => (
-                codes::STS_XACML_0046,
-                format!(
-                    "The access policy did not cover {what}, and its \
-                     combining algorithm is deny-unless-permit — so a \
-                     question it does not answer is a refusal rather than a \
-                     permission."
-                ),
-            ),
-            _ => {
-                let status = answer.status.message.clone();
-                (
-                    codes::STS_XACML_0045,
-                    format!(
-                        "The access policy could not be evaluated for {what} \
-                         ({}), which is a fault in the policy rather than a \
-                         decision about {who}.",
-                        or(status.unwrap_or_default(), "no reason given")
-                    ),
-                )
-            }
-        };
+        let (code, why) = refusal(asked, &held, &required, &answer);
+        let (name, what) = (name_of(subject), what_of(asked));
         let row = json!({
             "action": "xacml.access.refused",
             "errorCode": code.to_string(), "actor": name,

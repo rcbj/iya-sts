@@ -127,9 +127,10 @@ pub mod passkey {
         "upgrade",
         "cred-protect",
     ];
-    pub const CRED_PROTECT: &str = "urn:sts:xacml:passkey:cred-protect";
-    pub const CRED_PROTECT_REPORTED: &str =
-        "urn:sts:xacml:passkey:cred-protect-reported";
+    pub use sts_xacml::builder::vocabulary::{
+        PASSKEY_CRED_PROTECT as CRED_PROTECT,
+        PASSKEY_CRED_PROTECT_REPORTED as CRED_PROTECT_REPORTED,
+    };
 }
 
 /// `EXCHANGE_ATTRIBUTE`: the token exchange question and its obligations.

@@ -36,7 +36,9 @@
 //! no such operation is routed, so one is asked for more, never less). What
 //! a write is asked AFTER this gate is [`crate::acts`].
 
-use serde_json::Value as Json;
+use std::sync::Arc;
+
+use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::mode::Mode;
 use sts_core::settings::{keys, Settings, Source};
@@ -51,8 +53,12 @@ use sts_oauth::mtls::{
 use sts_oauth::sender_constraints::{
     access_token_dpop_required, access_token_refusal_with, Presented,
 };
+use sts_pdp::access;
+use sts_pdp::answer::Answer;
+use sts_pdp::builtin::{BuiltIn, BuiltInPolicies};
 use sts_store::key_sets::KeySet;
-use sts_xacml::access::{Answer, Question};
+use sts_xacml::pdp::EvaluationOptions;
+use sts_xacml::policy::PolicyNode;
 
 /// The API's path.
 pub const BASE: &str = "/admin-api";
@@ -192,30 +198,65 @@ pub fn write_principal(
     }
 }
 
-/// The access-control policy (`accessGate.check()`).
+/// The access-control policy (`accessGate.check()`), asked as Node's gate
+/// is: `{resource, action, subject, owner, ownedObject, …}`.
 pub trait AccessPolicy: Send + Sync {
     fn check(
         &self,
-        question: &Question,
+        asked: &Json,
         held: &[String],
         required: &[String],
     ) -> Answer;
 }
 
-/// The built-in `access-control` document with its default parameters,
-/// for a process whose policy register is not wired yet, and for tests.
+/// The built-in `access-control` document, for a process whose policy
+/// register is not wired yet, and for tests.
 pub struct BuiltInAccess {
-    policy: Option<sts_xacml::policy::PolicyNode>,
+    policy: Result<Arc<PolicyNode>, String>,
 }
 
 impl BuiltInAccess {
     /// The built-in policy.
     #[tracing::instrument(level = "debug")]
     pub fn new() -> BuiltInAccess {
-        let params =
-            sts_xacml::access::Parameters::from_answers(&Default::default());
+        let kind = BuiltIn::Access;
         BuiltInAccess {
-            policy: sts_xacml::access::built_in("access-control", &params).ok(),
+            policy: BuiltInPolicies::new().policy(kind, kind.template()),
+        }
+    }
+
+    /// The decision, with a PIP where the caller has one.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn decide(
+        &self,
+        asked: &Json,
+        held: &[String],
+        required: &[String],
+        options: &EvaluationOptions<'_>,
+    ) -> Answer {
+        // The embedded PEP's `rolesOf()` for the subject first — the gate
+        // names no kind, so the built-ins of an authenticated user — then
+        // the roles the caller established, unioned in
+        // (`xacml_access_pep.ts`). The register's configured roles of that
+        // name are the policy register's, which a later slice wires.
+        let mut all: Vec<String> = vec!["EVERYBODY".into()];
+        if asked["subject"]["authenticated"] != false {
+            all.push("ALL_AUTHENTICATED_USERS".into());
+        }
+        for one in held {
+            if !all.contains(one) {
+                all.push(one.clone());
+            }
+        }
+        match &self.policy {
+            Ok(policy) => {
+                access::decide(policy, asked, &all, required, options)
+            }
+            Err(why) => Answer::refused(
+                "Indeterminate",
+                format!("the access policy could not be loaded: {why}"),
+                Some(codes::STS_XACML_0049),
+            ),
         }
     }
 }
@@ -229,35 +270,11 @@ impl Default for BuiltInAccess {
 impl AccessPolicy for BuiltInAccess {
     fn check(
         &self,
-        question: &Question,
+        asked: &Json,
         held: &[String],
         required: &[String],
     ) -> Answer {
-        // The embedded PEP's `rolesOf()` for the subject first — the gate
-        // names no kind, so the built-ins of an authenticated user — then
-        // the roles the caller established, unioned in
-        // (`xacml_access_pep.ts`). The register's configured roles of that
-        // name are the policy register's, which a later slice wires.
-        let mut all: Vec<String> = vec!["EVERYBODY".into()];
-        if question.authenticated {
-            all.push("ALL_AUTHENTICATED_USERS".into());
-        }
-        for one in held {
-            if !all.contains(one) {
-                all.push(one.clone());
-            }
-        }
-        match &self.policy {
-            Some(policy) => {
-                sts_xacml::access::decide(policy, question, &all, required)
-            }
-            None => Answer {
-                allowed: false,
-                decision: sts_xacml::model::Decision::Indeterminate,
-                refused: Some(sts_xacml::access::Refused::Indeterminate),
-                why: "the access policy could not be loaded.".into(),
-            },
-        }
+        self.decide(asked, held, required, &EvaluationOptions::default())
     }
 }
 
@@ -1348,36 +1365,29 @@ impl Gate<'_> {
             Vec::new()
         };
         if self.settings.value_of("xacml.enforceAccess").as_bool() {
-            let owned_object =
-                owned.as_ref().map(|o| sts_xacml::access::OwnedObject {
-                    kind: o.kind.clone(),
-                    id: o.id.clone(),
-                    action: o.action.clone(),
-                    required_role: if read {
-                        "OWNER_READ".into()
-                    } else {
-                        "OWNER_WRITE".into()
-                    },
-                    attributes: o.attributes.clone(),
-                    person: effective.subject_name.clone(),
+            let mut asked = json!({
+                "resource": "management-api",
+                "action": if read { "read" } else { "write" },
+                "subject": { "name": who, "authenticated": true },
+                "requiredAllRoles": required_all,
+            });
+            if let Some(o) = &owned {
+                asked["ownedObject"] = json!({
+                    "kind": o.kind, "id": o.id, "action": o.action,
+                    "requiredRole":
+                        if read { "OWNER_READ" } else { "OWNER_WRITE" },
+                    "attributes": o.attributes,
+                    "person": effective.subject_name,
                 });
-            let question = Question {
-                resource: "management-api".into(),
-                action: if read { "read".into() } else { "write".into() },
-                subject: who.clone(),
-                authenticated: true,
-                required_all_roles: required_all.clone(),
-                owned_object: owned_object.clone(),
-                ..Default::default()
-            };
-            let answer = self.access.check(&question, &held, &required);
-            if let (false, Some(o)) = (answer.allowed, &owned_object) {
+            }
+            let answer = self.access.check(&asked, &held, &required);
+            if let (false, Some(o)) = (answer.allowed, &owned) {
                 tracing::info!(
                     "admin-api: the access policy's owner rule refused {} {} \
                      for {}. {}",
                     arrived.method,
                     arrived.original_url,
-                    o.person,
+                    effective.subject_name,
                     answer.why
                 );
                 return Err(forbidden(

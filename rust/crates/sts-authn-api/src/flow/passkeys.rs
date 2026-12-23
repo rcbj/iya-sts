@@ -41,8 +41,9 @@ use sts_credentials::webauthn::ceremony::{
 use sts_credentials::webauthn::enrolment::{
     cloned_key_verdict, discoverable_of, failure_code_for, held_to_offer,
     is_user_handle, key_credential_type, key_name, lane_user,
-    reported_min_pin_length, transports_of,
+    reported_cred_protect, reported_min_pin_length, transports_of,
 };
+use sts_credentials::webauthn::policy::{lane_or_primary, PRIMARY_LANE};
 use sts_credentials::Verdict;
 use unicode_normalization::UnicodeNormalization;
 
@@ -724,6 +725,9 @@ impl SignIn {
                 .filter(|n| n.is_finite()),
             public_key_jwk: known["publicKeyJwk"].clone(),
             allow_insecure: self.webauthn.insecure_algorithms_allowed(),
+            // No key here is an imported U2F one: the import (#1955) is not
+            // ported, and without an AppID it is held to the RP ID.
+            ..AssertionInput::default()
         }) {
             Ok(v) => v,
             Err(e) => {
@@ -989,34 +993,22 @@ impl SignIn {
         } else {
             String::new()
         };
-        let step_lane_now = {
-            let l = text(step.get("lane"));
-            if l.is_empty() {
-                "classical".to_string()
-            } else {
-                l
-            }
-        };
+        let step_lane_now =
+            { lane_or_primary(&text(step.get("lane"))).to_string() };
         if !chosen_lane.is_empty() && chosen_lane != step_lane_now {
             step["lane"] = json!(chosen_lane);
             step["userHandle"] = json!("");
             self.stores.mfa.set(id, step.clone());
         } else if mode == "create"
             && !truthy(step.get("lane"))
-            && self.webauthn.enrolment_lane("") != "classical"
+            && self.webauthn.enrolment_lane("") != PRIMARY_LANE
         {
             step["lane"] = json!(self.webauthn.enrolment_lane(""));
             step["userHandle"] = json!("");
             self.stores.mfa.set(id, step.clone());
         }
-        let step_lane = {
-            let l = text(step.get("lane"));
-            if l.is_empty() {
-                "classical".to_string()
-            } else {
-                l
-            }
-        };
+        let step_lane =
+            { lane_or_primary(&text(step.get("lane"))).to_string() };
         if mode == "create" && !truthy(step.get("userHandle")) {
             let minted = self.keys.user_handle_of(&username, true, &step_lane);
             step["userHandle"] = json!(if minted.is_empty() {
@@ -1107,7 +1099,7 @@ impl SignIn {
             if mode == "create" {
                 &step_lane
             } else {
-                "classical"
+                PRIMARY_LANE
             },
         );
         user["id"] = json!(text(step.get("userHandle")));
@@ -1468,14 +1460,7 @@ impl SignIn {
         verdict: &Json,
     ) {
         let registration = mode == "create";
-        let lane = {
-            let l = text(step.get("lane"));
-            if l.is_empty() {
-                "classical".to_string()
-            } else {
-                l
-            }
-        };
+        let lane = { lane_or_primary(&text(step.get("lane"))).to_string() };
         let username = text(step.get("username"));
         let keys = self.credentials.keys_of(&username);
         let named = named_id(posted);
@@ -1739,14 +1724,7 @@ impl SignIn {
                     codes::STS_AUTHN_0044,
                 );
             }
-            let lane = {
-                let l = text(step.get("lane"));
-                if l.is_empty() {
-                    "classical".to_string()
-                } else {
-                    l
-                }
-            };
+            let lane = { lane_or_primary(&text(step.get("lane"))).to_string() };
             let registration = match verify_registration(&RegistrationInput {
                 attestation_object: text(response.get("attestationObject")),
                 client_data_json: text(response.get("clientDataJSON")),
@@ -1864,6 +1842,8 @@ impl SignIn {
                 "minPinLength".into(),
                 reported_min_pin_length(&verdict),
             );
+            record
+                .insert("credProtect".into(), reported_cred_protect(&verdict));
             if truthy(step.get("userHandle")) {
                 record.insert("userHandle".into(), step["userHandle"].clone());
             }
@@ -1980,6 +1960,9 @@ impl SignIn {
                 .filter(|n| n.is_finite()),
             public_key_jwk: known["publicKeyJwk"].clone(),
             allow_insecure: self.webauthn.insecure_algorithms_allowed(),
+            // No key here is an imported U2F one: the import (#1955) is not
+            // ported, and without an AppID it is held to the RP ID.
+            ..AssertionInput::default()
         }) {
             Ok(v) => v,
             Err(e) => return threw(codes::STS_AUTHN_0027, e),
@@ -2129,14 +2112,8 @@ impl SignIn {
         }
         self.stores.mfa.delete(id);
         let passwordless = truthy(step.get("passwordless"));
-        let step_lane = {
-            let l = text(step.get("lane"));
-            if l.is_empty() {
-                "classical".to_string()
-            } else {
-                l
-            }
-        };
+        let step_lane =
+            { lane_or_primary(&text(step.get("lane"))).to_string() };
         if truthy(step.get("postLogin")) {
             self.post_login.note_done(&username, &step["postLogin"]);
             self.facts.audit(&json!({
@@ -2599,7 +2576,7 @@ impl SignIn {
             "failed": if truthy(due.get("failed")) {
                 let e = text(due["failed"].get("error"));
                 if e.is_empty() { "Error".to_string() } else { e } } else { String::new() },
-            "separate": method == "alongside" && self.post_login_lane("alongside") == "classical",
+            "separate": method == "alongside" && self.post_login_lane("alongside") == PRIMARY_LANE,
             "snoozeDays": num(if snooze.is_finite() { snooze } else { 0.0 }),
             "deadline": if deadline.is_finite() && deadline > 0.0 {
                 chrono::DateTime::<chrono::Utc>::from_timestamp_millis(deadline as i64)
@@ -2612,7 +2589,7 @@ impl SignIn {
         if method != "upgrade" && self.webauthn.alongside_classical() {
             "pqc".into()
         } else {
-            "classical".into()
+            PRIMARY_LANE.into()
         }
     }
 

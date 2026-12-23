@@ -1099,15 +1099,26 @@ impl Credentials {
         event: &str,
         hash: Option<&str>,
         previous: Option<&str>,
+        initiating_entity: &str,
     ) {
         if name.is_empty() || password.is_empty() {
             return;
         }
+        // WHO ACTED, AND WHEN (#2236): what the observer derives is a
+        // consequence of this act and is dated and attributed by it. A
+        // verification is always the person's own password; a set says who
+        // made it where its caller knows, and nothing where it does not.
+        let initiator = match initiating_entity {
+            "" if event != "set" => "user",
+            told => told,
+        };
         self.d.observers.password(
             name,
             password,
             &json!({ "event": event, "hash": hash, "retainPreviousMs": 0,
-                     "previousHash": previous }),
+                     "previousHash": previous,
+                     "initiatingEntity": initiator,
+                     "atMs": js::num(self.d.env.now_ms()) }),
         );
     }
 
@@ -1210,6 +1221,7 @@ impl Credentials {
             "rehash",
             Some(&hash),
             Some(stored),
+            "",
         );
         true
     }
@@ -1279,6 +1291,7 @@ impl Credentials {
                 "verified",
                 Some(&stored),
                 None,
+                "",
             );
             self.upgrade_hash(&name, password, &stored);
         }
@@ -1570,7 +1583,14 @@ impl Credentials {
              and CANNOT BE READ BACK.",
             name
         );
-        self.notify_password(&name, password, "set", Some(&hash), None);
+        self.notify_password(
+            &name,
+            password,
+            "set",
+            Some(&hash),
+            None,
+            &js::string_or_empty(opts.get("initiatingEntity")),
+        );
         Ok(Verdict::of(json!({ "ok": true, "username": name,
             "message": format!("The password for {name} is set. It is stored \
                                 as a hash and cannot be shown again.") })))
@@ -2000,13 +2020,11 @@ impl Credentials {
         let realm = self.d.env.realm_id();
         let view = map.in_realm(&realm);
         let now = self.now();
-        for (key, value) in view.entries() {
-            if !js::truthy(&value)
-                || js::number_or_fallback(value.get("expires"), 0.0) < now
-            {
-                view.delete(&key);
-            }
-        }
+        view.retain(|_, value| {
+            let past = !js::truthy(value)
+                || js::number_or_fallback(value.get("expires"), 0.0) < now;
+            !past
+        });
     }
 
     /// `totpOf(username)`: the enrolment with its secret opened, `{
@@ -2363,8 +2381,12 @@ impl Credentials {
                 name
             );
         }
+        // The kind and the hardware evidence (#1955 P4). An imported hardware
+        // token's record is not read here yet, so nothing earns `hwk`: the
+        // answer may understate a token and never overstates an app.
         Verdict::of(json!({ "ok": true, "counter": verdict.value["counter"],
-                            "drift": verdict.value["drift"] }))
+                            "drift": verdict.value["drift"],
+                            "kind": "totp", "hardware": false }))
     }
 
     /// `verifyTotp(username, code, { at, window })`: the code checked for
@@ -2711,11 +2733,10 @@ impl Credentials {
         let realm = self.d.env.realm_id();
         let view = self.d.pending.backup_codes.in_realm(&realm);
         let now = self.now();
-        for (key, record) in view.entries() {
-            if js::number_opt(record.get("expires")) < now {
-                view.delete(&key);
-            }
-        }
+        view.retain(|_, record| {
+            let past = js::number_opt(record.get("expires")) < now;
+            !past
+        });
         for (key, record) in view.entries() {
             if js::string_or_empty(record.get("username")) == name {
                 view.delete(&key);
@@ -2742,11 +2763,10 @@ impl Credentials {
         let realm = self.d.env.realm_id();
         let view = self.d.pending.backup_codes.in_realm(&realm);
         let now = self.now();
-        for (key, record) in view.entries() {
-            if js::number_opt(record.get("expires")) < now {
-                view.delete(&key);
-            }
-        }
+        view.retain(|_, record| {
+            let past = js::number_opt(record.get("expires")) < now;
+            !past
+        });
         view.get(&Credentials::pending_codes_key(handle))
             .filter(|r| {
                 js::string_or_empty(r.get("username")) == trimmed(username)

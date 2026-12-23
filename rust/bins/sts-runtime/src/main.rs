@@ -62,6 +62,8 @@ mod family;
 mod family_gate;
 mod family_policy;
 mod family_scim;
+#[cfg(test)]
+mod family_tests;
 mod identity_funnel;
 mod ldap_listener;
 mod listener;
@@ -74,6 +76,8 @@ mod solo;
 mod stack;
 mod store;
 mod threads;
+#[cfg(test)]
+mod unit_tests;
 
 use std::collections::HashMap;
 use std::sync::Arc;

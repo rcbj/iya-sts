@@ -1120,11 +1120,13 @@ impl SignIn {
                         "expires": num(self.now() + self.mfa_step_ttl_ms()) }),
             );
             let now = self.now();
-            for (k, v) in self.stores.password_change.entries() {
-                if number(v.get("expires")) < now {
-                    self.stores.password_change.delete(&k);
-                }
-            }
+            self.stores
+                .password_change
+                .in_realm(&sts_core::realm::current_id())
+                .retain(|_, v| {
+                    let past = number(v.get("expires")) < now;
+                    !past
+                });
             tracing::info!(
                 "authn: \"{}\" must change their password before this sign-in \
                  continues (pwdReset).",
@@ -1444,11 +1446,13 @@ impl SignIn {
             }
             self.stores.mfa.set(&mfa_id, step);
             let now = self.now();
-            for (k, v) in self.stores.mfa.entries() {
-                if number(v.get("expires")) < now {
-                    self.stores.mfa.delete(&k);
-                }
-            }
+            self.stores
+                .mfa
+                .in_realm(&sts_core::realm::current_id())
+                .retain(|_, v| {
+                    let past = number(v.get("expires")) < now;
+                    !past
+                });
             if factor == "totp" {
                 return self.step_answer(
                     call, "mfa", "totp", &mfa_id, TOTP_PATH, "mfa",
@@ -2621,6 +2625,7 @@ impl SignIn {
                     &name,
                     &password,
                     &json!({ "via": "the forced password change",
+                             "initiatingEntity": "user",
                              "application": application }),
                 )
             })

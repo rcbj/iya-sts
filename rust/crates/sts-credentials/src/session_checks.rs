@@ -23,6 +23,7 @@ use sts_authn::ports::CredentialChecks;
 use crate::credentials::Credentials;
 use crate::js;
 use crate::ports::PasskeyRules;
+use crate::webauthn::policy::lane_or_primary;
 
 /// `passkeyPolicy.RECOVERY_CREDENTIALS`: the credential kinds that are
 /// themselves a recovery door, by the door's name.
@@ -116,7 +117,9 @@ impl CredentialChecks for SessionChecks {
             );
             facts.insert(
                 "lane".into(),
-                json!(js::string_or(credential.get("lane"), "classical")),
+                json!(lane_or_primary(&js::string_or_empty(
+                    credential.get("lane")
+                ))),
             );
         }
         self.rules.refusal_for("sign-in", &Json::Object(facts))

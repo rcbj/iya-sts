@@ -381,9 +381,16 @@ async function rows() {
   ENTRIES.set('person|alicew', { uid: ['alicew'],
                                  mail: ['alicew@example.test'] });
   const target = { kind: 'person', id: 'alicew' };
+  // MADE UNDER A FIXED CLOCK: each expires within hours or days of being
+  // made, and Rust reads this file on any later day by its own clock.
+  const now = Date.now;
+  Date.now = function () {
+    return Date.UTC(2099, 11, 1);
+  };
   const eab = core.createEab({ target: target, createdBy: 'vector' });
   const challenge = core.createScepChallenge({ target: target,
                                                createdBy: 'vector' });
+  Date.now = now;
   const pair = await keyMaterial.generateKeyPair('ec-p256');
   const issued = await core.issue({
     family: 'est', profile: 'tls-client',

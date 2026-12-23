@@ -24,7 +24,7 @@ use sts_authn_api::wiring::DirectoryPorts;
 use sts_core::realm::SettingsEnvironment;
 use sts_credentials::ports::CredentialDirectory as _;
 use sts_store::model::StoredEntry;
-use sts_store::persistence::StoreMode;
+use sts_store::persistence::{LiveDirectory as _, StoreMode};
 
 use super::*;
 
@@ -109,6 +109,7 @@ fn roster() -> (Arc<LiveDir>, RosterRoles) {
     dir.copy.live.replace_realm("default", rows);
     dir.reload();
     let roles = RosterRoles {
+        claims: Arc::new(crate::solo::LocalClaims::default()),
         dir: dir.clone(),
         settings: settings.clone(),
         mode: Arc::new(RegMode {

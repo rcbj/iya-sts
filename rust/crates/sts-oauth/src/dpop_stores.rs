@@ -27,7 +27,9 @@ use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::realm;
 use sts_core::realm_lifecycle::RealmLifecycle;
-use sts_core::realm_store::{RealmMap, Retain, StoreHandles, StoreSpec};
+use sts_core::realm_store::{
+    RealmMap, Reason, Retain, StoreHandles, StoreSpec,
+};
 use sts_core::settings::{keys, Settings};
 
 use crate::dpop::{ProofContext, Seen, IAT_SKEW_SECONDS};
@@ -75,6 +77,9 @@ impl DpopStores {
             handles,
             StoreSpec {
                 retain: Retain::Age,
+                independent: Some(Reason::new(
+                    "a DPoP nonce stands once it has been handed out",
+                )),
                 expires_at: Some(Arc::new(move |value: &Json, _key: &str| {
                     let at = seconds_of(value);
                     let ttl = for_nonces
@@ -91,6 +96,9 @@ impl DpopStores {
             handles,
             StoreSpec {
                 retain: Retain::Age,
+                independent: Some(Reason::new(
+                    "a DPoP proof's jti is spent when it is presented",
+                )),
                 expires_at: Some(Arc::new(move |value: &Json, _key: &str| {
                     let at = seconds_of(value);
                     let skew =

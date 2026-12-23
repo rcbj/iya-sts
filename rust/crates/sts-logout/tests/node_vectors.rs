@@ -187,7 +187,7 @@ impl AuthnPort for Replay {
         self.call("authn", "hintAccount", json!([REQ, hint]));
     }
     fn session_of(&self, _a: &Asked) -> Option<Value> {
-        opt(self.call("authn", "sessionOf", json!([REQ])))
+        opt(self.call("authn", "sessionOf", json!([REQ, false, true])))
     }
     fn signed_in_accounts(&self, _a: &Asked) -> Vec<Value> {
         list(self.call("authn", "signedInAccounts", json!([REQ])))

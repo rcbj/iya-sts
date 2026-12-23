@@ -23,7 +23,7 @@ use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
 use sts_core::realm;
 use sts_core::realm_lifecycle::RealmLifecycle;
-use sts_core::realm_store::{Merge, RealmMap, StoreHandles, StoreSpec};
+use sts_core::realm_store::{Merge, RealmMap, Reason, StoreHandles, StoreSpec};
 
 use crate::core::FAMILIES;
 use crate::ports::Monitor;
@@ -160,6 +160,9 @@ impl EnrollmentMonitor {
         for family in FAMILIES {
             let mut spec = StoreSpec::persisted(&Self::handle_of(family));
             spec.merge = Merge::Own;
+            spec.independent = Some(Reason::new(
+                "a count is of what was asked, whatever became of the request",
+            ));
             stores.insert(*family, RealmMap::new(lifecycle, handles, spec));
         }
         EnrollmentMonitor {

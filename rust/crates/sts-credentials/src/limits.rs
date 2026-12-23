@@ -255,12 +255,17 @@ impl RateLimiter {
         } else {
             codes::STS_HTTP_0017
         };
+        // `said` is the refusal's sentence, for a page that draws it in its
+        // own language (#2006), and `detail` its English.
+        let said = format!(
+            "{detail_lead} Wait {} seconds and try again.",
+            js::number_text(retry)
+        );
         Verdict::coded(
             code,
             json!({ "ok": false, "kind": kind, "limit": js::num(limit),
-                "retryAfterS": js::num(retry),
-                "detail": format!("{detail_lead} Wait {} seconds and try \
-                                   again.", js::number_text(retry)) }),
+                "retryAfterS": js::num(retry), "detail": said,
+                "said": said }),
         )
     }
 

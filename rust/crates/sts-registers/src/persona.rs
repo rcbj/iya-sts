@@ -41,6 +41,8 @@ use serde_json::{json, Map, Value};
 use sts_core::errors::{codes, ErrorCode};
 pub use sts_directory::funnel::plain_identity_key;
 
+use crate::js;
+
 const TEXT: &str = include_str!("../tables/people.json");
 
 /// One place: a locality, its region, its country and the SHAPE of that
@@ -337,15 +339,25 @@ pub fn check_create_values(name: &str, values: &[String]) -> Option<Value> {
         .find(|r| r.name.to_lowercase() == name.to_lowercase())?;
     if !row.multi && values.len() > 1 {
         return Some(json!({ "error": format!(
-            "{} holds one value, and {} were given.", row.name, values.len()) }));
+            "{} holds one value, and {} were given.", row.name, values.len()),
+            "reason": { "key": "several", "params": {
+                "name": row.name, "count": values.len().to_string() } } }));
     }
     let mut out: Vec<String> = Vec::new();
     for one in values {
         let value = match normalised(t, row, one) {
             Ok(v) => v,
-            Err(e) => {
+            Err((why, e)) => {
+                let key = match why {
+                    "format" => format!("format.{}", row.format),
+                    other => other.to_string(),
+                };
                 return Some(json!({ "error": format!(
-                    "The value for {} {}.", row.name, e) }));
+                    "The value for {} {}.", row.name, e),
+                    "reason": { "key": key, "params": {
+                        "name": row.name,
+                        "length": js::len_utf16(js::trim(one)).to_string(),
+                        "max": t.max_value_length.to_string() } } }));
             }
         };
         if let Some(choices) = &row.choices {
@@ -353,7 +365,11 @@ pub fn check_create_values(name: &str, values: &[String]) -> Option<Value> {
             // realm whose policy kinds name no person (the export's).
             if !value.is_empty() && !choices.contains(&value) {
                 return Some(json!({ "error": format!(
-                    "\"{value}\" is not one of {}.", choices.join(", ")) }));
+                    "\"{value}\" is not one of {}.", choices.join(", ")),
+                    "reason": { "key": "policy", "params": {
+                        "name": row.name,
+                        "value": js::slice_utf16(&value, 80),
+                        "choices": choices.join(", ") } } }));
             }
         }
         if !value.is_empty()
@@ -366,29 +382,37 @@ pub fn check_create_values(name: &str, values: &[String]) -> Option<Value> {
 }
 
 // `normalised(row, raw)`: its length counted in UTF-16 code units, as
-// `value.length` counts it.
+// `value.length` counts it. A refusal is its catalog key (`tooLong`,
+// `control`, `format`) and the English.
 fn normalised(
     t: &Tables,
     row: &EditableRow,
     raw: &str,
-) -> Result<String, String> {
+) -> Result<String, (&'static str, String)> {
     let value = raw.trim();
     let units = value.encode_utf16().count();
     if units > t.max_value_length {
-        return Err(format!(
-            "is {units} characters long, and a value here may be at most {}",
-            t.max_value_length
+        return Err((
+            "tooLong",
+            format!(
+                "is {units} characters long, and a value here may be at \
+                 most {}",
+                t.max_value_length
+            ),
         ));
     }
     let Some(shapes) = SHAPES.as_ref() else {
         return Ok(value.to_string());
     };
     if shapes.control.is_match(value) {
-        return Err("contains a control character (a line break, a tab); \
-                    a multi-line postal address separates its lines with $"
-            .to_string());
+        return Err((
+            "control",
+            "contains a control character (a line break, a tab); a \
+             multi-line postal address separates its lines with $"
+                .to_string(),
+        ));
     }
-    shaped(t, shapes, &row.format, value)
+    shaped(t, shapes, &row.format, value).map_err(|why| ("format", why))
 }
 
 // `shaped(format, value, alpha3)`.
@@ -419,7 +443,9 @@ fn shaped(
             ok(known, code)
         }
         "date" => {
-            let digits: Vec<&str> = if value.len() == 10
+            let digits: Vec<&str> = if !value.is_ascii() {
+                Vec::new()
+            } else if value.len() == 10
                 && value.as_bytes()[4] == b'-'
                 && value.as_bytes()[7] == b'-'
             {

@@ -6621,6 +6621,12 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: realmLifecycleVectors },
                  { file: 'http-node.json', build: httpVectors },
                  { file: 'keystore-node.json', build: keystoreVectors },
+                 // The secret settings of a store (#444, phase 2c).
+                 { file: 'sealed-settings-node.json',
+                   build: function () {
+                     return require('./sealed-settings-vectors.js')
+                       .build(ROOT, OUT);
+                   } },
                  // The XACML engine's: tests/tools/xacml-vectors.js.
                  { file: 'xacml-node.json',
                    build: function () {
@@ -6770,6 +6776,13 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./ssf-vectors.js').build(ROOT);
                    } },
+                 // Its token encryption (#2981):
+                 // tests/tools/wsfed-encryption-vectors.js.
+                 { file: 'wsfed-encryption-node.json',
+                   build: function () {
+                     return require('./wsfed-encryption-vectors.js')
+                       .build(ROOT);
+                   } },
                  // The token exchange's types, the `act` chain and who
                  // may act for whom (#444 phase 5, the `oauth8` slice):
                  // tests/tools/oauth8-vectors.js.
@@ -6802,6 +6815,14 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                  { file: 'kms-node.json',
                    build: function () {
                      return require('./kms-vectors.js').build(ROOT);
+                   } },
+                 // Which certificates are trusted, for what: the
+                 // validation door, the truststores and revocation at
+                 // outside authorities (#444, phase 4, the `trust` slice):
+                 // tests/tools/trust-vectors.js.
+                 { file: 'trust-node.json',
+                   build: function () {
+                     return require('./trust-vectors.js').build(ROOT);
                    } },
                  // `/authn-api` and the sign-in shells (#444, phase 5,
                  // sts-authn-api): tests/tools/authn-api-vectors.js.

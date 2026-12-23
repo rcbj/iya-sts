@@ -360,7 +360,11 @@ impl MailFactor {
             "failure-limit",
             &format!("{n} consecutive failures, the limit"),
         );
-        self.ports.write_flag(username, "stsMailFactorFailures", "");
+        // THE COUNT STAYS AT THE LIMIT (#1590): a rollback that puts the
+        // opt-in back leaves a count at the limit, so the next wrong code
+        // turns the factor off again rather than starting a fresh hundred.
+        // Opting in again is what resets it.
+        self.ports.write_flag(username, "stsMailFactorFailures", &n);
         self.ports.credential_compromised(&json!({ "username": username,
             "credentialType": EMAIL_OTP_CREDENTIAL_TYPE, "initiatingEntity": "system",
             "mailed": true, "via": "authn",
