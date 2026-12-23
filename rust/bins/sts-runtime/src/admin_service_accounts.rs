@@ -25,7 +25,7 @@ use sts_registers::service_accounts::ServiceAccountRegister;
 
 use super::views::text_of;
 use super::LiveDir;
-use crate::family_policy::SignInPolicies;
+use crate::family_policy::PersonAttributes;
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// The profile a realm's rotation settings are read from.
@@ -99,7 +99,7 @@ impl ConsoleServiceAccounts {
             return Json::Null;
         }
         let name = facts["username"].as_str().unwrap_or(key).to_string();
-        let policies = SignInPolicies::new(
+        let policies = PersonAttributes::new(
             self.dir.clone(),
             self.settings.clone(),
             self.mode.clone(),
@@ -177,7 +177,7 @@ impl ConsoleServiceAccounts {
             let facts = self.accounts.of(one);
             return json!({ "found": !facts.is_null(), "account": facts });
         }
-        let policies = SignInPolicies::new(
+        let policies = PersonAttributes::new(
             self.dir.clone(),
             self.settings.clone(),
             self.mode.clone(),
