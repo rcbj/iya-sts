@@ -16,8 +16,9 @@
 //
 // Two kinds of row:
 //
-//   d:<vendor>/<serial>   the DEVICE. Matched by serial and maker (or
-//                         AAGUID), as the token register matches one
+//   d:<serial>            the DEVICES of one serial number, one for each
+//                         spelling of a maker. Matched by maker (or AAGUID),
+//                         as the token register matches one
 //                         (`hardware_tokens.HardwareTokens.makerOf()`).
 //   k:<identity>          a KEY that was on it, so the same key is refused
 //                         wherever it is offered, with or without evidence
@@ -52,8 +53,20 @@
 // **A STORE THAT CANNOT BE READ REFUSES** (STS-HWTOKEN-0019): not knowing
 // whether a device was stolen is not knowing that it was not. The store is
 // STRICT for it (`realms.map()`): an on-demand store otherwise answers a read
-// that failed as "absent", which here would let the device in, and remembers
-// an absence, which would hide a report another node just committed.
+// that failed as "absent", which here would let the device in.
+//
+// **IT IS KEY-RESIDENT, SO "NOT BLOCKED" READS NOTHING.** Every sign-in with
+// a passkey, a certificate or a code token asks, and almost every answer is
+// no. As `admin_stats.revokedJtis` does, each process holds the key digest
+// of every row and no bodies, so no is answered from memory: no read of the
+// store holds the event loop, and a store that has stalled stops nobody
+// whose device was never reported. Only a key that IS here is read, once in
+// each process, and then held. That is why a device is asked for by its
+// serial alone, a key, and not through an index. The cost is one digest for
+// each row in each process, and the rows grow with reports, not sign-ins. A
+// report made in another process is known here when its change is applied,
+// as a revocation is; `hardware_tokens.ts`'s entries job retires what a
+// registration slipped in before that.
 //
 // **TWO NODES' WRITES OF ONE DEVICE ARE MERGED** (`mergeRow`), by the loss
 // they are about: `at` is the instant of the loss on the token's record, so
@@ -80,20 +93,12 @@ const REASONS = ['lost', 'stolen'];
 
 const blocks = realms.map({
   persist: 'hardware_tokens.blocks',
-  onDemand: { maxEntries: HELD, strict: true },
+  onDemand: { maxEntries: HELD, keysResident: true, strict: true },
   // Two nodes' writes of one device (header).
   mergeRow: function (mine: Json, theirs: Json): Json {
     return DeviceBlocks.mergeRow(mine, theirs);
   },
-  mergeOnApply: true,
-  // A hot path (every row a flush writes): no Entering/Leaving pair.
-  indexBy: function (row: Json): string[] {
-    return row && row.serial ? ['s:' + String(row.serial)] : [];
-  },
-  sortBy: function (row: Json): number | null {
-    const at = row ? Date.parse(String(row.at || '')) : NaN;
-    return at > 0 ? at : null;
-  }
+  mergeOnApply: true
 });
 
 cacheRegistry.register({
@@ -120,8 +125,11 @@ cacheRegistry.register({
   entries: function (): unknown[] {
     return cacheRegistry.realmMapRows(realms, blocks,
       function (row: Json, key: unknown): object {
-        return { key: String(key) + ' (' + String((row && row.status) ||
-                      '?') + ')', basis: 'none' };
+        const states = row && row.devices
+          ? row.devices.map(function (one: Json) {
+            return one.vendor + ' ' + one.status;
+          }).join(', ') : String((row && row.status) || '?');
+        return { key: String(key) + ' (' + states + ')', basis: 'none' };
       });
   }
 });
@@ -331,7 +339,7 @@ class DeviceBlocks {
     return code === 'STS-HWTOKEN-0018' || code === 'STS-HWTOKEN-0019';
   }
 
-  // The blocked device this question names, by one indexed question.
+  // The blocked device this question names, by its serial's row.
   private deviceRow(q: BlockQuestion): Json {
     const { log } = this.deps;
     log.debug("Entering DeviceBlocks.deviceRow().");
@@ -343,17 +351,13 @@ class DeviceBlocks {
     const maker = this.deps.makerOf(q.vendor);
     const model = String(q.aaguid || '').toLowerCase();
     const named = /[1-9a-f]/.test(model);
-    let out: Json = null;
-    for (const key of blocks.lookup('s:' + serial)) {
-      const row = blocks.get(key);
-      if (row && row.status === 'blocked' && String(row.serial) === serial &&
-          (row.vendor === q.vendor ||
-           (maker && this.deps.makerOf(row.vendor) === maker) ||
-           (named && (row.aaguids || []).indexOf(model) >= 0))) {
-        out = row;
-        break;
-      }
-    }
+    const row = blocks.get('d:' + serial);
+    const out = ((row && row.devices) || []).filter((one: Json) => {
+      return one.status === 'blocked' &&
+        (one.vendor === q.vendor ||
+         (maker && this.deps.makerOf(one.vendor) === maker) ||
+         (named && (one.aaguids || []).indexOf(model) >= 0));
+    })[0] || null;
     log.debug("Leaving DeviceBlocks.deviceRow(). " + !!out);
     return out;
   }
@@ -376,11 +380,11 @@ class DeviceBlocks {
     const reason = REASONS.indexOf(String(s.reason)) >= 0
       ? String(s.reason) : 'lost';
     if (s.serial) {
-      this.writeDevice(String(s.vendor || ''), String(s.serial), {
-        vendor: String(s.vendor || ''), serial: String(s.serial),
+      this.writeDevices(String(s.serial), [{
+        vendor: String(s.vendor || ''),
         aaguids: (s.aaguids || []).map(function (one: unknown) {
           return String(one).toLowerCase();
-        }), reason: reason, status: 'blocked', at: at });
+        }), reason: reason, status: 'blocked', at: at }]);
     }
     (s.keys || []).forEach(function (one: string) {
       blocks.set('k:' + one, { reason: reason, status: 'blocked', at: at });
@@ -389,24 +393,23 @@ class DeviceBlocks {
               " key(s).");
   }
 
-  // One device's row, merged with the one there. The index question reads the
-  // store's own row first; a store that cannot be read does not stop a
-  // REPORT, whose row is then merged where it is written.
-  private writeDevice(vendor: string, serial: string, row: Json): void {
+  // One serial's row, merged with the one there. A store that cannot be read
+  // does not stop a REPORT: its row is merged where it is written.
+  private writeDevices(serial: string, devices: Json[]): void {
     const { log } = this.deps;
-    log.debug("Entering DeviceBlocks.writeDevice().");
-    const key = 'd:' + vendor + '/' + serial;
+    log.debug("Entering DeviceBlocks.writeDevices().");
+    const key = 'd:' + serial;
+    const row = { serial: serial, devices: devices };
     let held: Json = null;
     try {
-      blocks.lookup('s:' + serial);
       held = blocks.get(key) || null;
     } catch (e) {
-      log.debug("Caught in DeviceBlocks.writeDevice(): " +
+      log.debug("Caught in DeviceBlocks.writeDevices(): " +
                 ((e && e.message) || e));
       held = blocks.peek(key) || null;
     }
-    blocks.set(key, held ? DeviceBlocks.mergeRow(row, held) : row);
-    log.debug("Leaving DeviceBlocks.writeDevice().");
+    blocks.set(key, DeviceBlocks.mergeRow(row, held));
+    log.debug("Leaving DeviceBlocks.writeDevices().");
   }
 
   // HOT PATH: every row a flush writes, so no Entering/Leaving pair.
@@ -425,17 +428,24 @@ class DeviceBlocks {
     }
     const rank = function (row: Json): string {
       return String(row.at || '') + (row.status === 'released' ? '1' : '0') +
-        String(row.releasedAt || '') + JSON.stringify([row.vendor || '',
-                                                       row.reason || '']);
+        String(row.releasedAt || '') + String(row.reason || '');
     };
-    const later = rank(mine) >= rank(theirs) ? mine : theirs;
-    const other = later === mine ? theirs : mine;
-    if (!later.serial) {
-      return later;
+    if (!mine.devices || !theirs.devices) {
+      return rank(mine) >= rank(theirs) ? mine : theirs;
     }
-    return Object.assign({}, later, {
-      aaguids: Array.from(new Set((later.aaguids || [])
-        .concat(other.aaguids || []))).sort() });
+    const byVendor = new Map<string, Json>();
+    mine.devices.concat(theirs.devices).forEach(function (one: Json) {
+      const held = byVendor.get(one.vendor);
+      const later = !held || rank(one) >= rank(held) ? one : held;
+      byVendor.set(one.vendor, Object.assign({}, later, {
+        aaguids: Array.from(new Set((one.aaguids || [])
+          .concat((held && held.aaguids) || []))).sort() }));
+    });
+    return { serial: mine.serial,
+             devices: Array.from(byVendor.keys()).sort()
+               .map(function (vendor) {
+                 return byVendor.get(vendor);
+               }) };
   }
 
   /**
@@ -456,23 +466,24 @@ class DeviceBlocks {
     // earlier release filed its credentials as two records (#3146), and
     // releasing one of them would leave it refused.
     const maker = this.deps.makerOf(vendor);
-    let released = 0;
-    for (const key of blocks.lookup('s:' + serial)) {
-      const row = blocks.get(key);
+    const now = new Date(this.deps.now()).toISOString();
+    const row = blocks.get('d:' + serial);
+    const freed: Json[] = ((row && row.devices) || []).filter((one: Json) => {
       // Not one blocked for a LATER loss, which this release is not about.
-      if (row && row.status === 'blocked' && String(row.serial) === serial &&
-          (!at || String(row.at || '') <= at) &&
-          (row.vendor === vendor ||
-           (maker && this.deps.makerOf(row.vendor) === maker))) {
-        blocks.set(key, Object.assign({}, row, { status: 'released',
-          releasedAt: new Date(this.deps.now()).toISOString() }));
-        released += 1;
-      }
-    }
+      return one.status === 'blocked' &&
+        (!at || String(one.at || '') <= at) &&
+        (one.vendor === vendor ||
+         (maker && this.deps.makerOf(one.vendor) === maker));
+    }).map(function (one: Json): Json {
+      return Object.assign({}, one, { status: 'released', releasedAt: now });
+    });
+    const released = freed.length;
     if (at) {
-      this.writeDevice(vendor, serial, { vendor: vendor, serial: serial,
-        aaguids: [], reason: 'lost', status: 'released', at: at,
-        releasedAt: new Date(this.deps.now()).toISOString() });
+      freed.push({ vendor: vendor, aaguids: [], reason: 'lost',
+                   status: 'released', at: at, releasedAt: now });
+    }
+    if (freed.length) {
+      this.writeDevices(serial, freed);
     }
     log.debug("Leaving DeviceBlocks.release(). " + released);
     return released > 0;

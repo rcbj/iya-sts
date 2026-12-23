@@ -4625,7 +4625,21 @@ class Credentials {
       const since = require('./device_blocks').DeviceBlocks.isRefusal(noted)
         ? noted : Credentials.lostDeviceRefusal(record);
       if (since) {
+        // Nobody is told of it: the notices are the doors', for a key that
+        // was added, and `removeKey()` sends none.
         this.removeKey(name, record.credentialId, { lost: true });
+        if (upgrading) {
+          // The passkey it was to replace, or that was marked as upgraded,
+          // is as it was.
+          const rest = this.keysOf(name).filter(function (one) {
+            return String(one.credentialId) !==
+                   String(upgrading.credentialId);
+          });
+          directory.replaceWebauthn(name, rest.concat([upgrading])
+            .map(function (one) {
+              return JSON.stringify(one);
+            }));
+        }
         log.debug("Leaving Credentials.addKey(). Blocked since.");
         return since;
       }
@@ -7289,6 +7303,51 @@ class Credentials {
 
   // Everything decided against the entry, before the store: totpPrepare()'s
   // shape.
+  // -------------------------------------------------------------------------
+  // THE CODE CREDENTIAL AN IMPORTED TOKEN IS ABOUT TO REPLACE (#3147). A
+  // person holds one of each kind, so an install writes over the one they
+  // had; an assignment refused after the install puts it back.
+  // -------------------------------------------------------------------------
+  /**
+   * Takes a copy of a person's one-time code credential of one kind.
+   *
+   * @param username - the person
+   * @param kind - `totp`, `hotp` or `yubico-otp`
+   * @returns a function that puts it back as it was, or removes what is
+   *   there when there was none; it answers whether it could
+   */
+  codeCredentialCopy(username, kind) {
+    const { log } = this.deps;
+    const directory = this.directory;
+    log.debug("Entering Credentials.codeCredentialCopy(). " + kind);
+    const name = String(username || '').trim();
+    const doors = { totp: ['readTotp', 'writeTotp'],
+                    hotp: ['readHotp', 'writeHotp'],
+                    'yubico-otp': ['readYubi', 'writeYubi'] }[String(kind)];
+    // The stored value, sealed as it is: it is written back and never opened.
+    const raw = directory[doors[0]](name) || null;
+    const prior = kind === 'yubico-otp' ? this.yubiStatusOf(name) : null;
+    log.debug("Leaving Credentials.codeCredentialCopy().");
+    return () => {
+      const now = kind === 'yubico-otp' ? this.yubiStatusOf(name) : null;
+      try {
+        directory[doors[1]](name, raw);
+      } catch (e) {
+        log.debug("Caught in Credentials.codeCredentialCopy(): " +
+                  ((e && e.message) || e));
+        return false;
+      }
+      if (now && now.publicId) {
+        this.yubiStore().dropPublicId(now.publicId, now.id || '');
+      }
+      if (prior && prior.publicId) {
+        this.yubiStore().indexPublicId(prior.publicId, { username: name,
+          credentialId: prior.id || '', serial: prior.serial || '' });
+      }
+      return true;
+    };
+  }
+
   // WHY A CREDENTIAL ON A DEVICE REPORTED LOST OR STOLEN IS REFUSED (#3147),
   // or null: asked where one is registered and where one signs in, since a
   // report that could not retire a credential leaves it on the entry.
@@ -15439,6 +15498,7 @@ export = {
   confirmYubiEnrolment: slot.forward('confirmYubiEnrolment'),
   installImportedYubi: slot.forward('installImportedYubi'),
   removeYubiOtp: slot.forward('removeYubiOtp'),
+  codeCredentialCopy: slot.forward('codeCredentialCopy'),
   verifyYubiOtpAsync: slot.forward('verifyYubiOtpAsync'),
   yubiPasswordSplit: slot.forward('yubiPasswordSplit'),
   spendAssertion: slot.forward('spendAssertion'),

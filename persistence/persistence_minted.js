@@ -4735,18 +4735,13 @@ function indexKeyOf(handle, realmId, value) {
  * @param handle - the store's handle
  * @param realmId - the realm
  * @param value - the index value
- * @param strict - throw what could not be read, as `onDemandRead()` does
  * @returns `[{ key, value }]`, each key the row's name
  */
-function onDemandByIndex(handle, realmId, value, strict) {
+function onDemandByIndex(handle, realmId, value) {
   log.debug("Entering onDemandByIndex(). " + handle);
   const bridge = onDemandBridge();
   const digest = indexKeyOf(handle, realmId, value);
   if (!bridge || !digest) {
-    if (strict) {
-      log.debug("Leaving onDemandByIndex(). No bridge or key; thrown.");
-      throw unreadable(handle, 'there is no bridge to the store, or no key');
-    }
     log.debug("Leaving onDemandByIndex(). No bridge or key.");
     return [];
   }
@@ -4757,18 +4752,10 @@ function onDemandByIndex(handle, realmId, value, strict) {
     log.error(errorCodes.tag('STS-STORE-0084') + 'persistence: an on-demand "' +
               handle + '" index could not be read: ' +
               ((e && e.message) || e));
-    if (strict) {
-      log.debug("Leaving onDemandByIndex(). Failed; thrown.");
-      throw unreadable(handle, (e && e.message) || e);
-    }
     log.debug("Leaving onDemandByIndex(). Failed.");
     return [];
   }
   const out = openedRows(handle, rows, false);
-  if (strict && out.length !== rows.length) {
-    log.debug("Leaving onDemandByIndex(). Unopened; thrown.");
-    throw unreadable(handle, 'a row will not open');
-  }
   log.debug("Leaving onDemandByIndex(). " + out.length + " row(s).");
   return out;
 }

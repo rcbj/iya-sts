@@ -3266,15 +3266,41 @@ class CertEnrollment {
         : blocks.refusalFor({ vendor: 'yubico',
                               serial: String(piv.facts.serial || '') });
       if (since) {
-        const undone = await self.revokeEnrolled(record.serialHex,
-          'keyCompromise', asked.principal ? String(asked.principal.id) : '',
-          { quiet: true });
+        const by = asked.principal ? String(asked.principal.id) : '';
+        const known = errorCodes.codeOf(since) === 'STS-HWTOKEN-0018';
+        const keys = blocks.DeviceBlocks.certificateKeys(
+          issued.certificatePem);
+        // ITS KEY IS BLOCKED FIRST where the device is known to be lost, so
+        // the sign-in doors refuse it whether or not the revocation works.
+        if (known) {
+          blocks.block({ reason: 'lost', keys: keys });
+        }
+        let undone: any = null;
+        try {
+          undone = await self.revokeEnrolled(record.serialHex,
+            // Not a compromise where nobody has said the device is lost.
+            known ? 'keyCompromise' : 'cessationOfOperation', by,
+            { quiet: true });
+        } catch (e) {
+          log.debug("Caught in CertEnrollment.issue(): " +
+                    ((e && e.message) || e));
+          undone = { ok: false, errors: [String((e && e.message) || e)] };
+        }
         if (!undone || !undone.ok) {
-          log.error(errorCodes.tag('STS-HWTOKEN-0023') + 'cert_enrollment: ' +
-                    'the certificate ' + record.serialHex + ' is on a ' +
-                    'device reported lost or stolen while it was being ' +
-                    'issued, and could NOT be revoked (' +
-                    String((undone && undone.why) || 'no answer') + ').');
+          if (!known) {
+            blocks.block({ reason: 'lost', keys: keys });
+          }
+          audit.record({
+            category: 'protocol', action: 'enrollment.revoke',
+            protocol: FAMILY_LABELS[family], outcome: 'failure',
+            errorCode: 'STS-HWTOKEN-0023', actor: by,
+            target: self.entryUri(resolved.entry),
+            summary: 'a certificate refused after it was issued could NOT ' +
+                     'be revoked, so it is still valid: ' +
+                     String(((undone && undone.errors) || [])[0] ||
+                            'no answer').slice(0, 300),
+            detail: { serialHex: record.serialHex, family: family }
+          });
         }
         log.debug("Leaving CertEnrollment.issue(). Blocked since.");
         return auditRefusal(since);

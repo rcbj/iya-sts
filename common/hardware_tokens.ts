@@ -2051,11 +2051,13 @@ class HardwareTokens {
       released: { at: now, by: actor, via: String(s.via || ''),
                   reason: why } });
     next.updatedAt = now;
-    // THE RECORD FIRST: a failure between the two leaves the device
-    // refused, never released with nobody's name on it.
-    this.put(key, next, record);
+    // THE BLOCK FIRST: a failure between the two leaves the record saying
+    // lost, which refuses the device at a registration on its own
+    // (`blockedRefusal()`), and the unblock can be made again. The other way
+    // round the record would say unblocked while the block still refused.
     this.deps.loadBlocks().release(String(record.vendor),
       String(record.serial), String((record.lost || {}).at || ''));
+    this.put(key, next, record);
     // And every other record of the device (#3146), or one of them would go
     // on refusing it.
     for (const other of await this.siblingsOf(key, record)) {
@@ -2066,9 +2068,9 @@ class HardwareTokens {
         freed.lost = Object.assign({}, freed.lost,
                                    { released: next.lost.released });
         freed.updatedAt = now;
-        this.put(other, freed, held);
         this.deps.loadBlocks().release(String(held.vendor),
           String(held.serial), String((held.lost || {}).at || ''));
+        this.put(other, freed, held);
       }
     }
     this.recordAudit('hardware-token.unblock', actor,

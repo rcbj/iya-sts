@@ -14893,9 +14893,11 @@ this directory has to know beside it:
   lasts until that job's next run. **A register that cannot be read refuses
   (STS-HWTOKEN-0019), which needs the store to be `strict`** (`realms.map()`'s
   `onDemand.strict`): an ordinary on-demand store answers a failed read as
-  absent and remembers an absence for a minute, and until #3161's review this
-  one did, so a database stall let every blocked device in
-  (`tests/device_blocks_store.js`). Two nodes' writes of one device merge by
+  absent, and until #3161's review this one did, so a database stall let
+  every blocked device in (`tests/device_blocks_store.js`). **It is also
+  key-resident, so "not blocked", nearly every answer at a sign-in, reads
+  nothing**: a new question asked of it must be by key, never by an index.
+  Two nodes' writes of one device merge by
   the instant of the loss (`at`), so a release ends that loss and no later
   one. A report retires EVERY holder's
   credentials and names only the reporter's (0010 is no longer raised).

@@ -7287,7 +7287,10 @@ function cardAuthRefusalOf(cert) {
       (cert && cert.raw) || undefined);
   } catch (e) {
     log.debug('Caught in cardAuthRefusalOf(): ' + ((e && e.message) || e));
-    refusal = null;
+    // Not asked is not "allowed": the same question holds a card reported
+    // lost or stolen (#3147), so a check that failed refuses.
+    refusal = errorCodes.mark({ why: 'Whether this certificate may sign in ' +
+      'could not be checked. Try again.' }, 'STS-HWTOKEN-0019');
   }
   log.debug('Leaving cardAuthRefusalOf().');
   return refusal ? { why: String(refusal.why || ''),

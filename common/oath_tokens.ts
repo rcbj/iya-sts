@@ -639,6 +639,8 @@ class OathTokens {
       return this.refuse('STS-OATH-0041', 'Token ' + key + ' was assigned ' +
         'by another request just now, so it cannot be assigned.');
     }
+    const putBack = this.deps.loadCredentials().codeCredentialCopy(
+      username, row.kind);
     const installed = await this.deps.loadCredentials().installImportedOath(
       username, { key: key, kind: row.kind, secret: secret,
                   algorithm: row.algorithm, digits: row.digits,
@@ -672,12 +674,12 @@ class OathTokens {
       : blocks.refusalFor({ vendor: row.vendor, serial: row.serial });
     if (since) {
       // REPORTED LOST WHILE IT WAS BEING ASSIGNED (#3147): taken back off
-      // the person, and the row left unassigned for when it is unblocked.
-      const credentials = this.deps.loadCredentials();
-      if (row.kind === 'hotp') {
-        credentials.removeHotp(username, { lost: true });
-      } else {
-        credentials.removeTotp(username);
+      // the person, who has what they had before, and the row left
+      // unassigned for when it is unblocked.
+      if (!putBack()) {
+        log.error(this.deps.errorCodes.tag('STS-OATH-0011') + 'oath tokens: ' +
+                  'the refused token ' + key + ' could not be taken back ' +
+                  'off ' + username + '. Its device refuses it at a sign-in.');
       }
       await this.deps.loadClaims().release(taken.handle);
       log.debug("Leaving OathTokens.assign(). Blocked since.");

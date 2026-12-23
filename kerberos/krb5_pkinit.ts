@@ -300,8 +300,11 @@ class Krb5Pkinit {
         } catch (e) {
           helpers.log.debug('Caught in hardwareEvidence(): ' +
                             ((e && e.message) || e));
-          // Not enrolled here, or no register to ask: not this rule's.
-          cardAuth = '';
+          // Not asked is not "allowed": the same question holds a card
+          // reported lost or stolen (#3147), so a check that failed refuses.
+          cardAuth = 'whether this certificate may sign in could not be ' +
+                     'checked';
+          cardAuthCode = 'STS-HWTOKEN-0019';
         }
         try {
           const tokens = require('../common/hardware_tokens');

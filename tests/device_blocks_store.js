@@ -14,15 +14,17 @@
 // (`persistence_minted.js`'s `onDemandRead()` and `onDemandByIndex()`), with
 // a stand-in for the connection beneath them, which this test makes fail:
 //
-//   S1. a key and a device the store does not hold are not refused;
-//   S2. a read that FAILS refuses, for a key and for a device
+//   S1. a key and a device nobody reported are not refused, and NOTHING IS
+//       READ to say so, with the store stalled or not;
+//   S2. a reported one whose read FAILS is refused, a key and a device
 //       (STS-HWTOKEN-0019), and so do the sign-in doors that ask;
 //   S3. a row that will not open refuses, and so does having no connection;
-//   S4. the failure over, the answer is the store's again;
-//   S5. a report ANOTHER NODE has just written refuses at the next question,
-//       though this process had asked and been told no;
-//   S6. and a device this process holds as released is refused once another
-//       node reports it again;
+//   S4. the failure over, the answer is the store's: blocked, read once and
+//       then held;
+//   S5. a report ANOTHER NODE wrote refuses once its key arrives here,
+//       though this process had been told no;
+//   S6. a device released is not refused, and is again once another node
+//       reports it again;
 //   S7. an ordinary on-demand store still answers absent for a failed read.
 //
 // In a child process: it installs a reader for the whole process.
@@ -96,36 +98,36 @@ function child() {
         return handle === HANDLE || handle === 'test.dbs.plain';
       },
       read: minted.onDemandRead, byIndex: minted.onDemandByIndex,
+      digestOf: minted.keyColumnOf,
       journalled: function () {
         return false;
       }
     });
 
-    // The store: rows by name, what one is filed under, and how it fails.
+    // The store: rows by name, how it fails, and what was asked of it. A
+    // row another node writes arrives here as its key's digest.
     const stored = new Map();
     let failing = false;
     let spoiled = false;
-    const body = function (row) {
-      return spoiled ? 'not a sealed body'
-        : keystore.seal(JSON.stringify(row), 'minted-rows');
+    let reads = 0;
+    const handle = realms.handleFor(HANDLE);
+    const arrives = function (key, row) {
+      stored.set(key, row);
+      handle.residentAdd('default', minted.keyColumnOf(HANDLE, 'default',
+                                                       key));
     };
     const bridge = {
       query: function (name, args) {
+        reads += 1;
         if (failing) {
           throw new Error('the store did not answer in time');
         }
-        if (name === 'minted.read') {
-          const hit = Array.from(stored.keys()).filter(function (key) {
-            return minted.keyColumnOf(HANDLE, 'default', key) === args[2];
-          })[0];
-          return hit ? { body: body(stored.get(hit)) } : null;
-        }
-        // One device is in this store, so every index question is its.
-        return Array.from(stored.keys()).filter(function (key) {
-          return key.indexOf('d:') === 0;
-        }).map(function (key) {
-          return { key: key, keySealed: '', body: body(stored.get(key)) };
-        });
+        const hit = Array.from(stored.keys()).filter(function (key) {
+          return minted.keyColumnOf(HANDLE, 'default', key) === args[2];
+        })[0];
+        return hit ? { body: spoiled ? 'not a sealed body'
+          : keystore.seal(JSON.stringify(stored.get(hit)), 'minted-rows') }
+          : null;
       }
     };
     minted.setDemandBridge(bridge);
@@ -144,33 +146,39 @@ function child() {
     const UNREAD = 'STS-HWTOKEN-0019';
     const BLOCKED = 'STS-HWTOKEN-0018';
 
-    note(askKey('one') === '' && askDevice() === '',
-         'S1. a key and a device the store does not hold are not refused',
-         askKey('one') + ' ' + askDevice());
-
+    const before = [askKey('one'), askDevice()];
     failing = true;
-    note(askKey('one') === UNREAD && askKey('two') === UNREAD &&
-         askDevice() === UNREAD,
-         'S2. A READ THAT FAILS REFUSES, for a key asked about before, for ' +
-         'one that was not, and for a device',
-         [askKey('one'), askKey('two'), askDevice()].join(' '));
-    const pair = nodeCrypto.generateKeyPairSync('ec',
-      { namedCurve: 'prime256v1' });
+    const stalled = [askKey('one'), askDevice()];
+    note(before.concat(stalled).join('') === '' && reads === 0,
+         'S1. NOT BLOCKED IS ANSWERED WITH NO READ, a stalled store or not',
+         before.concat(stalled).join(' ') + ' reads=' + reads);
+
+    const made = Buffer.from((await require(
+      ROOT + '/tests/webauthn_attestation_kit').root('Example Card', 'ec'))
+      .pem.replace(/-----[^-]+-----|\s/g, ''), 'base64');
+    const at = '2026-12-22T10:00:00.000Z';
+    const blockedRow = { status: 'blocked', reason: 'stolen', at: at };
+    const certKey = 'k:' + blocks.DeviceBlocks.certificateKeys(made)[0];
+    const device = { vendor: 'example-keys-ltd', aaguids: [],
+                     reason: 'lost', status: 'blocked', at: at };
+    arrives('k:fido:one', blockedRow);
+    arrives(certKey, blockedRow);
+    arrives('d:S1', { serial: 'S1', devices: [device] });
+    const askCertificate = function () {
+      return code(piv.signInRefusal('01', 'ab', made));
+    };
+    note(askKey('one') === UNREAD && askDevice() === UNREAD &&
+         askKey('two') === '',
+         'S2. A REPORTED KEY OR DEVICE WHOSE READ FAILS IS REFUSED',
+         [askKey('one'), askDevice(), askKey('two')].join(' '));
     note(code(credentials.Credentials.lostDeviceRefusal({
       credentialId: 'one', attestation: null })) === UNREAD &&
-         blocks.DeviceBlocks.spkiKeys(pair.publicKey.export({ type: 'spki',
-           format: 'pem' })).length === 1 &&
-         code(blocks.refusalFor({ keys: blocks.DeviceBlocks.spkiKeys(
-           pair.publicKey.export({ type: 'spki', format: 'pem' })) })) ===
-             UNREAD && typeof piv.signInRefusal === 'function',
-         'S2b. a passkey sign-in and a certificate\'s key are refused by it');
+         askCertificate() === UNREAD,
+         'S2b. at a passkey\'s and a certificate\'s sign-in too',
+         askCertificate());
 
     failing = false;
     spoiled = true;
-    stored.set('k:fido:one', { status: 'blocked', reason: 'lost', at: 'x' });
-    stored.set('d:example-keys-ltd/S1', { vendor: 'example-keys-ltd',
-      serial: 'S1', aaguids: [], reason: 'lost', status: 'blocked',
-      at: '2026-12-22T10:00:00.000Z' });
     const unopened = [askKey('one'), askDevice()];
     minted.setDemandBridge(null);
     const unconnected = [askKey('one'), askDevice()];
@@ -181,27 +189,33 @@ function child() {
          unopened.concat(unconnected).join(' '));
 
     spoiled = false;
-    stored.clear();
-    note(askKey('one') === '' && askDevice() === '',
-         'S4. the failure over, the answer is the store\'s again',
-         askKey('one') + ' ' + askDevice());
+    const recovered = [askKey('one'), askDevice(), askCertificate()];
+    reads = 0;
+    note(recovered.every(function (one) {
+      return one === BLOCKED;
+    }) && askKey('one') === BLOCKED && askDevice() === BLOCKED &&
+         reads === 0,
+         'S4. the failure over, each is blocked, read once and then held',
+         recovered.join(' ') + ' reads=' + reads);
 
-    stored.set('k:fido:one', { status: 'blocked', reason: 'stolen',
-                               at: '2026-12-22T10:00:00.000Z' });
-    note(askKey('one') === BLOCKED,
-         'S5. A REPORT ANOTHER NODE JUST WROTE refuses at the next question, ' +
-         'though this process had been told no', askKey('one'));
+    const told = askKey('three');
+    arrives('k:fido:three', blockedRow);
+    note(told === '' && askKey('three') === BLOCKED,
+         'S5. A REPORT FROM ANOTHER NODE refuses once its key arrives, ' +
+         'though this process had been told no', askKey('three'));
 
-    const device = { vendor: 'example-keys-ltd', serial: 'S1', aaguids: [],
-      reason: 'lost', status: 'released', at: '2026-12-22T10:00:00.000Z',
-      releasedAt: '2026-12-22T11:00:00.000Z' };
-    stored.set('d:example-keys-ltd/S1', device);
+    const change = function (status, when) {
+      const row = { serial: 'S1', devices: [Object.assign({}, device,
+        { status: status, at: when })] };
+      stored.set('d:S1', row);
+      handle.restore('default', 'd:S1', row);
+    };
+    change('released', at);
     const released = askDevice();
-    stored.set('d:example-keys-ltd/S1', Object.assign({}, device, {
-      status: 'blocked', at: '2026-12-22T12:00:00.000Z' }));
+    change('blocked', '2026-12-22T12:00:00.000Z');
     note(released === '' && askDevice() === BLOCKED,
-         'S6. a device this process holds as released is refused once ' +
-         'another node reports it again', released + ' ' + askDevice());
+         'S6. a device released is not refused, and is once another node ' +
+         'reports it again', released + ' ' + askDevice());
 
     failing = true;
     let answer = 'threw';
