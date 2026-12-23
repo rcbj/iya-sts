@@ -956,6 +956,23 @@ class AuthzenSurface {
   }
 
   /**
+   * Counts a decision about an agent (#3028).
+   *
+   * @param evaluation - the question
+   * @param agent - `decideAgent()`'s answer; null is not an agent's
+   */
+  private agentCounted(evaluation: any, agent: any): void {
+    const { log } = this.deps;
+    log.debug("Entering AuthzenSurface.agentCounted().");
+    if (agent) {
+      require('../common/agent_metrics').record(
+        agent.decision === 'permit' ? 'permits' : 'denies',
+        evaluation.subject.id);
+    }
+    log.debug("Leaving AuthzenSurface.agentCounted().");
+  }
+
+  /**
    * The one agent-host id this caller already names, or ''.
    *
    * The id is `hostForClient` of the client id on the caller. None,
@@ -1165,6 +1182,7 @@ class AuthzenSurface {
     // answer. A permit does not grant by itself: the evaluation
     // below still runs. A subject that is not an agent is unchanged.
     const agent = self.decideAgent(evaluation, caller);
+    self.agentCounted(evaluation, agent);
     if (agent && agent.decision !== 'permit') {
       const agentCode = String(errorCodes.codeOf(agent) || '');
       self.deps.loadMonitor().record('authzen', { decision: 'Deny' });
@@ -1462,6 +1480,7 @@ class AuthzenSurface {
     // itself: the binding's answer below still runs. A subject that
     // is not an agent is unchanged.
     const agent = self.decideAgent(evaluation, caller);
+    self.agentCounted(evaluation, agent);
     if (agent && agent.decision !== 'permit') {
       const agentCode = String(errorCodes.codeOf(agent) || '');
       self.deps.loadMonitor().record('authzen', { decision: 'Deny' });

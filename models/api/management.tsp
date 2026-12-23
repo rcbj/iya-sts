@@ -2044,8 +2044,59 @@ namespace IyaSts.Api.Management {
     `artifacts`?: WithHeldHeldHereForgottenEtc5;
     `users`?: WithKnownCapHeldOnlyEtc7;
     `sessions`?: WithFamiliesDistinctSubjects;
-    `signOnSessions`?: WithHeldActiveWindowedEtc5
+    `signOnSessions`?: WithHeldActiveWindowedEtc5;
+    @js(#{
+      `description`:"The realm's agents. Counts of what has been done, kept as the other counters are; they decide nothing."
+    }) `agents`?: AgentMetrics
   }
+
+/** What agents did, in the realm or in one agent host's session. */
+@js(#{`additionalProperties`:false}) @component model `AgentFigures` {
+  @js(#{`description`:"Different agents, each counted once. In the realm the count outlives the agent."}) `unique`: integer;
+  @js(#{`description`:"The most agents present at one time. For a host session, of those registered in it."}) `peakPresent`: integer;
+  @js(#{`description`:"Agents registered."}) `registered`: integer;
+  @js(#{`description`:"Agents revoked or terminated, each once."}) `destroyed`: integer;
+  @js(#{`description`:"Execution sessions opened."}) `sessionsStarted`: integer;
+  @js(#{`description`:"Execution sessions ended."}) `sessionsEnded`: integer;
+  @js(#{`description`:"Delegations with an agent on either side recorded."}) `delegationsRecorded`: integer;
+  @js(#{`description`:"Such delegations revoked."}) `delegationsRevoked`: integer;
+  @js(#{`description`:"Token requests answered with a token for an agent."}) `tokensIssued`: integer;
+  @js(#{`description`:"Token requests about an agent that were refused, its client having been accepted."}) `tokensRefused`: integer;
+  @js(#{`description`:"Times an agent's own client authenticated."}) `authenticated`: integer;
+  @js(#{`description`:"Times it was refused."}) `authenticationsRefused`: integer;
+  @js(#{`description`:"Access evaluations about an agent that its policy permitted. The application's own policy may still have denied one."}) `permits`: integer;
+  @js(#{`description`:"Access evaluations about an agent that were denied for the agent."}) `denies`: integer;
+  @js(#{`description`:"Approvals asked for by an agent."}) `approvalsRequested`: integer;
+  @js(#{`description`:"Approvals spent."}) `approvalsSpent`: integer;
+  @js(#{`description`:"Risk decisions recorded about an agent."}) `riskDecisions`: integer
+}
+
+/** The realm's agents, counted. */
+@js(#{`additionalProperties`:false}) @component model `AgentMetrics` {
+  ...`AgentFigures`;
+  @js(#{`description`:"Agents that have not ended: not revoked, not terminated and not expired."}) `present`: integer;
+  @js(#{`description`:"The sessions of agent hosts, each with its own figures."}) `hostSessions`: AgentHostSessionMetrics
+}
+
+/** The realm's agent host sessions. */
+@js(#{`additionalProperties`:false}) @component model `AgentHostSessionMetrics` {
+  @js(#{`description`:"Sessions still open."}) `live`: integer;
+  @js(#{`description`:"Sessions kept, open or ended."}) `held`: integer;
+  @js(#{`description`:"The newest 200, newest first."}) `rows`: AgentHostSessionFigures[]
+}
+
+/** One agent host's session and what was done in it. */
+@js(#{`additionalProperties`:false}) @component model `AgentHostSessionFigures` {
+  @js(#{`description`:"The session. It is not a credential and opens nothing."}) `id`: string;
+  @js(#{`description`:"The agent host's id."}) `host`: string;
+  @js(#{`description`:"The agent host's display name."}) `hostName`: string;
+  @js(#{`description`:"How the host authenticated: its client authentication method, `device`, `gnap` or `wstrust`."}) `how`: string;
+  @js(#{`description`:"Whether it is still open."}) `live`: boolean;
+  @js(#{`description`:"When it opened."}) `openedAt`: string;
+  @js(#{`description`:"When the host was last issued a token in it."}) `usedAt`: string;
+  @js(#{`description`:"When it ended, or empty."}) `endedAt`: string;
+  ...`AgentFigures`
+}
 
 @js(#{
     `description`:"One live thing: a session, a credential, a relying party, a directory connection, or an artifact that cannot be ended at all.",
@@ -54156,7 +54207,7 @@ op `checkAgentHold`(
   `roles`?: string[];
   @js(#{`description`:"SPIFFE IDs stored on the host. A list. Omitted is none. Validating one does not select an agent."})
   `spiffeIds`?: string[];
-  @js(#{`description`:"The host's OAuth client id. Omitted is none. A client id is not an agent id and is not a session."})
+  @js(#{`description`:"The host's OAuth client id. Omitted is none. One another host has is refused. A client id is not an agent id and is not a session."})
   `clientId`?: string
 }
 
@@ -54338,7 +54389,7 @@ op `openAgentHostSession`(
   #{
     `operationId`:"endAgentHostSession",
     `summary`:"End an agent-host session (#3028)",
-    `description`:"Ends the session `sessionId` on the host named by `host`, or by `id` when `host` is absent. A client id is not that session. The live count decreases by one. The unique count does not, and the ended id stays counted. This does not open a session and does not delete the host.\n\n**Mirrors** `POST /admin/agent-hosts/end-session` on the admin console.",
+    `description`:"Ends the session `sessionId` on the host named by `host`, or by `id` when `host` is absent. A client id is not that session. The live count decreases by one. The unique count does not, and the ended id stays counted. The refresh token and the access tokens the session rests on are revoked. This does not open a session and does not delete the host.\n\n**Mirrors** `POST /admin/agent-hosts/end-session` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The session is ended. `live` on it is false.",`content`:#{`application/json`:#{`schema`:null}}},

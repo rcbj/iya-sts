@@ -593,6 +593,7 @@ class AgentSessions {
       one.endReason = one.endReason || reason;
     }) as SessionRow;
     this.deps.correlation().append(id, 'end', row.endReason);
+    require('./agent_metrics').record('sessionsEnded', row.agentId, id);
     if (reason !== 'terminated') {
       this.audited('agent.session.terminated', row,
         'An execution session ended: ' + reason + '.');
@@ -779,6 +780,7 @@ class AgentSessions {
       endReason: ''
     };
     store.put(row.id, row);
+    require('./agent_metrics').record('sessionsStarted', agentId);
     this.correlate(row, chain);
     const out = { ok: true as const, session: this.view(row) };
     log.debug("Leaving AgentSessions.open().");

@@ -450,6 +450,9 @@ const CELL_MINTED = [
   // sessions are what this cell authenticated, as its other sessions are.
   // What happened in an execution session names whom it was for.
   'agents.evidence', 'agents.hostSessions', 'agents.correlation',
+  // The agents' counters, and which agents each host session has met.
+  'admin_stats.agentCounts', 'admin_stats.agentHostCounts',
+  'admin_stats.agentHostAgents',
   'acme.accountKeys', 'acme.accounts', 'acme.authorizations',
   'acme.certificates', 'acme.orders', 'acme.renewalInfo', 'acme.usedNonces',
   // AuthZEN access requests, the denial record an evaluation_id resolves

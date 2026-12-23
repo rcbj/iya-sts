@@ -1,0 +1,653 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: sts_agent_host_metrics.js
+//
+// ===========================================================================
+// AN AGENT HOST'S SESSIONS AND THE AGENT METRICS (#3028, section 17), OVER
+// HTTP. A gateway registers its agents over /admin-api with a token of its
+// own, as a deployment's does.
+//
+//  1. A body and a refused secret open no session.
+//  2. The host's client authenticates with a secret, with a signed
+//     assertion, and by the device grant, and each opens one.
+//  3. Agents registered, at once, by the host: unique and present rise.
+//  4. Terminated: present is back where it started, unique is not.
+//  5. A known id that authenticates again is not another agent.
+//  6. A client id, a person and another workload are not agents.
+//  7. A second session counts its own, and the first keeps its figures.
+//  8. Ended, a session keeps its figures, the realm its own, and the
+//     host's token no longer works.
+//  9. Reading the figures changes none and issues nothing, and what was
+//     refused before them is refused after.
+// 10. In the portal an owner, or a member of an owning group, configures the
+//     host; an operator changes nothing; the last owner stays; a stranger
+//     finds no host.
+//
+// `local: true`: the register and the page are ours. The realm is removed.
+// ===========================================================================
+
+const assert = require('assert');
+const crypto = require('crypto');
+const HttpStatus = require('../../common/http_status');
+const kit = require('./agent_job_kit.js');
+const chain = require('./token_exchange_chain_kit.js');
+const portalSignin = require('./portal_signin.js');
+const registry = require('./sts_applications.js');
+
+let appconfig;
+let appconfigProblem = null;
+try {
+  appconfig = require(process.env.CONFIG_FILE);
+} catch (e) {
+  // The launchers always set CONFIG_FILE; a hand run without one still loads.
+  appconfigProblem = e;
+  appconfig = {};
+}
+
+const log = require('bunyan').createLogger({ name: 'sts_agent_host_metrics',
+  level: (appconfig && appconfig.LOG_LEVEL) || 'info' });
+if (appconfigProblem) {
+  log.debug('CONFIG_FILE could not be read, so the configuration is ' +
+    'empty: ' + appconfigProblem.message);
+}
+
+const ROOT = chain.serviceBase();
+const STAMP = kit.stamp();
+const REALM = ('agm' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 30);
+const BASE = ROOT + '/realm/' + REALM;
+const API = BASE + '/admin-api';
+const ALICE = 'agm-alice-' + STAMP;
+const BOB = 'agm-bob-' + STAMP;
+const CARA = 'agm-cara-' + STAMP;
+const DANA = 'agm-dana-' + STAMP;
+const CREW = 'agm-crew-' + STAMP;
+const PASSWORD = 'Agent-' + kit.stamp() + '-9a!B';
+const GATEWAY = 'agm-gateway-' + STAMP;
+const SIGNER = 'agm-signer-' + STAMP;
+const DEVICE_APP = 'agm-device-' + STAMP;
+const WORKER = 'agm-worker-' + STAMP;
+const PLAIN = 'agm-plain-' + STAMP;
+const DEVICE = 'urn:ietf:params:oauth:grant-type:device_code';
+const EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
+const ASSERTION = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
+const SCOPE = 'agm.read';
+const AT_ONCE = 10;
+const HOSTS = '/account-api/agent-hosts';
+const OP_ROLES = 'An operator cannot change the roles.';
+const LAST_OWNER = 'The last owner cannot be removed.';
+// Another process's counts arrive with its change log.
+const WAIT_MS = 15000;
+
+const job = kit.counter(log);
+const secrets = {};
+const world = {};
+const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+
+async function application(identifier, fields, grants) {
+  log.debug('Entering application(). ' + identifier);
+  secrets[identifier] = 'Secret-' + kit.stamp() + kit.stamp();
+  await kit.admin(BASE, '/applications/create', { identifier: identifier,
+    kind: 'oauth2-client', name: identifier, protocols: ['oauth2', 'oidc'],
+    fields: Object.assign({ oauthClientId: [identifier],
+      oauthClientSecret: secrets[identifier], oauthConfidential: 'TRUE',
+      oauthTokenEndpointAuthMethod: 'client_secret_basic',
+      oauthGrantType: grants, oauthAllowedScope: ['openid', SCOPE] },
+    fields || {}) });
+  log.debug('Leaving application().');
+}
+
+// The host's own way into /admin-api: the permissions and the roles.
+async function administers(client) {
+  log.debug('Entering administers(). ' + client);
+  for (const scope of ['read', 'write']) {
+    await kit.admin(BASE, '/permissions/grant-permission', {
+      client: client, permission: 'urn:sts:admin-api:admin:' + scope });
+    await kit.admin(BASE, '/roles/add-member', {
+      role: 'ADMIN_' + scope.toUpperCase(), kind: 'application',
+      member: client });
+  }
+  log.debug('Leaving administers().');
+}
+
+function token(client, form, secret) {
+  log.debug('Entering token(). ' + form.grant_type);
+  log.debug('Leaving token().');
+  return kit.call('POST', BASE + '/oauth2/token', new URLSearchParams(form), {
+    Authorization: 'Basic ' + Buffer.from(client + ':' +
+      (secret || secrets[client])).toString('base64') });
+}
+
+function forAdmin(more) {
+  log.debug('Entering forAdmin().');
+  log.debug('Leaving forAdmin().');
+  return Object.assign({ grant_type: 'client_credentials',
+    scope: 'admin:read admin:write', resource: API }, more || {});
+}
+
+function issued(r, what) {
+  log.debug('Entering issued().');
+  assert.ok(r.status === HttpStatus.OK && r.json.access_token,
+    what + ': ' + r.status + ' ' + r.text.slice(0, 400));
+  log.debug('Leaving issued().');
+  return r.json.access_token;
+}
+
+// One /admin-api act with the host's own token.
+async function asHost(bearer, path, body) {
+  log.debug('Entering asHost(). ' + path);
+  const r = await kit.call('POST', API + path, body,
+    { Authorization: 'Bearer ' + bearer });
+  assert.ok(r.status === HttpStatus.OK && r.json.ok !== false,
+    path + ': ' + r.status + ' ' + r.text.slice(0, 400));
+  log.debug('Leaving asHost().');
+  return r.json;
+}
+
+async function figures() {
+  log.debug('Entering figures().');
+  const r = await kit.call('GET', API + '/metrics');
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  assert.ok(r.json.agents, 'the metrics name the agents');
+  log.debug('Leaving figures().');
+  return r.json.agents;
+}
+
+// The figures once `ready` accepts them, or as they last were.
+async function until(ready) {
+  log.debug('Entering until().');
+  const end = Date.now() + WAIT_MS;
+  let seen = await figures();
+  while (!ready(seen) && Date.now() < end) {
+    await new Promise(function (resolve) {
+      setTimeout(resolve, 250);
+    });
+    seen = await figures();
+  }
+  log.debug('Leaving until().');
+  return seen;
+}
+
+function of(seen, host) {
+  log.debug('Entering of().');
+  log.debug('Leaving of().');
+  return seen.hostSessions.rows.filter(function (row) {
+    return row.host === host;
+  });
+}
+
+function equal(got, wanted, what) {
+  log.debug('Entering equal().');
+  Object.keys(wanted).forEach(function (name) {
+    assert.strictEqual(got[name], wanted[name], what + ', ' + name + ': ' +
+      JSON.stringify(got));
+  });
+  log.debug('Leaving equal().');
+}
+
+async function hostOf(id) {
+  log.debug('Entering hostOf().');
+  const r = await kit.call('GET', API + '/agent-hosts?host=' + id);
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+  log.debug('Leaving hostOf().');
+  return r.json.host;
+}
+
+async function register(bearer, purpose) {
+  log.debug('Entering register().');
+  const made = await asHost(bearer, '/agents/create', { owner: ALICE,
+    sponsor: BOB, purpose: purpose + ' ' + STAMP });
+  log.debug('Leaving register().');
+  return made.agent.id;
+}
+
+async function unopened() {
+  log.debug('Entering unopened().');
+  const body = await kit.call('POST', API + '/agent-hosts/open-session', {
+    host: world.gateway.id, authenticated: true, sessionId: 'mine',
+    clientId: GATEWAY });
+  await token(GATEWAY, forAdmin(), 'not-the-secret');
+  await kit.call('POST', BASE + '/oauth2/token',
+    new URLSearchParams(forAdmin({ client_id: GATEWAY,
+      agent_host: world.gateway.id, session_id: 'mine' })));
+  const host = await hostOf(world.gateway.id);
+  job.check('1. a body, a wrong secret and a client id alone open no session',
+    function () {
+      assert.strictEqual(body.status, HttpStatus.BAD_REQUEST);
+      equal(host, { live: 0, unique: 0 }, 'the host');
+    });
+  log.debug('Leaving unopened().');
+}
+
+async function opened() {
+  log.debug('Entering opened().');
+  world.first = issued(await token(GATEWAY, forAdmin()), 'the gateway');
+  const seen = await until(function (now) {
+    return of(now, world.gateway.id).length === 1;
+  });
+  const host = await hostOf(world.gateway.id);
+  job.check('2. the host\'s client authenticates with its secret, and a ' +
+    'session opens', function () {
+    equal(host, { live: 1, unique: 1 }, 'the host');
+    const row = of(seen, world.gateway.id)[0];
+    equal(row, { live: true, how: 'client_secret_basic', registered: 0 },
+      'the session');
+    world.session = row.id;
+  });
+  log.debug('Leaving opened().');
+}
+
+async function registered() {
+  log.debug('Entering registered().');
+  world.before = await figures();
+  const jobs = [];
+  for (let i = 0; i < AT_ONCE; i += 1) {
+    jobs.push(register(world.first, 'one ' + i));
+  }
+  world.ids = await Promise.all(jobs);
+  const before = world.before;
+  const seen = await until(function (now) {
+    return now.registered === before.registered + AT_ONCE &&
+      of(now, world.gateway.id)[0].unique === AT_ONCE;
+  });
+  world.registered = seen;
+  job.check('3. agents registered at once: each is unique and present',
+    function () {
+      equal(seen, { registered: before.registered + AT_ONCE,
+        unique: before.unique + AT_ONCE,
+        present: before.present + AT_ONCE }, 'the realm');
+      assert.ok(seen.peakPresent >= seen.present, JSON.stringify(seen));
+      equal(of(seen, world.gateway.id)[0], { registered: AT_ONCE,
+        unique: AT_ONCE, peakPresent: AT_ONCE }, 'the session');
+    });
+  log.debug('Leaving registered().');
+}
+
+async function terminated() {
+  log.debug('Entering terminated().');
+  await Promise.all(world.ids.map(function (id) {
+    return asHost(world.first, '/agents/terminate', { id: id });
+  }));
+  const before = world.before;
+  const seen = await until(function (now) {
+    return now.destroyed === before.destroyed + AT_ONCE &&
+      of(now, world.gateway.id)[0].destroyed === AT_ONCE;
+  });
+  job.check('4. terminated: present is back, and unique is up by the new ids',
+    function () {
+      equal(seen, { present: before.present,
+        unique: before.unique + AT_ONCE,
+        destroyed: before.destroyed + AT_ONCE }, 'the realm');
+      assert.notStrictEqual(seen.present, seen.unique);
+      equal(of(seen, world.gateway.id)[0], { destroyed: AT_ONCE,
+        unique: AT_ONCE }, 'the session');
+    });
+  log.debug('Leaving terminated().');
+}
+
+async function known() {
+  log.debug('Entering known().');
+  await application(WORKER, {}, ['client_credentials', EXCHANGE]);
+  world.worker = await kit.agent(BASE, ALICE, WORKER, 'worker ' + STAMP);
+  await kit.host(BASE, world.alice, WORKER);
+  const before = await until(function (now) {
+    return now.registered === world.before.registered + AT_ONCE + 1;
+  });
+  const answers = await Promise.all(Array.from({ length: AT_ONCE },
+    function () {
+      return token(WORKER, { grant_type: 'client_credentials',
+                             scope: SCOPE });
+    }));
+  answers.forEach(function (one) {
+    issued(one, 'the agent\'s own token');
+  });
+  const seen = await until(function (now) {
+    return now.tokensIssued === before.tokensIssued + AT_ONCE &&
+      now.authenticated === before.authenticated + AT_ONCE;
+  });
+  job.check('5. a known agent authenticating again is no other agent, and ' +
+    'each token is counted', function () {
+    equal(seen, { unique: before.unique, present: before.present,
+      registered: before.registered,
+      tokensIssued: before.tokensIssued + AT_ONCE,
+      authenticated: before.authenticated + AT_ONCE }, 'the realm');
+  });
+  log.debug('Leaving known().');
+}
+
+async function strangers() {
+  log.debug('Entering strangers().');
+  await application(PLAIN, {}, ['client_credentials']);
+  const before = await figures();
+  issued(await token(PLAIN, { grant_type: 'client_credentials',
+    scope: SCOPE }), 'an ordinary client');
+  issued(await token(GATEWAY, { grant_type: 'client_credentials',
+    scope: SCOPE }), 'the host\'s own token');
+  await token(PLAIN, { grant_type: 'client_credentials', scope: SCOPE },
+    'wrong');
+  world.portal = await portalSignin.signInToThePortal(BASE, ALICE, log,
+    { password: PASSWORD });
+  const seen = await figures();
+  job.check('6. a client id, a person and another workload are not agents',
+    function () {
+      const strip = function (one) {
+        return Object.assign({}, one, { hostSessions: null });
+      };
+      assert.deepStrictEqual(strip(seen), strip(before));
+    });
+  log.debug('Leaving strangers().');
+}
+
+function assertion() {
+  log.debug('Entering assertion().');
+  const part = function (value) {
+    return Buffer.from(JSON.stringify(value)).toString('base64url');
+  };
+  const now = Math.floor(Date.now() / 1000);
+  const input = part({ alg: 'ES256', typ: 'JWT', kid: 'agm' }) + '.' +
+    part({ iss: SIGNER, sub: SIGNER, aud: BASE, iat: now, exp: now + 60,
+           jti: crypto.randomUUID() });
+  const signature = crypto.sign('sha256', Buffer.from(input),
+    { key: pair.privateKey, dsaEncoding: 'ieee-p1363' });
+  log.debug('Leaving assertion().');
+  return input + '.' + signature.toString('base64url');
+}
+
+async function mechanisms() {
+  log.debug('Entering mechanisms().');
+  const jwk = Object.assign(pair.publicKey.export({ format: 'jwk' }),
+    { kid: 'agm', alg: 'ES256', use: 'sig' });
+  await application(SIGNER, { oauthClientSecret: undefined,
+    oauthTokenEndpointAuthMethod: 'private_key_jwt',
+    oauthJwks: JSON.stringify({ keys: [jwk] }) }, ['client_credentials']);
+  await administers(SIGNER);
+  world.signer = await kit.host(BASE, world.alice, SIGNER);
+  world.second = issued(await kit.call('POST', BASE + '/oauth2/token',
+    new URLSearchParams(forAdmin({ client_id: SIGNER,
+      client_assertion_type: ASSERTION, client_assertion: assertion() }))),
+  'the signed assertion');
+
+  await application(DEVICE_APP, { oauthClientSecret: undefined,
+    oauthConfidential: 'FALSE', oauthTokenEndpointAuthMethod: 'none' },
+  [DEVICE]);
+  world.device = await kit.host(BASE, world.alice, DEVICE_APP);
+  const post = function (path, form) {
+    return kit.call('POST', BASE + path, new URLSearchParams(
+      Object.assign({ client_id: DEVICE_APP }, form)));
+  };
+  const asked = await post('/oauth2/device_authorization',
+    { scope: 'openid ' + SCOPE });
+  assert.strictEqual(asked.status, HttpStatus.OK, asked.text.slice(0, 300));
+  const waiting = await post('/oauth2/token', { grant_type: DEVICE,
+    device_code: asked.json.device_code });
+  const early = await hostOf(world.device.id);
+  const approved = await world.portal.act('/portal/device',
+    { action: 'approve', user_code: asked.json.user_code });
+  assert.strictEqual(approved.status, HttpStatus.OK,
+    String(approved.text).slice(0, 300));
+  // The wait the endpoint asked for between two polls.
+  await new Promise(function (resolve) {
+    setTimeout(resolve, (Number(asked.json.interval) || 5) * 1000 + 500);
+  });
+  issued(await post('/oauth2/token', { grant_type: DEVICE,
+    device_code: asked.json.device_code }), 'the device grant');
+  const seen = await until(function (now) {
+    return of(now, world.signer.id).length === 1 &&
+      of(now, world.device.id).length === 1;
+  });
+  job.check('2. so do a signed assertion and an approved device, and a ' +
+    'device nobody approved does not', function () {
+    assert.ok(waiting.status >= HttpStatus.BAD_REQUEST);
+    equal(early, { live: 0, unique: 0 }, 'before the approval');
+    equal(of(seen, world.signer.id)[0], { live: true,
+      how: 'private_key_jwt' }, 'the assertion');
+    equal(of(seen, world.device.id)[0], { live: true, how: 'device' },
+      'the device');
+  });
+  log.debug('Leaving mechanisms().');
+}
+
+async function second() {
+  log.debug('Entering second().');
+  const before = await figures();
+  const id = await register(world.second, 'two');
+  const agent = 'urn:uuid:' + id;
+  await asHost(world.second, '/agents/activate', { id: id });
+  const held = await asHost(world.second, '/agent-delegations/grant', {
+    delegator: world.alice, delegate: agent, sponsor: world.bob,
+    scopes: [SCOPE], heldScopes: [SCOPE], approval: 'none',
+    audiences: ['https://' + PLAIN + '.example.net'],
+    expiresAt: '2099-01-01T00:00:00Z' });
+  await asHost(world.second, '/agent-delegations/revoke',
+    { id: held.relationship.id });
+  const seen = await until(function (now) {
+    return now.delegationsRevoked === before.delegationsRevoked + 1 &&
+      of(now, world.signer.id)[0].registered === 1;
+  });
+  const first = of(seen, world.gateway.id).filter(function (row) {
+    return row.id === world.session;
+  })[0];
+  job.check('7. a second session counts its own agents, and the first keeps ' +
+    'its figures', function () {
+    equal(of(seen, world.signer.id)[0], { registered: 1, unique: 1,
+      delegationsRecorded: 1, delegationsRevoked: 1, destroyed: 0 },
+    'the second');
+    equal(first, { registered: AT_ONCE, unique: AT_ONCE,
+      destroyed: AT_ONCE }, 'the first');
+    equal(seen, { unique: before.unique + 1, present: before.present + 1,
+      delegationsRecorded: before.delegationsRecorded + 1 }, 'the realm');
+  });
+  log.debug('Leaving second().');
+}
+
+async function ended() {
+  log.debug('Entering ended().');
+  const before = await figures();
+  const answer = await kit.admin(BASE, '/agent-hosts/end-session', {
+    host: world.gateway.id, sessionId: world.session });
+  const after = await until(function (now) {
+    return of(now, world.gateway.id).some(function (row) {
+      return row.id === world.session && !row.live;
+    });
+  });
+  const reused = await kit.call('GET', API + '/agents', undefined,
+    { Authorization: 'Bearer ' + world.first });
+  const again = await kit.call('POST', API + '/agent-hosts/end-session', {
+    host: world.gateway.id, sessionId: world.session });
+  job.check('8. ended, neither its figures nor the realm\'s are lost',
+    function () {
+      assert.strictEqual(answer.session.live, false);
+      const row = of(after, world.gateway.id).filter(function (one) {
+        return one.id === world.session;
+      })[0];
+      equal(row, { live: false, registered: AT_ONCE, unique: AT_ONCE,
+        destroyed: AT_ONCE }, 'the session');
+      assert.ok(row.endedAt, JSON.stringify(row));
+      equal(after, { unique: before.unique, registered: before.registered,
+        destroyed: before.destroyed }, 'the realm');
+    });
+  job.check('8. and the token it rested on is refused', function () {
+    assert.strictEqual(reused.status, HttpStatus.UNAUTHORIZED,
+      reused.text.slice(0, 300));
+    assert.strictEqual(again.status, HttpStatus.BAD_REQUEST);
+  });
+  log.debug('Leaving ended().');
+}
+
+async function powerless() {
+  log.debug('Entering powerless().');
+  // No delegation from her to the worker, so nothing is ever issued.
+  const ask = function () {
+    return token(WORKER, { grant_type: EXCHANGE,
+      subject_token: world.portal.token || 'none',
+      subject_token_type: 'urn:ietf:params:oauth:token-type:access_token',
+      scope: SCOPE });
+  };
+  const start = await figures();
+  const first = await ask();
+  const refused = await until(function (now) {
+    return now.tokensRefused === start.tokensRefused + 1;
+  });
+  const read = await kit.call('GET', API + '/metrics');
+  const once = await figures();
+  const twice = await figures();
+  const later = await ask();
+  const page = await kit.call('GET', BASE + '/admin/metrics');
+  const anonymous = await kit.call('GET', API + '/metrics', undefined,
+    { Authorization: 'none' });
+  job.check('9. a refusal is counted as one', function () {
+    equal(refused, { tokensRefused: start.tokensRefused + 1,
+      tokensIssued: start.tokensIssued }, 'the realm');
+  });
+  job.check('9. the figures issue nothing, and change no answer',
+    function () {
+      assert.ok(!/access_token|refresh_token|eyJ/.test(read.text));
+      assert.deepStrictEqual(twice, once);
+      [first, later].forEach(function (one) {
+        assert.ok(one.status >= HttpStatus.BAD_REQUEST &&
+          !one.json.access_token, one.text.slice(0, 300));
+      });
+      assert.strictEqual(later.json.error, first.json.error);
+      assert.strictEqual(page.status, HttpStatus.OK);
+      assert.notStrictEqual(anonymous.status, HttpStatus.OK);
+    });
+  log.debug('Leaving powerless().');
+}
+
+function portalOf(username) {
+  log.debug('Entering portalOf(). ' + username);
+  log.debug('Leaving portalOf().');
+  return portalSignin.signInToThePortal(BASE, username, log,
+    { password: PASSWORD });
+}
+
+async function inThePortal() {
+  log.debug('Entering inThePortal().');
+  const id = world.gateway.id;
+  await kit.admin(BASE, '/groups/create', { group: CREW });
+  await kit.admin(BASE, '/groups/add-member', { group: CREW, member: CARA });
+  await kit.admin(BASE, '/agent-hosts/update', { host: id,
+    owners: [ALICE, CREW], operators: [BOB], roles: ['gateway'] });
+  const change = function (portal, body) {
+    return portal.act('/portal/agent-hosts/host',
+      Object.assign({ id: id }, body));
+  };
+  const bob = await portalOf(BOB);
+  const tries = [await change(bob, { roles: ['reader'] }),
+    await change(bob, { operators: [DANA] }),
+    await change(bob, { owners: [BOB, ALICE] })];
+  const kept = await hostOf(id);
+  job.check('10. an operator changes neither roles, operators nor owners',
+    function () {
+      tries.forEach(function (one) {
+        assert.strictEqual(one.status, HttpStatus.FORBIDDEN,
+          one.text.slice(0, 300));
+        assert.ok(one.text.indexOf('STS-') < 0, one.text);
+      });
+      assert.deepStrictEqual(tries[0].json.errors, [OP_ROLES]);
+      assert.deepStrictEqual(kept.roles, ['gateway']);
+      assert.strictEqual(kept.operators.length, 1);
+      assert.strictEqual(kept.owners.length, 2);
+    });
+  const cara = await portalOf(CARA);
+  const byGroup = await change(cara, { roles: ['reader'] });
+  job.check('10. a member of an owning group configures it', function () {
+    assert.strictEqual(byGroup.status, HttpStatus.OK,
+      byGroup.text.slice(0, 300));
+    assert.deepStrictEqual(byGroup.json.view.host.roles, ['reader']);
+  });
+  const named = await change(world.portal, { operators: [DANA] });
+  const nobody = await change(world.portal,
+    { operators: ['nobody-' + STAMP] });
+  const alone = await change(world.portal, { owners: [ALICE] });
+  const none = await change(world.portal, { owners: [] });
+  const last = await hostOf(id);
+  const trail = await kit.call('GET', API + '/audit?per=500&q=' +
+    encodeURIComponent(id));
+  job.check('10. each change is in the audit log, under who made it',
+    function () {
+      const by = (trail.json.rows || trail.json.events || [])
+        .filter(function (row) {
+          return row.action === 'agent.host.updated';
+        }).map(function (row) {
+          return row.actor;
+        });
+      assert.ok(by.indexOf(ALICE) >= 0 && by.indexOf(CARA) >= 0 &&
+        by.indexOf(BOB) < 0, JSON.stringify(by));
+    });
+  job.check('10. an owner names an operator the directory holds, and no ' +
+    'other', function () {
+    assert.strictEqual(named.status, HttpStatus.OK, named.text.slice(0, 300));
+    assert.deepStrictEqual(last.operators.map(function (dn) {
+      return dn.toLowerCase();
+    }), [world.dana.toLowerCase()]);
+    assert.strictEqual(nobody.status, HttpStatus.BAD_REQUEST,
+      nobody.text.slice(0, 300));
+  });
+  job.check('10. and cannot leave it with only themselves, or with nobody',
+    function () {
+      assert.strictEqual(alone.status, HttpStatus.FORBIDDEN,
+        alone.text.slice(0, 300));
+      assert.strictEqual(none.status, HttpStatus.FORBIDDEN);
+      assert.deepStrictEqual(none.json.errors, [LAST_OWNER]);
+      assert.strictEqual(last.owners.length, 2);
+    });
+  await kit.admin(BASE, '/agent-hosts/update', { host: id,
+    operators: [BOB] });
+  const dana = await portalOf(DANA);
+  const listed = await dana.api('GET', HOSTS);
+  const read = await dana.api('GET', HOSTS + '/host?id=' + id);
+  const wrote = await change(dana, { roles: ['mine'] });
+  job.check('10. a stranger finds no host', function () {
+    assert.ok(listed.text.indexOf(id) < 0, listed.text.slice(0, 300));
+    assert.strictEqual(read.status, HttpStatus.NOT_FOUND);
+    assert.strictEqual(wrote.status, HttpStatus.NOT_FOUND);
+  });
+  const taken = await kit.call('POST', API + '/agent-hosts/create', {
+    displayName: 'another', owners: [ALICE], clientId: GATEWAY });
+  job.check('10. a second host cannot take the first one\'s client',
+    function () {
+      assert.strictEqual(taken.status, HttpStatus.BAD_REQUEST,
+        taken.text.slice(0, 300));
+    });
+  log.debug('Leaving inThePortal().');
+}
+
+async function main() {
+  log.debug('Entering main().');
+  await kit.admin(ROOT, '/realms/create', { id: REALM,
+    domain: REALM + '.example.net', name: 'agent host metrics (#3028)',
+    overrides: { 'mail.transport': 'off',
+      'oauth2.deviceAuthorization': true } });
+  for (const who of [ALICE, BOB, CARA, DANA]) {
+    await registry.ensurePerson(BASE, who, PASSWORD);
+  }
+  world.alice = await kit.personDn(BASE, ALICE);
+  world.bob = await kit.personDn(BASE, BOB);
+  world.dana = await kit.personDn(BASE, DANA);
+  await application(GATEWAY, {}, ['client_credentials']);
+  await administers(GATEWAY);
+  world.gateway = await kit.host(BASE, world.alice, GATEWAY);
+  await unopened();
+  await opened();
+  await registered();
+  await terminated();
+  await known();
+  await strangers();
+  await mechanisms();
+  await second();
+  await ended();
+  await powerless();
+  await inThePortal();
+  assert.strictEqual(job.checks, 19, job.checks + ' checks ran');
+  await kit.admin(ROOT, '/realms/remove', { id: REALM });
+  log.info(job.checks + ' checks passed. Test completed successfully.');
+  log.debug('Leaving main().');
+}
+
+main().catch(function (e) {
+  log.error(e.stack || e.message);
+  process.exit(1);
+});

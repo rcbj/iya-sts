@@ -3336,8 +3336,11 @@ const subtreeClocks = realms.keyed(function () {
 // are read again. `bySlot` maps a reference to entry keys, `byKey` an entry
 // to its references, `unreadable` an entry to the text nothing could parse.
 const agentIndexes = realms.keyed(function () {
+  // `lasting` holds the agents that have not ended and never expire, and
+  // `expiring` the others that have not ended, by the hour they expire in.
   return { container: '', all: true, dirty: new Set(), builds: 0,
-           bySlot: new Map(), byKey: new Map(), unreadable: new Map() };
+           bySlot: new Map(), byKey: new Map(), unreadable: new Map(),
+           lasting: new Set(), expiring: new Map(), hourOf: new Map() };
 });
 
 const agentIndexCount = cacheRegistry.counter('ldap.agent-index');
@@ -16593,29 +16596,7 @@ function readAgentEntry(cn) {
 // does not stop the other clients.
 function agentEntriesBySlot(slot, text, describe) {
   log.debug('Entering agentEntriesBySlot().');
-  const container = normalizeDn(agentsDn());
-  const cache = agentIndexes();
-  if (cache.container !== container) {
-    cache.container = container;
-    cache.all = true;
-  }
-  if (cache.all) {
-    // Marked first: a throw below leaves it to be read again.
-    const keys = entriesUnder(agentsDn()).map(function (stored) {
-      return normalizeDn(stored.dn);
-    });
-    cache.dirty = new Set(keys.concat(Array.from(cache.byKey.keys()),
-                                      Array.from(cache.unreadable.keys())));
-    cache.all = false;
-    cache.builds += 1;
-    agentIndexCount.miss();
-  } else {
-    agentIndexCount.hit();
-  }
-  Array.from(cache.dirty).forEach(function (key) {
-    refreshAgentIndexEntry(cache, container, key, describe);
-    cache.dirty.delete(key);
-  });
+  const cache = freshAgentIndex(describe);
   const rows = [];
   (cache.bySlot.get(slot) || new Set()).forEach(function (key) {
     const stored = cache.unreadable.has(key) ? null : entries.get(key);
@@ -16634,6 +16615,91 @@ function agentEntriesBySlot(slot, text, describe) {
   return { rows: rows, unreadable: unreadable };
 }
 
+// The realm's agent index, brought up to date from the entries written
+// since it was last asked.
+function freshAgentIndex(describe) {
+  log.debug('Entering freshAgentIndex().');
+  const container = normalizeDn(agentsDn());
+  const cache = agentIndexes();
+  if (cache.container !== container) {
+    cache.container = container;
+    cache.all = true;
+  }
+  if (cache.all) {
+    // Marked first: a throw below leaves it to be read again.
+    const keys = entriesUnder(agentsDn()).map(function (stored) {
+      return normalizeDn(stored.dn);
+    });
+    cache.dirty = new Set(keys.concat(Array.from(cache.byKey.keys()),
+                                      Array.from(cache.unreadable.keys()),
+                                      Array.from(cache.lasting),
+                                      Array.from(cache.hourOf.keys())));
+    cache.all = false;
+    cache.builds += 1;
+    agentIndexCount.miss();
+  } else {
+    agentIndexCount.hit();
+  }
+  Array.from(cache.dirty).forEach(function (key) {
+    refreshAgentIndexEntry(cache, container, key, describe);
+    cache.dirty.delete(key);
+  });
+  log.debug('Leaving freshAgentIndex().');
+  return cache;
+}
+
+const HOUR_MS_OF_INDEX = 60 * 60 * 1000;
+
+// Files one entry among the agents that have not ended. `until` is when it
+// expires: 0 has ended, and Infinity never does.
+function fileAgentPresence(cache, key, until) {
+  log.debug('Entering fileAgentPresence().');
+  const before = cache.hourOf.get(key);
+  if (before !== undefined) {
+    const bucket = cache.expiring.get(before);
+    if (bucket) {
+      bucket.delete(key);
+    }
+    cache.hourOf.delete(key);
+  }
+  cache.lasting.delete(key);
+  if (until === Infinity) {
+    cache.lasting.add(key);
+  } else if (until > 0) {
+    const hour = Math.floor(until / HOUR_MS_OF_INDEX);
+    if (!cache.expiring.has(hour)) {
+      cache.expiring.set(hour, new Map());
+    }
+    cache.expiring.get(hour).set(key, until);
+    cache.hourOf.set(key, hour);
+  }
+  log.debug('Leaving fileAgentPresence().');
+}
+
+// HOW MANY AGENTS HAVE NOT ENDED (#3028), without reading the register: the
+// metrics ask at every registration. Only the entries expiring in this very
+// hour are looked at one by one; an hour that has passed is dropped, and an
+// agent given a later expiry is filed again by the write that gave it.
+function presentAgentCount(describe, now) {
+  log.debug('Entering presentAgentCount().');
+  const cache = freshAgentIndex(describe);
+  const hour = Math.floor(now / HOUR_MS_OF_INDEX);
+  let count = cache.lasting.size;
+  cache.expiring.forEach(function (bucket, at) {
+    if (at > hour) {
+      count += bucket.size;
+    } else if (at < hour) {
+      cache.expiring.delete(at);
+    } else {
+      bucket.forEach(function (until) {
+        count += until > now ? 1 : 0;
+      });
+    }
+  });
+  log.debug('Leaving presentAgentCount(). ' + count + '.');
+  return count;
+}
+
 // One entry's references, read again after a write to it. An entry that
 // cannot be parsed keeps the references it had, so that damaging a record
 // does not free the client it named.
@@ -16642,6 +16708,7 @@ function refreshAgentIndexEntry(cache, container, key, describe) {
   const stored = key !== container && isUnder(key, container)
     ? entries.get(key) : null;
   const told = stored ? describe(copiedDeviceEntry(stored)) : { slots: [] };
+  fileAgentPresence(cache, key, told.until || 0);
   if (!told.slots) {
     cache.unreadable.set(key, String(told.raw || ''));
     log.debug('Leaving refreshAgentIndexEntry(). Unreadable.');
@@ -17136,6 +17203,7 @@ if (typeof credentials.setDirectory === 'function') {
     listAgentEntries: listAgentEntries,
     readAgentEntry: readAgentEntry,
     agentEntriesBySlot: agentEntriesBySlot,
+    presentAgentCount: presentAgentCount,
     writeAgentEntry: writeAgentEntry,
     isAgentDn: isAgentDn,
     resolveAgentPerson: resolveAgentPerson,

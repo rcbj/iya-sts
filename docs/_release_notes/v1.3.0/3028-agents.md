@@ -79,3 +79,8 @@ and an administrator can end. Ending it, revoking its delegation or suspending
 its agent ends its tokens at introspection, renewal and exchange in every
 process at once. A hold on one person's agents at a host no longer stops
 another person's agents there.
+
+An agent host's session opens when the host's own client authenticates, and
+the metrics page and `GET /admin-api/metrics` now count what agents do, for
+the realm and for each host session. **An operator of a host can no longer
+change its roles**, and a client id can belong to one host only.

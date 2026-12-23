@@ -26479,6 +26479,22 @@ const CODES = [
       'behind it requires, or in product mode no application registers it ' +
       '(#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0580',
+    summary: 'An agent host names an OAuth client another host already ' +
+      'has (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0581',
+    summary: 'An operator of an agent host asked to change its roles, which ' +
+      'its owners and an administrator may (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0582',
+    summary: 'An agent host\'s session was ended, and its refresh family ' +
+      'could not be marked revoked on every node (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0583',
+    summary: 'An agent host names an owner or an operator the directory ' +
+      'does not hold as a person or a group (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

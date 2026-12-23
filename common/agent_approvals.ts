@@ -300,6 +300,7 @@ class AgentApprovals {
       requiredAmr: read.requiredAmr,
       redeemed: false
     });
+    require('./agent_metrics').record('approvalsRequested', read.agentId);
     logger.debug("Leaving AgentApprovals.ask().");
     return { ok: true };
   }
@@ -892,6 +893,7 @@ class AgentApprovals {
     if (claimed && claimed.ok === true) {
       row.status = 'spent';
       row.redeemed = true;
+      require('./agent_metrics').record('approvalsSpent', row.agentId);
       logger.debug("Leaving AgentApprovals.afterClaim().");
       return { ok: true };
     }

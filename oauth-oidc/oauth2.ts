@@ -9072,6 +9072,7 @@ class OAuth2Server {
         log.debug("Leaving OAuth2Server.applyAgentGrant(). No agent.");
         return { applies: false };
       }
+      require('../common/agent_metrics').asked({ agentId: agentId });
       const delegators = this.agentGrantParties(
         Array.isArray(body.delegators) ? body.delegators : [],
         clientId);
@@ -9392,6 +9393,7 @@ class OAuth2Server {
     } else if (subjectAgent) {
       agentId = subjectAgent;
     }
+    require('../common/agent_metrics').asked({ agentId: agentId });
     const subjectShown = this.exchangePartyText(subjectAgent,
       String(subject.sub || ''), String(subject.username || ''));
     const actorShown = this.exchangePartyText(actorAgent,
@@ -17561,7 +17563,122 @@ class OAuth2Server {
     return relayed;
   }
 
+  /**
+   * Answers a token request, and then counts it for the agent it was about
+   * (#3028): here, so that no grant and no refusal has to.
+   *
+   * @param req - the request
+   * @param res - the response
+   * @returns a promise of what the grant answered
+   */
   private async tokenEndpoint(req: Req, res: Res): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.tokenEndpoint().");
+    const answered = await this.tokenAnswer(req, res);
+    require('../common/agent_metrics').tokenAnswered(req, res.statusCode);
+    log.debug("Leaving OAuth2Server.tokenEndpoint().");
+    return answered;
+  }
+
+  /**
+   * An agent host's client has been answered (#3028): its session opens, or
+   * goes on. Only a credential verified on this request opens one. The
+   * device grant is the exception for a client declared public, because the
+   * person who approved the device is who authenticated.
+   *
+   * @param req - the request
+   * @param clientId - the client the request was identified as
+   * @param observed - what `observeClientAuthentication()` found
+   * @param grant - the grant type
+   * @param declaredPublic - whether the client is registered as public
+   * @param payload - the token response
+   * @param renewed - the refresh token a refresh presented, or ''
+   */
+  private hostSession(req: Req, clientId: string, observed: Json,
+      grant: string, declaredPublic: boolean, payload: Json,
+      renewed: string): void {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.hostSession().");
+    if (typeof (req as Json).stsAgentHostSession === 'string' ||
+        !require('../common/agent_hosts').hostForClient(clientId)) {
+      log.debug("Leaving OAuth2Server.hostSession(). None to open.");
+      return;
+    }
+    const byDevice = grant === deviceAuthorization.GRANT_TYPE;
+    const claimsOf = (name: string): Json => {
+      const claims = this.issuedClaims(payload[name]);
+      return claims && claims.jti
+        ? { jti: String(claims.jti), exp: (Number(claims.exp) || 0) * 1000 }
+        : null;
+    };
+    require('../common/agent_host_sessions').issued({
+      clientId: clientId,
+      authenticated: !!observed.authenticated ||
+        (byDevice && declaredPublic),
+      how: observed.authenticated ? String(observed.method || '') : 'device',
+      // A refresh may be answered without a new refresh token.
+      family: this.familyOfIssued(payload) ||
+        this.familyOfIssued({ refresh_token: renewed }),
+      refresh: claimsOf('refresh_token'),
+      access: claimsOf('access_token')
+    });
+    log.debug("Leaving OAuth2Server.hostSession().");
+  }
+
+  /**
+   * Before any grant is decided: where the client is an agent host's, what
+   * the grant does is counted in the host's session (#3028). A grant that
+   * is the host's own opens it when it is answered. An exchange or an
+   * assertion is about somebody else, so the host is already at work.
+   *
+   * @param req - the request
+   * @param clientId - the client the request was identified as
+   * @param observed - what `observeClientAuthentication()` found
+   * @param grant - the grant type
+   */
+  private hostAtWork(req: Req, clientId: string, observed: Json,
+      grant: string): void {
+    const { log } = this.deps;
+    log.debug("Entering OAuth2Server.hostAtWork().");
+    if (!require('../common/agent_hosts').hostForClient(clientId)) {
+      log.debug("Leaving OAuth2Server.hostAtWork(). No host.");
+      return;
+    }
+    const about = ['urn:ietf:params:oauth:grant-type:token-exchange',
+                   assertionGrant.GRANT_TYPE, samlAssertionGrant.GRANT_TYPE];
+    if (about.indexOf(grant) >= 0) {
+      require('../common/agent_host_sessions').acting(clientId,
+        !!observed.authenticated, String(observed.method || ''));
+    } else {
+      require('../common/agent_metrics').later(req);
+    }
+    log.debug("Leaving OAuth2Server.hostAtWork().");
+  }
+
+  /**
+   * The claims of a token this service has just issued, or null for one
+   * that has none to read.
+   *
+   * @param token - the token, or undefined
+   * @returns the claims
+   */
+  private issuedClaims(token: Json): Json {
+    const { log, stsCrypto, refreshTokenCrypto } = this.deps;
+    log.debug("Entering OAuth2Server.issuedClaims().");
+    let claims: Json = null;
+    try {
+      claims = !token ? null : (refreshTokenCrypto.isEncrypted(token)
+        ? refreshTokenCrypto.claimsOfIssued(token)
+        : stsCrypto.decodeJws(token));
+    } catch (e) {
+      log.debug("Caught in OAuth2Server.issuedClaims(): " +
+                ((e && e.message) || e));
+    }
+    log.debug("Leaving OAuth2Server.issuedClaims().");
+    return claims;
+  }
+
+  private async tokenAnswer(req: Req, res: Res): Promise<Json> {
     const { log, errorCodes } = this.deps;
     const self = this;
     log.debug("Entering the token endpoint's refusal wrapper.");
@@ -17582,7 +17699,7 @@ class OAuth2Server {
         log.debug("Leaving the token endpoint's refusal wrapper. The " +
                   "account is disabled.");
         errorCodes.mark(res, 'STS-OAUTH-0551');
-        log.debug("Leaving OAuth2Server.tokenEndpoint().");
+        log.debug("Leaving OAuth2Server.tokenAnswer().");
         return self.oauthError(res, 400, 'invalid_grant', e.message);
       }
       // A REALM BEING REMOVED (#262): the gate refused before any policy
@@ -17593,7 +17710,7 @@ class OAuth2Server {
         log.debug("Leaving the token endpoint's refusal wrapper. The " +
                   "realm is being removed.");
         errorCodes.mark(res, 'STS-CORE-0121');
-        log.debug("Leaving OAuth2Server.tokenEndpoint().");
+        log.debug("Leaving OAuth2Server.tokenAnswer().");
         return self.oauthError(res, 400, 'invalid_grant', e.message);
       }
       // A REQUIRED DYNAMIC ROLE THIS GRANT CANNOT ASK FOR (#1072).
@@ -17602,7 +17719,7 @@ class OAuth2Server {
         log.debug("Leaving the token endpoint's refusal wrapper. A " +
                   "required dynamic role.");
         errorCodes.mark(res, 'STS-XACML-0332');
-        log.debug("Leaving OAuth2Server.tokenEndpoint().");
+        log.debug("Leaving OAuth2Server.tokenAnswer().");
         return self.oauthError(res, 400, 'access_denied', e.message);
       }
       if (e && e.name === 'IssuanceRefused') {
@@ -17610,7 +17727,7 @@ class OAuth2Server {
                   "issuance " +
                   "policy refused " + e.kind + ".");
         errorCodes.mark(res, 'STS-OAUTH-0191');
-        log.debug("Leaving OAuth2Server.tokenEndpoint().");
+        log.debug("Leaving OAuth2Server.tokenAnswer().");
         return self.oauthError(res, 400, 'access_denied', e.message);
       }
       // #34: one of the two refresh-token sender-constraint settings refused,
@@ -17621,7 +17738,7 @@ class OAuth2Server {
         log.debug("Leaving the token endpoint's refusal wrapper. A sender " +
                   "constraint refused (" + e.refusal.setting + ").");
         errorCodes.mark(res, e.refusal.errorCode);
-        log.debug("Leaving OAuth2Server.tokenEndpoint().");
+        log.debug("Leaving OAuth2Server.tokenAnswer().");
         // error-code: none — marked above with the refusal's own code, one of
         // STS-OAUTH-0521, 0522 or 0527.
         return self.oauthError(res,
@@ -17636,7 +17753,7 @@ class OAuth2Server {
         log.debug("Leaving the token endpoint's refusal wrapper. RFC 9068 " +
                   "refused the audience.");
         errorCodes.mark(res, errorCodes.codeOf(e.refusal) || 'STS-OAUTH-0244');
-        log.debug("Leaving OAuth2Server.tokenEndpoint().");
+        log.debug("Leaving OAuth2Server.tokenAnswer().");
         // 400 for every refusal but a FAULT that says otherwise: fine-
         // grained authorization's `server_error` is 500 (#564).
         return self.oauthError(res, Number(e.refusal.status) || 400,
@@ -17655,7 +17772,7 @@ class OAuth2Server {
         log.debug("Leaving the token endpoint's refusal wrapper. The opaque " +
                   "mint was refused (" + minted + ").");
         errorCodes.mark(res, minted);
-        log.debug("Leaving OAuth2Server.tokenEndpoint().");
+        log.debug("Leaving OAuth2Server.tokenAnswer().");
         if (minted === 'STS-OAUTH-0979') {
           res.set('Retry-After', '30');
           // error-code: none — marked above, STS-OAUTH-0979.
@@ -18026,6 +18143,8 @@ class OAuth2Server {
     // AN AGENT'S OAUTH CLIENT (#3028): whatever the grant, so that no grant
     // below has to ask whether the agent authenticating is active. An
     // ordinary client is recorded on no agent and is not affected.
+    require('../common/agent_metrics').asked(
+      { clientId: String(client.client_id || '') });
     const agentClient = client.client_id
       ? self.agentClientRefusal(client.client_id) : null;
     if (agentClient) {
@@ -18943,9 +19062,16 @@ class OAuth2Server {
       return;
     }
 
+    self.hostAtWork(req, String(client.client_id || ''), clientObservation,
+                    grant);
     const respond = function (payload) {
       log.debug("Entering respond().");
       self.holdToModel('token-response', payload);
+      self.hostSession(req, String(client.client_id || ''),
+                       clientObservation, grant,
+                       bcp.declaredPublic(registeredClient) === true, payload,
+                       grant === 'refresh_token'
+                         ? String(body.refresh_token || '') : '');
       res.status(HttpStatus.OK).type('application/json').send(JSON
         .stringify(payload));
       log.debug("Leaving the token endpoint. Issued: " +

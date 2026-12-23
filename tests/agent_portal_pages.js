@@ -161,6 +161,8 @@ function directory() {
   return dir;
 }
 
+const AUDITED = [];
+
 function portalHosts(store) {
   log.debug('Entering portalHosts().');
   const mod = new hostPages.PortalAgentHosts({
@@ -174,6 +176,17 @@ function portalHosts(store) {
       log.debug('Entering directoryFn().');
       log.debug('Leaving directoryFn().');
       return directory();
+    },
+    agents: function () {
+      return { principal: function (name) {
+        return name.indexOf('=') > 0 ? { kind: 'person', dn: name }
+          : { kind: 'none', dn: '' };
+      } };
+    },
+    audit: function () {
+      return { audit: function (row) {
+        AUDITED.push(row);
+      } };
     },
     errorCodes: errorCodes
   });
@@ -419,6 +432,14 @@ function rules(t) {
     afterOp.host.roles[0] === 'reader',
     '3b. an operator who sets operators is refused',
     JSON.stringify(opTry));
+  const opRoles = call(post, opened.bag, person('op'), {
+    query: {}, body: { id: id, roles: ['writer'] }
+  });
+  t.check(opened.bag.status === 403 && opened.bag.code ===
+    'STS-AGENT-0581' && opRoles.errors[0] ===
+    'An operator cannot change the roles.' &&
+    store.get(id).host.roles.join() === 'reader',
+    '3b. and so is one who sets the roles', JSON.stringify(opRoles));
   const last = call(post, opened.bag, person('alice'), {
     query: {},
     body: { id: id, owners: [] }
@@ -439,10 +460,10 @@ function rules(t) {
     opView.role === 'operator' &&
     opHtml.indexOf('name="operators"') < 0 &&
     opHtml.indexOf('name="owners"') < 0 &&
-    opHtml.indexOf('name="roles"') >= 0 &&
+    opHtml.indexOf('name="roles"') < 0 && opHtml.indexOf('<form') < 0 &&
     opHtml.indexOf('name="enabled"') < 0 &&
     opHtml.indexOf('class="owner-remove"') < 0,
-    '3d. an operator page does not assign operators or owners',
+    '3d. an operator page changes neither operators, owners nor roles',
     opHtml);
   const ownView = call(get, opened.bag, person('alice'), {
     query: { id: id }, body: {}
@@ -521,6 +542,17 @@ function rules(t) {
     afterMail.host.displayName === 'Gateway',
     '3j. an email is not authority, and a role name change is',
     JSON.stringify(mailed));
+  const row = AUDITED[AUDITED.length - 1] || {};
+  t.check(row.action === 'agent.host.updated' && row.actor === 'alice' &&
+    row.target === id, '3j. and it is audited', JSON.stringify(row));
+  const nobody = call(post, opened.bag, person('alice'), {
+    query: {}, body: { id: id, operators: ['nobody'] }
+  });
+  t.check(opened.bag.status === 400 && opened.bag.code ===
+    'STS-AGENT-0583' && nobody.ok === false &&
+    store.get(id).host.operators.join() === OP,
+    '3j. a name the directory does not hold is no operator',
+    JSON.stringify(nobody));
   const unnamed = call(post, opened.bag,
     { username: '', sub: '', realm: 'default' },
     { query: {}, body: { id: id, roles: ['reader'] } });
