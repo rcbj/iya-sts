@@ -242,6 +242,8 @@ pub struct Views {
     pub roles: Arc<super::roles::ConsoleRoles>,
     /// The claim sets' views and actions (`admin_claims.rs`).
     pub claims: super::claims::ConsoleClaims,
+    /// The policy repository and its editor (`admin_xacml.rs`).
+    pub xacml: super::xacml::ConsoleXacml,
     /// Directory > Policies (`admin_policies.rs`).
     pub policies: super::policies::ConsolePolicies,
     /// Who holds which second factor (`admin_factors.rs`).
@@ -374,6 +376,13 @@ impl Views {
             }
             _ if asked.family == "logout" => {
                 return Some(self.sessions.logout_act(&self.with_action(asked)))
+            }
+            _ if asked.family == "xacml" => {
+                return self.xacml.answer(
+                    asked,
+                    setup,
+                    &self.with_action(asked),
+                )
             }
             _ if asked.family == "policies" => {
                 let o = self

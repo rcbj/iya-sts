@@ -69,6 +69,8 @@ mod roles;
 mod sessions;
 #[path = "admin_views.rs"]
 mod views;
+#[path = "admin_xacml.rs"]
+mod xacml;
 
 #[cfg(test)]
 #[path = "admin_create_cost.rs"]
@@ -79,6 +81,9 @@ mod operation_tests;
 #[cfg(test)]
 #[path = "admin_register_tests.rs"]
 mod register_tests;
+#[cfg(test)]
+#[path = "admin_xacml_tests.rs"]
+mod xacml_tests;
 
 use crate::application_documents::{ApplicationDocuments, DocumentSlot};
 use axum::http::HeaderMap;
@@ -183,6 +188,8 @@ pub struct AdminParts {
     pub identities: Arc<identity::IdentityRecords>,
     /// The audit log (`sts-audit`), for `GET /admin-api/audit`.
     pub audit: Arc<sts_audit::AuditLog>,
+    /// What is counted of every decision, and who numbers a policy change.
+    pub watch: Arc<crate::policy_watch::PolicyWatch>,
     /// The cluster's claims, which the console roster takes one of.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     /// This process's threads: the work the acts are done on, and what
@@ -2815,13 +2822,23 @@ impl AdminStack {
             resolver,
             people: parts.directory_ports.clone(),
         };
-        let console_roles = Arc::new(roles::ConsoleRoles::new(
+        let engines = crate::family_gate::Engines::over(
             &settings,
             &mode,
             &parts.registry,
             &parts.audit,
             &registers,
-        ));
+            &parts.watch,
+        );
+        let console_roles =
+            Arc::new(roles::ConsoleRoles::new(&settings, &registers, &engines));
+        let console_xacml = xacml::ConsoleXacml::new(
+            &engines,
+            &registers,
+            &parts.registry,
+            &mode,
+            &parts.watch,
+        );
         registers
             .apps
             .set_fga_lifecycle(Some(Arc::new(fga::FgaPolicies {
@@ -2925,6 +2942,7 @@ impl AdminStack {
             seeder: seeder.clone(),
             claims: parts.claims.clone(),
             persistence: parts.persistence.clone(),
+            policies: engines.store.clone(),
         };
         // WHAT THE ROLES GRANT AT THE AUTHORIZATION AND TOKEN ENDPOINTS
         // (rule 3bq), and the claim the console's sign-in makes, over
@@ -3022,6 +3040,7 @@ impl AdminStack {
                         mode: mode.clone(),
                         audit: parts.audit.clone(),
                     },
+                    xacml: console_xacml,
                     policies: policies::ConsolePolicies {
                         dir: dir.clone(),
                         apps: apps.clone(),

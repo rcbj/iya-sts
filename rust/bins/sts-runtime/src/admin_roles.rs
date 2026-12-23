@@ -19,8 +19,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
-use sts_core::mode::Mode;
-use sts_core::realm::{self, RealmRegistry};
+use sts_core::realm;
 use sts_core::settings::Settings;
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::paging::{Options, Paging};
@@ -187,25 +186,22 @@ impl ConsoleRoles {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn new(
         settings: &Arc<Settings>,
-        mode: &Arc<Mode>,
-        registry: &Arc<RealmRegistry>,
-        audit: &Arc<sts_audit::AuditLog>,
         registers: &Registers,
+        engines: &Engines,
     ) -> ConsoleRoles {
-        let engines = Engines::over(settings, mode, registry, audit, registers);
         let pep = RolePep::new(
             engines.engine.clone(),
             Arc::new(NoSignIn),
             engines.journal.clone(),
         );
         let eligibility = RoleEligibility::new(
-            engines.engine,
+            engines.engine.clone(),
             engines.store.clone(),
             Arc::new(Eligible {
                 roles: registers.roles.clone(),
                 apps: registers.apps.clone(),
             }),
-            engines.journal,
+            engines.journal.clone(),
         );
         ConsoleRoles {
             settings: settings.clone(),
@@ -215,7 +211,7 @@ impl ConsoleRoles {
             dir: registers.dir.clone(),
             pep,
             eligibility,
-            store: engines.store,
+            store: engines.store.clone(),
         }
     }
 

@@ -34,6 +34,7 @@ sts-ws-trust.workspace = true
 sts-xml.workspace = true
 sts-enroll.workspace = true
 sts-mgmt-api.workspace = true
+sts-pap.workspace = true
 sts-pdp.workspace = true
 sts-xacml.workspace = true
 sts-spiffe.workspace = true

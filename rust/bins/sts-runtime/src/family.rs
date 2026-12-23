@@ -117,6 +117,8 @@ pub struct FamilyDeps {
     /// The issuance policy and the registers it reads, which the token
     /// endpoint asks too: one copy of the directory for both.
     pub policies: Arc<crate::family_kerberos::policy::Policies>,
+    /// What is counted of every decision, and who numbers a policy change.
+    pub watch: Arc<crate::policy_watch::PolicyWatch>,
     /// The claims one node of the cluster at a time may hold.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
     pub oauth: Arc<crate::oauth::OAuthStack>,
@@ -383,7 +385,15 @@ impl Shared {
             &deps.registry,
             &deps.audit,
             &registers,
+            &deps.watch,
         ));
+        deps.watch.number(crate::policy_watch::Numbering {
+            store: engines.store.clone(),
+            door: door.clone(),
+            persistence: deps.persistence.clone(),
+            claims: deps.claims.clone(),
+            threads: deps.threads.clone(),
+        });
         let access = crate::family_gate::Access::new(&engines);
         let issuance =
             crate::family_issuance::Issuance::new(&deps, &registers, engines);

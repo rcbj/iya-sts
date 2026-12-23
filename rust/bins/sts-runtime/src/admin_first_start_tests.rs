@@ -299,6 +299,7 @@ fn waiting(broken: bool) -> (Stack, Arc<Elsewhere>, FirstStart) {
         seeder: own.seeder.clone(),
         claims: claims.clone(),
         persistence: own.persistence.clone(),
+        policies: own.policies.clone(),
     };
     (stack, claims, first)
 }

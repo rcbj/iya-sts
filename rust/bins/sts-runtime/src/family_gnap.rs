@@ -464,6 +464,7 @@ impl Gnap {
         ));
         let policies = Policies::new(
             Arc::new(PolicyWorld {
+                watch: d.watch.clone(),
                 settings: d.settings.clone(),
                 mode: d.mode.clone(),
                 lifecycle: d.lifecycle.clone(),

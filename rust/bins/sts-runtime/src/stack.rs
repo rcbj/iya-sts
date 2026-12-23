@@ -1010,8 +1010,10 @@ impl Stack {
             Arc::downgrade(&persistence),
             threads.crypto.clone(),
         );
+        let watch = crate::policy_watch::PolicyWatch::new();
         let policies = Arc::new(crate::family_kerberos::policy::Policies::new(
             Arc::new(crate::family_kerberos::policy::World {
+                watch: watch.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
                 lifecycle: lifecycle.clone(),
@@ -1134,6 +1136,7 @@ impl Stack {
             Arc::new(crate::application_documents::DocumentSlot::default());
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
+                watch: watch.clone(),
                 trust: trust.clone(),
                 claim_sets,
                 directory_ports: directory_ports.clone(),
@@ -1201,6 +1204,7 @@ impl Stack {
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
+            watch: watch.clone(),
             signals: signals.clone(),
             policies: policies.clone(),
             trust: trust.clone(),

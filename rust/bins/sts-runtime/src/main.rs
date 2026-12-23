@@ -95,6 +95,7 @@ mod live_copy;
 mod oauth;
 mod outbound;
 mod pki;
+mod policy_watch;
 mod saml;
 #[cfg(test)]
 mod signature_policy_tests;

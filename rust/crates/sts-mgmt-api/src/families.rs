@@ -102,6 +102,7 @@ pub fn family_of(path: &str) -> &'static str {
         "scep" => "scep",
         "scim" => "scim",
         "gnap" => "gnap",
+        "xacml" => "xacml",
         // The access types an application declares, which GNAP's rights and
         // RFC 9396's authorization_details are both read against.
         "applications" => "gnap",

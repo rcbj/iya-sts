@@ -34,12 +34,13 @@ use sts_registers::port::Settings as _;
 use sts_registers::roles::Who;
 
 use crate::admin_api::{LiveDir, RegSettings, Registers};
+use crate::policy_watch::PolicyWatch;
 
 type Object = Map<String, Json>;
 
 /// Runs `f` with a realm of the register ambient. `None` where there is no
 /// such realm.
-fn within<R>(
+pub(crate) fn within<R>(
     registry: &RealmRegistry,
     id: &str,
     f: impl FnOnce() -> R,
@@ -50,7 +51,7 @@ fn within<R>(
     registry.get(id).map(|one| realm::run_sync(one, f))
 }
 
-fn no_realm(id: &str) -> Fault {
+pub(crate) fn no_realm(id: &str) -> Fault {
     Fault(format!("there is no realm \"{id}\""))
 }
 
@@ -162,7 +163,7 @@ impl Policies {
 }
 
 // A policy's entry under `ou=policies`, by its name.
-fn policy_entry<'t>(
+pub(crate) fn policy_entry<'t>(
     tree: &'t sts_directory::Directory,
     r: usize,
     name: &str,
@@ -380,6 +381,7 @@ fn strings(list: &Json) -> Vec<String> {
 pub(crate) struct AuditJournal {
     audit: Arc<sts_audit::AuditLog>,
     registry: Arc<RealmRegistry>,
+    watch: Arc<PolicyWatch>,
 }
 
 impl Journal for AuditJournal {
@@ -389,9 +391,8 @@ impl Journal for AuditJournal {
             tracing::warn!("xacml: a decision in no realm was not recorded.");
         }
     }
-    // The decision counters are the XACML monitor's, which is not here yet.
     fn record(&self, realm: &str, asker: &str, decision: &str, allowed: bool) {
-        tracing::debug!(realm, asker, decision, allowed, "xacml: decided");
+        self.watch.monitor.record(realm, asker, decision, allowed);
     }
 }
 
@@ -412,6 +413,7 @@ impl Engines {
         registry: &Arc<RealmRegistry>,
         audit: &Arc<sts_audit::AuditLog>,
         registers: &Registers,
+        watch: &Arc<PolicyWatch>,
     ) -> Engines {
         let environment = Arc::new(RuntimeEnvironment {
             settings: settings.clone(),
@@ -432,7 +434,7 @@ impl Engines {
                 audit: audit.clone(),
             }),
             None,
-            None,
+            Some(watch.observer()),
         ));
         Engines {
             engine: Arc::new(Engine::new(
@@ -445,6 +447,7 @@ impl Engines {
             journal: Arc::new(AuditJournal {
                 audit: audit.clone(),
                 registry: registry.clone(),
+                watch: watch.clone(),
             }),
             environment,
         }
