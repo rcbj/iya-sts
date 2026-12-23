@@ -92,7 +92,8 @@ function caller(dn) {
   log.debug('Entering caller().');
   const out = Object.assign(administration.describe({ name: 'vera',
     kind: 'person', standing: ['person'], door: 'portal' }),
-  { dn: dn, keys: [String(dn).toLowerCase()] });
+  // No directory entry is behind them.
+  { kind: 'person', dn: dn, keys: [String(dn).toLowerCase()] });
   log.debug('Leaving caller().');
   return out;
 }
