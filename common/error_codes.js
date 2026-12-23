@@ -26434,6 +26434,15 @@ const CODES = [
       'its delegation chain could not be read, so no restriction hold could ' +
       'be asked for that person (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0398',
+    summary: 'An agent\'s own OAuth client asked for a person\'s token, or ' +
+      'a refresh of one, by a grant that named no delegation from that ' +
+      'person (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0399',
+    summary: 'An agent\'s own OAuth client asked the authorization endpoint ' +
+      'for a token or an ID Token in the response itself (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

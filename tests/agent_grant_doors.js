@@ -27,6 +27,14 @@
 // 4. A client credential suspended on its agent is refused at the token
 //    endpoint, the authorization endpoint, PAR, device authorization, CIBA
 //    and introspection. Revoking a token stays possible.
+// 5. A PERSON'S GRANT TO AN AGENT'S OWN CLIENT, by authorization code,
+//    device code and CIBA, polled or pushed: signing in and consenting is
+//    no delegation, so it is refused without one and spends no device code
+//    or CIBA request. With one it is what an exchange would have issued, and
+//    its refresh stops with the delegation. No token comes from the
+//    authorization endpoint, and a password or an ordinary client's
+//    refresh token gets the agent nothing. An agent HOST's client is no
+//    agent's, and is served. An agent's own token is nobody's subject token.
 // ===========================================================================
 
 const fs = require('fs');
@@ -476,6 +484,191 @@ function childMain() {
     note(given.status === 200, '4. revoking a token stays possible',
       brief(given));
 
+    // --- 5. A person's grant to an agent's own client.
+    const device = require(ROOT_DIR + '/oauth-oidc/device_authorization');
+    const ciba = require(ROOT_DIR + '/oauth-oidc/ciba');
+    const oauth2 = require(ROOT_DIR + '/oauth-oidc/oauth2');
+    const credentials = require(ROOT_DIR + '/common/credentials');
+    const DEVICE = 'urn:ietf:params:oauth:grant-type:device_code';
+    const CIBA = 'urn:openid:params:grant-type:ciba';
+    const BOTH = 'openid ' + READ + ' ' + WRITE;
+    const proved = { acr: '1', amr: ['pwd'],
+                     authTime: Math.floor(Date.now() / 1000) };
+    // Each gives a function that redeems what the person approved.
+    const approved = {
+      'an authorization code': async function (client) {
+        const to = 'https://client.example/' + client;
+        const got = await chain.authorizationCode('http://127.0.0.1:' + port,
+          { clientId: client, redirectUri: to, username: ALICE,
+            password: 'x', scope: BOTH, extra: { resource: AUDIENCE } });
+        return function () {
+          return as(client, { grant_type: 'authorization_code',
+            code: got.code, code_verifier: got.verifier, redirect_uri: to });
+        };
+      },
+      'a device code': async function (client) {
+        const begun = await send('POST', '/oauth2/device_authorization',
+          { client_id: client, client_secret: 'secret-' + client,
+            scope: BOTH, resource: AUDIENCE });
+        const said = await device.answer(begun.json.user_code, ALICE, true,
+          proved);
+        note(said.ok === true, 'fixture: the device code is approved',
+          begun.text + JSON.stringify(said.why));
+        return function () {
+          return as(client, { grant_type: DEVICE,
+            device_code: begun.json.device_code });
+        };
+      },
+      'CIBA': async function (client) {
+        const begun = await send('POST', '/oauth2/bc-authorize',
+          { client_id: client, client_secret: 'secret-' + client,
+            scope: BOTH, login_hint: ALICE });
+        const said = await ciba.answer(begun.json.auth_req_id, ALICE, true,
+          proved);
+        note(said.ok === true, 'fixture: the CIBA request is approved',
+          begun.text + JSON.stringify(said.why));
+        return function () {
+          return as(client, { grant_type: CIBA,
+            auth_req_id: begun.json.auth_req_id });
+        };
+      }
+    };
+    const pushed = async function (client) {
+      const out = { claims: {}, why: '' };
+      try {
+        const body = await oauth2.cibaPushTokens({ clientId: client,
+          username: ALICE, scope: BOTH, base: 'http://127.0.0.1:' + port,
+          authReqId: 'push-' + nodeCrypto.randomBytes(6).toString('hex'),
+          approval: proved });
+        out.claims = claimsOf({ json: body });
+      } catch (e) {
+        out.why = String((e && e.message) || e);
+      }
+      return out;
+    };
+    // What an exchange says of the same agent, person and delegation.
+    const told = function (claims) {
+      return JSON.stringify([claims.sub, claims.scope, claims.aud,
+        claims.relationshipId, claims.situation, claims.subject,
+        claims.actor, (claims.act || {}).sub, !!claims.sessionId]);
+    };
+    const own = agentOf('own');
+    for (const name of Object.keys(approved)) {
+      const plainly = await (await approved[name](plain))();
+      note(plainly.status === 200 && !claimsOf(plainly).relationshipId,
+        '5. ' + name + ': an ordinary client is served as before',
+        brief(plainly));
+      const redeem = await approved[name](own.client);
+      const none = await redeem();
+      note(refusedAs(none, 400, 'invalid_grant'), '5. ' + name +
+        ': approved, and refused without a delegation', brief(none));
+      const held = delegate(own);
+      alice = await personToken();
+      const model = claimsOf(await exchange(own.client, 'access_token'));
+      const again = name === 'an authorization code'
+        ? await approved[name](own.client) : redeem;
+      const got = await again();
+      note(got.status === 200 && !!model.relationshipId &&
+        told(claimsOf(got)) === told(model) && !got.json.id_token,
+      '5. ' + name + ': with one it is the exchange\'s token' +
+        (again === redeem ? ', and the refusal spent nothing' : ''),
+      brief(got) + ' exchange: ' + told(model));
+      const renewed = await as(own.client, { grant_type: 'refresh_token',
+        refresh_token: got.json.refresh_token });
+      note(renewed.status === 200 && told(claimsOf(renewed)) === told(model),
+        '5. ' + name + ': and is renewed as the same', brief(renewed));
+      delegations.revoke(held);
+      const late = await as(own.client, { grant_type: 'refresh_token',
+        refresh_token: renewed.json.refresh_token ||
+          got.json.refresh_token });
+      note(refusedAs(late, 400, 'invalid_grant'), '5. ' + name +
+        ': not once the delegation is revoked', brief(late));
+    }
+    const undelegated = await pushed(own.client);
+    note(!!undelegated.why && !undelegated.claims.sub,
+      '5. a CIBA push: nothing without a delegation',
+      JSON.stringify(undelegated));
+    const pushRow = delegate(own);
+    const sent = await pushed(own.client);
+    note(sent.claims.relationshipId === pushRow &&
+      sent.claims.scope === READ, '5. a CIBA push: the overlap with one',
+    JSON.stringify(sent));
+    const ordinary = await pushed(plain);
+    note(!!ordinary.claims.sub && !ordinary.claims.relationshipId,
+      '5. a CIBA push: an ordinary client is sent its tokens',
+      JSON.stringify(ordinary));
+    const cred = agents.list({ agent: own.id }).agent.credentials[0].id;
+    agents.act('suspendCredential', { id: own.id, credential: cred }, 'agd');
+    const noCredential = await pushed(own.client);
+    note(/credential|authenticate/i.test(noCredential.why),
+      '5. a CIBA push: nothing on a suspended credential',
+      JSON.stringify(noCredential));
+    agents.act('activateCredential', { id: own.id, credential: cred }, 'agd');
+    const real = credentials.agentStore;
+    credentials.agentStore = function (operation, args) {
+      return operation === 'agentEntriesBySlot' ? null
+        : real.call(credentials, operation, args);
+    };
+    const unread = [await pushed(own.client), await pushed(plain)];
+    const asked503 = await as(plain, { grant_type: 'client_credentials',
+      scope: READ });
+    credentials.agentStore = real;
+    note(unread.every(function (one) {
+      return !!one.why && !one.claims.sub;
+    }) && asked503.status === 503, '5. a register that cannot be read ' +
+      'issues nothing, pushed or asked for',
+    JSON.stringify(unread) + brief(asked503));
+
+    // The delegation made for the push still stands: these are refused for
+    // what they are.
+    const front = await send('GET', '/oauth2/authorize?' +
+      new URLSearchParams({ client_id: own.client, response_type: 'token',
+        redirect_uri: 'https://client.example/' + own.client, scope: READ,
+        state: 's' }));
+    note(/error=unauthorized_client/.test(front.location) &&
+      coded('STS-AGENT-0399') === 1,
+    '5. no token from the authorization endpoint',
+    front.status + ' ' + front.location);
+    const typed = await as(own.client, { grant_type: 'password',
+      username: ALICE, password: 'x', scope: READ, resource: AUDIENCE });
+    note(refusedAs(typed, 400, 'invalid_grant') &&
+      coded('STS-AGENT-0398') === 1, '5. nor for the person\'s password',
+    brief(typed));
+    const later = clientOf('later');
+    const early = await (await approved['an authorization code'](later))();
+    const became = agents.act('create', { owner: ALICE, sponsor: ALICE,
+      purpose: 'later ' + stamp }, 'agd').agent.id;
+    agents.act('activate', { id: became }, 'agd');
+    agents.act('issueCredential', { id: became, kind: 'oauth-client',
+      ref: later }, 'agd');
+    const stale = await as(later, { grant_type: 'refresh_token',
+      refresh_token: early.json.refresh_token });
+    note(!!early.json.refresh_token &&
+      refusedAs(stale, 400, 'invalid_grant'), '5. a refresh token from ' +
+      'before the client was an agent\'s names no delegation, and is refused',
+    brief(stale));
+    const hostClient = clientOf('hostonly');
+    hosts.create({ administrator: true, name: 'agd', realm: 'example' },
+      { displayName: 'host only', owners: [dn], clientId: hostClient });
+    const hosted = await (await approved['a device code'](hostClient))();
+    note(hosted.status === 200 && !claimsOf(hosted).relationshipId,
+      '5. a person still signs an agent host in by the device grant',
+      brief(hosted));
+
+    // An agent's own token, presented as if it were a person's.
+    const self = await as(own.client, { grant_type: 'client_credentials',
+      scope: READ, resource: AUDIENCE });
+    alice = self;
+    const rival = agentOf('rival');
+    delegate(rival);
+    for (const client of [own.client, rival.client]) {
+      const got = await exchange(client, 'access_token');
+      note(!!self.json.access_token &&
+        refusedAs(got, 400, 'invalid_request'), '5. an agent\'s own token ' +
+        'is not a subject token, for ' + client.split('-')[1],
+      brief(got));
+    }
+
     server.close();
     require('fs').writeFileSync(OUT, JSON.stringify(findings));
     process.exit(0);
@@ -509,7 +702,7 @@ async function run(t) {
   } catch (e) {
     log.debug('Caught in run(): ' + ((e && e.message) || e));
   }
-  if (t.check(Array.isArray(findings) && findings.length >= 60,
+  if (t.check(Array.isArray(findings) && findings.length >= 95,
     'the child process reported every finding',
     'exit ' + result.status + ' ' + (findings || []).length + ' ' +
       String(result.stderr || '').slice(-800)) || findings) {

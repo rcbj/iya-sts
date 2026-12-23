@@ -32,6 +32,11 @@
 // 11. A hold on Alice's agents at a host stops what acts for her there: the
 //    exchange and the refresh. The same agent for Bob is still served, and
 //    so is an agent of Alice's at another host.
+// 12. The person signs in to an agent's own client. Without a delegation
+//    the code, the device code and the CIBA request get nothing; with one
+//    each token is what an exchange would issue, and introspects as
+//    inactive once the delegation is revoked. The authorization endpoint
+//    issues no token itself. An agent's own token is no subject token.
 //
 // `local: true`. The realm is removed.
 // ===========================================================================
@@ -40,6 +45,7 @@ const assert = require('assert');
 const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
+const portalSignin = require('./portal_signin.js');
 const registry = require('./sts_applications.js');
 
 let appconfig;
@@ -76,6 +82,8 @@ const READ = 'agx.read';
 const WRITE = 'agx.write';
 const EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 const TYPE = 'urn:ietf:params:oauth:token-type:';
+const DEVICE = 'urn:ietf:params:oauth:grant-type:device_code';
+const CIBA = 'urn:openid:params:grant-type:ciba';
 const MANY = 260;
 
 const job = kit.counter(log);
@@ -94,14 +102,14 @@ async function application(identifier, fields) {
   log.debug('Leaving application().');
 }
 
-async function agentClient(name) {
+async function agentClient(name, fields) {
   log.debug('Entering agentClient(). ' + name);
   const client = 'agx-' + name + '-' + STAMP;
-  await application(client, {
+  await application(client, Object.assign({
     oauthAudience: ['https://' + client + '.example.com'],
     oauthGrantType: [EXCHANGE, 'client_credentials', 'refresh_token'],
     appDelegationSemantics: ['delegation', 'impersonation'],
-    appAllowedToDelegateTo: [TOOL, OTHER] });
+    appAllowedToDelegateTo: [TOOL, OTHER] }, fields));
   const made = await kit.agent(BASE, ALICE, client, name + ' ' + STAMP);
   log.debug('Leaving agentClient().');
   return made;
@@ -496,6 +504,113 @@ async function held() {
   log.debug('Leaving held().');
 }
 
+// What the person approved at an agent's own client, redeemed by `form()`.
+async function approvedBy(portal, client, redirectUri) {
+  log.debug('Entering approvedBy().');
+  const scope = 'openid ' + READ + ' ' + WRITE;
+  const own = { client_id: client, client_secret: secrets[client] };
+  const post = function (path, form) {
+    return kit.call('POST', BASE + path,
+      new URLSearchParams(Object.assign({ scope: scope }, own, form)));
+  };
+  const granted = await chain.authorizationCode(BASE, { clientId: client,
+    redirectUri: redirectUri, username: ALICE, password: PASSWORD,
+    scope: scope, extra: { resource: AUDIENCE } });
+  const device = await post('/oauth2/device_authorization',
+    { resource: AUDIENCE });
+  const asked = await post('/oauth2/bc-authorize', { login_hint: ALICE });
+  const answers = [await portal.act('/portal/device',
+    { action: 'approve', user_code: device.json.user_code }),
+  await portal.act('/portal/ciba',
+    { action: 'approve', id: asked.json.auth_req_id })];
+  answers.forEach(function (one) {
+    assert.strictEqual(one.status, HttpStatus.OK, String(one.text)
+      .slice(0, 300));
+  });
+  log.debug('Leaving approvedBy().');
+  return {
+    'authorization code': { grant_type: 'authorization_code',
+      code: granted.code, redirect_uri: redirectUri,
+      code_verifier: granted.verifier },
+    'device code': { grant_type: DEVICE,
+      device_code: device.json.device_code },
+    'CIBA request': { grant_type: CIBA,
+      auth_req_id: asked.json.auth_req_id }
+  };
+}
+
+async function ownClient() {
+  log.debug('Entering ownClient().');
+  for (const key of ['oauth2.deviceAuthorization', 'oauth2.ciba']) {
+    await kit.admin(BASE, '/config/set', { key: key, value: true });
+  }
+  const redirectUri = 'https://agx-own-' + STAMP + '.example.com/callback';
+  const agent = await agentClient('own', { oauthRedirectUri: [redirectUri],
+    oauthResponseType: ['code'], oauthBackchannelTokenDeliveryMode: 'poll',
+    oauthGrantType: ['authorization_code', 'refresh_token', DEVICE, CIBA,
+      EXCHANGE, 'client_credentials'] });
+  await kit.host(BASE, world.alice, agent.client);
+  const portal = await portalSignin.signInToThePortal(BASE, ALICE, null,
+    { password: PASSWORD });
+  const invalid = refusal(HttpStatus.BAD_REQUEST, 'invalid_grant');
+  const before = await approvedBy(portal, agent.client, redirectUri);
+  for (const name of Object.keys(before)) {
+    const r = await token(agent.client, before[name]);
+    job.check('12. approved, and refused with no delegation: the ' + name,
+      function () {
+        assert.ok(invalid(r), r.status + ' ' + r.text.slice(0, 300));
+      });
+  }
+  const held = await kit.delegate(BASE, world.alice, agent.urn, world.alice,
+    { scopes: [READ], heldScopes: [READ], audiences: [AUDIENCE] });
+  const said = function (seen) {
+    return JSON.stringify([seen.sub, seen.scope, seen.aud, seen.situation,
+      seen.relationshipId, seen.subject, seen.actor, (seen.act || {}).sub]);
+  };
+  const model = await introspect(issued(await exchange(agent.client,
+    await signIn(ALICE)), 'the exchange to compare with'));
+  const after = await approvedBy(portal, agent.client, redirectUri);
+  let last = '';
+  for (const name of Object.keys(after)) {
+    last = issued(await token(agent.client, after[name]), 'the ' + name);
+    const seen = await introspect(last);
+    job.check('12. with one, the token an exchange issues: the ' + name,
+      function () {
+        assert.strictEqual(seen.relationshipId, held.id);
+        assert.strictEqual(said(seen), said(model));
+      });
+  }
+  await kit.admin(BASE, '/agent-delegations/revoke', { id: held.id });
+  const gone = await whoami(last, TOOL);
+  job.check('12. and it is inactive once the delegation is revoked',
+    function () {
+      assert.strictEqual(gone.active, false, JSON.stringify(gone));
+    });
+  const front = await fetch(BASE + '/oauth2/authorize?' +
+    new URLSearchParams({ client_id: agent.client, response_type: 'token',
+      redirect_uri: redirectUri, scope: READ, state: 's' }),
+  { redirect: 'manual' });
+  job.check('12. the authorization endpoint issues it no token',
+    function () {
+      assert.ok(/error=unauthorized_client/.test(
+        front.headers.get('location') || ''), front.status + ' ' +
+        front.headers.get('location'));
+    });
+  const self = issued(await token(world.a.client, {
+    grant_type: 'client_credentials', scope: READ, resource: AUDIENCE }),
+  'the agent\'s own token');
+  const reused = [await exchange(world.a.client, self),
+    await exchange(world.b.client, self)];
+  job.check('12. an agent\'s own token is nobody\'s subject token',
+    function () {
+      reused.forEach(function (r) {
+        assert.ok(refusal(HttpStatus.BAD_REQUEST, 'invalid_request')(r),
+          r.status + ' ' + r.text.slice(0, 300));
+      });
+    });
+  log.debug('Leaving ownClient().');
+}
+
 async function many() {
   log.debug('Entering many().');
   let last = null;
@@ -569,9 +684,10 @@ async function main() {
   await atTheTool();
   await whoIsAnAgent();
   await held();
+  await ownClient();
   await many();
   await stopped();
-  assert.ok(job.checks >= 30, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 39, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

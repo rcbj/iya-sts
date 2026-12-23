@@ -6999,6 +6999,13 @@ the agent whose credential the client is counts as a party, so an assertion
 about a person is not that person's delegation. A new grant that names a
 person asks one of the two.
 
+**A person's own grant to an agent's client is an exchange in effect.** The
+code, device and CIBA grants, and `cibaPushTokens()`, ask
+`agentPersonGrant()` before they spend what they redeem; consent is not a
+delegation. `refuseUndelegated()` in `issue()` is the backstop: a grant that
+names no relationship mints an agent's client nothing but its own
+client-credentials token, so a new grant is refused until it asks.
+
 **A renewal is decided again** (`agent_renewal.ts`). `agent_binding`, inside
 the refresh token's JWE, names the relationship and what the first token said
 of the agent; GNAP's rotation and release ask the same class. Where an
