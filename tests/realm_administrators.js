@@ -70,6 +70,7 @@ function childMain() {
   (async function () {
     require(ROOT + '/common/protocol_stack');
     const realms = require(ROOT + '/common/realms');
+    const HttpStatus = require(ROOT + '/common/http_status');
     const rbac = require(ROOT + '/admin-ui/admin_rbac');
     const scope = require(ROOT + '/admin-ui/admin_scope');
     const chooser = require(ROOT + '/common/realm_chooser');
@@ -363,7 +364,7 @@ function childMain() {
       });
     };
     const resetAll = function (callerRealm) {
-      const answer = { status: 200, text: '' };
+      const answer = { status: HttpStatus.OK, text: '' };
       const res = {
         locals: {}, headersSent: false,
         status: function (code) { answer.status = code; return res; },
@@ -390,7 +391,7 @@ function childMain() {
     const before = sources();
     const byRealm = resetAll(R);
     note(JSON.stringify(before) === JSON.stringify(['realm', true, true]) &&
-         byRealm.status === 200 &&
+         byRealm.status === HttpStatus.OK &&
          JSON.stringify(sources()) === JSON.stringify(['realm', false, true]) &&
          /Kept, .*global\.mode/.test(byRealm.text),
          'a realm administrator\'s reset of everything clears the realm\'s ' +
@@ -405,7 +406,7 @@ function childMain() {
         requester: { kind: 'person', name: 'realmboss', realm: R } },
                                  { name: 'realmtwo', authTime: 0 });
     });
-    note(replayed.status === 200 &&
+    note(replayed.status === HttpStatus.OK &&
          JSON.stringify(sources()) === JSON.stringify(['realm', false, true]),
          'and so does one another administrator approved',
          JSON.stringify([replayed, sources()]));
@@ -434,7 +435,7 @@ function childMain() {
          JSON.stringify([groupSet, unset, changed, elsewhere]));
     seedReset();
     const byService = resetAll(realms.DEFAULT_ID);
-    note(byService.status === 200 && sources()[0] !== 'realm' &&
+    note(byService.status === HttpStatus.OK && sources()[0] !== 'realm' &&
          sources()[1] === false && !/Kept,/.test(byService.text),
          'a service administrator\'s clears the service\'s settings too',
          JSON.stringify([sources(), byService]));
