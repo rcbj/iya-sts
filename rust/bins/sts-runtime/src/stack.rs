@@ -1744,11 +1744,17 @@ mod tests {
     /// answered.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_flood_of_sign_ins_leaves_the_request_threads_answering() {
+        for atomic in [false, true] {
+            flood(atomic).await;
+        }
+    }
+
+    async fn flood(atomic: bool) {
         const QUEUE: usize = 6;
         const SENT: usize = 40;
         let stack = Arc::new(
             Stack::build(settings(json!({
-                "persistence": { "mode": "memory" },
+                "persistence": { "mode": "memory", "atomicUnits": atomic },
                 "threads": { "crypto": 2, "cryptoQueueLimit": QUEUE },
                 // This counts the crypto queue, and the first run of
                 // `spiffe.authority-rotation` would have a place in it.
@@ -1809,10 +1815,16 @@ mod tests {
     /// and what comes after is refused.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_stop_answers_what_is_in_flight() {
+        for atomic in [false, true] {
+            stop_in_flight(atomic).await;
+        }
+    }
+
+    async fn stop_in_flight(atomic: bool) {
         const SENT: usize = 12;
         let stack = Arc::new(
             Stack::build(settings(json!({
-                "persistence": { "mode": "memory" },
+                "persistence": { "mode": "memory", "atomicUnits": atomic },
                 "threads": { "crypto": 1, "cryptoQueueLimit": 64 },
                 // This counts the crypto queue, and the first run of
                 // `spiffe.authority-rotation` would have a place in it.
