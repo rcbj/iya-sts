@@ -701,7 +701,7 @@ pub struct Opened {
 }
 
 fn random(n: usize) -> Vec<u8> {
-    sts_crypto::random::random_bytes(n).unwrap_or_else(|_| vec![0; n])
+    sts_crypto::random::or_stop(sts_crypto::random::random_bytes(n))
 }
 
 /// `openEnvelope(bytes, raCertificatePem, raPrivateKeyPem)`.

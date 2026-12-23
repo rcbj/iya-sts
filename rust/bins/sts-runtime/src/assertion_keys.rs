@@ -24,10 +24,13 @@ use sts_core::log::tag;
 use sts_core::mode::Mode;
 use sts_core::settings::Settings;
 use sts_crypto::jwe::JwePolicy;
+use sts_crypto::xmldsig::XmlPolicy;
+use sts_crypto::xmlenc::{decrypt_element, DecryptOptions, DecryptionKey};
 use sts_enroll::core::trust::san_uris;
 use sts_oauth::assertion_jwe::Opening;
 use sts_oauth::client_auth::{
-    AssertionKeys, AuthRefusal, BoundSet, IssuedKey, KeysOf, RegisteredKey,
+    AssertionKeys, AuthRefusal, BoundSet, IssuedKey, KeysOf, OpenedXml,
+    RegisteredKey,
 };
 use sts_oauth::token_endpoint::Awaited;
 use sts_pki::x509::read::Certificate;
@@ -39,12 +42,14 @@ use sts_trust::material::Cert;
 use sts_trust::outbound::hosts::Exemption;
 use sts_trust::outbound::policy::FEDERATION;
 use sts_trust::realm_chain::{Registered, SigningKey};
+use sts_trust::revocation::registered::Material;
 use sts_trust::revocation::Status;
 
 use crate::outbound::{Ask, Effect};
 use crate::trust::Trust;
 
 const JOSE_SIGNER: &str = "jose-signer";
+const SAML_SIGNER: &str = "saml-signer";
 /// `MAX_CACHED_KEY_SETS`, per realm.
 const MAX_CACHED_KEY_SETS: usize = 256;
 
@@ -405,6 +410,115 @@ impl RealmAssertionKeys {
         Ok(IssuedKey { key, kind, name })
     }
 
+    /// An encrypted XML element, by the first of the realm's keys that
+    /// opens it: the XML key, the realm's own, then the live standby ones.
+    async fn opened(&self, element: &str) -> Result<OpenedXml, String> {
+        let held = self
+            .persistence
+            .key_sets()
+            .and_then(|sets| sets.open(&sts_core::realm::current_id()))
+            .ok_or("no key set is held for this realm")?;
+        let keys = Opening {
+            keys: held.blob,
+            now_ms: sts_core::time::now_ms_f64(),
+            ..Opening::default()
+        }
+        .xml_keys();
+        let options = DecryptOptions {
+            broken_algorithms: self.mode.uses_broken_algorithms(),
+            allows_legacy_hashes: self.mode.allows_legacy_hashes(),
+            ..DecryptOptions::default()
+        };
+        let sent = element.to_string();
+        let opened = self
+            .crypto
+            .run(move || {
+                let mut first = None;
+                for pem in keys {
+                    let key = DecryptionKey::from_pem(&pem);
+                    let opened = decrypt_element(&sent, &key, &options);
+                    if opened.ok {
+                        return Ok(opened);
+                    }
+                    first.get_or_insert(opened.why);
+                }
+                Err(first.unwrap_or_else(|| "no key is held".to_string()))
+            })
+            .await
+            .map_err(|busy| busy.to_string())??;
+        Ok(OpenedXml {
+            xml: opened.xml,
+            algorithm: opened.algorithm,
+        })
+    }
+
+    /// The RFC 7522 certificate that verified an assertion: its chain, then
+    /// its revocation.
+    async fn certificate_holds(
+        &self,
+        pem: &str,
+        chain: &[String],
+        who: &str,
+    ) -> Result<(), AuthRefusal> {
+        let source = format!("the issued RFC 7522 certificate for \"{who}\"");
+        let refused = |code: ErrorCode, what: &str, why: &str| {
+            tracing::warn!(
+                "saml_assertion_grant: the certificate that verified an \
+                 assertion from \"{who}\" is refused: {why}"
+            );
+            refusal(
+                code,
+                format!(
+                    "the certificate registered against \"{who}\" that \
+                     verified this assertion {what}: {why}"
+                ),
+            )
+        };
+        const CHAIN: &str = "does not have a valid trust chain";
+        const REVOKED: &str = "may no longer be used";
+        let leaf = Cert::Text(pem.to_string());
+        let above: Vec<Cert> =
+            chain.iter().map(|one| Cert::Text(one.clone())).collect();
+        let checked = self
+            .trust
+            .door
+            .signer_chain(
+                SAML_SIGNER,
+                &Registered {
+                    certificate: Some(leaf.clone()),
+                    chain: above.clone(),
+                    key: None,
+                    source: source.clone(),
+                },
+                &TrustAsk::default(),
+            )
+            .map_err(|fault| refused(codes::STS_PKI_0157, CHAIN, &fault.why))?;
+        if !checked.ok {
+            return Err(refused(
+                checked.code.unwrap_or(codes::STS_PKI_0157),
+                CHAIN,
+                &checked.why,
+            ));
+        }
+        let verdict = self
+            .trust
+            .door
+            .revocation()
+            .registered_verdict_for(&Material {
+                certificate: Some(leaf),
+                chain: above,
+                source,
+            })
+            .await
+            .map_err(|fault| {
+                refused(codes::STS_PKI_0129, REVOKED, &fault.why)
+            })?;
+        if verdict.refused {
+            return Err(refused(codes::STS_PKI_0129, REVOKED, &verdict.why));
+        }
+        Ok(())
+    }
+
     async fn registered(
         &self,
         key: &RegisteredKey,
@@ -624,6 +738,26 @@ impl AssertionKeys for RealmAssertionKeys {
             .filter(|chain| !chain.is_empty())
             .map(|chain| self.issued_key(chain));
         Box::pin(std::future::ready(found))
+    }
+
+    fn open_xml<'a>(
+        &'a self,
+        element: &'a str,
+    ) -> Awaited<'a, Result<OpenedXml, String>> {
+        Box::pin(self.opened(element))
+    }
+
+    fn xml_policy(&self) -> XmlPolicy {
+        crate::saml::xml_policy(&self.settings, &self.mode)
+    }
+
+    fn registered_certificate<'a>(
+        &'a self,
+        pem: &'a str,
+        chain: &'a [String],
+        who: &'a str,
+    ) -> Awaited<'a, Result<(), AuthRefusal>> {
+        Box::pin(self.certificate_holds(pem, chain, who))
     }
 
     fn names_client(&self, key: &IssuedKey, client_id: &str) -> bool {

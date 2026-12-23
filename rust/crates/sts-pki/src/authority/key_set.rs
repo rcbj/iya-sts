@@ -468,9 +468,11 @@ mod key_set_tests {
         let (rsa, curve) = (of("RS256"), of("EdDSA:Ed25519"));
         revoke(&rsa);
         revoke(&curve);
+        let normal = crate::authority::merge::normal_serial;
         let mut row = pki.raw_row_for("").unwrap();
         for entry in row["revoked"]["jose"].as_array_mut().unwrap() {
-            if text(entry, "serialHex").eq_ignore_ascii_case(&curve) {
+            // A list drops the leading zeros a serial may have.
+            if normal(text(entry, "serialHex")) == normal(&curve) {
                 entry["rotates"] = json!("an-ed25519-key");
             }
         }

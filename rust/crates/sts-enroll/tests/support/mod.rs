@@ -32,6 +32,15 @@ use sts_threads::crypto::{CryptoPool, PoolError};
 // The fakes.
 // ---------------------------------------------------------------------
 
+/// Every application declares every family.
+struct Declares;
+
+impl IssuanceGate for Declares {
+    fn certificate_allowed(&self, _application: &str, _family: &str) -> bool {
+        true
+    }
+}
+
 /// An entry's attributes, by lower-cased name.
 pub type Attributes = BTreeMap<String, Vec<String>>;
 
@@ -303,7 +312,7 @@ pub fn world() -> World {
         passwords: Arc::new(AnyPassword),
         crypto: CryptoPool::start(2, 64).unwrap(),
         roster: Arc::new(NoRoster),
-        gate: quiet.clone(),
+        gate: Arc::new(Declares),
         fields: fields.clone(),
         audit: quiet.clone(),
         signals: quiet.clone(),

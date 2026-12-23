@@ -213,28 +213,31 @@ impl FirstStart {
         } else {
             seeder.credentials.generate_password(&name)
         };
-        let password = made.clone().unwrap_or_default();
         let set = made.and_then(|password| {
-            seeder.give_password(id, &name, &password, given)
+            seeder.give_password(id, &name, &password, given)?;
+            Ok(password)
         });
-        if let Err(why) = set {
-            tracing::error!(
-                "{}credentials: PRODUCT MODE AND NOBODY CAN SIGN IN to the \
-                 \"{id}\" realm. {} {why}",
-                tag(if given {
-                    codes::STS_AUTHN_0205
-                } else {
-                    codes::STS_AUTHN_0064
-                }),
-                if given {
-                    "The password given in admin.bootstrapPassword was \
-                     refused, and was NOT replaced with a generated one:"
-                } else {
-                    "The bootstrap account could not be given a password:"
-                }
-            );
-            return None;
-        }
+        let password = match set {
+            Ok(password) => password,
+            Err(why) => {
+                tracing::error!(
+                    "{}credentials: PRODUCT MODE AND NOBODY CAN SIGN IN to the \
+                     \"{id}\" realm. {} {why}",
+                    tag(if given {
+                        codes::STS_AUTHN_0205
+                    } else {
+                        codes::STS_AUTHN_0064
+                    }),
+                    if given {
+                        "The password given in admin.bootstrapPassword was \
+                         refused, and was NOT replaced with a generated one:"
+                    } else {
+                        "The bootstrap account could not be given a password:"
+                    }
+                );
+                return None;
+            }
+        };
         if given {
             tracing::warn!(
                 "PRODUCT MODE BOOTSTRAP: \"{name}\" in the \"{id}\" realm \

@@ -25,7 +25,9 @@ use axum::response::Response;
 use axum::routing::get;
 use serde_json::Value as Json;
 use sts_core::mode::Mode;
+use sts_core::realm::RealmRegistry;
 use sts_core::settings::Settings;
+use sts_pki::authority::config::base_dn_of_domain;
 use sts_pki::authority::merge;
 use sts_pki::authority::surface::{self, Answer};
 use sts_pki::authority::{Authority, MemoryRows, PkiConfig, RowStore};
@@ -238,32 +240,41 @@ impl RowStore for Followed {
 /// The authority over the stack's keystore, or over memory.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn authority(
-    settings: &Settings,
-    mode: &Mode,
+    settings: Arc<Settings>,
+    mode: Arc<Mode>,
     sets: Option<Arc<KeySets>>,
-    realm_domains: Vec<(String, String)>,
+    registry: Arc<RealmRegistry>,
     changed: Arc<Notify>,
     branches: Arc<AtomicU64>,
 ) -> Arc<Authority> {
-    let mut config = PkiConfig::from_settings(settings, mode);
-    for (id, domain) in realm_domains {
+    // Read at each use: a realm's own `pki.*` settings, an override made a
+    // moment ago and a realm created since the start all count.
+    let read = move || {
+        let mut config = PkiConfig::from_settings(&settings, &mode);
+        for realm in registry.list() {
+            if !realm.domain.is_empty() {
+                config
+                    .distribution
+                    .realm_base_dns
+                    .insert(realm.id.clone(), base_dn_of_domain(&realm.domain));
+            }
+        }
         config
-            .distribution
-            .realm_base_dns
-            .insert(id, sts_pki::authority::config::base_dn_of_domain(&domain));
-    }
+    };
     let rows: Arc<dyn RowStore> = match sets.filter(|s| s.durable()) {
         Some(sets) => StoreRows::new(sets),
         None => Arc::new(MemoryRows::new()),
     };
-    Authority::new(
+    let authority = Authority::new(
         Arc::new(Followed {
             rows,
             changed,
             branches,
         }),
-        config,
-    )
+        read(),
+    );
+    authority.read_config(Arc::new(read));
+    authority
 }
 
 /// An answer as axum sends it, its code marked for the log.
@@ -414,17 +425,29 @@ mod tests {
     #[tokio::test]
     async fn the_public_surface_answers_from_the_hierarchy() {
         let settings = Arc::new(Settings::new(json!({}), HashMap::new()));
-        let mode = Mode::new(settings.clone());
+        let mode = Mode::shared(settings.clone());
+        let registry = Arc::new(RealmRegistry::new(Arc::new(
+            sts_core::realm::SettingsEnvironment::new(
+                settings.clone(),
+                Vec::new(),
+            ),
+        )));
         let a = authority(
-            &settings,
-            &mode,
+            settings.clone(),
+            mode,
             None,
-            Vec::new(),
+            registry,
             Arc::default(),
             Arc::default(),
         );
         let started = a.start(&[]);
         assert!(started.built, "{:?}", started);
+        // The settings are read at each use, so one changed since counts.
+        assert_eq!(a.config().intermediate_years, 0);
+        settings
+            .set_override("pki.intermediateLifetimeYears", json!(3))
+            .unwrap();
+        assert_eq!(a.config().intermediate_years, 3);
         let router = revocation_listener(routes(
             a,
             false,

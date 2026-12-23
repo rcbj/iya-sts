@@ -18,6 +18,7 @@ base64.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 sts-crypto.workspace = true
+sts-xml.workspace = true
 url.workspace = true
 sts-http.workspace = true
 sts-store.workspace = true

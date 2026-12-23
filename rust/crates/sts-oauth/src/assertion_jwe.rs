@@ -160,6 +160,20 @@ impl Opening {
             .collect()
     }
 
+    /// `ownRsaDecryptionKeys('xml')`: the private keys, as PEM, an XML
+    /// element encrypted to this realm may open with.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn xml_keys(&self) -> Vec<String> {
+        let standby = rows(&self.keys, "/generations/standby")
+            .filter(|one| self.live(one) && one["kind"] == "rsa");
+        [&self.keys["xmlKey"], &self.keys]
+            .into_iter()
+            .chain(standby)
+            .map(|one| text(one.get("privateKeyPem")).to_string())
+            .filter(|pem| !pem.is_empty())
+            .collect()
+    }
+
     // `describeJweKemAlg()`: ML-KEM or HPKE.
     fn names_a_kem(&self, alg: &jwe::JweAlg) -> bool {
         matches!(alg.kind, AlgKind::MlKem { .. } | AlgKind::Hpke { .. })
