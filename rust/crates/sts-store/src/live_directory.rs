@@ -21,7 +21,7 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use indexmap::IndexMap;
 use sts_core::cells::{
@@ -144,14 +144,52 @@ impl WriteOver {
     }
 }
 
+/// One entry before and after a write; `None` where there was none, or is
+/// none any more.
+#[derive(Clone, Debug)]
+pub struct EntryWrite {
+    pub key: String,
+    pub before: Row<StoredEntry>,
+    pub after: Row<StoredEntry>,
+}
+
+/// Who is told of every entry a door of THIS process wrote
+/// (`noteAccountChange()`), so that no door can forget to say it. What
+/// another node wrote was told there, and what the store held at the start
+/// was told when it was written: neither is told here.
+pub trait WriteObserver: Send + Sync {
+    /// The writes of one step, in one realm: a rename is an entry gone and
+    /// the same one under another name. Called with no lock of the
+    /// directory's held, but perhaps one of the writer's, and inside the
+    /// writer's unit, which may still be put back.
+    fn wrote(&self, realm: &str, writes: Vec<EntryWrite>);
+}
+
 /// The entries of every realm, in memory.
 #[derive(Default)]
 pub struct MemoryDirectory {
     realms: Mutex<IndexMap<String, Entries>>,
     log: Arc<Log>,
+    observer: OnceLock<Arc<dyn WriteObserver>>,
 }
 
 impl MemoryDirectory {
+    /// Installs the one observer, at start; the first one stays.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn observed_by(&self, observer: Arc<dyn WriteObserver>) {
+        if self.observer.set(observer).is_err() {
+            tracing::warn!("the directory has its observer already");
+        }
+    }
+
+    fn tell(&self, realm: &str, writes: Vec<EntryWrite>) {
+        if let Some(observer) = self.observer.get() {
+            if !writes.is_empty() {
+                observer.wrote(realm, writes);
+            }
+        }
+    }
+
     /// The writes taken so far. A hot path (asked before every request a
     /// copy is kept for), so it carries no span.
     pub fn changes(&self) -> u64 {
@@ -342,39 +380,90 @@ impl MemoryDirectory {
             if moved() {
                 return None;
             }
+            let mut told = Vec::new();
             let one = |w: WriteOver| {
                 let (key, was) = (w.key.clone(), w.was.clone());
                 let mut w = Some(w);
+                let mut before = None;
                 let mut over = WrittenOver {
                     held: was,
                     wrote: false,
                 };
                 mine.decide(&key, |_| {
-                    over = w.take()?.over(mine.peek(&key));
+                    before = mine.peek(&key);
+                    over = w.take()?.over(before.clone());
                     over.wrote.then(|| over.held.clone())
                 });
+                if over.wrote {
+                    let after = over.held.clone();
+                    told.push(EntryWrite { key, before, after });
+                }
                 over
             };
-            return Some(writes.into_iter().map(one).collect());
+            let all = writes.into_iter().map(one).collect();
+            self.tell(realm, told);
+            return Some(all);
         }
-        rows.together(|rows| {
+        let mut told = Vec::new();
+        let all = rows.together(|rows| {
             if moved() {
                 return None;
             }
             let one = |w: WriteOver| {
                 let key = w.key.clone();
-                let over = w.over(rows.get(&key).cloned());
+                let before = rows.get(&key).cloned();
+                let over = w.over(before.clone());
                 if over.wrote {
                     match &over.held {
                         Some(e) => rows.insert(key.clone(), e.clone()),
                         None => rows.shift_remove(&key),
                     };
                     self.log.wrote(realm, &key);
+                    let after = over.held.clone();
+                    told.push(EntryWrite { key, before, after });
                 }
                 over
             };
             Some(writes.into_iter().map(one).collect())
-        })
+        });
+        self.tell(realm, told);
+        all
+    }
+
+    // One entry decided under its lock; what it was and is, where `f`
+    // wrote.
+    fn decided(
+        &self,
+        realm: &str,
+        key: &str,
+        f: &mut dyn FnMut(Option<&StoredEntry>) -> Option<Option<StoredEntry>>,
+    ) -> Option<EntryWrite> {
+        let rows = self.rows(realm);
+        let mut told = None;
+        let mut next = |before: Row<StoredEntry>| {
+            let after = f(before.as_deref())?.map(Arc::new);
+            let key = key.to_string();
+            told = Some(EntryWrite {
+                key,
+                before,
+                after: after.clone(),
+            });
+            Some(after)
+        };
+        match self.staged(realm, &rows) {
+            Some(mine) => mine.decide(key, |_| next(mine.peek(key))),
+            None => rows.together(|rows| {
+                let Some(after) = next(rows.get(key).cloned()) else {
+                    return;
+                };
+                match after {
+                    Some(e) => rows.insert(key.to_string(), e),
+                    None => rows.shift_remove(key),
+                };
+                self.log.wrote(realm, key);
+            }),
+        }
+        told
     }
 }
 
@@ -428,12 +517,18 @@ impl LiveDirectory for MemoryDirectory {
         key: &str,
         f: &mut dyn FnMut(Option<&StoredEntry>) -> Option<Option<StoredEntry>>,
     ) {
-        let rows = self.rows(realm);
-        let next = |held: Option<&StoredEntry>| Some(f(held)?.map(Arc::new));
-        match self.staged(realm, &rows) {
-            Some(mine) => mine.decide(key, next),
-            None => rows.decide(key, next, || self.log.wrote(realm, key)),
+        if let Some(told) = self.decided(realm, key, f) {
+            self.tell(realm, vec![told]);
         }
+    }
+
+    fn settle_entry(
+        &self,
+        realm: &str,
+        key: &str,
+        f: &mut dyn FnMut(Option<&StoredEntry>) -> Option<Option<StoredEntry>>,
+    ) {
+        self.decided(realm, key, f);
     }
 }
 
@@ -544,5 +639,63 @@ mod tests {
             settle(None, Some(&mine), Some(&other)),
             Settled::Refused
         ));
+    }
+
+    /// Keeps what it is told: the key, and whether there was and is an
+    /// entry.
+    #[derive(Default)]
+    struct Heard(Mutex<Vec<(String, bool, bool)>>);
+
+    impl WriteObserver for Heard {
+        fn wrote(&self, realm: &str, writes: Vec<EntryWrite>) {
+            assert_eq!(realm, "default");
+            let mut all = self.0.lock().unwrap();
+            for one in writes {
+                all.push((one.key, one.before.is_some(), one.after.is_some()));
+            }
+        }
+    }
+
+    #[test]
+    fn a_write_made_here_is_told_and_another_nodes_is_not() {
+        let dir = MemoryDirectory::default();
+        let heard = Arc::new(Heard::default());
+        dir.observed_by(heard.clone());
+        let told = || std::mem::take(&mut *heard.0.lock().unwrap());
+        let one = |key: &str, before, after| (key.to_string(), before, after);
+        // What another node wrote.
+        dir.apply_entry("default", "uid=a", Some(entry("1", &[])));
+        dir.replace_realm("default", vec![entry("1", &[])]);
+        let held = dir.entry_at("default", "uid=a");
+        let next = Some(entry("1", &[("cn", "A")]));
+        assert!(dir.swap_entry("default", "uid=a", held.as_ref(), next));
+        assert!(told().is_empty());
+        // What a door here did, and what it left as it was.
+        dir.update_entry("default", "uid=a", &mut |_| None);
+        assert!(told().is_empty());
+        dir.update_entry("default", "uid=a", &mut |held| Some(held.cloned()));
+        assert_eq!(told(), [one("uid=a", true, true)]);
+        let was = dir.row("default", "uid=a");
+        let writes = vec![
+            WriteOver {
+                key: "uid=a".into(),
+                was,
+                mine: None,
+            },
+            WriteOver {
+                key: "uid=b".into(),
+                was: None,
+                mine: Some(entry("1", &[])),
+            },
+        ];
+        // The realm has moved since: nothing is written, or told.
+        let writes_again = writes.clone();
+        assert!(dir.write_all_over("default", Some(0), writes).is_none());
+        assert!(told().is_empty());
+        assert!(dir.write_all_over("default", None, writes_again).is_some());
+        assert_eq!(
+            told(),
+            [one("uid=a", true, false), one("uid=b", false, true)]
+        );
     }
 }
