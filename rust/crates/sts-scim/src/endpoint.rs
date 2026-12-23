@@ -267,7 +267,7 @@ impl Bulking {
 /// A request as far as it was taken: answered, or a BulkRequest whose
 /// operations are still to be done, each of them by itself.
 pub enum Begun {
-    Answered(Answer),
+    Answered(Box<Answer>),
     Bulk(Box<Bulking>),
 }
 
@@ -322,7 +322,7 @@ impl Endpoint {
         request: &Request,
     ) -> Answer {
         match self.begin(settings, sent, if_match, call, request) {
-            Begun::Answered(answer) => answer,
+            Begun::Answered(answer) => *answer,
             Begun::Bulk(mut run) => {
                 while let Some(step) = run.begin() {
                     let came = self.operation(&run, request, step);
@@ -358,7 +358,7 @@ impl Endpoint {
         request: &Request,
     ) -> Begun {
         if !settings.enabled {
-            return Begun::Answered(refusal(
+            return Begun::Answered(Box::new(refusal(
                 ScimError::new(
                     501,
                     None,
@@ -368,12 +368,12 @@ impl Endpoint {
                      SCIM_ENABLED=true.",
                 )
                 .coded(codes::STS_SCIM_0001),
-            ));
+            )));
         }
         match self.cells.place(call, request) {
             Ok(None) => {}
-            Ok(Some(answer)) => return Begun::Answered(answer),
-            Err(e) => return Begun::Answered(refusal(e)),
+            Ok(Some(answer)) => return Begun::Answered(Box::new(answer)),
+            Err(e) => return Begun::Answered(Box::new(refusal(e))),
         }
         let turnstile = Turnstile {
             deps: &self.auth,
@@ -388,7 +388,7 @@ impl Endpoint {
             Err(Denied { error, headers }) => {
                 let mut out = refusal(error);
                 out.headers.extend(headers);
-                return Begun::Answered(out);
+                return Begun::Answered(Box::new(out));
             }
         };
         let changes = matches!(
@@ -410,7 +410,7 @@ impl Endpoint {
             (Ok(Ran::Done(done)), _) => Ok(done),
             (Err(e), _) => Err(e),
         };
-        Begun::Answered(finished(done, call, caller))
+        Begun::Answered(Box::new(finished(done, call, caller)))
     }
 
     fn run(
