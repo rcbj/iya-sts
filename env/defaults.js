@@ -2089,6 +2089,7 @@ var config = {
   // --- Agents ----------------------------------------------------------
   agents: {
     requireAttestation: false,       // Require a current attestWorkload digest
+    unassessedRisk: "LOW",           // Risk of an agent nobody assessed
     approvalLifetimeS: 3600,         // Approval request lifetime (seconds)
     approvalAuthenticationAgeS: 300, // Oldest sign-in that may approve (seconds)
     approvedTokenLifetimeS: 300,     // Approved transaction token lifetime (seconds)

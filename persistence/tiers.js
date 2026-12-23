@@ -302,6 +302,11 @@ const GLOBAL_MINTED = {
   // person, so `agents.correlation` is cell-tier.
   'agents.sessions': 'the execution sessions of a realm\'s agents',
   'agents.exchanges': 'the agent, session and audience a token is bound to',
+  // What is known of an agent's risk: an agent that is HIGH or marked as
+  // compromised in one cell must be refused in every cell. A row names the
+  // agent, a score and, where an administrator scored it, who did.
+  'risk.agentAssessments': 'the risk assessments of a realm\'s agents',
+  'risk.agentCompromises': 'the agents of a realm marked as compromised',
   // Configuration, which every cell must hold the same copy of.
   'authorization_servers.profiles': 'the named authorization servers',
   // The audit export destinations (#641): a URL, a format and a sealed
