@@ -52,6 +52,14 @@ const ALLOWED: &[(&str, &str)] = &[
         "crates/sts-cluster/src/membership.rs|join|loop",
         "the heartbeat",
     ),
+    // One start's wait for another node's, once in a process's life: it is
+    // before anything is served and before the scheduler is started, whose
+    // jobs read the realms this waits for. It ends when the claim is given
+    // back or expires.
+    (
+        "bins/sts-runtime/src/admin_first_start.rs|in_realm|loop",
+        "a start's wait for the realm another node is building",
+    ),
 ];
 
 fn skipped(rel: &str) -> bool {

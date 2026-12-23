@@ -1865,6 +1865,47 @@
         }
       }
     ],
+    "development": [
+      {
+        "dn": "cn=PARTNER.COM,ou=kerberosTrusts,@@BASE@@",
+        "attributes": {
+          "objectclass": [
+            "top",
+            "stsKrb5Trust"
+          ],
+          "cn": [
+            "PARTNER.COM"
+          ],
+          "trustpartner": [
+            "partner.com"
+          ],
+          "flatname": [
+            "PARTNER"
+          ],
+          "trustdirection": [
+            "2"
+          ],
+          "trustattributes": [
+            "4"
+          ],
+          "trusttype": [
+            "2"
+          ],
+          "stskrb5trustdata": [
+            "{\"v\":1,\"partnerRealm\":\"PARTNER.COM\",\"netbiosName\":\"PARTNER\",\"partnerSid\":\"S-1-5-21-2035427030-2118130302-1178042555\",\"type\":\"external\",\"partnerTrustRealm\":\"\",\"attributes\":[\"quarantined\"],\"suffixes\":[\"partner.com\"],\"enctypes\":[18,17],\"incoming\":null,\"outgoing\":{\"kvno\":1,\"source\":\"password\",\"setAt\":\"@@NOW@@\"},\"enabled\":true,\"createdAt\":\"@@NOW@@\",\"updatedAt\":\"@@NOW@@\"}"
+          ],
+          "stskrb5trustkeys": [
+            "{\"incoming\":null,\"outgoing\":{\"password\":\"inter-realm-trust-password\"}}"
+          ],
+          "securityidentifier": [
+            "S-1-5-21-2035427030-2118130302-1178042555"
+          ]
+        },
+        "sealed": {
+          "stskrb5trustkeys": "kerberos-trust-keys"
+        }
+      }
+    ],
     "applications": [
       {
         "identifier": "sts-debugger-ui",
@@ -1915,6 +1956,63 @@
           "token_endpoint_auth_method": "private_key_jwt"
         }
       }
+    ]
+  },
+  "fills": {
+    "permissions": {
+      "sts-management-api": [
+        "xacml:pep-audit|A remote PEP pushing the records of the decisions it made to the audit log, at /admin-api/pep-audit (REMOTE_PEPS)"
+      ],
+      "sts-account-api": [
+        "account:read|Read the person's own account, through /account-api, and change nothing"
+      ],
+      "sts-report-api": [
+        "report:read|Read reports, with the report role held (REPORT_USE or REPORT_ADMIN), and change nothing"
+      ]
+    },
+    "grants": {
+      "sts-user-portal": {
+        "grants": [
+          "urn:sts:account-api:account:read"
+        ],
+        "consents": [
+          "account:read"
+        ]
+      },
+      "sts-report": {
+        "grants": [
+          "urn:sts:report-api:report:read"
+        ],
+        "consents": [
+          "report:read"
+        ]
+      },
+      "sts-remote-pep": {
+        "grants": [
+          "urn:sts:xacml-pep-api:xacml:pep",
+          "urn:sts:authzen-api:authzen:evaluate"
+        ],
+        "consents": [
+          "xacml:pep",
+          "authzen:evaluate"
+        ]
+      }
+    },
+    "retiredFlags": {
+      "sts-remote-pep": [
+        "oauthTlsClientCertificateBoundAccessTokens"
+      ]
+    },
+    "staticSurfaces": [
+      "sts-admin-console",
+      "sts-user-portal",
+      "sts-report"
+    ],
+    "responseModes": [
+      "query",
+      "fragment",
+      "jwt",
+      "query.jwt"
     ]
   },
   "roleGroupSettings": [
