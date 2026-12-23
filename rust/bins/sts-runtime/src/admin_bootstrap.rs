@@ -98,6 +98,7 @@ pub struct Seeder {
 
 impl Seeder {
     /// `writePersonFlag(key, name, value)`: TRUE, a text, or removed.
+    #[tracing::instrument(level = "debug", skip(self, value))]
     pub(super) fn write_flag(
         &self,
         realm_id: &str,
@@ -151,7 +152,7 @@ impl Seeder {
 
     /// `readPersonFlags(name)`: `(dn, bootstrapAdministrator,
     /// consoleClaimedAt)`, or None for nobody.
-    // Its callers carry the spans.
+    #[tracing::instrument(level = "debug", skip(self))]
     pub(super) fn flags(
         &self,
         realm_id: &str,
@@ -171,7 +172,7 @@ impl Seeder {
 
     /// The people the realm's roster already names, the bootstrap
     /// administrator left out (`roster()`'s members and claimed).
-    // Its callers carry the spans.
+    #[tracing::instrument(level = "debug", skip(self))]
     pub(super) fn administered_by(
         &self,
         realm_id: &str,

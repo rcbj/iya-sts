@@ -9,7 +9,6 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
 
 use sts_cluster::schedule::BoxFuture;
 use sts_cluster::scheduler::Claim;
@@ -254,12 +253,10 @@ async fn the_operators_own_password_is_the_one_and_is_not_written_down() {
     }
 }
 
-/// Claims another node holds until it has been asked for them three times,
-/// or that cannot be asked for at all.
+/// Claims another node holds, or that cannot be asked for at all.
 struct Elsewhere {
     asked: AtomicUsize,
     broken: bool,
-    stored: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Claims for Elsewhere {
@@ -271,17 +268,12 @@ impl Claims for Elsewhere {
         _ttl_ms: f64,
     ) -> BoxFuture<'_, Result<Claim, ClaimRefused>> {
         assert_eq!((scope, value), ("ops.bootstrap", "administrator"));
-        let asked = self.asked.fetch_add(1, Ordering::SeqCst) + 1;
+        self.asked.fetch_add(1, Ordering::SeqCst);
         let refused = if self.broken {
             ClaimRefused::Store("this test's store is away".into())
         } else {
             ClaimRefused::Held
         };
-        if asked == 3 {
-            if let Some(store) = self.stored.lock().unwrap().take() {
-                store();
-            }
-        }
         Box::pin(async move { Err(refused) })
     }
     fn release(&self, _handle: &Json) -> BoxFuture<'_, ()> {
@@ -297,7 +289,6 @@ fn waiting(broken: bool) -> (Stack, Arc<Elsewhere>, FirstStart) {
     let claims = Arc::new(Elsewhere {
         asked: AtomicUsize::new(0),
         broken,
-        stored: Mutex::default(),
     });
     let own = &stack.admin.first;
     let first = FirstStart {
@@ -310,23 +301,24 @@ fn waiting(broken: bool) -> (Stack, Arc<Elsewhere>, FirstStart) {
 }
 
 #[tokio::test]
-async fn a_node_that_lost_waits_for_the_winners_realm() {
+async fn a_node_that_lost_seeds_nothing_and_serves_the_winners_realm() {
     let (stack, claims, first) = waiting(false);
     let live = stack.directory.clone();
     let base = stack.admin.dir.with(|t| t.realms()[0].base.clone());
     let theirs = format!("ou=users,{base}");
-    *claims.stored.lock().unwrap() = Some(Box::new(move || {
-        use sts_store::persistence::LiveDirectory as _;
-        live.replace_realm(
-            "default",
-            vec![Entry {
-                dn: theirs,
-                ..Entry::default()
-            }],
-        );
-    }));
     first.run(&stack.units).await.unwrap();
-    assert_eq!(claims.asked.load(Ordering::SeqCst), 3);
+    assert_eq!(claims.asked.load(Ordering::SeqCst), 1);
+    assert_eq!(first.builder.dir.with(|t| t.realms()[0].entries.len()), 0);
+    // The winner's rows arrive.
+    use sts_store::persistence::LiveDirectory as _;
+    live.replace_realm(
+        "default",
+        vec![Entry {
+            dn: theirs,
+            ..Entry::default()
+        }],
+    );
+    first.builder.dir.reload();
     // What is there is the winner's, and nothing beside it.
     assert_eq!(first.builder.dir.with(|t| t.realms()[0].entries.len()), 1);
 }

@@ -402,7 +402,7 @@ async fn a_delete_and_its_roles_are_one_change() {
     );
     assert!(matches!(made.await, sts_core::unit::Ended::Committed(())));
     let before = seen(&first);
-    assert_eq!(before.0, true);
+    assert!(before.0);
     // The process stops with the act done and its unit not ended.
     let stopped = first.units.run(
         "a delete",

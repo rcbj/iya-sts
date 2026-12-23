@@ -16,11 +16,10 @@
 //! and every generated password is one, so nodes that start together on an
 //! empty store must not each make them: a realm's step runs under one claim
 //! (`ops.bootstrap`), after this node has read what others stored, and as
-//! one unit of work. Node's losers go on with a directory of their own
-//! seeding; here a loser WAITS until the winner's realm has arrived, since
-//! what it would otherwise serve is a realm with nothing in it. A winner
-//! that dies gives the claim up when it expires, and a waiting node takes
-//! it.
+//! one unit of work. A node that finds the claim held seeds nothing and
+//! goes on, as in Node, and every request reads the directory anew, so the
+//! winner's entries are served as they arrive. Where the winner dies first,
+//! the next start of any node does the step.
 //!
 //! A store that cannot say who holds the claim runs nothing
 //! (`STS-AUTHN-0185`): a password another node may be replacing is not
@@ -36,7 +35,6 @@ use std::io::Write as _;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use serde_json::{json, Value as Json};
 use sts_cluster::scheduler::{ClaimRefused, Claims};
@@ -53,9 +51,6 @@ use super::LiveDir;
 
 /// `BOOTSTRAP_CLAIM_TTL_MS`.
 const CLAIM_TTL_MS: f64 = 300_000.0;
-
-/// How often a node that lost the claim looks again.
-const LOOK_AGAIN: Duration = Duration::from_millis(250);
 
 /// How often a step the store would not take is tried.
 const ATTEMPTS: usize = 3;
@@ -103,7 +98,6 @@ impl FirstStart {
         one: &Arc<Realm>,
         units: &Arc<Units>,
     ) -> Result<(), String> {
-        let mut said = false;
         let mut failed = 0;
         loop {
             let claimed = self
@@ -113,22 +107,16 @@ impl FirstStart {
             let claim = match claimed {
                 Ok(claim) => claim,
                 Err(ClaimRefused::Held) => {
-                    if !said {
-                        said = true;
-                        tracing::info!(
-                            "credentials: another node holds the bootstrap \
-                             for the \"{}\" realm. This node seeds nothing \
-                             and generates no password; if one is generated \
-                             it is in THAT node's log.",
-                            one.id
-                        );
-                    }
+                    tracing::info!(
+                        "credentials: another node holds the bootstrap for \
+                         the \"{}\" realm. This node seeds nothing and \
+                         generates no password; if one is generated it is \
+                         in THAT node's log. What that node stores is \
+                         served here as it arrives.",
+                        one.id
+                    );
                     self.catch_up().await;
-                    if self.is_built(&one.id) {
-                        return Ok(());
-                    }
-                    tokio::time::sleep(LOOK_AGAIN).await;
-                    continue;
+                    return Ok(());
                 }
                 Err(ClaimRefused::Store(why)) => {
                     tracing::error!(
