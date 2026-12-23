@@ -26,6 +26,7 @@ pub(crate) mod policy;
 mod principals;
 mod realm;
 pub(crate) mod register;
+mod sign_out;
 mod sockets;
 mod spnego;
 pub(crate) mod tokens;
@@ -110,6 +111,8 @@ pub struct KerberosFamily {
     grace: RealmMap<Json>,
     counted: S2kGrace,
     failures: Failures,
+    /// What the sign-out asks of it.
+    ends: OnceLock<Arc<dyn sts_logout::ports::Krb5Port>>,
     /// What the acceptor and SPNEGO keep.
     spnego: spnego::Stores,
     /// The realms made ready, by the context they were ready for.
@@ -185,10 +188,17 @@ impl KerberosFamily {
             grace,
             counted: S2kGrace::new(),
             failures,
+            ends: OnceLock::new(),
             spnego,
             ready: Mutex::default(),
             preparing: tokio::sync::Mutex::new(()),
         });
+        let ends: Arc<dyn sts_logout::ports::Krb5Port> =
+            Arc::new(sign_out::SignedOut(Arc::downgrade(&family)));
+        family.shared.deps.logout_kerberos.set(&ends);
+        if family.ends.set(ends).is_err() {
+            tracing::debug!("krb5: the sign-out had its port already.");
+        }
         let watched = Arc::downgrade(&family);
         lifecycle.on_remove(Arc::new(move |id: &str| {
             if let Some(family) = watched.upgrade() {
@@ -1176,15 +1186,28 @@ impl KdcRecords for Asked {
                     },
                 }));
             }
-            // The ticket statistics and a person's last activity have no
-            // register in this runtime yet.
-            KdcEvent::Ticket(ticket) => tracing::info!(
-                "krb5: {} for {} to {} ({})",
-                ticket.kind,
-                ticket.client,
-                ticket.service,
-                ticket.etype
-            ),
+            // `recordTicket()`.
+            KdcEvent::Ticket(ticket) => {
+                let mut detail = json!({
+                    "subject": ticket.client, "realm": ticket.realm,
+                    "service": ticket.service, "etype": ticket.etype,
+                    "expiresAt": ticket.expires_at,
+                });
+                if !ticket.claim_set.is_empty() {
+                    detail["claimSet"] = json!(ticket.claim_set);
+                    detail["username"] = json!(ticket.username);
+                    detail["pacClaims"] = json!(ticket.pac_claims);
+                }
+                let kind = format!("Kerberos {}", ticket.kind);
+                let key = p.artifacts.record(&kind, detail);
+                tracing::info!(
+                    "krb5: {} for {} to {} ({}), as {key}",
+                    ticket.kind,
+                    ticket.client,
+                    ticket.service,
+                    ticket.etype
+                );
+            }
             KdcEvent::Delegation(record) => {
                 let act = match record.r#type {
                     ActKind::S4u2self => Act::Krb5S4u2self,

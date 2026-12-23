@@ -9,7 +9,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // a test file
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{json, Value as Json};
 use sts_cluster::schedule::BoxFuture;
@@ -18,9 +18,15 @@ use sts_core::errors::ErrorCode;
 use sts_core::mode::Mode;
 use sts_core::realm::{RealmRegistry, SettingsEnvironment};
 use sts_core::realm_lifecycle::RealmLifecycle;
-use sts_core::realm_store::StoreHandles;
+use sts_core::realm_store::{RealmMap, StoreHandles};
 use sts_core::settings::Settings;
+use sts_deliveries::{
+    row, Commits, Deliveries, Door, Listed, Ports, Posted, Prepared,
+};
 use sts_oauth::ciba::{CibaNotices, CibaRequests, UserCodes};
+use sts_oauth::ciba_notices::{
+    CibaHooks, PushTokens, QueuedNotices, KIND, STORE,
+};
 use sts_oauth::consent::{ConsentDirectory, ConsentRegister};
 use sts_oauth::device_authorization::DeviceCodes;
 use sts_registers::applications::{env::NoEffects, AppEffects};
@@ -257,8 +263,12 @@ fn asked(ciba: &CibaRequests, mode: &str) -> String {
 
 struct Told(Mutex<Vec<String>>);
 impl CibaNotices for Told {
+    fn expired(&self, _: &Json) {
+        self.0.lock().unwrap().push("expired".into());
+    }
     fn answered<'a>(
         &'a self,
+        _: &'a CibaRequests,
         record: &'a Json,
     ) -> sts_oauth::token_endpoint::Awaited<'a, ()> {
         let state = record["state"].as_str().unwrap().to_string();
@@ -295,16 +305,161 @@ async fn a_ciba_request_is_answered_once_by_the_person_it_names() {
 #[tokio::test]
 async fn a_ping_is_answered_only_where_it_can_be_sent() {
     let w = world(json!({}));
-    let mut here = ciba(&w, Arc::new(Shared::default()));
+    let here = ciba(&w, Arc::new(Shared::default()));
     let id = asked(&here, "ping");
     let refused = here.answer(&id, "dora", true, &Json::Null).await;
     let refused = refused.unwrap_err();
     assert_eq!(refused.code.unwrap().as_str(), "STS-OAUTH-1033");
     // Nothing was claimed: it can be answered once something delivers.
     let told = Arc::new(Told(Mutex::new(Vec::new())));
-    here.notices = Some(told.clone());
+    assert!(here.notices.set(told.clone()).is_ok());
     here.answer(&id, "dora", false, &Json::Null).await.unwrap();
     assert_eq!(*told.0.lock().unwrap(), ["denied"]);
+    // A client that polls is told nothing, and its request stays to be
+    // redeemed.
+    let id = asked(&here, "poll");
+    let row = here.answer(&id, "dora", true, &Json::Null).await.unwrap();
+    assert_eq!(row["state"], "approved");
+    assert_eq!(*told.0.lock().unwrap(), ["denied"]);
+}
+
+/// The client's endpoint, and tokens or none.
+struct Partner {
+    got: Mutex<Vec<(String, Json)>>,
+    tokens: Option<Json>,
+}
+impl Door for Partner {
+    fn post<'a>(
+        &'a self,
+        _: &'a str,
+        request: &'a Prepared,
+        _: std::time::Duration,
+    ) -> BoxFuture<'a, Posted> {
+        let body = serde_json::from_slice(&request.body).unwrap();
+        let bearer = request.headers[0].1.clone();
+        self.got.lock().unwrap().push((bearer, body));
+        Box::pin(async { Ok(204) })
+    }
+}
+impl Commits for Partner {
+    fn stored(&self) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+impl PushTokens for Partner {
+    fn push_tokens<'a>(
+        &'a self,
+        _: &'a Json,
+    ) -> sts_oauth::token_endpoint::Awaited<'a, Result<Json, String>> {
+        Box::pin(async { self.tokens.clone().ok_or("refused".to_string()) })
+    }
+}
+
+fn notifying(
+    w: &World,
+    tokens: Option<Json>,
+) -> (Arc<CibaRequests>, Arc<Partner>, Arc<Deliveries>) {
+    let shared = Arc::new(Shared::default());
+    let requests = Arc::new(ciba(w, shared.clone()));
+    let partner = Arc::new(Partner {
+        got: Mutex::default(),
+        tokens,
+    });
+    let hooks = CibaHooks {
+        clients: Arc::new(Everybody(Vec::new(), Vec::new())),
+        effects: Arc::new(Effects(w.entry.clone())),
+        requests: requests.clone(),
+    };
+    let queue = Deliveries::new(
+        KIND,
+        RealmMap::new(&w.lifecycle, &w.handles, row::store(STORE)),
+        Arc::new(hooks),
+        Ports {
+            settings: w.settings.clone(),
+            claims: shared,
+            realms: Arc::new(RealmRegistry::new(Arc::new(
+                SettingsEnvironment::new(w.settings.clone(), Vec::new()),
+            ))),
+            door: partner.clone(),
+            commits: partner.clone(),
+            now_ms: Arc::new(|| NOW_MS),
+            random_id: Arc::new(|| Ok("a-delivery".into())),
+            holder: "a".into(),
+        },
+    );
+    let notices = QueuedNotices {
+        queue: queue.clone(),
+        tokens: OnceLock::new(),
+    };
+    assert!(notices.tokens.set(partner.clone()).is_ok());
+    assert!(requests.notices.set(Arc::new(notices)).is_ok());
+    (requests, partner, queue)
+}
+
+async fn landed(partner: &Partner) -> (String, Json) {
+    for _ in 0..500 {
+        tokio::task::yield_now().await;
+    }
+    let mut got = partner.got.lock().unwrap();
+    assert_eq!(got.len(), 1, "one notification");
+    got.remove(0)
+}
+
+#[tokio::test]
+async fn the_client_is_told_of_the_answer() {
+    let tokens = json!({ "access_token": "an-access-token" });
+    for (mode, minted, approve, member, state) in [
+        ("ping", None, true, "auth_req_id", "approved"),
+        ("push", Some(tokens), true, "access_token", "redeemed"),
+        ("push", None, true, "transaction_failed", "failed"),
+        ("push", None, false, "access_denied", "denied"),
+    ] {
+        let w = world(json!({}));
+        let (requests, partner, queue) = notifying(&w, minted);
+        let spec = json!({ "clientId": "till", "username": "dora",
+                           "scope": "openid", "mode": mode,
+                           "notificationToken": "a-notification-token",
+                           "notificationEndpoint":
+                               "https://client.example/ciba" });
+        let (record, id, _) = requests.create(&spec).unwrap();
+        requests
+            .answer(&id, "dora", approve, &Json::Null)
+            .await
+            .unwrap();
+        let (bearer, body) = landed(&partner).await;
+        assert_eq!(bearer, "Bearer a-notification-token");
+        assert_eq!(body["auth_req_id"], json!(id));
+        assert!(
+            body.get(member).is_some() || body["error"] == member,
+            "{mode}: {body}"
+        );
+        // The id is in no row once it has landed, and nor is a token.
+        let key = record["key"].as_str().unwrap();
+        let held = requests.requests.get(key).unwrap();
+        assert_eq!(held["state"], state);
+        assert!(held.get("authReqId").is_none());
+        let rows = queue.rows(&Listed::default());
+        let text = rows[0].to_string();
+        assert_eq!(rows[0]["authReqId"], key);
+        assert!(!text.contains(&id) && !text.contains("an-access-token"));
+        let said = w.entry.said.lock().unwrap().clone();
+        assert_eq!(said.last().unwrap(), "oauth2.ciba.notify");
+    }
+}
+
+#[tokio::test]
+async fn a_push_request_nobody_answered_says_so_to_its_client() {
+    let w = world(json!({}));
+    let (requests, partner, _) = notifying(&w, None);
+    let id = asked(&requests, "push");
+    for (key, mut row) in requests.requests.entries() {
+        row["expiresAt"] = json!(1);
+        requests.requests.set(&key, row);
+    }
+    assert_eq!(requests.sweep(), json!({ "expired": 1, "dropped": 0 }));
+    let (_, body) = landed(&partner).await;
+    assert_eq!(body["error"], "expired_token");
+    assert_eq!(body["auth_req_id"], json!(id));
 }
 
 #[tokio::test]

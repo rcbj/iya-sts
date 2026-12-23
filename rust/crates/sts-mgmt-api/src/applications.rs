@@ -137,6 +137,11 @@ pub fn list(setup: &Setup<'_>, query: &Query, base: &str) -> Option<Answered> {
                 body["page"]["roles"] = roles;
             }
             body["page"]["config"] = configuration(setup, &row);
+            if let Some(held) =
+                setup.ports.application_software_statements(&row)
+            {
+                body["softwareStatements"] = held;
+            }
         }
         body
     };

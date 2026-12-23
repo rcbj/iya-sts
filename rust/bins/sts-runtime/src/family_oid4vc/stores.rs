@@ -306,6 +306,28 @@ impl Stores {
             .collect()
     }
 
+    /// Every pre-authorized code of the realm, by its digest.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn pre_authorized(&self) -> Vec<(String, PreAuthorized)> {
+        self.codes.entries()
+    }
+
+    /// Ends one, by its digest.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn withdraw_code(&self, digest: &str) {
+        self.codes.delete(digest);
+    }
+
+    /// The realm's transactions that `wanted` picks.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn transactions_where(
+        &self,
+        wanted: impl Fn(&Transaction) -> bool,
+    ) -> Vec<Transaction> {
+        let all = self.transactions.entries().into_iter();
+        all.map(|(_, one)| one).filter(|one| wanted(one)).collect()
+    }
+
     fn forget(&self, old: &Transaction) {
         self.requests.evict(&old.id);
         let kid = format!("key.{RESPONSE_KID}{}", old.state);

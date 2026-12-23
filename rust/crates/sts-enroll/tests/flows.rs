@@ -145,6 +145,29 @@ async fn acme_end_to_end() {
         .unwrap()
         .starts_with("This server requires an External Account Binding"));
 
+    // A stored key that does not read is no key, whatever else is held.
+    let spoiled = w
+        .core
+        .create_eab(&Entry::new("person", "alicew"), None, "test")
+        .unwrap();
+    let sound = w.directory.attributes("person", "alicew");
+    for bad in ["", "*", "A"] {
+        let held = sound
+            .iter()
+            .map(|(name, values)| {
+                let values = values
+                    .iter()
+                    .map(|one| one.replace(&spoiled.hmac_key, bad))
+                    .collect();
+                (name.clone(), values)
+            })
+            .collect();
+        w.directory.put("person", "alicew", &held);
+        assert!(w.core.find_eab(&spoiled.kid).is_none(), "{bad:?}");
+    }
+    w.directory.put("person", "alicew", &sound);
+    assert!(w.core.find_eab(&spoiled.kid).is_some());
+
     let eab = w
         .core
         .create_eab(&Entry::new("person", "alicew"), None, "test")

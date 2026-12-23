@@ -119,6 +119,68 @@ pub fn access_token_issuance_refusal(
     })
 }
 
+/// FAPI's `senderConstraintRefusal()`: under FAPI 1.0 Advanced and FAPI 2.0
+/// every access token is bound, to the certificate of the connection or to
+/// a DPoP key, and to the certificate alone where a realm on Advanced turned
+/// `oauth2.fapiRequireMtls` on. A public client of this service's own has no
+/// certificate to present, so its DPoP proof counts there too. `method` is
+/// what the client's entry declares.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn fapi_refusal(
+    settings: &Settings,
+    p: &Proved,
+    method: &str,
+) -> Option<Refusal> {
+    let profile = crate::authorization_servers::fapi_profile(settings);
+    let advanced = profile == "1-advanced";
+    if !advanced && !profile.starts_with('2') {
+        return None;
+    }
+    let setting = "oauth2.fapiRequireMtls";
+    let mtls_only = advanced && settings.value_of(setting).as_bool();
+    let proved = !p.dpop_jkt.is_empty();
+    if p.certificate
+        || proved
+            && (!mtls_only || dpop_bound_public_client(p.client_id, method))
+    {
+        return None;
+    }
+    let why = if mtls_only {
+        "this request presented no TLS client certificate, and every access \
+         token here is bound to one — oauth2.fapiRequireMtls is on (Part 2 \
+         section 5.2.2 items 5 and 6)"
+            .to_string()
+    } else {
+        format!(
+            "this request neither presented a TLS client certificate nor \
+             carried a DPoP proof, and every access token here is \
+             sender-constrained ({})",
+            if advanced {
+                "Part 2 section 5.2.2 item 5"
+            } else {
+                "FAPI 2.0 section 5.3.2.1 item 4"
+            }
+        )
+    };
+    Some(Refusal {
+        error: "invalid_request",
+        code: codes::STS_OAUTH_0583,
+        setting,
+        description: format!(
+            "{why} ({}, oauth2.fapi={profile}).",
+            match profile.as_str() {
+                "1-advanced" =>
+                    "FAPI 1.0 Part 2: Advanced Security Profile (final)",
+                "2-message-signing" => {
+                    "FAPI 2.0 Message Signing (final), over FAPI 2.0 \
+                     Security Profile (final)"
+                }
+                _ => "FAPI 2.0 Security Profile (final)",
+            }
+        ),
+    })
+}
+
 /// `browserAccessTokenRefusal()` (#2183): a token minted at the
 /// authorization endpoint can be bound to nothing.
 #[tracing::instrument(level = "debug", skip_all)]

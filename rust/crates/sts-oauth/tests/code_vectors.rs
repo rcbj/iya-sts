@@ -741,6 +741,10 @@ async fn the_code_flow() {
             crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
             clock,
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
+                encryption: sts_oauth::id_token_encryption::ClientEncryption {
+                    mode: mode.clone(),
+                    keys: Arc::new(NoAssertionKeys),
+                },
                 custom: None,
                 register: register.clone(),
                 settings: settings.clone(),
@@ -774,6 +778,7 @@ async fn the_code_flow() {
             ciba: None,
             consents: None,
             offers: none_offered(),
+            servers: None,
             sightings: Default::default(),
         };
         // ---- Discovery ---------------------------------------------------

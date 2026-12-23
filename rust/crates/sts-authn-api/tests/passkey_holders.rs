@@ -125,6 +125,7 @@ fn stack_over(
         directory.put("default", e);
     }
     SignInStack::declare(RuntimeParts {
+        backchannel: None,
         gate: Arc::new(gate),
         signals: Arc::new(sts_credentials::ports::NoSignals),
         transactions: sts_transactions::Transactions::new(

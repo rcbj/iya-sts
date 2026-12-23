@@ -31,6 +31,7 @@ use sts_registers::applications::checks::oauth::{
     location_problem, AUTHORIZATION_DETAILS_BUILT_IN,
 };
 
+use crate::authorization_servers::{self, AuthorizationServers};
 use crate::clients::Clients;
 use crate::jwt_access_token::DetailAudience;
 use crate::token_endpoint::pre_authorized::OffersSlot;
@@ -47,6 +48,8 @@ pub struct RichAuthorization {
     pub clients: Arc<dyn Clients>,
     /// Who reads an `openid_credential` detail.
     pub offers: Arc<OffersSlot>,
+    /// Whose metadata may name fewer types than the realm declares.
+    pub servers: Option<Arc<AuthorizationServers>>,
 }
 
 fn list(value: &Json) -> Vec<&str> {
@@ -315,6 +318,20 @@ impl RichAuthorization {
         out
     }
 
+    /// The types the authorization server asked publishes, where an
+    /// administrator wrote a list of its own on its profile.
+    fn published(&self) -> Option<Vec<String>> {
+        const MEMBER: &str = "authorization_details_types_supported";
+        let servers = self.servers.as_ref()?;
+        let own = servers.capabilities_of(
+            &authorization_servers::current(),
+            json!({}),
+            authorization_servers::document_of(MEMBER),
+        );
+        let names = own.get(MEMBER)?.as_array()?;
+        Some(names.iter().map(|one| text(one).to_string()).collect())
+    }
+
     /// `parseAuthorizationDetails()`: the details of a request, `None`
     /// where it sent none.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -363,10 +380,17 @@ impl RichAuthorization {
         let client = self.clients.client_config_of(client_id);
         let registered = list(&client["authorization_details_types"]);
         let declared = self.clients.access_types();
+        let published = self.published();
         let mut out = Vec::new();
         for (i, one) in asked.iter().enumerate() {
             let at = format!("authorization_details[{i}]");
-            out.push(self.one(one, &at, &registered, &declared)?);
+            out.push(self.one(
+                one,
+                &at,
+                &registered,
+                published.as_deref(),
+                &declared,
+            )?);
         }
         Ok(Some(out))
     }
@@ -376,6 +400,7 @@ impl RichAuthorization {
         detail: &Json,
         at: &str,
         registered: &[&str],
+        published: Option<&[String]>,
         declared: &Map<String, Json>,
     ) -> Result<Json, Refused> {
         let Some(members) = detail.as_object() else {
@@ -422,6 +447,19 @@ impl RichAuthorization {
                     json!(registered)
                 ),
             ));
+        }
+        if let Some(published) = published {
+            if !published.iter().any(|one| one == kind) {
+                return Err((
+                    codes::STS_OAUTH_0455,
+                    format!(
+                        "{at} is of type \"{kind}\", and this authorization \
+                         server publishes \
+                         authorization_details_types_supported {}.",
+                        json!(published)
+                    ),
+                ));
+            }
         }
         if let Some(reader) = reader {
             return reader
@@ -712,6 +750,7 @@ mod tests {
             )),
             clients: Arc::new(Realm),
             offers: Arc::default(),
+            servers: None,
         }
     }
 

@@ -126,6 +126,8 @@ pub struct Stack {
     pub node_name: String,
     /// SAML 2.0 (`10a`, #444 phase 7): its stores and the routes ported.
     pub saml: Arc<crate::saml::SamlStack>,
+    /// What was issued that is no JWT, and which of it is revoked.
+    pub artifacts: Arc<sts_registers::issued_artifacts::IssuedArtifacts>,
     /// The protocol families that are one file each (`family.rs`).
     pub families: crate::family::Families,
     /// The audit log (`common/audit.js`).
@@ -906,6 +908,26 @@ impl Stack {
         tokens.tell_of_grants(Arc::new(move |ended| {
             hears.say(crate::account_events::Change::Grant(Box::new(ended)));
         }));
+        // What this realm issues that is no JWT, and which of it is revoked.
+        let artifacts = {
+            let bytes = sts_crypto::random::random_bytes(4);
+            let bytes = sts_crypto::random::or_stop(bytes);
+            let hex: String =
+                bytes.iter().map(|b| format!("{b:02x}")).collect();
+            let held = Arc::downgrade(&persistence);
+            sts_registers::issued_artifacts::IssuedArtifacts::declare(
+                &lifecycle,
+                &handles,
+                format!("{}-{hex}", std::process::id()),
+                Arc::new(move |handle: &str| {
+                    held.upgrade()
+                        .and_then(|p| p.minted())
+                        .map(|m| m.fan_in().remote_rows(handle, None, ""))
+                        .unwrap_or_default()
+                }),
+                Arc::new(|| sts_core::time::now_ms_f64() as i64),
+            )
+        };
         // TRANSACTION REPLAY PROTECTION (#2447): the registry of single-use
         // identifiers, and its four sweeps.
         let transactions = crate::transactions::registry(
@@ -972,6 +994,7 @@ impl Stack {
                 }),
                 now_ms: Arc::new(|| chrono::Utc::now().timestamp_millis()),
             });
+        let told = Arc::new(sts_logout::wiring::BackSlot::default());
         let signin_gate =
             Arc::new(crate::family_issuance::SignInGateSlot::default());
         let signin = sts_authn_api::wiring::SignInStack::declare(
@@ -990,6 +1013,7 @@ impl Stack {
                 signals: Arc::new(signals.clone()),
                 gate: signin_gate.clone(),
                 crypto: threads.crypto.clone(),
+                backchannel: Some(told.clone()),
                 transactions: transactions.clone(),
             },
         );
@@ -1090,6 +1114,7 @@ impl Stack {
         ));
         let oauth =
             crate::oauth::OAuthStack::declare(crate::oauth::OAuthParts {
+                node_name: node_name.clone(),
                 signals: signals.clone(),
                 custom,
                 gnap,
@@ -1145,9 +1170,14 @@ impl Stack {
         // THE PROTOCOL-INDEPENDENT SIGN-OUT (`common/protocol_stack.ts`'s
         // 23a, second to last): `/logout`, `/logout/signed-out`, and the
         // page's operations behind `/authn-api/logout`.
+        let back: Arc<dyn sts_authn::ports::Backchannel> =
+            oauth.channels.back.clone();
+        told.set(&back);
         let logout_saml2 = Arc::new(sts_logout::wiring::Saml2Slot::default());
         let logout_federation =
             Arc::new(sts_logout::wiring::FederationSlot::default());
+        let logout_wallet = Arc::new(sts_logout::wiring::Oid4vcSlot::default());
+        let logout_kerberos = Arc::new(sts_logout::wiring::Krb5Slot::default());
         let logout = sts_logout::wiring::LogoutStack::build(
             sts_logout::wiring::LogoutParts {
                 settings: settings.clone(),
@@ -1159,8 +1189,13 @@ impl Stack {
                 pending: signin.signin.stores.pending.clone(),
                 http: http.clone(),
                 surfaces: surfaces.clone(),
+                channels: oauth.channels.clone(),
                 saml2: logout_saml2.clone(),
                 federation: logout_federation.clone(),
+                artifacts: artifacts.clone(),
+                wallet: logout_wallet.clone(),
+                kerberos: logout_kerberos.clone(),
+                grants: oauth.tokens.grants.clone(),
                 gnap: Some(Arc::new(oauth.gnap.clone())),
             },
         );
@@ -1173,6 +1208,7 @@ impl Stack {
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
                 watch: watch.clone(),
+                artifacts: artifacts.clone(),
                 trust: trust.clone(),
                 claim_sets,
                 directory_ports: directory_ports.clone(),
@@ -1268,6 +1304,9 @@ impl Stack {
             logout: logout.logout.clone(),
             logout_saml2,
             logout_federation: logout_federation.clone(),
+            artifacts: artifacts.clone(),
+            logout_wallet,
+            logout_kerberos,
             signin_gate,
             application_documents: documents,
             saml: saml.clone(),
@@ -1285,9 +1324,22 @@ impl Stack {
             scheduler.register(job)?;
         }
         admin_stack.families.set_protocols(families.clone());
+        scheduler.register(oauth.ciba_delivery.job())?;
+        scheduler.register(
+            oauth
+                .channels
+                .back
+                .queue
+                .sweep_job(sts_logout::backchannel::SWEEP),
+        )?;
+        admin_stack.families.set_signals(signals.clone());
+        admin_stack.families.set_outbound(oauth.outbound());
         admin_stack
             .families
             .set_directory(index.clone(), audit.clone());
+        admin_stack
+            .families
+            .set_oauth(oauth.clone(), enroll_claims.clone());
         let authn_routes = authn_routes.merge(families.routes());
         let enroll =
             sts_enroll::wiring::EnrollStack::declare(&lifecycle, &handles);
@@ -1344,6 +1396,7 @@ impl Stack {
             back_links,
             listener_keys,
             node_name,
+            artifacts,
             saml,
             families,
             audit,
@@ -1536,6 +1589,7 @@ impl Stack {
             self.admin.families.set_door(
                 self.trust.door.clone(),
                 self.trust.truststores.clone(),
+                self.trust.pins.clone(),
             );
             self.admin.families.install(
                 authority.clone(),

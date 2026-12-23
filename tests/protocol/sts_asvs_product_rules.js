@@ -469,6 +469,21 @@ async function pkce() {
     assert.ok(/invalid_request|PKCE/.test(String(asked.location) +
                                           asked.text), K.shown(asked));
   });
+  await K.set(PROD, "oauth2.allowConfidentialWithoutPkce", true);
+  const allowed = await authorize(PROD, "code");
+  await K.unset(PROD, "oauth2.allowConfidentialWithoutPkce");
+  const again = await authorize(PROD, "code");
+  check("H2. oauth2.allowConfidentialWithoutPkce lifts that refusal, and " +
+        "it is back once the setting is", function () {
+    const refused = function (one) {
+      log.debug("Entering refused().");
+      log.debug("Leaving refused().");
+      return /code_challenge|PKCE/.test(
+        decodeURIComponent(String(one.location || "")) + one.text);
+    };
+    assert.ok(refused(asked) && refused(again), K.shown(again));
+    assert.ok(!refused(allowed), K.shown(allowed));
+  });
   log.debug("Leaving pkce().");
 }
 

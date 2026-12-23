@@ -246,6 +246,8 @@ pub struct CertificateHolder {
     pub fingerprint: String,
     /// Known by being stored on the entry, rather than issued here.
     pub stored: bool,
+    /// Whether the holder's record lists it now.
+    pub still_held: bool,
     /// How it is known, in words.
     pub why: String,
 }

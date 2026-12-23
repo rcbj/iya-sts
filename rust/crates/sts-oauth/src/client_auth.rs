@@ -995,6 +995,62 @@ impl ClientAuth {
         })
     }
 
+    /// How many keys an application's entry carries, with those an
+    /// administrator bound to it: what `keysForParty()` counts without a
+    /// fetch. A set that does not read, or a store that does not answer,
+    /// adds none.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn keys_held(&self, client_id: &str, fields: &Json) -> usize {
+        let counts = match self.keys.keys_of(client_id) {
+            Ok(counts) => counts,
+            Err(why) => {
+                tracing::debug!(
+                    "client_auth: the keys bound to {client_id} are not \
+                     counted: {}",
+                    why.description
+                );
+                KeysOf {
+                    registered: true,
+                    bound: Vec::new(),
+                }
+            }
+        };
+        let read = |held: &str| match keys_from(held) {
+            Ok(keys) => keys.len(),
+            Err(why) => {
+                tracing::debug!(
+                    "client_auth: a key set of {client_id} does not read: {}",
+                    why.description
+                );
+                0
+            }
+        };
+        let own: usize = ["oauthJwks", "oauthAssertionJwks"]
+            .iter()
+            .filter(|_| counts.registered)
+            .map(|name| match &fields[*name] {
+                Json::Object(held) => {
+                    read(&Json::Object(held.clone()).to_string())
+                }
+                held => match text(Some(held)) {
+                    empty if empty.is_empty() => 0,
+                    held => read(&held),
+                },
+            })
+            .sum();
+        let bound: usize = counts
+            .bound
+            .iter()
+            .map(|set| match set {
+                BoundSet::Pasted(keys) => {
+                    read(&json!({ "keys": keys }).to_string())
+                }
+                _ => 0,
+            })
+            .sum();
+        own + bound
+    }
+
     /// The keys a client may have signed with, in Node's order: its
     /// registration, a certificate this realm issued, the document at its
     /// `jwks_uri`, and the sets an administrator bound to it.

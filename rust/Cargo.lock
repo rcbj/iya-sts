@@ -5325,6 +5325,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sts-deliveries"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "futures-util",
+ "serde_json",
+ "sts-cluster",
+ "sts-core",
+ "sts-crypto",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "sts-directory"
 version = "0.1.0"
 dependencies = [
@@ -5494,13 +5508,17 @@ dependencies = [
  "sts-audit",
  "sts-authn",
  "sts-authn-api",
+ "sts-cluster",
  "sts-core",
  "sts-crypto",
+ "sts-deliveries",
  "sts-http",
  "sts-mgmt-api",
  "sts-oauth",
+ "sts-registers",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -5837,6 +5855,7 @@ dependencies = [
  "sts-core",
  "sts-credentials",
  "sts-crypto",
+ "sts-deliveries",
  "sts-directory",
  "sts-http",
  "sts-registers",
@@ -5929,6 +5948,7 @@ dependencies = [
 name = "sts-registers"
 version = "0.1.0"
 dependencies = [
+ "icu_locale",
  "indexmap 2.14.2",
  "jsonschema",
  "regex",
@@ -5977,6 +5997,7 @@ dependencies = [
  "sts-core",
  "sts-credentials",
  "sts-crypto",
+ "sts-deliveries",
  "sts-directory",
  "sts-enroll",
  "sts-federation",

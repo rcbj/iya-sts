@@ -6625,6 +6625,13 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                  { file: 'webauthn-node.json', build: webauthn },
                  { file: 'sigstore-node.json', build: sigstore },
                  { file: 'x509-node.json', build: x509Vectors },
+                 // Each described whole, with the path it builds.
+                 { file: 'certificate-details-node.json',
+                   build: async function () {
+                     const held = await x509Vectors();
+                     return require('./certificate-details-vectors.js')
+                       .build(ROOT, held.certificates);
+                   } },
                  { file: 'limbo-node.json', build: limbo },
                  { file: 'foreign-node.json', build: foreign },
                  { file: 'realms-node.json', build: realmsVectors },
