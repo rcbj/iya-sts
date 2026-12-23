@@ -2896,7 +2896,8 @@ impl Credentials {
             "replacing": self.backup_codes_of(&name).is_some() }))
     }
 
-    fn pending_backup_codes_for(
+    #[tracing::instrument(level = "debug", skip(self, handle))]
+    pub fn pending_backup_codes_for(
         &self,
         username: &str,
         handle: &str,
