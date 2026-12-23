@@ -125,6 +125,12 @@ const STANDING_CODE = 'STS-AGENT-0331';
 const TARGET_CODE = 'STS-AGENT-0416';
 const GROUP_CODE = 'STS-AGENT-0706';
 const CHILD_GROUP_CODE = 'STS-AGENT-0707';
+const NO_OPERATIONS_CODE = 'STS-AGENT-0708';
+const COMPLETE_CODE = 'STS-AGENT-0709';
+
+// One completion of one relationship, across every node.
+const COMPLETE_SCOPE = 'agent-delegation-complete';
+const COMPLETE_MS = 10 * 60 * 1000;
 
 const NAME = 'Name the delegator, the delegate, and the sponsor.';
 const PARTY = 'That party is not a person, a group, an application, ' +
@@ -151,6 +157,9 @@ const STANDING = 'The delegator is not an enabled entry of this realm.';
 const GROUP = 'The backup approver group is one group in this realm.';
 const CHILD_GROUP = 'A delegation that was passed on has the backup approver ' +
   'group of the first one, and names none.';
+
+const NO_OPERATIONS = 'A delegation lists the operations it allows.';
+const COMPLETE = 'That delegation already lists its operations.';
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 const RANKS: Record<string, number> = {
@@ -209,6 +218,7 @@ const FOLLOWS: Record<string, { action: string, signal: string }> = {
   suspend: { action: 'delegation.suspend', signal: 'delegation-suspended' },
   resume: { action: 'delegation.resume', signal: '' },
   sponsor: { action: 'delegation.sponsor', signal: '' },
+  complete: { action: 'delegation.complete', signal: '' },
   revoke: { action: 'delegation.revoke', signal: 'delegation-revoked' }
 };
 
@@ -1076,7 +1086,7 @@ class AgentDelegations {
 
   /**
    * @param row - the row being changed
-   * @param act - grant, suspend, resume, or revoke
+   * @param act - grant, suspend, resume, complete, sponsor or revoke
    * @param from - the previous status
    * @param to - the next status
    * @param by - who changed it, and by which door
@@ -1625,6 +1635,12 @@ class AgentDelegations {
     if (operations.ok !== true) {
       log.debug("Leaving AgentDelegations.limitsOf(). Operations.");
       return operations;
+    }
+    // One without them would get no token at any door (`agent_boundary.ts`),
+    // so it is not made.
+    if (!operations.value.length) {
+      log.debug("Leaving AgentDelegations.limitsOf(). No operations.");
+      return this.refuse(NO_OPERATIONS_CODE, NO_OPERATIONS);
     }
     const downstream = this.takeList(form, 'delegates',
       parent ? parent.delegates : null, true);
@@ -2248,6 +2264,102 @@ class AgentDelegations {
   }
 
   /**
+   * Lists the operations of a relationship that was stored with none, which
+   * gets no token until somebody does. It is judged as a new grant of the
+   * same relationship: inside its parent, and what the delegator holds. A
+   * list that is there is never changed. The status stays.
+   *
+   * @param id - the relationship id
+   * @param operations - the operations it allows
+   * @param by - who lists them, and by which door
+   * @returns the relationship, or a refusal
+   */
+  async complete(id: string, operations: Json, by?: By): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.complete().");
+    const first = this.completed(id, operations, by);
+    if (first.ok !== true) {
+      log.debug("Leaving AgentDelegations.complete(). Refused.");
+      return first;
+    }
+    // Two administrators on two nodes: one list is stored, and the other is
+    // told. Two lists would leave whichever was written last.
+    const claims = require('../cluster/cluster_claims');
+    const claimed = await claims.claim({ scope: COMPLETE_SCOPE,
+      value: String(id), ttlMs: COMPLETE_MS });
+    if (!claimed || claimed.ok !== true) {
+      log.debug("Leaving AgentDelegations.complete(). Not claimed.");
+      return claimed && claimed.reason === 'used'
+        ? this.refuse(COMPLETE_CODE, COMPLETE)
+        : this.refuse(UNREADABLE_CODE, UNREADABLE);
+    }
+    require('../persistence/write_scope').compensate(function () {
+      return claims.release(claimed.handle);
+    });
+    let out: Json;
+    try {
+      // Read again: it may have been ended while the claim was made.
+      out = this.completed(id, operations, by);
+      if (out.ok === true) {
+        this.writeRow(out.row);
+        this.follow('complete', out.row, by);
+        out = { ok: true, authority: false,
+                relationship: this.view(out.row) };
+      }
+    } catch (e) {
+      out = this.unreadable('complete', e);
+    }
+    if (out.ok !== true) {
+      await claims.release(claimed.handle);
+    }
+    log.debug("Leaving AgentDelegations.complete(). " + out.ok);
+    return out;
+  }
+
+  // The row a completion would store, or why it is refused.
+  private completed(id: string, operations: Json, by?: By): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.completed().");
+    const row = this.readRow(String(id || ''));
+    let refused: Json = null;
+    if (!row) {
+      refused = this.refuse(DIRECTION_CODE, DIRECTION);
+    } else if (row.status === 'revoked' ||
+        AgentDelegations.past(row.expiresAt, Date.now())) {
+      refused = this.refuse(EXPIRED_CODE, EXPIRED);
+    } else if (row.operations.length) {
+      refused = this.refuse(COMPLETE_CODE, COMPLETE);
+    }
+    const listed = refused ? null :
+      this.takeList({ operations: operations }, 'operations', null, false);
+    if (listed && listed.ok !== true) {
+      refused = listed;
+    } else if (listed && !listed.value.length) {
+      refused = this.refuse(NO_OPERATIONS_CODE, NO_OPERATIONS);
+    }
+    if (!row || refused) {
+      log.debug("Leaving AgentDelegations.completed(). Refused.");
+      return refused;
+    }
+    const next = this.clone(row);
+    next.operations = listed.value;
+    this.pushHistory(next, 'complete', row.status, row.status, by);
+    const chain = row.parent ? this.chainOf(row.parent)
+      : { ok: true, rows: [] };
+    if (chain.ok !== true) {
+      log.debug("Leaving AgentDelegations.completed(). Parent.");
+      return chain;
+    }
+    // Judged as if it were in force: completing resumes nothing.
+    const judged = this.clone(next);
+    judged.status = 'active';
+    const denied = this.judge(row.parent ? 'redelegate' : 'delegate',
+      [judged].concat(chain.rows), null).dropped[0];
+    log.debug("Leaving AgentDelegations.completed(). " + !denied);
+    return denied ? this.refusedAs(denied) : { ok: true, row: next };
+  }
+
+  /**
    * Stores another sponsor on a relationship that was not revoked. The
    * status stays: taking over resumes nothing. `agent_handover.ts` calls it
    * once the person has accepted.
@@ -2564,6 +2676,7 @@ export = {
   suspend: slot.forward('suspend'),
   takeSponsor: slot.forward('takeSponsor'),
   resume: slot.forward('resume'),
+  complete: slot.forward('complete'),
   revoke: slot.forward('revoke'),
   read: slot.forward('read'),
   list: slot.forward('list'),

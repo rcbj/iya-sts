@@ -107,7 +107,7 @@
   "delegation.revoke": "Revoke",
   "delegation.history": "History",
   "delegation.change": "Change",
-  "delegation.actValue": "{value, select, grant {Granted} suspend {Suspended} resume {Resumed} revoke {Revoked} sponsor {Sponsor changed} other {{value}}}",
+  "delegation.actValue": "{value, select, grant {Granted} suspend {Suspended} resume {Resumed} complete {Operations listed} revoke {Revoked} sponsor {Sponsor changed} other {{value}}}",
   "delegation.by": "By",
   "delegation.byYou": "You",
   "delegation.byOther": "An administrator, or this service",

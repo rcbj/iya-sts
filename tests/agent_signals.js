@@ -704,7 +704,7 @@ function compromiseSuspends(t) {
     audiences: ['https://payroll.example'],
     resources: ['acct:1'],
     heldScopes: ['payroll.read'],
-    depth: 1
+    depth: 1, operations: ['read']
   });
   const relId = granted.relationship && granted.relationship.id;
   const other = agents.act('create', {

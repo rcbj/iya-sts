@@ -64,7 +64,8 @@ function delegate(t, from, to, sponsor, more) {
   log.debug('Entering delegate().');
   const made = delegations.grant(Object.assign({ delegator: from,
     delegate: to, sponsor: sponsor, expiresAt: FUTURE, scopes: [],
-    heldScopes: [], audiences: [AUDIENCE], approval: 'ciba' }, more || {}));
+    heldScopes: [], audiences: [AUDIENCE], approval: 'ciba',
+    operations: ['read'] }, more || {}));
   t.check(made && made.ok === true, 'fixture: ' + from + ' to ' + to,
           JSON.stringify(made));
   log.debug('Leaving delegate().');
@@ -155,7 +156,7 @@ async function cases(t) {
   [alice.dn, 'apr-none-' + STAMP, app].forEach(function (one) {
     t.equal(errorCodes.codeOf(delegations.grant({ delegator: alice.dn,
       delegate: next(), sponsor: alice.dn, expiresAt: FUTURE,
-      backupApproverGroup: one })), 'STS-AGENT-0706',
+      backupApproverGroup: one, operations: ['read'] })), 'STS-AGENT-0706',
     'C. ' + one.split(',')[0] + ' is no group');
   });
   same(t, delegate(t, groupDn, next(), alice.dn), alice.name, '',

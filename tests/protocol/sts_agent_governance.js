@@ -24,6 +24,9 @@
 //    the portal, and one of eight acceptances at once counts. One who
 //    declines changes nothing. A stranger answers nothing.
 //
+// 6. A delegation that lists no operations is not made, and a list that is
+//    there is not changed.
+//
 // `local: true`. The realm and the trust anchor are removed.
 // ===========================================================================
 
@@ -340,6 +343,36 @@ async function leaves(c) {
   log.debug('Leaving leaves().');
 }
 
+async function operations(c) {
+  log.debug('Entering operations().');
+  const agent = await c.w.agent('operations', true);
+  const body = { delegator: c.w.dn, delegate: agent.urn, sponsor: c.w.dn,
+    expiresAt: FUTURE, audiences: [c.w.audience] };
+  for (const more of [{}, { operations: [] }]) {
+    await kit.refusedAs(BASE, 'STS-AGENT-0708', function () {
+      return kit.call('POST', BASE + '/admin-api/agent-delegations/grant',
+                      Object.assign({}, body, more));
+    }, function (r) {
+      return r.status === HttpStatus.BAD_REQUEST;
+    });
+  }
+  const made = await c.w.delegation(agent);
+  await kit.refusedAs(BASE, 'STS-AGENT-0709', function () {
+    return kit.call('POST', BASE + '/admin-api/agent-delegations/complete',
+                    { id: made.id, operations: ['delete'] });
+  }, function (r) {
+    return r.status === HttpStatus.BAD_REQUEST;
+  });
+  const now = await kit.call('GET', BASE +
+    '/admin-api/agent-delegations?relationship=' + made.id);
+  job.check('6. no operations, no delegation; and a stored list stays',
+    function () {
+      assert.deepStrictEqual(now.json.relationship.operations,
+                             ['read', 'list']);
+    });
+  log.debug('Leaving operations().');
+}
+
 async function main() {
   log.debug('Entering main().');
   await kit.admin(ROOT, '/realms/create', { id: REALM,
@@ -355,7 +388,8 @@ async function main() {
     c.group = 'agv-group-' + STAMP;
     await kit.admin(BASE, '/groups/create', { group: c.group });
     const problems = [];
-    for (const part of [starts, quarantine, deputy, onePerson, leaves]) {
+    for (const part of [starts, quarantine, deputy, onePerson, leaves,
+                        operations]) {
       try {
         await part(c);
       } catch (e) {

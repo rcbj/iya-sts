@@ -78,7 +78,7 @@ function delegationOf(from, agent, sponsor) {
   const made = delegations.grant({ delegator: from.dn, delegate: agent.urn,
     sponsor: sponsor.dn, scopes: ['faults.read'],
     heldScopes: ['faults.read'], audiences: ['https://faults.example'],
-    expiresAt: FUTURE });
+    expiresAt: FUTURE, operations: ['read'] });
   log.debug('Leaving delegationOf().');
   return made.ok ? made.relationship.id : '';
 }

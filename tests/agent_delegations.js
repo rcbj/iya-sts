@@ -167,7 +167,7 @@ function grant(eng, extra, omit) {
     sponsor: SPONSOR,
     scopes: ['payroll.read'],
     heldScopes: ['payroll.read'],
-    expiresAt: FUTURE
+    expiresAt: FUTURE, operations: ['read']
   }, extra || {});
   const drop = omit || [];
   for (let i = 0; i < drop.length; i++) {
@@ -911,7 +911,7 @@ function policyHook(t) {
       depth: 2,
       delegates: [urnB],
       expiresAt: FUTURE,
-      approval: 'none'
+      approval: 'none', operations: ['read']
     });
     t.check(parent.ok === true && parent.authority === false,
       '11. the person-to-agent hop is granted on the engine',

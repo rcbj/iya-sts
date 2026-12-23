@@ -103,7 +103,7 @@ function grantBody(from, to, sponsor, extra) {
   log.debug('Entering grantBody().');
   const body = Object.assign({ delegator: from, delegate: to,
     sponsor: sponsor, scopes: [SCOPE], heldScopes: [SCOPE],
-    audiences: [AUDIENCE], expiresAt: FUTURE }, extra || {});
+    audiences: [AUDIENCE], expiresAt: FUTURE, operations: ['read'] }, extra || {});
   log.debug('Leaving grantBody().');
   return body;
 }

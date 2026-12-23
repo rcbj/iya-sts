@@ -499,7 +499,7 @@ async function presentation(t, ctx) {
     scopes: ['payroll.read'],
     heldScopes: ['payroll.read'],
     audiences: ['https://payroll.example/api'],
-    expiresAt: FUTURE
+    expiresAt: FUTURE, operations: ['read']
   });
   const relationship = made && made.relationship;
   t.check(made && made.ok === true && relationship && relationship.id,

@@ -124,7 +124,7 @@ class AgentDelegationPages {
         t.html('portalAgents.delegation.resourcesHint'), '') +
       AgentDelegationPages.field(
         t.html('portalAgents.delegation.operations'), 'operations',
-        several, '') +
+        several, ' required') +
       AgentDelegationPages.field(
         t.html('portalAgents.delegation.delegates'), 'delegates',
         t.html('portalAgents.delegation.delegatesHint'), '') +

@@ -170,7 +170,7 @@ async function approvedAgent(w, name, terms, raw) {
     log.debug('Leaving approvedAgent(). Raw.');
     return kit.call('POST', BASE + '/admin-api/agent-delegations/grant',
       Object.assign({ delegator: w.dn, delegate: made.urn, sponsor: w.dn,
-        expiresAt: '2099-01-01T00:00:00Z' }, given));
+        expiresAt: '2099-01-01T00:00:00Z', operations: ['read'] }, given));
   }
   made.delegation = (await kit.delegate(BASE, w.dn, made.urn, w.dn,
     given)).id;

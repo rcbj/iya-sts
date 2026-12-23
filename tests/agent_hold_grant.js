@@ -282,7 +282,7 @@ function openGrant(t) {
     heldScopes: [READ, LIST],
     audiences: [PAY],
     depth: 1,
-    expiresAt: FUTURE
+    expiresAt: FUTURE, operations: ['read']
   });
   t.check(made && made.ok === true && made.relationship,
     'the relationship is stored', JSON.stringify(made));
@@ -390,7 +390,7 @@ function stored(t, delegator, delegate, parent, below) {
   log.debug('Entering stored().');
   const body = { delegator: delegator, delegate: delegate,
     sponsor: SPONSOR, scopes: [READ], heldScopes: [READ],
-    audiences: [PAY], expiresAt: FUTURE };
+    audiences: [PAY], expiresAt: FUTURE, operations: ['read'] };
   if (parent) {
     body.parent = parent;
   } else {

@@ -88,7 +88,7 @@ function grant(from, to, sponsor) {
   const made = delegations.grant({ delegator: from, delegate: to,
     sponsor: sponsor, scopes: ['steward.read'],
     heldScopes: ['steward.read'], audiences: ['https://steward.example'],
-    expiresAt: FUTURE });
+    expiresAt: FUTURE, operations: ['read'] });
   log.debug('Leaving grant().');
   return made.ok ? made.relationship.id : '';
 }

@@ -157,7 +157,7 @@ function grantTo(personDn, urn, sponsorDn) {
     heldScopes: [SCOPE],
     audiences: [AUDIENCE],
     expiresAt: FUTURE,
-    approval: 'none'
+    approval: 'none', operations: ['read']
   });
   log.debug('Leaving grantTo().');
   return made;

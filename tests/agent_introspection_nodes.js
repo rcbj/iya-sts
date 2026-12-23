@@ -333,7 +333,8 @@ async function issueFor(ways, base, post) {
     must('its delegation', delegations.grant({ delegator: person,
       delegate: 'urn:uuid:' + id, sponsor: person, scopes: ['ain.read'],
       heldScopes: ['ain.read'], audiences: [audience],
-      resources: [audience], expiresAt: '2099-01-01T00:00:00Z' }));
+      resources: [audience], expiresAt: '2099-01-01T00:00:00Z',
+      operations: ['read'] }));
     const now = Math.floor(Date.now() / 1000);
     const signed = part({ alg: 'RS256', typ: 'JWT', kid: 'ain' }) + '.' +
       part({ iss: issuer, sub: 'ain-alice', aud: base + '/oauth2/token',

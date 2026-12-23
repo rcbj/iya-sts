@@ -56,7 +56,7 @@ function agent(t, name, clientId) {
     credential = { ok: !!held && held.status === 'active' };
   }
   const row = delegations.grant(Object.assign({ delegator: PERSON_DN,
-    delegate: urn, sponsor: PERSON_DN }, TERMS));
+    delegate: urn, sponsor: PERSON_DN, operations: ['read'] }, TERMS));
   t.check(on && on.ok === true && credential && credential.ok === true &&
     row && row.ok === true, 'fixture: ' + name,
     JSON.stringify([made, credential, row]));

@@ -64,7 +64,7 @@ const NAME_CODE = 'STS-AGENT-0182';
 const UNREADABLE_CODE = 'STS-AGENT-0330';
 const STORE = 'The delegation could not be stored.';
 const NAME = 'Name the relationship.';
-const ACTIONS = ['grant', 'suspend', 'resume', 'revoke'];
+const ACTIONS = ['grant', 'suspend', 'resume', 'complete', 'revoke'];
 
 const BASE = '/admin-api/agent-delegations';
 
@@ -358,14 +358,14 @@ class AgentDelegationsApi {
   }
 
   /**
-   * Runs grant, suspend, resume or revoke. Grant is given the body
-   * unchanged. The others are given the relationship id only.
+   * Runs one act. Grant is given the body unchanged, complete the id and the
+   * operations, and the others the relationship id only.
    *
-   * @param action - grant, suspend, resume or revoke
+   * @param action - grant, suspend, resume, complete or revoke
    * @param body - the parsed body
    * @param actor - the caller, for the history and the audit row; never a
    *   field of the body
-   * @returns the engine's answer
+   * @returns the engine's answer, or a promise of it
    */
   perform(action: string, body: Json, actor: string): Json {
     const { log } = this.deps;
@@ -382,6 +382,9 @@ class AgentDelegationsApi {
     } else if (action === 'resume') {
       result = this.deps.loadAgents()
         .resumeDelegation(this.relationshipId(body), by);
+    } else if (action === 'complete') {
+      result = engine.complete(this.relationshipId(body),
+                               body && body.operations, by);
     } else if (action === 'revoke') {
       result = engine.revoke(this.relationshipId(body), by);
     }
@@ -513,9 +516,10 @@ class AgentDelegationsApi {
               "No id.");
             return Promise.resolve();
           }
-          return Promise.resolve().then(function (): void {
-            const result = self.perform(action, body, self.callerLabel(
+          return Promise.resolve().then(function (): Json {
+            return self.perform(action, body, self.callerLabel(
               res.locals && res.locals.apiCaller, admitted.claims));
+          }).then(function (result: Json): void {
             if (!result || result.ok !== true) {
               const code = codes.codeOf(result) || STORE_CODE;
               const status = [STORE_CODE, UNREADABLE_CODE]

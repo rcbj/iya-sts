@@ -130,7 +130,7 @@ function grant(from, to, sponsor, extra) {
   log.debug('Entering grant().');
   const made = delegations.grant(Object.assign({
     delegator: from, delegate: to, sponsor: sponsor,
-    scopes: ['openid'], expiresAt: FUTURE
+    scopes: ['openid'], expiresAt: FUTURE, operations: ['read']
   }, extra || {}));
   log.debug('Leaving grant().');
   return made;

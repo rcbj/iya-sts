@@ -1298,6 +1298,8 @@ const ACTIONS = [
     label: 'An agent delegation was resumed' },
   { action: 'delegation.sponsor', category: 'admin',
     label: 'Another person became the sponsor of an agent delegation' },
+  { action: 'delegation.complete', category: 'admin',
+    label: 'The operations of an agent delegation were listed' },
   { action: 'delegation.revoke', category: 'admin',
     label: 'An agent delegation was revoked' },
   { action: 'agent.session.opened', category: 'admin',

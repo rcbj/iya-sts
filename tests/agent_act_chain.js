@@ -349,7 +349,7 @@ function stored(t) {
     sponsor: SPONSOR,
     expiresAt: FUTURE,
     depth: 2,
-    delegates: [C]
+    delegates: [C], operations: ['read']
   });
   let child = { ok: false };
   if (root.ok === true) {
@@ -488,7 +488,7 @@ function delegateIndex(t) {
     sponsor: SPONSOR,
     expiresAt: FUTURE,
     depth: 2,
-    delegates: [C]
+    delegates: [C], operations: ['read']
   });
   let child = { ok: false };
   if (root.ok === true) {
@@ -506,7 +506,7 @@ function delegateIndex(t) {
       delegator: H,
       delegate: EVIL,
       sponsor: SPONSOR,
-      expiresAt: FUTURE
+      expiresAt: FUTURE, operations: ['read']
     });
   }
   let second = { ok: false };
@@ -515,7 +515,7 @@ function delegateIndex(t) {
       delegator: SPONSOR,
       delegate: EVIL,
       sponsor: H,
-      expiresAt: FUTURE
+      expiresAt: FUTURE, operations: ['read']
     });
   }
   t.check(root.ok === true && child.ok === true &&
@@ -920,7 +920,8 @@ function onRelationship(t) {
   const made = [];
   const grant = function (from, to, more) {
     const out = delegations.grant(Object.assign({ delegator: from,
-      delegate: to, sponsor: SPONSOR, scopes: ['read'], expiresAt: FUTURE },
+      delegate: to, sponsor: SPONSOR, scopes: ['read'], expiresAt: FUTURE,
+      operations: ['read'] },
     more || {}));
     made.push(out);
     return out.ok === true ? out.relationship.id : '';

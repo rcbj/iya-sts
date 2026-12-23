@@ -7862,9 +7862,11 @@ const ENDPOINTS: EndpointEntry[] = [
           'history. Mirrors GET /admin/agent-delegations.' },
   { path: '/admin-api/agent-delegations/:action', group: 'Management API',
     name: 'Agent delegation acts', specs: ['openapi'],
-    effect: 'grants, suspends, resumes or revokes a delegation',
+    effect: 'grants, suspends, resumes, completes or revokes a delegation',
     what: 'NON-SPEC (#3028). grant records who an agent acts for, within ' +
-          'which limits and until when. A child cannot widen its parent. ' +
+          'which limits, for which operations and until when. A child ' +
+          'cannot widen its parent. complete lists the operations of a ' +
+          'delegation stored with none, which gets no token until then. ' +
           'Revoking a parent revokes what stands on it. Nothing here ' +
           'issues a token. Mirrors POST /admin/agent-delegations.' },
   { path: '/admin-api/agent-sessions', group: 'Management API',

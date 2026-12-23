@@ -619,7 +619,8 @@ function register(t) {
     'fixture: the agent is registered and active', JSON.stringify(on));
   const granted = delegations.grant({ delegator: PERSON, delegate: AGENT,
     sponsor: PERSON, scopes: ['read'], heldScopes: ['read'],
-    audiences: [PAY], expiresAt: '2099-01-01T00:00:00Z' });
+    audiences: [PAY], expiresAt: '2099-01-01T00:00:00Z',
+    operations: ['read'] });
   STORED = granted.relationship;
   t.check(granted.ok === true, 'fixture: the delegation is stored',
     JSON.stringify(granted));

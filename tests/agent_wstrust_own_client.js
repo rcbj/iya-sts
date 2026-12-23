@@ -179,7 +179,7 @@ function grantTo(person, delegate, scopes, held, audience) {
     scopes: scopes,
     heldScopes: held,
     audiences: [audience],
-    expiresAt: FUTURE
+    expiresAt: FUTURE, operations: ['read']
   });
   const relationship = made && made.ok === true && made.relationship;
   const id = relationship ? String(relationship.id || '') : '';

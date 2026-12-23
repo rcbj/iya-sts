@@ -23,6 +23,8 @@
 //      manager is asked, and only that person's acceptance changes anything.
 //      Of two answers at once, and of one from each of two nodes, one counts.
 //   6. A resumed agent that was restricted is restricted again.
+//   7. A delegation lists its operations. One stored with none passes on
+//      nothing and can be read, ended or completed, once.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -382,6 +384,88 @@ function resumed(t, p) {
   log.debug('Leaving resumed().');
 }
 
+// Takes the operations off a stored delegation, as one an earlier build
+// stored.
+function strip(id) {
+  log.debug('Entering strip().');
+  const entry = credentials.delegationStore('readDelegationEntry', [id]);
+  const attributes = Object.assign({}, entry.attributes || entry);
+  Object.keys(attributes).forEach(function (name) {
+    if (['dn', 'stsdelegationoperation'].indexOf(name.toLowerCase()) >= 0) {
+      delete attributes[name];
+    }
+  });
+  credentials.delegationStore('writeDelegationEntry', [id, attributes]);
+  log.debug('Leaving strip().');
+}
+
+async function operations(t, p) {
+  log.debug('Entering operations().');
+  t.log.info('=== 7. the operations of a delegation ===');
+  const agent = agentOf(p.owner, p.sponsor);
+  const body = { delegator: p.owner.dn, delegate: agent.urn,
+    sponsor: p.sponsor.dn, audiences: [AUDIENCE], expiresAt: FUTURE };
+  [[undefined, 'no operations'], [[], 'an empty list']]
+    .forEach(function (one) {
+      t.equal(codeOf(agents.delegate(Object.assign({}, body,
+        one[0] ? { operations: one[0] } : {}))), 'STS-AGENT-0708',
+      '7. one with ' + one[1] + ' is not made');
+    });
+  const made = delegationOf(p.owner, agent, p.sponsor);
+  const id = made.relationship.id;
+  t.equal(codeOf(await delegations.complete(id, ['records.delete'])),
+    'STS-AGENT-0709', '7. a list that is there is not changed');
+  strip(id);
+  const old = delegations.read(id);
+  t.check(old.ok === true && old.relationship.operations.length === 0,
+    'fixture: it is stored with none', JSON.stringify(old));
+  t.equal(codeOf(await delegations.complete(id, [])), 'STS-AGENT-0708',
+    '7. completing it with none is refused');
+  const stale = JSON.parse(JSON.stringify(old.relationship));
+  const many = await Promise.all(['read', 'list', 'count', 'find']
+    .map(function (one) {
+      return delegations.complete(id, [one], { actor: 'the-admin',
+                                               through: 'management' });
+    }));
+  const won = many.filter(function (one) {
+    return one.ok === true;
+  });
+  const now = delegations.read(id).relationship;
+  t.check(won.length === 1 && now.operations.length === 1 &&
+    won[0].relationship.operations[0] === now.operations[0],
+  '7. of four completions at once one counts, and it is what is stored',
+  JSON.stringify([many.map(codeOf), now.operations]));
+  t.check(now.history.some(function (one) {
+    return one.act === 'complete' && one.actor === 'the-admin';
+  }), '7. and its history says who listed them',
+  JSON.stringify(now.history));
+  // Another node that has not heard: its copy still lists none.
+  const Engine = delegations.AgentDelegations;
+  const other = new Engine(Object.assign(Engine.defaultDeps(), { store: {
+    list: function () {
+      return [stale];
+    },
+    find: function () {
+      return [stale];
+    },
+    read: function () {
+      return JSON.parse(JSON.stringify(stale));
+    },
+    write: function () {
+      t.check(false, '7. a second node wrote its own list');
+    },
+    delete: function () {
+      t.check(false, '7. a second node deleted the delegation');
+    } } }));
+  t.equal(codeOf(await other.complete(id, ['pay'])), 'STS-AGENT-0709',
+    '7. nor does another node that has not heard complete it');
+  strip(id);
+  delegations.revoke(id);
+  t.equal(codeOf(await delegations.complete(id, ['read'])),
+    'STS-AGENT-0077', '7. one that was ended is not completed');
+  log.debug('Leaving operations().');
+}
+
 async function cases(t) {
   log.debug('Entering cases().');
   const p = { owner: personOf('owner'), sponsor: personOf('sponsor'),
@@ -394,6 +478,7 @@ async function cases(t) {
   deputies(t, p);
   await leaves(t, p);
   resumed(t, p);
+  await operations(t, p);
   log.debug('Leaving cases().');
 }
 

@@ -26810,6 +26810,16 @@ const CODES = [
       'group. The group of the first delegation of the chain counts, and ' +
       'no other (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0708',
+    summary: 'A delegation to an agent was made, or completed, without the ' +
+      'operations it allows. One that lists none gets no token at any door ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0709',
+    summary: 'The operations of a delegation were to be listed and are ' +
+      'there already, or another request listed them first. A stored list ' +
+      'is never changed: end the delegation and make another (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

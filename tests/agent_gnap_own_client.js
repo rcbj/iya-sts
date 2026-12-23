@@ -154,7 +154,7 @@ function grantTo(dn, agentId, scopes) {
     scopes: scopes,
     heldScopes: scopes.slice(),
     audiences: [AUDIENCE],
-    expiresAt: FUTURE
+    expiresAt: FUTURE, operations: ['read']
   });
   log.debug('Leaving grantTo().');
   return made;
@@ -387,7 +387,7 @@ function secondAgent(t, grants, ready) {
     audiences: [AUDIENCE],
     depth: 2,
     delegates: [primaryUrn],
-    expiresAt: FUTURE
+    expiresAt: FUTURE, operations: ['read']
   });
   const rootId = root && root.relationship ? root.relationship.id : '';
   const derive = function (grantId) {
