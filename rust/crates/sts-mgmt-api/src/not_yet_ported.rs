@@ -213,16 +213,6 @@ macro_rules! not_yet_ported {
         | Operation::RemoveCredentialClaim
         | Operation::ResetCredentialClaims
         | Operation::PopulateDirectory
-        | Operation::GetFederationRelationships
-        | Operation::CreateFederationRelationship
-        | Operation::SetFederationField
-        | Operation::AddFederationValue
-        | Operation::RemoveFederationValue
-        | Operation::EnableFederationRelationship
-        | Operation::DisableFederationRelationship
-        | Operation::CheckFederationPartner
-        | Operation::RegisterAtFederationPartner
-        | Operation::RotateFederationKey
         | Operation::DiscoverFederationSignals
         | Operation::CreateFederationSignalsStream
         | Operation::ReadFederationSignalsStream
@@ -236,7 +226,6 @@ macro_rules! not_yet_ported {
         | Operation::AddFederationSignalsSubject
         | Operation::RemoveFederationSignalsSubject
         | Operation::UnblockFederationSignals
-        | Operation::DeleteFederationRelationship
         | Operation::GetSaml2ServiceProviders
         | Operation::RegisterSaml2ServiceProvider
         | Operation::AddSaml2LogoutService

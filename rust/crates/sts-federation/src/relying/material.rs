@@ -223,8 +223,9 @@ pub fn encryption_view(
         .collect();
     Some(json!({
         "policy": {
+            "family": if policy.jose { "jose" } else { "xml" },
             "keyType": policy.key_type,
-            "keyManagement": policy.management,
+            "management": policy.management,
             "content": policy.content,
         },
         "required": rules::encryption_required(facts, record),

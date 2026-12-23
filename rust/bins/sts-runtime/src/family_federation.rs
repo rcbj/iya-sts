@@ -20,6 +20,7 @@ mod admin;
 mod answer;
 mod atproto;
 mod client;
+mod console;
 mod consumer_answer;
 mod dial;
 mod fapi;

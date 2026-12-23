@@ -231,7 +231,18 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::BanSpiffeAgent
         | Operation::UnbanSpiffeAgent
         | Operation::DeleteSpiffeAgent
-        | Operation::CreateSpiffeJoinToken => Some(Handler::Family),
+        | Operation::CreateSpiffeJoinToken
+        | Operation::GetFederationRelationships
+        | Operation::CreateFederationRelationship
+        | Operation::SetFederationField
+        | Operation::AddFederationValue
+        | Operation::RemoveFederationValue
+        | Operation::EnableFederationRelationship
+        | Operation::DisableFederationRelationship
+        | Operation::CheckFederationPartner
+        | Operation::RegisterAtFederationPartner
+        | Operation::RotateFederationKey
+        | Operation::DeleteFederationRelationship => Some(Handler::Family),
         not_yet_ported!() => None,
     }
 }
@@ -263,7 +274,8 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/spiffe/:action"
         | "/admin-api/spiffe/entries/:action"
         | "/admin-api/spiffe/brokers/:action"
-        | "/admin-api/spiffe/agents/:action" => Some(Handler::Family),
+        | "/admin-api/spiffe/agents/:action"
+        | "/admin-api/federation/:action" => Some(Handler::Family),
         _ => None,
     }
 }

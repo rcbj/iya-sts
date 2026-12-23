@@ -335,7 +335,7 @@ impl Record {
 
 /// `parseInt(text, 10)`; 0 where it answers NaN.
 // A hot path: no span.
-pub(crate) fn js_parse_int(text: &str) -> f64 {
+pub fn js_parse_int(text: &str) -> f64 {
     let text = js::trim(text);
     let (sign, rest) = match text.strip_prefix('-') {
         Some(rest) => (-1.0, rest),

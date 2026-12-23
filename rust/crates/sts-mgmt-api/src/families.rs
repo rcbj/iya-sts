@@ -55,10 +55,11 @@ impl FamilyPorts for NoFamilies {}
 
 /// Whether an act of the family runs whole on a crypto thread. Shared
 /// Signals' do not: an act there signs on the crypto pool itself and waits
-/// for a push, and would hold the thread its own signature needs.
+/// for a push, and would hold the thread its own signature needs. Nor do
+/// federation's: checking a partner dials it, and a key is made on that pool.
 #[tracing::instrument(level = "debug")]
 pub fn acts_on_crypto(family: &str) -> bool {
-    !matches!(family, "ssf" | "caep" | "risc" | "signals")
+    !matches!(family, "ssf" | "caep" | "risc" | "signals" | "federation")
 }
 
 /// The family an operation's path names.
@@ -80,6 +81,7 @@ pub fn family_of(path: &str) -> &'static str {
         "risc" => "risc",
         "signals" => "signals",
         "spiffe" => "spiffe",
+        "federation" => "federation",
         "roles" => "roles",
         "permissions" => "permissions",
         "ownership" => "ownership",

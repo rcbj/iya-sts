@@ -354,7 +354,11 @@ pub fn may_start(
             said("refusals.federation.consumerProvidersOff"),
         ));
     }
-    let missing = rules::missing(facts, record);
+    let mut missing = rules::missing(facts, record);
+    let to = record.trimmed("fedSsoUrl");
+    if !to.is_empty() && !is_web(to) {
+        missing.push("fedSsoUrl".to_string());
+    }
     if !missing.is_empty() {
         return Err(Refused::new(
             409,
@@ -370,6 +374,13 @@ pub fn may_start(
         ));
     }
     Ok(())
+}
+
+/// Whether a browser may be sent to an address: a web one, and no other.
+// A hot path: no span.
+pub fn is_web(address: &str) -> bool {
+    let address = address.trim().to_ascii_lowercase();
+    address.starts_with("https://") || address.starts_with("http://")
 }
 
 /// Whether an answer for a relationship is looked at: `consume()`'s

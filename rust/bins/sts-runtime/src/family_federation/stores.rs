@@ -229,6 +229,12 @@ impl Stores {
         self.refreshes.delete(session);
     }
 
+    /// `unmappedOf(id)`: what a partner sent and nothing wrote.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn unmapped_of(&self, id: &str) -> Vec<Json> {
+        unmapped::listed(self.unmapped.get(id).as_ref())
+    }
+
     /// `recordUnmapped(id, unmapped)`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn note_unmapped(&self, id: &str, all: &[Unmapped]) {

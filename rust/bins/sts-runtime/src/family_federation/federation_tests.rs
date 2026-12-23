@@ -25,6 +25,7 @@ use tokio::net::{TcpListener, TcpStream};
 use crate::stack::Stack;
 
 mod client_tests;
+mod console_tests;
 mod consumer_tests;
 mod fapi_tests;
 mod key_tests;
@@ -158,9 +159,12 @@ impl Browser {
         let text = format!(
             "{method} {to} HTTP/1.1\r\nHost: sts.example\r\nConnection: \
              close\r\nCookie: {}\r\nContent-Type: \
-             application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n\
-             {form}",
+             application/{}\r\nContent-Length: {}\r\n\r\n{form}",
             cookies.join("; "),
+            match form.starts_with('{') {
+                true => "json",
+                false => "x-www-form-urlencoded",
+            },
             form.len()
         );
         let mut tcp =

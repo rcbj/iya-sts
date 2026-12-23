@@ -9,14 +9,15 @@
 //! writes are [`Turns::Held`]. An answer carries no credential and no
 //! private key of the relationship.
 //!
-//! NOT HERE: the read (`GET /admin-api/federation`), and the acts on a
-//! partner's Shared Signals. Each is answered as an operation there is not.
+//! NOT HERE: the acts on a partner's Shared Signals, answered as operations
+//! there are not. The read is `console.rs`.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::realm;
+use sts_directory::Entry;
 use sts_federation::record::Record;
 use sts_federation::register::{Certificates, How, Register, Tree};
 use sts_federation::relying::fapi::Profile;
@@ -170,8 +171,11 @@ fn refused(code: ErrorCode, why: impl Into<String>) -> Acted {
 }
 
 // `federationAnswer()`: a relationship without its credentials.
-fn shown(record: &Record) -> Json {
-    let mut out = record.json();
+fn shown(entry: &Entry) -> Json {
+    let mut out = record_of(entry).json();
+    out["dn"] = json!(entry.dn);
+    out["createdAt"] = json!(entry.created_at.as_deref().unwrap_or(""));
+    out["modifiedAt"] = json!(entry.modified_at.as_deref().unwrap_or(""));
     if let Some(all) = out.as_object_mut() {
         all.shift_remove("entry");
         for row in surface::ATTRIBUTES.iter().filter(|a| a.sensitive) {
@@ -232,13 +236,15 @@ impl Federation {
 
     // A relationship as it stands, and what it still lacks.
     fn stands(&self, id: &str, message: String) -> Json {
-        let Some(record) = relationship(&self.shared, id) else {
+        let all = relationships(&self.shared);
+        let Some(entry) = entry_of(&all, id) else {
             return json!({ "ok": true, "message": message });
         };
+        let record = record_of(entry);
         let missing = rules::missing(&Rules(&self.shared.deps), &record);
         json!({
             "ok": true,
-            "relationship": shown(&record),
+            "relationship": shown(entry),
             "readiness": { "ready": missing.is_empty(), "missing": missing },
             "message": message,
         })
@@ -393,6 +399,16 @@ impl Federation {
         self: &Arc<Self>,
         asked: &Asked<'_>,
     ) -> Option<Answered> {
+        if asked.family != "federation" {
+            return None;
+        }
+        if asked.action.is_empty() {
+            return Some(Answered {
+                status: 200,
+                body: self.view(asked),
+                code: None,
+            });
+        }
         let served = [
             "create",
             "set",
@@ -405,8 +421,20 @@ impl Federation {
             "register-partner",
             "delete",
         ];
-        if asked.family != "federation" || !served.contains(&asked.action) {
+        if asked.action.starts_with("signals-") {
             return None;
+        }
+        if !served.contains(&asked.action) {
+            let why = format!(
+                "Unknown action \"{}\". The ten are: {}.",
+                asked.action,
+                served.join(", ")
+            );
+            return Some(Answered {
+                status: 400,
+                body: json!({ "ok": false, "errors": [why] }),
+                code: Some(codes::STS_ADMIN_0500),
+            });
         }
         let rt = Handle::try_current()
             .inspect_err(|e| tracing::error!("federation: no runtime: {e}"))

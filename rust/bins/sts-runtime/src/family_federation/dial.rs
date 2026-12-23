@@ -17,7 +17,7 @@ use base64::Engine as _;
 use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_federation::record::Record;
-use sts_federation::relying::asks::Parameters;
+use sts_federation::relying::asks::{self, Parameters};
 use sts_federation::relying::fapi::Profile;
 use sts_federation::relying::id_token::Keys;
 use sts_federation::relying::oauth::{form_encoded, TokenRequest};
@@ -360,7 +360,8 @@ impl Dial<'_> {
         }
         let lacking: Vec<&str> = ["authorization_endpoint", "jwks_uri"]
             .into_iter()
-            .filter(|name| named(name).is_empty())
+            // One that is no web address is none.
+            .filter(|name| !asks::is_web(&named(name)))
             .collect();
         if !lacking.is_empty() {
             return Err((

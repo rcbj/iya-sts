@@ -229,6 +229,12 @@ pub static DISCOVERED_FIELDS: LazyLock<Vec<String>> =
 pub static RESERVED_AUTHORIZE_PARAMS: LazyLock<Vec<String>> =
     LazyLock::new(|| texts(&TEXT["reservedAuthorizeParams"]));
 
+/// `PATHS`.
+// A hot path: no span.
+pub fn paths() -> &'static Json {
+    &TEXT["paths"]
+}
+
 /// `PATHS[name]`.
 // A hot path: no span.
 pub fn path(name: &str) -> &'static str {
