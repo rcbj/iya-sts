@@ -3201,7 +3201,7 @@ class XacmlAdmin {
   policyAction(body?: any, _req?: Req | null,
                security?: boolean): ActionResult {
     const self = this;
-    const { log, audit, errorCodes, xml, store, templates, alfa } = this.deps;
+    const { log, audit, errorCodes, xml, store, alfa } = this.deps;
     log.debug('Entering XacmlAdmin.policyAction(). action=' +
               (body || {}).action);
     const action = String((body || {}).action || '');
