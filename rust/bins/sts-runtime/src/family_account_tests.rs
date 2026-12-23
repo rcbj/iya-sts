@@ -100,3 +100,19 @@ fn a_key_with_no_handle_signs_nobody_in_by_itself() {
     let said = without_username(&json!({ "discoverable": true }));
     assert!(said.starts_with("no — it was created before"), "{said}");
 }
+
+#[test]
+fn a_session_that_types_wrong_codes_waits_and_no_other_does() {
+    let codes = super::grants::WrongCodes::default();
+    for at in 0..4 {
+        codes.note("session:a", at);
+        assert!(!codes.locked("session:a", at));
+    }
+    codes.note("session:a", 5);
+    assert!(codes.locked("session:a", 6));
+    assert!(!codes.locked("session:b", 6));
+    // Ten minutes from the first of them.
+    assert!(codes.locked("session:a", 600_000));
+    assert!(!codes.locked("session:a", 600_001));
+    assert!(!codes.locked("session:a", 0));
+}

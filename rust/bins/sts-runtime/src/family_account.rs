@@ -12,10 +12,13 @@
 //! A request is worked on whole on the blocking pool ([`Shared::waiting`]),
 //! so a handler may verify, hash and wait for the directory.
 
+mod certificates;
 mod factors;
+mod grants;
 mod lacking;
 mod offers;
 mod passkeys;
+mod person;
 mod resources;
 mod secrets;
 
@@ -74,6 +77,7 @@ pub(crate) struct Account {
     pub shared: Arc<Shared>,
     counted: ProcessCounter,
     windows: StoreWindows,
+    wrong_codes: grants::WrongCodes,
 }
 
 /// What a removed credential's sessions came to.
@@ -128,6 +132,7 @@ impl AccountFamily {
             shared: shared.clone(),
             counted: ProcessCounter::default(),
             windows: StoreWindows::new(&deps.persistence),
+            wrong_codes: grants::WrongCodes::default(),
         });
         let api = Arc::new(AccountApi { services, ports });
         Arc::new(AccountFamily { shared, api })
@@ -577,6 +582,17 @@ impl AccountPorts for Account {
             "getOwnedGroups" => self.owned(asked, "groups"),
             "getOwnedServiceAccounts" => self.owned(asked, "service-accounts"),
             "getOwnedApplications" => self.owned(asked, "applications"),
+            "setLanguage" => self.set_language(asked),
+            "getPseudonyms" => self.pseudonyms(asked),
+            "postPseudonyms" => return self.change_pseudonyms(asked),
+            "getDelegate" => self.delegate(asked),
+            "setDelegate" => self.change_delegate(asked),
+            "findDelegateCandidates" => self.delegate_candidates(asked),
+            "getDeviceRequest" => self.device_request(asked),
+            "answerDeviceRequest" => self.answer_device(asked),
+            "getSignInRequests" => self.sign_in_requests(asked),
+            "getCertificates" => return self.certificates(asked),
+            "changeCertificates" => return self.change_certificates(asked),
             "getMfa" => self.mfa(asked),
             "changeMfa" => return self.change_mfa(asked),
             "getKeys" => self.keys(asked),

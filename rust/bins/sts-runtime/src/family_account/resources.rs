@@ -226,9 +226,9 @@ impl Account {
             "identifier": identifier, "name": name,
             "homePage": family_launch::home_page(app), "launchable": ids,
             "description": text(&app["description"]),
-            "families": permitted.iter().map(|row| label(row)).collect::<Vec<_>>(),
+            "families": permitted.iter().map(&label).collect::<Vec<_>>(),
             "ways": ways,
-            "withheld": withheld.iter().map(|row| label(row)).collect::<Vec<_>>(),
+            "withheld": withheld.iter().map(label).collect::<Vec<_>>(),
             "launches": launches,
         }))
     }
