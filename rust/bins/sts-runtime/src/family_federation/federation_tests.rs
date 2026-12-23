@@ -233,6 +233,14 @@ impl Run {
             "federation": { "outboundAllowHttp": true },
             "global": { "https": false,
                         "publicBaseUrl": "http://sts.example" },
+            // A test runs a job itself and says what that run did: one of
+            // the scheduler's, in between, would have done it already.
+            "scheduler": { "disabledJobs": [
+                "federation.encryption-key-retire",
+                "federation.client-certificate-renew",
+                "federation.partner-refresh",
+                "federation.provision-idle",
+            ] },
         });
         for (group, values) in more.as_object().unwrap() {
             for (name, value) in values.as_object().unwrap() {
