@@ -2765,6 +2765,30 @@ impl AuthorizationEndpoint {
         } else {
             plan
         };
+        if types.iter().any(|t| t == "token") {
+            if let Some(r) =
+                crate::sender_constraints::browser_access_token_refusal(
+                    &self.settings,
+                )
+            {
+                return back(r.code, r.error, &r.description).await;
+            }
+            if let Some(r) = self
+                .tokens
+                .as_ref()
+                .filter(|_| plan.refusal.is_none())
+                .and_then(|t| {
+                    t.admin_api_refusal(
+                        &client_id,
+                        &plan.audiences,
+                        &ask.base,
+                        false,
+                    )
+                })
+            {
+                return back(r.code, r.error, &r.description).await;
+            }
+        }
         if let Some(r) = plan.refusal {
             return back(r.code, r.error, &r.description).await;
         }

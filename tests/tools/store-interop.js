@@ -758,6 +758,29 @@ async function read() {
   const side = await sideRows();
   const minted = want.minted;
   const sessions = minted.sessions;
+  // THE RUNTIME'S OWN ROWS carry a `name`: `key` is what it filed the row
+  // under (#222), which Node must digest the name to, or it asks for a
+  // session under a key nobody stored.
+  const nameOf = function (one) {
+    return one.name === undefined ? one.key : one.name;
+  };
+  sessions.concat([minted.ended]).map(function (one) {
+    return [SESSIONS, one];
+  }).concat([[INDEXED, minted.indexed]]).forEach(function (pair) {
+    const one = pair[1];
+    if (one.name !== undefined) {
+      const mine = s.keystore.keyedDigest('minted-key',
+        pair[0] + '\n' + one.realm + '\n' + one.name);
+      check(mine === one.key, 'the row ' + one.name + ' is filed under ' +
+            one.key + ', Node computes ' + mine);
+    }
+  });
+  const changes = side.changes.map(function (row) {
+    const at = row.indexOf('.$aes');
+    return at < 0 ? row : row.slice(0, at + 1) + Buffer.from(String(
+      s.keystore.open(row.slice(at + 1), 'minted-key')), 'utf8')
+      .toString('base64url');
+  });
   const bodies = await s.driver.readMintedMany(sessions.map(function (one) {
     return { handle: SESSIONS, realm: one.realm, key: one.key };
   }).concat([{ handle: SESSIONS, realm: minted.ended.realm,
@@ -790,11 +813,11 @@ async function read() {
         JSON.stringify(side.index) + ', Node computes ' +
         JSON.stringify(filedIndex));
   const changeKeys = sessions.concat([minted.ended]).map(function (one) {
-    return 'minted|' + one.realm + '|' + mintedChangeKey(SESSIONS, one.key);
+    return 'minted|' + one.realm + '|' + mintedChangeKey(SESSIONS, nameOf(one));
   }).concat(['minted|' + minted.indexed.realm + '|' +
-             mintedChangeKey(INDEXED, minted.indexed.key)]);
+             mintedChangeKey(INDEXED, nameOf(minted.indexed))]);
   changeKeys.forEach(function (k) {
-    check(side.changes.indexOf(k) >= 0, 'the change log names ' + k);
+    check(changes.indexOf(k) >= 0, 'the change log names ' + k);
   });
   const called = countsCalledFor(rows);
   check(canonical(side.counts) === canonical(called.counts),

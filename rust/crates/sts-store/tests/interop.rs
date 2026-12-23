@@ -30,16 +30,25 @@
 //! each field for field against what this side computes from the same
 //! plaintext.
 //!
+//! WHO WRITES IN STEP 3 (#444, D17): the driver's own calls, or, with
+//! `STS_INTEROP_UNITS` set, the runtime's persistence over it — `false` by
+//! its flush, `true` with each act a unit of work that the unit committer
+//! stores (`persistence.atomicUnits`). Node must read all three alike.
+//!
 //! With either variable unset, or no `interop-node.json`, it says so and
 //! passes.
 
 #![allow(clippy::unwrap_used)] // a test file
+
+mod support;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value as Json};
+use sts_core::realm_store::{RealmMap, StoreSpec};
+use sts_core::unit::Ended;
 use sts_store::codec::EntryCodec;
 use sts_store::driver::MintedWrite;
 use sts_store::key_sets::KeySets;
@@ -49,9 +58,11 @@ use sts_store::model::{
     DirectoryChange, DirectoryDelete, DirectoryUpsert, StoredEntry,
 };
 use sts_store::origin::AdoptOptions;
+use sts_store::persistence::{LiveDirectory, StoreMode};
 use sts_store::postgres::PostgresDriver;
 use sts_store::side::{filed, IndexHooks, SessionIndex};
 use sts_store::Driver;
+use support::{process_over, Process};
 
 const SESSIONS: &str = "authn.sessions";
 const INDEXED: &str = "interop.indexed";
@@ -104,12 +115,103 @@ fn setting() -> Option<(String, PathBuf)> {
     Some((url, PathBuf::from(dir)))
 }
 
-async fn store(url: &str, dir: &std::path::Path) -> (Store, Arc<DataKeys>) {
-    let store = if mariadb(url) {
+/// The runtime's persistence over the store, as `STS_INTEROP_UNITS` asks,
+/// with the two stores of minted rows this proof writes.
+struct Runtime {
+    process: Process,
+    sessions: RealmMap<Json>,
+    indexed: RealmMap<Json>,
+    atomic: bool,
+}
+
+impl Runtime {
+    async fn over(
+        url: &str,
+        dir: &std::path::Path,
+        atomic: bool,
+        indexed: &Json,
+    ) -> (Store, Arc<DataKeys>, Runtime) {
+        let store = driver_of(url);
+        let mode = match store {
+            Store::Pg(_) => StoreMode::Postgres,
+            Store::Maria(_) => StoreMode::Mariadb,
+        };
+        let kek = dir.join("interop-kek.txt");
+        let kek = kek.to_str().unwrap();
+        let process = process_over(mode, Some(store.driver()), atomic, kek);
+        let rows = |handle: &str| {
+            let spec = StoreSpec::persisted(handle);
+            RealmMap::new(&process.lifecycle, &process.handles, spec)
+        };
+        let (sessions, rows_indexed) = (rows(SESSIONS), rows(INDEXED));
+        process.persistence.start().await.unwrap();
+        let minted = process.persistence.minted().unwrap();
+        minted.set_index_hooks(INDEXED, hooks_of(indexed));
+        let keys = process.persistence.data_keys();
+        let runtime = Runtime {
+            process,
+            sessions,
+            indexed: rows_indexed,
+            atomic,
+        };
+        (store, keys, runtime)
+    }
+
+    /// One act of the runtime's, stored when this answers.
+    async fn act(&self, work: impl FnOnce(&Runtime)) {
+        let act = async { work(self) };
+        let ended = self.process.units.run("interop", act, |()| true).await;
+        assert!(matches!(ended, Ended::Committed(())), "{ended:?}");
+        if !self.atomic {
+            self.process.persistence.flush().await.unwrap();
+        }
+    }
+
+    /// A row put, or taken out, in the realm it is of.
+    fn put(&self, rows: &RealmMap<Json>, one: &Json, value: Option<Json>) {
+        let key = one["key"].as_str().unwrap();
+        let registry = self.process.lifecycle.registry();
+        let realm = registry.get(one["realm"].as_str().unwrap()).unwrap();
+        sts_core::realm::run_sync(realm, || match value {
+            Some(v) => rows.set(key, v),
+            None => assert!(rows.delete(key)),
+        });
+    }
+
+    fn apply(&self, change: &DirectoryChange) {
+        let live = &self.process.directory;
+        for u in &change.upserts {
+            live.apply_entry(&u.realm, &u.key, Some(u.entry.clone()));
+            self.process.persistence.directory_changed(Some(&u.key));
+        }
+        for d in &change.deletes {
+            live.apply_entry(&d.realm, &d.key, None);
+            self.process.persistence.directory_changed(Some(&d.key));
+        }
+    }
+}
+
+/// What an indexed row is filed under, whatever its value.
+fn hooks_of(indexed: &Json) -> IndexHooks {
+    let values = indexed["lookups"].as_array().unwrap().clone();
+    let sort = indexed["sortAt"].clone();
+    IndexHooks {
+        lookups_of: Some(Arc::new(move |_: &Json, _: &str| values.clone())),
+        sort_of: Some(Arc::new(move |_: &Json, _: &str| Some(sort.clone()))),
+        ..IndexHooks::default()
+    }
+}
+
+fn driver_of(url: &str) -> Store {
+    if mariadb(url) {
         Store::Maria(Arc::new(MariadbDriver::new(url, false, "", 4).unwrap()))
     } else {
         Store::Pg(Arc::new(PostgresDriver::new(url, false, 4).unwrap()))
-    };
+    }
+}
+
+async fn store(url: &str, dir: &std::path::Path) -> (Store, Arc<DataKeys>) {
+    let store = driver_of(url);
     let driver = store.driver();
     driver.open().await.unwrap();
     let (kek, text) =
@@ -484,6 +586,38 @@ fn session_json(realm: &str, key: &str, i: &SessionIndex) -> Json {
 }
 
 /// The side-table checks both directions make of the other's writes.
+/// The rows as the runtime files them (#222): `key` is the keyed digest of
+/// the row's name, and the change log names it sealed. The name itself
+/// stays beside it, for Node to digest again.
+fn filed_under(keys: &DataKeys, mut minted: Json) -> Json {
+    let file = |handle: &str, one: &mut Json| {
+        let (realm, name) = (one["realm"].as_str(), one["key"].as_str());
+        let name = name.unwrap().to_string();
+        let text = format!("{handle}\n{}\n{name}", realm.unwrap());
+        one["key"] = json!(keys.keyed_digest("minted-key", &text).unwrap());
+        one["name"] = json!(name);
+    };
+    for one in minted["sessions"].as_array_mut().unwrap() {
+        file(SESSIONS, one);
+    }
+    file(SESSIONS, &mut minted["ended"]);
+    file(INDEXED, &mut minted["indexed"]);
+    minted
+}
+
+/// A change row's text with the name it gives opened.
+fn change_opened(keys: &DataKeys, row: &str) -> String {
+    use base64::Engine;
+    match row.split_once(".$aes") {
+        None => row.to_string(),
+        Some((head, rest)) => {
+            let name = keys.open(&format!("$aes{rest}"), "minted-key").unwrap();
+            let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+            format!("{head}.{}", b64.encode(name))
+        }
+    }
+}
+
 async fn side_differences(
     url: &str,
     store: &Store,
@@ -587,13 +721,16 @@ async fn side_differences(
         .as_array()
         .unwrap()
         .iter()
-        .map(|c| c.as_str().unwrap().to_string())
+        .map(|c| change_opened(keys, c.as_str().unwrap()))
         .collect();
     for one in sessions.iter().chain(std::iter::once(&minted["ended"])) {
         let want = format!(
             "minted|{}|{}",
             one["realm"].as_str().unwrap(),
-            change_key(SESSIONS, one["key"].as_str().unwrap())
+            change_key(
+                SESSIONS,
+                one.get("name").unwrap_or(&one["key"]).as_str().unwrap()
+            )
         );
         if !changes.contains(&want) {
             out.push(format!("the change log does not name {}", want));
@@ -913,7 +1050,41 @@ async fn rust_writes_for_node() {
     for table in tables {
         query(&url, &format!("DELETE FROM {}", table)).await;
     }
-    let (store, keys) = store(&url, &dir).await;
+    // THE MINTED ROWS AND THEIR SIDE TABLES, as the minted flush hands
+    // them to the driver, or as the runtime holds them.
+    let minted = json!({
+        "sessions": [
+            { "realm": "default", "key": "sid-Rust-1", "value": {
+                "subjectId": "urn:uuid:0f8a2c6e-1111-4222-8333-944455556666",
+                "user": { "username": "alice" }, "expires": 1893456000123.9_f64,
+                "lastSeenAt": 1767225600456_i64, "startedAt": 1767225600000_i64,
+                "authenticated": true, "rpSurface": "portal", "backsConsole": true,
+                "written": "Rust" } },
+            { "realm": "acme", "key": "sid-Rust-2", "value": {
+                "subjectId": "urn:uuid:7d9e0000-1111-4222-8333-944455556666",
+                "user": { "username": "Dave Ünïcode" }, "derivedFrom": "sid-parent",
+                "credentialKey": "cred-1", "chosen": false,
+                "fedPartnerSession": { "relationship": "partner-1" },
+                "lastSeenAt": "1767225600789", "written": "Rust" } }
+        ],
+        "ended": { "realm": "default", "key": "sid-Rust-ended",
+                   "value": { "subjectId": "urn:uuid:ended", "user": { "username": "x" },
+                              "written": "Rust" } },
+        "indexed": { "realm": "acme", "key": "row-Rust", "value": { "who": "Rust" },
+                     "lookups": ["alpha", "Béta", "alpha"], "sortAt": 1767225600123_i64 }
+    });
+    let (store, keys, runtime) = match std::env::var("STS_INTEROP_UNITS") {
+        Err(_) => {
+            let (store, keys) = store(&url, &dir).await;
+            (store, keys, None)
+        }
+        Ok(on) => {
+            let on = on == "true";
+            let made = Runtime::over(&url, &dir, on, &minted["indexed"]);
+            let (store, keys, runtime) = made.await;
+            (store, keys, Some(runtime))
+        }
+    };
     let driver = store.driver();
     // THE STABLE ORIGIN, held while this side writes, so every write below
     // passes its fence, and left held for Node to find (#617).
@@ -954,6 +1125,12 @@ async fn rust_writes_for_node() {
                         &[" leading", "trailing ", "", "line\nbreak"],
                     ),
                     ("spiffeSubject", &["spiffe://example.com/carol"]),
+                    (
+                        "stsPivCardUuid",
+                        &["0f8a2c6e-1111-4222-8333-9444555566AA"],
+                    ),
+                    ("stsCertificateBinding", &[" X509:Carol-1 "]),
+                    ("userPrincipalName", &["Carol@Corp.Example", ""]),
                 ],
                 None,
                 Some("20260105000000Z"),
@@ -985,7 +1162,8 @@ async fn rust_writes_for_node() {
                 "uid=dave,ou=people,dc=acme,dc=example",
                 &[
                     ("objectClass", &["top", "inetOrgPerson"]),
-                    ("uid", &["dave"]),
+                    ("uid", &["Da.ve_the-First", "dave"]),
+                    ("stsRegistrationStatus", &["pending-approval"]),
                     ("mail", &["dave@acme.example"]),
                     ("cn", &["Dave"]),
                     ("sn", &["D"]),
@@ -1026,7 +1204,46 @@ async fn rust_writes_for_node() {
         ),
         base: None,
     });
-    driver.save_directory(&first).await.unwrap();
+    let mut overrides = Map::new();
+    overrides.insert(
+        "saml.organizationDisplayName".into(),
+        json!("Rust wrote this"),
+    );
+    overrides.insert("scheduler.tickS".into(), json!(25));
+    let of_acme = json!({ "saml.organizationName": "Acme by Rust",
+                          "oauth2.accessTokenTtlS": 600 });
+    let (live_sessions, gone) =
+        (minted["sessions"].as_array().unwrap(), &minted["ended"]);
+    match &runtime {
+        None => {
+            driver.save_directory(&first).await.unwrap();
+        }
+        // The realm first, which is nobody's unit; then everything else in
+        // one act.
+        Some(rt) => {
+            let life = &rt.process.lifecycle;
+            let (name, about) = ("Acme", "written by Rust");
+            let own = of_acme.as_object().unwrap();
+            life.create("acme", name, about, "acme.example", own, false)
+                .unwrap();
+            rt.process.persistence.realms_changed();
+            rt.act(|rt| {
+                rt.apply(&first);
+                for (key, value) in &overrides {
+                    let set = &rt.process.settings;
+                    set.set_override(key, value.clone()).unwrap();
+                }
+                rt.process.persistence.config_changed(None);
+                for one in live_sessions.iter().chain([gone]) {
+                    let value = Some(one["value"].clone());
+                    rt.put(&rt.sessions, one, value);
+                }
+                let one = &minted["indexed"];
+                rt.put(&rt.indexed, one, Some(one["value"].clone()));
+            })
+            .await;
+        }
+    }
     // THE SECOND FLUSH REPLACES A ROW AND DELETES ONE: carol gains a
     // counted attribute (`userpassword`) against the base she was written
     // as, and erin goes.
@@ -1049,24 +1266,45 @@ async fn rust_writes_for_node() {
         touched: vec!["default".into()],
         ..DirectoryChange::default()
     };
-    let outcomes = driver.save_directory(&second).await.unwrap();
-    assert!(outcomes.is_empty(), "{:?}", outcomes);
+    match &runtime {
+        None => {
+            let outcomes = driver.save_directory(&second).await.unwrap();
+            assert!(outcomes.is_empty(), "{:?}", outcomes);
+        }
+        Some(rt) => {
+            rt.act(|rt| {
+                rt.apply(&second);
+                rt.put(&rt.sessions, gone, None);
+            })
+            .await;
+        }
+    }
     entries[1].2 = carol2;
-    let realms = vec![
+    let mut realms = vec![
         json!({ "id": "acme", "name": "Acme", "description": "written by Rust",
                               "domain": "acme.example", "createdAt": 1767312000000i64,
-                              "overrides": { "saml.organizationName": "Acme by Rust",
-                                             "oauth2.accessTokenTtlS": 600 },
+                              "overrides": of_acme.clone(),
                               "retiringSince": null }),
     ];
-    driver.save_realms(&realms).await.unwrap();
-    let mut overrides = Map::new();
-    overrides.insert(
-        "saml.organizationDisplayName".into(),
-        json!("Rust wrote this"),
-    );
-    overrides.insert("scheduler.tickS".into(), json!(25));
-    driver.save_overrides(&overrides).await.unwrap();
+    match &runtime {
+        None => {
+            driver.save_realms(&realms).await.unwrap();
+            driver.save_overrides(&overrides).await.unwrap();
+        }
+        // As it was made here: with the moment it was made, and
+        // the settings a create derives from the realm's name.
+        Some(_) => {
+            let made = driver.load_realms().await.unwrap().unwrap();
+            assert_eq!(made.len(), 1);
+            for member in ["id", "name", "description", "domain"] {
+                assert_eq!(made[0][member], realms[0][member], "{member}");
+            }
+            for (key, value) in of_acme.as_object().unwrap() {
+                assert_eq!(&made[0]["overrides"][key], value, "{key}");
+            }
+            realms = made;
+        }
+    }
     let sealed: Vec<Json> = [
         ("minted-rows", ""),
         ("authn-sessions", "acme"),
@@ -1084,29 +1322,6 @@ async fn rust_writes_for_node() {
         .iter()
         .map(|l| json!({ "label": l, "text": "name\ncarol", "digest": keys.keyed_digest(l, "name\ncarol") }))
         .collect();
-    // THE MINTED ROWS AND THEIR SIDE TABLES, as the minted flush hands
-    // them to the driver.
-    let minted = json!({
-        "sessions": [
-            { "realm": "default", "key": "sid-Rust-1", "value": {
-                "subjectId": "urn:uuid:0f8a2c6e-1111-4222-8333-944455556666",
-                "user": { "username": "alice" }, "expires": 1893456000123.9_f64,
-                "lastSeenAt": 1767225600456_i64, "startedAt": 1767225600000_i64,
-                "authenticated": true, "rpSurface": "portal", "backsConsole": true,
-                "written": "Rust" } },
-            { "realm": "acme", "key": "sid-Rust-2", "value": {
-                "subjectId": "urn:uuid:7d9e0000-1111-4222-8333-944455556666",
-                "user": { "username": "Dave Ünïcode" }, "derivedFrom": "sid-parent",
-                "credentialKey": "cred-1", "chosen": false,
-                "fedPartnerSession": { "relationship": "partner-1" },
-                "lastSeenAt": "1767225600789", "written": "Rust" } }
-        ],
-        "ended": { "realm": "default", "key": "sid-Rust-ended",
-                   "value": { "subjectId": "urn:uuid:ended", "user": { "username": "x" },
-                              "written": "Rust" } },
-        "indexed": { "realm": "acme", "key": "row-Rust", "value": { "who": "Rust" },
-                     "lookups": ["alpha", "Béta", "alpha"], "sortAt": 1767225600123_i64 }
-    });
     let write = |handle: &str, one: &Json| MintedWrite {
         handle: handle.to_string(),
         realm: one["realm"].as_str().unwrap().to_string(),
@@ -1133,30 +1348,36 @@ async fn rust_writes_for_node() {
         sort_at: None,
         indexed: handle == INDEXED,
     };
-    let mut upserts: Vec<MintedWrite> = minted["sessions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .chain(std::iter::once(&minted["ended"]))
-        .map(|one| write(SESSIONS, one))
-        .collect();
-    let mut indexed = write(INDEXED, &minted["indexed"]);
-    let values = minted["indexed"]["lookups"].as_array().unwrap().clone();
-    let hooks = IndexHooks {
-        lookups_of: Some(Arc::new(move |_: &Json, _: &str| values.clone())),
-        sort_of: Some(Arc::new(|v: &Json, _: &str| v.get("sortAt").cloned())),
-        ..IndexHooks::default()
+    if runtime.is_none() {
+        let mut upserts: Vec<MintedWrite> = minted["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(std::iter::once(&minted["ended"]))
+            .map(|one| write(SESSIONS, one))
+            .collect();
+        let mut indexed = write(INDEXED, &minted["indexed"]);
+        let hooks = hooks_of(&minted["indexed"]);
+        indexed.lookups = hooks.lookups(
+            &keys,
+            INDEXED,
+            "acme",
+            "row-Rust",
+            &minted["indexed"],
+        );
+        indexed.sort_at = hooks.sort_at(&minted["indexed"], "row-Rust");
+        upserts.push(indexed);
+        keys.settle().await;
+        driver.save_minted(upserts, Vec::new()).await.unwrap();
+        let mut ended = write(SESSIONS, &minted["ended"]);
+        ended.body = String::new();
+        ended.session_index = None;
+        driver.save_minted(Vec::new(), vec![ended]).await.unwrap();
+    }
+    let minted = match &runtime {
+        None => minted,
+        Some(_) => filed_under(&keys, minted),
     };
-    indexed.lookups =
-        hooks.lookups(&keys, INDEXED, "acme", "row-Rust", &minted["indexed"]);
-    indexed.sort_at = hooks.sort_at(&minted["indexed"], "row-Rust");
-    upserts.push(indexed);
-    keys.settle().await;
-    driver.save_minted(upserts, Vec::new()).await.unwrap();
-    let mut ended = write(SESSIONS, &minted["ended"]);
-    ended.body = String::new();
-    ended.session_index = None;
-    driver.save_minted(Vec::new(), vec![ended]).await.unwrap();
     // This side's own checks of what it kept, before Node makes them.
     let mut own = Vec::new();
     side_differences(&url, &store, &keys, &minted, &mut own).await;
@@ -1174,6 +1395,11 @@ async fn rust_writes_for_node() {
         "realms": realms, "overrides": overrides, "sealed": sealed, "digests": digests,
         "signing": { "kid": set.kid() },
     });
+    if let Some(rt) = &runtime {
+        // A flush now finds nothing to write: what the store holds is what
+        // this side holds.
+        rt.process.persistence.flush().await.unwrap();
+    }
     std::fs::write(
         dir.join("interop-rust.json"),
         serde_json::to_string_pretty(&out).unwrap(),

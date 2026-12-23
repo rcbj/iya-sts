@@ -32,8 +32,10 @@
 //     ended. Exits 1 on a difference.
 //
 // The Rust half is `rust/crates/sts-authn/tests/store_interop.rs`. The
-// database is STS_TEST_DATABASE_URL (PostgreSQL with `postgres/schema.sql`;
-// its certificate is not verified, a throwaway container's). <dir> is never
+// database is STS_TEST_DATABASE_URL, on either engine by the URL's scheme
+// (`postgres://`, or `mariadb://` for #677) and with its schema applied; its
+// certificate is not verified, a throwaway container's. On MariaDB `mysql2`
+// is the tests' (NODE_PATH=tests/node_modules). <dir> is never
 // committed: it holds a key-encryption key.
 // ---------------------------------------------------------------------------
 
@@ -45,6 +47,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const MODE = process.argv[2];
 const DIR = process.argv[3];
 const URL = process.env.STS_TEST_DATABASE_URL || '';
+const ENGINE = /^(mariadb|mysql):/i.test(URL) ? 'mariadb' : 'postgres';
 const KEK_FILE = DIR ? path.join(DIR, 'interop-kek.txt') : '';
 
 if (KEK_FILE && !fs.existsSync(KEK_FILE) && MODE === 'write') {
@@ -200,6 +203,23 @@ function holdBrowser(s, browser, failures) {
  */
 async function raw(sql) {
   log.debug('Entering raw().');
+  if (ENGINE === 'mariadb') {
+    const mysql = require('mysql2/promise');
+    const u = new globalThis.URL(URL.replace(/^(mariadb|mysql):/i, 'http:'));
+    const connection = await mysql.createConnection({
+      host: u.hostname, port: Number(u.port) || 3306,
+      user: decodeURIComponent(u.username),
+      password: decodeURIComponent(u.password),
+      database: decodeURIComponent(u.pathname.slice(1)),
+      ssl: { rejectUnauthorized: false } });
+    try {
+      const [rows] = await connection.query(sql);
+      log.debug('Leaving raw(). MariaDB.');
+      return { rows: Array.isArray(rows) ? rows : [] };
+    } finally {
+      await connection.end();
+    }
+  }
   const pg = require('pg');
   const client = new pg.Client({ connectionString: URL,
                                  ssl: { rejectUnauthorized: false } });
@@ -271,7 +291,7 @@ async function started() {
   });
   const driver = require(path.join(ROOT, 'persistence',
                                    'persistence_postgres.js'))
-    .create({ url: URL, log: log, engine: 'postgres' });
+    .create({ url: URL, log: log, engine: ENGINE });
   await driver.open();
   const keystore = require(path.join(ROOT, 'common', 'keystore.js'));
   keystore.setStore(driver);
@@ -279,7 +299,7 @@ async function started() {
   const authn = require(path.join(ROOT, 'authn', 'authn.js'));
   const minted = require(path.join(ROOT, 'persistence',
                                    'persistence_minted.js'));
-  minted.setDriver(driver, 'postgres');
+  minted.setDriver(driver, ENGINE);
   log.debug('Leaving started().');
   return { driver: driver, keystore: keystore, minted: minted, authn: authn };
 }

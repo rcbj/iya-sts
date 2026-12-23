@@ -309,6 +309,20 @@ pub fn summaries(all: bool) -> Vec<Json> {
         .collect()
 }
 
+/// `mtls.peerCertificate()`: the connection's client certificate, DER.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn certificate_of(
+    extensions: &axum::http::Extensions,
+) -> Option<&[u8]> {
+    extensions
+        .get::<sts_tls::ConnectionFacts>()?
+        .tls
+        .as_ref()?
+        .peer_chain
+        .first()
+        .map(Vec::as_slice)
+}
+
 async fn serve(
     State(services): State<Arc<Services>>,
     request: Request,
@@ -352,6 +366,7 @@ async fn serve(
             &parts.headers,
             &text,
             over_tls,
+            certificate_of(&parts.extensions),
         )
     };
     if !on_crypto {
@@ -398,7 +413,10 @@ fn computes(method: &Method, path: &str) -> bool {
 
 /// One request, start to finish.
 #[allow(clippy::too_many_arguments)]
-#[tracing::instrument(level = "debug", skip(services, headers, text))]
+#[tracing::instrument(
+    level = "debug",
+    skip(services, headers, text, certificate)
+)]
 pub fn handle(
     services: &Services,
     method: &Method,
@@ -408,6 +426,7 @@ pub fn handle(
     headers: &HeaderMap,
     text: &str,
     over_tls: bool,
+    certificate: Option<&[u8]>,
 ) -> Response {
     let ambient = realm::current();
     let realm_id = ambient.id.clone();
@@ -453,9 +472,8 @@ pub fn handle(
         realm_base: &realm_base,
         realm: &realm_id,
         body: if body.is_null() { None } else { Some(&body) },
-        certificate: None,
-        certificate_verified: false,
-        mtls_available: false,
+        certificate,
+        mtls_available: services.settings.value_of("global.https").as_bool(),
         now: (services.now)(),
     };
     let caller = match g.check(&arrived) {
