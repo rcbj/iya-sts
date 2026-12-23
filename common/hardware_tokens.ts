@@ -256,6 +256,10 @@ const register = realms.map({
   }
 });
 
+// HOW FAR `blockOldLosses()` HAS READ THE REGISTER, one row, `progress`:
+// `{ cursor, done, at }`. Cell tier, as the register is.
+const oldLosses = realms.map({ persist: 'hardware_tokens.oldLosses' });
+
 cacheRegistry.register({
   name: 'hardware_tokens.register',
   title: 'Hardware token register',
@@ -337,6 +341,8 @@ interface HardwareTokensDeps {
   loadLogout: () => Json;
   loadBlocks: () => Json;
   loadCounters: () => Json;
+  // Resolves once every minted row written so far is in the store.
+  committed: () => Promise<unknown>;
 }
 
 /**
@@ -395,6 +401,18 @@ class HardwareTokens {
       },
       loadCounters: function (): Json {
         return require('../cluster/cluster_counters');
+      },
+      committed: async function (): Promise<void> {
+        const persistence = require('../persistence/persistence');
+        // A save that failed is an answer with an `error`, not a rejection.
+        const failed = (await persistence.commitThrough({ directory: 0,
+          minted: persistence.writeGeneration().minted }) || [])
+          .filter(function (one: Json) {
+            return one && one.error;
+          })[0];
+        if (failed) {
+          throw new Error(String(failed.error));
+        }
       }
     };
   }
@@ -2968,6 +2986,114 @@ class HardwareTokens {
     return { ok: true, written: written, pending: pending };
   }
 
+  // -------------------------------------------------------------------------
+  // THE DEVICES REPORTED LOST BEFORE THERE WAS A BLOCK REGISTER (#3147;
+  // rcbj, 2026-12-23: blocked, with a backfill). Their record already
+  // refuses the device where it is registered again with its serial; the
+  // block rows refuse it, and its keys, everywhere else and in every cell.
+  //
+  // ONE PASS OF THE REGISTER IN EACH REALM, a page at a time after a cursor
+  // (`pageFrom()`, the store's own key order), for at most
+  // `OLD_LOSS_BUDGET_MS` a run. The rows written before this have no index
+  // key that says lost, so each is read once and never again.
+  //
+  // THE CURSOR MOVES ONLY ONCE THE PAGE'S BLOCKS ARE IN THE STORE. They are
+  // in the global tier and the cursor in the cell's, so nothing else orders
+  // them. A run that stops part way does its page again, which changes
+  // nothing: a block carries the instant of its loss, and the store merges
+  // by it (`DeviceBlocks.mergeRow()`), so a device an administrator has
+  // unblocked since is not blocked again.
+  //
+  // Run by hand once done, it makes the pass again: for the losses a node
+  // still on the older release recorded while the nodes were upgraded.
+  // -------------------------------------------------------------------------
+  /**
+   * One run of the job that blocks the devices reported lost before 1.3.0,
+   * in the ambient realm.
+   *
+   * @param opts - `{ again }` to start over a finished pass; `stillOwner`,
+   *   asked before each page
+   * @returns a promise of `{ ok, done, read, blocked }`
+   */
+  async blockOldLosses(opts?: Json): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.blockOldLosses().");
+    const o = opts || {};
+    const held: Json = oldLosses.get('progress') || {};
+    if (held.done && !o.again) {
+      log.debug("Leaving HardwareTokens.blockOldLosses(). Done before.");
+      return { ok: true, done: true, read: 0, blocked: 0 };
+    }
+    const started = this.deps.now();
+    let cursor = held.done ? '' : String(held.cursor || '');
+    let done = false;
+    let read = 0;
+    let blocked = 0;
+    try {
+      while (!done && this.deps.now() - started <
+               CommonProperties.OLD_LOSS_BUDGET_MS &&
+             (!o.stillOwner || o.stillOwner())) {
+        const page: Json = register.pageFrom(cursor);
+        let wrote = 0;
+        page.rows.forEach((row: Json) => {
+          read += 1;
+          wrote += this.blockOldLoss(row.value) ? 1 : 0;
+        });
+        if (wrote) {
+          await this.deps.committed();
+        }
+        blocked += wrote;
+        cursor = String(page.next || '');
+        done = !cursor;
+        oldLosses.set('progress', { cursor: cursor, done: done,
+                                    at: this.nowIso() });
+        // The event loop back between pages.
+        await new Promise(function (resolve) {
+          setImmediate(resolve);
+        });
+      }
+    } catch (e) {
+      const why = String((e && e.message) || e);
+      log.error(this.deps.errorCodes.tag('STS-HWTOKEN-0025') +
+                'hardware_tokens: the devices reported lost before 1.3.0 ' +
+                'were not all blocked in this run, and the next one goes on ' +
+                'from the last page finished: ' + why);
+      log.debug("Leaving HardwareTokens.blockOldLosses(). Failed.");
+      return this.refuse('STS-HWTOKEN-0025', 'The devices reported lost ' +
+        'before 1.3.0 were not all blocked in this run.');
+    }
+    if (blocked) {
+      log.info('hardware_tokens: ' + blocked + ' device(s) reported lost ' +
+               'before are blocked in this realm (#3147).');
+    }
+    log.debug("Leaving HardwareTokens.blockOldLosses(). " + read + " read.");
+    return { ok: true, done: done, read: read, blocked: blocked };
+  }
+
+  // One record's part: a lost device and the keys that were on it, or the
+  // keys alone where an administrator has unblocked the device.
+  private blockOldLoss(record: Json): boolean {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.blockOldLoss().");
+    if (!record || record.status !== 'lost') {
+      log.debug("Leaving HardwareTokens.blockOldLoss(). Not lost.");
+      return false;
+    }
+    const loss = record.lost || {};
+    this.deps.loadBlocks().block({ vendor: record.vendor,
+      serial: loss.released ? '' : record.serial,
+      reason: this.reasonOf(loss.reason) || 'lost',
+      // Never the instant of this run, which would be a later loss.
+      at: String(loss.at || record.updatedAt || record.registeredAt ||
+                 new Date(0).toISOString()),
+      aaguids: HardwareTokens.modelsOf(record),
+      keys: [].concat.apply([], (record.credentials || []).map((c: Json) => {
+        return this.identitiesOf(c);
+      })) });
+    log.debug("Leaving HardwareTokens.blockOldLoss(). Blocked.");
+    return true;
+  }
+
   // The register's row of a key, read from the store when this process
   // does not hold it.
   private async rowAsync(key: string): Promise<Json> {
@@ -3153,6 +3279,7 @@ export = {
   retirerKinds: slot.forward('retirerKinds'),
   entryValueOf: HardwareTokens.entryValueOf,
   syncEntries: slot.forward('syncEntries'),
+  blockOldLosses: slot.forward('blockOldLosses'),
   rebuildFromEntries: slot.forward('rebuildFromEntries'),
   entryValueFor: slot.forward('entryValueFor'),
   entryRemoved: slot.forward('entryRemoved'),

@@ -249,7 +249,10 @@ class HardwareTokensApi {
       ssh = [];
     }
     const heard = this.deps.loadPersistence().globalChangesHeard();
-    return { blockCheck: { refusing: heard.behind, why: heard.why,
+    // Product mode refuses for it, and development does not.
+    const refusing = heard.behind &&
+      require('../common/mode').refusesWhileDeviceReportsUnheard();
+    return { blockCheck: { refusing: refusing, why: heard.why,
                            lastHeardAt: heard.lastHeardAt },
              piv: this.pivRules(),
              escrowed: q ? this.deps.loadPivEnrolment().escrowedOf(q) : [],

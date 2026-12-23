@@ -191,6 +191,14 @@
     "en": "71471822b228b1b8",
     "text": "Binubura ang mga running total na itinatago para sa mga limit ng bawat GNAP grant kapag natapos na ang grant, kapag wala nang token nito ang maaaring ipakita (#432)."
   },
+  "sched.jobs.hardware-tokens.block-old-losses.title": {
+    "en": "3914f70dcb4684df",
+    "text": "Mga device na iniulat na nawala bago ang 1.3.0"
+  },
+  "sched.jobs.hardware-tokens.block-old-losses.describe": {
+    "en": "f351549adb64f636",
+    "text": "Hinaharangan ang mga device na iniulat na nawala bago ang 1.3.0 at ang mga key na nasa mga iyon, gaya ng ginagawa ng ulat ngayon. Binabasa nito nang isang beses ang rehistro ng hardware token, isang pahina sa bawat pagkakataon, at pagkatapos ay wala na itong gagawin. Patakbuhin ito nang mano-mano para basahing muli ang rehistro kapag na-upgrade na ang lahat ng node."
+  },
   "sched.jobs.hardware-tokens.entries.title": {
     "en": "9d8b09e882eac9f4",
     "text": "Mga hardware token sa mga entry"

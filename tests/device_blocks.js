@@ -71,7 +71,7 @@ const MAKER = 'Example Keys Ltd.';
 const MODEL = '11111111-2222-4333-8444-555555555555';
 const BLOCKED = 'STS-HWTOKEN-0018';
 const OVERRIDDEN = ['est.allowedProfiles', 'piv.attestationAnchors',
-                    'yubiotp.offered'];
+                    'yubiotp.offered', 'global.mode'];
 
 function code(answer) {
   log.debug("Entering code().");
@@ -808,6 +808,61 @@ function checkMerge(t) {
   log.debug("Leaving checkMerge().");
 }
 
+// THE JOB that blocks what was reported lost before 1.3.0, as the scheduler
+// runs it: in the realm it names and in no other, one pass, and again by hand
+// (`device_blocks_store.js` S8 is the pass itself).
+async function checkOldLossJob(t, realmId, realm) {
+  log.debug("Entering checkOldLossJob().");
+  const jobs = {};
+  require('../common/token_entries').installScheduler({
+    job: function () {
+      return null;
+    },
+    register: function (one) {
+      jobs[one.id] = one;
+      return true;
+    } });
+  const job = jobs['hardware-tokens.block-old-losses'];
+  const serial = 'J' + RUN;
+  const file = function (which) {
+    log.debug("Entering file().");
+    realms.handleFor('hardware_tokens.register').restore(realmId,
+      'example-keys/' + which, {
+        vendor: 'example-keys', serial: which, holder: 'nobody',
+        evidence: [], credentials: [], status: 'lost',
+        lost: { at: '2026-11-01T10:00:00.000Z', by: ADMIN, via: 'console',
+                retired: [] },
+        registeredAt: '2026-10-01T10:00:00.000Z' });
+    log.debug("Leaving file().");
+  };
+  const asked = function (which) {
+    log.debug("Entering asked().");
+    log.debug("Leaving asked().");
+    return code(blocks.refusalFor({ vendor: 'example-keys',
+                                    serial: which }));
+  };
+  const there = function (which) {
+    log.debug("Entering there().");
+    log.debug("Leaving there().");
+    return realms.run(realm, function () {
+      return asked(which);
+    });
+  };
+  file(serial);
+  const ran = await job.run({ realm: realmId, trigger: 'schedule' });
+  t.check(ran.ok && ran.done && ran.blocked === 1 &&
+          there(serial) === BLOCKED && asked(serial) === '',
+          '8k-i. THE JOB BLOCKS A DEVICE LOST BEFORE THIS RELEASE in the ' +
+          'realm it runs in, and in no other', JSON.stringify(ran));
+  file(serial + 'b');
+  await job.run({ realm: realmId, trigger: 'schedule' });
+  const scheduled = there(serial + 'b');
+  await job.run({ realm: realmId, trigger: 'manual' });
+  t.equal(scheduled + '|' + there(serial + 'b'), '|' + BLOCKED,
+          '8k-ii. once done it reads nothing, until it is run by hand');
+  log.debug("Leaving checkOldLossJob().");
+}
+
 async function checkAcross(t) {
   log.debug("Entering checkAcross().");
   t.log.info('=== 8. what crosses applications ===');
@@ -932,6 +987,7 @@ async function checkAcross(t) {
         keys: blocks.DeviceBlocks.fidoKeys(anns.credentialId) }), null,
               '8k. another realm does not refuse it');
     });
+    await checkOldLossJob(t, other, made.realm);
   } finally {
     realms.remove(other);
   }
@@ -949,12 +1005,20 @@ async function checkAcross(t) {
     behind: function () {
       return true;
     } }));
+  const developing = [code(deaf.refusalFor({ keys: ['fido:nobody'] })),
+                      code(broken.refusalFor({ vendor: MAKER,
+                                               serial: 'any' }))];
+  t.equal(developing.join('|'), '|STS-HWTOKEN-0019',
+          '8l-i. DEVELOPMENT ANSWERS "NOT BLOCKED" while it has not heard ' +
+          'the others, and still refuses a register it cannot read');
+  config.setOverride('global.mode', 'product');
   t.equal([code(deaf.refusalFor({ keys: ['fido:nobody'] })),
            code(deaf.refusalFor({ vendor: MAKER, serial: 'nobody' })),
            code(deaf.refusalFor({}))].join(' '),
           'STS-HWTOKEN-0019 STS-HWTOKEN-0019 ',
-          '8l-ii. A PROCESS THAT HAS NOT HEARD THE OTHERS REFUSES, and only ' +
-          'where a device or key is named');
+          '8l-ii. IN PRODUCT A PROCESS THAT HAS NOT HEARD THE OTHERS ' +
+          'REFUSES, and only where a device or key is named');
+  config.clearOverride('global.mode');
   const stolen = (await tokens.tokensOf(ANN)).concat(
     await tokens.tokensOf(BEN)).filter(function (r) {
     return r.blocked;

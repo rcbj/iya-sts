@@ -313,11 +313,17 @@ device recognized, register it with
 Several nodes share the list of blocked devices through the database. A node
 that has read none of the others' changes for a minute, or whose change-log
 pull (`persistence.change-log-pull`) is switched off under Scheduler, cannot
-tell which devices were reported lost elsewhere. It refuses sign-ins and
-enrolments with a passkey, a client certificate or an imported code token until
-it reads them again (`STS-HWTOKEN-0019`). Directory → Hardware tokens says so at
-the top, and `GET /admin-api/hardware-tokens` answers it as `blockCheck`, each
-for the node that answered.
+tell which devices were reported lost elsewhere.
+
+- **In product mode** it refuses sign-ins and enrolments with a passkey, a
+  client certificate or an imported code token until it reads them again
+  (`STS-HWTOKEN-0019`). Directory → Hardware tokens says so at the top.
+- **In development mode** it answers from the reports it holds, so a device
+  reported lost elsewhere since then still signs in at that node.
+
+`GET /admin-api/hardware-tokens` answers it as `blockCheck`, for the node that
+answered. A list of blocked devices that cannot be read at all refuses in both
+modes.
 
 ### Unblocking a recovered device
 
@@ -336,7 +342,20 @@ The act asks for a recent sign-in. A person cannot unblock their own device.
   before the loss stay used. Unblock one only if you are sure nobody copied its
   secret, because the service cannot replace it.
 
-A device reported lost before 1.3.0 is also refused until it is unblocked.
+### Devices reported lost before 1.3.0
+
+A device reported lost in an earlier release is blocked too, with the keys that
+were on it, until an administrator unblocks it as above. Earlier releases let
+the device be registered again without one.
+
+The `hardware-tokens.block-old-losses` job does this after the upgrade. It
+reads each realm's tokens once, a page at a time, goes on from where it stopped
+if it is interrupted, and then has nothing left to do. A device you have
+unblocked is not blocked again.
+
+If a device was reported lost at a node still on the earlier release while the
+nodes were being upgraded, run the job by hand from **Monitoring → Scheduler**
+once every node is upgraded.
 
 ## What a sign-in claims
 

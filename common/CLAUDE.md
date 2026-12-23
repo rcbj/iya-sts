@@ -14899,7 +14899,14 @@ this directory has to know beside it:
   nothing**: a new question asked of it must be by key, never by an index.
   Another node's report is known once its change is applied (the nudge, or one
   poll), and a process that has heard nothing for a minute, or whose pull is
-  switched off, answers 0019 and says so on the hardware tokens page. A
+  switched off, answers 0019 and says so on the hardware tokens page, **in
+  product mode only** (`mode.refusesWhileDeviceReportsUnheard()`, rcbj
+  2026-12-23); a register that cannot be read refuses in both. **The devices
+  reported lost before the block register are blocked by one paged pass**
+  (`blockOldLosses()`, the job `hardware-tokens.block-old-losses`): the cursor
+  moves only once a page's blocks are committed, since they are in the global
+  tier and it in the cell's, and each block carries its loss's own instant, so
+  a pass made again changes nothing an administrator has done since. A
   person's reports block at most twenty passkeys with no serial a year
   (`mayBlockSerialless()`), since anybody can make those in software; past
   that the passkey is only removed.

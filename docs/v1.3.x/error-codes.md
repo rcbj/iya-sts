@@ -5378,6 +5378,7 @@ Raised from: common/hardware_tokens.ts, mgmt-api/hardware_tokens_api.ts, portal/
 | `STS-HWTOKEN-0022` | An administrator asked to unblock a device that is not blocked (#3147). | HTTP 409 |
 | `STS-HWTOKEN-0023` | A certificate was issued on a device that was reported lost or stolen meanwhile, or for which that could no longer be checked. The request was refused, and the certificate could not be revoked, so it is still valid: revoke it. Its key is refused at a sign-in, and where the device could not be checked, revoking it lifts that, as its expiry does (#3147). | — |
 | `STS-HWTOKEN-0024` | A certificate was revoked, and the block on its key, made only because its device could not be checked, could not be read or lifted. The key stays refused until the certificate would have expired; revoke the certificate again to retry (#3147). | — |
+| `STS-HWTOKEN-0025` | The hardware-tokens.block-old-losses job, which blocks the devices reported lost before 1.3.0, could not read the register or commit a page of blocks. Its next run goes on from the last page finished (#3147). | — |
 
 ## STS-OATH
 

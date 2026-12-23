@@ -565,8 +565,9 @@ function createReplication(label) {
                 'LISTEN/NOTIFY nudge makes it prompt; this is the contract. ' +
                 'While it is switched off, or fails for a minute, this ' +
                 'process cannot know which devices were reported lost ' +
-                'elsewhere, so it refuses sign-ins and enrolments with a ' +
-                'passkey, client certificate or imported code token.',
+                'elsewhere, so in product mode it refuses sign-ins and ' +
+                'enrolments with a passkey, client certificate or imported ' +
+                'code token.',
       owner: 'persistence/persistence_replication.js',
       kind: 'per-process', quiet: true,
       everyMs: intervalMs,

@@ -1117,7 +1117,7 @@ Scope: `admin:read`.
 
 | Member | Type | Required | What it is |
 |---|---|---|---|
-| `blockCheck` | object | yes | Whether the process that answered can tell which devices were reported lost or stolen on other nodes (#3147). `refusing` true: it cannot, so it refuses sign-ins and enrolments with a passkey, client certificate or imported code token. `why` is `switched-off` (its change-log pull is switched off in the scheduler), `behind` (no pull has completed for a minute) or empty. `lastHeardAt` is when it last read the others' changes, null where it does not coordinate. |
+| `blockCheck` | object | yes | Whether the process that answered can tell which devices were reported lost or stolen on other nodes (#3147). `refusing` true: it cannot, and the realm is in product mode, so it refuses sign-ins and enrolments with a passkey, client certificate or imported code token. In development mode `refusing` is always false and `why` still says so. `why` is `switched-off` (its change-log pull is switched off in the scheduler), `behind` (no pull has completed for a minute) or empty. `lastHeardAt` is when it last read the others' changes, null where it does not coordinate. |
 | `blockCheck.lastHeardAt` | string, or null | yes |  |
 | `blockCheck.refusing` | boolean | yes |  |
 | `blockCheck.why` | one of empty, `switched-off`, `behind` | yes |  |

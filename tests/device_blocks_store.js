@@ -25,7 +25,11 @@
 //       though this process had been told no;
 //   S6. a device released is not refused, and is again once another node
 //       reports it again;
-//   S7. an ordinary on-demand store still answers absent for a failed read.
+//   S7. an ordinary on-demand store still answers absent for a failed read;
+//   S8. the devices reported lost before 1.3.0 are blocked by one pass of the
+//       register, a page at a time: a failed commit leaves the cursor where
+//       it was, the next run goes on from there, a finished pass reads
+//       nothing, and one an administrator unblocked is not blocked again.
 //
 // In a child process: it installs a reader for the whole process.
 // ===========================================================================
@@ -226,6 +230,129 @@ function child() {
     }
     note(answer === undefined,
          'S7. an ordinary on-demand store still answers absent', answer);
+    failing = false;
+
+    // S8, over the real register, held whole: its own pages of `pageFrom()`.
+    const tokens = require(ROOT + '/common/hardware_tokens');
+    const Properties = require(ROOT + '/common/properties');
+    const register = realms.handleFor('hardware_tokens.register');
+    const progress = realms.handleFor('hardware_tokens.oldLosses');
+    const lostAt = '2026-11-01T10:00:00.000Z';
+    const per = Properties.PAGE_FROM_ROWS;
+    const total = per * 2 + 10;
+    const nameOf = function (i) {
+      return 'old' + String(i).padStart(6, '0');
+    };
+    // The first and the last of the register's keys are lost, one more is
+    // lost and unblocked, and the rest are active.
+    const lostOnes = [0, per + 1, total - 1];
+    const FREED = per + 2;
+    for (let i = 0; i < total; i++) {
+      const serial = nameOf(i);
+      const row = { vendor: 'example-keys', serial: serial, holder: 'nobody',
+        evidence: [], status: 'active', lost: null,
+        registeredAt: '2026-10-01T10:00:00.000Z',
+        credentials: [{ kind: 'fido', ref: 'cred-' + serial,
+                        holder: 'nobody', addedAt: lostAt }] };
+      if (lostOnes.indexOf(i) >= 0 || i === FREED) {
+        // As 1.2.0 wrote it: no reason, and each credential retired.
+        row.status = 'lost';
+        row.lost = { at: lostAt, by: 'admin', via: 'console', retired: [] };
+        row.credentials[0].retired = { at: lostAt, ok: true, code: '' };
+      }
+      if (i === FREED) {
+        row.lost.released = { at: '2026-12-01T10:00:00.000Z', by: 'admin',
+                              via: 'console', reason: 'found' };
+      }
+      register.restore('default', 'example-keys/' + serial, row);
+    }
+    const Cls = tokens.HardwareTokens;
+    let commits = 0;
+    let failAt = 2;
+    const job = new Cls(Object.assign(Cls.defaultDeps(), {
+      committed: async function () {
+        commits += 1;
+        if (commits === failAt) {
+          throw new Error('the store failed');
+        }
+      } }));
+    const deviceOf = function (i) {
+      return code(blocks.refusalFor({ vendor: 'example-keys',
+                                      serial: nameOf(i) }));
+    };
+    const keyOf = function (i) {
+      return askKey('cred-' + nameOf(i));
+    };
+    const cursorNow = function () {
+      const row = progress.partition('default').get('progress') || {};
+      return row.done ? 'done' : String(row.cursor || '');
+    };
+    const none0 = lostOnes.map(deviceOf).join('');
+    const first = await job.blockOldLosses();
+    const stoppedAt = cursorNow();
+    note(none0 === '' && code(first) === 'STS-HWTOKEN-0025' &&
+         stoppedAt === 'example-keys/' + nameOf(per - 1) &&
+         deviceOf(0) === BLOCKED && deviceOf(total - 1) === '',
+         'S8a. A COMMIT THAT FAILS LEAVES THE CURSOR at the last page ' +
+         'finished', code(first) + ' ' + stoppedAt);
+    failAt = 0;
+    const second = await job.blockOldLosses();
+    note(second.ok && second.done && second.read === total - per &&
+         lostOnes.every(function (i) {
+           return deviceOf(i) === BLOCKED && keyOf(i) === BLOCKED;
+         }), 'S8b. the next run goes on from there, and every lost device ' +
+         'and the key on it is refused', JSON.stringify(second));
+    note(deviceOf(FREED) === '' && keyOf(FREED) === BLOCKED &&
+         deviceOf(1) === '' && keyOf(1) === '',
+         'S8c. one an administrator unblocked is not blocked again, its ' +
+         'old key is, and a device in use is neither',
+         [deviceOf(FREED), keyOf(FREED), deviceOf(1), keyOf(1)].join(' '));
+    const third = await job.blockOldLosses();
+    note(third.ok && third.done && third.read === 0,
+         'S8d. a finished pass reads nothing', JSON.stringify(third));
+    // Unblocked since, then the pass made again by hand.
+    blocks.release('example-keys', nameOf(0), lostAt);
+    const again = await job.blockOldLosses({ again: true });
+    note(again.done && again.read === total && deviceOf(0) === '' &&
+         keyOf(0) === BLOCKED && deviceOf(total - 1) === BLOCKED,
+         'S8e. MADE AGAIN IT CHANGES NOTHING: a device unblocked since ' +
+         'stays unblocked', JSON.stringify(again) + ' ' + deviceOf(0));
+    const lapsed = await job.blockOldLosses({ again: true,
+      stillOwner: function () {
+        return false;
+      } });
+    note(lapsed.ok && !lapsed.done && lapsed.read === 0,
+         'S8f. a run that no longer owns the job reads no page',
+         JSON.stringify(lapsed));
+    let clock = Date.now();
+    const slow = new Cls(Object.assign(Cls.defaultDeps(), {
+      now: function () {
+        clock += Properties.OLD_LOSS_BUDGET_MS / 2 + 1;
+        return clock;
+      },
+      committed: async function () {} }));
+    const part = await slow.blockOldLosses({ again: true });
+    note(part.ok && !part.done && part.read === per,
+         'S8g. a run stops at its time budget and says it is not done',
+         JSON.stringify(part));
+    // The service's own wait: a save that failed is an answer, not a throw.
+    const persistence = require(ROOT + '/persistence/persistence');
+    const through = persistence.commitThrough;
+    const real = new Cls(Cls.defaultDeps());
+    persistence.commitThrough = async function () {
+      return [null, { error: 'the save failed' }];
+    };
+    const unsaved = await real.blockOldLosses();
+    const stayed = cursorNow();
+    persistence.commitThrough = async function () {
+      return [null, null];
+    };
+    const saved = await real.blockOldLosses();
+    persistence.commitThrough = through;
+    note(code(unsaved) === 'STS-HWTOKEN-0025' &&
+         stayed === 'example-keys/' + nameOf(per - 1) && saved.done,
+         'S8h. A SAVE THE STORE ANSWERS AS FAILED does not move the cursor',
+         [code(unsaved), stayed, JSON.stringify(saved)].join(' '));
     nodeFs.rmSync(dir, { recursive: true, force: true });
   })().catch(function (e) {
     note(false, 'the child threw', (e && e.stack) || e);

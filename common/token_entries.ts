@@ -110,6 +110,7 @@ const ATTRIBUTE_NAMES = [ATTRIBUTES.hardware, ATTRIBUTES.oath,
                          ATTRIBUTES.yubiotp];
 const ENTRIES_JOB = 'hardware-tokens.entries';
 const REBUILD_JOB = 'hardware-tokens.rebuild-index';
+const OLD_LOSSES_JOB = 'hardware-tokens.block-old-losses';
 const ENTRIES_EVERY_MS = 10 * 60 * 1000;
 // The value field each attribute's values are keyed by.
 const KEY_FIELD: Record<string, string> = {
@@ -574,7 +575,8 @@ class TokenEntries {
   }
 
   /**
-   * Registers the two jobs (header).
+   * Registers the two jobs (header), and the one that blocks the devices
+   * reported lost before 1.3.0 (`hardware_tokens.blockOldLosses()`).
    *
    * @param schedulerInstance - the cluster scheduler
    * @returns true when registered, false when they already were
@@ -611,6 +613,29 @@ class TokenEntries {
       manualOnly: true, manual: true, timeoutS: 900,
       run: async function (ctx: Json): Promise<Json> {
         return slot.get().rebuildIndexes(String((ctx && ctx.realm) || ''));
+      }
+    });
+    scheduler.register({
+      id: OLD_LOSSES_JOB, title: 'Devices reported lost before 1.3.0',
+      describe: 'Blocks the devices reported lost before 1.3.0, and the ' +
+        'keys that were on them, as a report made now does. It reads the ' +
+        'hardware token register once, a page at a time, and then has ' +
+        'nothing to do. Run it by hand to read the register again, once ' +
+        'every node is upgraded.',
+      owner: 'common/token_entries.ts', kind: 'cluster', scope: 'realm',
+      everyMs: function (): number {
+        return ENTRIES_EVERY_MS;
+      },
+      manual: true, timeoutS: 300,
+      run: async function (ctx: Json): Promise<Json> {
+        const c = ctx || {};
+        const id = String(c.realm || '');
+        const run = function (): Promise<Json> {
+          return require('./hardware_tokens').blockOldLosses({
+            again: c.trigger === 'manual', stillOwner: c.stillOwner });
+        };
+        return id === String(realms.currentId() || '') ? run()
+          : realms.run(id, run);
       }
     });
     helpers.log.debug("Leaving TokenEntries.installScheduler().");

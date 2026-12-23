@@ -25869,6 +25869,12 @@ const CODES = [
       'lifted. The key stays refused until the certificate would have ' +
       'expired; revoke the certificate again to retry (#3147).',
     spec: '' },
+  { code: 'STS-HWTOKEN-0025',
+    summary: 'The hardware-tokens.block-old-losses job, which blocks the ' +
+      'devices reported lost before 1.3.0, could not read the register or ' +
+      'commit a page of blocks. Its next run goes on from the last page ' +
+      'finished (#3147).',
+    spec: '' },
   // ===== OATH ==============================================================
   { code: 'STS-OATH-0001',
     summary: 'An HOTP code (or a pair given to resynchronise) was not ' +

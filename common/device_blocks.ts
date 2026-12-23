@@ -72,8 +72,10 @@
 // REFUSES** (0019) what it would have answered "not blocked"
 // (`persistence.globalChangesHeard()`; three polls where that is longer),
 // and so does one whose change-log pull is switched off, at once: it cannot
-// know. A long pull still applying rows is not that. In every mode, as an
-// unreadable row does; the hardware tokens page says when it is so.
+// know. A long pull still applying rows is not that. **IN PRODUCT MODE ONLY**
+// (`mode.refusesWhileDeviceReportsUnheard()`, rcbj 2026-12-23): development
+// answers from what it holds. A row that cannot be read refuses in both. The
+// hardware tokens page says when it is so.
 //
 // **A KEY BLOCKED BECAUSE NOBODY COULD CHECK** has the reason `unchecked`: a
 // certificate was issued, the second question could not be answered, and the
@@ -98,6 +100,7 @@ import errorCodes = require('./error_codes');
 import cacheRegistry = require('./cache_registry');
 import stsCrypto = require('./crypto');
 import HttpStatus = require('./http_status');
+import mode = require('./mode');
 
 type Json = any;
 
@@ -159,6 +162,8 @@ interface DeviceBlocksDeps {
   now: () => number;
   // Whether another process's report may be missing here.
   behind: () => boolean;
+  // Whether that refuses, in this realm's mode.
+  refusesUnheard: () => boolean;
   // `hardware_tokens.HardwareTokens`, for its maker comparison.
   makerOf: (vendor: unknown) => string;
 }
@@ -205,6 +210,7 @@ class DeviceBlocks {
         return require('../persistence/persistence').globalChangesHeard()
           .behind;
       },
+      refusesUnheard: mode.refusesWhileDeviceReportsUnheard,
       makerOf: function (vendor: unknown): string {
         return require('./hardware_tokens').HardwareTokens.makerOf(vendor);
       }
@@ -329,7 +335,8 @@ class DeviceBlocks {
             Date.parse(row.until) <= this.deps.now());
       })[0] || null;
       if (!device && !key) {
-        if ((q.serial || (q.keys || []).length) && this.deps.behind()) {
+        if ((q.serial || (q.keys || []).length) && this.deps.behind() &&
+            this.deps.refusesUnheard()) {
           throw new Error('this process has not heard what the others wrote ' +
                           'for too long');
         }
