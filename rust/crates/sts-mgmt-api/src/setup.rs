@@ -11,7 +11,7 @@
 //! its signing key's kid, its listeners, the reserved first segments of the
 //! router, the console's totals — is [`SetupPorts`].
 
-use serde_json::{Map, Value as Json};
+use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::mode::Mode;
 use sts_core::realm::{self, RealmRegistry};
@@ -19,7 +19,8 @@ use sts_core::realm_lifecycle::{Overrides, RealmLifecycle};
 use sts_core::settings::{rows, Settings};
 
 use crate::config_view::{
-    is_echo_of_mask, mask_keyed, mask_row, ConfigView, ProcessFacts,
+    is_echo_of_mask, mask, mask_keyed, mask_row, masked_in, ConfigView,
+    ProcessFacts,
 };
 use crate::tables::tables;
 
@@ -32,7 +33,9 @@ pub struct Answered {
 }
 
 impl Answered {
-    fn ok(body: Json) -> Answered {
+    /// 200 with the body.
+    // A hot path (every answered act), so it carries no span.
+    pub fn ok(body: Json) -> Answered {
         Answered {
             status: 200,
             body,
@@ -40,7 +43,23 @@ impl Answered {
         }
     }
 
-    fn refused(code: ErrorCode, errors: Vec<String>) -> Answered {
+    /// A password reset link is shown whole, on the address the request
+    /// came to (`ctx.base`).
+    // A hot path (every users act), so it carries no span.
+    pub fn with_links_below(mut self, base: &str) -> Answered {
+        let whole = match self.body.get("resetUrl") {
+            Some(Json::String(path)) if path.starts_with('/') => {
+                format!("{base}{path}")
+            }
+            _ => return self,
+        };
+        self.body["resetUrl"] = Json::from(whole);
+        self
+    }
+
+    /// 400 with the sentences, and the code recorded.
+    // A hot path (every refused act), so it carries no span.
+    pub fn refused(code: ErrorCode, errors: Vec<String>) -> Answered {
         Answered {
             status: 400,
             body: serde_json::json!({ "ok": false, "errors": errors }),
@@ -456,6 +475,50 @@ impl Setup<'_> {
                 .unwrap_or_default()
         };
         Answered::ok(self.view().config_json(realm_settings))
+    }
+
+    /// `ConfigDump.build()`: the effective settings of the realm asked, and
+    /// in the default realm every other realm's own values. The caller adds
+    /// the version and records the export.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn config_dump(&self) -> Json {
+        let settings = self.view().dump();
+        let mut masked = masked_in(&settings);
+        let mut others: Vec<Json> = Vec::new();
+        let listed = if self.in_default() {
+            self.registry.list()
+        } else {
+            Vec::new()
+        };
+        for one in listed {
+            if one.id == crate::gate::DEFAULT_REALM {
+                continue;
+            }
+            let keys: Vec<String> = self
+                .lifecycle
+                .overrides(&one.id)
+                .map(|held| held.keys().cloned().collect())
+                .unwrap_or_default();
+            let rows = sts_core::realm::run_sync(one.clone(), || {
+                ConfigView {
+                    realm: &one.id,
+                    ..self.view()
+                }
+                .dump_keys(&keys)
+            });
+            masked += masked_in(&rows);
+            others.push(json!({ "id": one.id, "settings": rows }));
+        }
+        json!({
+            "format": "iya-sts-config-dump/1",
+            "generatedAt": sts_core::time::iso(chrono::Utc::now()),
+            "scope": if self.in_default() { "service" } else { "realm" },
+            "realm": self.realm,
+            "configFile": self.facts.config_file,
+            "defaultsFile": self.facts.defaults_file,
+            "settingCount": settings.len(),
+            "masking": { "mask": mask(), "maskedValues": masked },
+            "settings": settings, "realms": others })
     }
 
     /// `GET /admin-api/mode` (`modeView()`): the report, its values masked.

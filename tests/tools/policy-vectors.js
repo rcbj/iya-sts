@@ -363,6 +363,10 @@ async function build(ROOT) {
                  code: errorCodes.codeOf(answer) || '', threw: threw });
     TAPE = null;
     MUTATIONS = null;
+    // What a save answers is described by the act that hands it on.
+    if (method === 'save' && answer && answer.ok) {
+      await op(kind, realm, 'describe', [answer.profile], 'saved');
+    }
     return answer;
   };
   const inRealm = function (realm, fn) {

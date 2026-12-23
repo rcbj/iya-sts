@@ -54,6 +54,7 @@ pub mod account_sets;
 pub mod cookie;
 pub mod job;
 pub mod js;
+pub mod mechanisms;
 pub mod merge;
 pub mod ports;
 pub mod record;

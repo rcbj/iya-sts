@@ -743,6 +743,57 @@ async function child(ROOT, outFile) {
         attribute: 'oauthRedirectUri', value: 'x' });
   act({ action: 'discard-address', application: 'web-client',
         attribute: 'oauthRedirectUri', value: 'https://web.example/cb' });
+  // An application's access types, and how a policy reads one's details.
+  const typed = function (action, more) {
+    act(Object.assign({ action: action, application: 'api-made',
+                        type: 'payment' }, more));
+  };
+  typed('set-access-type-row', { path: 'amount' });
+  typed('remove-access-type');
+  typed('set-access-type', { description: 'Pay', actions: 'read\nwrite\n',
+                             requiredMembers: ['amount'], bearer: 'false',
+                             maxLifetimeS: '300', limits: '{not json' });
+  typed('set-access-type', { type: 'two words' });
+  typed('set-access-type', { description: 'Pay', actions: 'read\nwrite\n',
+                             bearer: 'false', maxLifetimeS: '300' });
+  typed('set-access-type', { description: 'Pay more', acr: 'high' });
+  typed('set-access-type-row', { path: 'type', attributeId: 'x' });
+  typed('set-access-type-row', { path: 'amount', attributeId: 'a b' });
+  typed('set-access-type-row', { path: 'amount', attributeId: 'urn:x:amount',
+                                 dataType: 'nosuch' });
+  typed('set-access-type-row', { path: 'amount', attributeId: 'urn:x:amount',
+                                 description: 'How much' });
+  typed('set-access-type-row', { path: 'amount', attributeId: 'urn:x:sum' });
+  typed('set-not-for-policy', { notForPolicy: 'amount' });
+  typed('set-not-for-policy', { notForPolicy: 'note, note\nmemo' });
+  typed('set-not-for-policy', {});
+  typed('remove-access-type-row', { path: 'nosuch' });
+  typed('remove-access-type-row', { path: 'amount' });
+  typed('remove-access-type');
+  typed('remove-access-type');
+  act({ action: 'set-access-type', application: 'nobody', type: 'x' });
+  act({ action: 'remove-access-type', application: 'nobody', type: 'x' });
+  act({ action: 'set-not-for-policy', application: 'nobody', type: 'x' });
+  // The claims of its own.
+  const claim = function (action, more) {
+    act(Object.assign({ action: action, application: 'api-made',
+                        set: 'access_token' }, more));
+  };
+  claim('set-custom-claim', { set: 'nosuch', name: 'a', value: 'b' });
+  claim('set-custom-claim', { set: 'saml2', name: 'a', value: 'b' });
+  claim('set-custom-claim', { name: 'sub', value: 'b' });
+  claim('set-custom-claim', { name: 'tier', value: 'gold' });
+  claim('set-custom-claim', { name: 'tier', value: '7', type: 'number' });
+  claim('set-custom-claim', { name: 'unit', attribute: 'departmentNumber',
+                              multi: 'yes' });
+  claim('remove-custom-claim', { name: 'nosuch' });
+  claim('remove-custom-claim', { name: 'tier' });
+  claim('remove-custom-claim', { name: 'unit' });
+  claim('set-claim-attributes', { set: 'nosuch' });
+  claim('inherit-claim-attributes', { set: 'id_token' });
+  claim('clear-permission-claims', { permission: 'nosuch' });
+  claim('clear-permission-claims', {});
+  claim('set-permission-claims', { permission: 'nosuch' });
   act({ action: 'teleport', application: 'api-made' });
   act({ action: 'forget', application: 'api-bare' });
   act({ action: 'forget', application: 'api-bare' });

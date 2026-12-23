@@ -296,6 +296,13 @@ impl DirectoryModel {
         }
     }
 
+    /// `knownName()`: the spelling of a name the directory knows, by its
+    /// lower-case form.
+    /// A hot path, so it carries no span (the logging rule's exemption).
+    pub fn known_name(&self, lower: &str) -> Option<&str> {
+        self.canonical.get(lower).map(String::as_str)
+    }
+
     /// `canonicalName()`: a lower-cased attribute description spelt as its
     /// type is published, its options (`;binary`) kept as written.
     // A HOT PATH: once per attribute of every entry a search sends, so no

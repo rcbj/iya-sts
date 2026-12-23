@@ -29,9 +29,8 @@
 //! (`xacml/xacml_templates.ts`, `protected-undeclared`, `undeclared`,
 //! `permission-not-granted`, each a request-stage refusal and a mint-stage
 //! drop): an administrator's own issuance policy is phase 8's, and until
-//! then the default's answer is the one given. Shared Signals'
-//! `declarationCovers()` (a declared `ssf.manage` covering `ssf.read`) is
-//! not here: a declaration is matched word for word.
+//! then the default's answer is the one given. A declaration is matched
+//! word for word, but for a Shared Signals name ([`declaration_covers`]).
 
 use std::sync::Arc;
 
@@ -144,6 +143,45 @@ pub fn protected_scopes(settings: &Settings) -> Vec<String> {
         }
     }
     names
+}
+
+/// The Shared Signals permissions a scope grants, `(read, write)`
+/// (`SsfScopes.permissionsOf()`): a write name grants both, and neither of
+/// the profile's two names can be renamed into the other.
+fn signal_permissions(settings: &Settings, name: &str) -> (bool, bool) {
+    let named = |key: &str, profile: &str| {
+        let value = settings.value_of(key);
+        match value.as_str().trim() {
+            "" => name == profile,
+            configured => name == configured,
+        }
+    };
+    if name == "ssf.read" {
+        return (true, false);
+    }
+    if name == "ssf.manage" || named("ssf.authScopeWrite", "ssf.manage") {
+        return (true, true);
+    }
+    (named("ssf.authScopeRead", "ssf.read"), false)
+}
+
+/// `ssfScopes.declarationCovers(declared, scope)`: a client that declares
+/// names granting everything a Shared Signals scope grants may be issued
+/// it, so one that declares `ssf.manage` may ask for `ssf.read` (#334).
+#[tracing::instrument(level = "debug", skip(settings, declared))]
+pub fn declaration_covers(
+    settings: &Settings,
+    declared: &[String],
+    scope: &str,
+) -> bool {
+    let (reads, writes) = signal_permissions(settings, scope);
+    if !reads {
+        return false;
+    }
+    declared.iter().any(|one| {
+        let (read, write) = signal_permissions(settings, one);
+        read && (write || !writes)
+    })
 }
 
 /// `ScopePolicy.split(scope)`: the distinct non-empty values, in order.
@@ -302,7 +340,10 @@ impl ScopePolicy {
                 if !self.delegated_permission_api_of(&one).is_empty() {
                     delegated.contains(&one)
                 } else {
-                    declared.as_ref().is_some_and(|d| d.contains(&one))
+                    declared.as_ref().is_some_and(|d| {
+                        d.contains(&one)
+                            || declaration_covers(&self.settings, d, &one)
+                    })
                 };
             if is_protected && !is_declared {
                 out.protected_refused.push(one);

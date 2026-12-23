@@ -47,7 +47,6 @@ use sts_policy::ports::{
 };
 use sts_store::model::StoredEntry;
 use sts_store::persistence::MemoryDirectory;
-use sts_store::shadow::EntryLookup;
 
 use crate::ports::PostLogin;
 use crate::wiring::{DirectoryPorts, Environment};
@@ -61,6 +60,15 @@ fn first(
         .and_then(|v| v.first())
         .cloned()
         .unwrap_or_default()
+}
+
+/// What the named authentication policy of a sign-in allows.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AllowedMechanisms {
+    pub mechanisms: Vec<String>,
+    pub second_factors: Vec<String>,
+    /// The policy that is named and does not exist: nothing is allowed.
+    pub missing: Option<String>,
 }
 
 /// The stored passkey and password profiles and the realm's own
@@ -121,15 +129,21 @@ impl PasskeyProfiles {
             .into_iter()
             .find(|(key, _)| key.ends_with(&under))
             .map(|(_, e)| {
-                // Its policy references, under the names the kinds ask by.
-                ["stsPasswordPolicy", "stsPasskeyPolicy", "stsAuthnPolicy"]
-                    .into_iter()
-                    .filter_map(|name| {
-                        let held = first(&e.attributes, name);
-                        (!held.is_empty())
-                            .then(|| (name.to_string(), json!(held)))
-                    })
-                    .collect()
+                // Its policy references, under the names the kinds ask by:
+                // an application's own attributes, not a group's `sts…`.
+                [
+                    ("identifier", "appIdentifier"),
+                    ("cn", "cn"),
+                    ("appPasswordPolicy", "appPasswordPolicy"),
+                    ("appPasskeyPolicy", "appPasskeyPolicy"),
+                    ("appAuthnPolicy", "appAuthnPolicy"),
+                ]
+                .into_iter()
+                .filter_map(|(name, attribute)| {
+                    let held = first(&e.attributes, attribute);
+                    (!held.is_empty()).then(|| (name.to_string(), json!(held)))
+                })
+                .collect()
             })
     }
 
@@ -155,18 +169,41 @@ impl PasskeyProfiles {
         sts_policy::js::text(&self.authn().read(&realm, None)[key])
     }
 
-    // The realm's own authentication policy by its DN: asked for at every
-    // factor, so the directory is not walked for it. The NAMED policies are
-    // not among the answer; nothing in this runtime resolves one yet.
-    fn authn_entries(&self, realm: &str) -> Vec<PolicyEntry> {
-        let key =
-            format!("cn=default,ou=authnpolicies,{}", self.base_of(realm))
-                .to_lowercase();
-        self.directory
-            .entry_at(realm, &key)
-            .map(policy_entry)
-            .into_iter()
-            .collect()
+    /// `authnPolicy.mechanismsFor(fields, person)` in the ambient realm: the
+    /// first factors and the second factors that the named policy applying
+    /// to a sign-in allows, each empty for every one, and the policy named
+    /// that the realm does not hold.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn mechanisms_for(
+        &self,
+        application: &str,
+        person: &str,
+    ) -> AllowedMechanisms {
+        let realm = sts_core::realm::current_id();
+        let name = application.trim();
+        let fields = (!name.is_empty())
+            .then(|| {
+                self.by_identifier(&realm, name)
+                    .or_else(|| self.by_client_id(&realm, name))
+            })
+            .flatten();
+        let said = self.authn().mechanisms_for(&realm, fields.as_ref(), person);
+        let list = |key: &str| -> Vec<String> {
+            let mut out: Vec<String> = Vec::new();
+            for one in said[key].as_array().into_iter().flatten() {
+                let id = one.as_str().unwrap_or("").trim();
+                if !id.is_empty() && !out.iter().any(|o| o == id) {
+                    out.push(id.to_string());
+                }
+            }
+            out
+        };
+        AllowedMechanisms {
+            mechanisms: list("mechanisms"),
+            second_factors: list("secondFactors"),
+            missing: (said["missing"] == json!(true))
+                .then(|| sts_policy::js::text(&said["policy"])),
+        }
     }
 }
 
@@ -204,12 +241,10 @@ impl PolicyDirectory for PasskeyProfiles {
         realm: &str,
         container: Container,
     ) -> Option<Vec<PolicyEntry>> {
-        if container == Container::Authn {
-            return Some(self.authn_entries(realm));
-        }
         let ou = match container {
             Container::Passkey => "passkeypolicies",
             Container::Password => "passwordpolicies",
+            Container::Authn => "authnpolicies",
             _ => return None,
         };
         // By the index of containers, never a walk of the realm: this is

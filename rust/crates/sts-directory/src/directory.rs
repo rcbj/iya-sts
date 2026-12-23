@@ -872,6 +872,17 @@ impl Directory {
         (self.total_entries() as i64 >= max).then_some(max)
     }
 
+    /// What `entries::Field::PolicyReference` files a reference under: the
+    /// attribute, and the policy it names in any case.
+    /// A hot path, once per reference of a restore, so it carries no span.
+    pub fn policy_reference_key(attribute: &str, name: &str) -> String {
+        format!(
+            "{}={}",
+            attribute.to_lowercase(),
+            name.trim().to_lowercase()
+        )
+    }
+
     // A HOT PATH: a register's listing, asked by every role decision, so no
     // span.
     /// The entries of one container (`roles`, `applications`), at any depth,
@@ -886,6 +897,40 @@ impl Directory {
             .holding(Field::Container, &key)
             .into_iter()
             .map(|(_, e)| e)
+            .collect()
+    }
+
+    /// The entries storing a certificate whose DER has this SHA-256, hex
+    /// (`certificateHolders()`): all of them, since the caller asks whether
+    /// there is exactly one.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn certificate_holders(&self, r: usize, sha256: &str) -> Vec<&Entry> {
+        let Some(tree) = self.realms.get(r) else {
+            return Vec::new();
+        };
+        let wanted = sha256.to_lowercase();
+        let found = tree.entries.holding(Field::CertificateDigest, &wanted);
+        found.into_iter().map(|(_, e)| e).collect()
+    }
+
+    /// The applications whose WS-Trust decryption certificate a handle
+    /// names (`byDecryptionKey`): all of them, since a request two could
+    /// open is opened by neither.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn decryption_key_holders(
+        &self,
+        r: usize,
+        handle: &str,
+    ) -> Vec<&Entry> {
+        let Some(tree) = self.realms.get(r) else {
+            return Vec::new();
+        };
+        let under = self.applications_dn(r);
+        tree.entries
+            .holding(Field::DecryptionKey, handle)
+            .into_iter()
+            .map(|(_, e)| e)
+            .filter(|e| is_under(Some(&e.dn), Some(&under)))
             .collect()
     }
 
