@@ -55,6 +55,10 @@ const SYNC_DEADLINE: Duration = Duration::from_millis(4600);
 const STALLED: Duration = Duration::from_secs(30);
 /// Between two pulls that failed.
 const PULL_AGAIN: Duration = Duration::from_millis(100);
+/// How many pulls in a row may fail before a start gives up, and how long it
+/// waits between two.
+const FAILURES: usize = 3;
+const FAILED_WAIT: Duration = Duration::from_millis(500);
 /// Rows applied between two yields of the runtime (`APPLY_YIELD_EVERY`).
 const APPLY_YIELD_EVERY: usize = 25;
 
@@ -686,6 +690,49 @@ impl Replication {
             self.cost_text()
         );
         Err(why)
+    }
+
+    /// Caught up before this process serves anything, however long that
+    /// takes a database that answers slowly: a read barrier's deadline is a
+    /// request's, and a pull that needs longer would be begun again at each
+    /// one and never end. False after [`FAILURES`] pulls in a row that
+    /// failed and applied nothing.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn catch_up(&self) -> bool {
+        if self.driver.change_log().is_none() {
+            return true;
+        }
+        let need = self.state().pulls_started;
+        let mut failed = 0;
+        while self.state().last_completed_start_no <= need {
+            let had = self.state().rows_applied;
+            let pull = self.pull_past(need);
+            tokio::pin!(pull);
+            let ended = loop {
+                match tokio::time::timeout(SYNC_DEADLINE, &mut pull).await {
+                    Ok(ended) => break ended,
+                    Err(_) => tracing::info!(
+                        "persistence: catching up with what other processes \
+                         stored, at {}.{}",
+                        self.state().highest,
+                        self.cost_text()
+                    ),
+                }
+            };
+            let Err(why) = ended else {
+                continue;
+            };
+            tracing::debug!("a pull before the start failed: {why}");
+            failed = match self.state().rows_applied > had {
+                true => 0,
+                false => failed + 1,
+            };
+            if failed == FAILURES {
+                return false;
+            }
+            crate::commit::pause(FAILED_WAIT).await;
+        }
+        true
     }
 
     /// What `/admin/database` reports of the coordination.

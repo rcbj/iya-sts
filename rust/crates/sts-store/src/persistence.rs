@@ -1584,6 +1584,23 @@ impl Persistence {
             .clone()
     }
 
+    /// [`Replication::catch_up`]: before the start, without a request's
+    /// deadline. True where this process does not coordinate.
+    ///
+    /// [`Replication::catch_up`]: crate::replication::Replication::catch_up
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn catch_up(&self) -> bool {
+        let replication = self
+            .replication
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        match replication {
+            Some(r) => r.catch_up().await,
+            None => true,
+        }
+    }
+
     /// `syncNow()`: a read barrier's pull, one that STARTED after this call
     /// (`replication.rs`); `None` where this process does not coordinate.
     // Hot path (every request's read barrier): no span.
