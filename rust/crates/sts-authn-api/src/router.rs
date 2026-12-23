@@ -27,6 +27,7 @@ use axum::routing::any;
 use axum::Router;
 use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
+use sts_http::method_refusal::{refused, MethodsAsked};
 use sts_http::shell::ServeOptions;
 use sts_http::surfaces::{express_match, Shells};
 use sts_http::{Ask, HttpLayer, Routes};
@@ -34,6 +35,7 @@ use sts_http::{Ask, HttpLayer, Routes};
 use crate::body;
 use crate::door::{Arrived, AuthnApi, API};
 use crate::flow::SignIn;
+use crate::operations;
 
 /// The router: every path under `/authn-api`.
 #[tracing::instrument(level = "debug", skip_all)]
@@ -154,8 +156,19 @@ async fn serve(
         headers,
         body: body_text,
     };
+    // A preflight wants the methods, and nothing done.
+    if request.extensions().get::<MethodsAsked>().is_some() {
+        return refused(&operations::methods_at(&arrived.path));
+    }
     let sent = mounted.api.serve(&arrived).await;
     if sent.unrouted {
+        let listed = operations::methods_at(&arrived.path);
+        if !listed.is_empty()
+            && !listed.contains(&arrived.method.as_str())
+            && !(arrived.method == "HEAD" && listed.contains(&"GET"))
+        {
+            return refused(&listed);
+        }
         let path = if original.is_empty() {
             arrived.path.clone()
         } else {

@@ -812,7 +812,7 @@ impl rp::BootstrapName for Bootstrap {
     /// `BootstrapName.current()`, in the ambient realm's mode: the roster
     /// counts the account the seeding makes (`admin-<hmac>` in product).
     fn current(&self) -> String {
-        bootstrap::bootstrap_name(&self.0, &self.1, &self.2)
+        bootstrap::known_name(&self.0, &self.1, &self.2)
     }
 }
 
@@ -2269,7 +2269,13 @@ struct Setup {
 impl SetupPorts for Setup {
     fn build_realm(&self, realm: &str) {
         // `ldap_server.js`'s `realms.onCreate()` builder.
-        self.builder.build(realm);
+        if let Err(why) = self.builder.build(realm) {
+            tracing::error!(
+                "{}ldap: the \"{realm}\" realm was made and nothing in it \
+                 was: {why}. A start of this service builds it.",
+                sts_core::log::tag(sts_core::errors::codes::STS_REG_0002)
+            );
+        }
     }
     fn seed_administrator(&self, realm: &str) -> Seeded {
         // `rbac.seedBootstrapAdministrator()` (`admin_bootstrap.rs`).
@@ -2866,6 +2872,8 @@ impl AdminStack {
             settings: settings.clone(),
             mode: mode.clone(),
             registry: parts.registry.clone(),
+            audit: parts.audit.clone(),
+            persistence: parts.persistence.clone(),
         });
         let register = parts.oauth.tokens.register.clone();
         let identity_register = Arc::new(views::IdentityRegister::over(
@@ -2938,6 +2946,7 @@ impl AdminStack {
             seeder: seeder.clone(),
             claims: parts.claims.clone(),
             persistence: parts.persistence.clone(),
+            crypto: parts.threads.crypto.clone(),
         };
         // WHAT THE ROLES GRANT AT THE AUTHORIZATION AND TOKEN ENDPOINTS
         // (rule 3bq), and the claim the console's sign-in makes, over

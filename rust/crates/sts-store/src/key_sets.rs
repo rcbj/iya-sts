@@ -386,6 +386,21 @@ pub struct KeySets {
     plain: Mutex<BTreeMap<String, Json>>,
     /// One set made at a time, so a burst of first requests makes one.
     making: tokio::sync::Mutex<()>,
+    /// What [`KeySets::holds_signing_key`] read out of each sealed row, by
+    /// realm, with the row it read: a replaced row is read again.
+    signing_spkis: Mutex<SigningSpkis>,
+}
+
+type SigningSpkis = BTreeMap<String, (String, Vec<Vec<u8>>)>;
+
+/// The public keys a set signs tokens and XML with, as the DER of each
+/// certificate states them.
+fn signing_spkis_of(blob: &Json) -> Vec<Vec<u8>> {
+    [&blob["certPem"], &blob["xmlKey"]["certPem"]]
+        .into_iter()
+        .filter_map(Json::as_str)
+        .filter_map(|pem| sts_crypto::jws::certificate_spki_der(pem).ok())
+        .collect()
 }
 
 impl KeySets {
@@ -397,6 +412,7 @@ impl KeySets {
             pki: Mutex::new(BTreeMap::new()),
             plain: Mutex::new(BTreeMap::new()),
             making: tokio::sync::Mutex::new(()),
+            signing_spkis: Mutex::new(BTreeMap::new()),
         })
     }
 
@@ -411,6 +427,7 @@ impl KeySets {
             pki: Mutex::new(BTreeMap::new()),
             plain: Mutex::new(BTreeMap::new()),
             making: tokio::sync::Mutex::new(()),
+            signing_spkis: Mutex::new(BTreeMap::new()),
         })
     }
 
@@ -653,6 +670,44 @@ impl KeySets {
         let blob = self.open_row(&id, &stored)?;
         self.held().insert(id.clone(), stored);
         Ok(KeySet { realm: id, blob })
+    }
+
+    /// `helpers.holdsSigningKey()` (#2479): whether a certificate carries a
+    /// key that some realm of this process signs with. It reads the sets
+    /// already made and makes none. Asked only of a certificate whose key
+    /// the floor for a partner's refused.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn holds_signing_key(&self, certificate: &str) -> bool {
+        let Ok(asked) = sts_crypto::jws::certificate_spki_der(certificate)
+        else {
+            return false;
+        };
+        if self
+            .plain()
+            .values()
+            .any(|blob| signing_spkis_of(blob).contains(&asked))
+        {
+            return true;
+        }
+        let rows = self.held().clone();
+        let mut read = self
+            .signing_spkis
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        read.retain(|realm, _| rows.contains_key(realm));
+        for (realm, cipher) in rows {
+            if read.get(&realm).is_none_or(|(of, _)| *of != cipher) {
+                let keys = match self.open_row(&realm, &cipher) {
+                    Ok(blob) => signing_spkis_of(&blob),
+                    Err(why) => {
+                        tracing::error!("keystore: {why}");
+                        continue;
+                    }
+                };
+                read.insert(realm, (cipher, keys));
+            }
+        }
+        read.values().any(|(_, keys)| keys.contains(&asked))
     }
 
     fn held(&self) -> MutexGuard<'_, BTreeMap<String, String>> {
