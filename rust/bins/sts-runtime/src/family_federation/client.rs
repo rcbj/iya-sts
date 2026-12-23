@@ -11,7 +11,7 @@
 //! of it is written at once: the request it was made for may still fail.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::response::Response;
 use serde_json::{json, Value as Json};
@@ -441,8 +441,8 @@ impl Federation {
     }
 
     // `awaitRegistration()`: the client another request is getting. One of
-    // this process says when it has it; one of another node is given its
-    // time, once.
+    // this process says when it has it; one of another node is looked for
+    // until its time is over.
     fn awaited(
         &self,
         rt: &Handle,
@@ -459,21 +459,25 @@ impl Federation {
                 && row.signing == asked.signing;
             new.then_some(record)
         };
-        let wait = surface::number("REGISTRATION_WAIT_MS") as u64;
+        let ms = |name| Duration::from_millis(surface::number(name) as u64);
+        let poll = ms("REGISTRATION_POLL_MS");
         rt.block_on(async {
-            let said = self.registered.notified();
-            tokio::pin!(said);
-            // Heard from here on, so that one between the look and the
-            // wait is not missed.
-            said.as_mut().enable();
-            if made().is_none() {
-                let limit = Duration::from_millis(wait);
-                if tokio::time::timeout(limit, said).await.is_err() {
-                    tracing::debug!("federation: {id}: nobody said it was.");
+            let until = Instant::now() + ms("REGISTRATION_WAIT_MS");
+            loop {
+                let said = self.registered.notified();
+                tokio::pin!(said);
+                // Heard from here on, so that one between the look and the
+                // wait is not missed.
+                said.as_mut().enable();
+                let now = made();
+                if now.is_some() || Instant::now() >= until {
+                    return now;
+                }
+                if tokio::time::timeout(poll, said).await.is_err() {
+                    tracing::trace!("federation: {id}: not registered yet.");
                 }
             }
-        });
-        made()
+        })
     }
 
     // `registerAt()`, in no unit of work.
