@@ -187,11 +187,16 @@ class AgentBoundary {
                    [AgentBoundary.env(id, type)]);
   }
 
-  // Every value of the first bag begins with one of the second.
+  // Every value of the first bag begins with one of the second. The subset is
+  // asked first because it is most often true and compares without calling a
+  // function for each pair, of which the longest chain has a hundred thousand.
   static covered(asked: string, passed: string): Json {
-    return B.apply(F1 + 'any-of-all', [
-      AgentBoundary.fn(F3 + 'string-starts-with'),
-      AgentBoundary.bag(passed), AgentBoundary.bag(asked)]);
+    return AgentBoundary.any([
+      AgentBoundary.within(AgentBoundary.bag(asked),
+                           AgentBoundary.bag(passed)),
+      B.apply(F1 + 'any-of-all', [
+        AgentBoundary.fn(F3 + 'string-starts-with'),
+        AgentBoundary.bag(passed), AgentBoundary.bag(asked)])]);
   }
 
   // Whether a bag has a dateTime that is not after the question.
