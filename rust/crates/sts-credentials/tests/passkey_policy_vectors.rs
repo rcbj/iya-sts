@@ -51,6 +51,9 @@ impl PolicySource for Case {
     fn passkey_verdict(&self, question: &Json) -> Json {
         sts_pdp::passkey_rules::strict_reading(question).to_json()
     }
+    fn client_rule_for(&self, _profile: &Json, _client: &str) -> String {
+        String::new()
+    }
     fn person_attribute_values(
         &self,
         username: &str,

@@ -234,9 +234,7 @@ pub trait PolicySource: Send + Sync {
     }
     /// `passkeyPolicy.clientRuleFor(client, profile)`: the configured
     /// `clientRules` row matching a client, or ''.
-    fn client_rule_for(&self, _profile: &Json, _client: &str) -> String {
-        String::new()
-    }
+    fn client_rule_for(&self, profile: &Json, client: &str) -> String;
 }
 
 thread_local! {

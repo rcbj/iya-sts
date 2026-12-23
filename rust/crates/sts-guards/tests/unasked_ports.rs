@@ -375,8 +375,8 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/sts-credentials/src/webauthn/policy.rs|trait PolicySource",
-        "person_attribute_values client_rule_for",
-        "a default: no rule matches; `Source` answers the attributes.",
+        "person_attribute_values",
+        "a default: `Source` answers the attributes.",
     ),
     (
         "crates/sts-credentials/src/webauthn/trust.rs|trait AttestationPorts",

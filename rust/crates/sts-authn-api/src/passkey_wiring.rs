@@ -510,6 +510,10 @@ impl PolicySource for Source {
         self.gate.check_passkey(question)
     }
 
+    fn client_rule_for(&self, profile: &Json, client: &str) -> String {
+        sts_policy::kinds::passkey::client_rule_for(profile, client)
+    }
+
     fn person_attribute_values(
         &self,
         username: &str,

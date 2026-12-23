@@ -45,6 +45,9 @@ impl PolicySource for ByName {
     fn passkey_verdict(&self, _question: &Json) -> Json {
         json!({ "verdict": "refuse" })
     }
+    fn client_rule_for(&self, _profile: &Json, _client: &str) -> String {
+        String::new()
+    }
     fn person_attribute_values(&self, _: &str, _: &str) -> Vec<String> {
         Vec::new()
     }
