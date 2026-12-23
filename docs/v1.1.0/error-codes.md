@@ -10,7 +10,7 @@ nav_order: 18
 # Error codes
 
 Every way this service can fail or refuse has a code of the form
-`STS-<SUBSYSTEM>-<NNNN>`. There are **5797** of them, in **52** subsystems.
+`STS-<SUBSYSTEM>-<NNNN>`. There are **5798** of them, in **52** subsystems.
 
 ## Where a code appears
 
@@ -74,7 +74,7 @@ is an ordinary outcome.
 * [LDAP directory (`STS-LDAP`)](#sts-ldap) — 181
 * [Attribute sources (`STS-ATTR`)](#sts-attr) — 15
 * [Secret push destinations (`STS-SECDEST`)](#sts-secdest) — 16
-* [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 37
+* [Outbound SCIM client (`STS-SCIMC`)](#sts-scimc) — 38
 * [SCIM 2.0 (`STS-SCIM`)](#sts-scim) — 87
 * [SPIFFE (`STS-SPIFFE`)](#sts-spiffe) — 156
 * [TLS and client certificates (`STS-TLS`)](#sts-tls) — 69
@@ -3714,6 +3714,7 @@ Raised from: scim/scim_client.ts, scim/scim_client_rules.ts, mgmt-api/scim_clien
 | `STS-SCIMC-0035` | A create answered 409 uniqueness (RFC 7644 section 3.3) and the resource found by userName or displayName carries the externalId of another entry — a deleted person's User that deprovisioning left there, or another client's — so it was not adopted (a person made again under a deleted person's name inherits nothing, #1612); dead-lettered for an operator. | none |
 | `STS-SCIMC-0037` | An outbound SCIM client kept a resource out of its service provider because it is an administrator of the realm: a person who holds a console role (Admin Read, Admin Write, Security Administrator) or is the realm's bootstrap administrator, or a group that confers one of this service's own roles (the console's three, remote-peps, xacml-users, authzen-peps, the SSF and report groups, as configured). It is not a dead letter: it is never sent, a person pushed before is deprovisioned as the client's deprovision setting says, and a group pushed before loses the members this client linked and is never deleted there. Logged at info each time such a delivery is made. | none — nothing is sent |
 | `STS-SCIMC-0038` | An outbound SCIM client could not read whether a person administers the realm, or whether a group confers one of this service's own roles. Nothing is sent and nothing is deprovisioned: the delivery is retried, the service provider is not paused, and a cell asked for its share of such a group refuses to answer. | none — nothing is sent |
+| `STS-SCIMC-0039` | A process could not catch up with the store before a sweep of the outbound SCIM deliveries, so due deliveries that hold only another process's change were left for a later sweep. At most one line per scimClient.summaryS in a process; they are sent once it catches up. | none (a log line) |
 
 ## STS-SCIM
 

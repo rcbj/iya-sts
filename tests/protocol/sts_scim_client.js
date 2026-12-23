@@ -30,7 +30,8 @@
 //      /scim/v2 holds a User whose externalId is the source entry's UUID
 //      (the person's `sub` is urn:uuid:<that>) and a Group naming that
 //      User's id as a member;
-//   3. a change (`title`) propagates;
+//   3. a change (`title`) propagates; twelve quick changes, each while the
+//      row may be being sent, end with the last one at the target (#1906);
 //   4. a disable propagates as `active: false` (#552: a disabled account is
 //      always active false there, whatever deprovisioning says);
 //   5. the client's queue drains: nothing queued or retrying, no dead letter;
@@ -416,6 +417,46 @@ async function test() {
   check("the changed title is at the target, on the same resource",
         function () {
     assert.strictEqual(changed.id, user.id, JSON.stringify(changed));
+  });
+  // CHANGED AGAIN DURING A SEND (#1906). Changes one after another, each
+  // with a delivery asked for and none waited for, so in `cluster` one node
+  // marks the row changed while another sends it. The last value must reach
+  // the target with nothing else queued: a lost mark leaves an earlier one
+  // there and every queue empty.
+  let lastTitle = title;
+  for (let i = 1; i <= 12; i++) {
+    lastTitle = title + " " + i;
+    const set = await call("POST", sourceApi + "/users/set-attribute",
+      { json: { user: PERSON, attribute: "title", value: lastTitle } });
+    assert.strictEqual(set.status, 200, set.text.slice(0, 600));
+    // Not awaited here: the next change goes while this one is delivered.
+    const asked = call("POST", sourceApi + "/scim/clients/deliver-now",
+                       { json: { id: CLIENT } });
+    asked.catch(function (e) {
+      log.debug("Caught in test(): " + ((e && e.message) || e));
+    });
+    if (i % 4 === 0) {
+      assert.strictEqual((await asked).status, 200,
+                         "a delivery asked for between changes");
+    }
+  }
+  await waitFor("the last of twelve quick changes at the target",
+                async function () {
+    const one = await theUser(token, uuid);
+    return one && one.title === lastTitle ? one : null;
+  });
+  check("twelve changes made while the row was being sent: the last one is " +
+        "at the target", function () {
+    assert.notStrictEqual(lastTitle, title);
+  });
+  // Back to the title the checks below hold the target to.
+  await ok(sourceApi + "/users/set-attribute", { user: PERSON,
+    attribute: "title", value: title }, "set the first title again");
+  await ok(sourceApi + "/scim/clients/deliver-now", { id: CLIENT },
+           "asked for delivery now");
+  await waitFor("the first title at the target again", async function () {
+    const one = await theUser(token, uuid);
+    return one && one.title === title ? one : null;
   });
 
   log.info("=== 4. a disable propagates as active false ===");

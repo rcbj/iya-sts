@@ -126,6 +126,8 @@ interface DeliveryCodes {
   summary: string;
   sweepFailed: string;
   retry: string;
+  // A sweep this process could not catch up for (`beforeAttempts`).
+  behind?: string;
 }
 
 // What `prepare()` answers: the body (a form or a JSON value), any headers,
@@ -186,8 +188,23 @@ interface DeliveryKind {
   // outbound SCIM client's read barrier (run #500), because its rows carry
   // no data and the send reads the entry a row was queued for, which must
   // have arrived in this process first. A failure here never stops the
-  // sweep.
-  beforeAttempts?(realmId: string, due: number): Promise<void> | void;
+  // sweep; `false` says this process could not catch up.
+  beforeAttempts?(realmId: string, due: number):
+    Promise<boolean | void> | boolean | void;
+  // A ROW NOT ATTEMPTED WHILE THIS PROCESS IS BEHIND (#1906): asked of a due
+  // row after `beforeAttempts` answered false. True leaves it for the next
+  // sweep, so a barrier that keeps failing does not send it again and again.
+  awaitsBarrier?(row: Json): boolean;
+  // WHAT AN ATTEMPT WRITES ON THE ROW AS IT STARTS (#1906). `seen` is the row
+  // as it stood BEFORE `beforeAttempts` ran, so everything on it can be read
+  // in this process by now; null where that is not known. The outbound SCIM
+  // client records the changes the send covers.
+  onAttempt?(row: Json, seen: Json | null): Json;
+  // A LANDED ROW THE SWEEP FOUND, that may still owe a delivery (#1906): the
+  // row queued again, or null. The outbound SCIM client's rows are updated
+  // by one node while another sends them, and the merge is where the two
+  // meet, after the sender's `onFinish` has run.
+  renew?(row: Json): Json | null;
   onFinish?(row: Json, state: string, code: string, why: string): void;
   // Before an operator's retry: a refusal, or fields to refresh.
   onRetry?(row: Json): { problem?: string; patch?: Json };
@@ -306,6 +323,11 @@ class OutboundDelivery {
   // Per realm, what this process did since its last summary line.
   private readonly tallies = new Map<string, Json>();
   private readonly lastSummaryAt = new Map<string, number>();
+  // When a sweep that could not catch up was last logged, and since then the
+  // sweeps and the rows left waiting (#1906).
+  private behindLoggedAt = 0;
+  private behindSweeps = 0;
+  private behindRows = 0;
   // Attempts in flight in this process for this kind.
   private inFlightHere = 0;
   // Attempts in flight in this process per lane (`laneOf`).
@@ -637,10 +659,13 @@ class OutboundDelivery {
    *
    * @param realmId - the realm
    * @param id - the delivery id
+   * @param seen - the row as it stood before the kind's `beforeAttempts` ran,
+   *   where it ran and caught up
    * @returns a promise of `sent`, `retry` or `dead`, or why nothing was done:
    *   `not-due`, `claimed-elsewhere`, `deferred` or `gone`
    */
-  async attempt(realmId: string, id: string): Promise<string> {
+  async attempt(realmId: string, id: string,
+                seen?: Json | null): Promise<string> {
     const { log, claims, fedHttp, now, errorCodes } = this.deps;
     const kind = this.kind;
     log.debug("Entering OutboundDelivery.attempt(). " + id);
@@ -691,6 +716,9 @@ class OutboundDelivery {
     row.holder = HOLDER;
     row.lastAttemptAt = startedAt;
     row.nextAttemptAt = startedAt + lease;
+    if (kind.onAttempt) {
+      Object.assign(row, kind.onAttempt(row, seen || null));
+    }
     row = this.writeRow(row);
     if (row.fenceAt !== claimedFence || row.inFlight !== n) {
       log.debug("Leaving OutboundDelivery.attempt(). Fenced out before " +
@@ -814,16 +842,81 @@ class OutboundDelivery {
     const realmId = realms.currentId();
     log.debug("Leaving OutboundDelivery.dispatch(). " + pending.length +
               " to send.");
-    return Promise.all(pending.map(function (row) {
-      return self.attempt(row.realm || realmId, row.id)
-        .catch(function (e) {
-          log.debug("Caught in OutboundDelivery.dispatch(): " +
-                    ((e && e.message) || e));
-          return 'error';
-        });
-    })).then(function () {
-      return undefined;
+    const start = function (seen: Json[] | null): Promise<void> {
+      log.debug("Entering start().");
+      log.debug("Leaving start().");
+      return Promise.all(pending.map(function (row, i) {
+        if (!seen && self.waits(row)) {
+          return 'behind';
+        }
+        return self.attempt(row.realm || realmId, row.id, seen && seen[i])
+          .catch(function (e) {
+            log.debug("Caught in OutboundDelivery.dispatch(): " +
+                      ((e && e.message) || e));
+            return 'error';
+          });
+      })).then(function () {
+        return undefined;
+      });
+    };
+    if (!this.kind.beforeAttempts) {
+      return start(null);
+    }
+    const seen = pending.map(function (row) {
+      return Object.assign({}, row);
     });
+    return this.caughtUp(realmId, pending.length).then(function (ready) {
+      return start(ready ? seen : null);
+    });
+  }
+
+  // Whether a row is left for a later sweep while this process is behind.
+  // Hot path (every due row of such a sweep): no Entering/Leaving pair.
+  private waits(row: Json | null): boolean {
+    return !!(row && this.kind.awaitsBarrier && this.kind.awaitsBarrier(row));
+  }
+
+  // ONE LINE FOR SWEEPS THAT COULD NOT CATCH UP, at most one per summary
+  // interval, with how many there were and how many rows they left (#1906).
+  private noteBehind(): void {
+    const { log, errorCodes, now } = this.deps;
+    log.debug("Entering OutboundDelivery.noteBehind().");
+    this.behindSweeps += 1;
+    const every = Math.max(1, this.setting(this.kind.settings.summaryS)) *
+      1000;
+    if (this.behindLoggedAt && now() - this.behindLoggedAt < every) {
+      log.debug("Leaving OutboundDelivery.noteBehind(). Logged already.");
+      return;
+    }
+    // error-code: none — the kind's own code, tagged here.
+    log.warn(errorCodes.tag(this.kind.codes.behind || '') + this.kind.label +
+             ': this process could not catch up with the store before ' +
+             this.behindSweeps + ' sweep(s) since this was last logged, so ' +
+             this.behindRows + ' due deliveries holding another process\'s ' +
+             'change were left for a later sweep (one is counted at each).');
+    this.behindLoggedAt = now();
+    this.behindSweeps = 0;
+    this.behindRows = 0;
+    log.debug("Leaving OutboundDelivery.noteBehind().");
+  }
+
+  // The kind's `beforeAttempts`, awaited: true once this process has caught
+  // up, or the kind asks for nothing. Never rejects.
+  private async caughtUp(realmId: string, due: number): Promise<boolean> {
+    const { log } = this.deps;
+    log.debug("Entering OutboundDelivery.caughtUp(). " + realmId);
+    let ready = true;
+    if (due && this.kind.beforeAttempts) {
+      try {
+        ready = (await this.kind.beforeAttempts(realmId, due)) !== false;
+      } catch (e) {
+        log.debug("Caught in OutboundDelivery.caughtUp(): " +
+                  ((e && e.message) || e));
+        ready = false;
+      }
+    }
+    log.debug("Leaving OutboundDelivery.caughtUp(). " + ready);
+    return ready;
   }
 
   // -------------------------------------------------------------------------
@@ -921,6 +1014,9 @@ class OutboundDelivery {
     });
     log.debug("Leaving OutboundDelivery.sweep().");
     return chain.then(function () {
+      if (total.behind && self.kind.codes.behind) {
+        self.noteBehind();
+      }
       return total;
     });
   }
@@ -936,24 +1032,47 @@ class OutboundDelivery {
     const store = kind.store.realmMap(realmId);
     const due: string[] = [];
     const laneOfId = new Map<string, { key: string; limit: number }>();
+    const landed: Json[] = [];
     const finished: Json[] = [];
     const stale: Json[] = [];
+    // The due rows as this scan read them, before `beforeAttempts` (#1906).
+    const seen = new Map<string, Json>();
     let dead = 0;
+    // Hot path (every pending row of a sweep): no Entering/Leaving pair,
+    // which would drown the log.
+    const consider = function (row: Json, id: string): void {
+      if (at - Number(row.queuedAt) > keepMs) {
+        stale.push(Object.assign({}, row));
+      } else if (!(Number(row.nextAttemptAt) > at) &&
+                 !(kind.holdUntil && kind.holdUntil(row, at) > at)) {
+        due.push(id);
+        if (kind.onAttempt) {
+          seen.set(id, Object.assign({}, row));
+        }
+        const lane = kind.laneOf ? kind.laneOf(row) : null;
+        if (lane) {
+          laneOfId.set(id, lane);
+        }
+      }
+    };
     store.forEach(function (row: Json, id: string) {
       if (!row) {
         return;
       }
       if (row.state === 'pending') {
-        if (at - Number(row.queuedAt) > keepMs) {
-          stale.push(Object.assign({}, row));
-        } else if (!(Number(row.nextAttemptAt) > at) &&
-                   !(kind.holdUntil && kind.holdUntil(row, at) > at)) {
-          due.push(id);
-          const lane = kind.laneOf ? kind.laneOf(row) : null;
-          if (lane) {
-            laneOfId.set(id, lane);
-          }
-        }
+        consider(row, id);
+        return;
+      }
+      landed.push(row);
+    });
+    // A LANDED ROW THAT STILL OWES A CHANGE IS QUEUED AGAIN (#1906), before
+    // retention could remove it.
+    landed.forEach(function (row) {
+      const again = kind.renew && row.state === 'sent'
+        ? kind.renew(row) : null;
+      if (again && again.state === 'pending') {
+        // Its time is read after `at`, so it is due now whatever it says.
+        consider(Object.assign({}, again, { nextAttemptAt: at }), again.id);
         return;
       }
       finished.push(row);
@@ -975,13 +1094,15 @@ class OutboundDelivery {
         removed++;
       }
     });
-    if (due.length && kind.beforeAttempts) {
-      try {
-        await kind.beforeAttempts(realmId, due.length);
-      } catch (e) {
-        log.debug("Caught in OutboundDelivery.sweepRealm(): " +
-                  ((e && e.message) || e));
-      }
+    const ready = await this.caughtUp(realmId, due.length);
+    let waiting = 0;
+    if (!ready && kind.awaitsBarrier) {
+      const going = due.filter(function (id) {
+        return !self.waits(store.get(id));
+      });
+      waiting = due.length - going.length;
+      due.splice(0, due.length, ...going);
+      this.behindRows += waiting;
     }
     const limit = Math.max(1, this.setting(kind.settings.concurrency));
     let attempted = 0;
@@ -1014,17 +1135,18 @@ class OutboundDelivery {
       }
       attempted++;
       log.debug("Leaving next().");
-      return self.attempt(realmId, id).catch(function (e) {
-        log.debug("Caught in next(): " + ((e && e.message) || e));
-        return 'error';
-      }).then(function () {
-        self.inFlightHere--;
-        if (lane) {
-          self.laneInFlight.set(lane.key,
-                                (self.laneInFlight.get(lane.key) || 1) - 1);
-        }
-        return next();
-      });
+      return self.attempt(realmId, id, ready ? seen.get(id) : null)
+        .catch(function (e) {
+          log.debug("Caught in next(): " + ((e && e.message) || e));
+          return 'error';
+        }).then(function () {
+          self.inFlightHere--;
+          if (lane) {
+            self.laneInFlight.set(lane.key,
+                                  (self.laneInFlight.get(lane.key) || 1) - 1);
+          }
+          return next();
+        });
     };
     const lanes = [];
     for (let i = 0; i < limit; i++) {
@@ -1039,7 +1161,7 @@ class OutboundDelivery {
     log.debug("Leaving OutboundDelivery.sweepRealm(). " + attempted +
               " attempted, " + removed + " removed.");
     return Object.assign({ attempted: attempted, removed: removed,
-                           dead: dead }, extra);
+                           dead: dead, behind: ready ? 0 : 1 }, extra);
   }
 
   // A dead letter or a deferred delivery is a warning. A count with neither
