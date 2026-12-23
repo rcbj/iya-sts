@@ -153,6 +153,11 @@ within the realm's policy. With none registered, neither is accepted. A
 registration may let an agent be made at its first use; a grant that would be
 refused makes none.
 
+**One id leads an auditor to a whole run.** The session of any token in it,
+at `GET /admin-api/agent-sessions?session=`, answers each agent's session in
+order, with the person, the sponsor, the hosts, the tokens issued, the
+approvals, the signals and each decision with its policy's revision.
+
 **The same policy decides an agent's tokens**, with one built into the service
 that holds an agent to its delegation: every issue, renewal and use, in every
 grant, GNAP and WS-Trust. A hold, a denial by the policy, a HIGH risk or a

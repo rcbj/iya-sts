@@ -179,8 +179,8 @@ async function standing(t, k) {
         world.must({ ok: credentials.delegationStore('writeDelegationEntry',
           [w.relationship, row]) }, 'the delegation as it was');
       }],
-    ['a hold', ['0223', '0223'], function (w) {
-      world.must(k.holds.place({ userId: w.owner.dn, hostId: w.agent.host,
+    ['a hold', ['0223', '0223'], async function (w) {
+      world.must(await k.holds.place({ userId: w.owner.dn, hostId: w.agent.host,
         hosts: [{ id: w.agent.host }] },
       { administrator: true, name: 'the-admin' }), 'hold');
     }],
@@ -210,7 +210,7 @@ async function standing(t, k) {
     const token = await access(w);
     const good = await issue(w, token);
     t.equal(said(good), 'issued', 'A. issued before ' + way[0]);
-    way[2](w);
+    await way[2](w);
     w.tokens = new TransactionToken(w.deps);
     t.equal([said(await issue(w, token)),
       said(await replace(w, good.response && good.response.access_token))]

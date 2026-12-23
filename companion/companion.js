@@ -23,6 +23,7 @@
 //   /social, /social/*     a dummy of each named social provider (#1689)
 //   /pep-app, /pep-app/*   the application the remote XACML PEP protects as
 //                          a reverse proxy (#1760), echoing what reached it
+//   /agent-lab/...         agents, a gateway and tools (#3028)
 //   ...                    each demonstration's own routes (`DEMOS`)
 //
 // **A DEMONSTRATION IS A MODULE WITH `describe()` AND `mount(router)`.** The
@@ -47,7 +48,8 @@
 // `/pep-app` (#1760) is dispatched before the SESSION as well: the remote
 // PEP, not a browser, sends those requests, and the application echoes
 // every header it received, so a session cookie set on its answers would
-// be one more header for the protocol job to explain.
+// be one more header for the protocol job to explain. `/agent-lab` (#3028)
+// is dispatched there too: jobs, agents and gateways call it, not browsers.
 // ===========================================================================
 
 const http = require("http");
@@ -58,6 +60,7 @@ const { Oid4vcDemo } = require("./demo_oid4vc.js");
 const { KerberosDemo } = require("./demo_kerberos.js");
 const { SocialIdps } = require("./social_idps.js");
 const pepApp = require("./pep_app.js");
+const agentLab = require("./agent_lab.js");
 const { Payroll } = require("./payroll.js");
 // Not common/http_status: this file also runs where only that module's
 // .ts exists (a checkout on the host or a CI runner, /repo inside a
@@ -200,8 +203,13 @@ class Companion {
                                   origins: [settings.stsUrl,
                                             settings.stsPublicUrl],
                                   identity: deps && deps.payrollIdentity });
+    // #3028: dials the same two origins, for a realm `_setup` names.
+    this.agentLab = new agentLab.AgentLab({ caFile: settings.caFile,
+                                            origins: [settings.stsUrl,
+                                              settings.stsPublicUrl] });
     // THE DEMONSTRATIONS. oid4vc stays first: /healthz's demos[0] is it.
-    this.demos = [oid4vc, kerberos, social, this.pepApp, payroll];
+    this.demos = [oid4vc, kerberos, social, this.pepApp, payroll,
+                  this.agentLab];
     const router = {
       get: (path, handler) => {
         this.routes.GET.set(path, handler);
@@ -276,24 +284,26 @@ class Companion {
     const url = new URL(req.url, "http://companion.invalid");
     // #1760: by the RAW path, before the session, so a dot segment the
     // proxy forwarded reaches the echo as it was sent.
-    if (pepApp.owns(req.url)) {
+    if (pepApp.owns(req.url) || agentLab.owns(req.url)) {
+      const lab = agentLab.owns(req.url);
+      const app = lab ? "agent-lab" : "pep-app";
       try {
-        await this.pepApp.handle(req, res);
+        await (lab ? this.agentLab : this.pepApp).handle(req, res);
       } catch (e) {
         log.debug("Caught in Companion.handle(): " + ((e && e.message) || e));
-        log.error("companion: pep-app " + req.method + " " +
+        log.error("companion: " + app + " " + req.method + " " +
                   pepApp.rawPathOf(req.url) + " failed: " +
                   ((e && e.stack) || e));
         if (!res.headersSent) {
           // Fixed: the error and its stack are in the line above, and an
           // answer carries nothing an exception said (CodeQL
           // js/stack-trace-exposure).
-          util.sendJson(res, 500, { app: "pep-app",
+          util.sendJson(res, 500, { app: app,
                                     error: "the application failed; the " +
                                            "companion's log says why" });
         }
       }
-      log.debug("Leaving Companion.handle(). pep-app.");
+      log.debug("Leaving Companion.handle(). " + app + ".");
       return;
     }
     const found = this.sessions.of(req);

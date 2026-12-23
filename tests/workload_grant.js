@@ -303,8 +303,8 @@ function childMain() {
       const holds = w.load('common/agent_holds');
       let hold = null;
       await narrow('a grant while a hold is in force at the platform\'s host',
-        'STS-AGENT-0223', 'access_denied', function () {
-          hold = w.must(holds.place({ userId: w.alice, hostId: robot.host,
+        'STS-AGENT-0223', 'access_denied', async function () {
+          hold = w.must(await holds.place({ userId: w.alice, hostId: robot.host,
             hosts: [{ id: robot.host }] },
             { administrator: true, name: 'agk', realm: 'example' }),
           'a hold').hold;

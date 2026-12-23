@@ -18,6 +18,16 @@
 // rows carry the same id in `detail.sessionId`. It does not decide, it
 // does not issue a token, and it registers no route.
 //
+// ONE ID LEADS TO THE WHOLE RUN. An agent that hands its token to another
+// opens a session of that one's, so a run through a gateway is several
+// sessions. `follow()` writes each into the other, `from` and `onward`, and
+// `trail()` walks them, so any one of the ids answers for all of them. A
+// link is written only for a token this realm issued, by the exchange that
+// read it.
+//
+// A SIGNAL about an agent, a delegation or a person's hold on a host is
+// written into every session it is about that has not ended.
+//
 // THE ROWS ARE EVERY PROCESS'S (`agent_store.ts`), AND EVERY EVENT IS A ROW
 // OF ITS OWN, under a random key. A session's facts are one more row, under
 // its id. The events were a list on that row until many exchanges at once
@@ -76,7 +86,16 @@ const RETAIN_MS = 120 * 24 * 60 * 60 * 1000;
 
 /** What an event may be. */
 const EVENT_KINDS = ['issuance', 'approval', 'risk', 'signal', 'workload',
-  'end'];
+  'from', 'onward', 'end'];
+
+/** The kinds that lead to another session, which a full row keeps. */
+const LINKS = ['from', 'onward'];
+
+/** How many sessions one trail answers. */
+const TRAIL_CAP = 50;
+
+/** How many sessions one signal is written into, the newest. */
+const SIGNAL_CAP = 1000;
 
 const NAME_THE_CORRELATION = 'Name the correlation.';
 
@@ -136,10 +155,42 @@ interface CorrelationDeps {
   store: AgentStore<CorrelationRow>;
   now(): number;
   max: number;
+  // The ids of the sessions of an agent or a delegation that have not ended.
+  openSessions(id: string): string[];
+  // A person as the directory names them, or ''.
+  person(name: string): string;
+}
+
+/** A signal, as `ssf/agent_signals` is asked to send it. */
+interface Signalled {
+  type?: unknown;
+  subject?: unknown;
+  // The agent, where `subject` is a delegation or an approval.
+  agent?: unknown;
+  // The session that ended. It has its own `end`, and no other is told.
+  session?: unknown;
+  // For a hold: its id and its host. The subject is then the person.
+  holdId?: unknown;
+  hostId?: unknown;
 }
 
 /**
- * The newest `EVENT_CAP` of some events, one of each kind and ref.
+ * What makes two events one. A signal may be sent twice about the same
+ * thing, and each is an event.
+ *
+ * @param one - the event
+ * @returns the key
+ */
+function keyOf(one: CorrelationEvent): string {
+  log.debug("Entering keyOf().");
+  log.debug("Leaving keyOf().");
+  return one.kind + '\n' + one.ref +
+    (one.kind === 'signal' ? '\n' + one.at : '');
+}
+
+/**
+ * The newest `EVENT_CAP` of some events, one of each `keyOf()`. A link
+ * outlives an older event of any other kind.
  *
  * @param events - in any order
  * @returns the events, oldest first
@@ -148,18 +199,27 @@ function newest(events: CorrelationEvent[]): CorrelationEvent[] {
   log.debug("Entering newest().");
   const seen = new Map<string, CorrelationEvent>();
   events.forEach(function (one): void {
-    const key = one.kind + '\n' + one.ref;
+    const key = keyOf(one);
     const held = seen.get(key);
     // The first sighting is when it happened.
     if (!held || one.at < held.at) {
       seen.set(key, one);
     }
   });
-  const out = Array.from(seen.values()).sort(function (a, b): number {
+  const sorted = Array.from(seen.values()).sort(function (a, b): number {
     const left = a.kind + a.ref;
     const right = b.kind + b.ref;
     return a.at - b.at || (left < right ? -1 : left > right ? 1 : 0);
-  }).slice(-EVENT_CAP);
+  });
+  const links = sorted.filter(function (one): boolean {
+    return LINKS.indexOf(one.kind) >= 0;
+  }).slice(-TRAIL_CAP);
+  const others = sorted.filter(function (one): boolean {
+    return LINKS.indexOf(one.kind) < 0;
+  }).slice(links.length - EVENT_CAP);
+  const out = sorted.filter(function (one): boolean {
+    return links.indexOf(one) >= 0 || others.indexOf(one) >= 0;
+  });
   log.debug("Leaving newest().");
   return out;
 }
@@ -168,7 +228,15 @@ const CORRELATION_ROWS = {
   persist: 'agents.correlation',
   indexBy: function (row: CorrelationRow): string[] {
     // No Entering/Leaving pair: it is asked at every write and apply.
-    return row.event ? ['of:' + row.id, eventKey(row.id, row.event)] : [];
+    const event = row.event;
+    const out = event ? ['of:' + row.id, eventKey(row.id, event)] : [];
+    // What a signal about a host looks for.
+    if (event && event.kind === 'workload') {
+      out.push('host:' + event.ref.toLowerCase());
+    } else if (event && event.kind === 'end') {
+      out.push('ended:' + row.id);
+    }
+    return out;
   },
   // An event is written once. Of two sets of facts the later wins.
   mergeRow: function (mine: CorrelationRow, theirs: CorrelationRow):
@@ -231,6 +299,9 @@ class AgentCorrelation {
   /** How long a session's rows outlive its last event. */
   static readonly RETAIN_MS = RETAIN_MS;
 
+  /** How many sessions one trail answers. */
+  static readonly TRAIL_CAP = TRAIL_CAP;
+
   /** The store's options, for a test that merges two rows. */
   static readonly CORRELATION_ROWS = CORRELATION_ROWS;
 
@@ -246,7 +317,14 @@ class AgentCorrelation {
       now: function (): number {
         return Date.now();
       },
-      max: DEFAULT_CAP
+      max: DEFAULT_CAP,
+      openSessions: function (id: string): string[] {
+        return require('./agent_sessions').openIds(id);
+      },
+      person: function (name: string): string {
+        const found = require('./agents').person(name);
+        return found && found.kind === 'person' ? String(found.dn || '') : '';
+      }
     }, deps || {});
     log.debug("Leaving AgentCorrelation.constructor().");
   }
@@ -610,11 +688,12 @@ class AgentCorrelation {
         const event = { kind: kind,
                         ref: JWT.test(text) && text.length >= 64
                           ? '[redacted]' : text };
-        const known = store.keys(eventKey(key, event)).some(
-          function (one): boolean {
-            const row = store.get(one);
-            return !!row && row.at + SETTLED_MS <= at;
-          });
+        const known = kind !== 'signal' &&
+          store.keys(eventKey(key, event)).some(
+            function (one): boolean {
+              const row = store.get(one);
+              return !!row && row.at + SETTLED_MS <= at;
+            });
         if (!known) {
           this.makeRoom();
           store.put(String(stsCrypto.randomUuid()),
@@ -632,7 +711,145 @@ class AgentCorrelation {
   }
 
   /**
-   * Deletes a session's oldest events past `EVENT_CAP`.
+   * Links the session of a token to the one a token exchanged from it
+   * runs in. It never throws.
+   *
+   * @param from - the presented token's session
+   * @param onward - the issued token's session
+   */
+  follow(from: unknown, onward: unknown): void {
+    log.debug("Entering AgentCorrelation.follow().");
+    const first = this.trimmed(from);
+    const next = this.trimmed(onward);
+    if (first && next && first !== next) {
+      this.append(first, 'onward', next);
+      this.append(next, 'from', first);
+    }
+    log.debug("Leaving AgentCorrelation.follow().");
+  }
+
+  /**
+   * The sessions a signal is about, which have not ended.
+   *
+   * @param event - the signal
+   * @returns their ids
+   */
+  private about(event: Signalled): string[] {
+    log.debug("Entering AgentCorrelation.about().");
+    const { store, person } = this.deps;
+    const host = this.trimmed(event.hostId).toLowerCase();
+    const subject = this.trimmed(event.subject);
+    if (!host) {
+      const agent = this.trimmed(event.agent) || subject;
+      const open = agent && !this.trimmed(event.session)
+        ? this.deps.openSessions(agent) : [];
+      log.debug("Leaving AgentCorrelation.about(). " + open.length);
+      return open;
+    }
+    const named = new Map<string, string>();
+    const nameOf = function (name: string): string {
+      log.debug("Entering nameOf().");
+      if (!named.has(name)) {
+        named.set(name, (person(name) || name).toLowerCase()
+          .replace(/\s*,\s*/g, ','));
+      }
+      log.debug("Leaving nameOf().");
+      return named.get(name) as string;
+    };
+    const whom = nameOf(subject);
+    const going = new Set<string>();
+    store.keys('host:' + host).forEach(function (key): void {
+      const row = store.get(key);
+      if (row && !store.keys('ended:' + row.id).length) {
+        going.add(row.id);
+      }
+    });
+    const out = Array.from(going).filter(function (id): boolean {
+      const row = store.get(id);
+      return !!row && nameOf(String((row.facts || {}).person || '')) === whom;
+    });
+    log.debug("Leaving AgentCorrelation.about(). At a host: " + out.length);
+    return out;
+  }
+
+  /**
+   * Writes a signal into the sessions it is about. It never throws: the
+   * act it tells of is stored.
+   *
+   * @param event - the signal
+   */
+  signalled(event: Signalled): void {
+    log.debug("Entering AgentCorrelation.signalled().");
+    try {
+      const ref = [this.trimmed(event.type),
+        this.trimmed(event.holdId) || this.trimmed(event.subject)].join(' ');
+      this.about(event).slice(-SIGNAL_CAP).forEach((id): void => {
+        this.append(id, 'signal', ref);
+      });
+    } catch (e) {
+      log.debug("Caught in AgentCorrelation.signalled(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentCorrelation.signalled().");
+  }
+
+  /**
+   * Every session of the run one session belongs to, the first one first:
+   * back to where the run began, then each session opened from it.
+   *
+   * @param id - any session of the run
+   * @returns the rows, at most `TRAIL_CAP`; none when the id is unknown
+   */
+  trail(id: unknown): Retrieved[] {
+    log.debug("Entering AgentCorrelation.trail().");
+    const held = new Map<string, Retrieved>();
+    const linked = function (row: Retrieved, kind: string): string[] {
+      log.debug("Entering linked(). " + kind);
+      log.debug("Leaving linked().");
+      return row.events.filter(function (one): boolean {
+        return one.kind === kind;
+      }).map(function (one): string {
+        return one.ref;
+      });
+    };
+    const walk = (ids: string[], kind: string): Retrieved[] => {
+      log.debug("Entering walk(). " + kind);
+      const seen = new Set<string>();
+      const out: Retrieved[] = [];
+      const queue = ids.slice();
+      while (queue.length && out.length < TRAIL_CAP) {
+        const next = queue.shift() as string;
+        const row = seen.has(next) ? null
+          : held.get(next) || this.retrieve(next);
+        seen.add(next);
+        if (row && row.ok === true) {
+          held.set(next, row);
+          out.push(row);
+          queue.push(...linked(row, kind));
+        }
+      }
+      log.debug("Leaving walk(). " + out.length);
+      return out;
+    };
+    const back = walk([this.trimmed(id)], 'from');
+    const known = new Set(back.map(function (one): string {
+      return one.id;
+    }));
+    const first = back.filter(function (one): boolean {
+      return !linked(one, 'from').some(function (ref): boolean {
+        return known.has(ref);
+      });
+    });
+    const out = walk((first.length ? first : back).map(
+      function (one): string {
+        return one.id;
+      }), 'onward');
+    log.debug("Leaving AgentCorrelation.trail(). " + out.length);
+    return out;
+  }
+
+  /**
+   * Deletes a session's oldest events past `EVENT_CAP`, and a link last.
    *
    * @param id - the correlation id
    */
@@ -641,10 +858,18 @@ class AgentCorrelation {
     const { store } = this.deps;
     const keys = store.keys('of:' + id);
     if (keys.length > EVENT_CAP) {
-      keys.map(function (key) {
-        return { key: key, at: (store.get(key) || { at: 0 }).at };
+      const sorted = keys.map(function (key) {
+        const row = store.get(key);
+        return { key: key, at: row ? row.at : 0, link: !!row && !!row.event &&
+          LINKS.indexOf(row.event.kind) >= 0 };
       }).sort(function (a, b): number {
         return a.at - b.at || (a.key < b.key ? -1 : 1);
+      });
+      const links = new Set(sorted.filter(function (one): boolean {
+        return one.link;
+      }).slice(-TRAIL_CAP));
+      sorted.filter(function (one): boolean {
+        return !links.has(one);
       }).slice(0, keys.length - EVENT_CAP).forEach(function (one): void {
         store.remove(one.key);
       });

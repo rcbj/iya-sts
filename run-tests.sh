@@ -1368,13 +1368,16 @@ COMPOSE_ENV=(
   "STS_TEST_PEER_URL=http://test-peer:9600"
   "TEST_PEER_CA_FILE=/run/sts-test/test-peer/ca.crt"
   # ---- the companion (#1760) -----------------------------------------------
-  # In EVERY local mode, for one thing: `/pep-app`, the application the
-  # remote PEP's reverse proxy protects in sts_xacml_remote_pep.js. Pinned
-  # beside the test peer, for its reason. The URL is where the PEP and the
-  # runner both reach it; an AWS target names none, and that section skips.
+  # In EVERY local mode, for two things: `/pep-app`, the application the
+  # remote PEP's reverse proxy protects in sts_xacml_remote_pep.js, and
+  # `/agent-lab` (#3028), which the sts_agent_mcp.js and sts_agent_audit.js
+  # jobs drive. Pinned beside the test peer, for its reason. The URL is where
+  # the PEP and the runner both reach it; an AWS target names none, and what
+  # needs it skips.
   "STS_COMPANION_CONTAINER_NAME=${STS_COMPANION_CONTAINER_NAME}"
   "COMPANION_ADDRESS=${STS_NETWORK_PREFIX}.49"
   "XACML_PEP_UPSTREAM_URL=http://companion:9700"
+  "STS_COMPANION_URL=http://companion:9700"
   # ---- the client lab (#2056) ----------------------------------------------
   # In EVERY local mode: the real clients and the virtual OpenPGP and PIV
   # cards the realistic jobs (#2057-#2062) drive. Pinned at `.53`, above the

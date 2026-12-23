@@ -533,7 +533,7 @@ async function run(t) {
   });
   expectHold(t, exchange.evaluate(plantedDoor), NO_HOST, NAME_HOST,
     'a hostId on the exchange body is ignored');
-  const placed = holds.place({
+  const placed = await holds.place({
     userId: PERSON,
     hostId: hostId,
     hosts: [{ id: hostId }],
