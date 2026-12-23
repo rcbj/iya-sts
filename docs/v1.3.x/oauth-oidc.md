@@ -1879,7 +1879,8 @@ and must compile (`STS-REG-0374`). A definition stored before then is still
 used as it is; the application's Access types tab marks it, and
 `/admin/mode`'s `access-type-schemas` row lists it, until it is rewritten.
 `authorization_details_types_supported` in both discovery documents is
-`openid_credential`, `agent_transaction` and every declared type in the realm. A named
+`openid_credential` and every declared type in the realm, then
+`agent_transaction` where an agent of the realm has an OAuth client. A named
 authorization server may publish a narrower list, and a client may register
 `authorization_details_types` (section 10) to limit itself. `authorization_details`
 is also accepted inside a request object.

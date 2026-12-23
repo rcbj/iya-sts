@@ -152,13 +152,13 @@ function exchange(client, subject, extra) {
     resource: AUDIENCE, scope: READ + ' ' + WRITE }, extra || {}));
 }
 
-async function introspect(value) {
+async function introspect(value, ended) {
   log.debug('Entering introspect().');
   const r = await kit.call('POST', BASE + '/oauth2/introspect',
     new URLSearchParams({ token: value, client_id: TOOL,
       client_secret: secrets[TOOL] }));
   assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
-  assert.strictEqual(r.json.active, true, r.text.slice(0, 300));
+  assert.strictEqual(r.json.active, !ended, r.text.slice(0, 300));
   log.debug('Leaving introspect().');
   return r.json;
 }
@@ -562,18 +562,18 @@ async function atTheTool() {
 async function whoIsAnAgent() {
   log.debug('Entering whoIsAnAgent().');
   const base = world.alice.replace(/^[^,]+,ou=[^,]+,/i, '');
-  const impostor = 'cn=' + world.a.id + ',ou=agents,ou=staff,' + base;
-  const r = await kit.call('POST', BASE +
-    '/admin-api/agent-delegations/grant', { delegator: world.alice,
-    delegate: impostor, sponsor: world.alice,
-    expiresAt: '2099-01-01T00:00:00Z', scopes: [READ], heldScopes: [READ],
-    audiences: [AUDIENCE], resources: [AUDIENCE] });
-  job.check('10. a DN under another OU called agents is not an agent',
-    function () {
-      assert.strictEqual(r.status, HttpStatus.BAD_REQUEST,
-        r.text.slice(0, 300));
-      assert.strictEqual(r.text.indexOf('STS-'), -1, r.text);
-    });
+  // An agent nobody delegated to, so that only the name can be refused.
+  const fresh = await agentClient('named');
+  const impostor = 'cn=' + fresh.id + ',ou=secret-agents,' + base;
+  await kit.refusedAs(BASE, 'STS-AGENT-0081', function () {
+    return kit.call('POST', BASE + '/admin-api/agent-delegations/grant', {
+      delegator: world.alice, delegate: impostor, sponsor: world.alice,
+      expiresAt: '2099-01-01T00:00:00Z', scopes: [READ],
+      heldScopes: [READ], audiences: [AUDIENCE], resources: [AUDIENCE] });
+  }, function (r) {
+    return r.status === HttpStatus.BAD_REQUEST && r.json.ok === false;
+  });
+  job.check('10. a DN under another OU is not an agent', function () {});
   const direct = await token(world.a.client, { grant_type: EXCHANGE,
     subject_token: world.forPerson, subject_token_type: TYPE +
       'access_token', resource: ELSEWHERE, scope: READ });
@@ -904,8 +904,27 @@ async function heldNow() {
   issued(renewed, 'the vault\'s refresh');
   issued(await token(agent.client, { grant_type: 'refresh_token',
     refresh_token: paid.json.refresh_token }), 'the payment\'s refresh');
+  const payOnly = issued(await ask(PAY, AUDIENCE), 'the payment alone');
+  const full = await introspect(paid.json.access_token);
+  const renews = await introspect(paid.json.refresh_token);
   await member(false, PAYER);
+  const narrowed = await introspect(paid.json.access_token);
+  const renewsLess = await introspect(paid.json.refresh_token);
+  const emptied = await introspect(payOnly, true);
   await member(false, KEEPER);
+  const shutOut = await introspect(renewed.json.access_token, true);
+  job.check('14. a token has the scopes the person still holds, and is ' +
+    'not active with none', function () {
+    assert.strictEqual(full.scope, READ + ' pay');
+    assert.strictEqual(narrowed.active, true, JSON.stringify(narrowed));
+    assert.strictEqual(narrowed.scope, READ);
+    assert.strictEqual(renews.scope.split(' ').length, 2, renews.scope);
+    assert.strictEqual(renewsLess.scope, READ);
+    assert.strictEqual(emptied.active, false, JSON.stringify(emptied));
+  });
+  job.check('14. nor for an API the person may no longer use', function () {
+    assert.strictEqual(shutOut.active, false, JSON.stringify(shutOut));
+  });
   const unpaid = await ask(PAY, AUDIENCE);
   const less = await ask(READ + ' ' + PAY, AUDIENCE);
   const shut = await ask(READ, VAULT_API);
@@ -1115,7 +1134,7 @@ async function main() {
   await atOnce();
   await many();
   await stopped();
-  assert.ok(job.checks >= 61, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 63, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

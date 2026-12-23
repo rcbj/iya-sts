@@ -267,10 +267,12 @@ const JOBS = [
   // readable. A missing id is refused. `local: true`: the routes
   // are ours. The realms are removed.
   { file: 'sts_agent_session.js',        browser: false, local: true },
-  // WHO MAY TURN STANDING APPROVAL ON (#3028). A Security
-  // Administrator's scope does; admin:write does not, whatever role the
-  // body states. `local: true`: the switch and the gate are ours. The
-  // realm is removed.
+  // A STANDING APPROVAL (#3028, section 13): given only with a person's own
+  // approval under a policy that allows it, a hundred runs at eight at a
+  // time, and what is outside its limits asks. Holds, a new kind of error,
+  // a review, a shorter schedule, a revocation. The activity deletes files;
+  // one step is a payment. `local: true`: the operations are ours. The realm
+  // is removed.
   { file: 'sts_agent_standing.js',       browser: false, local: true },
   // ONE TRANSACTION AN AGENT NAMES, APPROVED BY THE PERSON (#3028, section
   // 12): asked at the token exchange, answered in the portal, spent once of
@@ -318,6 +320,10 @@ const JOBS = [
   // over mutual TLS, the policy edited between them, and each decision read
   // back. In two realms of its own. `local: true`: the policy is ours.
   { file: 'sts_agent_authz.js',          browser: false, local: true },
+  // EVERY DOOR ASKS THE SAME POLICIES ABOUT AN AGENT (#3028): one fact, or
+  // only the realm's policy, is changed and each door must answer alike. In a
+  // realm of its own. `local: true`: the policies are ours.
+  { file: 'sts_agent_policy.js',         browser: false, local: true },
   // A direct name for mutual TLS beside a CDN (#1342). `local: true`: the
   // alias, the handoff and the edge certificate view are ours.
   // Exclusive (#2478): global.mtlsBaseUrl is the service's, so the job sets

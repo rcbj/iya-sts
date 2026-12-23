@@ -888,6 +888,13 @@
   "stsDelegationDownstream": 1729,
   "stsDelegationApproval": 1730,
   "stsDelegationNotBefore": 1731,
+  "stsAgentApprovalStanding": 1732,
+  "stsAgentApprovalPersonChooses": 1733,
+  "stsAgentApprovalAdministratorChooses": 1734,
+  "stsAgentApprovalMaxDays": 1735,
+  "stsAgentApprovalMaxRuns": 1736,
+  "stsAgentApprovalEndOnNewError": 1737,
+  "stsAgentApprovalEndAtRisk": 1738,
   "stsAgentPlatformName": 1780,
   "stsAgentPlatformProfile": 1781,
   "stsAgentPlatformIssuer": 1782,
@@ -936,6 +943,7 @@
   "xacmlPolicyRepository": 27,
   "stsAgent": 28,
   "stsDelegation": 29,
+  "stsAgentApprovalPolicy": 30,
   "stsAgentPlatform": 40
  },
  "publishedElsewhere": {

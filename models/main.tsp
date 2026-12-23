@@ -20,6 +20,7 @@ import "./directory/federation_relationship.tsp";
 import "./directory/policy_password.tsp";
 import "./directory/policy_authn.tsp";
 import "./directory/policy_passkey.tsp";
+import "./directory/policy_agent_approval.tsp";
 import "./directory/policy_locale.tsp";
 import "./directory/policy_attributes.tsp";
 import "./directory/policy_post_login.tsp";

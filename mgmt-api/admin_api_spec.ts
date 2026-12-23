@@ -238,12 +238,7 @@ class AdminApiSpec {
         /^\/admin-api\/policies\/\{action\}$/.test(String(path || ''))) {
       return 'admin:security';
     }
-    // Standing approval's switch (#3028) is one whatever the body says.
-    if (String(method).toUpperCase() === 'POST' &&
-        String(path || '') === '/admin-api/agent-standing/enable') {
-      return 'admin:security';
-    }
-    // And every write of an agent platform registration (#3028).
+    // Every write of an agent platform registration (#3028).
     if (String(method).toUpperCase() === 'POST' &&
         /^\/admin-api\/agent-platforms\//.test(String(path || ''))) {
       return 'admin:security';

@@ -89,13 +89,15 @@ const PLATFORM = { id: '1', name: '2', profile: 'wag', issuer: '3',
 const LISTED = { kind: 'tasks', rows: [{ id: '1', at: '2', summary: '3' }],
                  paging: PAGING };
 const TASK = { id: '1', state: 'pending', agentId: '2', relationshipId: '3',
-  sessionId: '4', subject: '5', approval: 'webauthn', paymentId: '6',
-  payee: '7', amount: '8', currency: 'EUR', scopes: ['9'],
+  sessionId: '4', subject: '5', approval: 'webauthn', transactionId: '6',
+  operation: '6', resource: '6', details: [{ name: '6', value: '6' }],
+  payee: '7', amount: '8', currency: '13', scopes: ['9'],
   audiences: ['10'], risk: 'LOW', answeredBy: '', at: '11',
   expiresAt: '12' };
 const VIEWS = {
   '/portal/agent-approvals': [{ kind: 'tasks', paging: PAGING,
-    rows: [TASK, Object.assign({}, TASK, { state: 'approved' })] },
+    rows: [TASK, Object.assign({}, TASK, { state: 'approved' }),
+           Object.assign({}, TASK, { payee: undefined })] },
     { kind: 'tasks', rows: [] }],
   '/portal/agent-notifications': [Object.assign({}, LISTED,
     { kind: 'notices' }), { kind: 'notices', rows: [] }],

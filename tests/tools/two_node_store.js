@@ -89,6 +89,15 @@ async function open(dir) {
     },
     // What the other node commits: the whole row, as given.
     write: function (handle, key, value) {
+      if (!rowOf(handle, key)) {
+        // A row the other node made: any row of the handle, under its key.
+        const like = Array.from(db.minted.values()).find(function (row) {
+          return row.handle === handle;
+        });
+        const column = minted.keyColumnOf(handle, 'default', key);
+        db.minted.set('other-node ' + handle + ' ' + column,
+          Object.assign({}, like, { key: column }));
+      }
       rowOf(handle, key).body = keystore.seal(JSON.stringify(value),
                                               'minted-rows');
     },
