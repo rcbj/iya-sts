@@ -112,11 +112,11 @@ impl DeviceCodes {
     fn new_user_code() -> String {
         (0..8)
             .map(|_| {
-                let i = sts_crypto::random::random_int(
-                    0,
-                    USER_CODE_ALPHABET.len() as u64,
-                )
-                .unwrap_or(0) as usize;
+                let i =
+                    sts_crypto::random::or_stop(sts_crypto::random::random_int(
+                        0,
+                        USER_CODE_ALPHABET.len() as u64,
+                    )) as usize;
                 USER_CODE_ALPHABET[i % USER_CODE_ALPHABET.len()] as char
             })
             .collect()
@@ -165,7 +165,7 @@ impl DeviceCodes {
             "oauth2.deviceCodeIntervalS",
         );
         let device_code = sts_crypto::b64::encode(
-            &sts_crypto::random::random_bytes(32).unwrap_or_default(),
+            &sts_crypto::random::or_stop(sts_crypto::random::random_bytes(32)),
         );
         let now = (self.now_ms)();
         let record = json!({

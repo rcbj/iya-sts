@@ -361,7 +361,7 @@ impl UsedAssertions {
         let now = (self.now_ms)();
         let realm = sts_core::realm::current_id();
         let reservation = sts_crypto::b64::encode(
-            &sts_crypto::random::random_bytes(12).unwrap_or_default(),
+            &sts_crypto::random::or_stop(sts_crypto::random::random_bytes(12)),
         );
         let row = Row {
             realm: realm.clone(),

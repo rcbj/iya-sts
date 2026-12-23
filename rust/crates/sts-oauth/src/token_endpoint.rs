@@ -98,7 +98,9 @@ pub struct LocalStatusList(std::sync::atomic::AtomicU64);
 
 impl Default for LocalStatusList {
     fn default() -> Self {
-        let start = sts_crypto::random::random_int(1, 1 << 24).unwrap_or(1);
+        let start = sts_crypto::random::or_stop(
+            sts_crypto::random::random_int(1, 1 << 24),
+        );
         LocalStatusList(std::sync::atomic::AtomicU64::new(start))
     }
 }
@@ -1159,9 +1161,9 @@ impl TokenEndpoint {
         base: &str,
         f: &FrontChannel,
     ) -> Result<FrontTokens, Answer> {
-        let set_id = sts_crypto::b64::encode(
-            &sts_crypto::random::random_bytes(12).unwrap_or_default(),
-        );
+        let set_id = sts_crypto::b64::encode(&sts_crypto::random::or_stop(
+            sts_crypto::random::random_bytes(12),
+        ));
         let mut out = FrontTokens::default();
         if f.with_access {
             let opts = Mint {
@@ -2622,9 +2624,9 @@ impl TokenEndpoint {
         opts: &Mint,
         issuing: &Issuing<'_>,
     ) -> Result<Json, Answer> {
-        let set_id = sts_crypto::b64::encode(
-            &sts_crypto::random::random_bytes(12).unwrap_or_default(),
-        );
+        let set_id = sts_crypto::b64::encode(&sts_crypto::random::or_stop(
+            sts_crypto::random::random_bytes(12),
+        ));
         let mut scope =
             self.scopes
                 .narrow(&opts.scope, &opts.client_id, &opts.grant);
@@ -2699,9 +2701,9 @@ impl TokenEndpoint {
             }
         }
         let refresh_jti = if opts.with_refresh {
-            sts_crypto::b64::encode(
-                &sts_crypto::random::random_bytes(16).unwrap_or_default(),
-            )
+            sts_crypto::b64::encode(&sts_crypto::random::or_stop(
+                sts_crypto::random::random_bytes(16),
+            ))
         } else {
             String::new()
         };
@@ -3010,9 +3012,9 @@ impl TokenEndpoint {
         under: &IssuedUnder,
     ) -> Result<(String, Json), Answer> {
         let iat = self.clock.now_s();
-        let jti = sts_crypto::b64::encode(
-            &sts_crypto::random::random_bytes(16).unwrap_or_default(),
-        );
+        let jti = sts_crypto::b64::encode(&sts_crypto::random::or_stop(
+            sts_crypto::random::random_bytes(16),
+        ));
         let ttl = self
             .clients
             .setting_for(&opts.client_id, "oauth2.accessTokenTtlS")

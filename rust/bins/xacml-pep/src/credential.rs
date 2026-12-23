@@ -138,6 +138,16 @@ pub fn random_hex(bytes: usize) -> Option<String> {
     Some(buffer.iter().map(|b| format!("{:02x}", b)).collect())
 }
 
+/// `bytes` bytes as hex that tell one line of a log, or one start of this
+/// PEP, from every other. NOT A SECRET, so where nothing random can be drawn
+/// it is the time, which is still apart from the one before.
+pub fn log_mark(bytes: usize) -> String {
+    random_hex(bytes).unwrap_or_else(|| {
+        let now = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
+        format!("{:0width$x}", now, width = bytes * 2)
+    })
+}
+
 /// The assertion key, loaded: what it signs with and the public half as a
 /// JWK for the DPoP header.
 pub struct SigningKey {

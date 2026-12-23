@@ -138,7 +138,9 @@ fn spec_of(value: &Json, with: &Filled) -> Json {
         Json::String(s) if s == "@@EXPIRES@@" => json!(with.expires),
         Json::String(s) if s == "@@RANDOM@@" => json!(
             // `randomId(24)`: 24 random bytes, base64url.
-            sts_crypto::random::random_token(Some(192)).unwrap_or_default()
+            sts_crypto::random::or_stop(sts_crypto::random::random_token(
+                Some(192)
+            ))
         ),
         Json::String(s) => Json::String(
             s.replace("@@BASE@@", with.base)
