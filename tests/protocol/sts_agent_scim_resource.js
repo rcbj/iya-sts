@@ -235,8 +235,10 @@ async function test() {
         .indexOf(r.status) >= 0, r.text.slice(0, 400));
     });
   });
+  // Not `third`, who is in the group that sponsors the agent by now.
+  const fourth = await R.person('fourth');
   const freely = await manage('/users/set-attribute', {
-    user: third.username, attribute: 'title', value: 'Guide' });
+    user: fourth.username, attribute: 'title', value: 'Guide' });
   job.check('4. nor, in the management API, who answers for it; it writes ' +
     'another person', function () {
     assert.strictEqual(freely.status, HttpStatus.OK,
