@@ -28,6 +28,7 @@ delete process.env.CONFIG_FILE;
 const rs = require('../gnap/gnap_rs');
 const grants = require('../gnap/gnap_grants');
 const store = require('../gnap/gnap_store');
+const renewal = require('../oauth-oidc/agent_renewal');
 const HttpStatus = require('../common/http_status');
 
 const log = require('bunyan').createLogger({
@@ -315,7 +316,8 @@ async function ask(value, planted) {
 
 function capture() {
   log.debug('Entering capture().');
-  const saved = { identifyCaller: grants.identifyCaller };
+  const saved = { identifyCaller: grants.identifyCaller,
+    ended: renewal.ended };
   log.debug('Leaving capture().');
   return saved;
 }
@@ -323,11 +325,17 @@ function capture() {
 function restore(saved) {
   log.debug('Entering restore().');
   grants.identifyCaller = saved.identifyCaller;
+  renewal.ended = saved.ended;
   log.debug('Leaving restore().');
 }
 
 function install() {
   log.debug('Entering install().');
+  // What these records rest on is in no register. Whether a real token's
+  // still stands is asked in sts_agent_gnap.js.
+  renewal.ended = function () {
+    return null;
+  };
   grants.identifyCaller = function () {
     return { ok: true, app: { identifier: RS, fields: {} } };
   };
@@ -545,8 +553,15 @@ async function run(t) {
     t.check(typeof rs.introspect === 'function',
       'fixture: introspect is the real method',
       typeof rs.introspect);
-    install();
     storeAll();
+    grants.identifyCaller = function () {
+      return { ok: true, app: { identifier: RS, fields: {} } };
+    };
+    const gone = await ask(VALUE_FOUR, false);
+    t.check(!gone.failed && gone.result.body.active === false,
+      '0. a token whose delegation no register holds is inactive',
+      gone.failed || JSON.stringify(gone.result));
+    install();
     await four(t);
     await omitted(t);
     await sessionOmitted(t);

@@ -9,14 +9,13 @@
 // RFC 8693 COPIES THE EXECUTION SESSION (#3028).
 //
 // projectTokenExchange, accessTokenUnsigned and introspectionAnswer
-// are the real methods. A live session is opened on the
-// agent_sessions singleton and ended in finally. list() answers a
-// decoy, so a scan of that answer cannot be the claim. The claim
-// comes from forAgent. hostForClient, evaluate and delegations.live
-// are stubbed. The subject token's sid stays the facts argument.
-// STS-AGENT-0215 is not a success. The stubs are restored.
+// are the real methods. The session is the one the projection settled:
+// `agent_sessions.resolve()` decides it, and this door carries it.
+// hostForClient, evaluate and delegations.live are stubbed. The subject
+// token's sid stays the facts argument. STS-AGENT-0215 is not a success.
+// The stubs are restored.
 //
-// 1. One live session is on the acceptance. The facts read still
+// 1. The settled session is on the acceptance. The facts read still
 //    receives the subject token's sid. sub is not the session, and
 //    sid is not set from it. A planted body session id and
 //    subject.session_id are not the claim.
@@ -24,19 +23,18 @@
 //    it is a non-empty string. Spaces are not trimmed. A blank, an
 //    object and a missing id set none. A client-credentials token
 //    with no session id gains none.
-// 3. A newer live session wins, the older one stays live, and the
-//    exchange still succeeds. A newer ended row does not win.
-// 4. No live session omits sessionId. The four situation strings
+// 3. The `agent_session` the request names is what the projection is
+//    asked about, and what it settles is what is copied.
+// 4. No session settled omits sessionId. The four situation strings
 //    are still copied.
-// 5. A skip does not look up or copy.
-// 6. A projection refusal and a facts refusal do not look up.
-// 7. A throw from forAgent omits the claim and does not refuse.
+// 5. A skip does not copy.
+// 6. Nor does a projection refusal or a facts refusal.
+// 7. A session named where no agent is a party is refused.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
 const oauth2 = require('../oauth-oidc/oauth2');
-const sessions = require('../common/agent_sessions');
 const hosts = require('../common/agent_hosts');
 const exchange = require('../oauth-oidc/agent_exchange');
 const facts = require('../risk/agent_facts');
@@ -58,22 +56,15 @@ const HOST = 'host-oauth-session';
 const TOKEN_SID = 'token-sid-oauth-session';
 const PLANTED_BODY = 'body-session-not-the-store';
 const PLANTED_SUBJECT = 'subject-session-id-not-the-store';
-const DECOY = 'list-scan-not-the-claim';
-const ANSWER_SESSION = 'answer-session-not-the-store';
+const NAMED = 'session-the-request-names';
+const SETTLED = 'session-the-projection-settled';
+const NO_AGENT = 'STS-AGENT-0396';
 const SITUATION = 'agent-for-person';
 const SUBJECT = 'urn:sts:subject:oauth-session-ada';
 const ACTOR = 'urn:sts:actor:oauth-session-bot';
 const REL = 'rel-oauth-session-row';
 const CLAIM_REL = 'claim-rel-oauth-session';
 const PAY = 'https://api.example/oauth-session';
-const AUD_OLD = 'https://old.example/oauth-session';
-const AUD_NEW = 'https://new.example/oauth-session';
-const AUD_ENDED = 'https://ended.example/oauth-session';
-const DEL_OLD = 'del-oauth-session-old';
-const DEL_NEW = 'del-oauth-session-new';
-const DEL_ENDED = 'del-oauth-session-ended';
-const DEL_QUIET = 'del-oauth-session-quiet';
-const AUD_QUIET = 'https://quiet.example/oauth-session';
 const EVIL = 'evil-host';
 const NO_HOST = 'STS-AGENT-0215';
 const FACTS_CODE = 'STS-AGENT-0153';
@@ -88,18 +79,13 @@ const state = {
   applies: true,
   exchangeOk: true,
   factsMode: 'low',
-  throwForAgent: false,
-  realForAgent: null,
+  settled: SETTLED,
   hostCalls: [],
-  forAgentAsked: [],
   factBodies: [],
   seenSession: '',
   evalHost: '',
-  evalCalls: 0,
-  listCalls: 0
+  evalCalls: 0
 };
-
-const opened = [];
 
 function detail(value) {
   log.debug('Entering detail().');
@@ -149,8 +135,6 @@ function foreign(value) {
   log.debug('Entering foreign().');
   const yes = leaks(value, PLANTED_BODY) ||
     leaks(value, PLANTED_SUBJECT) ||
-    leaks(value, DECOY) ||
-    leaks(value, ANSWER_SESSION) ||
     leaks(value, TOKEN_SID) ||
     leaks(value, EVIL);
   log.debug('Leaving foreign().');
@@ -160,14 +144,10 @@ function foreign(value) {
 function isStore(obj, id) {
   log.debug('Entering isStore().');
   const yes = !!(obj && id && obj.sessionId === id &&
-    obj.sessionId !== DECOY &&
     obj.sessionId !== PLANTED_BODY &&
     obj.sessionId !== PLANTED_SUBJECT &&
-    obj.sessionId !== ANSWER_SESSION &&
     obj.sessionId !== TOKEN_SID &&
     obj.sessionId !== PAY &&
-    obj.sessionId !== AUD_OLD &&
-    obj.sessionId !== AUD_NEW &&
     !hasClaim(obj, 'sid') &&
     !hasClaim(obj, 'sub'));
   log.debug('Leaving isStore().');
@@ -203,14 +183,12 @@ function prepare(opts) {
   state.applies = asked.applies !== false;
   state.exchangeOk = asked.exchangeOk !== false;
   state.factsMode = asked.factsMode || 'low';
-  state.throwForAgent = asked.throwForAgent === true;
+  state.settled = asked.settled === undefined ? SETTLED : asked.settled;
   state.hostCalls.length = 0;
-  state.forAgentAsked.length = 0;
   state.factBodies.length = 0;
   state.seenSession = '';
   state.evalHost = '';
   state.evalCalls = 0;
-  state.listCalls = 0;
   log.debug('Leaving prepare().');
 }
 
@@ -277,7 +255,7 @@ function passedAnswer() {
     subject: SUBJECT,
     actor: ACTOR,
     relationshipId: CLAIM_REL,
-    sessionId: ANSWER_SESSION
+    sessionId: state.settled
   };
   log.debug('Leaving passedAnswer().');
   return answer;
@@ -294,7 +272,7 @@ function exchangeAnswer(input) {
       subject: SUBJECT,
       actor: ACTOR,
       relationshipId: CLAIM_REL,
-      sessionId: ANSWER_SESSION
+      sessionId: state.settled
     };
   } else if (state.exchangeOk === false) {
     answer = {
@@ -305,7 +283,7 @@ function exchangeAnswer(input) {
       subject: SUBJECT,
       actor: ACTOR,
       relationshipId: CLAIM_REL,
-      sessionId: ANSWER_SESSION
+      sessionId: state.settled
     };
     errorCodes.mark(answer, PROJECTION_CODE);
   } else {
@@ -315,89 +293,7 @@ function exchangeAnswer(input) {
   return answer;
 }
 
-function openId(agentId, delegationId, audience) {
-  log.debug('Entering openId().');
-  const openedRow = sessions.open({
-    agentId: agentId,
-    delegationId: delegationId,
-    audience: audience
-  });
-  const id = openedRow && openedRow.ok === true && openedRow.session ?
-    openedRow.session.id : '';
-  if (id) {
-    opened.push(id);
-  }
-  log.debug('Leaving openId().');
-  return id;
-}
-
-function end(id) {
-  log.debug('Entering end().');
-  if (id) {
-    const row = sessions.get(id);
-    const live = row && row.ok === true && row.session &&
-      row.session.live === true;
-    if (live) {
-      sessions.terminate(id);
-    }
-  }
-  log.debug('Leaving end().');
-}
-
-function endLive(agentId) {
-  log.debug('Entering endLive().');
-  const listed = state.realForAgent.call(sessions, agentId);
-  const rows = listed && Array.isArray(listed.sessions) ?
-    listed.sessions : [];
-  let i = 0;
-  while (i < rows.length) {
-    const row = rows[i];
-    if (row && row.live === true && row.id) {
-      sessions.terminate(row.id);
-    }
-    i += 1;
-  }
-  log.debug('Leaving endLive().');
-}
-
-function stillLive(id, agentId) {
-  log.debug('Entering stillLive().');
-  const row = sessions.get(id);
-  const yes = !!(row && row.ok === true && row.session &&
-    row.session.live === true && row.session.agentId === agentId);
-  log.debug('Leaving stillLive().');
-  return yes;
-}
-
-function notLive(id) {
-  log.debug('Entering notLive().');
-  const row = sessions.get(id);
-  const yes = !!(row && row.ok === true && row.session &&
-    row.session.live === false);
-  log.debug('Leaving notLive().');
-  return yes;
-}
-
-function askedAgent(agentId) {
-  log.debug('Entering askedAgent().');
-  const asked = state.forAgentAsked;
-  const yes = asked.length === 1 && asked[0] === agentId &&
-    asked[0] !== CLIENT && asked[0] !== TOKEN_SID &&
-    asked[0] !== PLANTED_BODY && asked[0] !== PLANTED_SUBJECT &&
-    state.listCalls === 0;
-  log.debug('Leaving askedAgent().');
-  return yes;
-}
-
-function askedNone() {
-  log.debug('Entering askedNone().');
-  const yes = state.forAgentAsked.length === 0 &&
-    state.listCalls === 0;
-  log.debug('Leaving askedNone().');
-  return yes;
-}
-
-function factsSeen(agentId, storeId) {
+function factsSeen(agentId, storeId, asked) {
   log.debug('Entering factsSeen().');
   const body = state.factBodies[0];
   const yes = state.factBodies.length === 1 && !!body &&
@@ -407,10 +303,7 @@ function factsSeen(agentId, storeId) {
     body.sessionId !== storeId &&
     body.sessionId !== PLANTED_BODY &&
     body.sessionId !== PLANTED_SUBJECT &&
-    body.sessionId !== DECOY &&
-    body.sessionId !== ANSWER_SESSION &&
-    state.seenSession === TOKEN_SID &&
-    state.seenSession !== storeId &&
+    state.seenSession === (asked || '') &&
     state.evalCalls === 1 &&
     state.evalHost === HOST &&
     state.hostCalls.length === 1 &&
@@ -427,44 +320,13 @@ function success(obj) {
   return yes;
 }
 
-function countingList() {
-  log.debug('Entering countingList().');
-  state.listCalls += 1;
-  const rows = [];
-  [LIVE_DN, QUIET_DN].forEach(function (agentId) {
-    rows.push({
-      id: DECOY,
-      agentId: agentId,
-      delegationId: DEL_OLD,
-      audience: AUD_OLD,
-      live: true
-    });
-  });
-  log.debug('Leaving countingList().');
-  return { ok: true, sessions: rows };
-}
-
-function countingForAgent(agentId) {
-  log.debug('Entering countingForAgent().');
-  state.forAgentAsked.push(agentId);
-  if (state.throwForAgent) {
-    log.debug('Leaving countingForAgent(). Throw.');
-    throw new Error('forAgent');
-  }
-  const out = state.realForAgent.apply(sessions, arguments);
-  log.debug('Leaving countingForAgent().');
-  return out;
-}
-
 function capture() {
   log.debug('Entering capture().');
   const saved = {
     hostForClient: hosts.hostForClient,
     evaluate: exchange.evaluate,
     factsEvaluate: facts.evaluate,
-    live: delegations.live,
-    list: sessions.list,
-    forAgent: sessions.forAgent
+    live: delegations.live
   };
   log.debug('Leaving capture().');
   return saved;
@@ -476,8 +338,6 @@ function restore(saved) {
   exchange.evaluate = saved.evaluate;
   facts.evaluate = saved.factsEvaluate;
   delegations.live = saved.live;
-  sessions.list = saved.list;
-  sessions.forAgent = saved.forAgent;
   log.debug('Leaving restore().');
 }
 
@@ -516,8 +376,6 @@ function install() {
     }
     return { ok: true, level: 'LOW' };
   };
-  sessions.list = countingList;
-  sessions.forAgent = countingForAgent;
   log.debug('Leaving install().');
 }
 
@@ -589,17 +447,13 @@ function subUntouched(plain, carried, storeId) {
 
 function oneLive(t, server, liveId) {
   log.debug('Entering oneLive().');
-  t.log.info('=== 1. one live session ===');
+  t.log.info('=== 1. the settled session ===');
   prepare({});
   const passed = project(server);
   const result = passed.result;
-  const row = sessions.get(liveId);
-  const audience = row && row.session && row.session.audience;
   t.check(passed.thrown === '' && success(result) &&
     isStore(result, liveId) && fourMatch(result) &&
-    factsSeen(LIVE_DN, liveId) && askedAgent(LIVE_DN) &&
-    stillLive(liveId, LIVE_DN) && audience === AUD_OLD &&
-    audience !== PAY && !foreign(result) &&
+    factsSeen(LIVE_DN, liveId) && !foreign(result) &&
     result.subject === SUBJECT && result.subject !== liveId,
     '1. the live session is the acceptance, and the facts read ' +
       'still receives the subject token sid',
@@ -609,8 +463,6 @@ function oneLive(t, server, liveId) {
       id: liveId,
       seen: state.seenSession,
       facts: state.factBodies[0],
-      asked: state.forAgentAsked.slice(),
-      lists: state.listCalls,
       code: result && result.code
     }));
   log.debug('Leaving oneLive().');
@@ -722,85 +574,50 @@ function payloadOf(t, server, liveId) {
   log.debug('Leaving payloadOf().');
 }
 
-function newer(t, server, first, second) {
-  log.debug('Entering newer().');
-  t.log.info('=== 3. a newer live session ===');
+function named(t, server) {
+  log.debug('Entering named().');
+  t.log.info('=== 3. a session the request names ===');
   prepare({});
-  const passed = project(server);
+  const passed = project(server, { agentSession: NAMED });
   const result = passed.result;
-  const row = sessions.get(second);
-  const session = row && row.session;
   t.check(passed.thrown === '' && success(result) &&
-    isStore(result, second) && result.sessionId !== first &&
-    factsSeen(LIVE_DN, second) && askedAgent(LIVE_DN) &&
-    stillLive(first, LIVE_DN) && stillLive(second, LIVE_DN) &&
-    session && session.audience === AUD_NEW &&
-    session.delegationId === DEL_NEW &&
-    session.audience !== PAY && session.audience !== AUD_OLD &&
-    session.delegationId !== REL &&
-    session.delegationId !== CLAIM_REL &&
-    !foreign(result) && !leaks(result, first),
-    '3. the newer live session wins, and two live sessions do ' +
-      'not refuse the exchange',
-    detail({
-      thrown: passed.thrown,
-      sessionId: result && result.sessionId,
-      first: first,
-      second: second,
-      code: result && result.code,
-      lists: state.listCalls
-    }));
-  const endedId = openId(LIVE_DN, DEL_ENDED, AUD_ENDED);
-  end(endedId);
-  prepare({});
-  const again = project(server);
-  const againResult = again.result;
-  t.check(!!endedId && endedId !== second && notLive(endedId) &&
-    again.thrown === '' && success(againResult) &&
-    isStore(againResult, second) &&
-    againResult.sessionId !== endedId &&
-    againResult.sessionId !== first &&
-    factsSeen(LIVE_DN, second) && askedAgent(LIVE_DN) &&
-    stillLive(first, LIVE_DN) && stillLive(second, LIVE_DN) &&
-    !leaks(againResult, endedId),
-    '3. a newer ended row does not win, and the exchange still ' +
-      'succeeds',
-    detail({
-      thrown: again.thrown,
-      sessionId: againResult && againResult.sessionId,
-      ended: endedId,
-      code: againResult && againResult.code
-    }));
-  log.debug('Leaving newer().');
+    isStore(result, SETTLED) && !foreign(result) &&
+    factsSeen(LIVE_DN, SETTLED, NAMED),
+    '3. the projection is asked about the named session, and what it ' +
+      'settles is copied',
+    detail({ thrown: passed.thrown, seen: state.seenSession,
+      sessionId: result && result.sessionId }));
+  prepare({ applies: false });
+  const unowned = project(server, { agentSession: NAMED }).result;
+  t.check(unowned && unowned.refused === true && unowned.code === NO_AGENT,
+    '7. a session named where no agent is a party is refused',
+    detail(unowned));
+  log.debug('Leaving named().');
 }
 
-function none(t, server, quietId) {
+function none(t, server) {
   log.debug('Entering none().');
-  t.log.info('=== 4. no live session ===');
-  prepare({});
+  t.log.info('=== 4. no session settled ===');
+  prepare({ settled: '' });
   const passed = project(server, { subject: subjectFor(QUIET_DN) });
   const result = passed.result;
   t.check(passed.thrown === '' && success(result) &&
     !hasClaim(result, 'sessionId') && !hasClaim(result, 'sid') &&
     !hasClaim(result, 'sub') && fourMatch(result) &&
-    factsSeen(QUIET_DN, quietId) && askedAgent(QUIET_DN) &&
-    notLive(quietId) && !foreign(result) && !leaks(result, quietId) &&
+    factsSeen(QUIET_DN, SETTLED) && !foreign(result) &&
     result.subject === SUBJECT,
-    '4. no live session omits sessionId, and the four strings ' +
+    '4. no session settled omits sessionId, and the four strings ' +
       'are still copied',
     detail({
       thrown: passed.thrown,
       sessionId: result && result.sessionId,
-      quiet: quietId,
       facts: state.factBodies[0] && state.factBodies[0].sessionId,
-      asked: state.forAgentAsked.slice(),
-      lists: state.listCalls,
       code: result && result.code
     }));
   log.debug('Leaving none().');
 }
 
-function skipped(t, server, liveId, newerId) {
+function skipped(t, server, liveId) {
   log.debug('Entering skipped().');
   t.log.info('=== 5. a skip ===');
   prepare({ applies: false });
@@ -809,18 +626,14 @@ function skipped(t, server, liveId, newerId) {
   t.check(passed.thrown === '' && result && result.skip === true &&
     detail(result) === '{"skip":true}' &&
     fourAbsent(result) && !hasClaim(result, 'sessionId') &&
-    !hasClaim(result, 'sid') && askedNone() &&
-    state.seenSession === TOKEN_SID &&
+    !hasClaim(result, 'sid') && state.seenSession === '' &&
     state.factBodies.length === 0 &&
-    stillLive(liveId, LIVE_DN) && stillLive(newerId, LIVE_DN) &&
-    !leaks(result, liveId) && !leaks(result, newerId) &&
+    !leaks(result, liveId) &&
     !foreign(result),
-    '5. a skip does not look up or copy the execution session',
+    '5. a skip does not copy the execution session',
     detail({
       thrown: passed.thrown,
       result: result,
-      asked: state.forAgentAsked.slice(),
-      lists: state.listCalls,
       seen: state.seenSession
     }));
   log.debug('Leaving skipped().');
@@ -837,15 +650,13 @@ function projectionRefused(t, server, liveId) {
     result.code === PROJECTION_CODE && result.code !== NO_HOST &&
     result.sentence === 'held' && fourAbsent(result) &&
     !hasClaim(result, 'sessionId') && !hasClaim(result, 'scope') &&
-    askedNone() && state.factBodies.length === 0 &&
-    state.seenSession === TOKEN_SID &&
+    state.factBodies.length === 0 &&
+    state.seenSession === '' &&
     !leaks(result, liveId) && !foreign(result),
-    '6. a projection refusal does not look up or copy',
+    '6. a projection refusal does not copy',
     detail({
       thrown: passed.thrown,
-      result: result,
-      asked: state.forAgentAsked.length,
-      lists: state.listCalls
+      result: result
     }));
   log.debug('Leaving projectionRefused().');
 }
@@ -861,108 +672,52 @@ function factsRefused(t, server, liveId) {
     result.code === FACTS_CODE && result.code !== NO_HOST &&
     result.sentence === 'no' && fourAbsent(result) &&
     !hasClaim(result, 'sessionId') && !hasClaim(result, 'scope') &&
-    askedNone() && factsSeen(LIVE_DN, liveId) &&
+    factsSeen(LIVE_DN, liveId) &&
     !leaks(result, liveId) && !foreign(result),
-    '6. a facts refusal does not look up or copy',
+    '6. a facts refusal does not copy',
     detail({
       thrown: passed.thrown,
       result: result,
-      asked: state.forAgentAsked.length,
-      facts: state.factBodies.length,
-      lists: state.listCalls
+      facts: state.factBodies.length
     }));
   log.debug('Leaving factsRefused().');
-}
-
-function lookupThrew(t, server, liveId) {
-  log.debug('Entering lookupThrew().');
-  t.log.info('=== 7. forAgent throws ===');
-  prepare({ throwForAgent: true });
-  const passed = project(server);
-  const result = passed.result;
-  t.check(passed.thrown === '' && success(result) &&
-    !hasClaim(result, 'sessionId') && !hasClaim(result, 'sid') &&
-    fourMatch(result) && askedAgent(LIVE_DN) &&
-    factsSeen(LIVE_DN, liveId) && stillLive(liveId, LIVE_DN) &&
-    !leaks(result, liveId) && !foreign(result) &&
-    result.subject === SUBJECT,
-    '7. a throw from forAgent omits sessionId and does not refuse',
-    detail({
-      thrown: passed.thrown,
-      sessionId: result && result.sessionId,
-      code: result && result.code,
-      asked: state.forAgentAsked.slice(),
-      lists: state.listCalls
-    }));
-  log.debug('Leaving lookupThrew().');
 }
 
 function run(t) {
   log.debug('Entering run().');
   const saved = capture();
-  state.realForAgent = saved.forAgent;
   const server = serverOf();
   try {
-    endLive(LIVE_DN);
-    endLive(QUIET_DN);
     install();
     t.check(typeof server.projectTokenExchange === 'function' &&
       typeof server.accessTokenUnsigned === 'function' &&
-      typeof server.introspectionAnswer === 'function' &&
-      typeof saved.forAgent === 'function' &&
-      typeof saved.list === 'function' &&
-      sessions.list === countingList &&
-      sessions.forAgent === countingForAgent,
+      typeof server.introspectionAnswer === 'function',
       'fixture: the exchange and the token helpers are on the ' +
         'instance',
       typeof server.projectTokenExchange);
-    const liveId = openId(LIVE_DN, DEL_OLD, AUD_OLD);
-    t.check(!!liveId && liveId !== DECOY && liveId !== TOKEN_SID &&
-      state.listCalls === 0,
-      'fixture: a live session opened, and the store was not listed',
-      detail({ id: liveId, lists: state.listCalls }));
-    oneLive(t, server, liveId);
-    const newerId = openId(LIVE_DN, DEL_NEW, AUD_NEW);
-    t.check(!!newerId && newerId !== liveId && state.listCalls === 0,
-      'fixture: a second live session opened',
-      detail({ id: newerId, lists: state.listCalls }));
-    newer(t, server, liveId, newerId);
-    const quietId = openId(QUIET_DN, DEL_QUIET, AUD_QUIET);
-    end(quietId);
-    t.check(!!quietId && notLive(quietId),
-      'fixture: the quiet session is ended',
-      quietId);
-    none(t, server, quietId);
-    skipped(t, server, liveId, newerId);
-    projectionRefused(t, server, liveId);
-    factsRefused(t, server, liveId);
-    lookupThrew(t, server, liveId);
-    payloadOf(t, server, liveId);
+    oneLive(t, server, SETTLED);
+    named(t, server);
+    none(t, server);
+    skipped(t, server, SETTLED);
+    projectionRefused(t, server, SETTLED);
+    factsRefused(t, server, SETTLED);
+    payloadOf(t, server, SETTLED);
   } finally {
     restore(saved);
-    let i = 0;
-    while (i < opened.length) {
-      end(opened[i]);
-      i += 1;
-    }
-    endLive(LIVE_DN);
-    endLive(QUIET_DN);
   }
   t.check(hosts.hostForClient === saved.hostForClient &&
     exchange.evaluate === saved.evaluate &&
     facts.evaluate === saved.factsEvaluate &&
-    delegations.live === saved.live &&
-    sessions.list === saved.list &&
-    sessions.forAgent === saved.forAgent,
-    'hostForClient, the projection, the facts, the relationship, ' +
-      'list and forAgent are restored',
+    delegations.live === saved.live,
+    'hostForClient, the projection, the facts and the relationship ' +
+      'are restored',
     'restored');
   log.debug('Leaving run().');
 }
 
 module.exports = {
   name: 'agent_oauth_session_claim',
-  describe: 'OAuth exchange copies the execution session from the ' +
-    'live row, not from the subject token (#3028)',
+  describe: 'OAuth exchange copies the execution session the ' +
+    'projection settled, not one from the subject token (#3028)',
   run: run
 };

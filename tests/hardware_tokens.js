@@ -40,6 +40,7 @@ const pki = require('../common/pki');
 const ldap = require('../ldap/ldap_server');
 const credentials = require('../common/credentials');
 const tokens = require('../common/hardware_tokens');
+const blocks = require('../common/device_blocks');
 const errorCodes = require('../common/error_codes');
 const krb5Tokens = require('../kerberos/krb5_tokens');
 const mechanisms = require('../common/authn_mechanisms');
@@ -302,12 +303,22 @@ async function checkTogether(t) {
   seed(CAROL, s3, 'Example Keys');
   seed(BOB, s3, 'Example Keys Inc.', blind);
   const c = make();
-  await c.own.markLost({ key: 'example-keys/' + s3, actor: CAROL,
-                         via: 'portal', onlyHolder: CAROL });
-  t.check(c.gone.length === 1 &&
-          tokens.byKey('example-keys-inc/' + s3).status === 'active',
-          '1s. a person\'s report leaves a record that is only somebody ' +
-          'else\'s', JSON.stringify(c.gone));
+  const told = await c.own.markLost({ key: 'example-keys/' + s3,
+                                      actor: CAROL, via: 'portal',
+                                      onlyHolder: CAROL });
+  t.check(c.gone.length === 2 &&
+          tokens.byKey('example-keys-inc/' + s3).status === 'lost' &&
+          told.retired.length === 1, '1s. a report retires what somebody ' +
+          'else has on the device\'s other record, and does not name it to ' +
+          'the reporter (#3147)', JSON.stringify([c.gone, told.retired]));
+  const freed = await c.own.unblock({ key: 'example-keys/' + s3,
+                                      actor: 'admin-' + RUN,
+                                      reason: 'found in the office' });
+  t.check(freed.ok && seed(CAROL, s3, 'Example Keys').ok &&
+          seed(BOB, s3, 'Example Keys Inc.').ok &&
+          !tokens.byKey('example-keys-inc/' + s3).blocked,
+          '1s-ii. AND ONE UNBLOCK FREES THE DEVICE UNDER EVERY RECORD',
+          JSON.stringify(freed));
 
   // Two nodes writing ONE record: what the store's merge makes of them.
   const handle = realms.handleFor('hardware_tokens.register');
@@ -390,13 +401,26 @@ async function checkTogether(t) {
     log.debug('Caught in checkTogether(): ' + ((e && e.message) || e));
   });
   const half = tokens.byKey('example-keys/' + s5);
+  // The device released as an unblock does, with its loss left unfinished
+  // (#3147): an unblock finishes it first, `device_blocks.js` 3e.
+  const free = function (serial) {
+    log.debug("Entering free().");
+    const key = 'example-keys/' + serial;
+    const row = handle.read(realms.currentId(), key).value;
+    stopped.put(key, copy(row, { lost: Object.assign({}, row.lost,
+      { released: { at: new Date().toISOString(), by: 'admin', via: 'test',
+                    reason: 'found in the office' } }) }), row);
+    blocks.release('example-keys', serial);
+    log.debug("Leaving free().");
+    return serial;
+  };
   const evidence = function (ref) {
     log.debug("Entering evidence().");
     log.debug("Leaving evidence().");
     return tokens.evidenceFor('hotp', ref).token !== '';
   };
   const first = 'Example Keys/' + s5 + '/1';
-  const anew = seed(CAROL, s5, 'Example Keys Inc.');
+  const anew = seed(CAROL, free(s5), 'Example Keys Inc.');
   const row5 = function () {
     log.debug("Entering row5().");
     log.debug("Leaving row5().");
@@ -443,7 +467,7 @@ async function checkTogether(t) {
                              actor: 'admin-' + RUN, via: 'admin' });
   };
   const failed6 = await report6();
-  const other6 = seed(CAROL, s6, 'Example Keys Inc.');
+  const other6 = seed(CAROL, free(s6), 'Example Keys Inc.');
   const old6 = 'Example Keys/' + s6 + '/1';
   works = true;
   tried6.length = 0;
@@ -489,7 +513,7 @@ async function checkTogether(t) {
       e8.gone.push(credential.ref);
       if (!renewed && [s8, s9].indexOf(token.serial) >= 0) {
         renewed = token.serial === s8 ? s9 : s8;
-        seed(BOB, renewed, 'Example Keys Inc.');
+        seed(BOB, free(renewed), 'Example Keys Inc.');
       }
       return { ok: true };
     } });
@@ -508,7 +532,7 @@ async function checkTogether(t) {
                            via: 'admin' }).catch(function (e) {
     log.debug('Caught in checkTogether(): ' + ((e && e.message) || e));
   });
-  seed(BOB, s8, 'Example Keys Inc.');
+  seed(BOB, free(s8), 'Example Keys Inc.');
   e8.gone.length = 0;
   const direct = await e8.own.markRecordLost({ key: 'example-keys/' + s8,
     actor: 'x', via: 'admin' }, { finishing: lossOf8 });
@@ -525,7 +549,7 @@ async function checkTogether(t) {
   const e10 = make();
   e10.own.registerRetirer('hotp', { label: 'HOTP secret',
     retire: function () {
-      seed(BOB, s10, 'Example Keys Inc.');
+      seed(BOB, free(s10), 'Example Keys Inc.');
       return { ok: true };
     } });
   await e10.own.markLost({ key: 'example-keys/' + s10,
@@ -856,10 +880,12 @@ async function checkReview(t) {
   }));
   const byBob = await own.markLost({ key: 'yubico/' + serial, actor: BOB,
                                      via: 'portal', onlyHolder: BOB });
-  t.check(byBob.ok && (byBob.notRetired || []).every(function (r) {
-    return r.errorCode === 'STS-HWTOKEN-0010';
-  }), '8g. a person holding a credential on the token may report it lost, ' +
-          'and only their own credentials are retired',
+  t.check(byBob.ok && byBob.retired.concat(byBob.notRetired)
+    .every(function (r) {
+      return r.ref === 'bob-cred-' + RUN;
+    }) && tokens.byKey('yubico/' + serial).status === 'lost',
+          '8g. a person holding a credential on the token may report it ' +
+          'lost, and the answer names only their own credentials (#3147)',
           JSON.stringify(byBob.errors || byBob.notRetired));
   // hwk for a passkey under `evidence`.
   t.equal(tokens.fidoAmr(ALICE, 'no-such-key'), 'hwk',

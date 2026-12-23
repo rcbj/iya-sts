@@ -367,6 +367,13 @@ class ProtocolStack {
     require('./agent_hosts');
     require('./agent_holds');
     require('./agent_evidence_mail');
+    // Their execution sessions, what each exchange is bound to and what
+    // happened in each session, for the same reason.
+    require('./agent_sessions');
+    require('./agent_projection');
+    require('./agent_correlation');
+    // The transactions agents ask a person to approve, for the same reason.
+    require('./agent_approvals');
     // #1955 P1: the hardware token register, the device register's sibling
     // (its header says why it is not one of its entries). A library (rule
     // 3) over a store of its own; `credentials.addKey()` reaches it at the
@@ -379,6 +386,10 @@ class ProtocolStack {
     // the three token modules reach at the moment of use.
     this.build('common/token_entries', require('./token_entries'),
                'TokenEntries');
+    // #3147: the lost and stolen devices a realm refuses, a library the
+    // token register writes and every credential door asks.
+    this.build('common/device_blocks', require('./device_blocks'),
+               'DeviceBlocks');
     this.build('common/hardware_tokens', require('./hardware_tokens'),
                'HardwareTokens');
     // #1955 P3: the per-realm SSH user CA's policy and hardware-token
@@ -1560,6 +1571,10 @@ class ProtocolStack {
     // and reach its facades only at a ceremony, never while loading.
     this.build('common/passkey_clients', require('./passkey_clients'),
                'PasskeyClients');
+    // 18j-v-b. THE AGENT STORES' RETENTION JOB (#3028): a library that
+    // registers its job when built, and no route.
+    this.build('common/agent_retention', require('./agent_retention'),
+               'AgentRetention');
     // 18j-vi. STARTED POST-LOGIN ACTIVITIES (#1111): a library that registers
     // its scheduler job when built, and no route — so here, with the
     // scheduler in hand, beside the passkey report. It reaches the

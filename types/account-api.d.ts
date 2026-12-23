@@ -25,6 +25,9 @@ export interface AccountCaller {
   // The client the token was issued to: `sts-user-portal`, or another client
   // an operator let declare `account:manage`.
   clientId: string;
+  // Whether the token was issued through a delegation (#3028): it carries an
+  // `act`, a relationship or an agent, so somebody else may be holding it.
+  delegated: boolean;
   scopes: string[];
   // When the token stops being accepted (seconds since the epoch).
   expiresAt: number | null;

@@ -292,8 +292,13 @@ not an AuthZEN access request.
 
 #### Agent approvals
 
-`/portal/agent-approvals` lists approval tasks waiting for the
-signed-in person, twenty at a time.
+`/portal/agent-approvals` lists the transactions agents have asked the
+signed-in person to approve, twenty at a time: the payment, the agent, whom
+it acts for, the delegation, the session, the scopes, where the token would
+be used, the risk and when the request expires. **Approve** and **Deny**
+answer it. An approval may ask the person to sign in again, with a passkey
+where the delegation requires one. One that is approved and not used yet can
+be withdrawn. See [Approving one transaction](agents.md#approving-one-transaction).
 
 #### Agent notifications
 

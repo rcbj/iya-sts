@@ -1549,12 +1549,14 @@ async function sections(t, alice, bob, stamp) {
     const liveGrant = agents.delegate(grantBody(aliceDn, urnOf(limitedId),
       aliceDn, { depth: 1 }));
     const liveRel = liveGrant.relationship && liveGrant.relationship.id;
+    const otherGrant = agents.delegate(grantBody(aliceDn, urnOf(otherId),
+      aliceDn, { depth: 1 }));
     const mine = sessions.open({
-      agentId: limitedId, delegationId: liveRel || 'del-' + stamp,
+      agentId: limitedId, delegationId: liveRel,
       audience: 'https://payroll.example'
     });
     const theirs = sessions.open({
-      agentId: otherId, delegationId: 'other-' + stamp,
+      agentId: otherId, delegationId: otherGrant.relationship.id,
       audience: 'https://payroll.example'
     });
     const beforeCount = relationships().length;
@@ -1565,8 +1567,7 @@ async function sections(t, alice, bob, stamp) {
     const mineAfter = sessionOf(mine.session && mine.session.id);
     const theirsAfter = sessionOf(theirs.session && theirs.session.id);
     const stillActive = relationshipOf(liveRel);
-    const forwarded = agents.delegate(grantBody(aliceDn, urnOf(otherId),
-      aliceDn, { depth: 1 }));
+    const forwarded = otherGrant;
     expect(t, refused, 'STS-AGENT-0160', CANNOT_DELEGATE,
       '13j. a restricted agent cannot delegate further');
     t.check(limited.ok === true && liveGrant.ok === true &&
@@ -1588,8 +1589,10 @@ async function sections(t, alice, bob, stamp) {
     const sleepy = make(alice, alice, { purpose: 'sleep ' + stamp });
     const sleepyId = sleepy.agent.id;
     move(sleepyId, 'activate');
+    const napGrant = agents.delegate(grantBody(aliceDn, urnOf(sleepyId),
+      aliceDn, { depth: 1 }));
     const nap = sessions.open({
-      agentId: sleepyId, delegationId: 'nap-' + stamp,
+      agentId: sleepyId, delegationId: napGrant.relationship.id,
       audience: 'https://payroll.example'
     });
     move(sleepyId, 'suspend');

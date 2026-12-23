@@ -7781,7 +7781,9 @@ const CODES = [
     spec: 'action result with the reason' },
   { code: 'STS-AUTHN-0068',
     summary: 'Writing a security key to the credential store threw, or the ' +
-      'store refused to record a verified key.',
+      'store refused to record a verified key; or a passkey being upgraded ' +
+      'could not be put back after its replacement was refused, so its ' +
+      'holder has neither and registers one again.',
     spec: 'action result with the reason' },
   { code: 'STS-AUTHN-0069',
     summary: 'Removing a security key named a credential id that is not ' +
@@ -25981,29 +25983,29 @@ const CODES = [
     summary: 'An approval was refused because a required field was ' +
       'missing, the expiry is not an instant, the approval was already ' +
       'asked, the list is full, or no approval has that id (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0136',
     summary: 'A redeem was refused because the presented approval does ' +
       'not match the transaction. A missing field is not filled from ' +
       'the stored row (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0137',
     summary: 'A redeem was refused because the approval was already ' +
       'spent, or the single-use claim could not confirm it unused ' +
       '(#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0138',
     summary: 'A redeem was refused because the approval has expired ' +
       '(#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0139',
     summary: 'A redeem was refused because the approval was rejected ' +
       '(#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0140',
     summary: 'A redeem was refused because the approver is the agent ' +
       '(#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0150',
     summary: 'A risk fact was refused because the subject was not named ' +
       '(#3028).',
@@ -26041,7 +26043,7 @@ const CODES = [
     spec: '' },
   { code: 'STS-AGENT-0200',
     summary: 'The approval requires a WebAuthn authentication (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0201',
     summary: 'Standing approval is off (#3028).',
     spec: '' },
@@ -26404,6 +26406,51 @@ const CODES = [
       'bound to another agent or to none, or suspended, revoked ' +
       'or not activated (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0390',
+    summary: 'An agent session was refused because the delegation it names ' +
+      'is not live (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0391',
+    summary: 'An agent session was refused because the delegation it names ' +
+      'was made to another agent (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0392',
+    summary: 'An agent session was refused because its delegation does not ' +
+      'name the audience (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0393',
+    summary: 'An agent session was refused because its agent is not active ' +
+      'or restricted, or an agent above it is not (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0394',
+    summary: 'An issuance was refused because the execution session it ' +
+      'named belongs to another agent, delegation or audience ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0395',
+    summary: 'A token issued to an agent was answered as inactive, because ' +
+      'its delegation, its agent or its execution session has ended ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0396',
+    summary: 'A request named an execution session that is not a string, or ' +
+      'named one where no agent is a party to what it asks for (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0397',
+    summary: 'An agent was issued nothing because the person at the root of ' +
+      'its delegation chain could not be read, so no restriction hold could ' +
+      'be asked for that person (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0398',
+    summary: 'A person signed in to, or was asked to approve, an agent\'s ' +
+      'own OAuth client, or it asked for that person\'s token, with no ' +
+      'live delegation from that person to the agent, or with a register ' +
+      'that could not be read (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0399',
+    summary: 'An agent\'s own OAuth client asked the authorization endpoint ' +
+      'for a token or an ID Token in the response itself (#3028).',
+    spec: '' },
   { code: 'STS-AGENT-0410',
     summary: 'A portal agent delegation was refused: the signed-in caller ' +
       'is not a person entry of this realm, or the directory could not ' +
@@ -26435,6 +26482,77 @@ const CODES = [
       'may not use: the delegator holds none of the roles the application ' +
       'behind it requires, or in product mode no application registers it ' +
       '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0490',
+    summary: 'An agent\'s token request was refused because its ' +
+      'delegation requires an approval and it named no complete ' +
+      'transaction, or named one where none can be approved ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0491',
+    summary: 'An agent\'s token request was refused because the payment ' +
+      'it names was already asked about with another amount, ' +
+      'payee, currency, session, scope or audience (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0492',
+    summary: 'An agent\'s token request waits: nobody has answered the ' +
+      'approval of its transaction yet (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0493',
+    summary: 'An agent\'s token request was refused because a person ' +
+      'denied its transaction, or withdrew the approval (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0494',
+    summary: 'An agent\'s transaction was refused, or could not be ' +
+      'answered, because its approval request expired (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0495',
+    summary: 'An agent\'s token request was refused because the approval ' +
+      'of its transaction was already spent, at this node or ' +
+      'another (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0496',
+    summary: 'An agent\'s token request was refused because the claim ' +
+      'store could not say whether the approval was already spent ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0497',
+    summary: 'An agent\'s transaction was refused because there is nobody ' +
+      'to approve it: no person made the delegation or sponsors ' +
+      'it, and no group with a reachable member does (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0498',
+    summary: 'An agent\'s transaction was refused because as many ' +
+      'requests of its delegation as may wait are waiting already ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0499',
+    summary: 'An answer to an agent\'s transaction was refused: no such ' +
+      'request waits for the signed-in person, or they are no ' +
+      'longer one of its approvers (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0500',
+    summary: 'An answer to an agent\'s transaction was refused because it ' +
+      'was already answered, at this node or another (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0501',
+    summary: 'An answer to an agent\'s transaction could not be recorded ' +
+      'because the claim store could not be asked (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0502',
+    summary: 'An approval of an agent\'s transaction was refused because ' +
+      'its delegation, its agent or its execution session has ' +
+      'ended (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0503',
+    summary: 'An approval of an agent\'s transaction was refused because ' +
+      'the session did not prove the authentication the ' +
+      'delegation asks for, or not recently enough (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0504',
+    summary: 'An answer to an agent\'s transaction was refused because ' +
+      'the access token was issued to an agent\'s own OAuth ' +
+      'client, or the register could not say (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0530',
     summary: 'A workload-evidence offer carried the evidence, which only ' +
@@ -26471,7 +26589,8 @@ const CODES = [
   { code: 'STS-HWTOKEN-0005',
     summary: 'The lost-key act named a hardware token that is not in the ' +
       'realm\'s register, or (at the portal) not held by the caller ' +
-      '(#1955).',
+      '(#1955); or a report or an unblock named a passkey or a token ' +
+      'nobody there holds (#3147).',
     spec: 'HTTP 404 (the page with the sentence)' },
   { code: 'STS-HWTOKEN-0006',
     summary: 'The lost-key act named a hardware token already reported ' +
@@ -26496,8 +26615,9 @@ const CODES = [
   { code: 'STS-HWTOKEN-0010',
     summary: 'At the portal\'s lost-key act a credential on the token was ' +
       'registered by another person, so it was left for an ' +
-      'administrator to retire (#1955).',
-    spec: '' },
+      'administrator to retire (#1955). Retired by #3147: a report ' +
+      'retires every credential on the device.',
+    spec: '', retired: true },
   { code: 'STS-HWTOKEN-0011',
     summary: 'A passkey was written and the hardware token register ' +
       'could not record the token its attestation named; the key ' +
@@ -26509,7 +26629,7 @@ const CODES = [
       'the page\'s (#1955).',
     spec: 'HTTP 400 (the page with the sentence)' },
   { code: 'STS-HWTOKEN-0013',
-    summary: 'The hardware token list or the lost-key act failed with ' +
+    summary: 'The hardware token list, a report or an unblock failed with ' +
       'an unexpected error at /admin-api; the log line has the stack ' +
       '(#1955).',
     spec: 'HTTP 500' },
@@ -26538,6 +26658,54 @@ const CODES = [
       'taken off, and audited with the writer: a serial is recorded only ' +
       'from attestation and a token assigned only by its inventory (#2051).',
     spec: 'none — audited' },
+  { code: 'STS-HWTOKEN-0018',
+    summary: 'A credential was refused, at a registration or a sign-in, ' +
+      'because the device it is on, or the key itself, was reported lost ' +
+      'or stolen in this realm. An administrator can unblock a recovered ' +
+      'device; the keys that were on it stay refused (#3147).',
+    spec: 'HTTP 403 (or the door\'s own refusal)' },
+  { code: 'STS-HWTOKEN-0019',
+    summary: 'Whether a device or key was reported lost or stolen could ' +
+      'not be read from the store, so the credential was refused rather ' +
+      'than taken unchecked, or the unblock not made (#3147). Also: this ' +
+      'process has heard nothing of other processes\' reports for a ' +
+      'minute, or its change-log pull is switched off; the check at a ' +
+      'TLS or PKINIT certificate sign-in failed ' +
+      'unexpectedly; or a key\'s certificate was issued unchecked and is ' +
+      'not revoked yet.',
+    spec: 'HTTP 503 (or the door\'s own refusal)' },
+  { code: 'STS-HWTOKEN-0020',
+    summary: 'A report of a lost device gave a reason that is neither ' +
+      '`lost` nor `stolen` (#3147).',
+    spec: 'HTTP 400' },
+  { code: 'STS-HWTOKEN-0021',
+    summary: 'An administrator asked to unblock a device and gave no ' +
+      'reason (#3147).',
+    spec: 'HTTP 400' },
+  { code: 'STS-HWTOKEN-0022',
+    summary: 'An administrator asked to unblock a device that is not ' +
+      'blocked (#3147).',
+    spec: 'HTTP 409' },
+  { code: 'STS-HWTOKEN-0023',
+    summary: 'A certificate was issued on a device that was reported lost ' +
+      'or stolen meanwhile, or for which that could no longer be checked. ' +
+      'The request was refused, and the certificate could not be revoked, ' +
+      'so it is still valid: revoke it. Its key is refused at a sign-in, ' +
+      'and where the device could not be checked, revoking it lifts that, ' +
+      'as its expiry does (#3147).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0024',
+    summary: 'A certificate was revoked, and the block on its key, made ' +
+      'only because its device could not be checked, could not be read or ' +
+      'lifted. The key stays refused until the certificate would have ' +
+      'expired; revoke the certificate again to retry (#3147).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0025',
+    summary: 'The hardware-tokens.block-old-losses job, which blocks the ' +
+      'devices reported lost before 1.3.0, could not read the register or ' +
+      'commit a page of blocks. Its next run goes on from the last page ' +
+      'finished (#3147).',
+    spec: '' },
   // ===== OATH ==============================================================
   { code: 'STS-OATH-0001',
     summary: 'An HOTP code (or a pair given to resynchronise) was not ' +
@@ -26588,7 +26756,8 @@ const CODES = [
     spec: '' },
   { code: 'STS-OATH-0011',
     summary: 'The credential store threw or refused while an HOTP ' +
-      'credential was read or written (#1955).',
+      'credential was read or written (#1955), or while an HOTP or TOTP ' +
+      'token refused after it was installed was taken back (#3147).',
     spec: '' },
   { code: 'STS-OATH-0012',
     summary: 'No credential store is installed, so an HOTP credential ' +

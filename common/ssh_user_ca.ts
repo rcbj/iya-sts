@@ -62,6 +62,7 @@ import stsCrypto = require('./crypto');
 import accessGate = require('./access_gate');
 import config = require('./config');
 import hardwareTokens = require('./hardware_tokens');
+import deviceBlocks = require('./device_blocks');
 import errorCodes = require('./error_codes');
 import audit = require('./audit');
 import holderLock = require('./holder_lock');
@@ -576,6 +577,23 @@ class SshUserCa {
       if (piv) {
         hardwareEvidence = Object.assign({ source: 'piv-attestation' }, piv);
       }
+    }
+    // A DEVICE OR KEY REPORTED LOST OR STOLEN (#3147), before anything is
+    // signed: by the key, however it is offered, and by the device where
+    // the evidence names one.
+    const blocks = deviceBlocks.DeviceBlocks;
+    const named = String((hardwareEvidence || {}).token || '');
+    const refusedDevice = deviceBlocks.refusalFor({
+      vendor: named ? named.slice(0, named.indexOf('/'))
+        : String((hardwareEvidence || {}).vendor || ''),
+      serial: named ? named.slice(named.indexOf('/') + 1)
+        : String((hardwareEvidence || {}).serial || ''),
+      aaguid: String((hardwareEvidence || {}).aaguid || ''),
+      keys: blocks.sshKeys(certificate.sshFingerprint(key))
+        .concat(blocks.spkiKeys(key.key)) });
+    if (refusedDevice) {
+      log.debug("Leaving SshUserCa.issue(). A blocked device.");
+      return refusedDevice;
     }
     const limits = this.lifetimes();
     const lifetimeS = Number(s.lifetimeS || limits.software);

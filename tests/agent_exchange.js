@@ -394,6 +394,16 @@ function clientNotAgent(t) {
   log.debug('Leaving clientNotAgent().');
 }
 
+// What an exchange of this token id was issued as. Its host is not known
+// here, so nothing is issued and nothing would be bound.
+function bind(id, session) {
+  log.debug('Entering bind().');
+  require('../common/agent_projection').deps.exchanges.put(id, { id: id,
+    agentId: 'agent-1', sessionId: session, audience: AUDIENCE,
+    boundAt: Date.now(), expiresAt: Date.now() + 60000 });
+  log.debug('Leaving bind().');
+}
+
 function sameDoor(t) {
   log.debug('Entering sameDoor().');
   t.log.info('=== 3. the three doors share one projection ===');
@@ -442,6 +452,7 @@ function sameDoor(t) {
     rfc.scopes === undefined,
     '3a. the three doors record the same situation',
     JSON.stringify([stamp(rfc), stamp(gnap), stamp(trust)]));
+  bind('ax-same', 's-same');
   const otherAgent = exchange.evaluate({
     protocol: 'gnap',
     client: { instance_id: 'agent-client' },
@@ -793,6 +804,7 @@ function workload(t) {
     '7g. a workload grant for an agent needs a host');
   t.check(bound.scopes === undefined,
     '7g. the wider scope is not copied out', JSON.stringify(bound));
+  bind('ax-wag', 's-wag');
   const swapped = exchange.evaluate({
     protocol: 'rfc8693',
     clientId: 'agent-client',
