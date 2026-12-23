@@ -523,8 +523,13 @@ impl cred_ports::CredentialDirectory for DirectoryPorts {
     }
 
     fn read_account_disabled(&self, name: &str) -> Hook<bool> {
-        Ok(self.person(name).is_some_and(|(_, _, e)| {
-            first(&e, "pwdAccountLockedTime").is_some()
+        // Of the committed entry too, now and when the operation ends: what
+        // it wrote to the entry itself, signing the person in, does not
+        // hide a lock set meanwhile. An account deleted since may not act.
+        Ok(self.person(name).is_some_and(|(realm, key, _)| {
+            self.directory.stops(&realm, &key, "lock", |e| {
+                e.is_none_or(|e| first(e, "pwdAccountLockedTime").is_some())
+            })
         }))
     }
 

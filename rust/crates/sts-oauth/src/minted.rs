@@ -279,6 +279,12 @@ impl TokenRegister {
         self.revoked.is_revoked(jti)
     }
 
+    /// [`crate::revocation::RevokedTokens::act_while_not_revoked`].
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn act_while_not_revoked(&self, jti: &str) {
+        self.revoked.act_while_not_revoked(jti);
+    }
+
     /// One record.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn get(&self, realm: &str, jti: &str) -> Option<Json> {

@@ -208,6 +208,29 @@ There is **no wait between units, so no cycle and no deadlock** inside a
 process. The first to END wins (section 10). In the
 database the committer writes in one fixed order, as now.
 
+**Whether somebody may act** is asked in one place for a lock, a sign-out, a
+revoked token and a role, and not by each family. Two things can hide a
+refusal that is committed, and each has its answer:
+
+- *The unit's own version of the row.* A sign-in writes to the person's entry
+  and asks later whether the person is locked. The directory's rows are
+  several facts each, so a unit reading an entry it wrote sees what others
+  have committed of it since, settled as its commit would settle the two
+  (`Settle::shows_others()`, and the copies the doors work in with it).
+- *The time from the question to the commit.* Whoever was let in because
+  nothing stopped them is asked about again when the unit commits, over the
+  committed rows (`unit::provided()`, at every step of a bulk operation). If
+  something stops them by then, the unit is refused as a conflict; sent
+  again, the request finds the refusal itself. `MemoryDirectory::stops()`,
+  `RealmView::provided()` and the two register directories
+  (`act_while_member()`, `act_while_listed()`) say so, at the reads the
+  doors share.
+
+What the unit itself writes does not count: an administrator may lock their
+own account. A unit that wrote nothing is not asked again. With units off
+there is no end to ask at, as in Node, and a lock committed on another node is
+seen once its change arrives.
+
 ### 5.4 What is not in the write set
 
 * **Independent stores** keep Node's declaration, at the store: replay caches,

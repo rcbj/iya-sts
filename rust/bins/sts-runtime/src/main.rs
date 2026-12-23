@@ -86,6 +86,8 @@ mod serial_turn;
 mod signature_policy_tests;
 mod solo;
 mod stack;
+#[cfg(test)]
+mod standing_tests;
 mod store;
 mod threads;
 mod trust;

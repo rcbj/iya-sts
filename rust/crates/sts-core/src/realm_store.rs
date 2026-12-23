@@ -897,6 +897,23 @@ where
         }
     }
 
+    /// The operation may act only while the row passes `test` (`None` for no
+    /// row), which it does as it is committed now: [`unit::provided`]. Not
+    /// [`RealmView::rely_on`]: the row may change in every other way.
+    // Hot path (every request on a session): no span.
+    pub fn provided(
+        &self,
+        key: &str,
+        test: impl Fn(Option<&V>) -> bool + Send + Sync + 'static,
+    ) {
+        if !unit::inside() || !test(self.part.get(key).as_deref()) {
+            return;
+        }
+        let (part, named) = (self.part.clone(), key.to_string());
+        let of = (Arc::as_ptr(&part) as usize, named.clone());
+        unit::provided(of, "", move || test(part.get(&named).as_deref()));
+    }
+
     pub fn has(&self, key: &str) -> bool {
         match self.staged() {
             Some(mine) => mine.get(key).is_some(),

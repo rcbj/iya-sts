@@ -77,6 +77,13 @@ pub trait RoleDirectory: Send + Sync {
         let _ = subject;
         String::new()
     }
+    /// Somebody acts by being listed under one of `names` in the role entry
+    /// at `dn`: an operation is refused at its end where the role no longer
+    /// lists them (`unit::provided()`). Nothing, for a directory that has no
+    /// units of work.
+    fn act_while_listed(&self, dn: &str, names: &[String]) {
+        let _ = (dn, names);
+    }
 }
 
 /// What the console roster asks of the directory (`ldap_server.js`'s

@@ -40,7 +40,7 @@ use tokio::sync::oneshot;
 use tokio::task::{AbortHandle, JoinHandle};
 
 use crate::cells::{
-    check, publish, Conflict, Opening, Part, Publication, Staged,
+    check, publish, Conflict, Kind, Opening, Part, Place, Publication, Staged,
 };
 use crate::errors::{codes, ErrorCode};
 use crate::log::tag;
@@ -143,11 +143,42 @@ pub struct Steps {
     pub stopped: Option<Refusal>,
 }
 
+/// A row: the address of the rows it is among, and its key.
+pub type At = (usize, String);
+
+/// Whether what an operation was let act on still holds, of the committed
+/// rows. It waits for nothing.
+pub type Provided = Arc<dyn Fn() -> bool + Send + Sync>;
+
 /// A unit handed over to be committed.
 pub struct Work {
     pub name: String,
     pub parts: Vec<Arc<dyn Part>>,
     pub publication: Arc<Publication>,
+    /// What it was let act on ([`provided`]), and of which row each is.
+    pub provided: Vec<(At, Provided)>,
+}
+
+impl Work {
+    /// Step 1 of a commit: every write against what is committed by now
+    /// ([`check`]), and whether the operation may still act.
+    // Hot path (every commit): no span.
+    pub fn check(&self) -> Result<(), Refusal> {
+        check(&self.parts)?;
+        match self.provided.iter().find(|(_, holds)| !holds()) {
+            Some(((_, key), _)) => Err(Conflict {
+                place: Place {
+                    kind: Kind::Directory,
+                    store: "who may act".to_string(),
+                    realm: realm::current_id(),
+                },
+                key: key.clone(),
+                within: false,
+            }
+            .into()),
+            None => Ok(()),
+        }
+    }
 }
 
 /// Checks, stores and publishes a unit. `Err` means none of the three was
@@ -168,7 +199,7 @@ impl Committer for InMemory {
         let turn = self.turn.clone();
         Box::pin(async move {
             let _one = turn.lock().unwrap_or_else(PoisonError::into_inner);
-            check(&work.parts)?;
+            work.check()?;
             let late = publish(&work.publication, &work.parts);
             tell_overtaken(&work, &late);
             Ok(())
@@ -347,6 +378,8 @@ struct Kept {
     turns: Mutex<IndexMap<usize, Arc<dyn Turn>>>,
     /// The scopes it won a claim of ([`won`]).
     won: Mutex<IndexSet<String>>,
+    /// What it was let act on ([`provided`]), through all of its steps.
+    provided: Mutex<IndexMap<(At, String), Provided>>,
 }
 
 impl Kept {
@@ -354,6 +387,7 @@ impl Kept {
         drop(take(&self.guards));
         drop(take(&self.once));
         drop(take(&self.turns));
+        drop(take(&self.provided));
     }
 }
 
@@ -710,11 +744,16 @@ impl Units {
         // store's realms side by side.
         parts.sort_by(|a, b| a.place().cmp(b.place()));
         let committer = lock(&self.committer).clone();
+        let provided = lock(&scope.held.provided)
+            .iter()
+            .map(|((at, _), holds)| (at.clone(), holds.clone()))
+            .collect();
         committer
             .commit(Work {
                 name: scope.name.clone(),
                 parts,
                 publication: self.publication.clone(),
+                provided,
             })
             .await
     }
@@ -941,6 +980,30 @@ where
         if left == 0 || !whole || refusal.conflict.is_none() {
             return Err(refusal);
         }
+    }
+}
+
+/// THE OPERATION MAY ACT ONLY WHILE `holds` DOES: somebody was let in
+/// because nothing stopped them, and what stops them may be committed while
+/// the operation runs. It is asked again when the operation commits, of the
+/// rows as they are committed then, at every step of a bulk operation; where
+/// it no longer holds, nothing of it is kept and it is refused as one that
+/// somebody else was faster than. Sent again, it finds the refusal itself.
+///
+/// What the operation itself writes is not in what `holds` reads: somebody
+/// may lock their own account, and take their own role. `of` is the row it
+/// is about and `what` the question: the last one said of both stands. An operation that writes
+/// nothing is not asked: its answer was right when it was given. Outside a
+/// unit there is no end to ask at.
+// Hot path (every request that signed somebody in): no span.
+pub fn provided(
+    of: At,
+    what: &str,
+    holds: impl Fn() -> bool + Send + Sync + 'static,
+) {
+    if let Some(scope) = scope() {
+        let key = (of, what.to_string());
+        lock(&scope.held.provided).insert(key, Arc::new(holds));
     }
 }
 

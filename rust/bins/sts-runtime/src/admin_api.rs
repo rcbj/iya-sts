@@ -73,6 +73,7 @@ use sts_core::settings::Settings;
 use sts_core::unit;
 use sts_directory::shared::SharedDirectory;
 use sts_directory::{Directory, EntryExt, Grant};
+use sts_ldap::service_dn::normalize_dn;
 use sts_mgmt_api::config_view::ProcessFacts;
 use sts_mgmt_api::console::ConsolePorts;
 use sts_mgmt_api::gate::{Caller, ConsoleOperation, Effective, GatePorts};
@@ -186,6 +187,9 @@ pub struct LiveDir {
     containers: Mutex<HashMap<(String, String), Contained>>,
 }
 
+/// The attributes a group lists people in.
+const MEMBERS: &[&str] = &["member", "uniquemember", "memberuid"];
+
 /// What was under a container: as of which change it was looked at, the
 /// change it was last different after, and its entries.
 struct Contained {
@@ -209,6 +213,52 @@ impl LiveDir {
             copy: LiveCopy::written_back(settings, registry, live, tree),
             containers: Mutex::default(),
         })
+    }
+
+    /// Whoever asks which groups a person is in decides something by the
+    /// answer: the operation is refused at its end where the person has been
+    /// taken out of one by then (`unit::provided()`). `found` is
+    /// [`groups_of_user`]'s.
+    fn act_while_member(&self, realm_id: &str, found: &Json) {
+        if !sts_core::unit::inside() {
+            return;
+        }
+        let key_of = |dn: &Json| normalize_dn(dn.as_str());
+        let person = key_of(&found["dn"]);
+        for group in found["groups"].as_array().into_iter().flatten() {
+            let names = [&found["dn"], &found["key"]];
+            let names: Vec<String> = names
+                .into_iter()
+                .filter_map(Json::as_str)
+                .map(str::to_lowercase)
+                .collect();
+            let of = key_of(&group["dn"]);
+            if of != person {
+                self.act_while_listed(realm_id, &of, MEMBERS, names);
+            }
+        }
+    }
+
+    /// Whoever acts by being listed in an entry acts while it lists them.
+    /// Where it does not now, by one of these names, nothing is asked: they
+    /// are let in by something else.
+    fn act_while_listed(
+        &self,
+        realm_id: &str,
+        key: &str,
+        attributes: &'static [&'static str],
+        names: Vec<String>,
+    ) {
+        let what = names.join(" ");
+        let listed = move |e: Option<&StoredEntry>| {
+            attributes.iter().any(|a| {
+                let held = e.and_then(|e| e.attributes.get(*a));
+                let mut held = held.into_iter().flatten();
+                held.any(|v| names.contains(&v.to_lowercase()))
+            })
+        };
+        let live = &self.copy.live;
+        live.stops(realm_id, key, &what, move |e| !listed(e));
     }
 
     /// The copy itself, for a test of what is written back from it.
@@ -344,7 +394,6 @@ impl LiveDir {
         realm_id: &str,
         ou: &str,
     ) -> Option<(Option<u64>, Arc<Vec<sts_directory::Entry>>)> {
-        use sts_ldap::service_dn::normalize_dn;
         let seen = self.copy.seen();
         // One look at the tree: between two of them it may be changed over
         // to another operation's.
@@ -520,7 +569,9 @@ impl rp::RosterDirectory for Roster {
         })
     }
     fn groups_of_user(&self, name: &str) -> Json {
-        self.dir.with(|t| groups_of_user(t, self.r(t), name))
+        let found = self.dir.with(|t| groups_of_user(t, self.r(t), name));
+        self.dir.act_while_member(&self.realm, &found);
+        found
     }
 }
 
@@ -530,6 +581,13 @@ impl rp::RosterDirectory for Roster {
 pub(crate) struct RoleDir(Arc<LiveDir>, Arc<Settings>);
 
 impl rp::RoleDirectory for RoleDir {
+    fn act_while_listed(&self, dn: &str, names: &[String]) {
+        let names = names.iter().map(|n| n.to_lowercase()).collect();
+        let key = normalize_dn(Some(dn));
+        let here = realm::current_id();
+        let listed = &["rolememberuser", "rolememberapplication"];
+        self.0.act_while_listed(&here, &key, listed, names);
+    }
     fn all_roles(&self) -> Vec<Json> {
         self.0.with(|t| {
             let Some(r) = LiveDir::realm_index(t, &realm::current_id()) else {
@@ -690,7 +748,9 @@ impl rp::RoleDirectory for RoleDir {
             let Some(r) = LiveDir::realm_index(t, &realm::current_id()) else {
                 return Vec::new();
             };
-            groups_of_user(t, r, name)["groups"]
+            let found = groups_of_user(t, r, name);
+            self.0.act_while_member(&realm::current_id(), &found);
+            found["groups"]
                 .as_array()
                 .map(|g| {
                     g.iter()
@@ -1953,7 +2013,13 @@ impl GatePorts for Gate {
         })
     }
     fn revoked(&self, realm_id: &str, jti: &str) -> bool {
-        self.in_realm(realm_id, || self.tokens.is_revoked(jti))
+        self.in_realm(realm_id, || {
+            let revoked = self.tokens.is_revoked(jti);
+            if !revoked {
+                self.tokens.act_while_not_revoked(jti);
+            }
+            revoked
+        })
     }
     fn disabled(&self, realm_id: &str, sub: &str) -> bool {
         self.in_realm(realm_id, || self.credentials.account_disabled(sub))
@@ -1965,12 +2031,17 @@ impl GatePorts for Gate {
                 .get(realm_id, jti)
                 .and_then(|row| row["sessionId"].as_str().map(str::to_string))
                 .unwrap_or_default();
-            !sid.is_empty()
-                && !sts_oauth::token_endpoint::GrantSessions::ended(
-                    self.sessions.as_ref(),
-                    &sid,
-                )
-                .is_empty()
+            if sid.is_empty() {
+                return false;
+            }
+            let why = sts_oauth::token_endpoint::GrantSessions::ended(
+                self.sessions.as_ref(),
+                &sid,
+            );
+            if why.is_empty() {
+                self.sessions.act_while_live(&sid);
+            }
+            !why.is_empty()
         })
     }
     fn client_method(&self, realm_id: &str, client: &str) -> String {

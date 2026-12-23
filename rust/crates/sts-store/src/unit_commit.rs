@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use indexmap::IndexMap;
 use serde_json::{Map, Value as Json};
-use sts_core::cells::{check, publish, Kind, Part, Staged};
+use sts_core::cells::{publish, Kind, Part, Staged};
 use sts_core::realm::DEFAULT_ID;
 use sts_core::unit::{tell_overtaken, Committer, Later, Refusal, Work};
 use tokio::sync::oneshot;
@@ -170,7 +170,7 @@ impl Persistence {
         while !waiting.is_empty() {
             let Some(driver) = self.driver_writing() else {
                 for one in waiting {
-                    let done = check(&one.work.parts).map_err(Refusal::from);
+                    let done = one.work.check();
                     if done.is_ok() {
                         self.publish_unit(&one.work);
                     }
@@ -198,11 +198,13 @@ impl Persistence {
             let mut group: Vec<(Waiting, Prepared)> = Vec::new();
             let mut next: Vec<Waiting> = Vec::new();
             for one in waiting {
-                if one.work.parts.iter().any(|p| {
-                    p.touched()
-                        .iter()
-                        .any(|k| written.contains(&(p.over(), k.clone())))
-                }) {
+                let asks = |at: &(usize, String)| written.contains(at);
+                if one.work.provided.iter().any(|(at, _)| asks(at))
+                    || one.work.parts.iter().any(|p| {
+                        let mut all = p.touched().into_iter();
+                        all.any(|k| asks(&(p.over(), k)))
+                    })
+                {
                     next.push(one);
                     continue;
                 }
@@ -298,7 +300,7 @@ impl Persistence {
         minted: Option<&Minted>,
         keys: &Arc<DataKeys>,
     ) -> Result<Prepared, Refusal> {
-        check(&work.parts)?;
+        work.check()?;
         let mut out = Prepared::default();
         for part in &work.parts {
             let realm = &part.place().realm;

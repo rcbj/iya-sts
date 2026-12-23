@@ -71,6 +71,12 @@ impl Settle<StoredEntry> for EntryRule {
             Outcome::Theirs | Outcome::Deleted => Settled::Theirs,
         }
     }
+
+    // An operation that signed somebody in has written to their entry, and
+    // asks whether they may act. A lock set meanwhile is in the answer.
+    fn shows_others(&self) -> bool {
+        true
+    }
 }
 
 /// The writes, as a reader that keeps a copy asks for them.
@@ -273,6 +279,36 @@ impl MemoryDirectory {
     // Hot path (every entry an index files): no span.
     pub fn committed_row(&self, realm: &str, key: &str) -> Row<StoredEntry> {
         self.rows(realm).get(key)
+    }
+
+    /// WHETHER SOMEBODY MAY ACT, by a test of one entry (`None` for one that
+    /// is not there) that says what would stop them. A refusal that is
+    /// committed is always in the answer, whatever the unit wrote to the
+    /// entry; and where the answer is that nothing stops them, the unit is
+    /// refused if by its end something does ([`unit::provided`]).
+    // Hot path (every question about an account): no span.
+    pub fn stops(
+        &self,
+        realm: &str,
+        key: &str,
+        what: &str,
+        test: impl Fn(Option<&StoredEntry>) -> bool + Send + Sync + 'static,
+    ) -> bool {
+        if test(self.row(realm, key).as_deref()) {
+            return true;
+        }
+        if unit::inside() {
+            let rows = self.rows(realm);
+            // Stopped already, and lifted by this unit itself.
+            if !test(rows.get(key).as_deref()) {
+                let at = (Arc::as_ptr(&rows) as usize, key.to_string());
+                let named = key.to_string();
+                unit::provided(at, what, move || {
+                    !test(rows.get(&named).as_deref())
+                });
+            }
+        }
+        false
     }
 
     /// Every entry of a realm as it is committed ([`Self::committed_row`]).
