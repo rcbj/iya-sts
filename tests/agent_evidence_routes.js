@@ -48,13 +48,17 @@ const TEXT_CODE = 'STS-AGENT-0271';
 const SPENT = 'STS-AGENT-0272';
 const WRITE_CODE = 'STS-AGENT-0071';
 
-const REALM = 'evidence-routes';
-const DN = 'uid=ada-evidence,ou=users,dc=example';
+const ACTOR_CODE = 'STS-AGENT-0270';
 const TEXT = 'SUBMIT-TEXT-THE-PERSON-WROTE';
 const STORED = 'OFFER-TEXT-MUST-NOT-BE-STORED';
 const MAILBOX = 'ada-evidence@example.test';
 const DIGEST = nodeCrypto.createHash('sha256')
   .update('workload-evidence-door', 'utf8').digest('hex');
+
+// Made by `people()`, before a case runs.
+const made = {
+  owner: '', operator: '', sponsor: '', stranger: '', dn: '', agent: ''
+};
 
 function codeOf(res) {
   log.debug('Entering codeOf().');
@@ -94,6 +98,15 @@ function response() {
     }
   };
   log.debug('Leaving response().');
+  return res;
+}
+
+function asCaller(name, scopes, more) {
+  log.debug('Entering asCaller().');
+  const res = response();
+  res.locals.apiCaller = Object.assign({ name: name, kind: 'person',
+    realm: 'default', scopes: scopes }, more || {});
+  log.debug('Leaving asCaller().');
   return res;
 }
 
@@ -167,11 +180,9 @@ function routesReady(t) {
 function fields(over) {
   log.debug('Entering fields().');
   const out = Object.assign({
-    agentId: 'agent-evidence-door',
+    agentId: made.agent,
     digest: DIGEST,
-    addresseeDn: DN,
-    addresseeRole: 'owner',
-    realm: REALM
+    addresseeDn: made.owner
   }, over || {});
   log.debug('Leaving fields().');
   return out;
@@ -227,7 +238,6 @@ function address(t) {
   log.debug('Entering address().');
   const res = response();
   const work = post(OFFER, fields({
-    agentId: 'agent-evidence-address',
     address: MAILBOX,
     email: MAILBOX
   }), res).then(function () {
@@ -253,9 +263,7 @@ function revealed(t) {
   const offered = response();
   const once = response();
   const again = response();
-  const work = post(OFFER, fields({
-    agentId: 'agent-evidence-reveal'
-  }), offered).then(function () {
+  const work = post(OFFER, fields(), offered).then(function () {
     const body = jsonOf(offered);
     const id = body && body.offerId;
     t.check(offered.statusCode === 200 && body && body.ok === true &&
@@ -310,13 +318,11 @@ function submitted(t) {
   log.debug('Entering submitted().');
   const offered = response();
   const once = response();
-  const missing = response();
-  const done = response();
-  const again = response();
+  const missing = asCaller(made.owner, ['admin:write']);
+  const done = asCaller(made.owner, ['admin:write']);
+  const again = asCaller(made.owner, ['admin:write']);
   let token = '';
-  const work = post(OFFER, fields({
-    agentId: 'agent-evidence-submit'
-  }), offered).then(function () {
+  const work = post(OFFER, fields(), offered).then(function () {
     const body = jsonOf(offered);
     const id = body && body.offerId;
     t.check(offered.statusCode === 200 && body && body.ok === true &&
@@ -342,8 +348,7 @@ function submitted(t) {
     return post(SUBMIT, {
       token: token,
       digest: DIGEST,
-      attestation: STORED,
-      actorDn: DN
+      attestation: STORED
     }, missing);
   }).then(function (step) {
     if (step === null) {
@@ -359,8 +364,7 @@ function submitted(t) {
       'status=' + missing.statusCode + ' echoed=' + back);
     return post(SUBMIT, {
       token: token,
-      text: TEXT,
-      actorDn: DN
+      text: TEXT
     }, done);
   }).then(function (step) {
     if (step === null) {
@@ -376,8 +380,7 @@ function submitted(t) {
       'status=' + done.statusCode + ' echoed=' + back);
     return post(SUBMIT, {
       token: token,
-      text: TEXT,
-      actorDn: DN
+      text: TEXT
     }, again);
   }).then(function (step) {
     if (step === null) {
@@ -400,20 +403,9 @@ function submitted(t) {
 
 function scopeList(t) {
   log.debug('Entering scopeList().');
-  const stranger = response();
-  stranger.locals.apiCaller = {
-    name: 'not-an-owner',
-    kind: 'person',
-    scopes: ['admin:read']
-  };
-  const writer = response();
-  writer.locals.apiCaller = {
-    name: 'not-an-owner',
-    kind: 'person',
-    scopes: ['admin:write']
-  };
+  const stranger = asCaller(made.stranger, ['admin:read']);
+  const writer = asCaller(made.stranger, ['admin:write']);
   const work = post(OFFER, fields({
-    agentId: 'agent-evidence-stranger',
     addresseeRole: 'operator'
   }), stranger).then(function () {
     const body = jsonOf(stranger);
@@ -423,9 +415,7 @@ function scopeList(t) {
       uncached(stranger),
       'a scope list without admin:write is 403 for a stranger',
       'status=' + stranger.statusCode);
-    return post(OFFER, fields({
-      agentId: 'agent-evidence-writer'
-    }), writer);
+    return post(OFFER, fields(), writer);
   }).then(function () {
     const body = jsonOf(writer);
     t.check(writer.statusCode !== 403 && writer.statusCode === 200 &&
@@ -452,9 +442,7 @@ function bearer(t) {
   }
   const read = response();
   const garbage = response();
-  const work = post(OFFER, fields({
-    agentId: 'agent-evidence-bearer'
-  }), read, {
+  const work = post(OFFER, fields(), read, {
     authorization: 'Bearer ' + weak
   }).then(function () {
     const body = jsonOf(read);
@@ -464,9 +452,7 @@ function bearer(t) {
       uncached(read),
       'a bearer token without admin:write is 403',
       'status=' + read.statusCode);
-    return post(OFFER, fields({
-      agentId: 'agent-evidence-garbage'
-    }), garbage, {
+    return post(OFFER, fields(), garbage, {
       authorization: 'Bearer not-a-token'
     });
   }).then(function () {
@@ -495,97 +481,121 @@ function userOf(ldap, name, given) {
   return made;
 }
 
-function heldOffer(id, res) {
-  log.debug('Entering heldOffer().');
-  const work = post(OFFER, fields({ agentId: id }), res);
-  log.debug('Leaving heldOffer().');
-  return work;
-}
-
-function holders(t) {
-  log.debug('Entering holders().');
-  let ldap = null;
-  let agents = null;
-  try {
-    ldap = require('../ldap/ldap_server');
-    agents = require('../common/agents');
-  } catch (e) {
-    // The directory is the register the door asks. Without it the
-    // owner exception cannot be shown, and the check fails closed.
-    log.debug('Caught in holders(): ' + ((e && e.message) || e));
-    t.check(false, 'the directory loaded',
-      String((e && e.message) || e));
-    log.debug('Leaving holders().');
-    return Promise.resolve();
-  }
+// The owner, the sponsor and the operator of one agent, and somebody
+// who is none of them.
+function people(t) {
+  log.debug('Entering people().');
+  const ldap = require('../ldap/ldap_server');
+  const agents = require('../common/agents');
   const stamp = nodeCrypto.randomBytes(3).toString('hex');
-  const owner = 'ev-own-' + stamp;
-  const sponsor = 'ev-spon-' + stamp;
-  const operator = 'ev-op-' + stamp;
-  const madeOwner = userOf(ldap, owner, 'Own');
-  const madeSponsor = userOf(ldap, sponsor, 'Sponsor');
-  const madeOperator = userOf(ldap, operator, 'Operator');
-  if (!madeOwner || madeOwner.ok === false ||
-      !madeSponsor || madeSponsor.ok === false ||
-      !madeOperator || madeOperator.ok === false) {
-    t.check(false, 'the owner, sponsor and operator exist',
-      'owner=' + (madeOwner && madeOwner.ok));
-    log.debug('Leaving holders(). No people.');
-    return Promise.resolve();
-  }
+  ['owner', 'sponsor', 'operator', 'stranger'].forEach(function (what) {
+    made[what] = 'ev-' + what + '-' + stamp;
+    const created = userOf(ldap, made[what], what);
+    t.check(!!created && created.ok !== false,
+      'the ' + what + ' exists', JSON.stringify(created &&
+        created.errors));
+  });
   const created = agents.act('create', {
-    owner: owner,
-    sponsor: sponsor,
-    operators: [operator],
+    owner: made.owner,
+    sponsor: made.sponsor,
+    operators: [made.operator],
     purpose: 'evidence door ' + stamp
   }, 'the-admin');
-  const id = created && created.agent && created.agent.id;
-  if (!created || created.ok !== true || !id) {
-    t.check(false, 'the agent was registered for its owner',
-      'ok=' + (created && created.ok));
-    log.debug('Leaving holders(). Not registered.');
-    return Promise.resolve();
+  made.agent = String((created && created.agent && created.agent.id) ||
+    '');
+  made.dn = String(agents.person(made.owner).dn || '');
+  t.check(!!made.agent && !!made.dn, 'the agent is registered',
+    JSON.stringify(created && created.errors));
+  log.debug('Leaving people().');
+  return !!made.agent && !!made.dn;
+}
+
+async function holders(t) {
+  log.debug('Entering holders().');
+  for (const what of ['owner', 'operator']) {
+    const res = asCaller(made[what], ['admin:read']);
+    await post(OFFER, fields(), res);
+    const body = jsonOf(res);
+    t.check(res.statusCode === 200 && body && body.ok === true &&
+      clean(res.body) && uncached(res),
+      'the ' + what + ' offers without admin:write',
+      'status=' + res.statusCode);
   }
-  const ownerRes = response();
-  ownerRes.locals.apiCaller = {
-    name: owner, kind: 'person', scopes: ['admin:read']
+  const barred = [
+    ['the sponsor', asCaller(made.sponsor, ['admin:read'])],
+    ['the owner\'s name in another realm', asCaller(made.owner,
+      ['admin:read'], { realm: 'elsewhere' })],
+    ['an application with the owner\'s name', asCaller(made.owner,
+      ['admin:read'], { kind: 'application' })]
+  ];
+  for (const [who, res] of barred) {
+    await post(OFFER, fields(), res);
+    const body = jsonOf(res);
+    t.check(res.statusCode === 403 && body && body.ok === false &&
+      sentence(body) === NEEDS_WRITE && codeOf(res) === WRITE_CODE &&
+      clean(res.body) && uncached(res),
+      who + ' is not an owner or an operator',
+      'status=' + res.statusCode);
+  }
+  log.debug('Leaving holders().');
+}
+
+// What the body used to be believed about.
+async function derived(t) {
+  log.debug('Entering derived().');
+  const admin = function () {
+    return asCaller(made.stranger, ['admin:write']);
   };
-  const opRes = response();
-  opRes.locals.apiCaller = {
-    name: operator, kind: 'person', scopes: ['admin:read']
-  };
-  const sponsorRes = response();
-  sponsorRes.locals.apiCaller = {
-    name: sponsor, kind: 'person', scopes: ['admin:read']
-  };
-  const work = heldOffer(id, ownerRes).then(function () {
-    const body = jsonOf(ownerRes);
-    t.check(ownerRes.statusCode !== 403 &&
-      ownerRes.statusCode === 200 && body && body.ok === true &&
-      clean(ownerRes.body) && uncached(ownerRes),
-      'the owner offers without admin:write',
-      'status=' + ownerRes.statusCode);
-    return heldOffer(id, opRes);
-  }).then(function () {
-    const body = jsonOf(opRes);
-    t.check(opRes.statusCode !== 403 && opRes.statusCode === 200 &&
-      body && body.ok === true && clean(opRes.body) &&
-      uncached(opRes),
-      'an operator offers without admin:write',
-      'status=' + opRes.statusCode);
-    return heldOffer(id, sponsorRes);
-  }).then(function () {
-    const body = jsonOf(sponsorRes);
-    t.check(sponsorRes.statusCode === 403 && body &&
-      body.ok === false && sentence(body) === NEEDS_WRITE &&
-      codeOf(sponsorRes) === WRITE_CODE &&
-      clean(sponsorRes.body) && uncached(sponsorRes),
-      'the sponsor is not an owner or an operator',
-      'status=' + sponsorRes.statusCode);
-    log.debug('Leaving holders().');
-  });
-  log.debug('Leaving holders(). Pending.');
-  return work;
+  const cases = [
+    ['a stranger the body calls an owner is not mailed a link',
+      { addresseeDn: made.stranger, addresseeRole: 'owner' },
+      'STS-AGENT-0263'],
+    ['the sponsor the body calls an operator is not either',
+      { addresseeDn: made.sponsor, addresseeRole: 'operator' },
+      'STS-AGENT-0263'],
+    ['an addressee the directory does not hold is refused',
+      { addresseeDn: 'ev-nobody' }, 'STS-AGENT-0312'],
+    ['an agent the register does not hold is refused',
+      { agentId: 'no-such-agent' }, 'STS-AGENT-0314']
+  ];
+  for (const [what, over, code] of cases) {
+    const res = admin();
+    await post(OFFER, fields(over), res);
+    const body = jsonOf(res);
+    t.check(res.statusCode === 400 && body && body.ok === false &&
+      codeOf(res) === code && clean(res.body) && uncached(res),
+      what, 'status=' + res.statusCode + ' code=' + codeOf(res));
+  }
+  const offered = admin();
+  await post(OFFER, fields({ realm: 'elsewhere',
+    addresseeRole: 'administrator' }), offered);
+  const revealed = admin();
+  await post(REVEAL, { offerId: (jsonOf(offered) || {}).offerId },
+    revealed);
+  const token = (jsonOf(revealed) || {}).token;
+  t.check(!!token, 'a link to forge an answer to is offered',
+    'status=' + revealed.statusCode);
+  const forged = [
+    ['an administrator who names the addressee is not the addressee',
+      admin()],
+    ['a request with no token is nobody', response()]
+  ];
+  for (const [what, res] of forged) {
+    await post(SUBMIT, { token: token, text: TEXT, actorDn: made.dn },
+      res);
+    t.check(res.statusCode === 400 && codeOf(res) === ACTOR_CODE &&
+      clean(res.body), what,
+      'status=' + res.statusCode + ' code=' + codeOf(res));
+  }
+  const owner = asCaller(made.owner, ['admin:read']);
+  await post(SUBMIT, { token: token, text: TEXT }, owner);
+  const body = jsonOf(owner);
+  t.check(owner.statusCode === 200 && body && body.ok === true &&
+    body.addresseeRole === 'owner' && body.addresseeDn === made.dn &&
+    body.realm === 'default',
+    'the owner submits, and the role and the realm are the server\'s',
+    owner.body);
+  log.debug('Leaving derived().');
 }
 
 function readOnly(t) {
@@ -603,13 +613,11 @@ function readOnly(t) {
   const refusedReveal = response();
   const refusedSubmit = response();
   const once = response();
-  const done = response();
+  const done = asCaller(made.owner, ['admin:write']);
   let id = '';
   let token = '';
   const headers = { authorization: 'Bearer ' + weak };
-  const work = post(OFFER, fields({
-    agentId: 'agent-evidence-read'
-  }), offered).then(function () {
+  const work = post(OFFER, fields(), offered).then(function () {
     const body = jsonOf(offered);
     id = body && body.offerId ? String(body.offerId) : '';
     t.check(offered.statusCode === 200 && body && body.ok === true &&
@@ -636,8 +644,7 @@ function readOnly(t) {
     return post(SUBMIT, {
       offerId: id,
       token: 'not-the-link',
-      text: TEXT,
-      actorDn: DN
+      text: TEXT
     }, refusedSubmit, headers);
   }).then(function (step) {
     if (step === null) {
@@ -669,8 +676,7 @@ function readOnly(t) {
     }
     return post(SUBMIT, {
       token: token,
-      text: TEXT,
-      actorDn: DN
+      text: TEXT
     }, done);
   }).then(function (step) {
     if (step === null) {
@@ -684,7 +690,7 @@ function readOnly(t) {
       body.text === TEXT && body.digest === DIGEST &&
       clean(done.body) && back === false && spent === false &&
       uncached(done),
-      'no token still submits that offer once',
+      'and the addressee still submits it once',
       'status=' + done.statusCode + ' echoed=' + back);
     log.debug('Leaving readOnly().');
   });
@@ -696,6 +702,10 @@ function run(t) {
   log.debug('Entering run().');
   if (!routesReady(t)) {
     log.debug('Leaving run(). No routes.');
+    return Promise.resolve();
+  }
+  if (!people(t)) {
+    log.debug('Leaving run(). Nobody.');
     return Promise.resolve();
   }
   // An offer whose mail was not queued is refused and dropped, and this
@@ -719,6 +729,8 @@ function run(t) {
     return readOnly(t);
   }).then(function () {
     return holders(t);
+  }).then(function () {
+    return derived(t);
   }).then(function () {
     t.check(sent.length > 0 && sent.every(function (req) {
       return !!req.username && req.username.indexOf('@') < 0 &&

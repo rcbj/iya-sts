@@ -7,39 +7,40 @@
 //
 // ---------------------------------------------------------------------------
 // `/admin-api/agent-evidence` (#3028, section 18): the HTTP door in
-// front of the workload-evidence link. It does not send mail. Mailpit
-// and SMTP stay out. The link module stores the hash, sets the
-// fifteen-minute expiry, and spends the claim.
+// front of the workload-evidence link. The link module stores the
+// hash, sets the fifteen-minute expiry, mails the link, and spends
+// the claim.
 //
-//   * `POST /admin-api/agent-evidence/offer` — one link. The body is
-//     the module's offer. An address field is passed through, and the
-//     module refuses it: this door does not read one. The caller is
-//     put on the offer. The module does not store it.
-//   * `POST /admin-api/agent-evidence/reveal` — the raw token, once.
-//     The write check runs first. The offer id is not admission, and
-//     a refusal does not ask the module, so the token stays. The
-//     second call is the module's refusal. The token is not logged.
-//   * `POST /admin-api/agent-evidence/submit` — the person's text.
-//     The same check runs first, and a refusal does not spend the
-//     claim. `text` is only the field they sent. A digest the offer
-//     stored is not copied into it. The spend is the module's claim.
-//     A second submit is the module's refusal.
+//   * `POST /admin-api/agent-evidence/offer` — one link, to a person
+//     who owns or operates the agent, or administers the realm. An
+//     address field is passed through, and the module refuses it.
+//   * `POST /admin-api/agent-evidence/reveal` — a token for the link,
+//     once. The second call is the module's refusal. The token is not
+//     logged.
+//   * `POST /admin-api/agent-evidence/submit` — the person's text,
+//     from the person the link was sent to. A digest the offer stored
+//     is not copied into it. A second submit is the module's refusal.
 //
-// A presented token with admin:write is an administrator. A presented
-// token without it is admitted only when that subject is the named
-// agent's owner or an operator, which is the register's own check, the
-// same one the agent door uses. The link module's role check is the
-// addressee (owner, operator, or administrator) and does not know the
-// caller. No Authorization header, and no scope list from the gate, is
-// development's open API and is not an administrator. Offer, reveal
-// and submit all ask it before the link module. A refusal has already
-// answered, and the module is not called, so a reveal does not hand
-// out the token and a submit does not spend the claim.
+// THREE FACTS ARE THE SERVER'S, AND THE BODY CANNOT STATE THEM.
+//   * The addressee's role. `addresseeRole` on the body used to be
+//     believed, so a link could go to anybody called an owner. It is
+//     read from the agent's register entry and the realm's roster.
+//   * The person submitting. `actorDn` on the body used to be believed,
+//     so whoever held the token could answer as the addressee. It is
+//     the token's subject, and a request with no token is nobody.
+//   * The agent a link is about. Reveal and submit used to admit the
+//     owner of whichever agent the BODY named. They ask about the
+//     agent the link was offered for.
+// The realm is the ambient one.
 //
-// THIS MODULE IS NOT MOUNTED. It is not required from
-// `common/protocol_stack.ts` or spread into `mgmt-api/admin_api.ts`.
-// `ROUTES` is the table a later registration can spread. Loading this
-// file registers nothing.
+// A presented token with admin:write is admitted. One without it is
+// admitted only when its subject is the agent's owner or an operator.
+// No Authorization header, and no scope list from the gate, is
+// development's open API. A refusal has already answered, and the
+// module is not called, so nothing is spent.
+//
+// `admin_api.ts` spreads `ROUTES` behind the management API's gate.
+// Loading this file registers nothing.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
@@ -47,6 +48,7 @@ import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import realms = require('../common/realms');
 import HttpStatus = require('../common/http_status');
+import AgentCaller = require('./agent_caller');
 
 type Json = any;
 
@@ -60,6 +62,8 @@ interface AgentEvidenceApiDeps {
   // module loads would ask for them before a test had installed one.
   loadMail(): Json;
   loadAgents(): Json;
+  // The realm's administrators, by role.
+  loadRoster(): Json;
 }
 
 interface Admitted {
@@ -68,6 +72,13 @@ interface Admitted {
 }
 
 const NEEDS_WRITE = 'This operation needs admin:write.';
+
+const NO_AGENT = 'No such agent.';
+
+const NO_PERSON = 'No such user.';
+
+const UNRELATED = 'The link goes to the owner, an operator, or an ' +
+  'administrator.';
 
 const UNCONFIRMED = 'The workload-evidence link could not be ' +
   'confirmed unused.';
@@ -79,7 +90,7 @@ const REVEAL_PATH = '/admin-api/agent-evidence/reveal';
 const SUBMIT_PATH = '/admin-api/agent-evidence/submit';
 
 /**
- * The `/admin-api/agent-evidence` operations. Not mounted.
+ * The `/admin-api/agent-evidence` operations.
  */
 class AgentEvidenceApi {
   /**
@@ -112,6 +123,9 @@ class AgentEvidenceApi {
       },
       loadAgents: function (): Json {
         return require('../common/agents');
+      },
+      loadRoster: function (): Json {
+        return require('../admin-ui/admin_rbac');
       }
     };
   }
@@ -230,16 +244,16 @@ class AgentEvidenceApi {
    * The token is not written to the log.
    *
    * @param token - the compact token
-   * @returns the claims, or null
+   * @returns the claims and the realm whose key signed them, or null
    */
-  verifiedClaims(token: string): Json | null {
+  verifiedClaims(token: string): { claims: Json, realm: string } | null {
     const { log, verifyOwnJws, realms: realmTable } = this.deps;
     log.debug("Entering AgentEvidenceApi.verifiedClaims().");
     try {
       const claims = verifyOwnJws(token);
       log.debug("Leaving AgentEvidenceApi.verifiedClaims(). " +
         "This realm.");
-      return claims;
+      return { claims: claims, realm: String(realmTable.currentId()) };
     } catch (e) {
       // The ambient key did not verify it. The default realm's key
       // is a different signature, not a second error to the caller.
@@ -253,7 +267,7 @@ class AgentEvidenceApi {
         });
       log.debug("Leaving AgentEvidenceApi.verifiedClaims(). " +
         "The default realm.");
-      return claims;
+      return { claims: claims, realm: realmTable.DEFAULT_ID };
     } catch (e) {
       // Neither key verified it. The act is refused, not retried.
       log.debug("Caught in AgentEvidenceApi.verifiedClaims(): " +
@@ -264,169 +278,121 @@ class AgentEvidenceApi {
   }
 
   /**
-   * The actor the link is offered to see. Claims this door verified
-   * are the caller. The gate's caller is used when the gate already
-   * verified the token, and when development presented none.
-   * `administrator` is admin:write, not the addressee role.
+   * The caller a verified token names, in the shape the gate's is.
    *
-   * @param caller - the gate's caller
-   * @param claims - the claims this door verified, or null
-   * @param administrator - whether the token carries admin:write
-   * @returns the caller passed to the link module
+   * @param claims - the claims this door verified
+   * @param realm - the realm whose key signed the token
+   * @returns `{ name, kind, realm, scopes }`
    */
-  actorOf(caller: Json, claims: Json | null,
-      administrator: boolean): Json {
+  callerOf(claims: Json, realm: string): Json {
     const { log } = this.deps;
-    log.debug("Entering AgentEvidenceApi.actorOf().");
-    const admin = administrator === true;
-    if (claims) {
-      const clientId = String(claims.client_id || '').trim()
-        .slice(0, 256);
-      const sub = String(claims.sub || '').trim().slice(0, 256);
-      const username = String(claims.username || '').trim();
-      const application = sub === clientId ||
-        sub.indexOf('urn:sts:client:') === 0;
-      const actor = {
-        name: (username || clientId).slice(0, 256),
-        kind: application ? 'application' : 'person',
-        sub: sub,
-        clientId: clientId,
-        administrator: admin
-      };
-      log.debug("Leaving AgentEvidenceApi.actorOf(). From the token.");
-      return actor;
-    }
-    const actor = {
-      name: String((caller && caller.name) || ''),
-      kind: String((caller && caller.kind) || ''),
-      sub: String((caller && caller.sub) || ''),
-      clientId: String((caller && caller.clientId) || ''),
-      administrator: admin
+    log.debug("Entering AgentEvidenceApi.callerOf().");
+    const clientId = String(claims.client_id || '').trim();
+    const sub = String(claims.sub || '').trim();
+    const username = String(claims.username || '').trim();
+    const application = !username || sub === clientId ||
+      sub.indexOf('urn:sts:client:') === 0;
+    const caller = {
+      name: (username || clientId).slice(0, 256),
+      kind: application ? 'application' : 'person',
+      realm: realm,
+      scopes: String(claims.scope || '').split(/\s+/).filter(Boolean)
     };
-    log.debug("Leaving AgentEvidenceApi.actorOf(). From the caller.");
-    return actor;
+    log.debug("Leaving AgentEvidenceApi.callerOf().");
+    return caller;
   }
 
   /**
-   * Whether the subject holds this agent, as owner or operator.
+   * What a person is to an agent: its owner, one of its operators, or
+   * an administrator of the realm by membership.
    *
-   * The register answers. A missing id, a long id, a subject that is
-   * not a person, and a register that cannot be read are not. The
-   * answer fails closed. The link module does not make this check:
-   * its role is who the link is for.
-   *
-   * @param name - the token's subject
-   * @param body - the offer body
-   * @returns whether that person holds the named agent
+   * @param dn - the person's DN, or ''
+   * @param agent - the agent's register entry
+   * @returns `owner`, `operator`, `administrator`, or ''
    */
-  holds(name: string, body: Json): boolean {
+  roleOf(dn: string, agent: Json): string {
     const { log } = this.deps;
-    log.debug("Entering AgentEvidenceApi.holds().");
-    const who = String(name || '').trim();
-    if (!who || who.length > 128) {
-      log.debug("Leaving AgentEvidenceApi.holds(). No.");
-      return false;
-    }
-    const id = String((body && (body.agentId || body.id ||
-      body.agent)) || '').trim();
-    if (!id || id.length > 128) {
-      log.debug("Leaving AgentEvidenceApi.holds(). No id.");
-      return false;
-    }
-    try {
-      const register = this.deps.loadAgents();
-      const view = register.list({ agent: id });
-      if (!view || view.kind !== 'one' || !view.agent) {
-        log.debug("Leaving AgentEvidenceApi.holds(). Missing.");
-        return false;
+    log.debug("Entering AgentEvidenceApi.roleOf().");
+    let role = '';
+    if (dn && agent) {
+      const key = dn.toLowerCase();
+      const same = function (one: Json): boolean {
+        return String(one || '').toLowerCase() === key;
+      };
+      if (same(agent.owner)) {
+        role = 'owner';
+      } else if ((agent.operators || []).some(same)) {
+        role = 'operator';
+      } else {
+        const held = this.deps.loadRoster().rolesOf(dn);
+        // `open` is development's unclaimed console, which gives every
+        // signed-in person every role. That is not an administrator.
+        role = held && held.write === true && held.open !== true
+          ? 'administrator' : '';
       }
-      const found = register.person(who);
-      if (!found || found.kind !== 'person' || !found.dn) {
-        log.debug("Leaving AgentEvidenceApi.holds(). Not a person.");
-        return false;
-      }
-      const agent = view.agent;
-      const operators = Array.isArray(agent.operators) ?
-        agent.operators : [];
-      const yes = found.dn === agent.owner ||
-        operators.indexOf(found.dn) >= 0;
-      log.debug("Leaving AgentEvidenceApi.holds(). " + yes);
-      return yes;
-    } catch (e) {
-      // An unreadable register is not a grant. The offer is refused.
-      log.debug("Caught in AgentEvidenceApi.holds(): " +
-        ((e && (e as Error).message) || e));
-      log.debug("Leaving AgentEvidenceApi.holds(). Unreadable.");
-      return false;
     }
+    log.debug("Leaving AgentEvidenceApi.roleOf(). " + role);
+    return role;
   }
 
   /**
-   * Whether this offer may proceed, and the caller to pass.
+   * One agent of this realm's register, or null.
    *
-   * admin:write is an administrator, before the owner is considered.
-   * A token without it is admitted only when the subject is the
-   * owner or an operator of the named agent. No list and no token is
-   * development's open API, and is not an administrator. The response
-   * is already sent when this returns false.
+   * @param agentId - the id the register assigned
+   * @returns the entry, or null
+   */
+  agentOf(agentId: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentEvidenceApi.agentOf().");
+    const id = typeof agentId === 'string' ? agentId.trim() : '';
+    let agent: Json = null;
+    if (id && id.length <= 128) {
+      const view = this.deps.loadAgents().list({ agent: id });
+      agent = view && view.kind === 'one' && view.agent ? view.agent
+        : null;
+    }
+    log.debug("Leaving AgentEvidenceApi.agentOf().");
+    return agent;
+  }
+
+  /**
+   * Whether this act on this agent's evidence may proceed, and who
+   * asks. The response is already sent when `ok` is false.
    *
    * @param req - the request
    * @param res - the response
-   * @param body - the offer body
-   * @returns whether to offer, and the caller when it may
+   * @param agent - the agent, or null when there is none
+   * @returns whether to proceed, and the caller when it may
    */
-  writeAdmitted(req: Json, res: Json, body: Json): Admitted {
+  writeAdmitted(req: Json, res: Json, agent: Json): Admitted {
     const { log } = this.deps;
     log.debug("Entering AgentEvidenceApi.writeAdmitted().");
-    const caller = res.locals && res.locals.apiCaller;
-    const none: Admitted = { ok: false, caller: null };
-    if (caller && Array.isArray(caller.scopes)) {
-      if (caller.scopes.indexOf('admin:write') >= 0) {
-        const actor = this.actorOf(caller, null, true);
-        log.debug("Leaving AgentEvidenceApi.writeAdmitted(). " +
-          "The gate's token.");
-        return { ok: true, caller: actor };
+    let caller = res.locals && res.locals.apiCaller;
+    if (!caller || !Array.isArray(caller.scopes)) {
+      const token = this.presentedToken(req);
+      if (!token) {
+        log.debug("Leaving AgentEvidenceApi.writeAdmitted(). No token.");
+        return { ok: true, caller: null };
       }
-      if (this.holds(caller.name, body)) {
-        const actor = this.actorOf(caller, null, false);
-        log.debug("Leaving AgentEvidenceApi.writeAdmitted(). " +
-          "Holds it.");
-        return { ok: true, caller: actor };
+      const verified = this.verifiedClaims(token);
+      caller = verified ? this.callerOf(verified.claims, verified.realm)
+        : null;
+    }
+    if (caller && caller.scopes.indexOf('admin:write') >= 0) {
+      log.debug("Leaving AgentEvidenceApi.writeAdmitted(). Writes.");
+      return { ok: true, caller: caller };
+    }
+    if (caller && agent) {
+      const role = this.roleOf(AgentCaller.dnOf(caller,
+        this.deps.loadAgents()), agent);
+      if (role === 'owner' || role === 'operator') {
+        log.debug("Leaving AgentEvidenceApi.writeAdmitted(). Holds it.");
+        return { ok: true, caller: caller };
       }
-      this.refuseWrite(res);
-      log.debug("Leaving AgentEvidenceApi.writeAdmitted(). Refused.");
-      return none;
-    }
-    const token = this.presentedToken(req);
-    if (!token) {
-      const actor = this.actorOf(caller, null, false);
-      log.debug("Leaving AgentEvidenceApi.writeAdmitted(). No token.");
-      return { ok: true, caller: actor };
-    }
-    const claims = this.verifiedClaims(token);
-    if (!claims) {
-      this.refuseWrite(res);
-      log.debug("Leaving AgentEvidenceApi.writeAdmitted(). " +
-        "Unverified.");
-      return none;
-    }
-    const scopes = String(claims.scope || '').split(/\s+/)
-      .filter(Boolean);
-    const username = String(claims.username || '').trim();
-    if (scopes.indexOf('admin:write') >= 0) {
-      const actor = this.actorOf(null, claims, true);
-      log.debug("Leaving AgentEvidenceApi.writeAdmitted(). Verified.");
-      return { ok: true, caller: actor };
-    }
-    if (this.holds(username, body)) {
-      const actor = this.actorOf(null, claims, false);
-      log.debug("Leaving AgentEvidenceApi.writeAdmitted(). Holds it.");
-      return { ok: true, caller: actor };
     }
     this.refuseWrite(res);
-    log.debug("Leaving AgentEvidenceApi.writeAdmitted(). " +
-      "No admin:write.");
-    return none;
+    log.debug("Leaving AgentEvidenceApi.writeAdmitted(). Refused.");
+    return { ok: false, caller: null };
   }
 
   /**
@@ -448,48 +414,64 @@ class AgentEvidenceApi {
   }
 
   /**
-   * The offer the module sees. Every field of the body is kept, so an
-   * address is still there for the module to refuse. `caller` is the
-   * subject this door resolved, never a field the body sent.
+   * The offer the module sees. An address is still there for the module
+   * to refuse. The role is what the register says the addressee is.
    *
    * @param body - the plain body
-   * @param caller - the resolved caller
-   * @returns the offer input
+   * @param agent - the agent, or null
+   * @returns the offer input, or the refusal
    */
-  offeredBody(body: Json, caller: Json): Json {
-    const { log } = this.deps;
+  offeredBody(body: Json, agent: Json): Json {
+    const { log, errorCodes: codes, realms: realmTable } = this.deps;
     log.debug("Entering AgentEvidenceApi.offeredBody().");
-    const input: Json = {};
-    const names = Object.keys(body || {});
-    for (let i = 0; i < names.length; i++) {
-      input[names[i]] = body[names[i]];
+    const refuse = function (code: string, sentence: string): Json {
+      const out = { ok: false, errors: [sentence] };
+      // error-code: none — the caller names a literal, below
+      codes.mark(out, code);
+      return out;
+    };
+    const input: Json = Object.assign({}, body, {
+      realm: String(realmTable.currentId()), addresseeRole: ''
+    });
+    const asked = typeof body.addresseeDn === 'string'
+      ? body.addresseeDn.trim() : '';
+    if (body.agentId && !agent) {
+      log.debug("Leaving AgentEvidenceApi.offeredBody(). No agent.");
+      return refuse('STS-AGENT-0314', NO_AGENT);
     }
-    input.caller = caller;
+    if (agent && asked) {
+      const found = this.deps.loadAgents().person(asked);
+      if (!found || found.kind !== 'person') {
+        log.debug("Leaving AgentEvidenceApi.offeredBody(). Nobody.");
+        return refuse('STS-AGENT-0312', NO_PERSON);
+      }
+      input.addresseeDn = found.dn;
+      input.addresseeRole = this.roleOf(found.dn, agent);
+      if (!input.addresseeRole) {
+        log.debug("Leaving AgentEvidenceApi.offeredBody(). Unrelated.");
+        return refuse('STS-AGENT-0263', UNRELATED);
+      }
+    }
     log.debug("Leaving AgentEvidenceApi.offeredBody().");
-    return input;
+    return { ok: true, input: input };
   }
 
   /**
-   * The submit the module sees. `text` is copied only when the body
-   * sent it. The stored digest is not written into that field, and
-   * neither is any other value the offer kept.
+   * The submit the module sees. `text` is the body's own. The person is
+   * the token's subject, and a request with no token names nobody.
    *
    * @param body - the plain body
+   * @param caller - the caller the token named, or null
    * @returns the submit input
    */
-  submitBody(body: Json): Json {
+  submitBody(body: Json, caller: Json): Json {
     const { log } = this.deps;
     log.debug("Entering AgentEvidenceApi.submitBody().");
-    const input: Json = {};
-    if (Object.prototype.hasOwnProperty.call(body, 'token')) {
-      input.token = body.token;
-    }
-    if (Object.prototype.hasOwnProperty.call(body, 'text')) {
-      input.text = body.text;
-    }
-    if (Object.prototype.hasOwnProperty.call(body, 'actorDn')) {
-      input.actorDn = body.actorDn;
-    }
+    const input = {
+      token: body.token,
+      text: body.text,
+      actorDn: AgentCaller.dnOf(caller, this.deps.loadAgents())
+    };
     log.debug("Leaving AgentEvidenceApi.submitBody().");
     return input;
   }
@@ -529,15 +511,16 @@ class AgentEvidenceApi {
     const { log, parseBody } = this.deps;
     log.debug("Entering AgentEvidenceApi.offer().");
     const body = this.plainBody(parseBody(req));
-    const admitted = this.writeAdmitted(req, res, body);
-    if (!admitted.ok) {
-      log.debug("Leaving AgentEvidenceApi.offer(). No admin:write.");
-      return Promise.resolve();
-    }
-    const input = this.offeredBody(body, admitted.caller);
     let result: Json = null;
     try {
-      result = this.deps.loadMail().offer(input);
+      const agent = this.agentOf(body.agentId);
+      if (!this.writeAdmitted(req, res, agent).ok) {
+        log.debug("Leaving AgentEvidenceApi.offer(). No admin:write.");
+        return Promise.resolve();
+      }
+      const offered = this.offeredBody(body, agent);
+      result = offered.ok !== true ? offered
+        : this.deps.loadMail().offer(offered.input);
     } catch (e) {
       // The link module does not throw for a refusal. A throw is a
       // broken dependency, and the client is not handed a token.
@@ -563,30 +546,28 @@ class AgentEvidenceApi {
    * @param res - the response
    * @returns a promise, so a caller can wait for the answer
    */
-  reveal(req: Json, res: Json): Promise<void> {
+  async reveal(req: Json, res: Json): Promise<void> {
     const { log, parseBody } = this.deps;
     log.debug("Entering AgentEvidenceApi.reveal().");
     const body = this.plainBody(parseBody(req));
-    const admitted = this.writeAdmitted(req, res, body);
-    if (!admitted.ok) {
-      log.debug("Leaving AgentEvidenceApi.reveal(). No admin:write.");
-      return Promise.resolve();
-    }
-    let result: Json = null;
     try {
-      result = this.deps.loadMail().reveal({ offerId: body.offerId });
+      const links = this.deps.loadMail();
+      const held = links.stored({ offerId: body.offerId });
+      const agent = held.ok === true ? this.agentOf(held.link.agentId)
+        : null;
+      if (!this.writeAdmitted(req, res, agent).ok) {
+        log.debug("Leaving AgentEvidenceApi.reveal(). No admin:write.");
+        return;
+      }
+      this.answer(res, await links.reveal({ offerId: body.offerId }));
     } catch (e) {
       // A throw is a broken dependency. There is no token to return,
       // and none is written here.
       log.debug("Caught in AgentEvidenceApi.reveal(): " +
         ((e && (e as Error).message) || e));
       this.sendThrown(res);
-      log.debug("Leaving AgentEvidenceApi.reveal(). Threw.");
-      return Promise.resolve();
     }
-    this.answer(res, result);
     log.debug("Leaving AgentEvidenceApi.reveal().");
-    return Promise.resolve();
   }
 
   /**
@@ -599,50 +580,33 @@ class AgentEvidenceApi {
    * @param res - the response
    * @returns a promise, so a caller can wait for the answer
    */
-  submit(req: Json, res: Json): Promise<void> {
+  async submit(req: Json, res: Json): Promise<void> {
     const { log, parseBody } = this.deps;
-    const self = this;
     log.debug("Entering AgentEvidenceApi.submit().");
     const body = this.plainBody(parseBody(req));
-    const admitted = this.writeAdmitted(req, res, body);
-    if (!admitted.ok) {
-      log.debug("Leaving AgentEvidenceApi.submit(). No admin:write.");
-      return Promise.resolve();
-    }
-    const input = this.submitBody(body);
-    let pending: Promise<Json>;
     try {
-      pending = this.deps.loadMail().submit(input);
+      const links = this.deps.loadMail();
+      const about = links.agentOfToken(body.token);
+      const admitted = this.writeAdmitted(req, res,
+        about ? this.agentOf(about) : null);
+      if (!admitted.ok) {
+        log.debug("Leaving AgentEvidenceApi.submit(). No admin:write.");
+        return;
+      }
+      this.answer(res, await links.submit(
+        this.submitBody(body, admitted.caller)));
     } catch (e) {
-      // claim() does not reject. A throw before the promise is a
-      // broken dependency, and the link is not spent here.
+      // The module turns a rejected claim into a refusal. A throw is a
+      // broken dependency, and the link is the same unconfirmed one.
       log.debug("Caught in AgentEvidenceApi.submit(): " +
         ((e && (e as Error).message) || e));
       this.sendThrown(res);
-      log.debug("Leaving AgentEvidenceApi.submit(). Throw.");
-      return Promise.resolve();
     }
     log.debug("Leaving AgentEvidenceApi.submit().");
-    let sent = false;
-    return Promise.resolve(pending).then(function (result: Json): void {
-      self.answer(res, result);
-      sent = true;
-    }).catch(function (e: Json): void {
-      // The module already turns a rejected claim into a refusal. A
-      // rejection that still arrives is the same unconfirmed link.
-      // Express's statusCode starts at 200, so that is not the signal
-      // that this handler has already answered.
-      self.deps.log.debug("Caught in AgentEvidenceApi.submit(): " +
-        ((e && e.message) || e));
-      if (!sent) {
-        self.sendThrown(res);
-      }
-    });
   }
 
   /**
-   * Builds the operations' route table. Nothing in this method
-   * registers the rows on an application.
+   * Builds the operations' route table.
    *
    * @returns the route rows
    */
@@ -652,17 +616,23 @@ class AgentEvidenceApi {
     log.debug("Entering AgentEvidenceApi.buildRoutes().");
     const table = [
       { method: 'POST', path: OFFER_PATH,
-        operationId: 'offerAgentEvidence',
+        tag: 'Directory', operationId: 'offerAgentEvidence',
+        mirrors: 'POST /admin/agent-evidence/offer',
+        handlerOwnsBody: true,
         handler: function (req: Json, res: Json): Promise<void> {
           return self.offer(req, res);
         } },
       { method: 'POST', path: REVEAL_PATH,
-        operationId: 'revealAgentEvidence',
+        tag: 'Directory', operationId: 'revealAgentEvidence',
+        mirrors: 'POST /admin/agent-evidence/reveal',
+        handlerOwnsBody: true,
         handler: function (req: Json, res: Json): Promise<void> {
           return self.reveal(req, res);
         } },
       { method: 'POST', path: SUBMIT_PATH,
-        operationId: 'submitAgentEvidence',
+        tag: 'Directory', operationId: 'submitAgentEvidence',
+        mirrors: 'POST /admin/agent-evidence/submit',
+        handlerOwnsBody: true,
         handler: function (req: Json, res: Json): Promise<void> {
           return self.submit(req, res);
         } }
@@ -691,8 +661,7 @@ slot.buildNowUnlessDeferred();
 /**
  * Workload-evidence link operations for `/admin-api` (#3028).
  *
- * Not mounted: `common/protocol_stack.ts` does not require this
- * module, and `mgmt-api/admin_api.ts` does not spread `ROUTES`.
+ * `admin_api.ts` spreads `ROUTES` behind its gate.
  *
  * @namespace
  */

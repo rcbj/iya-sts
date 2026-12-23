@@ -1,0 +1,258 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_hosts_nodes.js
+//
+// ===========================================================================
+// AGENT HOSTS, HOLDS AND EVIDENCE LINKS, SEEN FROM TWO NODES (#3028).
+//
+// This process and another node, over the real minted store. Each register
+// was a Map in one process: a host made in one worker did not exist in the
+// next, and a hold stopped an agent in one of them.
+//
+//   A  the merges: the same from either side, and settled after one
+//   B  a host made here is in the store; two nodes editing two fields of it
+//      keep both; an edit at the other node changes what a client id finds
+//   C  a session ended at the other node is ended here, and still counted
+//   D  a hold placed at the other node stops the agent here; one restored
+//      there lets it proceed; a restore here does not lift a place there
+//      that it had not seen
+//   E  an evidence link's row holds no token, and one spent at the other
+//      node is spent here
+//   F  a deleted host does not come back with the other node's late edit
+//
+// The stores are declared when the service loads, which is what makes
+// persistence restore them after a restart (G).
+// ===========================================================================
+
+const harness = require('./tools/two_node_store');
+
+const log = require('bunyan').createLogger({ name: 'agent_hosts_nodes',
+  level: process.env.LOG_LEVEL || 'info' });
+
+const HOSTS = 'agents.hosts';
+const SESSIONS = 'agents.hostSessions';
+const HOLDS = 'agents.holds';
+const LINKS = 'agents.evidence';
+const ASSERTIONS = 22;
+
+const ADMIN = { dn: 'uid=root,ou=users,dc=example', name: 'root',
+                administrator: true, groups: [] };
+const ALICE = 'uid=alice,ou=users,dc=example';
+const BOB = 'uid=bob,ou=users,dc=example';
+
+// The same from either side, and the same again after either side again.
+function settles(t, merge, rows, what) {
+  log.debug("Entering settles().");
+  const sorted = function (value) {
+    return JSON.stringify(value, function (key, one) {
+      return one && typeof one === 'object' && !Array.isArray(one)
+        ? Object.fromEntries(Object.entries(one).sort()) : one;
+    });
+  };
+  const bad = [];
+  rows.forEach(function (a, i) {
+    rows.forEach(function (b, j) {
+      const ab = sorted(merge(a, b));
+      if (sorted(merge(b, a)) !== ab ||
+          sorted(merge(JSON.parse(ab), b)) !== ab ||
+          sorted(merge(a, JSON.parse(ab))) !== ab) {
+        bad.push(i + '/' + j);
+      }
+    });
+  });
+  t.check(!bad.length, 'A. ' + what + ' merge the same from either side, ' +
+          'and settle', bad.join(' '));
+  log.debug("Leaving settles().");
+}
+
+async function hostCases(t, node) {
+  log.debug("Entering hostCases().");
+  const hosts = require('../common/agent_hosts');
+  const Hosts = hosts.constructor;
+  const made = hosts.create(ADMIN, { displayName: 'Gateway',
+    owners: [ALICE], clientId: 'gateway' });
+  await node.minted.flush();
+  const id = made.host.id;
+  t.check(node.stored(HOSTS, id).displayName === 'Gateway',
+          'B. a host made here is in the store', JSON.stringify(made));
+
+  // The other node: a register of its own over the row as stored.
+  const local = Hosts.localStores();
+  const other = new Hosts(local);
+  local.hosts.put(id, node.stored(HOSTS, id));
+  const there = other.update(ADMIN, id, { displayName: 'Gateway West',
+                                          clientId: 'gateway-2' });
+  const here = hosts.update(ADMIN, id, { operators: [BOB] });
+  node.write(HOSTS, id, local.hosts.get(id));
+  await node.minted.flush();
+  await node.arrives(HOSTS, id);
+  const both = hosts.get(id).host;
+  const kept = node.stored(HOSTS, id);
+  t.check(there.ok && here.ok && both.displayName === 'Gateway West' &&
+          both.operators[0] === BOB,
+          'B. two nodes editing two fields keep both here',
+          JSON.stringify(both));
+  t.check(kept.displayName === 'Gateway West' && kept.operators[0] === BOB,
+          'B. and in the store', JSON.stringify(kept));
+  t.check(hosts.hostForClient('gateway-2') === id &&
+          hosts.hostForClient('gateway') === '',
+          'B. a client id moved there is what a token request finds here');
+
+  // C.
+  const opened = hosts.openSession(id, { authenticated: true,
+    mechanism: 'client-credentials', sessionId: 'session-1',
+    clientId: 'gateway-2' });
+  await node.minted.flush();
+  const key = id + ' session-1';
+  const row = node.stored(SESSIONS, key);
+  local.sessions.put(key, row);
+  local.hosts.put(id, kept);
+  const ended = other.endSession(id, 'session-1');
+  node.write(SESSIONS, key, local.sessions.get(key));
+  await node.arrives(SESSIONS, key);
+  const after = hosts.get(id).host;
+  t.check(opened.ok === true && ended.ok === true && after.live === 0 &&
+          after.unique === 1,
+          'C. a session ended at the other node is ended here, and stays ' +
+          'in the unique count', JSON.stringify([opened, ended, after]));
+  settles(t, Hosts.SESSION_ROWS.mergeRow, [row, local.sessions.get(key),
+    Object.assign({}, row, { rev: row.rev + 9 })], 'two session rows');
+  settles(t, Hosts.HOST_ROWS.mergeRow, [node.stored(HOSTS, id),
+    local.hosts.get(id), kept], 'two host rows');
+  log.debug("Leaving hostCases().");
+  return id;
+}
+
+async function holdCases(t, node, hostId) {
+  log.debug("Entering holdCases().");
+  const holds = require('../common/agent_holds');
+  const Holds = holds.constructor;
+  const list = [{ id: hostId }];
+  const quiet = { notify: function () {},
+                  signals: { emit: function () {} } };
+  const mine = new Holds(quiet);
+  const asked = { userId: ALICE, hostId: hostId, hosts: list };
+  const passes = function () {
+    return holds.check({ agentId: 'agent-1', userId: ALICE, hostId: hostId,
+                         hosts: list }).ok;
+  };
+  const placed = mine.place(asked, 'root');
+  await node.minted.flush();
+  const id = placed.hold.id;
+  t.check(node.stored(HOLDS, id).places.length === 1 && !passes(),
+          'D. a hold placed here is in the store, and holds');
+
+  const rows = Holds.localStore();
+  const other = new Holds(Object.assign({ holds: rows }, quiet));
+  rows.put(id, node.stored(HOLDS, id));
+  const same = other.place(asked, 'root');
+  const lone = rows.get(id);
+  t.check(same.hold.id === id, 'D. the other node\'s hold on that user ' +
+          'and host is the same row');
+
+  other.restore({ holdId: id, hosts: list }, 'root');
+  node.write(HOLDS, id, rows.get(id));
+  await node.arrives(HOLDS, id);
+  t.check(passes(), 'D. restored at the other node, the agent proceeds here');
+
+  other.place(asked, 'root');
+  node.write(HOLDS, id, rows.get(id));
+  t.check(passes(), 'D. (before it arrives, this node has not heard of it)');
+  await node.arrives(HOLDS, id);
+  t.check(!passes(), 'D. placed at the other node, the agent is stopped here');
+
+  // Both at once: a restore here, and a place there it has not seen.
+  other.place(asked, 'root');
+  const late = rows.get(id);
+  mine.restore({ holdId: id, hosts: list }, 'root');
+  const lifted = passes();
+  node.write(HOLDS, id, late);
+  await node.minted.flush();
+  await node.arrives(HOLDS, id);
+  t.check(lifted && !passes() && node.stored(HOLDS, id).places.length === 1,
+          'D. a restore does not lift a hold placed at the same moment',
+          JSON.stringify(node.stored(HOLDS, id).places));
+  settles(t, Holds.HOLD_ROWS.mergeRow,
+          [lone, late, node.stored(HOLDS, id)], 'two hold rows');
+  log.debug("Leaving holdCases().");
+}
+
+async function linkCases(t, node) {
+  log.debug("Entering linkCases().");
+  const links = require('../common/agent_evidence_mail');
+  const Links = links.constructor;
+  const sent = [];
+  const here = new Links({ mail: { send: function (req) {
+    sent.push(req.links.link);
+    return { ok: true, queued: [{}], refused: [] };
+  } } });
+  const offered = here.offer({ agentId: 'agent-1', realm: 'default',
+    digest: 'a'.repeat(64), addresseeDn: ALICE, addresseeRole: 'owner' });
+  await node.minted.flush();
+  const id = offered.offerId;
+  const token = decodeURIComponent(
+    sent[0].slice(sent[0].lastIndexOf('=') + 1));
+  const row = node.stored(LINKS, id);
+  t.check(token.length > 20 && row.tokenHash.length > 20 &&
+          JSON.stringify(row).indexOf(token) < 0,
+          'E. a link\'s row holds a hash and not the token');
+  node.write(LINKS, id, Object.assign({}, row, { spent: true }));
+  await node.arrives(LINKS, id);
+  const again = await here.submit({ token: token, text: 'x',
+                                    actorDn: ALICE });
+  t.check(again.ok === false, 'E. a link spent at the other node is spent ' +
+          'here', JSON.stringify(again));
+  settles(t, Links.LINK_ROWS.mergeRow, [row,
+    Object.assign({}, row, { spent: true }),
+    Object.assign({}, row, { revealedHash: 'b' })], 'two link rows');
+  log.debug("Leaving linkCases().");
+}
+
+async function body(t, node) {
+  log.debug("Entering body().");
+  // G. Nothing here has asked for one of the four modules yet.
+  require('../common/protocol_stack');
+  const declared = require('../common/realms').handles()
+    .map(function (row) {
+      return row.handle;
+    });
+  [HOSTS, SESSIONS, HOLDS, LINKS].forEach(function (handle) {
+    t.check(declared.indexOf(handle) >= 0, 'G. ' + handle +
+            ' is declared when the service loads, so a restart restores it');
+  });
+  const id = await hostCases(t, node);
+  await holdCases(t, node, id);
+  await linkCases(t, node);
+
+  // F.
+  const hosts = require('../common/agent_hosts');
+  const late = node.stored(HOSTS, id);
+  const gone = hosts.delete(ADMIN, id);
+  await node.minted.flush();
+  node.write(HOSTS, id, late);
+  const found = hosts.hostForClient('gateway-2');
+  t.check(gone.ok && found === '' && hosts.get(id).ok === false,
+          'F. a deleted host is no host, and its client id finds none',
+          JSON.stringify([gone, found]));
+  log.debug("Leaving body().");
+}
+
+function run(t) {
+  log.debug("Entering run().");
+  harness.runInChild(t, __filename, ASSERTIONS);
+  log.debug("Leaving run().");
+}
+
+if (require.main === module && process.env[harness.OUT]) {
+  harness.childMain(body);
+}
+
+module.exports = {
+  name: 'agent_hosts_nodes',
+  describe: 'agent hosts, holds and workload-evidence links are one set of ' +
+            'rows for every node (#3028)',
+  run: run
+};

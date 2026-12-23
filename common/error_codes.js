@@ -26338,6 +26338,27 @@ const CODES = [
       'active: it is pending, suspended, expired, revoked, terminated or ' +
       'not in the register (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0310',
+    summary: 'An agent host was not created: the realm already has ' +
+      '1000 (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0311',
+    summary: 'A restriction hold was not placed: the realm is at its ' +
+      'cap and every hold is still held. Restore one first ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0312',
+    summary: 'A hold or a workload-evidence link named somebody who is ' +
+      'not a person in this realm\'s directory (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0313',
+    summary: 'An agent host\'s owner or operator is not a person or a ' +
+      'group in this realm\'s directory (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0314',
+    summary: 'A workload-evidence link named an agent this realm\'s ' +
+      'register does not hold (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

@@ -127,7 +127,7 @@ function run(t) {
       JSON.stringify({ seen: seen, cleared: cleared }));
     const before = seen.length;
     const Store = holds.constructor;
-    const other = new Store();
+    const other = new Store({ holds: Store.localStore() });
     const privatePlace = other.place(placeBody(PRIVATE_USER,
       PRIVATE_AGENT), 'ada');
     t.check(privatePlace && privatePlace.ok === true &&

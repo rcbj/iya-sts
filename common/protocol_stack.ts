@@ -360,6 +360,13 @@ class ProtocolStack {
     // hooks credentials.ts carries. It registers nothing, changes no
     // token, and is not a person, a client, a service account or a device.
     this.build('common/agents', require('./agents'), 'Agents');
+    // Their hosts, the holds and the workload-evidence links (#3028).
+    // Required here and not where a request first asks: a store that
+    // is not declared when persistence starts is not restored, so every
+    // hold placed before a restart would be gone after it.
+    require('./agent_hosts');
+    require('./agent_holds');
+    require('./agent_evidence_mail');
     // #1955 P1: the hardware token register, the device register's sibling
     // (its header says why it is not one of its entries). A library (rule
     // 3) over a store of its own; `credentials.addKey()` reaches it at the
@@ -1907,6 +1914,15 @@ class ProtocolStack {
     this.build('mgmt-api/agent_delegations_api',
                require('../mgmt-api/agent_delegations_api'),
                'AgentDelegationsApi');
+    this.build('mgmt-api/agent_hosts_api',
+               require('../mgmt-api/agent_hosts_api'),
+               'AgentHostsApi');
+    this.build('mgmt-api/agent_holds_api',
+               require('../mgmt-api/agent_holds_api'),
+               'AgentHoldsApi');
+    this.build('mgmt-api/agent_evidence_api',
+               require('../mgmt-api/agent_evidence_api'),
+               'AgentEvidenceApi');
     this.build('mgmt-api/agent_sessions_api',
                require('../mgmt-api/agent_sessions_api'),
                'AgentSessionsApi');

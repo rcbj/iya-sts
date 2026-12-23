@@ -12,36 +12,28 @@
 //   * `GET /admin-api/agent-hosts?host=<id>` — one host. An unknown
 //     id is the module's not-found refusal, HTTP 404.
 //   * `POST /admin-api/agent-hosts/create` — an administrator.
-//   * `POST /admin-api/agent-hosts/update` — configuration, by the
-//     host's roles.
+//   * `POST /admin-api/agent-hosts/update` — an administrator.
 //   * `POST /admin-api/agent-hosts/delete` — an administrator.
 //   * `POST /admin-api/agent-hosts/open-session` — refused: this
 //     request has not authenticated the host.
-//   * `POST /admin-api/agent-hosts/end-session` — end that session.
+//   * `POST /admin-api/agent-hosts/end-session` — an administrator
+//     ends that session.
 //
-// THIS MODULE REGISTERS NOTHING. Loading it does not mount a route,
-// and `common/protocol_stack.ts` does not require it. `ROUTES` is
-// the table a later registration would spread. Every answer is
+// `admin_api.ts` spreads `ROUTES` behind the management API's gate.
+// Loading this module registers nothing. Every answer is
 // `Cache-Control: no-store`. The code stays on the response. The
 // JSON does not carry it.
 //
-// CREATE AND DELETE. A presented token without admin:write is
-// refused here, in every mode, with the sentence the agent register
-// uses. A presented token is the gate's scope list, or an
-// Authorization header of Bearer or DPoP when the gate left no
-// list. No header and no list is development's open API, the same
-// as `/admin-api/agents`: the act is attempted, and the caller is
-// an administrator only when the caller object already says so.
-// The body's `administrator` is not that fact. When the presented
-// token does carry admin:write, the caller passed to the module is
-// an administrator, which is the only way the module creates or
-// deletes.
-//
-// UPDATE DOES NOT READ THE SCOPE. The caller is passed through,
-// and admin:write does not set the administrator flag. An operator
-// who also holds admin:write is still an operator, and the module
-// refuses a change to the owners. A group the caller is in is a
-// group on the caller object, never a group named in the body.
+// EVERY WRITE IS AN ADMINISTRATOR'S. A presented token without
+// admin:write is refused here, in every mode, with the sentence the
+// agent register uses, and one that carries it is an administrator,
+// which is what the gate decided too. An owner or an operator of a
+// host who is not an administrator manages it in the portal
+// (`portal/portal_agent_hosts.ts`), where their groups are read from
+// the directory and an operator may change neither the owners nor the
+// operators. No header and no list is development's open API: the act
+// is attempted, and nobody is an administrator, so the store refuses.
+// The body's `administrator` is never that fact.
 //
 // OPEN DOES NOT READ AUTHENTICATION FROM THE BODY. This process has
 // no already-accepted host authentication on the request, so the
@@ -59,6 +51,7 @@ import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
 import realms = require('../common/realms');
 import HttpStatus = require('../common/http_status');
+import AgentCaller = require('./agent_caller');
 
 type Json = any;
 
@@ -70,6 +63,8 @@ interface AgentHostsApiDeps {
   realms: typeof realms;
   verifyOwnJws: typeof helpers.verifyOwnJws;
   loadHosts(): Json;
+  loadHolds(): Json;
+  loadAgents(): Json;
 }
 
 interface Presented {
@@ -81,6 +76,9 @@ interface Presented {
 const NEEDS_WRITE = 'This operation needs admin:write.';
 
 const NO_HOST = 'No such host.';
+
+const NO_PRINCIPAL = 'An owner or an operator has to be a person or a ' +
+  'group in this directory.';
 
 const BASE = '/admin-api/agent-hosts';
 
@@ -128,6 +126,12 @@ class AgentHostsApi {
       verifyOwnJws: helpers.verifyOwnJws,
       loadHosts: function (): Json {
         return require('../common/agent_hosts');
+      },
+      loadHolds: function (): Json {
+        return require('../common/agent_holds');
+      },
+      loadAgents: function (): Json {
+        return require('../common/agents');
       }
     };
   }
@@ -186,7 +190,43 @@ class AgentHostsApi {
   }
 
   /**
-   * One audit row for a create or delete the token was not allowed
+   * One audit row for an act that was done. A throw here does not
+   * change the HTTP answer.
+   *
+   * @param actor - the subject the store saw
+   * @param action - created, updated, deleted or session-ended
+   * @param result - the store's answer
+   */
+  recorded(actor: Json, action: string, result: Json): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentHostsApi.recorded().");
+    const host = (result && result.host) || {};
+    try {
+      this.deps.audit.audit({
+        action: 'agent.host.' + action,
+        actor: this.callerLabel(actor),
+        outcome: 'success',
+        protocol: 'Management API',
+        channel: 'https',
+        target: String(host.id || result.id || ''),
+        summary: 'An agent host was changed: ' + action + '.',
+        detail: {
+          displayName: String(host.displayName || ''),
+          owners: host.owners || [],
+          operators: host.operators || [],
+          clientId: String(host.clientId || '')
+        }
+      });
+    } catch (e) {
+      // The act is done. Losing the row does not undo it.
+      log.debug("Caught in AgentHostsApi.recorded(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentHostsApi.recorded().");
+  }
+
+  /**
+   * One audit row for a write the token was not allowed
    * to make. A throw here does not change the HTTP answer.
    *
    * @param actor - the caller, never a field of the body
@@ -356,9 +396,7 @@ class AgentHostsApi {
     const write = scopes.indexOf('admin:write') >= 0;
     const person = caller || {
       name: String(claims.username || claims.client_id || ''),
-      sub: String(claims.sub || ''),
-      realm: String(claims.realm || ''),
-      groups: Array.isArray(claims.groups) ? claims.groups : []
+      sub: String(claims.sub || '')
     };
     log.debug("Leaving AgentHostsApi.presented(). Verified.");
     return { presented: true, write: write, person: person };
@@ -367,11 +405,9 @@ class AgentHostsApi {
   /**
    * The subject the host store sees.
    *
-   * Groups and the distinguished name come from the caller object.
-   * On create and delete, a presented token with admin:write is an
-   * administrator, and a request with no token keeps the flag the
-   * caller object already has. On update the flag is only that
-   * object's own boolean: admin:write does not set it.
+   * Groups and the distinguished name come from the caller object. A
+   * presented token with admin:write is an administrator, and a request
+   * with no token keeps the flag the caller object already has.
    *
    * @param person - the gate's caller, or the token's claims
    * @param administrator - whether this act passes the flag
@@ -390,7 +426,8 @@ class AgentHostsApi {
       }
     }
     const subject = {
-      dn: typeof row.dn === 'string' ? row.dn : '',
+      dn: typeof row.dn === 'string' && row.dn ? row.dn
+        : AgentCaller.dnOf(row, this.deps.loadAgents()),
       name: typeof row.name === 'string' ? row.name : '',
       sub: typeof row.sub === 'string' ? row.sub : '',
       realm: typeof row.realm === 'string' ? row.realm : '',
@@ -402,7 +439,7 @@ class AgentHostsApi {
   }
 
   /**
-   * Whether create or delete may call the store. A presented token
+   * Whether a write may call the store. A presented token
    * without admin:write has already been answered. The response is
    * sent when this returns false.
    *
@@ -427,24 +464,6 @@ class AgentHostsApi {
     }
     const subject = this.subjectOf(gate.person, administrator);
     log.debug("Leaving AgentHostsApi.writer().");
-    return subject;
-  }
-
-  /**
-   * The caller update passes through. admin:write is not consulted,
-   * so it cannot turn an operator into an administrator.
-   *
-   * @param req - the request
-   * @param res - the response
-   * @returns the subject
-   */
-  editor(req: Json, res: Json): Json {
-    const { log } = this.deps;
-    log.debug("Entering AgentHostsApi.editor().");
-    const gate = this.presented(req, res);
-    const own = gate.person && gate.person.administrator === true;
-    const subject = this.subjectOf(gate.person, own);
-    log.debug("Leaving AgentHostsApi.editor().");
     return subject;
   }
 
@@ -485,6 +504,47 @@ class AgentHostsApi {
     }
     log.debug("Leaving AgentHostsApi.hostId().");
     return id;
+  }
+
+  /**
+   * The body with its owners and operators as directory DNs. A name
+   * that is no person and no group of this realm is refused: a host
+   * owned by a misspelling has nobody who can manage it.
+   *
+   * @param body - the plain body
+   * @returns the body the store reads, or a refusal
+   */
+  withPrincipals(body: Json): Json {
+    const { log, errorCodes: codes } = this.deps;
+    log.debug("Entering AgentHostsApi.withPrincipals().");
+    const agents = this.deps.loadAgents();
+    const out = Object.assign({}, body);
+    let bad = false;
+    ['owners', 'operators'].forEach(function (field) {
+      const given = body[field];
+      if (typeof given !== 'string' && !Array.isArray(given)) {
+        return;
+      }
+      out[field] = [].concat(given as any).map(function (one: Json): Json {
+        if (typeof one !== 'string' || !one.trim()) {
+          return one;
+        }
+        const found = agents.principal(one);
+        if (found.kind !== 'person' && found.kind !== 'group') {
+          bad = true;
+          return one;
+        }
+        return found.dn;
+      });
+    });
+    if (bad) {
+      const refused = { ok: false, errors: [NO_PRINCIPAL] };
+      codes.mark(refused, 'STS-AGENT-0313');
+      log.debug("Leaving AgentHostsApi.withPrincipals(). Refused.");
+      return refused;
+    }
+    log.debug("Leaving AgentHostsApi.withPrincipals().");
+    return { ok: true, body: out };
   }
 
   /**
@@ -585,7 +645,12 @@ class AgentHostsApi {
         return;
       }
       const body = this.plainBody(this.deps.parseBody(req));
-      const result = this.deps.loadHosts().create(subject, body);
+      const named = this.withPrincipals(body);
+      const result = named.ok !== true ? named
+        : this.deps.loadHosts().create(subject, named.body);
+      if (result && result.ok === true) {
+        this.recorded(subject, 'created', result);
+      }
       this.answer(res, result, {
         ok: true,
         host: result && result.host
@@ -600,8 +665,7 @@ class AgentHostsApi {
   }
 
   /**
-   * Changes one host. The scope is not a role. The caller object is
-   * the subject, and the body is only the fields to change.
+   * Changes one host. The body is only the fields to change.
    *
    * @param req - the request
    * @param res - the response
@@ -611,10 +675,19 @@ class AgentHostsApi {
     const { log } = this.deps;
     log.debug("Entering AgentHostsApi.update().");
     try {
-      const subject = this.editor(req, res);
+      const subject = this.writer(req, res, 'update');
+      if (!subject) {
+        log.debug("Leaving AgentHostsApi.update(). No admin:write.");
+        return;
+      }
       const body = this.plainBody(this.deps.parseBody(req));
-      const result = this.deps.loadHosts().update(subject,
-        this.hostId(body), body);
+      const named = this.withPrincipals(body);
+      const result = named.ok !== true ? named
+        : this.deps.loadHosts().update(subject, this.hostId(body),
+          named.body);
+      if (result && result.ok === true) {
+        this.recorded(subject, 'updated', result);
+      }
       this.answer(res, result, {
         ok: true,
         host: result && result.host
@@ -649,6 +722,10 @@ class AgentHostsApi {
       const body = this.plainBody(this.deps.parseBody(req));
       const result = this.deps.loadHosts().delete(subject,
         this.hostId(body));
+      if (result && result.ok === true) {
+        this.deps.loadHolds().forgetHost(result.id);
+        this.recorded(subject, 'deleted', result);
+      }
       this.answer(res, result, {
         ok: true,
         id: result && result.id
@@ -675,6 +752,10 @@ class AgentHostsApi {
     const { log } = this.deps;
     log.debug("Entering AgentHostsApi.open().");
     try {
+      if (!this.writer(req, res, 'open-session')) {
+        log.debug("Leaving AgentHostsApi.open(). No admin:write.");
+        return;
+      }
       const body = this.plainBody(this.deps.parseBody(req));
       const result = this.deps.loadHosts().openSession(
         this.hostId(body), this.evidenceOf(body));
@@ -704,6 +785,11 @@ class AgentHostsApi {
     const { log } = this.deps;
     log.debug("Entering AgentHostsApi.end().");
     try {
+      const subject = this.writer(req, res, 'end-session');
+      if (!subject) {
+        log.debug("Leaving AgentHostsApi.end(). No admin:write.");
+        return;
+      }
       const body = this.plainBody(this.deps.parseBody(req));
       let sessionId: Json = '';
       if (Object.prototype.hasOwnProperty.call(body, 'sessionId')) {
@@ -711,6 +797,9 @@ class AgentHostsApi {
       }
       const result = this.deps.loadHosts().endSession(
         this.hostId(body), sessionId);
+      if (result && result.ok === true) {
+        this.recorded(subject, 'session-ended', result);
+      }
       this.answer(res, result, {
         ok: true,
         host: result && result.host,
@@ -726,7 +815,7 @@ class AgentHostsApi {
   }
 
   /**
-   * Builds the operations' route table. Nothing here mounts it.
+   * Builds the operations' route table.
    *
    * @returns the route rows
    */
@@ -737,6 +826,7 @@ class AgentHostsApi {
     const ROUTES: Json[] = [
       { method: 'GET', path: BASE,
         tag: 'Directory', operationId: 'getAgentHosts',
+        mirrors: 'GET /admin/agent-hosts',
         parameters: [
           { name: 'host', in: 'query', required: false,
             schema: { type: 'string', maxLength: 128 },
@@ -748,26 +838,36 @@ class AgentHostsApi {
         } },
       { method: 'POST', path: CREATE_PATH,
         tag: 'Directory', operationId: 'createAgentHost',
+        mirrors: 'POST /admin/agent-hosts/create',
+        handlerOwnsBody: true,
         handler: function (req: Json, res: Json, next: Json): void {
           self.create(req, res, next);
         } },
       { method: 'POST', path: UPDATE_PATH,
         tag: 'Directory', operationId: 'updateAgentHost',
+        mirrors: 'POST /admin/agent-hosts/update',
+        handlerOwnsBody: true,
         handler: function (req: Json, res: Json, next: Json): void {
           self.update(req, res, next);
         } },
       { method: 'POST', path: DELETE_PATH,
         tag: 'Directory', operationId: 'deleteAgentHost',
+        mirrors: 'POST /admin/agent-hosts/delete',
+        handlerOwnsBody: true,
         handler: function (req: Json, res: Json, next: Json): void {
           self.delete(req, res, next);
         } },
       { method: 'POST', path: OPEN_PATH,
         tag: 'Directory', operationId: 'openAgentHostSession',
+        mirrors: 'POST /admin/agent-hosts/open-session',
+        handlerOwnsBody: true,
         handler: function (req: Json, res: Json, next: Json): void {
           self.open(req, res, next);
         } },
       { method: 'POST', path: END_PATH,
         tag: 'Directory', operationId: 'endAgentHostSession',
+        mirrors: 'POST /admin/agent-hosts/end-session',
+        handlerOwnsBody: true,
         handler: function (req: Json, res: Json, next: Json): void {
           self.end(req, res, next);
         } }
@@ -795,8 +895,7 @@ slot.buildNowUnlessDeferred();
 /**
  * Agent-host operations for `/admin-api` (#3028, section 17).
  *
- * `ROUTES` is not spread into the management API table, and
- * `registerRoutes` is not called from `common/protocol_stack.ts`.
+ * `admin_api.ts` spreads `ROUTES` behind its gate.
  *
  * @namespace
  */

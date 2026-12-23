@@ -88,7 +88,8 @@ function expect(t, result, code, sentence, what) {
 
 function fresh() {
   log.debug('Entering fresh().');
-  const store = new hosts.constructor();
+  const store = new hosts.constructor(
+    hosts.constructor.localStores());
   log.debug('Leaving fresh().');
   return store;
 }
@@ -235,7 +236,7 @@ function administration(t) {
   t.check(made && made.ok === true && host &&
     host.displayName === 'Gateway' &&
     host.owners.length === 1 && host.owners[0] === ALICE &&
-    host.clientId === CLIENT && host.realm === 'example' &&
+    host.clientId === CLIENT && host.realm === 'default' &&
     host.live === 0 && host.unique === 0 &&
     host.id !== 'chosen-by-the-body' && host.id !== CLIENT &&
     host.id !== ALICE && host.id !== 'Gateway' &&

@@ -35,12 +35,27 @@
 // not a pass. A caller's `at` is not read: a past instant does not
 // open a held agent.
 //
-// THE STORE IS THE INSTANCE. Active rows are capped. A new place
-// evicts a cleared row first and, when every row is still held, the
-// oldest held row, which is kept cleared until the archive drops it.
-// A full store does not refuse the next place forever. A later place
-// for the same user and host revives that row, standing-approval ids
-// included.
+// EVERY PROCESS SEES THE SAME HOLDS. The rows are one `AgentStore`
+// (`common/agent_store.ts`), in the ambient realm, kept across a
+// restart. A user has ONE row per host, under a key made from the two,
+// so two nodes placing the same hold write the same row, and a check
+// that names the user reads one key. A check that names no user asks
+// the index: the holds on the host that cover every agent, and the ones
+// that list this agent. Neither walks the holds.
+//
+// A RESTORE CLEARS THE PLACES IT SAW. Each place adds a random mark to
+// the row, and a restore lifts the marks on it. The row is held while
+// one mark is not lifted. So a restore on one node cannot lift a hold
+// that another node was placing at the same time.
+//
+// USERS AND AGENTS ARE COMPARED BY WHO THEY ARE. A username and the
+// DN of the same person are one user, and an agent's URN and its DN are
+// one agent, so a hold is not avoided by another spelling. A name the
+// directory does not know is compared as text, without case.
+//
+// A FULL REALM NEVER LIFTS A HOLD. At the cap the oldest cleared rows
+// make room. When every row is held the place is refused and says so,
+// because the other answer is to release somebody's agents silently.
 //
 // PLACE AND RESTORE EMIT A SIGNAL. The types are `hold-placed` and
 // `hold-restored`. The emitter is a dependency. The production
@@ -69,6 +84,8 @@ import bunyan = require('bunyan');
 import nodeCrypto = require('crypto');
 import errorCodes = require('./error_codes');
 import realms = require('./realms');
+import stsCrypto = require('./crypto');
+import AgentStore = require('./agent_store');
 import agentSignals = require('../ssf/agent_signals');
 
 const log = bunyan.createLogger({
@@ -95,6 +112,9 @@ const NAME_HOLD = 'Name the hold.';
 const NO_HOLD = 'No such hold.';
 
 const HELD = 'That agent is held on this host.';
+
+const FULL = 'This realm has no room for another hold. Restore one ' +
+  'first.';
 
 interface HoldLog {
   debug(message: string): void;
@@ -140,6 +160,9 @@ interface HoldDeps {
   mail: HoldMail;
   administrators(): string[];
   notify(notice: HoldNotice): void;
+  /** Who a user id is, spelled one way. '' when nobody is known. */
+  person(userId: string): string;
+  holds: AgentStore<HoldRow>;
 }
 
 interface HoldEvent {
@@ -155,13 +178,16 @@ interface HoldRow {
   userId: string;
   hostId: string;
   hostKey: string;
-  status: 'held' | 'cleared';
-  actor: string;
+  /** Places not lifted. The row is held while there is one. */
+  places: string[];
+  /** Places a restore lifted, the newest last. */
+  lifted: string[];
   agentIds: string[];
+  /** `agentIds`, spelled one way. What the index files. */
+  agentKeys: string[];
   allAgents: boolean;
   standingApprovalIds: string[];
   events: HoldEvent[];
-  born: number;
 }
 
 interface HoldView {
@@ -242,29 +268,98 @@ interface PlaceReady {
   namedAgents: boolean;
 }
 
+/** Events kept on one hold. Older ones are dropped. */
+const EVENT_CAP = 100;
+
+/** Lifted marks kept on one hold, for a node still holding them. */
+const LIFTED_CAP = 100;
+
+/**
+ * What two processes' copies of one hold become. A mark either side
+ * lifted is lifted; every other mark stands. The agents, the approvals
+ * and the events are both sides'.
+ *
+ * @param mine - this process's copy
+ * @param theirs - the other's
+ * @returns the hold
+ */
+function mergeHold(mine: HoldRow, theirs: HoldRow): HoldRow {
+  log.debug("Entering mergeHold().");
+  const lifted = AgentStore.union(mine.lifted, theirs.lifted);
+  const seen = new Map<string, HoldEvent>();
+  mine.events.concat(theirs.events).forEach(function (event) {
+    seen.set(JSON.stringify(event), event);
+  });
+  const events = Array.from(seen.keys()).sort(function (a, b) {
+    const one = seen.get(a) as HoldEvent;
+    const two = seen.get(b) as HoldEvent;
+    return one.at - two.at || (a < b ? -1 : 1);
+  }).map(function (key) {
+    return seen.get(key) as HoldEvent;
+  });
+  const out = Object.assign({}, mine, {
+    places: AgentStore.union(mine.places, theirs.places)
+      .filter(function (mark) {
+        return lifted.indexOf(mark) < 0;
+      }),
+    lifted: lifted.slice(-2 * LIFTED_CAP),
+    agentIds: AgentStore.union(mine.agentIds, theirs.agentIds),
+    agentKeys: AgentStore.union(mine.agentKeys, theirs.agentKeys),
+    allAgents: mine.allAgents || theirs.allAgents,
+    standingApprovalIds: AgentStore.union(mine.standingApprovalIds,
+      theirs.standingApprovalIds),
+    events: events.slice(-EVENT_CAP)
+  });
+  log.debug("Leaving mergeHold().");
+  return out;
+}
+
+const HOLD_ROWS = {
+  persist: 'agents.holds',
+  indexBy: function (row: HoldRow): string[] {
+    if (!row.places.length) {
+      return ['cleared', 'host:' + row.hostKey];
+    }
+    return ['host:' + row.hostKey].concat(row.allAgents
+      ? ['every:' + row.hostKey]
+      : row.agentKeys.map(function (key) {
+        return 'agent:' + row.hostKey + ' ' + key;
+      }));
+  },
+  mergeRow: mergeHold
+};
+
+const sharedHolds = AgentStore.shared<HoldRow>(HOLD_ROWS);
+
 /**
  * Restriction holds for one user on one agent host (#3028).
  *
- * The rows are fields of this instance. A successful place or restore
+ * Every instance reads the rows all processes share, unless a test
+ * gives it a store of its own. A successful place or restore
  * emits a signal and mails the affected user and one administrator.
  * The actor on that message is the caller. A mail failure does not
  * undo the hold, and this module writes no audit row of its own.
  */
 class AgentHolds {
-  /** Active rows. The next place still fits. */
+  /** Holds in one realm, held and cleared. */
   static readonly HOLD_CAP = 10000;
-
-  /** Evicted rows kept so a hold id stays a refusal, not a pass. */
-  static readonly ARCHIVE_CAP = 1000;
 
   /** Standing-approval ids on one hold. Further ids are not added. */
   static readonly APPROVAL_CAP = 1000;
 
-  /** Agent ids remembered so a check without a user can still match. */
-  static readonly AGENT_CAP = 10000;
+  /** Agents one hold lists. A longer list holds every agent instead. */
+  static readonly AGENT_CAP = 1000;
 
-  /** Events kept on one hold. Older ones are dropped. */
-  static readonly EVENT_CAP = 100;
+  static readonly EVENT_CAP = EVENT_CAP;
+
+  /** Places not lifted on one hold. One more adds nothing. */
+  static readonly PLACE_CAP = 100;
+
+  /** Holds one list answers. */
+  static readonly LIST_CAP = 200;
+
+  /** The store's options, for a test that builds a local one. */
+  static readonly HOLD_ROWS = HOLD_ROWS;
 
   /** A stored string longer than this is not a name. */
   static readonly TEXT_CAP = 1024;
@@ -289,25 +384,17 @@ class AgentHolds {
 
   static readonly CODE_HELD = 'STS-AGENT-0223';
 
+  static readonly CODE_FULL = 'STS-AGENT-0311';
+
   /** The notice. Not `administrator-alert`. */
   static readonly HOLD_PLACED = 'agent-hold-placed';
 
   static readonly HOLD_RESTORED = 'agent-hold-restored';
 
-  private readonly rows = new Map<string, HoldRow>();
-
-  private readonly slots = new Map<string, HoldRow>();
-
-  private archive: HoldRow[] = [];
-
-  private readonly archivedById = new Map<string, HoldRow>();
-
-  private born = 0;
-
   private readonly deps: HoldDeps;
 
   /**
-   * Builds a store. Each instance has its own rows.
+   * Builds a register over the shared rows, or over the store given.
    *
    * @param deps - the logger, the clock, the realm and the id source;
    *   omitted uses this module's own
@@ -594,10 +681,48 @@ class AgentHolds {
       notify: function (notice: HoldNotice): void {
         AgentHolds.defaultNotify(notice, log, mailer,
           administrators);
-      }
+      },
+      person: AgentHolds.personDn,
+      holds: sharedHolds
     };
     log.debug("Leaving AgentHolds.defaultDeps().");
     return deps;
+  }
+
+  /**
+   * The person a user id names in this realm's directory: a username,
+   * a DN or a subject. '' when it names nobody, or the directory cannot
+   * be read.
+   *
+   * @param userId - the user, as a caller spelled it
+   * @returns the person's DN, or ''
+   */
+  private static personDn(userId: string): string {
+    log.debug("Entering AgentHolds.personDn().");
+    let dn = '';
+    try {
+      const found = require('./agents').person(userId);
+      dn = found && found.kind === 'person' ? String(found.dn || '') : '';
+    } catch (e) {
+      // The id is then compared as text, which still matches the same
+      // spelling, so a hold is not lost to a directory failure.
+      log.debug("Caught in AgentHolds.personDn(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving AgentHolds.personDn().");
+    return dn;
+  }
+
+  /**
+   * Rows no other instance sees, for a test.
+   *
+   * @param realm - names the partition; omitted is the ambient realm
+   * @returns the store
+   */
+  static localStore(realm?: () => string): AgentStore<HoldRow> {
+    log.debug("Entering AgentHolds.localStore().");
+    log.debug("Leaving AgentHolds.localStore().");
+    return AgentStore.local<HoldRow>(HOLD_ROWS, realm);
   }
 
   /**
@@ -623,6 +748,8 @@ class AgentHolds {
       signals: given.signals || base.signals,
       mail: mailer,
       administrators: administrators,
+      person: given.person || base.person,
+      holds: given.holds || base.holds,
       notify: given.notify || function (notice: HoldNotice): void {
         AgentHolds.defaultNotify(notice, logger, mailer,
           administrators);
@@ -650,53 +777,45 @@ class AgentHolds {
       return ready;
     }
     const realm = this.realmNow();
-    const slot = this.slotKey(realm, ready.userId, ready.hostKey);
-    let row = this.slots.get(slot) || null;
-    let revived = false;
-    if (!row) {
-      row = this.takeArchived(realm, ready.userId, ready.hostKey);
-      revived = row !== null;
-    }
-    if (!row) {
-      this.makeRoom();
-      this.born += 1;
-      row = {
-        id: this.deps.id(),
+    const id = this.idOf(ready.userId, ready.hostKey);
+    const { holds } = this.deps;
+    if (!holds.get(id)) {
+      if (!this.makeRoom()) {
+        const refusal = this.refuse(AgentHolds.CODE_FULL, FULL);
+        logger.debug("Leaving AgentHolds.place(). Full.");
+        return refusal;
+      }
+      holds.put(id, {
+        id: id,
         realm: realm,
         userId: ready.userId,
         hostId: ready.hostId,
         hostKey: ready.hostKey,
-        status: 'held',
-        actor: ready.actor,
+        places: [],
+        lifted: [],
         agentIds: [],
+        agentKeys: [],
         allAgents: !ready.namedAgents,
         standingApprovalIds: [],
-        events: [],
-        born: this.born
-      };
+        events: []
+      });
     }
-    row.hostId = ready.hostId;
-    row.status = 'held';
-    row.actor = ready.actor;
-    // A later place that names no agent must not narrow a hold that
-    // already covers every agent, and must not widen one that listed
-    // agents. Omitting the ids leaves that choice as it was stored.
-    if (!row.allAgents && ready.namedAgents) {
-      this.unionIds(row.agentIds, ready.agentIds,
-        AgentHolds.AGENT_CAP);
-      if (ready.oneAgent) {
-        this.unionIds(row.agentIds, [ready.oneAgent],
-          AgentHolds.AGENT_CAP);
+    const self = this;
+    const row = holds.change(id, function (copy) {
+      copy.hostId = ready.hostId;
+      if (copy.places.length < AgentHolds.PLACE_CAP) {
+        copy.places.push(self.deps.id());
       }
-    }
-    this.unionIds(row.standingApprovalIds, ready.approvals,
-      AgentHolds.APPROVAL_CAP);
-    this.touch(row, 'place', ready.actor);
-    if (revived) {
-      this.makeRoom();
-    }
-    this.rows.set(this.idKey(realm, row.id), row);
-    this.slots.set(slot, row);
+      // A later place that names no agent must not narrow a hold that
+      // already covers every agent, and must not widen one that listed
+      // agents. Omitting the ids leaves that choice as it was stored.
+      if (!copy.allAgents && ready.namedAgents) {
+        self.nameAgents(copy, ready);
+      }
+      self.unionIds(copy.standingApprovalIds, ready.approvals,
+        AgentHolds.APPROVAL_CAP);
+      self.touch(copy, 'place', ready.actor);
+    }) as HoldRow;
     const out: PlaceOk = { ok: true, hold: this.copy(row) };
     // The row is stored. A signal or a hook that throws is not a
     // failed place, and the actor is the caller, not the body.
@@ -729,7 +848,7 @@ class AgentHolds {
       logger.debug("Leaving AgentHolds.restore(). No list.");
       return listed;
     }
-    const row = this.find(this.realmNow(), holdId);
+    const row = this.deps.holds.get(holdId);
     if (!row) {
       const refusal = this.refuse(AgentHolds.CODE_NO_HOLD, NO_HOLD);
       logger.debug("Leaving AgentHolds.restore(). Unknown.");
@@ -748,12 +867,13 @@ class AgentHolds {
       logger.debug("Leaving AgentHolds.restore(). No caller.");
       return refusal;
     }
-    if (row.status === 'held') {
-      row.status = 'cleared';
-    }
-    row.actor = actor;
-    this.touch(row, 'restore', actor);
-    const out: PlaceOk = { ok: true, hold: this.copy(row) };
+    const self = this;
+    const written = this.deps.holds.change(holdId, function (copy) {
+      copy.lifted = copy.lifted.concat(copy.places).slice(-LIFTED_CAP);
+      copy.places = [];
+      self.touch(copy, 'restore', actor);
+    }) as HoldRow;
+    const out: PlaceOk = { ok: true, hold: this.copy(written) };
     // The status read was the row's. Approvals are not deleted, and
     // a signal or a hook that throws does not undo the restore.
     this.announce('hold-restored', out.hold, actor);
@@ -788,18 +908,16 @@ class AgentHolds {
     }
     const userId = record ? this.text(record.userId) : '';
     const holdId = record ? this.text(record.holdId) : '';
-    const realm = this.realmNow();
     let named: HoldRow | null = null;
     if (holdId) {
-      named = this.find(realm, holdId);
+      named = this.deps.holds.get(holdId);
       if (!named) {
         const refusal = this.refuse(AgentHolds.CODE_NO_HOLD, NO_HOLD);
         logger.debug("Leaving AgentHolds.check(). Unknown hold.");
         return refusal;
       }
     }
-    const covering = this.covering(realm, host.key, agentId, userId);
-    if (covering) {
+    if (this.covered(host.key, agentId, userId)) {
       const refusal = this.refuse(AgentHolds.CODE_HELD, HELD);
       logger.debug("Leaving AgentHolds.check(). Held.");
       return refusal;
@@ -809,7 +927,7 @@ class AgentHolds {
     let answered: string | null = null;
     if (named && named.hostKey === host.key) {
       answered = named.id;
-      if (named.status === 'cleared') {
+      if (!named.places.length) {
         status = 'cleared';
         ids = this.copyIds(named.standingApprovalIds);
       }
@@ -827,7 +945,7 @@ class AgentHolds {
   }
 
   /**
-   * One hold in this realm, including a row the cap has archived.
+   * One hold in this realm.
    * An unknown id is a refusal, not an empty hold.
    *
    * @param id - the hold id
@@ -842,7 +960,7 @@ class AgentHolds {
       logger.debug("Leaving AgentHolds.get(). No id.");
       return refusal;
     }
-    const row = this.find(this.realmNow(), holdId);
+    const row = this.deps.holds.get(holdId);
     if (!row) {
       const refusal = this.refuse(AgentHolds.CODE_NO_HOLD, NO_HOLD);
       logger.debug("Leaving AgentHolds.get(). Unknown.");
@@ -851,6 +969,50 @@ class AgentHolds {
     const out: GetOk = { ok: true, hold: this.copy(row) };
     logger.debug("Leaving AgentHolds.get().");
     return out;
+  }
+
+  /**
+   * The realm's holds, held ones first, for an administrator. The most
+   * one call answers is `LIST_CAP`, and `total` says how many there are.
+   *
+   * @param hostId - one host's holds, or '' for every host's
+   * @returns the holds and the count
+   */
+  list(hostId: string): { ok: true, holds: HoldView[], total: number } {
+    const { log: logger, holds } = this.deps;
+    logger.debug("Entering AgentHolds.list().");
+    const key = this.text(hostId).toLowerCase();
+    const rows = key ? holds.keys('host:' + key).map(function (id) {
+      return holds.get(id) as HoldRow;
+    }) : holds.all();
+    const ordered = rows.filter(function (row) {
+      return row.places.length > 0;
+    }).concat(rows.filter(function (row) {
+      return !row.places.length;
+    }));
+    const self = this;
+    const shown = ordered.slice(0, AgentHolds.LIST_CAP)
+      .map(function (row) {
+        return self.copy(row);
+      });
+    logger.debug("Leaving AgentHolds.list(). " + shown.length);
+    return { ok: true, holds: shown, total: rows.length };
+  }
+
+  /**
+   * Drops a deleted host's holds. Its id is never used again, so they
+   * hold nobody and would only take up room.
+   *
+   * @param hostId - the host an administrator deleted
+   */
+  forgetHost(hostId: string): void {
+    const { log: logger, holds } = this.deps;
+    logger.debug("Entering AgentHolds.forgetHost().");
+    holds.keys('host:' + this.text(hostId).toLowerCase())
+      .forEach(function (id) {
+        holds.remove(id);
+      });
+    logger.debug("Leaving AgentHolds.forgetHost().");
   }
 
   /**
@@ -1199,35 +1361,78 @@ class AgentHolds {
   }
 
   /**
-   * The id key. The realm is part of it, so one realm's hold is not
-   * another's.
+   * The user, spelled one way: the person's DN, or the text itself
+   * when the directory knows nobody by it.
    *
-   * @param realm - the realm id
-   * @param holdId - the hold id
+   * @param userId - the user, as a caller spelled it
    * @returns the key
    */
-  private idKey(realm: string, holdId: string): string {
+  private userKey(userId: string): string {
     const { log: logger } = this.deps;
-    logger.debug("Entering AgentHolds.idKey().");
-    const out = JSON.stringify([realm, holdId]);
-    logger.debug("Leaving AgentHolds.idKey().");
+    logger.debug("Entering AgentHolds.userKey().");
+    const out = (this.deps.person(userId) || userId).toLowerCase()
+      .replace(/\s*,\s*/g, ',');
+    logger.debug("Leaving AgentHolds.userKey().");
     return out;
   }
 
   /**
-   * The user-and-host key. The host part is already lower case.
+   * The agent, spelled one way: its register id, whether the caller
+   * sent the id, its URN or its DN.
    *
-   * @param realm - the realm id
-   * @param userId - the user
-   * @param hostKey - the host id, lower case
+   * @param agentId - the agent, as a caller spelled it
    * @returns the key
    */
-  private slotKey(realm: string, userId: string, hostKey: string): string {
+  private agentKey(agentId: string): string {
     const { log: logger } = this.deps;
-    logger.debug("Entering AgentHolds.slotKey().");
-    const out = JSON.stringify([realm, userId, hostKey]);
-    logger.debug("Leaving AgentHolds.slotKey().");
-    return out;
+    logger.debug("Entering AgentHolds.agentKey().");
+    const lower = agentId.toLowerCase();
+    const found = /^urn:uuid:(.+)$/.exec(lower) ||
+      /^cn=([^,]+),\s*ou=agents,/.exec(lower);
+    logger.debug("Leaving AgentHolds.agentKey().");
+    return found ? found[1].trim() : lower;
+  }
+
+  /**
+   * The one id a user's hold on a host has. The digest keeps the name
+   * out of it.
+   *
+   * @param userId - the user
+   * @param hostKey - the host id, lower case
+   * @returns the id
+   */
+  private idOf(userId: string, hostKey: string): string {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.idOf().");
+    const out = stsCrypto.digest('sha256',
+      JSON.stringify([this.userKey(userId), hostKey]), 'base64url');
+    logger.debug("Leaving AgentHolds.idOf().");
+    return String(out);
+  }
+
+  /**
+   * Adds the agents a place names. A list longer than the cap holds
+   * every agent of the user: an agent left off the list would not be
+   * held, and nothing would say so.
+   *
+   * @param row - the copy being written
+   * @param ready - the place
+   */
+  private nameAgents(row: HoldRow, ready: PlaceReady): void {
+    const { log: logger } = this.deps;
+    logger.debug("Entering AgentHolds.nameAgents().");
+    const given = Array.isArray(ready.agentIds) ? ready.agentIds : [];
+    this.unionIds(row.agentIds, given.concat([ready.oneAgent]),
+      AgentHolds.AGENT_CAP + 1);
+    if (row.agentIds.length > AgentHolds.AGENT_CAP) {
+      row.agentIds = [];
+      row.allAgents = true;
+    }
+    const self = this;
+    row.agentKeys = row.agentIds.map(function (id) {
+      return self.agentKey(id);
+    });
+    logger.debug("Leaving AgentHolds.nameAgents().");
   }
 
   /**
@@ -1262,180 +1467,52 @@ class AgentHolds {
   }
 
   /**
-   * The active or archived row, or null.
+   * Whether a hold stops this agent on this host. With the user named,
+   * that user's hold covers every agent of theirs and nobody else's
+   * does. With no user named, a hold that covers every agent, or lists
+   * this one, stops it, whoever the user is.
    *
-   * @param realm - the realm id
-   * @param holdId - the hold id
-   * @returns the row, or null
-   */
-  private find(realm: string, holdId: string): HoldRow | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentHolds.find().");
-    const key = this.idKey(realm, holdId);
-    const live = this.rows.get(key);
-    const row = live || this.archivedById.get(key) || null;
-    logger.debug("Leaving AgentHolds.find().");
-    return row;
-  }
-
-  /**
-   * An active held row that covers this agent on this host.
-   *
-   * @param realm - the realm id
    * @param hostKey - the host id, lower case
    * @param agentId - the agent being checked
    * @param userId - the user, or '' when the check did not name one
-   * @returns the hold, or null
-   */
-  private covering(realm: string, hostKey: string, agentId: string,
-      userId: string): HoldRow | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentHolds.covering().");
-    let found: HoldRow | null = null;
-    for (const row of this.rows.values()) {
-      if (found) {
-        break;
-      }
-      if (row.realm === realm && row.hostKey === hostKey &&
-          this.covers(row, agentId, userId)) {
-        found = row;
-      }
-    }
-    logger.debug("Leaving AgentHolds.covering().");
-    return found;
-  }
-
-  /**
-   * Whether this held row stops the agent. Another user's check does
-   * not match. A check that names no user matches a listed agent, and
-   * matches every agent when the hold listed none.
-   *
-   * @param row - the stored hold
-   * @param agentId - the agent being checked
-   * @param userId - the user, or ''
    * @returns true when the agent is held
    */
-  private covers(row: HoldRow, agentId: string, userId: string): boolean {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentHolds.covers().");
-    let covered = false;
-    if (row.status === 'held') {
-      if (userId && userId !== row.userId) {
-        covered = false;
-      } else if (userId && userId === row.userId) {
-        covered = true;
-      } else if (row.agentIds.indexOf(agentId) >= 0) {
-        covered = true;
-      } else if (row.allAgents) {
-        covered = true;
-      }
+  private covered(hostKey: string, agentId: string,
+      userId: string): boolean {
+    const { log: logger, holds } = this.deps;
+    logger.debug("Entering AgentHolds.covered().");
+    let yes = false;
+    if (userId) {
+      const row = holds.get(this.idOf(userId, hostKey));
+      yes = !!row && row.places.length > 0;
+    } else {
+      yes = holds.keys('every:' + hostKey).length > 0 ||
+        holds.keys('agent:' + hostKey + ' ' +
+          this.agentKey(agentId)).length > 0;
     }
-    logger.debug("Leaving AgentHolds.covers().");
-    return covered;
+    logger.debug("Leaving AgentHolds.covered(). " + yes);
+    return yes;
   }
 
   /**
-   * Pulls a row for this user and host out of the archive, so a new
-   * place keeps the standing-approval ids the cap had set aside.
+   * Room for one more hold. At the cap the hold cleared longest ago is
+   * dropped. A hold still in place is never dropped.
    *
-   * @param realm - the realm id
-   * @param userId - the user
-   * @param hostKey - the host id, lower case
-   * @returns the row, or null
+   * @returns false when every hold is in place
    */
-  private takeArchived(realm: string, userId: string,
-      hostKey: string): HoldRow | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentHolds.takeArchived().");
-    let found: HoldRow | null = null;
-    const kept: HoldRow[] = [];
-    for (let i = 0; i < this.archive.length; i += 1) {
-      const row = this.archive[i];
-      if (!found && row.realm === realm && row.userId === userId &&
-          row.hostKey === hostKey) {
-        found = row;
-        this.archivedById.delete(this.idKey(realm, row.id));
-      } else {
-        kept.push(row);
-      }
-    }
-    if (found) {
-      this.archive = kept;
-    }
-    logger.debug("Leaving AgentHolds.takeArchived().");
-    return found;
-  }
-
-  /**
-   * Frees one active slot. A cleared row is dropped. When every row
-   * is held, the oldest is cleared and archived: the store must not
-   * refuse a new place forever, and the restriction is not silently
-   * forgotten while the archive still has the row.
-   */
-  private makeRoom(): void {
-    const { log: logger } = this.deps;
+  private makeRoom(): boolean {
+    const { log: logger, holds } = this.deps;
     logger.debug("Entering AgentHolds.makeRoom().");
-    if (this.rows.size >= AgentHolds.HOLD_CAP) {
-      const cleared = this.oldest(false);
-      if (cleared) {
-        this.dropActive(cleared, false);
-      } else {
-        const held = this.oldest(true);
-        if (held) {
-          this.dropActive(held, true);
-        }
+    let room = holds.size() < AgentHolds.HOLD_CAP;
+    if (!room) {
+      const cleared = holds.keys('cleared');
+      if (cleared.length) {
+        holds.remove(cleared[0]);
+        room = true;
       }
     }
-    logger.debug("Leaving AgentHolds.makeRoom().");
-  }
-
-  /**
-   * Removes a row from the active maps. `keep` archives it.
-   *
-   * @param row - the row to drop
-   * @param keep - whether the archive should remember it
-   */
-  private dropActive(row: HoldRow, keep: boolean): void {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentHolds.dropActive().");
-    this.rows.delete(this.idKey(row.realm, row.id));
-    this.slots.delete(this.slotKey(row.realm, row.userId, row.hostKey));
-    if (keep) {
-      if (row.status === 'held') {
-        row.status = 'cleared';
-      }
-      this.archive.push(row);
-      this.archivedById.set(this.idKey(row.realm, row.id), row);
-      while (this.archive.length > AgentHolds.ARCHIVE_CAP) {
-        const dropped = this.archive.shift();
-        if (dropped) {
-          this.archivedById.delete(this.idKey(dropped.realm, dropped.id));
-        }
-      }
-    }
-    logger.debug("Leaving AgentHolds.dropActive().");
-  }
-
-  /**
-   * The oldest active row whose held-ness is `wantHeld`.
-   *
-   * @param wantHeld - true for the oldest held row
-   * @returns the row, or null
-   */
-  private oldest(wantHeld: boolean): HoldRow | null {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentHolds.oldest().");
-    let found: HoldRow | null = null;
-    for (const row of this.rows.values()) {
-      const held = row.status === 'held';
-      if (held === wantHeld) {
-        if (!found || row.born < found.born) {
-          found = row;
-        }
-      }
-    }
-    logger.debug("Leaving AgentHolds.oldest().");
-    return found;
+    logger.debug("Leaving AgentHolds.makeRoom(). " + room);
+    return room;
   }
 
   /**
@@ -1450,12 +1527,11 @@ class AgentHolds {
       actor: string): void {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentHolds.touch().");
-    row.actor = actor;
     row.events.push({
       action: action,
       actor: actor,
       at: this.deps.now(),
-      status: row.status
+      status: row.places.length ? 'held' : 'cleared'
     });
     while (row.events.length > AgentHolds.EVENT_CAP) {
       row.events.shift();
@@ -1483,13 +1559,14 @@ class AgentHolds {
         status: event.status
       });
     }
+    const last = events[events.length - 1];
     const out: HoldView = {
       id: row.id,
       realm: row.realm,
       userId: row.userId,
       hostId: row.hostId,
-      status: row.status,
-      actor: row.actor,
+      status: row.places.length ? 'held' : 'cleared',
+      actor: last ? last.actor : '',
       agentIds: this.copyIds(row.agentIds),
       standingApprovalIds: this.copyIds(row.standingApprovalIds),
       events: events

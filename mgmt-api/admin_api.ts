@@ -642,6 +642,11 @@ interface AdminApiDeps {
   };
   // Directory → standing approval (#3028).
   loadAgentStandingApi(): typeof import('./agent_standing_api');
+  // Directory → agent hosts, their holds, and the workload-evidence
+  // link (#3028).
+  loadAgentHostsApi(): typeof import('./agent_hosts_api');
+  loadAgentHoldsApi(): typeof import('./agent_holds_api');
+  loadAgentEvidenceApi(): typeof import('./agent_evidence_api');
   // Monitoring → Audit export's operations (#641).
   loadAuditExportApi(): typeof import('./audit_export_api');
   // Server configuration → Sign-in appearance's operations (#717).
@@ -985,6 +990,15 @@ class AdminApi {
       },
       loadAgentStandingApi: function () {
         return require('./agent_standing_api');
+      },
+      loadAgentHostsApi: function () {
+        return require('./agent_hosts_api');
+      },
+      loadAgentHoldsApi: function () {
+        return require('./agent_holds_api');
+      },
+      loadAgentEvidenceApi: function () {
+        return require('./agent_evidence_api');
       },
       loadAuditExportApi: function () {
         return require('./audit_export_api');
@@ -3384,7 +3398,8 @@ class AdminApi {
             loadAgentsApi,
             loadAgentDelegationsApi,
             loadAgentSessionsApi,
-            loadAgentStandingApi,
+            loadAgentStandingApi, loadAgentHostsApi,
+            loadAgentHoldsApi, loadAgentEvidenceApi,
             loadAuditExportApi, loadBrandingApi,
             loadConditionalAccessApi,
             loadScimClientsApi,
@@ -11904,6 +11919,13 @@ class AdminApi {
       // administrator is refused there
       // (`mgmt-api/agent_standing_api.ts`).
       ...(loadAgentStandingApi().ROUTES || []),
+      // DIRECTORY → AGENT HOSTS (#3028): the hosts agents run on, the
+      // holds on them, and the workload-evidence link
+      // (`mgmt-api/agent_hosts_api.ts`, `agent_holds_api.ts`,
+      // `agent_evidence_api.ts`).
+      ...loadAgentHostsApi().ROUTES,
+      ...loadAgentHoldsApi().ROUTES,
+      ...loadAgentEvidenceApi().ROUTES,
       // MONITORING → AUDIT EXPORT (#641): the destinations and their six
       // acts (`mgmt-api/audit_export_api.ts`).
       ...loadAuditExportApi().ROUTES,

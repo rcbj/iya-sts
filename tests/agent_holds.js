@@ -37,6 +37,8 @@ const NAME_USER = 'Name the user.';
 const NAME_AGENT = 'Name the agent.';
 const NAME_HOLD = 'Name the hold.';
 const NO_HOLD = 'No such hold.';
+const FULL = 'This realm has no room for another hold. Restore one ' +
+  'first.';
 const HELD = 'That agent is held on this host.';
 const CODE_HOST = 'STS-AGENT-0215';
 const CODE_HOSTS = 'STS-AGENT-0216';
@@ -47,10 +49,10 @@ const CODE_USER = 'STS-AGENT-0219';
 const CODE_AGENT = 'STS-AGENT-0220';
 const CODE_HOLD = 'STS-AGENT-0221';
 const CODE_NO_HOLD = 'STS-AGENT-0222';
+const CODE_FULL = 'STS-AGENT-0311';
 const CODE_HELD = 'STS-AGENT-0223';
 const NOW = 1700000000000;
 const HOLD_CAP = 10000;
-const ARCHIVE_CAP = 1000;
 
 function codeOf(result) {
   log.debug('Entering codeOf().');
@@ -86,6 +88,7 @@ function fresh(realm) {
   log.debug('Entering fresh().');
   const Store = holds.constructor;
   const store = new Store({
+    holds: Store.localStore(),
     log: log,
     errorCodes: errorCodes,
     realms: {
@@ -435,20 +438,21 @@ function capped(t) {
       failed = placed;
     }
   }
-  const extra = failed ? null : store.place({
-    userId: 'user-extra',
-    hostId: 'Host-1',
-    hosts: hosts,
-    agentId: 'agent-extra'
-  }, 'admin');
-  const evicted = first.ok ? store.get(first.hold.id) : null;
-  t.check(!failed && extra && extra.ok === true &&
-    evicted && evicted.ok === true &&
-    evicted.hold.status === 'cleared' &&
-    JSON.stringify(evicted.hold.standingApprovalIds) ===
-      JSON.stringify(['keep-a', 'keep-b']),
-    '5a. the next place succeeds and the oldest hold is kept cleared',
-    failed ? JSON.stringify(failed) : JSON.stringify(evicted));
+  t.check(!failed, '5 precondition: the realm is filled with holds',
+    JSON.stringify(failed));
+  const placeExtra = function () {
+    return store.place({
+      userId: 'user-extra',
+      hostId: 'Host-1',
+      hosts: hosts,
+      agentId: 'agent-extra'
+    }, 'admin');
+  };
+  expect(t, placeExtra(), CODE_FULL, FULL,
+    '5a. a realm full of holds refuses one more, and lifts none');
+  const oldest = first.ok ? store.get(first.hold.id) : null;
+  t.check(oldest && oldest.ok === true && oldest.hold.status === 'held',
+    '5a-i. the oldest hold is still held', JSON.stringify(oldest));
   const revived = store.place({
     userId: 'user-0',
     hostId: 'host-1',
@@ -463,24 +467,24 @@ function capped(t) {
       JSON.stringify(['keep-a', 'keep-b']),
     '5b. placing that user again keeps the hold and its approvals',
     JSON.stringify(revived));
-  // The revived row is active again. A full store evicts an older
-  // row and still accepts the next place.
-  let more = true;
-  let last = null;
-  for (let n = 0; n < ARCHIVE_CAP && more; n += 1) {
-    last = store.place({
-      userId: 'archive-' + n,
-      hostId: 'Host-1',
-      hosts: hosts,
-      agentId: 'agent-archive-' + n
-    }, 'admin');
-    if (!last || last.ok !== true) {
-      more = false;
-    }
-  }
-  t.check(more && last && last.ok === true,
-    '5c. places past the archive cap still succeed',
-    last ? JSON.stringify(last) : 'no place');
+  // A cleared row is what makes room, and no held one does.
+  const spare = store.place({
+    userId: 'user-1',
+    hostId: 'Host-1',
+    hosts: hosts
+  }, 'admin');
+  const lifted = store.restore({
+    holdId: spare.ok ? spare.hold.id : '',
+    hosts: hosts
+  }, 'admin');
+  const extra = placeExtra();
+  const gone = spare.ok ? store.get(spare.hold.id) : null;
+  const kept = store.get(first.hold.id);
+  t.check(lifted.ok === true && extra.ok === true &&
+    gone && gone.ok === false && codeOf(gone) === CODE_NO_HOLD &&
+    kept.ok === true && kept.hold.status === 'held',
+    '5c. a cleared hold makes room for the next place',
+    JSON.stringify([lifted, extra, gone]));
   expect(t, store.check({
     agentId: 'agent-0',
     hostId: 'Host-1',
@@ -510,6 +514,9 @@ function separated(t) {
   const state = { id: 'realm-a' };
   const Store = holds.constructor;
   const store = new Store({
+    holds: Store.localStore(function () {
+      return state.id;
+    }),
     log: log,
     errorCodes: errorCodes,
     realms: {
@@ -566,6 +573,7 @@ function separated(t) {
 function baseDeps(extra) {
   log.debug('Entering baseDeps().');
   const deps = {
+    holds: holds.constructor.localStore(),
     log: log,
     errorCodes: errorCodes,
     realms: {

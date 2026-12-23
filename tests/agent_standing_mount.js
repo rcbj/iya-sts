@@ -42,10 +42,34 @@ const STANDING = [
     operationId: 'revokeAgentStanding' }
 ];
 
-const HOLDS = [
-  '/admin-api/agent-holds/place',
-  '/admin-api/agent-holds/restore',
-  '/admin-api/agent-holds/check'
+// `POST` unless it says otherwise.
+const HOSTS = [
+  { method: 'GET', path: '/admin-api/agent-hosts',
+    operationId: 'getAgentHosts' },
+  { path: '/admin-api/agent-hosts/create',
+    operationId: 'createAgentHost' },
+  { path: '/admin-api/agent-hosts/update',
+    operationId: 'updateAgentHost' },
+  { path: '/admin-api/agent-hosts/delete',
+    operationId: 'deleteAgentHost' },
+  { path: '/admin-api/agent-hosts/open-session',
+    operationId: 'openAgentHostSession' },
+  { path: '/admin-api/agent-hosts/end-session',
+    operationId: 'endAgentHostSession' },
+  { method: 'GET', path: '/admin-api/agent-holds',
+    operationId: 'getAgentHolds' },
+  { path: '/admin-api/agent-holds/place',
+    operationId: 'placeAgentHold' },
+  { path: '/admin-api/agent-holds/restore',
+    operationId: 'restoreAgentHold' },
+  { path: '/admin-api/agent-holds/check',
+    operationId: 'checkAgentHold' },
+  { path: '/admin-api/agent-evidence/offer',
+    operationId: 'offerAgentEvidence' },
+  { path: '/admin-api/agent-evidence/reveal',
+    operationId: 'revealAgentEvidence' },
+  { path: '/admin-api/agent-evidence/submit',
+    operationId: 'submitAgentEvidence' }
 ];
 
 function pathOf(entry) {
@@ -91,25 +115,21 @@ function run(t) {
   const routes = Array.isArray(table) ? table : [];
   t.check(Array.isArray(table), 'the management route table was built',
     String(table && table.length));
-  STANDING.forEach(function (want) {
+  STANDING.concat(HOSTS).forEach(function (want) {
     const row = rowFor(routes, want.path);
     t.check(!!row, want.path + ' is on the management table',
       row ? 'present' : 'absent');
-    t.equal(row && row.method, 'POST', want.path + ' is POST');
+    t.equal(row && row.method, want.method || 'POST',
+      want.path + ' is ' + (want.method || 'POST'));
     t.equal(row && row.operationId, want.operationId,
       want.path + ' is ' + want.operationId);
-  });
-  HOLDS.forEach(function (path) {
-    const row = rowFor(routes, path);
-    t.check(row === null, path + ' is not mounted',
-      row ? pathOf(row) : 'absent');
   });
   const metadata = require('../sts_metadata');
   const endpoints = metadata && metadata.ENDPOINTS;
   const list = Array.isArray(endpoints) ? endpoints : [];
   t.check(Array.isArray(endpoints), 'sts_metadata exports ENDPOINTS',
     String(endpoints && endpoints.length));
-  STANDING.forEach(function (want) {
+  STANDING.concat(HOSTS).forEach(function (want) {
     const described = endpointDescribed(list, want.path);
     t.check(described, 'sts_metadata describes ' + want.path,
       described ? 'described' : 'absent');
@@ -119,7 +139,8 @@ function run(t) {
 
 module.exports = {
   name: 'agent standing mount',
-  describe: 'Standing approval is on the management route table ' +
-    '(#3028) and sts_metadata describes it; agent holds are not',
+  describe: 'Standing approval, agent hosts, holds and workload evidence ' +
+    'are on the management route table (#3028) and sts_metadata ' +
+    'describes them',
   run: run
 };
