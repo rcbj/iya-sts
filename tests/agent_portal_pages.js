@@ -455,7 +455,8 @@ function hostList(t) {
 
 function rules(t) {
   log.debug('Entering rules().');
-  const store = freshStore();
+  // The register itself: what a caller is to a host is read from there.
+  const store = hosts;
   const mod = portalHosts(store);
   const opened = door();
   const made = makeHost(store, 'Gateway', [ALICE], [OP]);

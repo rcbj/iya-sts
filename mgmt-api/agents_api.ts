@@ -187,6 +187,7 @@ class AgentsApi {
     } else if (FORBIDDEN.indexOf(code) >= 0) {
       this.sendJson(res, 403, body);
     } else {
+      // error-code: none — marked above with the act's own code
       this.sendJson(res, 400, body);
     }
     log.debug("Leaving AgentsApi.sendRefusal().");

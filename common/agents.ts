@@ -353,12 +353,6 @@ const DIGEST_SLOT = 'attestation-digest';
 // is told they own an agent without the register being read.
 const STEWARD_SLOT = 'steward';
 
-const NOT_STEWARDS = 'Only an administrator may bind that credential, ' +
-  'except an OAuth client whose application you own.';
-
-const INTERNAL_CLIENT = 'This service\'s own application is not an ' +
-  'agent\'s credential.';
-
 const NOT_CASCADED = 'its delegations or its sessions could not all be ' +
   'ended. Do the same act again to finish it.';
 
@@ -1405,7 +1399,7 @@ class Agents {
   /**
    * An agent's ownership, for `common/ownership.ts`: the owners it answers
    * are the owner and the operators, and what an operator may not do is
-   * this register's own rule (`operatorOnly()`).
+   * the access-control policy's rule (`xacml/agent_admin_rules.ts`).
    *
    * @param id - the agent's id
    * @returns `{ id, dn, owners }`, or null when there is no such agent

@@ -110,7 +110,7 @@ class AgentDoor {
       state: held.state.concat(more.state || [])
     }));
     if (refused) {
-      this.refuse(res, caller, asked, refused);
+      this.deny(res, caller, asked, refused);
       log.debug("Leaving AgentDoor.admit(). Refused.");
       return null;
     }
@@ -127,9 +127,9 @@ class AgentDoor {
    * @param asked - the operation
    * @param refused - the refusal, with its code
    */
-  refuse(res: Json, caller: Json, asked: Asked, refused: Json): void {
+  deny(res: Json, caller: Json, asked: Asked, refused: Json): void {
     const { log, errorCodes: codes } = this.deps;
-    log.debug("Entering AgentDoor.refuse().");
+    log.debug("Entering AgentDoor.deny().");
     const code = codes.codeOf(refused);
     try {
       this.deps.audit.audit({
@@ -147,7 +147,7 @@ class AgentDoor {
     } catch (e) {
       // The refusal is already the answer. Losing the row is recorded here
       // and does not become a second failure.
-      log.debug("Caught in AgentDoor.refuse(): " +
+      log.debug("Caught in AgentDoor.deny(): " +
         ((e && (e as Error).message) || e));
     }
     // error-code: none — the refusal's own code, read off it above
@@ -156,7 +156,7 @@ class AgentDoor {
       HttpStatus.FORBIDDEN).type('application/json')
       .set('Cache-Control', 'no-store')
       .send(JSON.stringify({ ok: false, errors: refused.errors }, null, 2));
-    log.debug("Leaving AgentDoor.refuse(). " + code);
+    log.debug("Leaving AgentDoor.deny(). " + code);
   }
 }
 

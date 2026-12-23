@@ -245,14 +245,14 @@ async function run(t) {
       !w.answers.length, 'A. an agent\'s own client cannot ' + action,
     JSON.stringify(sent));
     const directory = credentials.directoryInstalled();
-    const real = directory.agentReferenceHolders;
-    directory.agentReferenceHolders = function () {
+    const real = directory.agentEntriesBySlot;
+    directory.agentEntriesBySlot = function () {
       throw new Error('the directory is down');
     };
     try {
       sent = await w.send(action, { clientId: 'another-client' });
     } finally {
-      directory.agentReferenceHolders = real;
+      directory.agentEntriesBySlot = real;
     }
     t.check(sent.code === 'STS-AGENT-0519' && !w.answers.length,
       'A. nor a client the register cannot say about (' + action + ')',

@@ -401,7 +401,8 @@ class AgentAdministration {
       const claims = locals.apiTokenClaims || null;
       const application = gate.kind === 'application';
       const out = this.describe({ name: gate.name || gate.clientId,
-        kind: gate.kind, sub: gate.sub, clientId: gate.clientId,
+        kind: gate.kind,
+        sub: (claims && claims.sub) || gate.sub, clientId: gate.clientId,
         realm: gate.realm, parties: AgentAdministration.partiesOf(claims),
         delegated: AgentAdministration.delegated(claims),
         standing: AgentAdministration.standingOf(gate.roles || [],
