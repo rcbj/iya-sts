@@ -570,7 +570,7 @@ async function build(ROOT) {
   const peopleActions = new AdminActions(Object.assign(
     AdminActions.defaultDeps(),
     { auditLog: auditPort, applications: appsPort, roles: roles, rbac: rbac,
-      credentials: credPort, accountState: accountState,
+      credentials: credPort, accountState: accountState, stats: statsPort,
       accountSignals: rec.object('accountSignals',
                                  req('ssf/account_signals')),
       serviceAccounts: rec.object('serviceAccounts',
@@ -578,6 +578,7 @@ async function build(ROOT) {
       serviceAccountPolicy: rec.object('serviceAccountPolicy',
                                        req('common/service_account_policy'))
     }));
+  peopleActions.setLogoutReader(logoutPort);
   peopleActions.setDirectoryWriter(rec.fn('directory', 'createUser',
                                           ldap.createUser));
   peopleActions.setGroupWriter(rec.object('groups', {

@@ -316,7 +316,8 @@ impl AccountState {
         logout.end_factor_sessions(who, factor, o)
     }
 
-    /// `endEverything(who, opts)`: the global sign-out, for a disable.
+    /// `endEverything(who, opts)` and `signOutEverywhere()`: the global
+    /// sign-out.
     fn end_everything(&self, who: &str, o: &Value) -> Value {
         let Some(logout) = self.logout.as_ref() else {
             return json!({"ended": false, "terminated": 0, "backchannel": [],
@@ -327,17 +328,18 @@ impl AccountState {
             v if v.is_empty() => d.to_string(),
             v => v,
         };
-        let result = logout.terminate(
-            &self.key_of(who),
-            &json!([]),
-            &json!({
-                "actor": get("actor", ""),
-                "channel": get("channel", "internal"),
-                "by": get("by", "an administrator disabling the account"),
-                "initiatingEntity": get("initiatingEntity", "admin"),
-                "providerCommand": false,
-            }),
-        );
+        let mut options = json!({
+            "actor": get("actor", ""),
+            "channel": get("channel", "internal"),
+            "by": get("by", "an administrator disabling the account"),
+            "initiatingEntity": get("initiatingEntity", "admin"),
+        });
+        // A sign-out sends its OpenID Provider Command unless the caller
+        // says otherwise: only a disable does, which sends its own.
+        if let Some(sent) = o.get("providerCommand") {
+            options["providerCommand"] = sent.clone();
+        }
+        let result = logout.terminate(&self.key_of(who), &json!([]), &options);
         let count = |k: &str| {
             result.get(k).and_then(Value::as_array).map_or(0, Vec::len)
         };
@@ -435,6 +437,8 @@ impl AccountState {
                     "actor": o.actor,
                     "channel": if o.via.is_empty() { "http" } else { &o.via },
                     "initiatingEntity": initiating, "by": by,
+                    // The disable's own `suspend` says it.
+                    "providerCommand": false,
                 }),
             ))
         } else {
