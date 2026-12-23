@@ -23,6 +23,7 @@ delete process.env.CONFIG_FILE;
 const api = require('../mgmt-api/agent_holds_api');
 const agents = require('../common/agents');
 const holds = require('../common/agent_holds');
+const ownClaims = require('./tools/own_claims');
 const errorCodes = require('../common/error_codes');
 const HttpStatus = require('../common/http_status');
 const AgentDoor = require('../mgmt-api/agent_door');
@@ -142,6 +143,7 @@ function build() {
   const deps = api.AgentHoldsApi.defaultDeps();
   const store = new holds.constructor({
     holds: holds.constructor.localStore(),
+    claims: ownClaims(),
     person: function (value) {
       return directoryStub().person(value).dn;
     },

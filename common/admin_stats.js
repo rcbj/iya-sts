@@ -1164,6 +1164,11 @@ function recordJwt(payload, signed, context) {
   if (issuedUnder.originGrant) {
     record.originGrant = String(issuedUnder.originGrant);
   }
+  // WHOM ANOTHER ISSUER SAID IT IS ABOUT (#3028), stated by the issuer when
+  // it redeemed that assertion. Only then, as above. No claim carries it.
+  if (issuedUnder.assertedBy) {
+    record.assertedBy = issuedUnder.assertedBy;
+  }
   // On demand (#820 part 3) the bound is the cache's: every record stays in
   // the store until its own expiry, and `revokeWhere()` must still find it.
   if (!tokens.onDemandLive() && tokens.size >= MAX_TOKENS) {
@@ -9003,6 +9008,21 @@ function tokenRecordOf(jti) {
 }
 
 /**
+ * Whom another issuer said a token is about, where an assertion was redeemed
+ * for it.
+ *
+ * @param jti - the token's jti
+ * @returns the issuer and its own subject, or null where the register holds
+ *   no such record
+ */
+function assertedByOfJti(jti) {
+  log.debug("Entering assertedByOfJti().");
+  const record = jti ? tokens.get(String(jti)) : null;
+  log.debug("Leaving assertedByOfJti().");
+  return (record && record.assertedBy) || null;
+}
+
+/**
  * Reads one page of the ambient realm's token register after a cursor.
  *
  * @param after - the cursor a previous page answered, or '' for the first
@@ -9543,6 +9563,7 @@ module.exports = {
   carriedKey: carriedKey,
   governedKey: governedKey,
   tokenRecordOf: tokenRecordOf,
+  assertedByOfJti: assertedByOfJti,
   viewOfTokenRecord: viewOfTokenRecord,
   tokenViewAllowed: tokenViewAllowed,
   TOKEN_VIEW_FALLBACK: TOKEN_VIEW_FALLBACK,

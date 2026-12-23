@@ -149,6 +149,9 @@ interface Asking {
   // already found for it.
   clientIds?: string[];
   hostIds?: unknown[];
+  // Clients whose hosts are asked for holds and count as nobody's host: a
+  // name a door was told and did not authenticate can only refuse more.
+  holdClientIds?: string[];
   // Asks whether the client's own credential may still be used.
   credentials?: boolean;
   door?: string;
@@ -163,6 +166,9 @@ interface Asking {
   // the registration lets a first use make an agent.
   credential?: string;
   firstUse?: boolean;
+  // Who answers for an agent that is not made yet, for the question whether
+  // it would be let do this once it was. `rows` has the delegation proposed.
+  proposed?: { owner: string, sponsor: string };
   // What was approved, once it was. The boundary compares it with what is
   // asked, so an approval of one action is none of another.
   approval?: Approved | null;
@@ -394,6 +400,32 @@ class AgentQuestion {
   }
 
   /**
+   * An agent as it will be once it is made: active, with nothing recorded
+   * for it yet. Where the realm requires workload evidence, it has none.
+   *
+   * @param answers - its owner and its sponsor
+   * @param facts - `agentId` is read, the rest filled in
+   * @returns its credentials, which are none
+   */
+  private proposed(answers: { owner: string, sponsor: string },
+      facts: Partial<AgentFacts>): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentQuestion.proposed().");
+    const required = this.deps.agents().attestationRequired();
+    if (typeof required !== 'boolean') {
+      throw this.refusedBy(required, 'attestation');
+    }
+    this.sponsored([answers.sponsor], facts);
+    Object.assign(facts, { actor: this.identity(facts.agentId),
+      lifecycle: 'active', lifecycles: ['active'], owner: answers.owner,
+      sponsor: answers.sponsor, capabilities: [], workloads: [],
+      unassessedRisk: '', notedCompromised: false,
+      attestation: 'none', attestationRequired: required });
+    log.debug("Leaving AgentQuestion.proposed().");
+    return { credentials: [] };
+  }
+
+  /**
    * The hosts the agent runs on and the holds there. Every active OAuth
    * client of the agent counts, and not only the one that asks, so a hold at
    * any of its hosts is found at every door. Whether there is a host at all
@@ -424,7 +456,8 @@ class AgentQuestion {
     // A door that names the host has said which of them the client is on. An
     // empty list names none: the client may be on two.
     const every = refs.concat(ids(asking.hostIds || []).length ? [] :
-      asking.clientIds || []).map((one): string[] => hosts.hostsOfClient(one));
+      asking.clientIds || [], asking.holdClientIds || []).map(
+      (one): string[] => hosts.hostsOfClient(one));
     const from = given ? ids(given) : own;
     facts.hostIds = ids(from.concat(own, ...every));
     facts.hostCount = from.length;
@@ -542,7 +575,8 @@ class AgentQuestion {
       log.debug("Leaving AgentQuestion.read(). The chain.");
       return;
     }
-    const evidence = this.agent(facts);
+    const evidence = asking.proposed ? this.proposed(asking.proposed, facts)
+      : this.agent(facts);
     if (!rows.length) {
       // For itself: whose agent it is, is its owner.
       Object.assign(facts, { principal: facts.owner, delegator: '',

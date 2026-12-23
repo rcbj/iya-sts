@@ -338,7 +338,7 @@ function ownToken(w, more) {
 }
 
 // It needs no host. What cannot be read of one it has is not "none".
-function itself(t, k) {
+async function itself(t, k) {
   log.debug('Entering itself().');
   t.log.info('=== 8. an agent that acts for itself ===');
   const owner = world.person(k, 'self-' +
@@ -368,7 +368,7 @@ function itself(t, k) {
   away(k.holds, 'check', down, 'holds that cannot be read');
   // As when two processes each bound the client to a host of their own.
   const other = world.agent(k, owner);
-  const hold = world.must(k.holds.place({ userId: owner.dn,
+  const hold = world.must(await k.holds.place({ userId: owner.dn,
     hostId: other.host, hosts: [{ id: other.host }] }, 'the-admin'), 'hold');
   const single = k.hosts.hostForClient;
   const both = k.hosts.hostsOfClient;
@@ -412,7 +412,7 @@ async function run(t) {
     await sponsor(t, k);
     await noOperations(t, k);
     await onlyPolicy(t, k);
-    itself(t, k);
+    await itself(t, k);
     await tooLong(t, k);
     beneath(t, k);
   });

@@ -513,7 +513,7 @@ function personOf(tag) {
 }
 
 // What the operations below act on.
-function world(t) {
+async function world(t) {
   log.debug('Entering world().');
   const owner = personOf('owner');
   const other = personOf('other');
@@ -524,7 +524,7 @@ function world(t) {
   const host = hosts.create(ROOT, { displayName: 'policy ' + STAMP,
     owners: [owner.dn, other.dn] });
   const hostId = host.ok ? host.host.id : '';
-  const hold = holds.place({ userId: other.dn, hostId: hostId,
+  const hold = await holds.place({ userId: other.dn, hostId: hostId,
     hosts: [{ id: hostId }] }, 'the-admin');
   const given = delegations.grant({ delegator: owner.dn,
     delegate: 'urn:uuid:' + id, sponsor: owner.dn, scopes: ['a.read'],
@@ -712,7 +712,7 @@ async function run(t) {
   rules(t);
   deputies(t);
   changed(t);
-  await doors(t, world(t));
+  await doors(t, await world(t));
   log.debug('Leaving run().');
 }
 

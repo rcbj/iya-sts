@@ -322,6 +322,9 @@ A sixth, `transaction-token-issuance`, decides which client may be issued a
 [Transaction Token](agent-tokens.md#transaction-tokens), and how often one may
 be replaced. A realm with no policy of that name uses the built-in one, which
 permits a client bound to an agent host. A disabled policy refuses everybody.
+For work that began at another issuer it is given that issuer, as
+`urn:sts:xacml:transaction-token:origin-issuer`, and `outsideIssuers` limits
+which are permitted.
 It is never sent to a remote PEP.
 
 When there is no issuance policy to decide with, the answer depends on the

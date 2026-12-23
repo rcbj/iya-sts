@@ -91,7 +91,7 @@ async function run(t) {
     remember(seen, body);
   };
   try {
-    const placed = holds.place(placeBody(USER, AGENT), 'ada');
+    const placed = await holds.place(placeBody(USER, AGENT), 'ada');
     const hold = placed && placed.ok ? placed.hold : null;
     if (hold && hold.id) {
       holdId = hold.id;

@@ -54088,10 +54088,26 @@ op `removeAgentPlatform`(
 
 @hoisted model AgentSessionEvent {
   `at`: string;
-  @js(#{`description`:"`issuance`, `approval`, `risk`, `signal`, `workload` or `end`."})
+  @js(#{`description`:"`issuance`, `approval`, `risk`, `signal`, `workload`, `from`, `onward` or `end`."})
   `kind`: string;
-  @js(#{`description`:"What it was: a token's `jti`, an approval's id, a risk level, a host's id, or the reason the session ended."})
+  @js(#{`description`:"What it was: a token's `jti`, an approval's id, a risk level, a host's id, a signal's type and what it was about, the session a presented token came from (`from`) or the one its exchange went on in (`onward`), or the reason the session ended."})
   `ref`: string
+}
+
+// One session of a run. An agent that hands its token on to another agent, a
+// tool gateway for one, goes on in a session of that agent's.
+@hoisted model AgentSessionHop {
+  `session`: string;
+  @js(#{`description`:"The agent whose session it is."})
+  `agent`: string;
+  `person`: string;
+  `sponsor`: string;
+  @js(#{`description`:"What the session's tokens are for. Empty when the session is no longer kept."})
+  `audience`: string;
+  `chain`: string[];
+  `events`: AgentSessionEvent[];
+  @js(#{`description`:"What the authorization service was asked in this session, newest first: the operation, the resource, the policy with its revision, and the caller's request id."})
+  `decisions`: AgentDecisionView[]
 }
 
 // What the session id correlates. The audit log's rows carry the same id,
@@ -54102,7 +54118,9 @@ op `removeAgentPlatform`(
   `sponsor`: string;
   @js(#{`description`:"The delegation ids, from this session's to the root."})
   `chain`: string[];
-  `events`: AgentSessionEvent[]
+  `events`: AgentSessionEvent[];
+  @js(#{`description`:"Every session of the same run, the first one first, whichever of them was asked for. At most 50."})
+  `trail`: AgentSessionHop[]
 }
 
 // One schema for the list and for one session: each answer omits the

@@ -354,6 +354,10 @@ const STEWARD_SLOT = 'steward';
 // is how a registration's agents are counted.
 const PLATFORM_SLOT = 'platform';
 
+// The index's word for an outside workload's own subject, whichever issuer
+// and tenant it is under.
+const SUBJECT_SLOT = 'workload-subject';
+
 const NOT_CASCADED = 'its delegations or its sessions could not all be ' +
   'ended. Do the same act again to finish it.';
 
@@ -1410,6 +1414,10 @@ class Agents {
       return !!cred.platform;
     }).map(function (cred: Cred): string {
       return Agents.slotOf(PLATFORM_SLOT, String(cred.platform));
+    })).concat(bundle.credentials.filter(function (cred: Cred): boolean {
+      return cred.kind === OUTSIDE;
+    }).map(function (cred: Cred): string {
+      return Agents.slotOf(SUBJECT_SLOT, String(cred.subject));
     })).concat(this.stewardsOf(held).map(function (dn: string): string {
       return Agents.slotOf(STEWARD_SLOT, dnKey(dn));
     }));
@@ -1986,8 +1994,7 @@ class Agents {
     log.debug("Entering Agents.partyIsAgent().");
     if (typeof party === 'object') {
       // Another issuer's name is asked with its issuer and never alone.
-      const outside = this.credentialHeld(OUTSIDE,
-        Agents.pairRef(party.issuer, party.subject));
+      const outside = this.outsiderHeld(party);
       log.debug("Leaving Agents.partyIsAgent(). A pair: " + outside);
       return outside;
     }
@@ -2005,6 +2012,32 @@ class Agents {
       (!!parsed && parsed.ok === true &&
         this.credentialHeld('spiffe', String(parsed.id))));
     log.debug("Leaving Agents.partyIsAgent(). " + yes);
+    return yes;
+  }
+
+  /**
+   * Whether some agent is known by the name another issuer gave. An issuer
+   * may have several tenants, and the same subject in two of them is two
+   * workloads. A name that says its tenant is that one. A name that does not
+   * may be any of them, so one that is an agent is enough.
+   *
+   * @param party - the issuer, the subject and perhaps the tenant
+   * @returns whether an agent holds it
+   */
+  private outsiderHeld(party: Pair): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.outsiderHeld().");
+    const yes = party.tenant
+      ? this.credentialHeld(OUTSIDE,
+        Agents.pairRef(party.issuer, party.subject, party.tenant))
+      : this.holders(SUBJECT_SLOT, party.subject).some(
+        function (held: Held): boolean {
+          const bundle = Agents.bundle(held.records);
+          return !!bundle && bundle.credentials.some((cred: Cred) =>
+            cred.kind === OUTSIDE && cred.issuer === party.issuer &&
+            cred.subject === party.subject);
+        });
+    log.debug("Leaving Agents.outsiderHeld(). " + yes);
     return yes;
   }
 
@@ -2434,6 +2467,7 @@ class Agents {
     // Before the entry, so that no agent is ever there without the policy
     // its actions are decided by.
     require('../xacml/agent_tool_policy').seed();
+    const first = !this.deps.credentials.agentStore('hasAgentEntries', []);
     if (!this.write(held)) {
       const refused = this.refuse('STS-AGENT-0006',
         'The agent could not be stored.');
@@ -2442,6 +2476,9 @@ class Agents {
     }
     this.recordLifecycle(id, '', 'pending', '', actor.name);
     this.noted(id, form, 'registered');
+    if (first) {
+      this.tellPeps();
+    }
     const stored = this.one(id) || held;
     const out = {
       ok: true,
@@ -5005,6 +5042,82 @@ class Agents {
     return out;
   }
 
+  // A remote PEP sends every agent's question here once it knows that the
+  // realm has one. Told of the first, it knows before its next poll, which
+  // is what it learns by where this fails.
+  private tellPeps(): void {
+    const { log } = this.deps;
+    log.debug("Entering Agents.tellPeps().");
+    try {
+      require('../xacml/xacml').nudgeRegisteredPeps(
+        'the realm has its first agent');
+    } catch (e) {
+      log.debug("Caught in Agents.tellPeps(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving Agents.tellPeps().");
+  }
+
+  // The issuer and subject of an outside reference that states no tenant, or
+  // null for one that does and for a text that is no such reference.
+  private static untenanted(ref: string): Pair | null {
+    const { log } = helpers;
+    log.debug("Entering Agents.untenanted().");
+    let row: unknown = null;
+    try {
+      row = JSON.parse(ref);
+    } catch (e) {
+      log.debug("Caught in Agents.untenanted(): " +
+        ((e && (e as Error).message) || e));
+    }
+    const pair = Array.isArray(row) && row.length === 3 && row[1] === '' &&
+      typeof row[0] === 'string' && typeof row[2] === 'string'
+      ? { issuer: row[0], subject: row[2] } : null;
+    log.debug("Leaving Agents.untenanted(). " + !!pair);
+    return pair;
+  }
+
+  /**
+   * The agent a presented credential names: a certificate's fingerprint, a
+   * SPIFFE ID, or an outside platform's issuer and subject as one text.
+   *
+   * A REVOKED ONE IS STILL AN AGENT'S. "No agent" is what lets the question
+   * be decided as anybody's, so a credential that was taken away answers
+   * `ok: false`, as one that two agents hold does. An outside name that says
+   * no tenant may be of any of its issuer's (`outsiderHeld()`), so two that
+   * fit answer the same. It throws where the register cannot say
+   * (`holders()`).
+   *
+   * @param kind - `certificate`, `spiffe` or `workload`
+   * @param ref - the reference
+   * @returns `{ ok, agentId }`, `agentId` empty when no agent holds it
+   */
+  agentForReference(kind: string, ref: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.agentForReference(). " + kind);
+    const parsed = kind === 'spiffe' ? spiffeId.parse(ref) : null;
+    const name = parsed && parsed.ok === true ? String(parsed.id) : ref;
+    const pair = kind === OUTSIDE ? Agents.untenanted(ref) : null;
+    const of = function (held: Held): Cred[] {
+      const bundle = Agents.bundle(held.records);
+      return !bundle ? [] : bundle.credentials.filter((cred: Cred) =>
+        cred.kind === kind && (pair ? cred.issuer === pair.issuer &&
+          cred.subject === pair.subject : cred.ref === name));
+    };
+    const holders = pair
+      ? this.holders(SUBJECT_SLOT, pair.subject).filter((held) =>
+        of(held).length > 0)
+      : this.holders(kind, name);
+    const live = holders.filter((held) => of(held).some((cred: Cred) =>
+      cred.status !== 'revoked'));
+    const out = !holders.length ? { ok: true, agentId: '' }
+      : live.length === 1 ? { ok: true,
+                              agentId: 'urn:uuid:' + live[0].identifier }
+        : { ok: false };
+    log.debug("Leaving Agents.agentForReference(). " + holders.length);
+    return out;
+  }
+
   /**
    * Whether a verified SPIFFE ID is this agent's workload: one ACTIVE
    * credential of the agent, and of no other. It does not select the
@@ -5400,6 +5513,7 @@ export = {
   partiesRefusal: slot.forward('partiesRefusal'),
   issuanceRefusal: slot.forward('issuanceRefusal'),
   evidenceOf: slot.forward('evidenceOf'),
+  attestationRequired: slot.forward('attestationRequired'),
   ownership: slot.forward('ownership'),
   stewards: slot.forward('stewards'),
   ownsAny: slot.forward('ownsAny'),
@@ -5412,6 +5526,7 @@ export = {
   holderOfClient: slot.forward('holderOfClient'),
   oauthClientBlock: slot.forward('oauthClientBlock'),
   agentForOauthClient: slot.forward('agentForOauthClient'),
+  agentForReference: slot.forward('agentForReference'),
   sponsorChanged: slot.forward('sponsorChanged'),
   sponsorWent: slot.forward('sponsorWent'),
   compromised: slot.forward('compromised'),

@@ -144,6 +144,13 @@ model StsAgent {
 
   @field(#{ maxItems: 64, itemMaxLength: 1024, cite: "this service's own (#3028)" })
   audiences?: string[];
+
+  /**
+   * The client whose token the enforcement point was shown. A hold on a host
+   * it runs on refuses; it counts for nothing else.
+   */
+  @field(#{ maxLength: 1024, nonEmpty: true, cite: "this service's own (#3028)" })
+  client?: string;
 }
 
 /**

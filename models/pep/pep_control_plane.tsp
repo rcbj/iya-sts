@@ -849,6 +849,13 @@ op `postListenerCertificate`(`requestBody/content/application~1json/schema`: `Li
   `iat`?: numeric;
   `token_type`?: string;
   @js(#{`$apTrue`:true,`$noProps`:true}) `cnf`?: {};
+  @js(#{`$apTrue`:true,`$noProps`:true,`description`:"Who acted, the current one outermost (RFC 8693 section 4.1)."}) `act`?: {};
+  @js(#{`description`:"The AI agent the token is for (#3028)."}) `sts_agent`?: string;
+  @js(#{`description`:"The delegation an agent acts on."}) `relationshipId`?: string;
+  @js(#{`description`:"The agent's execution session."}) `sessionId`?: string;
+  `situation`?: string;
+  `actor`?: string;
+  @js(#{`items`:#{`type`:"object",`additionalProperties`:true},`description`:"RFC 9396."}) `authorization_details`?: unknown[];
 }
 
 @component model `BasicRequest` {
@@ -886,6 +893,7 @@ op `postListenerCertificate`(`requestBody/content/application~1json/schema`: `Li
   `issuer`?: string;
   `notOnOrAfter`?: string;
   `sessionIndex`?: string;
+  @js(#{`$apTrue`:true,`$noProps`:true,`description`:"Who acted for the subject, by its Delegation Restriction condition, as RFC 8693's act."}) `act`?: {};
 }
 
 @component model `SessionRequest` {

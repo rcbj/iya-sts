@@ -165,6 +165,8 @@ class AgentExchange {
       presenter);
     if (bound.ok === true) {
       agentCorrelation.append(bound.sessionId, 'workload', hostId);
+      agentCorrelation.follow((this.record(norm.relationship) ||
+        {}).presentedSession, bound.sessionId);
     }
     log.debug("Leaving AgentExchange.evaluate(). " + bound.ok);
     return bound;
@@ -180,7 +182,8 @@ class AgentExchange {
    *
    * @param token - the claims of a token this realm issued, or its record
    * @param actorAgent - the presenting agent's id
-   * @returns the live relationship, or null
+   * @returns the live relationship, with the session the token was issued
+   *   in as `presentedSession`, or null
    */
   onward(token: Record<string, unknown>,
       actorAgent: string): Record<string, unknown> | null {
@@ -193,7 +196,8 @@ class AgentExchange {
     const out = hop && hop.ok === true &&
       hop.relationship.parent === from.relationship.id &&
       this.beganWith(hop.relationship.id, token)
-      ? hop.relationship : null;
+      ? Object.assign({}, hop.relationship,
+        { presentedSession: this.text(token.sessionId) }) : null;
     log.debug("Leaving AgentExchange.onward(). " +
               (out ? 'Found.' : 'None.'));
     return out;
