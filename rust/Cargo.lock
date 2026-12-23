@@ -5992,12 +5992,22 @@ dependencies = [
 name = "sts-report"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "chrono",
+ "mysql_async",
+ "openssl",
+ "postgres-openssl",
+ "rustix",
  "serde_json",
+ "sts-cluster",
  "sts-core",
  "sts-crypto",
+ "sts-guards",
  "sts-registers",
+ "sts-store",
  "sts-xacml",
+ "tokio",
+ "tokio-postgres",
  "tracing",
 ]
 

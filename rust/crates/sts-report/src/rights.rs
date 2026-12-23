@@ -183,6 +183,13 @@ impl Rights {
         self.ports.name_for_subject(&realm::current_id(), subject)
     }
 
+    /// A subject's username in the realm a row says its owner lives in.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn name_in(&self, named: &str, subject: &str) -> String {
+        let lives = self.owner_realm(named);
+        self.ports.name_for_subject(&lives, subject)
+    }
+
     /// `inOwnerRealm()`: the realm a row's owner lives in, the ambient one
     /// where it names none, itself or one that is gone.
     #[tracing::instrument(level = "debug", skip(self))]

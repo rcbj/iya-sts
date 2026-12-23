@@ -39,6 +39,7 @@ pub mod origin;
 pub mod persistence;
 pub mod postgres;
 pub mod replication;
+pub mod report_artifacts;
 pub mod schema;
 pub mod sealed_settings;
 pub mod shadow;

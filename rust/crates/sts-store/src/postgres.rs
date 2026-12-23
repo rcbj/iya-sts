@@ -1604,6 +1604,12 @@ impl Driver for PostgresDriver {
         Some(self)
     }
 
+    fn report_artifacts(
+        &self,
+    ) -> Option<&dyn crate::report_artifacts::ReportArtifacts> {
+        Some(self)
+    }
+
     fn open(&self) -> StoreFuture<'_, ()> {
         Box::pin(async move {
             let client = self.client().await?;
@@ -2999,7 +3005,8 @@ impl PostgresDriver {
     /// gone is a successor's claim; a claim that lapsed under our lock is
     /// extended on this connection (with a transaction open, no second one
     /// is waited for) and read again.
-    async fn check_origin_fence(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn check_origin_fence(
         &self,
         tx: &deadpool_postgres::Transaction<'_>,
     ) -> StoreResult<()> {

@@ -1545,6 +1545,18 @@ impl MariadbDriver {
         Ok(extended)
     }
 
+    /// A transaction this process may write in: begun, and its fence
+    /// checked. Dropped before its commit, it is rolled back.
+    // Hot path: no span.
+    pub(crate) async fn fenced_transaction(
+        &self,
+    ) -> StoreResult<mysql_async::Transaction<'static>> {
+        let options = TxOpts::default();
+        let mut tx = self.pool.start_transaction(options).await.map_err(err)?;
+        self.check_origin_fence(&mut tx).await?;
+        Ok(tx)
+    }
+
     /// `checkOriginFence()` on this engine (`originFence()`).
     async fn check_origin_fence(&self, tx: &mut Tx) -> StoreResult<()> {
         let Some(held) = self.origin.held() else {
@@ -1771,6 +1783,12 @@ impl Driver for MariadbDriver {
     fn transactions(
         &self,
     ) -> Option<&dyn crate::transactions::TransactionRows> {
+        Some(self)
+    }
+
+    fn report_artifacts(
+        &self,
+    ) -> Option<&dyn crate::report_artifacts::ReportArtifacts> {
         Some(self)
     }
 
