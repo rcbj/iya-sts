@@ -30,6 +30,13 @@ pub fn declared(document: &str, operation: &str) -> Option<&'static str> {
         .filter(|kind| ["api", "navigation"].contains(kind))
 }
 
+/// The marked operations of one document.
+#[tracing::instrument(level = "debug")]
+pub fn marked(document: &str) -> impl Iterator<Item = &'static str> {
+    let of = MARKED.get(document).into_iter();
+    of.flat_map(|all| all.keys().map(String::as_str))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

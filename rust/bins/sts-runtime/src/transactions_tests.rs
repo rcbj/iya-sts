@@ -195,6 +195,133 @@ async fn a_browsers_identifier_runs_its_operation_once() {
     }
 }
 
+/// An administrator's program at `/admin-api`.
+struct Program {
+    http: reqwest::Client,
+    base: String,
+    token: String,
+}
+
+impl Program {
+    async fn of(base: &str, secret: &str) -> Program {
+        let http = reqwest::Client::new();
+        let resource = format!("{base}/admin-api");
+        let scope = "admin:read admin:write admin:security";
+        let form = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("grant_type", "client_credentials")
+            .append_pair("scope", scope)
+            .append_pair("resource", &resource)
+            .finish();
+        let given = http
+            .post(format!("{base}/oauth2/token"))
+            .basic_auth("sts-api-client", Some(secret))
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(form)
+            .send()
+            .await
+            .unwrap();
+        let given: Json = given.json().await.unwrap();
+        Program {
+            http,
+            base: base.to_string(),
+            token: given["access_token"].as_str().unwrap().to_string(),
+        }
+    }
+
+    /// The status, and the error the answer names.
+    async fn post(&self, path: &str, body: &Json, id: &str) -> (u16, Json) {
+        let mut ask = self
+            .http
+            .post(format!("{}{path}", self.base))
+            .bearer_auth(&self.token)
+            .json(body);
+        if !id.is_empty() {
+            ask = ask.header("Iya-Transaction-ID", id);
+        }
+        let answer = ask.send().await.unwrap();
+        let status = answer.status().as_u16();
+        let text = answer.text().await.unwrap();
+        (status, serde_json::from_str(&text).unwrap_or(json!(text)))
+    }
+
+    async fn given(&self, operation: &str, kind: &str) -> String {
+        let ask = json!({ "operation": operation, "type": kind });
+        let path = "/admin-api/transactions";
+        let (status, made) = self.post(path, &ask, "").await;
+        assert_eq!(status, 200, "{operation}: {made}");
+        made["transactionId"].as_str().unwrap().to_string()
+    }
+}
+
+/// Every operation of `/admin-api` the model marks and this runtime has:
+/// none acts without an identifier or with another's, and with its own it
+/// answers for itself, once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_marked_operation_of_the_table_is_held_to_the_registry() {
+    use sts_mgmt_api::operations::{Kind, OPERATIONS};
+    let marked: Vec<_> = OPERATIONS
+        .iter()
+        .filter(|row| row.kind == Kind::Management)
+        .filter_map(|row| {
+            let kind = sts_core::transactions::declared("management", row.id)?;
+            Some((row, kind))
+        })
+        .collect();
+    assert_eq!(
+        marked.len(),
+        sts_core::transactions::marked("management").count()
+    );
+    for atomic in [false, true] {
+        let settings = sts_core::settings::Settings::new(
+            json!({
+                "persistence": { "mode": "memory", "atomicUnits": atomic },
+                "adminApi": { "clientSecret": "a secret of this test's" },
+                "transactions": { "enforce": "on", "createsPerSubject": 1000 },
+            }),
+            std::collections::HashMap::new(),
+        );
+        let stack = Stack::build(Arc::new(settings)).unwrap();
+        stack.start().await.unwrap();
+        let base = listening(&stack).await;
+        let program = Program::of(&base, "a secret of this test's").await;
+        let (mut held, mut absent) = (Vec::new(), Vec::new());
+        for (row, kind) in &marked {
+            let id = row.id;
+            let ask = |with: String| {
+                let program = &program;
+                async move {
+                    let (status, told) =
+                        program.post(row.path, &json!({}), &with).await;
+                    let error = told["error"].as_str().unwrap_or("");
+                    (status, error.to_string(), told)
+                }
+            };
+            let (status, error, _) = ask(String::new()).await;
+            if sts_mgmt_api::routing::handler_of(row.operation).is_none() {
+                assert_eq!(status, 404, "{id}");
+                absent.push(id);
+                continue;
+            }
+            let refused = (status, error.as_str());
+            assert_eq!(refused, (400, "transaction_required"), "{id}");
+            let (other, of) = marked.iter().find(|m| m.0.id != id).unwrap();
+            let theirs = program.given(other.id, of).await;
+            let (status, error, _) = ask(theirs).await;
+            assert_eq!(status, 403, "{id}: {error}");
+            let own = program.given(id, kind).await;
+            let (status, error, told) = ask(own.clone()).await;
+            assert!(!error.starts_with("transaction"), "{id}: {told}");
+            let (again, error, _) = ask(own).await;
+            let refused = (again, error.as_str());
+            assert_eq!(refused, (409, "transaction_replay"), "{id}");
+            held.push((id, status));
+        }
+        println!("atomicUnits {atomic}: held {held:?}; not here {absent:?}");
+        assert!(held.len() > absent.len());
+        stack.stop().await;
+    }
+}
+
 fn a_browser() -> Caller {
     Caller {
         sub: "urn:uuid:alice".into(),
