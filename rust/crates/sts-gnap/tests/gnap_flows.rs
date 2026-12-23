@@ -16,6 +16,7 @@ use base64::Engine;
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
 use sts_crypto::algorithms::{Cause, SignaturePolicy, Surface};
+use sts_crypto::httpsig::Request;
 use sts_crypto::keys::KeyPolicy;
 use sts_gnap::application::Application;
 use sts_gnap::approval::{ApprovalPorts, ApprovalSettings, Screen};
@@ -23,7 +24,6 @@ use sts_gnap::delegation::{
     ActRow, ActorNames, Asked, Decision, DelegationPorts,
 };
 use sts_gnap::grants::{Answer, By, Ending, Finished, Grants};
-use sts_gnap::httpsig::Request;
 use sts_gnap::interact::{Next, PortalAnswer, PortalAnswered, Posted, Start};
 use sts_gnap::js;
 use sts_gnap::keys::{CertificateRules, Held, PresentedKey};

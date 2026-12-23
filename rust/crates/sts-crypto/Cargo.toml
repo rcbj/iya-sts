@@ -21,10 +21,12 @@ md-5.workspace = true
 openssl.workspace = true
 openssl-sys.workspace = true
 rc4.workspace = true
+regex.workspace = true
 serde_json.workspace = true
 sha3.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+url.workspace = true
 
 [lints]
 workspace = true

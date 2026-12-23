@@ -13,7 +13,11 @@
 
 use std::fmt;
 
-use base64::engine::general_purpose::STANDARD;
+use base64::alphabet;
+use base64::engine::general_purpose::{
+    GeneralPurpose, GeneralPurposeConfig, STANDARD,
+};
+use base64::engine::DecodePaddingMode;
 use base64::Engine;
 
 /// Why a value is not a structured field.
@@ -456,6 +460,14 @@ impl Cursor<'_> {
     }
 }
 
+const LENIENT: GeneralPurpose = GeneralPurpose::new(
+    &alphabet::STANDARD,
+    GeneralPurposeConfig::new()
+        .with_encode_padding(false)
+        .with_decode_padding_mode(DecodePaddingMode::RequireNone)
+        .with_decode_allow_trailing_bits(true),
+);
+
 fn decode_base64(b64: &[u8]) -> Sf<Vec<u8>> {
     if !b64
         .iter()
@@ -489,9 +501,10 @@ fn decode_base64(b64: &[u8]) -> Sf<Vec<u8>> {
             body.len()
         ));
     }
-    Ok(sts_pki::foreign::node_base64(&String::from_utf8_lossy(
-        body,
-    )))
+    // The bits past the last whole octet are dropped, as Node drops them.
+    LENIENT
+        .decode(body)
+        .or_else(|e| fail(format!("a Byte Sequence is not base64: {e}.")))
 }
 
 fn top<T>(
