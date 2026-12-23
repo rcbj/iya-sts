@@ -363,28 +363,30 @@ class AgentDelegationsApi {
    *
    * @param action - grant, suspend, resume or revoke
    * @param body - the parsed body
+   * @param actor - the caller, for the history and the audit row; never a
+   *   field of the body
    * @returns the engine's answer
    */
-  perform(action: string, body: Json): Json {
+  perform(action: string, body: Json, actor: string): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegationsApi.perform(). " + action);
     const engine = this.deps.loadDelegations();
+    const by = { actor: actor, through: 'management' };
     let result: Json = null;
     if (action === 'grant') {
       // The register's door, not the engine's: it refuses a restricted
-      // delegator and an agent that is not active, and it sends the
-      // delegation-created signal.
-      result = this.deps.loadAgents().delegate(body);
+      // delegator and an agent that is not active.
+      result = this.deps.loadAgents().delegate(body, by);
     } else if (action === 'suspend') {
-      result = engine.suspend(this.relationshipId(body));
+      result = engine.suspend(this.relationshipId(body), by);
     } else if (action === 'resume') {
       const id = this.relationshipId(body);
       const row = engine.read(id);
       result = (row && row.ok === true ?
         this.deps.loadAgents().partiesRefusal(row.relationship) : null) ||
-        engine.resume(id);
+        engine.resume(id, by);
     } else if (action === 'revoke') {
-      result = engine.revoke(this.relationshipId(body));
+      result = engine.revoke(this.relationshipId(body), by);
     }
     log.debug("Leaving AgentDelegationsApi.perform().");
     return result;
@@ -459,10 +461,18 @@ class AgentDelegationsApi {
                 "Missing.");
               return;
             }
+            // The row is what was granted; this is what a use would be
+            // given now, and null when a use would be refused.
+            const now = self.deps.loadDelegations().liveById(id);
             self.sendJson(res, HttpStatus.OK, {
               ok: true,
               authority: result.authority,
-              relationship: result.relationship
+              relationship: result.relationship,
+              passesOn: now && now.ok === true ? {
+                scopes: now.relationship.scopes,
+                operations: now.relationship.operations,
+                audiences: now.relationship.audiences,
+                resources: now.relationship.resources } : null
             });
             log.debug("Leaving the management API delegation read.");
           }).catch(function (e: Json): void {
@@ -507,7 +517,8 @@ class AgentDelegationsApi {
             return Promise.resolve();
           }
           return Promise.resolve().then(function (): void {
-            const result = self.perform(action, body);
+            const result = self.perform(action, body, self.callerLabel(
+              res.locals && res.locals.apiCaller, admitted.claims));
             if (!result || result.ok !== true) {
               const code = codes.codeOf(result) || STORE_CODE;
               const status = [STORE_CODE, UNREADABLE_CODE]

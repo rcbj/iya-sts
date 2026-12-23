@@ -32,6 +32,7 @@ delete process.env.CONFIG_FILE;
 
 const nodeCrypto = require('crypto');
 const delegations = require('../common/agent_delegations');
+const signals = require('../ssf/agent_signals');
 const Agents = require('../common/agents').Agents;
 
 const log = require('bunyan').createLogger({
@@ -101,14 +102,19 @@ function registerOf() {
   return register;
 }
 
-function watch(register, seen) {
+// The delegation register signals its own changes, whichever door made them.
+// Returns what puts the real one back.
+function watch(seen) {
   log.debug('Entering watch().');
-  const real = register.signal.bind(register);
-  register.signal = function (type, subject) {
-    seen.push(String(type) + ' ' + String(subject));
-    real(type, subject);
+  const real = signals.emit;
+  signals.emit = function (event) {
+    seen.push(String(event.type) + ' ' + String(event.subject));
+    return real.apply(this, arguments);
   };
   log.debug('Leaving watch().');
+  return function () {
+    signals.emit = real;
+  };
 }
 
 function memory() {
@@ -207,7 +213,7 @@ function delegateOnly(t, created, state) {
   const theirId = keep(created, theirs);
   const seen = [];
   const register = registerOf();
-  watch(register, seen);
+  const unwatch = watch(seen);
   let threw = '';
   try {
     register.suspendDelegations(agentA);
@@ -217,6 +223,8 @@ function delegateOnly(t, created, state) {
     // an escaping throw.
     log.debug('Caught in delegateOnly(): ' + ((e && e.message) || e));
     threw = (e && e.message) || String(e);
+  } finally {
+    unwatch();
   }
   const mineStatus = statusOf(mineId);
   const theirStatus = statusOf(theirId);
@@ -267,7 +275,7 @@ function delegatorOnly(t, created, state) {
   const childId = keep(created, child);
   const seen = [];
   const register = registerOf();
-  watch(register, seen);
+  const unwatch = watch(seen);
   let threw = '';
   try {
     register.suspendDelegations(agentA);
@@ -275,6 +283,8 @@ function delegatorOnly(t, created, state) {
     log.debug('Caught in delegatorOnly(): ' +
       ((e && e.message) || e));
     threw = (e && e.message) || String(e);
+  } finally {
+    unwatch();
   }
   const childDelegator = child.relationship &&
     child.relationship.delegator;
@@ -343,7 +353,7 @@ function bothWays(t, created, state) {
   };
   const seen = [];
   const register = registerOf();
-  watch(register, seen);
+  const unwatch = watch(seen);
   let threw = '';
   try {
     register.revokeDelegations(agentA);
@@ -352,6 +362,7 @@ function bothWays(t, created, state) {
     threw = (e && e.message) || String(e);
   } finally {
     delegations.revoke = real;
+    unwatch();
   }
   t.check(!threw && already.ok === true && live.ok === true &&
     child.ok === true && child.authority === false &&
@@ -403,13 +414,15 @@ function sponsorOnly(t, created, state) {
   const delegatorId = keep(created, onlyDelegator);
   const seen = [];
   const register = registerOf();
-  watch(register, seen);
+  const unwatch = watch(seen);
   let threw = '';
   try {
     register.sponsorWent(sponsorAsked);
   } catch (e) {
     log.debug('Caught in sponsorOnly(): ' + ((e && e.message) || e));
     threw = (e && e.message) || String(e);
+  } finally {
+    unwatch();
   }
   t.check(!threw && named.ok === true && onlyDelegator.ok === true &&
     named.authority === false && onlyDelegator.authority === false &&

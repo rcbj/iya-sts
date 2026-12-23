@@ -222,6 +222,10 @@ const BUILT = {
     values: ['agent.session.opened', 'agent.session.terminated'] },
   'mgmt-api/agent_holds_api.ts|name': {
     values: ['agent.hold.placed', 'agent.hold.restored'] },
+  // ---- common: `follow()`'s table of what a delegation's change is called
+  'common/agent_delegations.ts|told.action': {
+    values: ['delegation.grant', 'delegation.suspend', 'delegation.resume',
+             'delegation.revoke'] },
   // ---- oauth-oidc
   "oauth-oidc/claims_providers.ts|'oauth2.claims-providers.' + action": {
     values: ['oauth2.claims-providers.add-provider',

@@ -82,6 +82,12 @@ delegation it needs is the one from that agent to it, made under the
 delegation the presented token names, and the issued token names it. The
 `act` claim of the presented token grants nothing.
 
+The issued token's own `act` claim names every agent on the delegation it was
+issued on: the agent that made the request outermost, and the agent that
+delegated to it nested inside (RFC 8693 section 4.1). It is read from the
+stored delegation, for an impersonation as well as a delegation, and never
+copied from the presented token.
+
 A delegation that requires an approval is used by a token exchange, which is
 the one request that can carry the approval. The assertion grants, a GNAP
 derivation and WS-Trust refuse it.
@@ -113,7 +119,45 @@ role is given back. The stored delegation does not change. An operation
 spelled as a permission that needs a role follows the same rule. `heldScopes`
 in a grant can only take away from this answer.
 
-Revoking a delegation revokes every delegation granted under it. Every limit
+**The same holds for an audience and for a resource.** Each is matched to the
+application registered with it, by its audience, client ID, identifier,
+WS-Trust address, SAML entity ID or permission base URI. A person or an
+application holds it when the issuance policy would permit them a token for
+that application, which is decided by the roles the application requires
+(`appRequiredRole`). An application that names none is open to everybody, and
+a group holds none. An agent passes on only what is left of what it was
+delegated. When the role goes, the audience is refused at the next exchange or
+refresh, down the whole chain. A delegation of which no scope, no audience or
+no resource is left is refused.
+
+An audience or a resource that no application registers is refused in product
+mode, and accepted in development mode. A resource that is not an absolute URI
+and names no application, such as `ledger`, is a tool's own name for
+something: it limits the delegation, and there is no role to ask about.
+
+`GET /admin-api/agent-delegations?relationship=<id>` answers the delegation as
+it was granted in `relationship`, and what a use of it would be given now in
+`passesOn`, which is null when a use would be refused.
+
+### Who grants, and what is recorded
+
+An administrator grants, suspends, resumes and revokes any delegation through
+`/admin-api/agent-delegations`. A person does the same with their own on the
+portal ([Agent delegations](user-facing-pages.md#agent-delegations)), where the
+delegator and the sponsor are always the person who signed in. A person can
+resume only what they suspended themselves, and not what an administrator or
+the agent's own suspension stopped.
+
+A grant without an expiry is refused. Each grant, suspension, resumption and
+revocation is one row of the audit log (`delegation.grant`,
+`delegation.suspend`, `delegation.resume`, `delegation.revoke`), with the
+delegator, the delegate, the sponsor and the limits, and one entry in the
+delegation's `history`, which says who made it and through which door:
+`portal`, `management`, or `lifecycle` when the agent or its sponsor changed.
+The history keeps the last 16 changes. The audit log keeps them all.
+
+Revoking a delegation revokes every delegation granted under it, and ends the
+execution sessions opened on each of them. Every limit
 on a child is checked again at use against the parent as it is now. A chain
 is at most 64 delegations long.
 
