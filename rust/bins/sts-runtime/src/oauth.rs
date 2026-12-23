@@ -46,6 +46,7 @@ use sts_core::realm::RealmRegistry;
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, StoreHandles};
 use sts_core::settings::Settings;
+use sts_directory::shared::SharedDirectory;
 use sts_directory::Directory;
 use sts_oauth::authorization_servers::{self as named, AuthorizationServers};
 use sts_oauth::authorize::{AuthorizationEndpoint, AuthorizeAsk, CatalogPages};
@@ -341,7 +342,7 @@ impl AppEnv for SealingEnv {
 /// `ldap_server.js`'s `readDelegationFacts()` reads them.
 struct DelegationEntries {
     apps: Arc<ApplicationRegistry>,
-    tree: Arc<Mutex<Directory>>,
+    tree: Arc<SharedDirectory>,
     roles: Arc<sts_registers::roles::Roles>,
 }
 
@@ -455,7 +456,7 @@ impl sts_oauth::delegation_policy::DelegationDirectory for DelegationEntries {
 
 /// `ou=roles` read off the stack's directory, for `roles.rolesOf()`: the
 /// token endpoint reads roles and writes none.
-struct RoleEntries(Arc<Mutex<Directory>>);
+struct RoleEntries(Arc<SharedDirectory>);
 
 impl sts_registers::port::RoleDirectory for RoleEntries {
     fn all_roles(&self) -> Vec<Json> {
@@ -844,7 +845,7 @@ impl OAuthStack {
         let mode = parts.mode.clone();
         let domain = settings.value_of("global.domain");
         let root = sts_core::realm::base_dn_of_domain(domain.as_str());
-        let directory = Arc::new(Mutex::new(Directory::new(&root)));
+        let directory = Arc::new(SharedDirectory::from(Directory::new(&root)));
         let apps = Arc::new(ApplicationRegistry::new(
             Some(directory.clone()),
             Arc::new(SealingEnv {

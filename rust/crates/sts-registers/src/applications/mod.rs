@@ -22,7 +22,7 @@
 //! WHAT REPLACED WHAT (brief-phase3, DESIGN section 4):
 //!
 //! * the SLOT `setDirectory()` is gone: the register holds the directory
-//!   (`Arc<Mutex<Directory>>`) and the five functions `ldap_server.js`
+//!   (`Arc<SharedDirectory>`) and the five functions `ldap_server.js`
 //!   fills the slot with are [`store`]'s methods over it;
 //! * the slot `setFgaLifecycle()` STAYS a slot ([`FgaLifecycle`]): the
 //!   XACML family fills it later, and until it does an application is
@@ -61,7 +61,7 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use serde_json::{Map, Value};
 use sts_core::errors::ErrorCode;
-use sts_directory::Directory;
+use sts_directory::shared::SharedDirectory;
 
 pub use record::{Fields, Record};
 pub use tables::Tables;
@@ -164,7 +164,7 @@ pub trait FgaLifecycle: Send + Sync {
 
 /// The register.
 pub struct ApplicationRegistry {
-    directory: Option<Arc<Mutex<Directory>>>,
+    directory: Option<Arc<SharedDirectory>>,
     env: Arc<dyn AppEnv>,
     effects: Arc<dyn AppEffects>,
     fga: RwLock<Option<Arc<dyn FgaLifecycle>>>,
@@ -190,7 +190,7 @@ impl ApplicationRegistry {
     /// write is refused (STS-REG-0002).
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(
-        directory: Option<Arc<Mutex<Directory>>>,
+        directory: Option<Arc<SharedDirectory>>,
         env: Arc<dyn AppEnv>,
         effects: Arc<dyn AppEffects>,
     ) -> ApplicationRegistry {

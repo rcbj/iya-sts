@@ -867,6 +867,11 @@ pub struct Publication {
     lock: RwLock<()>,
 }
 
+thread_local! {
+    static VIEWING: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
+}
+
 impl Default for Publication {
     fn default() -> Self {
         Publication {
@@ -877,9 +882,21 @@ impl Default for Publication {
 
 impl Publication {
     /// Runs `f` while nothing is published, so several keys read in it are
-    /// of one moment. It may not be nested: a second read of the lock can
-    /// wait behind a writer that waits for the first.
+    /// of one moment.
+    // Hot path (every refill of a copy): no span.
     pub fn view<R>(&self, f: impl FnOnce() -> R) -> R {
+        // A view inside a view does not take the lock again: with a
+        // publisher waiting between the two, both would wait for ever.
+        if VIEWING.replace(true) {
+            return f();
+        }
+        struct Out;
+        impl Drop for Out {
+            fn drop(&mut self) {
+                VIEWING.set(false);
+            }
+        }
+        let _out = Out;
         let _whole = self.lock.read().unwrap_or_else(PoisonError::into_inner);
         f()
     }

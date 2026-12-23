@@ -362,15 +362,31 @@ operation as it is and every store writes at once, as before.
   creation (5.4), with a compensation that puts back, key by key, what nobody
   changed since. So they can be seen before the commit. Moving them into the
   write set is open.
-* **The registers' directory** (`LiveDir`) is a copy that shows a request's
-  writes before they are committed. Requests that write it wait for each
-  other's end. A reader outside `/admin-api` (the scopes a role gates) can see
-  them early. **The protocol families have one copy between them** (`Door`,
-  `sts-runtime/src/family.rs`) and take turns with `/admin-api`: the first
-  act of an operation takes the turn and keeps it to the end
-  (`unit::hold_once()`), and a read in another request can see it early too.
-  A decision made from a copy is not kept while the copy differs from what is
-  committed (`LiveCopy::differs()`).
+* **The registers' directory** (`LiveDir`) is a copy an operation works in, so
+  its writes are in the copy before they are committed. **It alone reads them
+  there** (`sts-runtime/src/own_rows.rs`): the copy shows each operation its
+  own uncommitted rows over the committed ones, and is changed over where its
+  lock is taken (`sts_directory::shared`), so no reader can forget to ask. A
+  refill takes a unit whole or not at all (`MemoryDirectory::view()`). Work
+  on another thread sees its operation's rows only if it carries the unit
+  (`unit::carried()`). A decision made from a copy is not kept while the copy
+  differs from what is committed (`OwnRows::differs()`). With units off there
+  is nobody to tell apart, and a copy shows everybody everything, as before.
+* **Operations that write that copy take turns** (`serial_turn.rs`):
+  `/admin-api` for a request, and the protocol families, which have one copy
+  between them (`Door`), from an operation's first act to its end
+  (`unit::hold_turn()`).
+* **NO TURN IS KEPT WHILE ITS HOLDER WAITS FOR SOMEBODY OUTSIDE THE PROCESS**
+  (`unit::waiting()`). The outbound door does it for every name it looks up,
+  every connection and every whole request; a caller that talks over a
+  connection it was given puts the conversation in `unit::waiting()` itself,
+  and a request's body is read before the turn is taken. The turn is given up
+  with the request's writes in its unit, and is taken again, over a refilled
+  copy, when the peer has answered. An operation that had written something
+  before it waited, and not committed it, is refused at its end (503, nothing
+  kept) if somebody else committed the same entry meanwhile. With units off
+  what it wrote is everybody's before the wait, as in Node. **Whoever waits
+  holds no name, claim or lock that the next one in the turn may want.**
 * **What a copy's writer decided from other entries** is held in one of two
   ways, both in `MemoryDirectory::write_all_over()`: `/admin-api` merges its
   writes with what was written since; a family's act is refused where anybody

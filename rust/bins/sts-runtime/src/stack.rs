@@ -444,6 +444,7 @@ impl Stack {
         // the store once it opens (where minted state is persisted).
         persistence.attach_minted(handles.clone());
         let units = Units::new(settings.clone());
+        directory.published_through(units.publication());
         units.commit_through(Arc::new(Commits(UnitCommits::new(&persistence))));
         // The audit log (`common/audit.js`): the ring per realm every row
         // of this process lands in, the call log's included, mirrored into

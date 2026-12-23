@@ -1324,3 +1324,107 @@ async fn a_blocking_savepoint_is_kept_or_dropped_alone() {
     w.units.run("one", work, |()| true).await;
     assert!(store.get("kept").is_some() && store.get("dropped").is_none());
 }
+
+/// A turn whose every move is written down; `refuses` when it is taken back.
+struct Told {
+    said: Arc<Mutex<Vec<&'static str>>>,
+    refuses: bool,
+}
+
+impl Told {
+    fn say(&self, what: &'static str) {
+        self.said.lock().unwrap().push(what);
+    }
+}
+
+impl unit::Turn for Told {
+    fn settle(&self) {
+        self.say("settled");
+    }
+    fn give_up(&self) {
+        self.say("given up");
+    }
+    fn take_back(self: Arc<Self>) -> Later<Result<(), Refusal>> {
+        Box::pin(async move {
+            self.say("taken back");
+            if self.refuses {
+                return Err(Refusal::not_stored("somebody else wrote it"));
+            }
+            Ok(())
+        })
+    }
+}
+
+impl Drop for Told {
+    fn drop(&mut self) {
+        self.say("let go");
+    }
+}
+
+/// A wait gives the operation's turns up and takes them back, once for a
+/// wait inside a wait, and the turns are let go of when it ends.
+#[tokio::test]
+async fn a_wait_gives_the_turn_up_once() {
+    let w = world(true);
+    let said = Arc::new(Mutex::new(Vec::new()));
+    let turn = || -> Arc<dyn unit::Turn> {
+        Arc::new(Told {
+            said: said.clone(),
+            refuses: false,
+        })
+    };
+    let act = async {
+        unit::hold_turn(1, turn);
+        // It has it already.
+        unit::hold_turn(1, || panic!("a second turn at one lock"));
+        let seven = unit::waiting(async {
+            said.lock().unwrap().push("waiting");
+            unit::waiting(async { 7 }).await
+        });
+        assert_eq!(seven.await, 7);
+        unit::waiting(async {}).await;
+    };
+    let ended = w.units.run("waits", act, |()| true).await;
+    assert!(matches!(ended, Ended::Committed(())));
+    let wait = ["settled", "given up", "waiting", "taken back"];
+    let again = ["settled", "given up", "taken back", "let go"];
+    assert_eq!(*said.lock().unwrap(), [&wait[..], &again[..]].concat());
+}
+
+/// What was overtaken during a wait refuses the operation at its end, also
+/// where the wait was in a savepoint, kept or rolled back.
+#[tokio::test]
+async fn an_operation_overtaken_while_it_waited_is_refused() {
+    for savepoint in [None, Some(true), Some(false)] {
+        let w = world(true);
+        let store = w.store("a.store");
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let act = async {
+            store.set("k", json!(1));
+            unit::hold_turn(1, || {
+                Arc::new(Told {
+                    said: said.clone(),
+                    refuses: true,
+                })
+            });
+            let wait = unit::waiting(async {});
+            match savepoint {
+                None => wait.await,
+                Some(keep) => {
+                    let part = async {
+                        wait.await;
+                        if keep {
+                            Ok(())
+                        } else {
+                            Err(())
+                        }
+                    };
+                    assert_eq!(unit::savepoint(part).await.is_ok(), keep);
+                }
+            }
+        };
+        let ended = w.units.run("waits", act, |()| true).await;
+        assert!(matches!(ended, Ended::Refused(..)), "{savepoint:?}");
+        assert_eq!(store.get("k"), None, "{savepoint:?}");
+    }
+}

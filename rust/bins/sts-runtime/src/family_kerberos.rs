@@ -25,7 +25,7 @@ mod keys;
 mod policy;
 mod principals;
 mod realm;
-mod register;
+pub(crate) mod register;
 mod sockets;
 mod spnego;
 

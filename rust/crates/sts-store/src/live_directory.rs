@@ -21,11 +21,11 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use indexmap::IndexMap;
 use sts_core::cells::{
-    Cells, Kind, Opening, Place, Row, Settle, Settled, Staged,
+    Cells, Kind, Opening, Place, Publication, Row, Settle, Settled, Staged,
 };
 use sts_core::unit;
 
@@ -149,9 +149,29 @@ impl WriteOver {
 pub struct MemoryDirectory {
     realms: Mutex<IndexMap<String, Entries>>,
     log: Arc<Log>,
+    /// What units of work are published through, where there are any.
+    publication: OnceLock<Arc<Publication>>,
 }
 
 impl MemoryDirectory {
+    /// Has [`MemoryDirectory::view`] see whole units of work. Once.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn published_through(&self, publication: Arc<Publication>) {
+        if self.publication.set(publication).is_err() {
+            tracing::debug!("the directory's units are known already.");
+        }
+    }
+
+    /// Reads several entries, or the log and entries, as of one moment: no
+    /// unit is half in what `f` sees. It may not wait for anything.
+    // Hot path (every refill of a copy): no span.
+    pub fn view<R>(&self, f: impl FnOnce() -> R) -> R {
+        match self.publication.get() {
+            Some(publication) => publication.view(f),
+            None => f(),
+        }
+    }
+
     /// The writes taken so far. A hot path (asked before every request a
     /// copy is kept for), so it carries no span.
     pub fn changes(&self) -> u64 {

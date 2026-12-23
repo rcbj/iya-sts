@@ -72,8 +72,10 @@ mod listeners;
 mod live_copy;
 mod oauth;
 mod outbound;
+mod own_rows;
 mod pki;
 mod saml;
+mod serial_turn;
 #[cfg(test)]
 mod signature_policy_tests;
 mod solo;
@@ -81,6 +83,8 @@ mod stack;
 mod store;
 mod threads;
 mod trust;
+#[cfg(test)]
+mod turn_tests;
 #[cfg(test)]
 mod unit_tests;
 
