@@ -770,6 +770,8 @@ pub struct Unconfigured {
     pub audit: Option<Arc<sts_audit::AuditLog>>,
     /// The realm's stored authentication policy.
     pub profiles: Arc<crate::passkey_wiring::PasskeyProfiles>,
+    /// Who hears of a changed or compromised credential.
+    pub signals: Arc<dyn cred_ports::AccountSignals>,
 }
 
 impl Unconfigured {
@@ -1025,6 +1027,20 @@ impl cred_ports::Observers for Unconfigured {
     }
 }
 
+impl cred_ports::AccountSignals for Unconfigured {
+    fn credential_changed(&self, facts: &Json) {
+        self.signals.credential_changed(facts);
+    }
+
+    fn credential_compromised(&self, facts: &Json) -> bool {
+        self.signals.credential_compromised(facts)
+    }
+
+    fn heard(&self) -> bool {
+        self.signals.heard()
+    }
+}
+
 impl cred_ports::PasskeyRules for Unconfigured {
     fn refusal_for(&self, at: &str, facts: &Json) -> Option<Json> {
         self.webauthn.refusal_for(at, facts, None)
@@ -1043,8 +1059,6 @@ impl cred_ports::PasskeyRules for Unconfigured {
         Ok(())
     }
 
-    fn credential_changed(&self, _facts: &Json) {}
-
     fn audit(&self, row: &Json) {
         authn_ports::AuditLog::audit(self, row);
     }
@@ -1055,6 +1069,20 @@ pub struct Facts {
     pub env: Arc<Environment>,
     pub directory: Arc<DirectoryPorts>,
     pub unconfigured: Arc<Unconfigured>,
+}
+
+impl cred_ports::AccountSignals for Facts {
+    fn credential_changed(&self, facts: &Json) {
+        self.unconfigured.credential_changed(facts);
+    }
+
+    fn credential_compromised(&self, facts: &Json) -> bool {
+        self.unconfigured.credential_compromised(facts)
+    }
+
+    fn heard(&self) -> bool {
+        self.unconfigured.heard()
+    }
 }
 
 impl SignInFacts for Facts {
@@ -1108,10 +1136,6 @@ impl SignInFacts for Facts {
 
     fn realms_active(&self) -> bool {
         self.env.registry.list().len() > 1
-    }
-
-    fn credential_changed(&self, facts: &Json) {
-        tracing::info!("caep: a credential changed: {}", facts);
     }
 
     fn gate_session(
@@ -1253,6 +1277,9 @@ pub struct RuntimeParts {
     /// The audit log the session core's and the ceremonies' rows land in
     /// (`common/audit.js`); `None` writes them to the log.
     pub audit: Option<Arc<sts_audit::AuditLog>>,
+    /// Who hears of a changed or compromised credential: every door of
+    /// this surface says it here.
+    pub signals: Arc<dyn cred_ports::AccountSignals>,
     /// The threads passwords are hashed on.
     pub crypto: Arc<sts_threads::crypto::CryptoPool>,
 }
@@ -1299,6 +1326,7 @@ impl SignInStack {
             ceremonies: ceremonies.clone(),
             audit: parts.audit.clone(),
             profiles,
+            signals: parts.signals.clone(),
         });
         let credentials = Arc::new(Credentials::new(CredentialsDeps {
             env: env.clone(),
@@ -1362,6 +1390,7 @@ impl SignInStack {
                 directory: directory.clone(),
                 ceremonies: ceremonies.clone(),
                 coordination: Arc::default(),
+                signals: parts.signals.clone(),
             }),
             attestation: Arc::new(crate::passkey_wiring::AttestationOver {
                 webauthn: webauthn.clone(),

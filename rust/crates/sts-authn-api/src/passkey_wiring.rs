@@ -490,6 +490,7 @@ pub struct KeyStore {
     pub directory: Arc<DirectoryPorts>,
     pub ceremonies: Arc<Ceremonies>,
     pub coordination: Arc<LocalCoordination>,
+    pub signals: Arc<dyn sts_credentials::ports::AccountSignals>,
 }
 
 impl KeyPorts for KeyStore {
@@ -574,8 +575,7 @@ impl KeyPorts for KeyStore {
     }
 
     fn credential_compromised(&self, facts: &Json) -> bool {
-        tracing::info!("risc: a credential compromised: {}", facts);
-        false
+        self.signals.credential_compromised(facts)
     }
 
     fn authenticator_compromised(&self, facts: &Json) {

@@ -1927,20 +1927,21 @@ const AUTHORIZATION_DETAILS_DEFINITION_MAX: usize = 65_536;
 
 // One `xacml` row as `FgaMap.mappingOf()` keeps it, what coverage reads.
 #[derive(Debug, Clone, PartialEq)]
-struct FgaRow {
-    path: String,
-    attribute_id: String,
-    category: String,
+pub struct FgaRow {
+    pub path: String,
+    pub attribute_id: String,
+    pub category: String,
 }
 
-// What `authorizationDetailsTypeOf()` answers that these checks read.
+/// What `authorizationDetailsTypeOf()` answers that these checks read:
+/// `problem` is '' for a definition that stands.
 #[derive(Debug, Clone, Default)]
-struct Definition {
-    type_name: String,
-    schema: Option<Value>,
-    xacml: Vec<FgaRow>,
-    not_for_policy: Vec<String>,
-    problem: String,
+pub struct Definition {
+    pub type_name: String,
+    pub schema: Option<Value>,
+    pub xacml: Vec<FgaRow>,
+    pub not_for_policy: Vec<String>,
+    pub problem: String,
 }
 
 // `authorizationDetailsTypeNameProblem(value)`.
@@ -2460,8 +2461,9 @@ fn mapping_of(
     Ok((rows, skipped))
 }
 
-// `authorizationDetailsTypeOf(value)`, as far as the checks read it.
-fn authorization_details_type_of(value: &str) -> Definition {
+/// `authorizationDetailsTypeOf(value)`, as far as the checks read it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn authorization_details_type_of(value: &str) -> Definition {
     let mut out = Definition::default();
     let text = trimmed(value);
     if text.is_empty() {

@@ -110,6 +110,7 @@ fn stack_with(one_factor: bool, policy: &[(&str, &str)]) -> SignInStack {
         directory.put("default", e);
     }
     SignInStack::declare(RuntimeParts {
+        signals: Arc::new(sts_credentials::ports::NoSignals),
         crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
         settings,
         mode,
