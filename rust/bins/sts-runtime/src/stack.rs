@@ -1044,6 +1044,7 @@ impl Stack {
             lifecycle: lifecycle.clone(),
             handles: handles.clone(),
             persistence: persistence.clone(),
+            units: units.clone(),
             live: directory.clone(),
             threads: threads.clone(),
             http: http.clone(),
@@ -1057,6 +1058,7 @@ impl Stack {
             limits: signin.signin.limits.clone(),
             records: records.clone(),
             logout: logout.logout.clone(),
+            announcements: admin_stack.announcements.clone(),
             serial: admin_stack.serial.clone(),
             caches: caches.clone(),
             clustered,
@@ -1195,6 +1197,7 @@ impl Stack {
             pki: authority.clone(),
             barrier: self.barrier.clone(),
             gate: self.gate.clone(),
+            units: self.units.clone(),
             load: self.load.clone(),
         });
         if self.pki.set(authority).is_err() {
@@ -1519,6 +1522,9 @@ mod tests {
             Stack::build(settings(json!({
                 "persistence": { "mode": "memory" },
                 "threads": { "crypto": 2, "cryptoQueueLimit": QUEUE },
+                // This counts the crypto queue, and the first run of
+                // `spiffe.authority-rotation` would have a place in it.
+                "spiffe": { "enabled": false },
             })))
             .unwrap(),
         );
@@ -1580,6 +1586,9 @@ mod tests {
             Stack::build(settings(json!({
                 "persistence": { "mode": "memory" },
                 "threads": { "crypto": 1, "cryptoQueueLimit": 64 },
+                // This counts the crypto queue, and the first run of
+                // `spiffe.authority-rotation` would have a place in it.
+                "spiffe": { "enabled": false },
             })))
             .unwrap(),
         );

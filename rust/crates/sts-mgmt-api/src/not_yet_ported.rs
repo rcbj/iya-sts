@@ -346,24 +346,6 @@ macro_rules! not_yet_ported {
         | Operation::EnableXacmlPep
         | Operation::ForgetXacmlPep
         | Operation::IssueXacmlPepCertificate
-        | Operation::GetSsf
-        | Operation::GetSsfDeadLetters
-        | Operation::SetSsfStreamStatus
-        | Operation::TransmitSsfEvent
-        | Operation::DeleteSsfStream
-        | Operation::ReviveSsfStream
-        | Operation::VerifySsfStream
-        | Operation::ClearSsfDeadLetters
-        | Operation::GetCaep
-        | Operation::GetCaepSessions
-        | Operation::EmitCaepEvent
-        | Operation::ResetCaepSession
-        | Operation::ClearCaepSessions
-        | Operation::GetRisc
-        | Operation::GetRiscAccounts
-        | Operation::EmitRiscEvent
-        | Operation::ResetRiscAccount
-        | Operation::ClearRiscAccounts
         | Operation::GetCertificates
         | Operation::GetPkiTrust
         | Operation::AddSignerTrustAnchors
@@ -385,8 +367,6 @@ macro_rules! not_yet_ported {
         | Operation::ImportPkiCa
         | Operation::PinPkiKeyPair
         | Operation::UnpinPkiKeyPair
-        | Operation::GetSignals
-        | Operation::ClearSignalsInbox
         | Operation::GetTruststore
         | Operation::AddTrustAnchors
         | Operation::RemoveTrustAnchor
@@ -452,22 +432,6 @@ macro_rules! not_yet_ported {
         | Operation::RevokeConsent
         | Operation::RevokeApplicationConsent
         | Operation::ForgetUserConsent
-        | Operation::GetSpiffe
-        | Operation::RotateSpiffeAuthority
-        | Operation::SetSpiffeFederatedBundle
-        | Operation::RemoveSpiffeFederatedBundle
-        | Operation::GetSpiffeEntries
-        | Operation::CreateSpiffeEntry
-        | Operation::UpdateSpiffeEntry
-        | Operation::DeleteSpiffeEntry
-        | Operation::GetSpiffeBrokers
-        | Operation::SetSpiffeBroker
-        | Operation::RemoveSpiffeBroker
-        | Operation::GetSpiffeAgents
-        | Operation::BanSpiffeAgent
-        | Operation::UnbanSpiffeAgent
-        | Operation::DeleteSpiffeAgent
-        | Operation::CreateSpiffeJoinToken
         | Operation::GetOidfed
         | Operation::AddOidfedSubordinate
         | Operation::RemoveOidfedSubordinate

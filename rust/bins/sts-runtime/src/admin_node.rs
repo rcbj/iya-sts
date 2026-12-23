@@ -820,6 +820,7 @@ mod tests {
             .answer(&Asked {
                 operation_id: op,
                 family: "",
+                path: "",
                 action: "",
                 query: &query,
                 body: &Json::Null,

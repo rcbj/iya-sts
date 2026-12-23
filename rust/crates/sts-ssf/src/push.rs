@@ -524,10 +524,18 @@ impl PushGate {
         work(&mut self.line.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
+    /// `pushConcurrency()` (0 is no limit) and `pushBacklog()`.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn limits(world: World<'_>) -> (usize, usize) {
+        (
+            whole(world.number("ssf.pushConcurrency"), 0),
+            whole(world.number("ssf.pushBacklog"), 2000),
+        )
+    }
+
     #[tracing::instrument(level = "debug", skip(self, world))]
     pub fn ask(&self, world: World<'_>, endpoint_url: &str) -> Turn {
-        let cap = whole(world.number("ssf.pushConcurrency"), 0);
-        let backlog = whole(world.number("ssf.pushBacklog"), 2000);
+        let (cap, backlog) = Self::limits(world);
         self.with(|line| {
             if cap == 0 || line.active < cap {
                 line.active += 1;

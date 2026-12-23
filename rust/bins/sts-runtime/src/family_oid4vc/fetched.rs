@@ -36,7 +36,7 @@ use sts_trust::outbound::policy::FEDERATION;
 
 use super::now_ms;
 use super::ports::algorithms_of;
-use crate::outbound::{Ask, How, OutboundDoor};
+use crate::outbound::{Ask, Effect, How, OutboundDoor};
 
 const LIST_JWT: &str = "application/statuslist+jwt";
 const VC_JWT: &str = "application/vc+jwt";
@@ -59,6 +59,7 @@ pub async fn fetch_published(
         |key: &str| settings.value_of(key).as_int().max(1).unsigned_abs();
     let asked = Ask {
         family: &FEDERATION,
+        effect: Effect::Asks,
         url,
         method: Method::GET,
         headers: vec![("accept", accept.to_string())],
