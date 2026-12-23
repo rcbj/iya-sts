@@ -4997,7 +4997,8 @@ class Agents {
       log.debug("Leaving Agents.compromised(). No agent.");
       return refused;
     }
-    const marked = this.markCompromised(held.identifier);
+    const marked = this.markCompromised(held.identifier,
+      String(by.actor || ''));
     const seen = this.effective(held.lifecycle, held.expiresAt,
       Date.now());
     if (['suspended', 'revoked', 'terminated', 'expired']
@@ -5024,14 +5025,17 @@ class Agents {
     return suspended ? { ok: true, suspended: true } : moved;
   }
 
-  // The compromise mark of an agent, in this realm.
-  private markCompromised(identifier: string): boolean {
+  // The compromise mark of an agent, in this realm. Resuming the agent does
+  // not clear it.
+  private markCompromised(identifier: string, source: string): boolean {
     const { log } = this.deps;
     log.debug("Entering Agents.markCompromised().");
     let answer: Json = null;
     try {
       answer = require('../risk/agent_facts').compromise({
         subject: identifier,
+        source: source,
+        reason: 'runtime-compromise',
         realm: String(require('./realms').currentId() || '') });
     } catch (e) {
       log.debug("Caught in Agents.markCompromised(): " +

@@ -2217,6 +2217,8 @@ function markedOf(t, agentOf) {
   agents.compromised(urnOf(running), { actor: 'federation:mdm' });
   t.check(before === false && marked(running) === true,
     '14k. a reported agent is marked compromised', String(before));
+  move(running, 'resume');
+  t.equal(marked(running), true, '14k. and resuming it does not clear that');
 
   const stopped = agentOf('sig-stopped');
   move(stopped, 'suspend');
