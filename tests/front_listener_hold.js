@@ -683,7 +683,8 @@ function checkChild(t, out) {
           out.earlyMs + ' ms, ' + JSON.stringify({
             superseded: out.earlySuperseded, runOut: out.earlyRunOut,
             chains: out.earlyChains }));
-  t.check(!!out.cut && !out.cut.hung && out.cut.status !== 502 &&
+  t.check(!!out.cut && !out.cut.hung &&
+          out.cut.status !== HttpStatus.BAD_GATEWAY &&
           !!out.cut.reset && out.cutInFlight === 0,
           'C17. **A HELD ANSWER WHOSE WORKER CONNECTION IS CUT ENDS AS A ' +
           'TRUNCATION**: no 502 for an act that was done, no client left ' +
