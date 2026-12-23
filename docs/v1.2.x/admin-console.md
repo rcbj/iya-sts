@@ -248,6 +248,11 @@ refuses it. Approved, it then runs as the first administrator's act.
 | Running the scheduler job that does either rotation (**Run now**, or `POST /admin-api/scheduler/run`) | always, for those jobs |
 | Turning `admin.dualControl` off, or changing `admin.dualControlLifetimeHours` | always |
 
+An act that a realm's own administrator may not make, such as re-keying the
+Root CA or rotating the key-encryption key, waits in the default realm
+whichever realm's address it was asked at, and a service administrator
+decides it there.
+
 **What the first administrator sees.** The console says the act is waiting. A
 program calling `/admin-api` gets HTTP **202** with `pending: true`,
 `approval.id`, and a `Location` header naming

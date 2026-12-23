@@ -1511,6 +1511,23 @@ class SigningRotation {
   }
 
   /**
+   * The names a rotation may give: every signing unit of the realm, and the
+   * refresh-token keys.
+   *
+   * @param realmId - the realm
+   * @returns the names
+   */
+  unitNames(realmId: string): string[] {
+    const { log, helpers } = this.deps;
+    log.debug("Entering SigningRotation.unitNames().");
+    const keys = helpers.stsKeysFor.of(realmId);
+    log.debug("Leaving SigningRotation.unitNames().");
+    return helpers.signingUnitsOf(keys).map(function (u: Json) {
+      return u.unit;
+    }).concat(['refresh:enc']);
+  }
+
+  /**
    * Queues a run of `signing.rotate-now` for the console or the API; nothing
    * rotates in the request.
    *
@@ -1527,15 +1544,12 @@ class SigningRotation {
    *   unconfirmed emergency or a scheduler refusal
    */
   requestRotation(realmId: string, options?: Json): Json {
-    const { log, scheduler, helpers } = this.deps;
+    const { log, scheduler } = this.deps;
     const o = options || {};
     log.debug("Entering SigningRotation.requestRotation(). realm=" + realmId);
-    const keys = helpers.stsKeysFor.of(realmId);
-    const known = helpers.signingUnitsOf(keys).map(function (u: Json) {
-      return u.unit;
-    }).concat(['refresh:enc']);
     const units = (Array.isArray(o.units) ? o.units
       : (o.units ? [o.units] : [])).map(String).filter(Boolean);
+    const known = this.unitNames(realmId);
     const unknown = units.filter(function (u: string): boolean {
       return known.indexOf(u) < 0;
     });
@@ -2182,6 +2196,7 @@ export = {
   offReason: slot.forward('offReason'),
   refreshGraceMs: slot.forward('refreshGraceMs'),
   requestRotation: slot.forward('requestRotation'),
+  unitNames: slot.forward('unitNames'),
   signingSlotForSerial: slot.forward('signingSlotForSerial'),
   replaceRevokedNext: slot.forward('replaceRevokedNext'),
   rotationView: slot.forward('rotationView'),

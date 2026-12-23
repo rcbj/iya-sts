@@ -783,7 +783,11 @@ file's header argues each point. What a maintainer needs quickly:
   scheduler's job the act queues: **a Run now of it is held AS that act**
   (#3174, `actOfRun()`), under its own operationId and body, so the model's
   list names no second operation, and it replays through its own handler, in
-  the realm the run named. Adding an action
+  the realm the run named. **An act that reaches past the realm it is asked
+  in is held in the DEFAULT realm** (`holderOf()`, #3174): `admin_scope.ts`
+  says which those are, so nobody approves what they could not ask for, and
+  the single-administrator rule counts the service's administrators and not an
+  empty realm's. The row's `realm` is where it runs. Adding an action
   is one row; `tests/dual_control.js` I holds every row to a management API
   POST that mirrors a console page. **And one name in the model (#2671)**:
   a held body and an approved answer are held to the model of the operation

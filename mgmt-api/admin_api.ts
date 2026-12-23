@@ -2371,11 +2371,34 @@ class AdminApi {
       log.debug("Caught in AdminApi.holdForSecondAdministrator(): " +
                 ((e && e.message) || e));
     }
-    const result = dualControl.hold({
-      row: row, operationId: operationId, route: act.route,
-      action: act.action, body: act.body, realm: act.realm,
-      caller: res.locals && res.locals.apiCaller,
-      authority: security ? 'SECURITY_ADMIN' : 'ADMIN_WRITE' });
+    // A KEY UNIT THERE IS NOT is refused before anybody is asked to approve it.
+    const lacking = this.unknownUnitsOf(operationId, act);
+    if (lacking) {
+      errorCodes.mark(res, 'STS-KEYS-0065');
+      this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false,
+                                                   errors: [lacking] });
+      log.debug("Leaving AdminApi.holdForSecondAdministrator(). No unit.");
+      return true;
+    }
+    // HELD WHERE THE PEOPLE WHO MAY DECIDE IT ARE (`holderOf()`), and run where
+    // it was asked, or in the realm a run named.
+    const here = String(realms.currentId());
+    const holder = dualControl.holderOf(act);
+    const runsIn = act.realm || here;
+    const inHolder = function (fn) {
+      return holder === here ? fn() : realms.run(realms.get(holder), fn);
+    };
+    const result = inHolder(function () {
+      return dualControl.hold({
+        row: row, operationId: operationId, route: act.route,
+        action: act.action, body: act.body,
+        realm: runsIn === holder ? '' : runsIn,
+        where: act.realm
+          ? (act.service ? '' : ' in the realm "' + act.realm + '"')
+          : (holder === here ? '' : ', asked for in the realm "' + here + '"'),
+        caller: res.locals && res.locals.apiCaller,
+        authority: security ? 'SECURITY_ADMIN' : 'ADMIN_WRITE' });
+    });
     if (result.refused) {
       errorCodes.mark(res, result.code || 'STS-ADMIN-0975');
       this.sendJson(res, HttpStatus.BAD_REQUEST, { ok: false, errors: result
@@ -2387,15 +2410,23 @@ class AdminApi {
       log.debug("Leaving AdminApi.holdForSecondAdministrator(). Runs now.");
       return false;
     }
-    res.set('Location', BASE + '/approvals?id=' +
+    const page = inHolder(function () {
+      return realms.href('/admin/approvals');
+    });
+    const operation = inHolder(function () {
+      return realms.href(BASE + '/approvals');
+    });
+    res.set('Location', operation + '?id=' +
             encodeURIComponent(result.request.id));
     this.sendJson(res, HttpStatus.ACCEPTED, { ok: true, pending: true,
       message: result.request.what +
                ' is waiting for a second administrator: ' +
-               'two-person approval is on in this realm. Another ' +
-               'administrator holding ' + result.request.authority +
-               ' approves or refuses it on /admin/approvals (POST ' + BASE +
-               '/approvals/approve with id ' + result.request.id + ') ' +
+               'two-person approval is on ' + (holder === here
+                 ? 'in this realm. Another administrator'
+                 : 'for it. Another administrator of the service') +
+               ' holding ' + result.request.authority +
+               ' approves or refuses it on ' + page + ' (POST ' + operation +
+               '/approve with id ' + result.request.id + ') ' +
                'before ' + result.request.expiresAt + '.',
       approval: result.request });
     log.debug("Leaving AdminApi.holdForSecondAdministrator(). Held " +
@@ -2417,11 +2448,34 @@ class AdminApi {
     const { log } = this.deps;
     log.debug("Entering AdminApi.actOfRunNow().");
     const run = schedulerAdmin.readRun(req, body);
-    const act = run.refusal || !realms.get(run.realm) ? null
+    const act = run.refusal ? null
       : dualControl.actOfRun(run.jobId, run.params);
     log.debug("Leaving AdminApi.actOfRunNow(). " + !!act);
-    return act && Object.assign(act, {
+    return act && Object.assign(act, { service: run.service,
       realm: run.realm === realms.currentId() ? '' : run.realm });
+  }
+
+  // The refusal of a rotation that names a key unit its realm has not, or ''.
+  private unknownUnitsOf(operationId: string, act): string {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.unknownUnitsOf().");
+    const named = [].concat((act.body && act.body.units) || []).map(String)
+      .filter(function (one) {
+        return one && one !== 'all';
+      });
+    if (!named.length || !/^rotateSigningKeys/.test(operationId)) {
+      log.debug("Leaving AdminApi.unknownUnitsOf(). None named.");
+      return '';
+    }
+    const known = require('../common/signing_rotation')
+      .unitNames(act.realm || realms.currentId());
+    const unknown = named.filter(function (one) {
+      return known.indexOf(one) < 0;
+    });
+    log.debug("Leaving AdminApi.unknownUnitsOf(). " + unknown.length);
+    return unknown.length ? 'This realm has no signing unit ' +
+      unknown.slice(0, 5).join(', ') + '. It has: ' + known.join(', ') + '.'
+      : '';
   }
 
   /**
@@ -2492,15 +2546,17 @@ class AdminApi {
       log.debug("Leaving AdminApi.decideHeld(). Sign in again.");
       return null;
     }
-    // AN ACT HELD HERE THAT RUNS IN ANOTHER REALM (#3174) was asked for by a
-    // service administrator, and a realm's own administrator may not decide it.
+    // AN ACT THAT REACHES PAST THIS REALM (#3174) is held in the default realm
+    // (`holderOf()`). One an earlier release stored here is still not a realm
+    // administrator's to decide.
     const stored = dualControl.get(id);
-    if (stored && stored.realm && schedulerAdmin.confinedRealm(req)) {
+    if (stored && schedulerAdmin.confinedRealm(req) &&
+        dualControl.holderOf(stored) !== realms.currentId()) {
       log.debug("Leaving AdminApi.decideHeld(). Another realm's act.");
       return { ok: false, status: HttpStatus.FORBIDDEN,
                errorCode: 'STS-ADMIN-0973',
-               errors: ['That act runs in the "' + stored.realm + '" realm, ' +
-                        'which only a service administrator may approve.'] };
+               errors: ['That act reaches past this realm, so only a ' +
+                        'service administrator may approve it.'] };
     }
     const result = await dualControl.approve(id, caller, function (row) {
       const realm = row.realm ? realms.get(row.realm) : null;

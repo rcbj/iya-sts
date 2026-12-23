@@ -309,7 +309,8 @@ class SchedulerAdmin {
    *
    * @param req - the request
    * @param body - `job`, `realm` and `params`
-   * @returns `{ refusal }`, or `{ jobId, realm, params }`
+   * @returns `{ refusal }`, or `{ jobId, realm, service, params }`, where
+   *   `service` says the job belongs to no realm
    */
   readRun(req: Req, body: Json): Json {
     const { log, scheduler } = this.deps;
@@ -332,6 +333,13 @@ class SchedulerAdmin {
         : 'That run names the "' + wanted + '" realm, and a realm ' +
           'administrator of "' + realm + '" may run jobs in that realm ' +
           'only.');
+    }
+    // A SERVICE JOB RUNS IN NO REALM, so one named with it is not read; a
+    // realm job's must exist, or it would be neither held nor refused here.
+    const service = !!job && job.scope !== 'realm';
+    if (job && !service && !realms.get(wanted)) {
+      log.debug("Leaving SchedulerAdmin.readRun(). Unknown realm.");
+      return refused('STS-SCHED-0012', 'There is no realm "' + wanted + '".');
     }
     let params: Json = b.params;
     if (typeof params === 'string' && params.trim()) {
@@ -369,7 +377,8 @@ class SchedulerAdmin {
       return refused(lacking.errorCode, lacking.why);
     }
     log.debug("Leaving SchedulerAdmin.readRun().");
-    return { jobId: jobId, realm: wanted, params: params };
+    return { jobId: jobId, realm: service ? realms.DEFAULT_ID : wanted,
+             service: service, params: params };
   }
 
   /**

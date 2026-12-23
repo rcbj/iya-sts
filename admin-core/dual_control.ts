@@ -464,6 +464,7 @@ interface DualControlDeps {
   loadPersistence(): any;
   loadSigningRotation(): any;
   loadCredentialSigner(): any;
+  loadAdminScope(): any;
   // Whether the node running an approved act is alive (`cluster.js`).
   runnerAlive(runner: Json): boolean | null;
   // This node and start, recorded on an approved row.
@@ -526,6 +527,7 @@ class DualControl {
                                 '../common/signing_rotation'),
       loadCredentialSigner: lazy('loadCredentialSigner',
                                  '../common/credential_signer'),
+      loadAdminScope: lazy('loadAdminScope', '../admin-ui/admin_scope'),
       runnerAlive: function (runner: Json): boolean | null {
         return require('../cluster/cluster').runnerAlive(runner);
       },
@@ -651,6 +653,36 @@ class DualControl {
   }
 
   /**
+   * THE REALM THAT HOLDS AN ACT AND WHOSE ADMINISTRATORS DECIDE IT (#3174):
+   * the realm it was asked in, unless the act reaches past that realm — a
+   * page, action or setting `admin_scope.ts` refuses its own administrators,
+   * or another realm — and then the default realm, whose roster is the
+   * service's. Held in the realm asked in, an administrator who could not ask
+   * for such an act could approve it, and a realm with nobody in it would let
+   * it run at once by the single-administrator rule.
+   *
+   * @param act - `{ operationId, route, action, body, realm }`, `realm` the
+   *   other realm the act runs in, or ''
+   * @returns the realm's id
+   */
+  holderOf(act: Json): string {
+    const { log, realms } = this.deps;
+    log.debug("Entering DualControl.holderOf(). " + act.operationId);
+    const here = String(realms.currentId() || realms.DEFAULT_ID);
+    const row = this.rowOf(act.operationId);
+    const other = row && row.alsoIn ? row.alsoIn(act.body) : '';
+    const page = String(act.route || '').replace(/^\/admin-api/, '/admin')
+      .replace(/\/:action$/, '');
+    const past = here !== realms.DEFAULT_ID &&
+      (!!act.realm || (!!other && other !== here) ||
+       !!this.deps.loadAdminScope().refusalFor(
+         { authority: 'realm', identityRealm: here }, page,
+         Object.assign({}, act.body, { action: act.action })));
+    log.debug("Leaving DualControl.holderOf(). " + past);
+    return past ? realms.DEFAULT_ID : here;
+  }
+
+  /**
    * The held operation a Run now amounts to (#3174): what the table's acts
    * queue, asked for at the scheduler. It is held as that operation, so an
    * approver sees the act itself and it runs through its own handler.
@@ -761,7 +793,8 @@ class DualControl {
    * requester left out.
    *
    * @param authority - `ADMIN_WRITE` or `SECURITY_ADMIN`
-   * @param requester - the requester's name, or ''
+   * @param requester - the requester's name, or '' (somebody of that name in
+   *   another realm is not the requester)
    * @returns the usernames
    */
   approversOf(authority: string, requester: string): string[] {
@@ -792,8 +825,10 @@ class DualControl {
    * Holds an act for a second administrator, or says why it runs at once.
    *
    * @param spec - `{ row, operationId, route, action, body, caller,
-   *   authority }`: the table's row, the operation, its route and action,
-   *   the validated body, the gate's caller and the role the act needed
+   *   authority, realm, where }`: the table's row, the operation, its route
+   *   and action, the validated body, the gate's caller, the role the act
+   *   needed, the realm it runs in when that is not this one, and how the
+   *   approver is told so
    * @returns `{ held: true, request }` for a stored request, `{ held: false,
    *   why, code }` for an act that runs at once, or `{ held: false, refused:
    *   true, errors, code }` when it can be neither held nor run
@@ -814,7 +849,11 @@ class DualControl {
       return { held: false, code: 'STS-ADMIN-0977' };
     }
     // THE SINGLE-ADMINISTRATOR RULE (the header).
-    const approvers = self.approversOf(authority, caller.name);
+    // A requester from another realm is nobody on this roster, whatever their
+    // name: leaving out their namesake could find nobody left and run the act.
+    const here = String(self.deps.realms.currentId() || '');
+    const approvers = self.approversOf(authority,
+      caller.realm && caller.realm !== here ? '' : caller.name);
     if (approvers.length < 1) {
       self.recordProceeded(spec, 'STS-ADMIN-0976',
                            'nobody but the requester holds ' + authority);
@@ -840,8 +879,8 @@ class DualControl {
       status: 'pending',
       operationId: String(spec.operationId),
       what: String((spec.row && spec.row.what) || spec.operationId) +
-        (spec.realm ? ' in the realm "' + spec.realm + '"' : ''),
-      // The realm it runs in, when it is not the one it was asked in.
+        String(spec.where || ''),
+      // The realm it runs in, when it is not the one that holds it.
       realm: String(spec.realm || ''),
       route: String(spec.route || ''),
       action: String(spec.action || ''),
@@ -1956,6 +1995,7 @@ export = {
   table: slot.forward('table'),
   heldRowFor: slot.forward('heldRowFor'),
   actOfRun: slot.forward('actOfRun'),
+  holderOf: slot.forward('holderOf'),
   holders: slot.forward('holders'),
   approversOf: slot.forward('approversOf'),
   hold: slot.forward('hold'),

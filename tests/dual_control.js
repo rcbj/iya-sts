@@ -562,10 +562,6 @@ async function run(t) {
               JSON.stringify(ranIn) === JSON.stringify([[other, 'rotate']]),
               'L4. approved, it runs once and in that realm',
               JSON.stringify({ ranIn: ranIn, result: done.result }));
-      t.check(!pressed({ job: 'signing.rotate-now',
-                         realm: 'no-such-realm' }).answered,
-              'L5. a run in a realm there is not is left to the handler, ' +
-              'which refuses it');
     } finally {
       cryptoMetadata.keysAction = keysAction;
       realms.remove(other);
