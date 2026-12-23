@@ -165,7 +165,7 @@ class HardwareTokensApi {
 
   // RFC 9470's answer, as the management API's `refuseStaleSignIn()` sends
   // it, so the console signs in again in its popup and resends.
-  private refuseStaleSignIn(req: Json, res: Json): void {
+  private refuseStaleSignIn(req: Json, res: Json, action: string): void {
     const { log, errorCodes: codes } = this.deps;
     log.debug("Entering HardwareTokensApi.refuseStaleSignIn().");
     const limit = Number(require('../common/config')
@@ -177,7 +177,9 @@ class HardwareTokensApi {
     codes.mark(res, 'STS-API-0145');
     this.sendJson(res, HttpStatus.UNAUTHORIZED, { ok: false,
       error: 'insufficient_user_authentication',
-      errors: ['Sign in again to recover an escrowed key.'] });
+      errors: [action === 'unblock'
+        ? 'Sign in again to unblock a hardware token.'
+        : 'Sign in again to recover an escrowed key.'] });
     log.debug("Leaving HardwareTokensApi.refuseStaleSignIn().");
   }
 
@@ -953,7 +955,7 @@ class HardwareTokensApi {
           // Unblocking a lost or stolen device (#3147) is held to it too.
           if ((action === 'recover-key' || action === 'unblock') &&
               HardwareTokensApi.signInIsStale(caller)) {
-            self.refuseStaleSignIn(req, res);
+            self.refuseStaleSignIn(req, res, action);
             log.debug("Leaving the management API hardware tokens " +
                       "action. Sign in again.");
             return;
