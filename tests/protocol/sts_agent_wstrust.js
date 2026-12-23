@@ -30,6 +30,9 @@
 //    not as an agent's.
 //    Development only: product takes no assertion this service did not sign,
 //    and one it signed names a person by their username.
+// 8. ActAs opens a session of the host's where the mode checks the
+//    requester's credential: in a product realm, once, and with a wrong
+//    secret not at all. In development, where a name is only a name, none.
 //
 // `local: true`. The chain's entries stay, as its own jobs leave theirs; the
 // agent is terminated.
@@ -66,14 +69,17 @@ const READ = 'chain.read';
 const job = kit.counter(log);
 
 // One RST by the agent's client, answered or not.
-async function ask(cast, element, inner, session) {
+async function ask(cast, element, inner, session, more) {
   log.debug('Entering ask(). ' + element);
   const tier = cast.webapp;
   const target = element ? chain.tierNamed(cast, tier.next) : tier;
-  const response = await fetch(BASE + '/sts', { method: 'POST',
+  const other = more || {};
+  const response = await fetch((other.base || BASE) + '/sts', {
+    method: 'POST',
     headers: { 'Content-Type': 'application/soap+xml',
                Accept: 'application/soap+xml' },
-    body: chain.rstWith(chain.usernameToken(tier.identifier, tier.secret),
+    body: chain.rstWith(chain.usernameToken(tier.identifier,
+      other.secret || tier.secret),
       cast.tokenType, target.appliesTo, element, inner || '')
       .replace('</wst:RequestSecurityToken>', (session
         ? '<wst:AgentSession>' + session + '</wst:AgentSession>' : '') +
@@ -182,6 +188,53 @@ async function held(cast, agent, person, hostId, terms) {
   log.debug('Leaving held().');
 }
 
+// The host's own session, in a realm of `mode`.
+async function hostSession(mode) {
+  log.debug('Entering hostSession(). ' + mode);
+  const id = (TAG + mode[0]).replace(/[^a-z0-9]/g, '').slice(0, 30);
+  await kit.admin(BASE, '/realms/create', { id: id,
+    domain: id + '.example.net', name: 'agent WS-Trust (#3028)',
+    overrides: { 'mail.transport': 'off', 'global.mode': mode } });
+  const base = BASE + '/realm/' + id;
+  const cast = chain.castFor(TAG + mode[0], 'jwt');
+  const tier = cast.webapp;
+  await chain.provisionCast(base, cast, 'delegation',
+    { applicationSecrets: true });
+  const inner = (await chain.signIn(base, cast)).inner;
+  const person = await kit.personDn(base, cast.user);
+  const agent = await kit.agent(base, cast.user, tier.identifier,
+    'wstrust host ' + TAG);
+  const host = await kit.host(base, person, tier.identifier);
+  await kit.delegate(base, person, agent.urn, person, { scopes: [READ],
+    heldScopes: [READ],
+    audiences: [chain.tierNamed(cast, tier.next).appliesTo] });
+  const wrong = await ask(cast, 'ActAs', inner, '', { base: base,
+    secret: 'not-the-secret' });
+  const none = await kit.hostSessions(base, host.id);
+  claimsOf(await ask(cast, 'ActAs', inner, '', { base: base }),
+    'ActAs in a ' + mode + ' realm');
+  claimsOf(await ask(cast, 'ActAs', inner, '', { base: base }),
+    'ActAs again');
+  const rows = await kit.hostSessions(base, host.id, function (seen) {
+    return mode !== 'product' || seen.length > 0;
+  });
+  job.check('8. in ' + mode + ' ActAs opens ' + (mode === 'product'
+    ? 'one session of its host\'s, and a wrong secret none' : 'none'),
+  function () {
+    assert.strictEqual(none.length, 0, JSON.stringify(none));
+    if (mode === 'product') {
+      assert.ok(fault(wrong), wrong.text.slice(0, 500));
+      assert.strictEqual(rows.length, 1, JSON.stringify(rows));
+      assert.strictEqual(rows[0].how, 'wstrust');
+      assert.strictEqual(rows[0].live, true);
+    } else {
+      assert.strictEqual(rows.length, 0, JSON.stringify(rows));
+    }
+  });
+  await kit.admin(BASE, '/realms/remove', { id: id });
+  log.debug('Leaving hostSession().');
+}
+
 async function test() {
   log.debug('Entering test().');
   const cast = chain.castFor(TAG, 'jwt');
@@ -282,7 +335,11 @@ async function test() {
     assert.ok(fault(last), last.text.slice(0, 500));
   });
   await kit.admin(BASE, '/agents/terminate', { id: agent.id });
-  assert.ok(job.checks >= (product ? 10 : 13),
+  await hostSession('product');
+  if (!product) {
+    await hostSession('development');
+  }
+  assert.ok(job.checks >= (product ? 11 : 15),
     'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving test().');
