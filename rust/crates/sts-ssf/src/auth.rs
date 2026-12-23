@@ -467,10 +467,7 @@ fn quoted_or(names: &[String], between: &str) -> String {
 
 /// The user and password of a Basic credential: '' where there is none.
 fn basic_pair(authorization: &str) -> (String, String) {
-    // With no space, all of it: `header.slice(header.indexOf(' ') + 1)`.
-    let encoded = authorization
-        .split_once(' ')
-        .map_or(authorization, |(_, rest)| rest);
+    let encoded = authorization.split_once(' ').map_or("", |(_, rest)| rest);
     let bytes = sts_crypto::b64::decode_as_node(js::trim(encoded));
     let text = String::from_utf8_lossy(&bytes).into_owned();
     match text.split_once(':') {
@@ -1231,11 +1228,9 @@ mod tests {
         let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
         assert_eq!(basic_pair("Basic YTpiOmM="), pair("a", "b:c"));
         assert_eq!(basic_pair("Basic YTo/Pz8+"), pair("a", "???>"));
-        for none in ["Basic ", "Basic !!"] {
+        for none in ["Basic", "Basic ", "Basic !!"] {
             assert_eq!(basic_pair(none), pair("", ""), "{none}");
         }
-        // The scheme alone is itself read as base64, as Node reads it.
-        assert_eq!(basic_pair("Basic"), pair("\u{5}\u{fffd}\"", ""));
         assert_eq!(basic_pair("Basic Y T"), pair("a", ""));
     }
 }

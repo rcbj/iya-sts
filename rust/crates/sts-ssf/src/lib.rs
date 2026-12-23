@@ -45,6 +45,7 @@ pub mod dead_letter_report;
 pub mod events;
 pub mod model;
 pub mod owner;
+pub mod partner_rows;
 pub mod ports;
 pub mod push;
 pub mod queue;
