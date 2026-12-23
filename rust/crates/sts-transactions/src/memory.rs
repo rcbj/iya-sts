@@ -14,6 +14,13 @@
 //! insert past a mark, which doubles with what is left, runs the same
 //! sweeps first. What a caller is told is the same: an expired row is
 //! refused as expired whether or not a sweep has been by.
+//!
+//! **It has a bound that rests on no sweep**: [`MOST_ROWS`], of every realm
+//! together, held at the insert. At it the oldest finished rows go before
+//! their time, tombstones first. Such an identifier is unknown from then on,
+//! which refuses it as surely as a replay does: only a row can be redeemed.
+//! A live row is never dropped, so where they are all live nothing more is
+//! issued, and the caller is told that the registry is full.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -27,6 +34,8 @@ pub struct Retention {
     pub body_ms: i64,
     pub tombstone_ms: i64,
     pub tombstones: i64,
+    /// How long an answer may be outstanding.
+    pub pending_ms: i64,
 }
 
 /// The rows of one process.
@@ -38,6 +47,13 @@ pub struct Memory {
 
 /// The fewest rows worth sweeping.
 const SWEEP_FROM: usize = 4096;
+/// The most rows of one process, whatever `transactions.maxLive` allows each
+/// realm and `transactions.maxTombstones` keeps: these are its memory.
+const MOST_ROWS: usize = 200_000;
+/// What is kept where room is made, so that it is made once in a while.
+const ROOMY: usize = MOST_ROWS / 8 * 7;
+/// How long a map that had no room is not looked through again.
+const FULL_MS: i64 = 1000;
 
 #[derive(Default)]
 struct Held {
@@ -47,6 +63,7 @@ struct Held {
     /// other realm's and no finished one twice.
     live: HashMap<String, HashSet<String>>,
     sweep_at: usize,
+    look_again_at: i64,
 }
 
 fn is_live(row: &TransactionRow, now: i64) -> bool {
@@ -130,6 +147,79 @@ impl Held {
     }
 }
 
+impl Held {
+    fn retire(&mut self, now: i64, older_than_ms: i64) -> u64 {
+        let cutoff = now - older_than_ms;
+        let mut moved = 0;
+        for row in self.rows.values_mut() {
+            if row.redemption == "REDEEMED"
+                && row.outcome == "PENDING"
+                && row.redeemed_at > 0
+                && row.redeemed_at <= cutoff
+            {
+                row.outcome = "UNKNOWN".into();
+                row.finished_at = now;
+                moved += 1;
+            }
+        }
+        moved
+    }
+
+    fn sweep(&mut self, now: i64, retention: Retention) {
+        self.expire(now);
+        self.retire(now, retention.pending_ms);
+        self.purge_bodies(now, retention.body_ms);
+        self.purge_tombstones(now, retention.tombstone_ms);
+        self.trim(retention.tombstones);
+        self.live.retain(|_, ids| !ids.is_empty());
+        self.sweep_at = (self.rows.len() * 2).max(SWEEP_FROM);
+    }
+
+    /// Whether another row may be held, once what can go has gone.
+    fn has_room(&mut self, now: i64, retention: Retention) -> bool {
+        if self.rows.len() < MOST_ROWS {
+            return true;
+        }
+        if now < self.look_again_at {
+            return false;
+        }
+        self.sweep(now, retention);
+        let mut done: Vec<(bool, i64, String)> = self
+            .rows
+            .values()
+            .filter(|row| !is_live(row, now))
+            .map(|row| {
+                let ended = row
+                    .tombstoned_at
+                    .max(row.finished_at)
+                    .max(row.revoked_at)
+                    .max(row.created_at);
+                let kept = row.redemption != "TOMBSTONE";
+                (kept, ended, row.id_hash.clone())
+            })
+            .collect();
+        done.sort_unstable();
+        let over = self.rows.len().saturating_sub(ROOMY);
+        for (_, _, id) in done.into_iter().take(over) {
+            self.forget(&id);
+        }
+        if self.rows.len() > ROOMY {
+            self.look_again_at = now + FULL_MS;
+        }
+        self.rows.len() < MOST_ROWS
+    }
+
+    fn forget(&mut self, id: &str) {
+        let Some(row) = self.rows.remove(id) else {
+            return;
+        };
+        self.by_status.remove(&row.status_hash);
+        if let Some(ids) = self.live.get_mut(&row.bound.realm) {
+            ids.remove(id);
+        }
+    }
+}
+
 impl Memory {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(
@@ -177,12 +267,10 @@ impl TransactionRows for Memory {
         let retention = (self.retention)();
         self.step(|held, now| {
             if held.rows.len() >= held.sweep_at {
-                held.expire(now);
-                held.purge_bodies(now, retention.body_ms);
-                held.purge_tombstones(now, retention.tombstone_ms);
-                held.trim(retention.tombstones);
-                held.live.retain(|_, ids| !ids.is_empty());
-                held.sweep_at = (held.rows.len() * 2).max(SWEEP_FROM);
+                held.sweep(now, retention);
+            }
+            if !held.has_room(now, retention) {
+                return false;
             }
             if held.rows.contains_key(id_hash)
                 || held.by_status.contains_key(status_hash)
@@ -310,7 +398,12 @@ impl TransactionRows for Memory {
         realm: &'a str,
         most: i64,
     ) -> StoreFuture<'a, i64> {
-        self.step(|held, now| {
+        let retention = (self.retention)();
+        self.step(move |held, now| {
+            // A map with no room is as full as a realm can be.
+            if !held.has_room(now, retention) {
+                return most;
+            }
             let Held { rows, live, .. } = held;
             let Some(ids) = live.get_mut(realm) else {
                 return 0;
@@ -338,21 +431,97 @@ impl TransactionRows for Memory {
     }
 
     fn retire_pending(&self, older_than_ms: i64) -> StoreFuture<'_, u64> {
-        self.step(|held, now| {
-            let cutoff = now - older_than_ms;
-            let mut moved = 0;
-            for row in held.rows.values_mut() {
-                if row.redemption == "REDEEMED"
-                    && row.outcome == "PENDING"
-                    && row.redeemed_at > 0
-                    && row.redeemed_at <= cutoff
-                {
-                    row.outcome = "UNKNOWN".into();
-                    row.finished_at = now;
-                    moved += 1;
-                }
-            }
-            moved
-        })
+        self.step(move |held, now| held.retire(now, older_than_ms))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)] // tests
+
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    use super::*;
+
+    const DAY_MS: i64 = 86_400_000;
+
+    fn map() -> (Memory, Arc<AtomicI64>) {
+        let clock = Arc::new(AtomicI64::new(1_000_000));
+        let now = clock.clone();
+        let kept = Retention {
+            body_ms: DAY_MS,
+            tombstone_ms: 366 * DAY_MS,
+            tombstones: 5_000_000,
+            pending_ms: 900_000,
+        };
+        let now = Arc::new(move || now.load(Ordering::SeqCst));
+        (Memory::new(now, Arc::new(move || kept)), clock)
+    }
+
+    fn realm(name: &str) -> Bound {
+        Bound {
+            realm: name.into(),
+            ..Bound::default()
+        }
+    }
+
+    fn held(map: &Memory) -> (usize, usize) {
+        let held = map.held();
+        (held.rows.len(), held.by_status.len())
+    }
+
+    async fn issue(map: &Memory, n: usize, bound: &Bound) -> bool {
+        let (id, status) = (format!("id{n}"), format!("status{n}"));
+        map.insert(&id, &status, bound, 600_000).await.unwrap()
+    }
+
+    /// Nobody sweeps, nothing is old enough to go, and the map stays within
+    /// its bound: what was used longest ago is forgotten, and what is
+    /// forgotten is never redeemed again.
+    #[tokio::test]
+    async fn used_identifiers_never_pass_the_bound() {
+        let (map, clock) = map();
+        let bound = realm("one");
+        for n in 0..MOST_ROWS + 5_000 {
+            clock.fetch_add(1, Ordering::SeqCst);
+            assert!(issue(&map, n, &bound).await, "{n}");
+            let id = format!("id{n}");
+            assert!(map.redeem(&id, &bound, "r").await.unwrap());
+            assert_eq!(map.settle(&id, "r", "COMPLETED").await, Ok(1));
+            assert!(map.held().rows.len() <= MOST_ROWS);
+        }
+        let (rows, handles) = held(&map);
+        assert_eq!(rows, ROOMY + 5_000);
+        assert_eq!(handles, rows);
+        // The first is gone and the last is there, and neither can be used.
+        for (id, known) in [
+            ("id0".to_string(), false),
+            (format!("id{}", MOST_ROWS + 4_999), true),
+        ] {
+            assert_eq!(map.by_id(&id).await.unwrap().is_some(), known);
+            assert!(!map.redeem(&id, &bound, "again").await.unwrap());
+        }
+    }
+
+    /// Live ones are never dropped: at the bound nothing more is issued, in
+    /// any realm, until some of them end.
+    #[tokio::test]
+    async fn live_identifiers_are_kept_and_no_more_are_issued() {
+        let (map, clock) = map();
+        for n in 0..MOST_ROWS {
+            let one = realm(if n % 2 == 0 { "one" } else { "two" });
+            assert!(issue(&map, n, &one).await, "{n}");
+        }
+        assert!(!issue(&map, MOST_ROWS, &realm("three")).await);
+        assert_eq!(map.count_live("three", 100).await, Ok(100));
+        assert_eq!(held(&map).0, MOST_ROWS);
+        assert!(map.redeem("id0", &realm("one"), "r").await.unwrap());
+        // Every one of them has run out.
+        clock.fetch_add(600_000, Ordering::SeqCst);
+        assert_eq!(map.count_live("three", 100).await, Ok(0));
+        assert!(issue(&map, MOST_ROWS, &realm("three")).await);
+        assert_eq!(held(&map).0, ROOMY + 1);
+        // The one whose answer is still outstanding stayed.
+        assert!(map.by_id("id0").await.unwrap().is_some());
     }
 }

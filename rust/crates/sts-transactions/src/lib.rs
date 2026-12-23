@@ -375,6 +375,7 @@ impl Transactions {
                             tombstone_ms: n("transactions.tombstoneRetentionS")
                                 * 1000,
                             tombstones: n("transactions.maxTombstones"),
+                            pending_ms: n("transactions.pendingRetireS") * 1000,
                         }
                     }),
                 ))
