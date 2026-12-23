@@ -573,3 +573,110 @@ What an operator or a client sees: a 503 with `Retry-After` always means "not
 done, send it again". Before the cutover it could mean "done a little later".
 The one exception is Node's too: a connection lost at COMMIT whose outcome
 cannot be learned (STS-STORE-0206).
+
+## 11. Stores read on demand (proposal, 2026-12-23)
+
+**The goal**: 200 million people with the start time and the memory of one
+thousand. Node reads 27 stores on demand (`onDemand` in its sources), the
+sessions through a window, and people and devices through another. Rust loads
+all of it. What follows is one mechanism for the three.
+
+**11.1 The rows.** The shared copy of a store (`Cells`) gets a third answer.
+A key is held, is known to be absent, or is **not held**, which says nothing.
+A store declares `on_demand: { most, index, sort }` in its `StoreSpec`; the
+numbers and the indexes are Node's. Three questions, all in `sts-store`:
+
+| Question | Asked of | Bound |
+|---|---|---|
+| by key, several stores in one round trip | `sts_minted`'s primary key (`read_many`) | the keys asked |
+| by index (a family, a person, a session) | `sts_minted_index` | a page, and whether there is more |
+| the newest | `sts_minted_index_sort` (`newest`) | a page |
+
+A walk of everything is a page at a time in key order and is for jobs. A bound
+on memory drops what was not used lately (a used bit per row, read without the
+write lock). It writes nothing: dropping is not deleting.
+
+**11.2 Units.** A fetched row goes into the shared copy, and a unit reads it
+from there like any other. So its base, the check at the commit and the merge
+are unchanged, and a unit still reads its own writes first. Three rules:
+
+* **A row somebody uses is not dropped.** The check compares a row with the
+  one the unit first saw, so a dropped row would look like a change. A unit's
+  slot holds the row (or the remembered absence), and what has another holder
+  stays. The same holds for a write not yet stored: with units off, and in an
+  independent store, a key in the journal or in a flush under way is kept, and
+  is never read from the store, which has the old row.
+* **A row is written over what was read.** A `set()` of a key that is not held
+  is refused as in 11.3. A new random key says so: `create(key, value)`, whose
+  base is "absent" without asking.
+* **A fetch is not overtaken.** It is registered before it asks. A change that
+  arrives for a key being fetched marks it, and a marked answer is read again.
+
+**11.3 Who waits.** The door does, once. `on_demand::fetch(&[...])` is
+asynchronous and is called before the plain checks, with every key they need:
+for a token its record, its revocation, its session and its family, in ONE
+statement. Work that runs on a blocking thread already may ask there. No
+runtime thread waits.
+
+**A plain function that misses cannot take it for "absent".** A store on
+demand has no `get() -> Option`. It has `held(key) -> Result<Option<V>,
+NotHeld>`, so each of the callers is found by the compiler when its store
+changes over. And a miss also **condemns the operation**: the unit is refused
+at its end (503, a code of its own, the store and the calling line in the log)
+even if the caller threw the error away, and a debug build stops there. A test
+runs each door with a cache of nothing, so a key the door forgot to fetch
+fails in the test and not under load.
+
+**11.4 A read that fails is a refusal**: `Unread`, 503 with `Retry-After`, and
+nothing is remembered. Node answers "absent" here (STS-STORE-0084), which is
+safe for a token and not for a revocation; Node keeps those keys resident for
+that reason. A row that is there and will not open (0085) refuses that
+credential and is not "absent" either.
+
+**11.5 Another node's change** replaces a row that is held, removes a
+remembered absence, marks a fetch under way, and is otherwise skipped without
+its body being read. An absence is remembered for 60 seconds, within the same
+bound.
+
+**11.6 Revoked tokens.** Node keeps the key of every live revocation in
+memory. A sign-out revokes what its session issued, so with 200 million people
+signing out once a day and tokens that live an hour this is about 25 million
+keys, 600 MB to 1 GB in every process, all read at every start; and refresh
+tokens, which live for days, are among them and multiply it. I propose to keep
+none. The door reads the token's record from the store already, and the
+revocation is one more key in the same statement. A token used again is
+answered from memory: "not revoked" is a remembered absence, and the
+revocation, when it comes, removes it through the change log, which is when
+Node learns of it too. It costs one thing: while the database is away a token
+not seen in the last 60 seconds is refused instead of accepted. The absence of
+a revocation may therefore not outlive the log being read: when the log cannot
+be read (`Behind`), remembered absences of this store do not count.
+
+**11.7 An index that is not complete.** Node's marks, in Node's place
+(`$index-complete$`), so either service can finish what the other began. Until
+the mark is there the store is `whole`: read at the start as today, and "not
+held" means absent. An empty store is on demand at once. The filing is the
+scheduler job that Node has, in slices. One difference: a process that sees
+the mark appear begins to drop rows then, and needs no second start.
+Memory mode, an LDIF store and several cells stay whole, through the same
+calls, which then never wait.
+
+**11.8 The directory.** The same rows, fetch, units, misses and changes carry
+it: people and devices on demand, everything else resident, as in Node. What
+does not carry over is the question. `LiveIndex` holds every value of every
+entry in memory; for people and devices "who has this value" and "who is under
+this name" become statements over the columns Node writes. And most callers
+are plain functions over the whole tree, so this half is much larger than the
+stores. It comes second. A door fetches the caller's entry with their token;
+an act fetches its target before it takes the turn; a search with no index
+goes by pages.
+
+**11.9 Order, and what is measured.** (1) `Cells`, the declaration, `fetch`,
+the refusal of a miss, tested on one store, `oauth2_bcp.refreshFamilies`, which
+has no index. (2) The indexed stores and the job. (3) The token stores with the
+OAuth agent, sessions, account sets, users. (4) The other stores of the list.
+(5) The directory. After each: the start and the memory at 20,000 and 200,000
+people, which must be equal; the number of statements a request makes; and two
+nodes, both engines, with a cache of one row, so that every rule of 11.2 is
+met. What a request adds is at most one round trip, for a caller not in
+memory.
