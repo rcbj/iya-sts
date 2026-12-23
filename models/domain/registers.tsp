@@ -646,6 +646,9 @@ model PasskeyPolicy {
   @fromAttr(#{attr: "stsPasskeyEnforceCredProtect"})
   `enforceCredProtect`?: string;
 
+  @fromAttr(#{attr: "stsPasskeyAllowSharedDevices"})
+  `allowSharedDevices`?: string;
+
   @fromAttr(#{attr: "stsPasskeyPrecedence"})
   `precedence`?: integer;
 

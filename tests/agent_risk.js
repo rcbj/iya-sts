@@ -265,6 +265,18 @@ function compromiseSeen(t) {
     '5g. a mark that cannot be stored is refused');
   t.equal(fourth.compromised('agent-1', 'realm-a'), false,
     '5h. a refused mark is not visible');
+  const away = make({ store: { sequence: 0, facts: {},
+    compromised: new Proxy({}, { get: function () {
+      throw new Error('the marks are away');
+    } }) } });
+  let said = '';
+  try {
+    said = String(away.compromised('agent-1', 'realm-a'));
+  } catch (e) {
+    log.debug('Caught in compromiseSeen(): ' + ((e && e.message) || e));
+    said = 'thrown';
+  }
+  t.equal(said, 'thrown', '5i. marks that cannot be read are not "none"');
   log.debug('Leaving compromiseSeen().');
 }
 

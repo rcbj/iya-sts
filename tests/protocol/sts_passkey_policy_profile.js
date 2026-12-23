@@ -264,10 +264,11 @@ async function builtIn() {
     })[0];
     return f ? f.type + ":" + (f.values || []).length : "absent";
   };
-  // Twenty-eight since #1955 P7's credProtect and enforceCredProtect.
-  check("A2. the policy page draws twenty-eight rows from its fields, " +
+  // Twenty-eight since #1955 P7's credProtect and enforceCredProtect, and
+  // twenty-nine since #3168's allowSharedDevices.
+  check("A2. the policy page draws twenty-nine rows from its fields, " +
         "with their types", function () {
-    assert.strictEqual(fields.length, 28, fields.map(function (f) {
+    assert.strictEqual(fields.length, 29, fields.map(function (f) {
       return f.key;
     }).join(","));
     assert.strictEqual(typeOf("securityKeyResidentKey"), "enum:3");
