@@ -294,6 +294,18 @@ function newUserFormTables() {
 }
 
 /**
+ * The closed lists of the used-assertion history, by id.
+ *
+ * @returns {any} `{ formats, uses, states }`
+ */
+function usedAssertionTables() {
+  log.debug("Entering usedAssertionTables().");
+  const used = require(path.join(ROOT, 'common', 'used_assertions'));
+  log.debug("Leaving usedAssertionTables().");
+  return { formats: used.FORMATS, uses: used.USES, states: used.STATES };
+}
+
+/**
  * `CreateForms.fieldsOf()` of every object it describes.
  *
  * @returns {any} the fields, by object
@@ -516,6 +528,11 @@ function tables() {
     roleMemberKinds: require(path.join(ROOT, 'admin-core',
                                        'admin_actions')).ROLE_MEMBER_KINDS,
     settingsOperations: settingsOperations,
+    directoryPages: directoryPageTables(),
+    usedAssertions: usedAssertionTables(),
+    portalTree: require(path.join(ROOT, 'admin-ui',
+                                  'portal_pages_admin'))
+      .PortalPagesAdmin.tree(),
     // `GET /admin-api/tokens`' constant members (the `apis5` slice): the
     // issued families and the kinds the console offers to revoke.
     issued: {
@@ -526,6 +543,35 @@ function tables() {
     }
   };
   log.debug("Leaving tables(). " + rows.length + " row(s).");
+  return out;
+}
+
+/**
+ * What each of the directory's register pages says of itself: the members
+ * of `ldapRolesView()` and its siblings that are the same for every realm.
+ *
+ * @returns {object} the members, by the page's name
+ */
+function directoryPageTables() {
+  log.debug("Entering directoryPageTables().");
+  // Fills the slot the views read.
+  require(path.join(ROOT, 'ldap', 'ldap_server'));
+  const views = require(path.join(ROOT, 'admin-core', 'admin_views'));
+  const out = {};
+  ['applications', 'roles', 'policies', 'peps'].forEach(function (name) {
+    const page = views.directoryPageJson(name, { query: {} });
+    out[name] = {};
+    ['sourceOfTruth', 'kinds', 'schema', 'builtIn', 'builtInCatalogue']
+      .forEach(function (member) {
+        if (page[member] !== undefined) {
+          out[name][member] = page[member];
+        }
+      });
+    if (!out[name].sourceOfTruth || !out[name].schema) {
+      throw new Error('the page of ' + name + ' says nothing of itself');
+    }
+  });
+  log.debug("Leaving directoryPageTables().");
   return out;
 }
 

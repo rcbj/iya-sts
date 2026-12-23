@@ -524,6 +524,9 @@ async function build(ROOT) {
     },
     heldIds: function () {
       return [];
+    },
+    endFactorSessions: function (who, factor) {
+      return { ok: true, sessionsEnded: factor ? 1 : 0, failed: 0 };
     }
   });
   const AccountState = req('common/account_state').AccountState;
@@ -571,8 +574,14 @@ async function build(ROOT) {
     AdminActions.defaultDeps(),
     { auditLog: auditPort, applications: appsPort, roles: roles, rbac: rbac,
       credentials: credPort, accountState: accountState, stats: statsPort,
-      accountSignals: rec.object('accountSignals',
-                                 req('ssf/account_signals')),
+      // `batch()` puts several notices into one message, which is the
+      // mail's affair: what is told inside it is what is recorded.
+      accountSignals: Object.assign(
+        Object.create(rec.object('accountSignals',
+                                 req('ssf/account_signals'))),
+        { batch: function (run) {
+          return run();
+        } }),
       serviceAccounts: rec.object('serviceAccounts',
                                   req('common/service_accounts')),
       serviceAccountPolicy: rec.object('serviceAccountPolicy',
@@ -654,6 +663,52 @@ async function build(ROOT) {
       return peopleActions.usersAction(body, ctx);
     });
   };
+  // ---- every factor taken away at once, one required, app passwords ----
+  const seeded = credentials.beginTotpEnrolment('emil', 'https://sts.example');
+  if (!seeded.ok || !credentials.confirmTotpEnrolment('emil',
+      req('common/totp').codeAt(seeded.secret)).ok) {
+    throw new Error('emil has no authenticator app: ' +
+                    JSON.stringify(seeded.errors));
+  }
+  const shown = credentials.beginBackupCodes('emil');
+  if (!credentials.confirmBackupCodes('emil', shown.handle).ok) {
+    throw new Error('emil has no recovery codes');
+  }
+  users({ action: 'require-mfa' });
+  users({ action: 'require-mfa', user: 'emil' });
+  users({ action: 'require-mfa', user: 'frank' });
+  users({ action: 'require-mfa', user: 'ghost-person' });
+  users({ action: 'stop-requiring-mfa', username: 'frank',
+          evidence: ' asked by the owner ' });
+  // Nothing is taken away in product mode before somebody has said how they
+  // know the person.
+  mode.requiresEvidenceToClearFactor = rec.fn('mode',
+    'requiresEvidenceToClearFactor', function () {
+      return true;
+    });
+  users({ action: 'disable-primary-keys', user: 'emil' });
+  users({ action: 'disable-mfa', user: 'emil', evidence: ' short ' });
+  mode.requiresEvidenceToClearFactor = rec.fn('mode',
+    'requiresEvidenceToClearFactor', function () {
+      return false;
+    });
+  users({ action: 'disable-primary-keys', user: 'emil' });
+  users({ action: 'disable-mfa', user: 'emil' });
+  users({ action: 'disable-mfa', user: 'emil' });
+  users({ action: 'create-app-password', user: 'emil' });
+  users({ action: 'create-app-password', user: 'emil', name: 'mail',
+          doors: ['ldap', 'nowhere'] });
+  users({ action: 'create-app-password', user: 'emil', name: 'mail',
+          doors: 'ldap,scim' });
+  users({ action: 'create-app-password', user: 'emil', name: 'backup',
+          door_ldap: 'on', door_est: 'yes', door_scim: 'off' });
+  users({ action: 'create-app-password', user: 'emil', name: 'mail',
+          doors: ['ldap'] });
+  users({ action: 'revoke-app-password', user: 'emil' });
+  users({ action: 'revoke-app-password', user: 'emil', id: 'AAAAAAAA' });
+  const heldApps = credentials.appPasswordsOf('emil').passwords;
+  users({ action: 'revoke-app-password', user: 'emil', id: heldApps[0].id });
+
   service({ action: 'set-service-account', serviceAccount: true });
   service({ action: 'set-service-account', user: 'frank' });
   service({ action: 'set-service-account', user: 'frank',
@@ -816,6 +871,13 @@ async function build(ROOT) {
   perm('register', {}, function () {
     return appPermissions.register();
   });
+  // The register parted into its groups, and its picture.
+  perm('graph', {}, function () {
+    return appPermissions.graph();
+  });
+  perm('clusters', {}, function () {
+    return appPermissions.clusters();
+  });
   ['app-res', 'app-cli', 'nosuch'].forEach(function (id) {
     perm('forApplication', { identifier: id }, function () {
       return appPermissions.forApplication(id);
@@ -839,6 +901,13 @@ async function build(ROOT) {
   permAct('revoke', ['app-cli', 'https://never.example/x', 'vectors']);
   perm('register', {}, function () {
     return appPermissions.register();
+  });
+  // The register parted into its groups, and its picture.
+  perm('graph', {}, function () {
+    return appPermissions.graph();
+  });
+  perm('clusters', {}, function () {
+    return appPermissions.clusters();
   });
   permAct('setBaseUri', ['app-cli', 'urn:cli:', 'vectors']);
   permAct('setBaseUri', ['app-cli', 'https://cli.example', 'vectors']);

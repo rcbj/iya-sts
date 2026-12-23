@@ -3273,6 +3273,10 @@ const JOBS = [
   // a setting's label and description only for a request naming a language,
   // changes nothing else, and never the OpenAPI document.
   { file: 'sts_server_prose.js',         browser: false },
+  // The /admin-api reads no other job asks for (#444): the directory's
+  // lists, the policy forms, feature settings, TLS key exchanges and the
+  // account review.
+  { file: 'sts_admin_reads.js',          browser: false },
   // #64's addresses: an administrator's verified, a person's own change
   // pending until its link is followed, and the recovery-code reset.
   { file: 'sts_email_verification.js',   browser: false },
