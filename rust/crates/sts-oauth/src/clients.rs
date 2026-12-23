@@ -540,6 +540,26 @@ impl Clients for RegisterClients {
             "authorization_details_types":
                 values_of(fields.get("oauthAuthorizationDetailsTypes")),
         });
+        // Where a sign-out tells this client, and whether it wants to be
+        // told which session ended.
+        for (member, attribute) in [
+            ("frontchannel_logout_uri", "oauthFrontchannelLogoutUri"),
+            ("backchannel_logout_uri", "oauthBackchannelLogoutUri"),
+        ] {
+            config[member] = text(fields, attribute);
+        }
+        for (member, attribute) in [
+            (
+                "frontchannel_logout_session_required",
+                "oauthFrontchannelLogoutSessionRequired",
+            ),
+            (
+                "backchannel_logout_session_required",
+                "oauthBackchannelLogoutSessionRequired",
+            ),
+        ] {
+            config[member] = flag(fields, attribute);
+        }
         // #290's eleven (`clientResponseMembersOf()`): a member that is not
         // set is ABSENT, which each reader takes as "not registered".
         if let Some(out) = config.as_object_mut() {

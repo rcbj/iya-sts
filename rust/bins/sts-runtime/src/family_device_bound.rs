@@ -126,8 +126,7 @@ pub(crate) async fn offer(
         .filter_map(|line| line.to_str().ok())
         .filter_map(|line| line.split(';').next())
         .map(|pair| sts_authn::cookie::cookie_value(pair, SESSION_COOKIE))
-        .filter(|value| !value.is_empty())
-        .last();
+        .rfind(|value| !value.is_empty());
     let session = set
         .and_then(|value| sts_authn::cookie::presented(&value))
         .and_then(|held| offering.sessions.session_by_id(&held.id))

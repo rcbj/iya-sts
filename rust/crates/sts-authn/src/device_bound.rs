@@ -103,6 +103,12 @@ pub struct Arrival {
     pub id: String,
 }
 
+/// Finds the session a test holds of.
+type Finding<'a> = &'a dyn Fn(&dyn Fn(&Value) -> bool) -> Found;
+/// Changes the binding of the session named, where the change gives one.
+type Keeping<'a> =
+    &'a dyn Fn(&str, &dyn Fn(&Object) -> Option<Value>) -> Option<Value>;
+
 /// The session a request is for, chosen among the browser's
 /// (`sessionFor()`).
 #[derive(Debug, Clone, Default)]
@@ -586,7 +592,7 @@ impl DeviceBound {
         &self,
         act: Act,
         arrival: &Arrival,
-        find: &dyn Fn(&dyn Fn(&Value) -> bool) -> Found,
+        find: Finding<'_>,
     ) -> Step {
         let no = |status, code, why: &str, session: Option<&Value>| {
             Step::Answer(self.refuse(act, status, code, why, session))
@@ -609,7 +615,7 @@ impl DeviceBound {
     fn begin_register(
         &self,
         arrival: &Arrival,
-        find: &dyn Fn(&dyn Fn(&Value) -> bool) -> Found,
+        find: Finding<'_>,
         no: &No<'_>,
     ) -> Step {
         let act = Act::Register;
@@ -666,7 +672,7 @@ impl DeviceBound {
     fn begin_refresh(
         &self,
         arrival: &Arrival,
-        find: &dyn Fn(&dyn Fn(&Value) -> bool) -> Found,
+        find: Finding<'_>,
         no: &No<'_>,
     ) -> Step {
         let id = header_string(&arrival.id, |bare| {
@@ -839,7 +845,7 @@ impl DeviceBound {
         session: Value,
         proof: &Proof,
         spent: Spent,
-        keep: &dyn Fn(&str, &dyn Fn(&Object) -> Option<Value>) -> Option<Value>,
+        keep: Keeping<'_>,
     ) -> Reply {
         match (spent, act) {
             (Spent::Ok, _) => {}
