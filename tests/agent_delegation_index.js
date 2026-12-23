@@ -271,7 +271,7 @@ function delegatorOnly(t, created, state) {
       delegate: urn(agentB),
       sponsor: person('sp2b'),
       parent: parentId,
-      delegates: []
+      delegates: [], operations: ['read']
     });
   }
   const childId = keep(created, child);
@@ -343,7 +343,7 @@ function bothWays(t, created, state) {
       delegate: urn(agentB),
       sponsor: person('sp3c'),
       parent: liveId,
-      delegates: []
+      delegates: [], operations: ['read']
     });
   }
   const childId = keep(created, child);
@@ -640,5 +640,6 @@ module.exports = {
   name: 'agent_delegation_index',
   describe: 'Delegation suspend, revoke, and sponsor departure read ' +
     'one side\'s index, not every relationship (#3028)',
-  run: require('./tools/delegators_hold_all').during(run)
+  run: require('./tools/delegators_hold_all').during(
+    require('./tools/agents_all_registered').during(run))
 };

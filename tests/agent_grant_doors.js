@@ -917,5 +917,6 @@ module.exports = {
   name: 'agent_grant_doors',
   describe: 'Over HTTP, no OAuth grant and no client endpoint serves an ' +
     'agent a control refused (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

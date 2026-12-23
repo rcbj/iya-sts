@@ -485,5 +485,6 @@ module.exports = {
   name: 'agent_own_client_exchange',
   describe: 'An agent authenticating as its own OAuth client, with ' +
     'or without an actor token, still needs a live relationship (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

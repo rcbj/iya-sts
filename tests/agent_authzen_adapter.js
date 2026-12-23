@@ -212,5 +212,6 @@ module.exports = {
   name: 'agent_authzen_adapter',
   describe: 'an AuthZEN question about an agent is decided by the one ' +
             'delegation it is about, from the registers (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('list=read,read=read',
+    run)
 };

@@ -641,5 +641,6 @@ async function unchanged(t, ctx) {
 module.exports = {
   name: 'oid4vc_agent_credential',
   describe: 'OID4VC agent and delegation credentials (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

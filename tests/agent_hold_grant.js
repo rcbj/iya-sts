@@ -559,5 +559,6 @@ module.exports = {
     'AuthZEN decision (#3028): a missing host refuses, a body host ' +
     'is ignored, the bound host is used, and a non-agent request ' +
     'is unchanged',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

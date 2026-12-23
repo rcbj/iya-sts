@@ -1669,6 +1669,41 @@ class Agents {
   }
 
   /**
+   * Some of the agents filed under a word, for a job that does something to
+   * each. The rest of the register is not read. An entry nobody can parse is
+   * left out: every door refuses it, and it does not keep the job from the
+   * others.
+   *
+   * @param kind - `review` or `pause` (`agent_governance.ts`,
+   *   `filedUnder()`)
+   * @param ref - the day, or the word
+   * @param limit - the most to read; 0 is all of them
+   * @returns the agents
+   */
+  filed(kind: string, ref: string, limit: number): Held[] {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.filed(). " + kind + ' ' + ref);
+    const answer = credentials.agentStore('agentEntriesBySlot', [
+      Agents.slotOf(kind, ref), '\u0000',
+      (row: Json): Json => this.recordedSlots(row), limit]);
+    if (!answer) {
+      const problem = new Error(REGISTER_UNREADABLE);
+      this.deps.errorCodes.mark(problem, UNREADABLE_CODE);
+      log.debug("Leaving Agents.filed(). Not known.");
+      throw problem;
+    }
+    const out: Held[] = [];
+    answer.rows.forEach((row: Json): void => {
+      const held = this.heldOf(row);
+      if (held) {
+        out.push(held);
+      }
+    });
+    log.debug("Leaving Agents.filed(). " + out.length);
+    return out;
+  }
+
+  /**
    * One agent by the id this module assigned.
    *
    * The directory reads that entry. The list is not copied.
@@ -5263,6 +5298,7 @@ export = {
   sponsorWent: slot.forward('sponsorWent'),
   resumeDelegation: slot.forward('resumeDelegation'),
   holders: slot.forward('holders'),
+  filed: slot.forward('filed'),
   deputisedBy: slot.forward('deputisedBy'),
   write: slot.forward('write'),
   viewOf: slot.forward('viewOf'),

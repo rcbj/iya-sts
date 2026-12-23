@@ -77,19 +77,12 @@ interface ExplanationRow {
   decision: 'permit' | 'deny';
   outcome: 'permit' | 'deny' | 'error';
   why: string;
-  // The refusal's error code. In no answer: `refusalsSince()` reads it.
-  code?: string;
   requestId: string;
 }
 
 const JOB = 'agents.decisions-retention';
 
 const HOUR_MS = 60 * 60 * 1000;
-
-// Refusals that say a person has to approve. An agent that asks for an
-// approval is doing what it should.
-const ASKING = ['STS-AGENT-0353', 'STS-AGENT-0443', 'STS-AGENT-0490',
-                'STS-AGENT-0711'];
 
 const DAY_MS = 24 * HOUR_MS;
 
@@ -134,6 +127,8 @@ interface ExplanationDeps {
   audit: { record(event: object): unknown };
   store: AgentStore<ExplanationRow>;
   drops: AgentStore<DropRow>;
+  /** Counts a refusal of an agent, by its error code. */
+  refused(agentUrn: string, code: string): void;
   now(): number;
   cap(): number;
   days(): number;
@@ -160,6 +155,9 @@ class AgentExplanations {
       audit: audit,
       store: sharedRows,
       drops: sharedDrops,
+      refused: function (agentUrn: string, code: string): void {
+        require('../common/agent_refusals').note(agentUrn, code);
+      },
       now: Date.now,
       cap: function (): number {
         return Number(config.value('agents.decisionsKept'));
@@ -232,9 +230,12 @@ class AgentExplanations {
       policyDigest: text(verdict.policy.digest),
       decision: verdict.permit === true ? 'permit' : 'deny',
       outcome: outcome, why: text(verdict.why),
-      code: verdict.permit === true ? '' : text(verdict.code),
       requestId: text(requestId)
     });
+    if (outcome === 'deny') {
+      // For the agent's own pause rule, which counts them by themselves.
+      this.deps.refused(text(known.agentId), text(verdict.code));
+    }
     log.debug("Leaving AgentExplanations.record().");
   }
 
@@ -416,27 +417,6 @@ class AgentExplanations {
   }
 
   /**
-   * How many decisions about an agent were refusals, not counting those that
-   * ask for a person's approval.
-   *
-   * @param agentUrn - the agent
-   * @param since - epoch milliseconds
-   * @returns the count
-   */
-  refusalsSince(agentUrn: string, since: number): number {
-    const { log, store } = this.deps;
-    log.debug("Entering AgentExplanations.refusalsSince().");
-    const count = store.keys('agent:' + agentUrn.toLowerCase())
-      .filter(function (id): boolean {
-        const row = store.get(id);
-        return !!row && row.outcome === 'deny' && row.at > since &&
-          ASKING.indexOf(row.code || '') < 0;
-      }).length;
-    log.debug("Leaving AgentExplanations.refusalsSince(). " + count);
-    return count;
-  }
-
-  /**
    * Deletes the rows past their retention, for the scheduler.
    *
    * @returns how many were deleted
@@ -509,8 +489,6 @@ export = {
     outcome: 'permit' | 'deny' | 'error', requestId: string): void =>
     shared.record(id, facts, verdict, outcome, requestId),
   find: (query: Json): Json => shared.find(query),
-  refusalsSince: (agentUrn: string, since: number): number =>
-    shared.refusalsSince(agentUrn, since),
   sweep: (): number => shared.sweep(),
   registerJobs: registerJobs
 };

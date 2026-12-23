@@ -242,7 +242,7 @@ function oneWay(t) {
     delegate: AGENT_A,
     expiresAt: FUTURE,
     scopes: ['payroll.read'],
-    heldScopes: ['payroll.read']
+    heldScopes: ['payroll.read'], operations: ['read']
   }), MISSING_CODE, NAME, '1. a grant without a sponsor names the parties');
   expect(t, grant(eng, { delegator: CLIENT }), MISSING_CODE, PARTY,
     '1. a client id is not resolved to an agent');
@@ -1024,7 +1024,7 @@ function policyHook(t) {
       scopes: ['payroll.read'],
       heldScopes: ['payroll.read'],
       depth: 1,
-      expiresAt: SOONER
+      expiresAt: SOONER, operations: ['read']
     });
     t.check(child.ok === true && child.authority === false,
       '11. the child hop is granted', JSON.stringify(child));
@@ -1137,5 +1137,7 @@ module.exports = {
   describe: 'Delegation relationships (#3028): one direction, no ' +
     'widening, depth, cycles, cascade revoke, intersection, and the ' +
     'issuance hook',
-  run: require('./tools/delegators_hold_all').during(run)
+  run: require('./tools/operation_classes').during('read=read',
+    require('./tools/delegators_hold_all').during(
+      require('./tools/agents_all_registered').during(run)))
 };

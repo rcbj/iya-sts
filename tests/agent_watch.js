@@ -22,6 +22,8 @@
 //      somebody else's than the owner's
 //   5. a drill suspends, times the doors and restores what it took; one that
 //      is cut off, or that somebody overtook, leaves the agent stopped
+//   6. a run of either job reads the agents it has something to do for, and
+//      not the realm's; many refusals are one row
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -368,6 +370,81 @@ async function drills(t, k) {
   log.debug('Leaving drills().');
 }
 
+async function costs(t, k) {
+  log.debug('Entering costs().');
+  t.log.info('=== 6. what a run reads ===');
+  const { AgentRefusals } = require('../common/agent_refusals');
+  const AgentStore = require('../common/agent_store');
+  const owner = world.person(k, 'many');
+  const some = [];
+  for (let i = 0; i < 40; i += 1) {
+    some.push(world.agent(k, owner, { client: false }));
+  }
+  update(k, some[0].id, { pauseRules: ['suspend:refusals=1000/3600'] });
+  update(k, some[1].id, { reviewEveryDays: 5 });
+  const directory = require('../common/credentials').directoryInstalled();
+  const by = directory.agentEntriesBySlot;
+  const real = {};
+  let rows = 0;
+  let lists = 0;
+  directory.agentEntriesBySlot = function () {
+    const answer = by.apply(this, arguments);
+    rows += answer.rows.length;
+    return answer;
+  };
+  const walks = Object.keys(directory).filter((name) =>
+    /^(list|all).*Agent/i.test(name));
+  walks.forEach(function (name) {
+    real[name] = directory[name];
+    directory[name] = function () {
+      lists += 1;
+      return real[name].apply(this, arguments);
+    };
+  });
+  t.check(walks.length > 0, '6. fixture: the call that lists the register',
+          Object.keys(directory).filter((one) => /agent/i.test(one)).join());
+  try {
+    const watch = new (require('../common/agent_watch').AgentWatch)();
+    await watch.pause();
+    t.equal(rows, 1, '6. of 40 agents the pause job reads the one with a ' +
+      'rule');
+    rows = 0;
+    await watch.reviews();
+    t.equal(rows, 1, '6. and the review job the one whose review is near');
+    t.equal(lists, 0, '6. and neither lists the register');
+  } finally {
+    directory.agentEntriesBySlot = by;
+    walks.forEach(function (name) {
+      directory[name] = real[name];
+    });
+  }
+
+  let now = Date.now();
+  const store = AgentStore.local(AgentRefusals.ROWS);
+  const at = (name) => new AgentRefusals({ store: store, process: name,
+    now: () => now });
+  const [one, two] = [at('one'), at('two')];
+  for (let i = 0; i < 500; i += 1) {
+    one.note(some[0].urn, 'STS-AGENT-0302');
+    two.note(some[0].urn, 'STS-AGENT-0302');
+    one.note(some[2].urn, 'STS-AGENT-0302');
+    one.note(some[0].urn, 'STS-AGENT-0711');
+  }
+  const held = k.agents.one(some[0].id);
+  t.equal(store.size(), 2, '6. a thousand refusals at two processes are two ' +
+    'rows, and an agent with no such rule has none');
+  t.equal(one.count(held, 3600), 1000, '6. and none is lost, nor is one ' +
+    'that asks for an approval counted');
+  now += 30 * 60 * 1000;
+  one.note(some[0].urn, 'STS-AGENT-0302');
+  t.equal(two.count(held, 3600), 1001, '6. half the period later all count');
+  now += 32 * 60 * 1000;
+  t.equal(two.count(held, 3600), 1, '6. past it only the later one');
+  t.check(store.all().every((row) => row.parts.length <= 62),
+    '6. a row holds the parts of one period');
+  log.debug('Leaving costs().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
@@ -377,7 +454,8 @@ async function run(t) {
     'read=read,archive=reversible'), 'classes');
   try {
     for (const [name, body] of [['wlines', lines], ['wpause', pauses],
-      ['wremind', reminders], ['wreview', reviews], ['wdrill', drills]]) {
+      ['wremind', reminders], ['wreview', reviews], ['wdrill', drills],
+      ['wcost', costs]]) {
       await world.inRealm(k, name, function () {
         return body(t, k);
       });

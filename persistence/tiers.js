@@ -458,10 +458,11 @@ const CELL_MINTED = [
   // the cell that offered it, and its claim is that cell's. A host's
   // sessions are what this cell authenticated, as its other sessions are.
   // What happened in an execution session names whom it was for. Why this
-  // cell permitted or refused an agent (#3028) is its own traffic.
+  // cell permitted or refused an agent (#3028) is its own traffic, and so is
+  // how often.
   // A transaction waiting for approval names the people asked and a payee,
   // and is answered in the cell that asked.
-  'agents.explanations', 'agents.explanationDrops',
+  'agents.explanations', 'agents.explanationDrops', 'agents.refusals',
   'agents.evidence', 'agents.hostSessions', 'agents.correlation',
   'agents.approvals', 'agents.standing',
   'acme.accountKeys', 'acme.accounts', 'acme.authorizations',

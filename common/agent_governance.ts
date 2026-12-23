@@ -305,8 +305,10 @@ class AgentGovernance {
       forbiddenOperations: held.forbiddenOperations,
       forbiddenResources: held.forbiddenResources,
       operationClasses: held.operationClasses,
-      review: { everyDays: review.everyDays, due: review.due || null,
-                overdue: AgentGovernance.passed(review.due, Date.now()),
+      review: { everyDays: review.everyDays,
+                due: this.dueOf(review) || null,
+                overdue: AgentGovernance.passed(this.dueOf(review),
+                                                Date.now()),
                 last: review.last },
       pauseConditions: held.pauseConditions,
       pauseRules: held.pauseRules,
@@ -388,6 +390,21 @@ class AgentGovernance {
     log.debug("Entering AgentGovernance.intervalOf().");
     log.debug("Leaving AgentGovernance.intervalOf().");
     return review.everyDays || this.deps.reviewDays();
+  }
+
+  /**
+   * When an agent's next review is due.
+   *
+   * @param review - its review
+   * @returns the instant, or '' where nobody reviews it, whatever date an
+   *   interval that is gone had left
+   */
+  dueOf(review: Review): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentGovernance.dueOf().");
+    log.debug("Leaving AgentGovernance.dueOf().");
+    return this.intervalOf(review) > 0 || review.due === new Date(0)
+      .toISOString() ? review.due : '';
   }
 
   /**
@@ -534,8 +551,8 @@ class AgentGovernance {
         review.everyDays = days;
         const last = review.last ? Date.parse(review.last.at) : NaN;
         const every = this.intervalOf(review) * DAY_MS;
-        value.review = this.dated(review, Math.max(
-          Number.isFinite(last) ? last : 0, Date.now() - every));
+        value.review = this.dated(review, Number.isFinite(last)
+          ? Math.max(last, Date.now() - every) : Date.now());
       }
     }
     log.debug("Leaving AgentGovernance.take(). " + out.ok);

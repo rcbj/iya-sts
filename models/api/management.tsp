@@ -53515,7 +53515,7 @@ op `reviewAgent`(`requestBody/content/application~1json/schema`: AgentReviewBody
   #{
     `operationId`:"runAgentDrill",
     `summary`:"Run a shutdown drill on an agent (#3028)",
-    `description`:"Suspends the agent, asks each door that was open to it until it refuses, and restores the agent, its delegations and its credentials as they were. `agent.lastDrill` has the times. Its execution sessions end. The owner of the agent may run one, and an operator may not. An agent whose drill could not restore it stays suspended.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
+    `description`:"**This stops a live agent while it runs.** It suspends the agent, for five seconds unless `seconds` says otherwise, asks each door that was open to it until it refuses, and restores the agent, its delegations and its credentials as they were. `agent.lastDrill` has the times. Its execution sessions end. The owner of the agent may run one, and an operator may not. One drill of an agent runs at a time, on whichever node it was asked for. An agent whose drill could not restore it stays suspended.\n\n**Mirrors** `POST /admin/agents` on the admin console.",
     `tags`:#["Directory"],
     `responses`:#{
       `200`:#{`description`:"The drill was run and the agent is as it was.",`content`:#{`application/json`:#{`schema`:null}}},

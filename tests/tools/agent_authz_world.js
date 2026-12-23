@@ -18,7 +18,6 @@
 const nodeCrypto = require('crypto');
 
 // The operations the agents here run with nobody asked (`agent_class_rule.ts`).
-process.env.STS_AGENTS_OPERATION_CLASSES = 'read=read,list=read';
 
 const log = require('bunyan').createLogger({
   name: 'agent_authz_world', level: process.env.LOG_LEVEL || 'info' });
@@ -72,6 +71,9 @@ async function inRealm(k, name, body) {
   try {
     log.debug('Leaving inRealm().');
     return await k.realms.run(made.realm, function () {
+      // An operation with no class needs an approval.
+      must(require('../../common/config').setOverride(
+        'agents.operationClasses', 'read=read,list=read'), 'classes');
       return body(made.realm);
     });
   } finally {

@@ -824,5 +824,6 @@ module.exports = {
     'authorization until clear, a permit older than the bound not ' +
     'returned, transmit calling the sender it was built with, and a ' +
     'runtime-compromise event suspending the agent',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

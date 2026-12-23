@@ -18,9 +18,9 @@
 //                    not let.
 //
 // THE POLICY DECIDES (`xacml/agent_boundary.ts`, the action `continue`). This
-// file reads the facts: the risk, how many decisions about the agent were
-// refusals since its state last changed, when its review was due and when its
-// last drill was. A rule that is met suspends the agent, or quarantines it,
+// file reads the facts: the risk, how often the agent was refused since its
+// state last changed (`agent_refusals.ts`, one count for each process), when
+// its review was due and when its last drill was. A rule that is met suspends the agent, or quarantines it,
 // and the rule's own words are the reason that is recorded. The quarantine
 // rules are asked first, so the firmer consequence is not hidden by the
 // other.
@@ -33,15 +33,18 @@
 // asks about the same registers and refuses the agent while they do not
 // answer.
 //
-// NO AGENT IS READ THAT HAS NOTHING TO DO: the directory's index files an
-// agent under the day something is next to be said about its review, and
-// under `pause` when it has a rule and is running (`filedUnder()`).
+// NO AGENT IS READ THAT HAS NOTHING TO DO. The directory's index of agents
+// (`ldap.agent-index`) files one under the day something is next to be said
+// about its review, and under `pause` when it has a rule and is running
+// (`agent_governance.ts`, `filedUnder()`; `Agents.filed()`). A run costs
+// what those agents cost, however many a realm has.
 // ---------------------------------------------------------------------------
 
 import helpers = require('./helpers');
 import errorCodes = require('./error_codes');
 import governance = require('./agent_governance');
 import pauseRules = require('./agent_pause_rules');
+import refusals = require('./agent_refusals');
 import claims = require('../cluster/cluster_claims');
 import AccountReviewModule = require('./account_review');
 
@@ -61,7 +64,7 @@ const DAY_MS = 24 * HOUR_MS;
 const DAYS_BACK = 400;
 
 /** Agents given a first review date in one run. */
-const DATED_AT_ONCE = 200;
+const DATED_AT_ONCE = 1000;
 
 const EPOCH = new Date(0).toISOString();
 
@@ -79,7 +82,7 @@ interface WatchDeps {
   /** What `agent_question.ts` knows of the agent alone. */
   gather(agentUrn: string): Json;
   risk(agentUrn: string): string;
-  refusals(agentUrn: string, since: number): number;
+  refusals(held: Json, seconds: number): number;
   verdicts(): Json;
   notices(): Json;
   claims: { claim(opts: Json): Promise<Json>;
@@ -121,9 +124,8 @@ class AgentWatch {
       risk: function (agentUrn: string): string {
         return require('./agent_question').riskOf(agentUrn);
       },
-      refusals: function (agentUrn: string, since: number): number {
-        return require('../xacml/agent_explanations')
-          .refusalsSince(agentUrn, since);
+      refusals: function (held: Json, seconds: number): number {
+        return refusals.count(held, seconds);
       },
       verdicts: function (): Json {
         return require('../xacml/agent_verdicts');
@@ -181,8 +183,7 @@ class AgentWatch {
     const now = this.deps.now();
     const fresh = { everyDays: 0, due: '', told: '', last: null };
     if (rules.intervalOf(fresh) > 0) {
-      const none = register.holders('review', 'none').slice(0,
-        DATED_AT_ONCE);
+      const none = register.filed('review', 'none', DATED_AT_ONCE);
       for (const held of none) {
         const review = rules.dated(rules.reviewOf(held.governance), now);
         out.dated += this.store(held, review) ? 1 : 0;
@@ -196,7 +197,7 @@ class AgentWatch {
       days.push(new Date(now - back * DAY_MS).toISOString().slice(0, 10));
     }
     for (const day of days) {
-      for (const held of register.holders('review', day)) {
+      for (const held of register.filed('review', day, 0)) {
         const said = await this.remind(held, now);
         if (said) {
           out[said] += 1;
@@ -223,9 +224,10 @@ class AgentWatch {
     const { log, governance: rules } = this.deps;
     log.debug("Entering AgentWatch.remind().");
     const review = rules.reviewOf(held.governance);
-    const late = rules.passed(review.due, now);
+    const due = rules.dueOf(review);
+    const late = rules.passed(due, now);
     const stage = late ? 'overdue' : 'reminded';
-    if (review.told === stage || review.told === 'overdue' || (!late &&
+    if (!due || review.told === stage || review.told === 'overdue' || (!late &&
         Date.parse(review.due) - rules.REMIND_MS > now)) {
       log.debug("Leaving AgentWatch.remind(). Nothing yet.");
       return '';
@@ -267,7 +269,8 @@ class AgentWatch {
     const { log } = this.deps;
     log.debug("Entering AgentWatch.pause().");
     const out = { checked: 0, stopped: 0 };
-    for (const held of this.deps.register().holders('pause', 'rules')) {
+    for (const held of this.deps.register().filed('pause', 'rules',
+                                                      0)) {
       out.checked += 1;
       try {
         out.stopped += await this.check(held) ? 1 : 0;
@@ -284,13 +287,12 @@ class AgentWatch {
     const { log } = this.deps;
     log.debug("Entering AgentWatch.check().");
     const all = pauseRules.read(held.governance.pauseRules);
-    const change = JSON.parse(held.lifecycleChange || '{}');
-    const since = Date.parse(change.at) || 0;
+    const since = refusals.changed(held);
     let done = false;
     for (const then of pauseRules.CONSEQUENCES) {
       const rules = all.filter((one) => one.then === then);
       const met = done || !rules.length ? null
-        : this.met(held, rules, since);
+        : this.met(held, rules);
       if (met) {
         done = await this.once(PAUSE, held.identifier + ' ' + since,
           () => this.stop(held, then, met));
@@ -302,7 +304,7 @@ class AgentWatch {
   }
 
   // The rule the policy says is met, or null.
-  private met(held: Json, rules: Rule[], since: number): Rule | null {
+  private met(held: Json, rules: Rule[]): Rule | null {
     const { log } = this.deps;
     log.debug("Entering AgentWatch.met().");
     const urn = 'urn:uuid:' + held.identifier;
@@ -310,7 +312,7 @@ class AgentWatch {
     if (!about.ok) {
       throw new Error(about.why);
     }
-    about.facts.pause = this.facts(held, rules, since, urn);
+    about.facts.pause = this.facts(held, rules, urn);
     const verdicts = this.deps.verdicts();
     const said = verdicts.ask({ action: verdicts.ACTION.CONTINUE,
                                 about: about });
@@ -328,16 +330,12 @@ class AgentWatch {
    *
    * @param held - the agent
    * @param rules - the rules; one of each condition at most
-   * @param since - when its lifecycle last changed: what was refused before
-   *   somebody resumed it does not stop it again
    * @param urn - the agent, as a urn
    * @returns the facts; a condition with no rule is left out
    */
-  private facts(held: Json, rules: Rule[], since: number, urn: string):
-      Json {
+  private facts(held: Json, rules: Rule[], urn: string): Json {
     const { log, governance: read } = this.deps;
     log.debug("Entering AgentWatch.facts().");
-    const now = this.deps.now();
     const out: Json = {};
     const later = function (instant: string, days: number): string {
       const at = Date.parse(instant);
@@ -350,12 +348,12 @@ class AgentWatch {
         out.risk = this.deps.risk(urn);
       } else if (rule.when === 'refusals') {
         out.refusalLimit = rule.count;
-        out.refusals = this.deps.refusals(urn,
-          Math.max(since, now - rule.seconds * 1000));
+        out.refusals = this.deps.refusals(held, rule.seconds);
       } else if (rule.when === 'review') {
         const review = read.reviewOf(held.governance);
-        if (review.due) {
-          out.reviewDue = later(review.due, rule.days);
+        const due = read.dueOf(review);
+        if (due) {
+          out.reviewDue = later(due, rule.days);
         }
       } else {
         const drill = read.drillOf(held.governance);

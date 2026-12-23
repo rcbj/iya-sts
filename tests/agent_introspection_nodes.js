@@ -514,7 +514,8 @@ module.exports = {
   name: 'agent_introspection_nodes',
   describe: 'An agent\'s token ended in one process is inactive in every ' +
             'other, whatever that one had read (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };
 
 if (require.main === module && process.env[ROLE]) {

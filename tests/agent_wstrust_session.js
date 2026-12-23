@@ -152,5 +152,6 @@ module.exports = {
   name: 'agent_wstrust_session',
   describe: 'WS-Trust runs an agent in its live session, or in the one ' +
     'the request names, and refuses an ended one (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

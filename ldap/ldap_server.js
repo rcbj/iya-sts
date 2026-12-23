@@ -16685,16 +16685,20 @@ function countAgentSlot(cache, slot, by) {
 // could still be read: the caller refuses, because "no agent holds this
 // client" is then not known. An unreadable entry that names something else
 // does not stop the other clients.
-function agentEntriesBySlot(slot, text, describe) {
+// `limit` stops at that many rows.
+function agentEntriesBySlot(slot, text, describe, limit) {
   log.debug('Entering agentEntriesBySlot().');
   const cache = agentIndexNow(describe);
   const rows = [];
-  (cache.bySlot.get(slot) || new Set()).forEach(function (key) {
+  for (const key of cache.bySlot.get(slot) || []) {
     const stored = cache.unreadable.has(key) ? null : entries.get(key);
     if (stored) {
       rows.push(copiedDeviceEntry(stored));
     }
-  });
+    if (limit && rows.length >= limit) {
+      break;
+    }
+  }
   let unreadable = false;
   cache.unreadable.forEach(function (raw, key) {
     const held = cache.byKey.get(key);

@@ -161,8 +161,9 @@ async function cases(t, k) {
   t.check(plain.refused === false && plain.approved === undefined,
     'D. a delegation that needs no approval asks for none',
     JSON.stringify(plain));
-  says(t, await ask(free), 'invalid_request', 'STS-AGENT-0490',
-    'D. and its token cannot claim one');
+  says(t, await ask(free, { details: [Object.assign({}, DETAIL,
+    { actions: ['read'] })] }), 'invalid_request', 'STS-AGENT-0490',
+  'D. and what runs alone cannot be named as one');
   const server = serverOf();
   t.equal(server.withoutStrayTransaction({ skip: true }, [DETAIL]).code,
     'STS-AGENT-0490', 'D. nor can one with no agent at all');
@@ -208,5 +209,6 @@ module.exports = {
   name: 'agent_token_approval',
   describe: 'a token exchange asks for the transaction its request names, ' +
             'and spends the approval last (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

@@ -107,9 +107,9 @@ function covering(t, from, next) {
         'G. ' + one[0] + ' on ' + one[1]);
     });
   const below = delegate(t, upper, lower, from, { parent: listed,
-    operations: [], resources: [] });
+    operations: ['delete'], resources: [] });
   t.check(!covers(below, 'delete', rows) && !covers(below, 'read', rows),
-    'G. nor does one below it that lists none');
+    'G. nor does one below it that lists no resource');
   t.equal(covers('no-such', 'delete', rows), false,
     'G. and one that is not there covers nothing');
   log.debug('Leaving covering().');
@@ -202,5 +202,6 @@ module.exports = {
   name: 'agent_approvers',
   describe: 'who is asked to approve an agent\'s transaction, from the ' +
             'register and the directory (#3028)',
-  run: require('./tools/delegators_hold_all').during(cases)
+  run: require('./tools/operation_classes').during('read=read',
+    require('./tools/delegators_hold_all').during(cases))
 };

@@ -574,5 +574,6 @@ module.exports = {
   name: 'agent_wstrust_session_claim',
   describe: 'WS-Trust copies the execution session onto the JWT ' +
     'only from the session already resolved (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('op-use=read',
+    run)
 };

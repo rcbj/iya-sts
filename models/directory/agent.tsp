@@ -132,19 +132,21 @@ model Agent {
   })
   stsAgentApprovalPolicy?: string;
 
-  @protectedField(#{why: "It decides which credentials are the agent."})
+  @protectedField(#{why: "It decides when the agent may first be used."})
   @attr(#{
     kind: "single",
     what: "When the agent may first be used, as an ISO-8601 instant, or absent when it may be used at once. The stored lifecycle does not change when it passes."
   })
   stsAgentValidFrom?: string;
 
+  @protectedField(#{why: "A statement the reports about the agent rest on."})
   @attr(#{
     kind: "single",
     what: "How far the agent works by itself: autonomous, semiAutonomous or supervised. A statement for reviews and reports, which no decision reads. Absent when nobody said."
   })
   stsAgentAutonomyLevel?: string;
 
+  @protectedField(#{why: "It decides who has the rights of an owner who left."})
   @attr(#{
     kind: "single",
     what: "The DN of one person, not the owner, who has the owner's rights over the agent while the owner is disabled or gone, and none at any other time. Absent when none was named."
@@ -152,54 +154,63 @@ model Agent {
   @link(#{to: "person", cardinality: "single", owns: false, what: "The person who stands in for this agent's owner."})
   stsAgentDeputy?: string;
 
+  @protectedField(#{why: "It decides who may become the sponsor."})
   @attr(#{
     kind: "single",
     what: "The last request to take over from a sponsor who left, as one JSON value: id, from, to, at, state (open, accepted, declined or withdrawn) and answeredAt. Absent when nobody was asked."
   })
   stsAgentSponsorOffer?: DirectoryJson;
 
+  @protectedField(#{why: "It decides what the agent may never do."})
   @attr(#{
     kind: "multi",
     what: "An operation this agent may never do, whatever its delegation allows and whoever approves. It counts beside the realm's list and never takes from it."
   })
   stsAgentForbiddenOperation?: string[];
 
+  @protectedField(#{why: "It decides what the agent may never use."})
   @attr(#{
     kind: "multi",
     what: "A resource or an audience this agent may never use, or the start of one. It counts beside the realm's list and never takes from it."
   })
   stsAgentForbiddenResource?: string[];
 
+  @protectedField(#{why: "It decides what the agent needs an approval for."})
   @attr(#{
     kind: "multi",
     what: "What one operation does when this agent asks for it, as operation=class: read, reversible or consequential. It counts beside the realm's class, so it can only make an operation stricter."
   })
   stsAgentOperationClass?: string[];
 
+  @protectedField(#{why: "The record of who reviewed the agent, and when it is due again."})
   @attr(#{
     kind: "single",
     what: "The periodic review, as one JSON value: everyDays (0 for the realm's), due, told, and last (at, by, answer and note). Absent when none is due and none was made."
   })
   stsAgentReview?: DirectoryJson;
 
+  @protectedField(#{why: "What the people of the agent rely on to stop it."})
   @attr(#{
     kind: "multi",
     what: "A condition under which the agent is to be stopped, for a person to read. This service checks none of it."
   })
   stsAgentPauseCondition?: string[];
 
+  @protectedField(#{why: "It decides when the agent is stopped."})
   @attr(#{
     kind: "multi",
     what: "A condition this service checks and what follows from it, such as suspend:refusals=20/3600. One that cannot be read refuses the agent."
   })
   stsAgentPauseRule?: string[];
 
+  @protectedField(#{why: "The record of whether the agent could be stopped."})
   @attr(#{
     kind: "single",
-    what: "The last shutdown drill, as one JSON value: id, at, by, longestMs, restored, and the state it was to be restored to. Absent when none was run."
+    what: "The last shutdown drill, as one JSON value: id, at, by, from (the lifecycle it had), state, longestMs, doors and completedAt. Absent when none was run."
   })
   stsAgentDrill?: DirectoryJson;
 
+  @protectedField(#{why: "It decides which credentials are the agent."})
   @attr(#{
     kind: "single",
     what: "The credentials and the workload attestations, as one JSON value. A credential is a reference: an OAuth client id, a certificate fingerprint, a SPIFFE ID, or an outside workload's issuer and subject, with its status and its history. An attestation is a digest, the credential it names, and when it expires. Never a secret, and never the attestation bytes. Absent when the agent has none."

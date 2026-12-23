@@ -117,7 +117,7 @@ function terms(agent, extra) {
   log.debug('Entering terms().');
   log.debug('Leaving terms().');
   return Object.assign({ agent: agent, scopes: ['openid'],
-    audiences: [AUDIENCE], expiresInDays: 30 }, extra || {});
+    operations: ['read'], audiences: [AUDIENCE], expiresInDays: 30 }, extra || {});
 }
 
 // The audit rows of one relationship, oldest first.

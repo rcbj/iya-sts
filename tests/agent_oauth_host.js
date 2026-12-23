@@ -656,5 +656,6 @@ module.exports = {
   name: 'agent_oauth_host',
   describe: 'OAuth grants pass the host bound to the authenticated ' +
     'client, and an exchange keeps the situation on the token (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

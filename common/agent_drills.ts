@@ -60,6 +60,9 @@ const HOLD_ASK_MS = 1000;
 const HOLD_S = 5;
 const HOLD_MAX_S = 30;
 
+/** Who asks AuthZEN's question in a drill. */
+const ITSELF = { kind: 'pep', name: 'shutdown drill', clientId: '' };
+
 const SECONDS = 'The seconds of a drill are a whole number from 0 to 30.';
 
 /** The most delegations looked at; one policy answers for all of them. */
@@ -82,6 +85,8 @@ interface DrillDeps {
   delegations(): Json;
   question(): Json;
   verdicts(): Json;
+  /** AuthZEN's own decision about an agent. */
+  authzen(): Json;
   claims: { claim(opts: Json): Promise<Json>;
             release(handle: Json): Promise<Json> };
   audit(): Json;
@@ -135,6 +140,9 @@ class AgentDrills {
       verdicts: function (): Json {
         return require('../xacml/agent_verdicts');
       },
+      authzen: function (): Json {
+        return require('../authzen/agent_decision');
+      },
       claims: claims,
       audit: function (): Json {
         return require('./audit');
@@ -187,6 +195,7 @@ class AgentDrills {
     const verdicts = this.deps.verdicts();
     const question = this.deps.question();
     const register = this.deps.register();
+    const authzen = this.deps.authzen();
     const ask = (action: string, about: Json, questions: Json[]): boolean =>
       verdicts.ask({ action: action, about: question.gather(about),
                      questions: questions }).ok === true;
@@ -207,9 +216,12 @@ class AgentDrills {
       doors.push({ door: 'introspection, delegation ' + row.id,
         open: () => ask(verdicts.ACTION.USE, about, []) });
       doors.push({ door: 'AuthZEN, delegation ' + row.id,
-        open: () => ask(verdicts.ACTION.ACT, about,
-          [{ operation: row.operations[0] || '',
-             resource: row.resources[0] || row.audiences[0] || '' }]) });
+        open: () => authzen.decide({ subject: { type: 'agent', id: urn },
+          action: { name: row.operations[0] || '' },
+          resource: { type: 'api',
+            id: row.resources[0] || row.audiences[0] || '' },
+          agent: { relationshipId: row.id } }, ITSELF)
+          .verdict.permit === true });
     });
     const out = doors.filter((one) => one.open());
     log.debug("Leaving AgentDrills.doorsOf(). " + out.length);

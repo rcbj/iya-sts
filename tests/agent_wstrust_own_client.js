@@ -497,5 +497,6 @@ module.exports = {
   name: 'agent_wstrust_own_client',
   describe: 'an agent authenticating as its own OAuth client still ' +
     'needs a live relationship (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

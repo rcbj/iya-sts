@@ -595,5 +595,6 @@ module.exports = {
   describe: 'Agent token projection (#3028): the intersection, the ' +
     '257th exchange, substitution, the act chain, a human token, ' +
     'OnBehalfOf, and a workload grant',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

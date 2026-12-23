@@ -351,7 +351,7 @@ function stored(t) {
     sponsor: SPONSOR,
     expiresAt: FUTURE,
     depth: 2,
-    delegates: [C]
+    delegates: [C], operations: ['read']
   });
   let child = { ok: false };
   if (root.ok === true) {
@@ -360,7 +360,7 @@ function stored(t) {
       delegate: C,
       sponsor: SPONSOR,
       parent: root.relationship.id,
-      expiresAt: FUTURE
+      expiresAt: FUTURE, operations: ['read']
     });
   }
   t.check(root.ok === true && child.ok === true,
@@ -490,7 +490,7 @@ function delegateIndex(t) {
     sponsor: SPONSOR,
     expiresAt: FUTURE,
     depth: 2,
-    delegates: [C]
+    delegates: [C], operations: ['read']
   });
   let child = { ok: false };
   if (root.ok === true) {
@@ -499,7 +499,7 @@ function delegateIndex(t) {
       delegate: C,
       sponsor: SPONSOR,
       parent: root.relationship.id,
-      expiresAt: FUTURE
+      expiresAt: FUTURE, operations: ['read']
     });
   }
   let other = { ok: false };
@@ -508,7 +508,7 @@ function delegateIndex(t) {
       delegator: H,
       delegate: EVIL,
       sponsor: SPONSOR,
-      expiresAt: FUTURE
+      expiresAt: FUTURE, operations: ['read']
     });
   }
   let second = { ok: false };
@@ -517,7 +517,7 @@ function delegateIndex(t) {
       delegator: SPONSOR,
       delegate: EVIL,
       sponsor: H,
-      expiresAt: FUTURE
+      expiresAt: FUTURE, operations: ['read']
     });
   }
   t.check(root.ok === true && child.ok === true &&
@@ -987,6 +987,7 @@ module.exports = {
   name: 'agent_act_chain',
   describe: 'Grandchild act chain (#3028 section 7): stored ' +
     'delegation hops nested current-actor outside, not authority',
-  run: require('./tools/delegators_hold_all').during(
-    require('./tools/agents_all_registered').during(run))
+  run: require('./tools/operation_classes').during('read=read',
+    require('./tools/delegators_hold_all').during(
+      require('./tools/agents_all_registered').during(run)))
 };

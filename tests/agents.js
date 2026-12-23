@@ -2708,5 +2708,6 @@ module.exports = {
     'sponsor, the lifecycle, credential references, workload ' +
     'attestation digests, the management API door, and the signals ' +
     'a stored act queues',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

@@ -665,5 +665,6 @@ module.exports = {
   name: 'agent_oauth_session_claim',
   describe: 'OAuth exchange copies the execution session the ' +
     'projection settled, not one from the subject token (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('use=read',
+    run)
 };

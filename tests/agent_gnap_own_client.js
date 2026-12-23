@@ -461,5 +461,6 @@ module.exports = {
   name: 'agent_gnap_own_client',
   describe: 'An agent that authenticates as its own GNAP client ' +
     'still needs a live relationship (#3028)',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };

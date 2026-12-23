@@ -202,6 +202,18 @@ const RULES = Object.freeze({
   'answerable': [A.ACT, (f) => {
     f.owner = '';
   }, '0123', null, 'unknown'],
+  'pause-risk': [A.CONTINUE, (f) => {
+    f.pause = { pauseRisk: ['HIGH'], risk: 'HIGH' };
+  }, '0713', []],
+  'pause-refusals': [A.CONTINUE, (f) => {
+    f.pause = { refusals: 3, refusalLimit: 3 };
+  }, '0714', []],
+  'pause-review': [A.CONTINUE, (f) => {
+    f.pause = { reviewDue: LONG_AGO };
+  }, '0715', []],
+  'pause-drill': [A.CONTINUE, (f) => {
+    f.pause = { drillDue: LONG_AGO };
+  }, '0716', []],
   'approval': [A.ISSUE, (f) => {
     f.approvalKind = 'ciba';
     f.approval = 'required';

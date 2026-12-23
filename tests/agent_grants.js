@@ -326,5 +326,6 @@ module.exports = {
   describe: 'Workload and identity-assertion grants (#3028): the ' +
     'intersection, the holder confirmation, and the client as a ' +
     'credential only',
-  run: run
+  run: require('./tools/operation_classes').during('read=read',
+    run)
 };
