@@ -749,6 +749,33 @@ impl Family for KerberosFamily {
     }
 }
 
+/// `krb5_trusts.acceptsRealm()` of the ambient realm: read from the live
+/// directory at each question, so a trust made a moment before counts.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn accepts_realm(
+    parts: &crate::admin_api::RegisterParts,
+) -> crate::solo::AcceptsRealm {
+    let (directory, persistence) =
+        (parts.live.clone(), parts.persistence.clone());
+    let registry = parts.registry.clone();
+    let settings = KdcConfig(parts.settings.clone());
+    let mode = KdcRules(parts.mode.clone());
+    Arc::new(move |name| {
+        let id = ambient::current_id();
+        let Some(base) = registry.get(&id).map(|r| registry.base_dn_of(&r))
+        else {
+            return false;
+        };
+        let stored = StoredTrusts {
+            directory: directory.clone(),
+            persistence: persistence.clone(),
+            realm: id.clone(),
+            base,
+        };
+        Trusts::read(&id, &stored, &settings, &mode).accepts_realm(name)
+    })
+}
+
 fn said(status: StatusCode, body: String, code: ErrorCode) -> Response {
     let response = (
         status,

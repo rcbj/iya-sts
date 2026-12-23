@@ -10,8 +10,11 @@
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
+use sts_core::realm as ambient;
 use sts_core::settings::Settings;
+use sts_kdc::preauth::otp::OTP_INDICATOR;
 use sts_kerberos::crypto::etype_name;
+use sts_kerberos::fast::pa;
 use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::setup::Answered;
 use sts_registers::js::number_word;
@@ -127,10 +130,61 @@ pub(crate) fn with_endpoints(
 }
 
 impl KerberosFamily {
+    // The settings of the family, and `kerberosPreauthStatusBlock()`: what
+    // the KDC does about pre-authentication, `krb5_fast.ts`'s `policy()`.
+    fn settings_page(&self, asked: &Asked<'_>) -> Option<Json> {
+        let mut page = crate::admin_views::settings_page_json(
+            asked.operation_id,
+            asked.setup?,
+        );
+        let ctx = self.principals.contexts.of(&ambient::current_id());
+        let refused = !self.shared.deps.mode.issues_tickets_on_password_alone();
+        page["status"] = json!({
+            "passwordAloneRefused": refused,
+            "fast": true,
+            "armorTypes": ["FX_FAST_ARMOR_AP_REQUEST (1): a TGT for this \
+                realm's ticket-granting service with a subkey (RFC 6113 \
+                section 5.4.1.1)"],
+            "fastFactors": [
+                format!(
+                    "PA-ENCRYPTED-CHALLENGE ({})",
+                    pa::ENCRYPTED_CHALLENGE
+                ),
+                format!(
+                    "PA-OTP-REQUEST ({}), the password as otp-pin \
+                     and an authenticator app code",
+                    pa::OTP_REQUEST
+                ),
+            ],
+            "passwordAloneForSecondFactorAccounts":
+                if refused { "refused" } else { "accepted" },
+            "refusal": refused
+                .then_some("KDC_ERR_POLICY (12), after the password verified"),
+            "otpIndicator": OTP_INDICATOR,
+            "notImplemented": [
+                "RFC 6113 authentication sets",
+                "hashed OTP values (must-encrypt-nonce)",
+            ],
+            "krbtgt": match self.principals.contexts.enabled_in(&ctx.kerberos.id)
+            {
+                true => self.rotation_view(&ctx),
+                false => Json::Null,
+            },
+            // No certificate is judged by this runtime's KDC yet.
+            "pkinit": null,
+        });
+        Some(page)
+    }
+
     /// Answers `/kerberos/principals` and `/kerberos/trusts`; `None` for
     /// what is not here.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn administer(&self, asked: &Asked<'_>) -> Option<Answered> {
+        if asked.operation_id == "getKerberosSettings" {
+            let page = self.settings_page(asked)?;
+            let settings = &self.shared.deps.settings;
+            return Some(shown(with_endpoints(page, asked, settings)));
+        }
         let trusts = asked.path.contains("/kerberos/trusts");
         if !trusts && !asked.path.contains("/kerberos/principals") {
             return None;

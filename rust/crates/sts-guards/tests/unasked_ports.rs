@@ -630,6 +630,10 @@ const UNASKED: &[(&str, &str, &str)] = &[
 /// it gives then lets nobody in.
 const UNFILLED: &[(&str, &str)] = &[
     (
+        "crates/sts-authn-api/src/wiring.rs|tell",
+        "a password that was accepted already, told to who derives Kerberos keys from it: without that family nobody has any",
+    ),
+    (
         "crates/sts-logout/src/wiring.rs|clear_sign_out",
         "every family sets its own as the service starts; a process without that family has nothing of it to end or to tell",
     ),

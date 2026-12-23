@@ -441,13 +441,7 @@ impl Views {
                     .get(id)
                     .is_some() =>
             {
-                let page = settings_page_json(id, setup);
-                match id {
-                    "getKerberosSettings" => {
-                        kdc_endpoints(page, asked, &self.settings)
-                    }
-                    _ => page,
-                }
+                settings_page_json(id, setup)
             }
             "createRole"
             | "deleteRole"
@@ -1906,7 +1900,8 @@ struct Tally {
 /// block drawn here. NOT YET: the `status` member some pages carry beside
 /// it (the mechanism's live state — the store's, the cluster's, the
 /// second factors') is absent rather than empty.
-fn settings_page_json(
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn settings_page_json(
     id: &str,
     setup: &sts_mgmt_api::setup::Setup<'_>,
 ) -> Json {

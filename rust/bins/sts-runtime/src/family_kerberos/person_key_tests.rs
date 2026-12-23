@@ -25,7 +25,26 @@ use sts_store::shadow::EntryLookup as _;
 use super::keys::stamp_of;
 use crate::stack::Stack;
 
-const WAIT: Duration = Duration::from_millis(20);
+/// How long a derivation is waited for, and how long nothing is to happen.
+const PATIENCE: Duration = Duration::from_secs(20);
+const QUIET: Duration = Duration::from_millis(500);
+
+/// Waits until it is so; what follows says what was wanted.
+async fn until(so: impl Fn() -> bool) {
+    let wait = async {
+        while !so() {
+            tokio::task::yield_now().await;
+        }
+    };
+    if tokio::time::timeout(PATIENCE, wait).await.is_err() {
+        eprintln!("it was not so in {PATIENCE:?}");
+    }
+}
+
+/// Nothing is to change: gives it the time to be wrong in.
+async fn quiet() {
+    tokio::time::sleep(QUIET).await;
+}
 
 struct Service(Stack);
 
@@ -155,15 +174,9 @@ async fn what_is_stored_is_what_node_stores() {
             service.tell(who, password, event, &hash);
             let wanted = &step["stored"];
             if *wanted == before {
-                // Nothing is to change; give it the time to be wrong in.
-                tokio::time::sleep(WAIT * 25).await;
+                quiet().await;
             }
-            for _ in 0..500 {
-                if service.stored(who) == *wanted {
-                    break;
-                }
-                tokio::time::sleep(WAIT).await;
-            }
+            until(|| service.stored(who) == *wanted).await;
             let name = series["name"].as_str().unwrap();
             assert_eq!(service.stored(who), *wanted, "{name}, step {n}");
             before = wanted.clone();
@@ -187,13 +200,9 @@ async fn the_last_password_is_the_one_the_keys_are_for() {
         }
         // One told late, of a password that is no longer there.
         service.tell("krbrace", "pass-0", "verified", "$scrypt$race-0");
-        for _ in 0..500 {
-            if service.stored("krbrace")["record"]["stamped"] == json!(true) {
-                break;
-            }
-            tokio::time::sleep(WAIT).await;
-        }
-        tokio::time::sleep(WAIT * 25).await;
+        until(|| service.stored("krbrace")["record"]["stamped"] == json!(true))
+            .await;
+        quiet().await;
         let stored = service.stored("krbrace");
         assert_eq!(stored["record"]["stamped"], json!(true), "{atomic}");
         let salt = stored["record"]["salt"].as_str().unwrap();

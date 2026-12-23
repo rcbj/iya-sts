@@ -645,10 +645,9 @@ impl<'a> TrustDesk<'a> {
         if let Json::String(password) = &given["password"] {
             return Ok(json!({ "password": password, "kvno": kvno }));
         }
-        match record::random_keys(etypes) {
-            Ok(keys) => Ok(json!({ "keys": keys, "kvno": kvno })),
-            Err(why) => wrong(codes::STS_KRB_0222, why),
-        }
+        let keys = record::random_keys(etypes)
+            .or_else(|why| wrong(codes::STS_KRB_0222, why))?;
+        Ok(json!({ "keys": keys, "kvno": kvno }))
     }
 
     /// `pair()`: both records at once, or neither.
@@ -1078,9 +1077,12 @@ impl<'a> TrustDesk<'a> {
                     "unfilteredRefused",
                     "bad",
                     Json::Null,
-                    "Not quarantined, and this realm is in product mode with \
-                     krb5.requireSidFilteringInProduct on: the trust is not \
-                     used (STS-KRB-0229).",
+                    &format!(
+                        "Not quarantined, and this realm is in product mode \
+                         with krb5.requireSidFilteringInProduct on: the trust \
+                         is not used ({}).",
+                        codes::STS_KRB_0229.as_str()
+                    ),
                 );
             } else {
                 say(

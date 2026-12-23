@@ -110,7 +110,8 @@ pub(super) struct Checked {
     pub shown: Json,
 }
 
-/// JavaScript's `String(value || '')`.
+/// JavaScript's `String(value || '')`. A hot path, a member's reading, so
+/// it carries no span.
 pub(super) fn text(value: Option<&Json>) -> String {
     match value {
         None | Some(Json::Null | Json::Bool(false)) => String::new(),

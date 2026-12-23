@@ -2807,6 +2807,10 @@ impl Registers {
         if effects.kept.set(judge).is_err() {
             tracing::warn!("the scope policy was given twice");
         }
+        let accepts = crate::family_kerberos::accepts_realm(parts);
+        if effects.kerberos.set(accepts).is_err() {
+            tracing::warn!("the Kerberos trusts were given twice");
+        }
         let reg_mode = Arc::new(RegMode {
             mode: mode.clone(),
             registry: parts.registry.clone(),

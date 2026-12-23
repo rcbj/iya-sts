@@ -166,6 +166,8 @@ impl RunRows for RunStore {
 
 /// Whether a scope would still be granted to an application.
 pub type ScopeKept = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
+/// Whether a trust of the ambient realm accepts a Kerberos realm's tickets.
+pub type AcceptsRealm = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 /// The application register's side effects (`AppEffects`): its audit rows
 /// into the audit log, what changed to the account signals, every other
@@ -183,6 +185,9 @@ pub struct AuditedEffects {
     /// `scope_policy.judge()` over the same register, which is made after
     /// it. Left empty by a register no act of which removes a scope.
     pub kept: OnceLock<ScopeKept>,
+    /// `krb5_trusts.acceptsRealm()`, for the register the console writes.
+    /// Left empty by the others, where it accepts none.
+    pub kerberos: OnceLock<AcceptsRealm>,
     gnap: crate::family_gnap::Seam,
     /// The register these are the effects of: what it holds may not have
     /// reached another copy of the directory yet.
@@ -209,6 +214,7 @@ impl AuditedEffects {
             mode,
             signals,
             kept: OnceLock::new(),
+            kerberos: OnceLock::new(),
             gnap,
             register: OnceLock::new(),
             gone: OnceLock::new(),
@@ -330,7 +336,10 @@ impl AppEffects for AuditedEffects {
         sts_ssf::events::by_uri(uri).is_some()
     }
     fn kerberos_accepts_realm(&self, realm: &str) -> bool {
-        NoAppEffects.kerberos_accepts_realm(realm)
+        match self.kerberos.get() {
+            Some(accepts) => accepts(realm),
+            None => NoAppEffects.kerberos_accepts_realm(realm),
+        }
     }
 }
 

@@ -430,6 +430,7 @@ impl View {
         Some(ask(&tree, r))
     }
 
+    #[tracing::instrument(level = "debug", skip(self))]
     pub(super) fn service_of(
         &self,
         principal: &str,

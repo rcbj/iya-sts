@@ -21,7 +21,7 @@ use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_core::realm as ambient;
-use sts_core::unit::Ended;
+use sts_core::unit::{self, Ended};
 use sts_kdc::ports::Secret;
 use sts_kerberos::crypto::{etype_name, Enctype};
 use tokio::sync::mpsc;
@@ -39,6 +39,9 @@ const CREDENTIAL_TYPE: &str = "urn:iya:sts:credential-type:kerberos-key";
 const LANES: usize = 4;
 /// How often a derivation is made again whose write lost to another one.
 const TRIES: usize = 4;
+/// Why what empties a lane is nobody's part of an act.
+const DERIVES: &str = "each person's keys are an act of their own, after the \
+    password's is committed";
 
 /// Who did it, and through which door (`ActContext`).
 #[derive(Clone, Debug, Default)]
@@ -92,7 +95,8 @@ impl Lanes {
         let lane = || {
             let (sender, mut queue) = mpsc::unbounded_channel::<Queued>();
             let family = family.clone();
-            tokio::spawn(async move {
+            // For as long as the service runs: nobody waits for its end.
+            drop(unit::background(DERIVES, async move {
                 while let Some((realm, act)) = queue.recv().await {
                     let Some(family) = family.upgrade() else {
                         return;
@@ -100,7 +104,7 @@ impl Lanes {
                     let work = family.derive_whole(Arc::new(*act));
                     ambient::run(realm, work).await;
                 }
-            });
+            }));
             sender
         };
         Lanes((0..LANES).map(|_| lane()).collect())

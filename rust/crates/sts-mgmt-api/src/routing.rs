@@ -177,7 +177,6 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetClusterSettings
         | Operation::GetPersistenceSettings
         | Operation::GetLdapSettings
-        | Operation::GetKerberosSettings
         | Operation::GetWebauthnSettings
         | Operation::GetBackupCodesSettings
         | Operation::GetTotpSettings
@@ -588,6 +587,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::AddCredentialClaim
         | Operation::RemoveCredentialClaim
         | Operation::ResetCredentialClaims
+        | Operation::GetKerberosSettings
         | Operation::GetKerberosPrincipals
         | Operation::CreateKerberosServicePrincipal
         | Operation::RotateKerberosServicePrincipal
