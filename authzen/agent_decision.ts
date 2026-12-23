@@ -16,7 +16,10 @@
 //
 // WHO IS AN AGENT. `subject.type` "agent" with a UUID, the `urn:uuid:` of a
 // registered agent, a DN directly under `ou=agents`, or the client id of an
-// agent's OAuth client unless the type says it is a person. A subject that
+// agent's OAuth client unless the type says it is a person. So are the names a
+// token and a connection give an agent: `urn:sts:client:` of such a client, a
+// SPIFFE ID, a certificate's fingerprint (type `certificate`) and an outside
+// platform's issuer and subject (type `workload`). A subject that
 // says it is an agent and is not one is refused; it is never decided as
 // somebody else. A register that cannot be read refuses.
 //
@@ -42,6 +45,9 @@
 // run on, and the caller's own where the caller is one. A gateway asking
 // over mutual TLS is not the agent's host and must not have to be. No known
 // host is a refusal, because a hold there could not be known either.
+// `context.sts_agent.client` names the client whose token the enforcement
+// point was shown. Its hosts are asked for holds AS WELL, and never count as
+// the agent's host, so naming one can only refuse more.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
@@ -63,6 +69,8 @@ interface Verdict {
 }
 
 const URN = 'urn:uuid:';
+
+const CLIENT_URN = 'urn:sts:client:';
 
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -173,6 +181,50 @@ class AgentDecision {
   }
 
   /**
+   * The agent that holds an OAuth client. `agentForOauthClient()` answers
+   * "no agent" for one whose credential was suspended or revoked, which here
+   * would decide the agent as anybody, so that is a refusal.
+   *
+   * @param client - the client id
+   * @returns `{ ok, agentId }`, `agentId` empty when no agent has it
+   */
+  private clientOf(client: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDecision.clientOf().");
+    const agents = this.deps.agents();
+    const owner = agents.agentForOauthClient(client);
+    const stopped = !!owner && owner.ok === true && !owner.agentId &&
+      !!agents.oauthClientBlock(client);
+    log.debug("Leaving AgentDecision.clientOf(). " + stopped);
+    return stopped ? { ok: false } : owner;
+  }
+
+  /**
+   * The agent a credential names, for the names that are a credential
+   * whatever the subject's type says, and for the two types that say one.
+   *
+   * @param text - the subject's id
+   * @param type - the subject's type, in lower case
+   * @returns what the register answers, or null when it is no such name
+   */
+  private credentialOf(text: string, type: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDecision.credentialOf().");
+    const lower = text.toLowerCase();
+    let out: Json = null;
+    if (lower.indexOf(CLIENT_URN) === 0) {
+      out = this.clientOf(text.slice(CLIENT_URN.length));
+    } else if (lower.indexOf('spiffe://') === 0) {
+      out = this.deps.agents().agentForReference('spiffe', text);
+    } else if (type === 'certificate' ||
+               (type === 'workload' && text.charAt(0) === '[')) {
+      out = this.deps.agents().agentForReference(type, text);
+    }
+    log.debug("Leaving AgentDecision.credentialOf(). " + !!out);
+    return out;
+  }
+
+  /**
    * Which agent a subject is.
    *
    * @param subject - `{ type, id }` as the question names it
@@ -189,13 +241,15 @@ class AgentDecision {
     // A DN under ou=agents names an agent whether or not one is there; a
     // urn may be a person's as well.
     const says = type === TYPE || (!urn && !!party && party.kind === TYPE);
-    const id = says || urn ? this.uuidOf(text) : '';
+    const person = PEOPLE.indexOf(type) >= 0;
+    const id = says || urn || !person ? this.uuidOf(text) : '';
     let held = id ? this.deps.agents().one(id) : null;
-    if (!held && !urn && !party && PEOPLE.indexOf(type) < 0) {
-      const owner = this.deps.agents().agentForOauthClient(text);
+    const named = held ? null : this.credentialOf(text, type);
+    if (named || (!held && !urn && !party && !person)) {
+      const owner = named || this.clientOf(text);
       if (!owner || owner.ok !== true) {
-        throw new Refusal('STS-AGENT-0446',
-          'the client belongs to more than one agent');
+        throw new Refusal('STS-AGENT-0446', 'the credential is not in ' +
+          'use, or belongs to more than one agent');
       }
       held = owner.agentId ? this.deps.agents().one(
         this.uuidOf(String(owner.agentId))) : null;
@@ -385,6 +439,7 @@ class AgentDecision {
     const about = question.gather({ agentId: facts.agentId,
       relationshipId: id, sessionId: sessionId, door: 'authzen',
       hostIds: host ? [host] : undefined,
+      holdClientIds: named.client ? [String(named.client)] : undefined,
       approval: this.approvalOf(read.relationship, sessionId, named,
                                 String(facts.agentId)) });
     const asked = { operation: facts.operation, resource: facts.resource };

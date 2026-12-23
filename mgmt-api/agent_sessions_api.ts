@@ -51,6 +51,7 @@ interface AgentSessionsApiDeps {
   closedSets: typeof ClosedSets;
   loadSessions(): Json;
   loadCorrelation(): Json;
+  loadDecisions(): Json;
 }
 
 interface AskedSession {
@@ -113,6 +114,9 @@ class AgentSessionsApi {
       },
       loadCorrelation: function (): Json {
         return require('../common/agent_correlation');
+      },
+      loadDecisions: function (): Json {
+        return require('../xacml/agent_explanations');
       }
     };
   }
@@ -207,7 +211,8 @@ class AgentSessionsApi {
 
   /**
    * Whom a session was for and what happened in it, from the correlation
-   * store. A session whose row is gone answers empty members.
+   * store, with every session of the same run and the decisions asked in
+   * each. A session whose row is gone answers empty members.
    *
    * @param id - the session id
    * @returns the correlation
@@ -221,9 +226,40 @@ class AgentSessionsApi {
       person: String(facts.person || ''),
       sponsor: String(facts.sponsor || ''),
       chain: Array.isArray(facts.chain) ? facts.chain : [],
-      events: held.ok === true ? held.events : []
+      events: held.ok === true ? held.events : [],
+      trail: this.deps.loadCorrelation().trail(id).map((one: Json): Json => {
+        return this.hopOf(one);
+      })
     };
     log.debug("Leaving AgentSessionsApi.correlationOf().");
+    return out;
+  }
+
+  /**
+   * One session of a run: who acted in it, for whom, what was decided and
+   * what happened.
+   *
+   * @param held - the session's correlation
+   * @returns the hop
+   */
+  hopOf(held: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentSessionsApi.hopOf().");
+    const facts = held.record;
+    const row = this.deps.loadSessions().get(held.id);
+    const session = row && row.ok === true ? row.session : {};
+    const decided = this.deps.loadDecisions().find({ session: held.id });
+    const out = {
+      session: held.id,
+      agent: String(facts.agent || ''),
+      person: String(facts.person || ''),
+      sponsor: String(facts.sponsor || ''),
+      audience: String(session.audience || ''),
+      chain: Array.isArray(facts.chain) ? facts.chain : [],
+      events: held.events,
+      decisions: decided.ok === true ? decided.decisions : []
+    };
+    log.debug("Leaving AgentSessionsApi.hopOf().");
     return out;
   }
 

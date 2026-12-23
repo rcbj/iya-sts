@@ -3288,19 +3288,23 @@ async function theNudgeCarriesNothing() {
 // The container answers AuthZEN from the policies it pulled, and holds none
 // of what decides an agent: its delegation, its session, its state, the
 // realm's agent-authorization policy. The root policy here PERMITS every
-// AuthZEN question, so a permit made at the edge would show.
+// AuthZEN question, and what /protected and the proxy ask below, so a permit
+// made at the edge would show.
 //
 // Until the realm has an agent, a subject of type "agent" is the realm's own
 // word and the edge decides it. From the first agent on, every form that may
 // name one is the service's to decide: refused (403, with no decision) while
 // the service does not admit this PEP, and answered by the service once it
-// does. A person is decided at the edge throughout.
+// does. A person is decided at the edge throughout. The same holds at
+// /protected and, with an application behind it, at the reverse proxy, where
+// the application's own hit count says what was forwarded.
 //
 // Before the outage (9), because the service has to answer.
 // ===========================================================================
 const EDGE_APP = "pep-agent-app";
 const EDGE_OPEN = "remote-pep-agents-open";
 const EDGE_API = "https://pep-agent.example.test/api";
+const TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange";
 
 async function admittedAtTheEdge() {
   log.debug("Entering admittedAtTheEdge().");
@@ -3331,6 +3335,99 @@ async function admittedAtTheEdge() {
   return caller;
 }
 
+// The agent's token through the reverse proxy: issued by exchange for the
+// person it acts for, on a route whose own policy permits every read and
+// write. `read` is delegated and `write` is not.
+async function anAgentIsNeverForwardedByTheEdge(realm, agent, secret) {
+  log.debug("Entering anAgentIsNeverForwardedByTheEdge().");
+  const person = await personsToken(ADMIN_PERSON, EDGE_API);
+  const exchanged = await agentKit.call("POST", realm + "/oauth2/token",
+    new URLSearchParams({ grant_type: TOKEN_EXCHANGE,
+      client_id: agent.client, client_secret: secret,
+      subject_token: person, scope: "openid", resource: EDGE_API,
+      subject_token_type: "urn:ietf:params:oauth:token-type:access_token" }));
+  assert.ok(exchanged.status === HttpStatus.OK &&
+            exchanged.json.access_token, "the agent's token exchange " +
+    "answered " + exchanged.status + " " + exchanged.text.slice(0, 300));
+  const token = exchanged.json.access_token;
+  const own = await personsToken(ADMIN_PERSON, EDGE_API);
+  await act("set-pep-proxy", { name: PEP_NAME, proxy: {
+    enabled: true, upstream: pep.upstreamUrl, publicBaseUrl: pep.proxyUrl,
+    upstreamTimeoutMs: PROXY_TIMEOUT_MS, maxBodyBytes: PROXY_MAX_BODY,
+    routes: [{ id: "agents", path: "/pep-app/agents", match: "prefix",
+               methods: ["GET", "POST"], mechanisms: ["oauth2"],
+               application: EDGE_APP, forwardCredentials: false,
+               authorization: { kind: "policy", policy: EDGE_OPEN,
+                                resource: EDGE_API,
+                                actionModel: "read-write" },
+               identity: PROXY_IDENTITY_HEADERS }] } },
+            "put an application an agent may read behind the proxy");
+  const page = "/pep-app/agents/page";
+  const send = async function (bearer, method) {
+    const before = hitsOn(await upstreamHits(), page);
+    const r = await proxyRequest(method, pep.proxyUrl + page, {
+      headers: { authorization: "Bearer " + bearer } });
+    return { r: r, hits: hitsOn(await upstreamHits(), page) - before };
+  };
+  await until("the PEP to serve the agents' route", async function () {
+    const one = await send(own, "GET");
+    return { ok: one.r.status === HttpStatus.OK, note: told(one.r) };
+  });
+  const forwarded = function (one) {
+    assert.ok(one.r.status === HttpStatus.OK && one.hits === 1,
+              one.hits + " hit(s): " + told(one.r));
+  };
+  const refused = function (one) {
+    assert.ok(one.r.status === HttpStatus.FORBIDDEN && one.hits === 0 &&
+      one.r.text.indexOf("STS-") < 0, one.hits + " hit(s): " + told(one.r));
+  };
+  const mine = [await send(own, "GET"), await send(own, "POST")];
+  check("a person's token is forwarded as the route's policy permits",
+        function () {
+    mine.forEach(forwarded);
+  });
+  const read = await send(token, "GET");
+  const write = await send(token, "POST");
+  check("the agent's token for that person is forwarded for what is " +
+        "delegated", function () {
+    forwarded(read);
+  });
+  check("and refused before the application for what is not", function () {
+    refused(write);
+  });
+  await act("authzen/set-scope", { caller: PEP_NAME,
+                                   applications: ["pep-agent-elsewhere"] },
+            "took the application out of this PEP's scope");
+  await until("the service to refuse this PEP the application",
+              async function () {
+    const one = await send(token, "GET");
+    return { ok: one.r.status !== HttpStatus.OK, note: told(one.r) };
+  });
+  const alone = await send(token, "GET");
+  const still = await send(own, "GET");
+  check("while this PEP may not ask about the application the agent is " +
+        "refused, and the person is not", function () {
+    refused(alone);
+    forwarded(still);
+  });
+  await act("authzen/set-scope", { caller: PEP_NAME,
+                                   applications: [EDGE_APP] },
+            "put it back");
+  await until("the service to answer for the agent again",
+              async function () {
+    const one = await send(token, "GET");
+    return { ok: one.r.status === HttpStatus.OK, note: told(one.r) };
+  });
+  await agentKit.admin(realm, "/agents/suspend", { id: agent.id });
+  const stopped = await send(token, "GET");
+  check("an agent suspended at the service is refused on its next request, " +
+        "with the token it holds", function () {
+    refused(stopped);
+  });
+  await act("clear-pep-proxy", { name: PEP_NAME }, "cleared the proxy again");
+  log.debug("Leaving anAgentIsNeverForwardedByTheEdge().");
+}
+
 async function anAgentIsNeverDecidedAtTheEdge() {
   log.debug("Entering anAgentIsNeverDecidedAtTheEdge().");
   log.info("=== An AI agent, asked about at the container's AuthZEN edge ===");
@@ -3339,9 +3436,13 @@ async function anAgentIsNeverDecidedAtTheEdge() {
     "namespace pepagent {",
     "    attribute protocol { category = environmentCat",
     "        id = \"urn:sts:xacml:protocol\" type = string }",
+    "    attribute operation { category = actionCat",
+    "        id = \"urn:oasis:names:tc:xacml:1.0:action:action-id\"",
+    "        type = string }",
     "    policy open {",
     "        apply firstApplicable",
-    "        target clause protocol == \"authzen\"",
+    "        target clause protocol == \"authzen\" or",
+    "            operation == \"read\" or operation == \"write\"",
     "        rule all { permit }",
     "    }",
     "}"].join("\n") }, "imported a policy that permits every question");
@@ -3374,14 +3475,36 @@ async function anAgentIsNeverDecidedAtTheEdge() {
     assert.ok(permitted(word), said(word));
   });
 
+  // The same at /protected, whose caller says who acts.
+  const atProtected = function (subject, kind, operation, more) {
+    return askThePep(Object.assign({ subject: subject, subjectKind: kind,
+      action: operation || "read", resource: EDGE_API,
+      application: EDGE_APP }, more || {}));
+  };
+  const allowed = await atProtected("anything", "application");
+  check("and so does /protected", function () {
+    assert.strictEqual(allowed.body.allowed, true, said(allowed));
+  });
+
   // THE AGENT, with an OAuth client, a host, a delegation of one operation
   // and a session.
   const owner = await agentKit.personDn(realm, ADMIN_PERSON);
   const client = "pep-agent-client";
+  const secret = nodeCrypto.randomBytes(24).toString("base64url");
+  await createApplication(EDGE_APP, ["oauth2"], {
+    oauthClientId: [EDGE_APP], oauthConfidential: "TRUE",
+    oauthClientSecret: nodeCrypto.randomBytes(24).toString("base64url"),
+    oauthAudience: [EDGE_API], oauthAllowedScope: ["openid"] },
+    "registered the application an agent acts on");
   await createApplication(client, ["oauth2"], {
     oauthClientId: [client], oauthConfidential: "TRUE",
-    oauthClientSecret: nodeCrypto.randomBytes(24).toString("base64url"),
-    oauthGrantType: ["client_credentials"] }, "registered an agent's client");
+    oauthClientSecret: secret,
+    oauthTokenEndpointAuthMethod: "client_secret_post",
+    oauthAllowedScope: ["openid"],
+    appDelegationSemantics: ["delegation"],
+    appAllowedToDelegateTo: [EDGE_APP],
+    oauthGrantType: ["client_credentials", TOKEN_EXCHANGE] },
+    "registered an agent's client");
   const agent = await agentKit.agent(realm, owner, client, "the edge PDP");
   await agentKit.host(realm, owner, client);
   const delegation = await agentKit.delegate(realm, owner, agent.urn, owner,
@@ -3411,6 +3534,31 @@ async function anAgentIsNeverDecidedAtTheEdge() {
   check("and a person is still decided at the edge", function () {
     assert.ok(permitted(person), said(person));
   });
+  // Every way a caller of /protected may name the agent, and one that does
+  // not say whether its subject is a person.
+  const named = [
+    [[agent.urn, "agent"], "its urn"],
+    [[agent.urn, "user"], "its urn, called a user"],
+    [[client, "application"], "its OAuth client"],
+    [[STAFF_PERSON, "user", "read", { sts_agent: agent.urn }],
+     "a person's name with sts_agent"],
+    [[STAFF_PERSON, "user", "read", { act: client }],
+     "a person's name with act"]];
+  const closed = [];
+  for (const one of named) {
+    closed.push(await atProtected(...one[0]));
+  }
+  const itself = await atProtected(STAFF_PERSON, "user");
+  check("/protected refuses every name of the agent while the service does " +
+        "not admit this PEP, and answers for a person", function () {
+    closed.forEach(function (r, i) {
+      assert.ok(r.status === HttpStatus.FORBIDDEN &&
+        r.body.allowed === false && r.text.indexOf("STS-") < 0,
+        named[i][1] + ": " + said(r));
+    });
+    assert.ok(itself.status === HttpStatus.OK && itself.body.allowed,
+              said(itself));
+  });
 
   await postJson(api("/groups/add-member"),
                  { group: "authzen-peps", member: PEP_NAME });
@@ -3435,9 +3583,24 @@ async function anAgentIsNeverDecidedAtTheEdge() {
         sent(no).decision_id, said(no));
     });
   }
-  const named = question("agent", agent.urn);
-  named.context.sts_agent = { session: "no-such-session" };
-  const other = await ask("evaluation", named);
+  const answers = [];
+  for (const one of named) {
+    const no = one[0].slice();
+    no[2] = "write";
+    answers.push([await atProtected(...one[0]), await atProtected(...no)]);
+  }
+  check("/protected permits the agent what the service permits it, and " +
+        "nothing else its own policy would", function () {
+    answers.forEach(function (pair, i) {
+      assert.ok(pair[0].status === HttpStatus.OK && pair[0].body.allowed,
+                named[i][1] + ": " + said(pair[0]));
+      assert.ok(pair[1].status === HttpStatus.FORBIDDEN &&
+        pair[1].body.allowed === false, named[i][1] + ": " + said(pair[1]));
+    });
+  });
+  const sessions = question("agent", agent.urn);
+  sessions.context.sts_agent = { session: "no-such-session" };
+  const other = await ask("evaluation", sessions);
   check("the session the caller names reaches the service", function () {
     assert.ok(other.status === HttpStatus.OK && other.body.decision === false,
               said(other));
@@ -3457,6 +3620,13 @@ async function anAgentIsNeverDecidedAtTheEdge() {
   check("a search is not answered at the edge at all", function () {
     assert.strictEqual(search.status, HttpStatus.FORBIDDEN, said(search));
   });
+
+  if (pep.proxyUrl && pep.upstreamUrl) {
+    await anAgentIsNeverForwardedByTheEdge(realm, agent, secret);
+  } else {
+    log.warn("[agent] the reverse proxy is SKIPPED: no application is " +
+             "behind it.");
+  }
 
   // THE LAST SECTION'S REALM: the widened policy is the root again.
   await act("set-root", { name: POLICY_B }, "made the widened policy the " +
@@ -3538,10 +3708,14 @@ async function itKeepsEnforcingWhenThePdpIsGone() {
       "would be the dangerous half. It says: " + stranded.holding.lastPullWhy);
   });
 
+  // `subjectKind` says that a person asks: this realm has an AI agent by
+  // now, and a subject that may be one is the service's to decide.
   const allowed = await askThePep({ subject: STAFF_PERSON,
+                                    subjectKind: "user",
                                     employeeType: "staff",
                                     action: "DELETE" });
   const denied = await askThePep({ subject: "mallory",
+                                   subjectKind: "user",
                                    employeeType: "contractor",
                                    action: "GET" });
   check("and it goes on deciding CORRECTLY, both ways, with no PDP at all",

@@ -327,7 +327,7 @@ async function gates(t, w) {
   }
   seen.push(await both());
   // A hold on its owner's agents. The delegation is somebody else's.
-  const hold = holds.place({ userId: w.owner.dn, hostId: w.agent.host,
+  const hold = await holds.place({ userId: w.owner.dn, hostId: w.agent.host,
     hosts: [{ id: w.agent.host }] }, 'the-admin');
   seen.push(await both());
   const lifted = await holds.restore({ holdId: hold.hold.id,

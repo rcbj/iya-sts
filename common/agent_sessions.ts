@@ -946,6 +946,27 @@ class AgentSessions {
   }
 
   /**
+   * The sessions of an agent, or on a delegation, that nobody has ended.
+   *
+   * @param id - the agent's or the delegation's id
+   * @returns the session ids, oldest first
+   */
+  openIds(id: unknown): string[] {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentSessions.openIds().");
+    const key = this.agentKey(id);
+    const out = this.ordered(key ? Array.from(new Set(
+      store.keys('open:' + key).concat(store.keys('agent:' + key)))) : [])
+      .filter(function (row: SessionRow): boolean {
+        return !row.endedAt;
+      }).map(function (row: SessionRow): string {
+        return row.id;
+      });
+    log.debug("Leaving AgentSessions.openIds(). " + out.length);
+    return out;
+  }
+
+  /**
    * The session an issuance runs in. OAuth token exchange, GNAP and
    * WS-Trust all ask here, so one request gets one answer from each.
    *

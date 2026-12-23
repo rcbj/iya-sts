@@ -32,9 +32,12 @@ const transactions = require('./tools/agent_transaction');
 const log = require('bunyan').createLogger({ name: 'agent_authzen_approval',
   level: process.env.LOG_LEVEL || 'info' });
 
-const ASKED = Object.freeze(transactions.whole('inv-1'));
-const OTHER = Object.freeze(transactions.other('inv-1'));
-const PARTIAL = Object.freeze(transactions.partial('inv-1'));
+const ASKED = Object.freeze(transactions.whole('inv-1', 'read',
+  world.RESOURCE));
+const OTHER = Object.freeze(transactions.other('inv-1', 'read',
+  world.RESOURCE));
+const PARTIAL = Object.freeze(transactions.partial('inv-1', 'read',
+  world.RESOURCE));
 
 function hashOf(transaction) {
   log.debug('Entering hashOf().');

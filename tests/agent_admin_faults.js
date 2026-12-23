@@ -199,7 +199,7 @@ async function people(t) {
   const held = personOf('held');
   const owner = personOf('owner');
   const host = hostOf([owner.dn]);
-  const placed = holds.place({ userId: held.dn, hostId: host,
+  const placed = await holds.place({ userId: held.dn, hostId: host,
     hosts: [{ id: host }] }, 'the-admin');
   t.check(placed.ok === true, 'fixture: a hold', JSON.stringify(placed));
   const ask = function (user) {
@@ -225,7 +225,7 @@ async function people(t) {
   });
   t.equal(errorCodes.codeOf(nobodyHeld), 'STS-AGENT-0522',
     '1. nor on a host where nobody is held');
-  const unplaced = holds.place({ userId: 'nobody-' + STAMP, hostId: empty,
+  const unplaced = await holds.place({ userId: 'nobody-' + STAMP, hostId: empty,
     hosts: [{ id: empty }] }, 'the-admin');
   t.equal(errorCodes.codeOf(unplaced), 'STS-AGENT-0522',
     '1. and no hold is placed on a name nobody has');

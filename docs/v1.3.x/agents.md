@@ -431,7 +431,9 @@ You may ask a remote PEP's edge PDP too. It has the realm's policies and not
 its delegations, so it never decides an agent itself: it
 [sends the question to the realm](remote-pep.md#questions-about-an-agent-forwarded)
 and passes the answer back. When the realm cannot be reached, the answer is a
-`403` and never a permit.
+`403` and never a permit. The same holds for an agent's request to an
+application [behind the remote PEP](remote-pep.md#at-protected-and-in-the-reverse-proxy):
+the route's policy and the realm must both permit it.
 
 ### Which delegation
 
@@ -443,6 +445,7 @@ question is about:
 | `session` | An execution session of the agent. The question is decided by the delegation of that session |
 | `delegation` | A delegation to the agent. The newest live session on it is used |
 | `transaction`, `scopes`, `audiences` | The transaction a person approved, when the delegation asks for an approval: the `authorization_details` entry, the scopes and the audiences of the token request |
+| `client` | The client whose token you were shown. A hold on a host of that client refuses the question too. It never counts as the agent's own host |
 
 With neither a session nor a delegation, exactly one delegation has to cover
 the question. When two do, the answer is a denial, because the work of one
@@ -525,6 +528,32 @@ text, and the reason. It does not change when the policy does. The
 `authzen.decision` row of the audit log has the same id. A decision is kept
 for 30 days, and a realm keeps its newest 10,000. A permit that cannot be
 recorded is answered as an error.
+
+## What happened in a run
+
+`GET /admin-api/agent-sessions?session=<id>` answers one execution session
+and, in `correlation`, everything recorded about the run it belongs to. The
+id is the token's `sessionId`, the audit log's `detail.sessionId` and the
+session in an AuthZEN answer.
+
+An agent that hands its token to another agent, a tool gateway for one, goes
+on in a session of that agent's. `correlation.trail` lists every session of
+the run, the first one first, whichever of them was asked for, up to 50.
+Each has:
+
+| Member | What it says |
+|---|---|
+| `agent`, `person`, `sponsor`, `chain` | who acted, for whom, who answers for the agent, and the delegations from this one to the first |
+| `audience` | what the session's tokens are for |
+| `events` | the tokens issued (by `jti`), the approvals, the risk levels read, the agent hosts, the signals and the end |
+| `decisions` | what AuthZEN was asked in the session: the operation, the resource, the answer, the policy with its revision, and the caller's `X-Request-ID` |
+
+A gateway that sends the same `X-Request-ID` to AuthZEN and to the tool ties
+the decision to the tool call. A signal is a change to the agent (its state,
+its risk level, its owner or sponsor), to a delegation or a credential of the
+agent's, an approval revoked, or a hold placed or restored; it is recorded in
+each session it is about that has not ended. Tokens are never
+recorded: an opaque word or an `access_token=` value is replaced.
 
 ## Agent platforms
 

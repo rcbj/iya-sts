@@ -42,6 +42,7 @@ const UNVERIFIED = 'The self-signed subject_token could not be verified: it ' +
 
 const UNCOVERED = 'No standing approval of that person covers this ' +
   'transaction for this client.';
+const ORIGIN = 'A self-signed subject_token may not say where work began.';
 
 interface SelfSignedDeps {
   /** The keys a client registered, and how they are fetched. */
@@ -200,6 +201,11 @@ class SelfSignedSubject {
     if (!claims) {
       log.debug("Leaving SelfSignedSubject.read(). Not verified.");
       return this.refuse('STS-AGENT-0658', UNVERIFIED);
+    }
+    // Where work began is this realm's to say, off a token it signed.
+    if (claims.sts_origin !== undefined) {
+      log.debug("Leaving SelfSignedSubject.read(). It names an originator.");
+      return this.refuse('STS-AGENT-0662', ORIGIN);
     }
     const approvals = this.deps.approvals();
     const owner = this.deps.agents().agentForOauthClient(asked.clientId);
