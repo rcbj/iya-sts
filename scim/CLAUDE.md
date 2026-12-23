@@ -1713,3 +1713,14 @@ header is the argument. `0`, `1`, `-1` and a numeric radix stay
 at the use. A name that means two different numbers in this
 directory stays in the module that holds it, and a literal a
 source scan quotes verbatim stays in that file.
+
+## A blocked account has no credential here (2026-12-23)
+
+`settleDecision()`, the one place every SCIM credential is accepted, asks
+whether the person may sign in: not disabled, and no registration status that
+blocks them. Basic asked already, through `credentials.verify()`; a Digest, a
+HOBA signature and a client certificate did not, so a disabled person's went on
+working. The answer is a 401 with every scheme's challenge, `STS-SCIM-0096`.
+And a person's certificate this realm issued is that person under their present
+name, as `identityOf()` answers it, not the subject's common name.
+

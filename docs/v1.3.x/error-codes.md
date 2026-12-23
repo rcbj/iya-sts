@@ -4132,6 +4132,7 @@ Raised from: scim/.
 | `STS-SCIM-0093` | A SCIM write would change a protected field of an existing resource (#2971): a Group's members or displayName, a User's userName or name, which only a caller holding ADMIN_WRITE may update. A provisioning application holds it as a member of the realm's ADMIN_WRITE role; an unauthenticated caller never does. Nothing was written. | SCIM HTTP 403 |
 | `STS-SCIM-0094` | A SCIM filter was refused: its grouped conditions cannot be evaluated exactly (an unclosed group, "not" before a value filter, too many conditions once written without the groups, or a group in the value filter of a PATCH path). | 400 invalidFilter (RFC 7644 section 3.12) |
 | `STS-SCIM-0095` | A SCIM BulkRequest was refused: an operation refers to its own bulkId, which cannot be resolved. | 400 invalidValue (RFC 7644 section 3.12) |
+| `STS-SCIM-0096` | A SCIM credential was accepted, and the account it belongs to is disabled, has a registration status that blocks sign-in, or could not be read. | HTTP 401 with every scheme's challenge |
 
 ## STS-SPIFFE
 
@@ -5942,6 +5943,8 @@ Raised from: xacml/, common/access_gate.ts, common/issuance_gate.js, common/role
 | `STS-XACML-0356` | A change to a realm's XACML policies was refused because another change to them was still being made, on this node or another, for longer than the change waited. Nothing was written; send it again. | action result with the reason (HTTP 409) |
 | `STS-XACML-0357` | A change to a realm's XACML policies was refused because the lock that keeps two changes apart could not be taken in the shared store. Nothing was written. The reason is on the log line. | action result with the reason (HTTP 503) |
 | `STS-XACML-0358` | The writes of a change to a realm's XACML policies did not commit. The lock was given back, and the next change reads what the store holds. | none — a log line; the request is answered by the write barrier |
+| `STS-XACML-0359` | The access policy refused a XACML request or a remote PEP request: the client certificate verified, and the account it belongs to is disabled, has a registration status that blocks sign-in, or could not be read. | HTTP 403 access_denied (PIPError XML on /xacml/pip) |
+| `STS-XACML-0360` | The access policy refused a XACML request or a remote PEP request: this service issued the client certificate, and its holder has no entry in the realm or no longer lists the certificate. | HTTP 403 access_denied (PIPError XML on /xacml/pip) |
 
 ## STS-XPEP
 
@@ -6256,6 +6259,7 @@ Raised from: authzen/.
 | `STS-AUTHZEN-0170` | The first attempt of a standing subscription's callback for one status could not be claimed, because the claim store could not be asked, so nothing was sent then (#2022). The access-requests job asks again. | logged; the callback is not sent now and is tried again by the job |
 | `STS-AUTHZEN-0171` | An access request's Shared Signals event could not be claimed, because the claim store could not be asked, so nothing was sent then (#2022). The access-requests job asks again from this process. | logged; the event is not sent now and is tried again by the job |
 | `STS-AUTHZEN-0172` | An AuthZEN attribute catalogue row was refused because one of its members contains an operator error code. The row is returned on every page and answer that lists the catalogue, and a code is recorded rather than sent (#3020). | the write is refused; the sentence does not quote the value |
+| `STS-AUTHZEN-0173` | An AuthZEN caller's client certificate verified, and the account it belongs to is disabled, has a registration status that blocks sign-in, or could not be read. | HTTP 401, an error message |
 
 ## STS-FGA
 
