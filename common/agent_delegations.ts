@@ -202,6 +202,7 @@ const FOLLOWS: Record<string, { action: string, signal: string }> = {
   grant: { action: 'delegation.grant', signal: 'delegation-created' },
   suspend: { action: 'delegation.suspend', signal: 'delegation-suspended' },
   resume: { action: 'delegation.resume', signal: '' },
+  sponsor: { action: 'delegation.sponsor', signal: '' },
   revoke: { action: 'delegation.revoke', signal: 'delegation-revoked' }
 };
 
@@ -2252,6 +2253,36 @@ class AgentDelegations {
   }
 
   /**
+   * Stores another sponsor on a relationship that was not revoked. The
+   * status stays: taking over resumes nothing. `agent_handover.ts` calls it
+   * once the person has accepted.
+   *
+   * @param id - the relationship id
+   * @param sponsor - the new sponsor, as a distinguished name
+   * @param by - who took over
+   * @returns the relationship, or a refusal
+   */
+  takeSponsor(id: string, sponsor: string, by?: By): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.takeSponsor().");
+    const row = this.readRow(String(id || ''));
+    const party = AgentDelegations.party(sponsor);
+    if (!row || row.status === 'revoked' || !party ||
+        party.kind !== 'person') {
+      const refused = this.refuse(DIRECTION_CODE, DIRECTION);
+      log.debug("Leaving AgentDelegations.takeSponsor(). Refused.");
+      return refused;
+    }
+    const next = this.clone(row);
+    this.pushHistory(next, 'sponsor', row.status, row.status, by);
+    next.sponsor = party.text;
+    this.writeRow(next);
+    this.follow('sponsor', next, by);
+    log.debug("Leaving AgentDelegations.takeSponsor().");
+    return { ok: true, authority: false, relationship: this.view(next) };
+  }
+
+  /**
    * What a revoke of this row ends: the row, every descendant, and any
    * second row two processes stored for one of their ordered pairs.
    *
@@ -2536,6 +2567,7 @@ export = {
   intersect: slot.forward('intersect'),
   use: slot.forward('use'),
   suspend: slot.forward('suspend'),
+  takeSponsor: slot.forward('takeSponsor'),
   resume: slot.forward('resume'),
   revoke: slot.forward('revoke'),
   read: slot.forward('read'),

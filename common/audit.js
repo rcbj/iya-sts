@@ -1268,6 +1268,11 @@ const ACTIONS = [
            'capabilities changed' },
   { action: 'agent.operators', category: 'admin',
     label: 'An AI agent\'s operators changed' },
+  { action: 'agent.sponsor.offer', category: 'admin',
+    label: 'A person was asked to sponsor an AI agent whose sponsor left, ' +
+           'or nobody could be' },
+  { action: 'agent.sponsor.answer', category: 'admin',
+    label: 'A person accepted or declined to sponsor an AI agent' },
   { action: 'agent.credential', category: 'admin',
     label: 'An AI agent\'s credential was issued, rotated or ' +
            'changed' },
@@ -1291,6 +1296,8 @@ const ACTIONS = [
     label: 'An agent delegation was suspended' },
   { action: 'delegation.resume', category: 'admin',
     label: 'An agent delegation was resumed' },
+  { action: 'delegation.sponsor', category: 'admin',
+    label: 'Another person became the sponsor of an agent delegation' },
   { action: 'delegation.revoke', category: 'admin',
     label: 'An agent delegation was revoked' },
   { action: 'agent.session.opened', category: 'admin',

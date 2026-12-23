@@ -86,7 +86,8 @@ const LIFETIME_MS = 90 * DAY_MS;
 const CHAIN_MAX = 64;
 
 /** Lifecycles that end a session for good. A pending agent has none. */
-const STOPPED = ['suspended', 'expired', 'revoked', 'terminated'];
+const STOPPED = ['suspended', 'quarantined', 'expired', 'revoked',
+  'terminated'];
 
 type Json = any;
 

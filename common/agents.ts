@@ -82,6 +82,7 @@ import DomainMap = require('./domain_map');
 import CommonProperties = require('./properties');
 import InstanceSlot = require('./instance_slot');
 import ModelTables = require('./model_tables');
+import governance = require('./agent_governance');
 
 type Json = any;
 
@@ -110,6 +111,8 @@ interface Held {
   capabilities: string[];
   operators: string[];
   approvalPolicy: string;
+  // `agent_governance.ts`'s members, kept together.
+  governance: ReturnType<typeof governance.none>;
 }
 
 interface TextOk {
@@ -226,8 +229,8 @@ const CREDENTIAL_ACTS = ['issueCredential', 'rotateCredential',
   'attestWorkload', 'resolveCredential'];
 
 const ACTIONS = ['create', 'update', 'activate', 'suspend', 'resume',
-  'restrict', 'expire', 'revoke', 'terminate',
-  'setApprovalPolicy'].concat(CREDENTIAL_ACTS);
+  'restrict', 'expire', 'revoke', 'terminate', 'quarantine', 'release',
+  'askSponsor', 'setApprovalPolicy'].concat(CREDENTIAL_ACTS);
 
 const KINDS = ['oauth-client', 'certificate', 'spiffe', 'workload'];
 // A credential whose subject means something only under its issuer.
@@ -236,7 +239,7 @@ const OUTSIDE = 'workload';
 const CERT_REF = /^certificate-sha256:[0-9a-f]{64}$/;
 
 const STATES = ['pending', 'active', 'suspended', 'restricted',
-  'expired', 'revoked', 'terminated'];
+  'quarantined', 'expired', 'revoked', 'terminated'];
 
 const UPDATABLE = ['pending', 'active', 'suspended', 'restricted'];
 
@@ -251,13 +254,21 @@ const NEXT: Record<string, Record<string, string>> = {
   pending: { activate: 'active', expire: 'expired', revoke: 'revoked',
     terminate: 'terminated' },
   active: { suspend: 'suspended', restrict: 'restricted',
-    revoke: 'revoked', expire: 'expired', terminate: 'terminated' },
+    quarantine: 'quarantined', revoke: 'revoked', expire: 'expired', terminate: 'terminated' },
   // Suspending again is how an act whose delegations could not all be
   // stored suspended (STS-AGENT-0373) is finished.
-  suspended: { suspend: 'suspended', resume: 'active', revoke: 'revoked',
-    expire: 'expired', terminate: 'terminated' },
-  restricted: { resume: 'active', revoke: 'revoked', expire: 'expired',
+  // Resume goes back to restricted where the agent was (`before()`).
+  suspended: { suspend: 'suspended', resume: 'active',
+    quarantine: 'quarantined', revoke: 'revoked', expire: 'expired',
     terminate: 'terminated' },
+  restricted: { suspend: 'suspended', resume: 'active',
+    quarantine: 'quarantined', revoke: 'revoked', expire: 'expired',
+    terminate: 'terminated' },
+  // Every act but the first is a way out, and an administrator's
+  // (`agent_governance.ts` `mayLift()`). It is left to suspended, so that
+  // somebody still decides to resume the agent.
+  quarantined: { quarantine: 'quarantined', release: 'suspended',
+    revoke: 'revoked', expire: 'expired', terminate: 'terminated' },
   revoked: { expire: 'expired', revoke: 'revoked',
     terminate: 'terminated' },
   terminated: { expire: 'expired', revoke: 'revoked',
@@ -272,6 +283,7 @@ const SIGNAL_OF: Record<string, string> = {
   active: 'agent-activated',
   suspended: 'agent-suspended',
   restricted: 'agent-restricted',
+  quarantined: 'agent-quarantined',
   expired: 'agent-expired',
   revoked: 'agent-revoked',
   terminated: 'agent-terminated'
@@ -286,14 +298,13 @@ const CONTROL = /[\u0000-\u001F\u007F]/;
 
 const MISSING_PERSON: Record<string, string> = {
   owner: 'Name an owner. The owner is a person.',
-  sponsor: 'Name a sponsor. The sponsor is a person.'
+  sponsor: 'Name a sponsor. The sponsor is one person.'
 };
 
 const NOT_PERSON: Record<string, string> = {
   owner: 'The owner is not a person, a group, or an application in ' +
     'this realm.',
-  sponsor: 'The sponsor is not a person, a group, or an application ' +
-    'in this realm.'
+  sponsor: 'The sponsor is one enabled person in this realm.'
 };
 
 const PERSON_CODE: Record<string, string> = {
@@ -307,6 +318,14 @@ const SELF_ADMIN =
 const NOT_ADMIN = 'An agent does not administer the register.';
 
 const NOT_OWNER = 'The agent\'s owner is not an active person.';
+
+const OPERATOR = 'An operator cannot change the owner, the deputy, the ' +
+  'sponsor, or the operators.';
+
+const NOT_SPONSORED = 'The sponsor is not an enabled person in this realm.';
+
+const QUARANTINED = 'The agent is in quarantine. Only an administrator can ' +
+  'change it or lift the quarantine.';
 
 const USABLE = 'The credential is usable as evidence. It confers no ' +
   'authority.';
@@ -703,6 +722,7 @@ class Agents {
     if (held.approvalPolicy) {
       attributes.stsAgentApprovalPolicy = [held.approvalPolicy];
     }
+    Object.assign(attributes, governance.attributesOf(held.governance));
     helpers.log.debug("Leaving Agents.attributesOf().");
     return attributes;
   }
@@ -725,25 +745,67 @@ class Agents {
    * The lifecycle a reader sees.
    *
    * Pending, active and restricted are expired once `expiresAt` is
-   * past. Suspended stays suspended, so a sponsor can resume it.
-   * Revoked, terminated and a stored expired stay what they are.
+   * past. Suspended stays suspended, so a sponsor can resume it, and
+   * quarantined stays quarantined. Revoked, terminated and a stored
+   * expired stay what they are. Before `validFrom`, active and restricted
+   * are pending. Nothing is stored by either.
    *
-   * @param lifecycle - the stored lifecycle
-   * @param expiresAt - the stored instant, or empty
+   * @param held - the agent, or the members of it that say this
    * @param now - the clock, in milliseconds
    * @returns the lifecycle a reader sees
    */
-  effective(lifecycle: string, expiresAt: string, now: number): string {
+  effective(held: Pick<Held, 'lifecycle' | 'expiresAt' | 'governance'>,
+      now: number): string {
     const { log } = this.deps;
     log.debug("Entering Agents.effective().");
-    let out = lifecycle;
-    if ((lifecycle === 'pending' || lifecycle === 'active' ||
-         lifecycle === 'restricted') &&
-        Agents.past(expiresAt, now)) {
-      out = 'expired';
+    let out = this.unexpired(held, now);
+    if ((out === 'active' || out === 'restricted') &&
+        governance.early(held.governance.validFrom, now)) {
+      out = 'pending';
     }
     log.debug("Leaving Agents.effective(). " + out);
     return out;
+  }
+
+  /**
+   * The stored lifecycle, or `expired` once the expiry is past. It is what
+   * a credential's own state follows: one recorded before the agent starts
+   * is there when it does, and is not usable until then.
+   *
+   * @param held - the agent, or the members of it that say this
+   * @param now - the clock, in milliseconds
+   * @returns the lifecycle
+   */
+  unexpired(held: Pick<Held, 'lifecycle' | 'expiresAt'>, now: number):
+      string {
+    const { log } = this.deps;
+    log.debug("Entering Agents.unexpired().");
+    const over = ['pending', 'active', 'restricted']
+      .indexOf(held.lifecycle) >= 0 && Agents.past(held.expiresAt, now);
+    log.debug("Leaving Agents.unexpired(). " + over);
+    return over ? 'expired' : held.lifecycle;
+  }
+
+  /**
+   * Whether an agent was restricted before it was stopped, so that resuming
+   * it does not give it back more than it had. A history that no longer
+   * says is read as restricted.
+   *
+   * @param raw - the stored change and its history
+   * @returns whether it was
+   */
+  static wasRestricted(raw: string): boolean {
+    helpers.log.debug("Entering Agents.wasRestricted().");
+    const stops = ['suspended', 'quarantined'];
+    const moves = Agents.historyOf(raw).filter((one) => !one.kind);
+    let at = moves.length - 1;
+    while (at > 0 && stops.indexOf(moves[at].from) >= 0) {
+      at -= 1;
+    }
+    const from = at >= 0 ? moves[at].from : '';
+    const yes = from === 'restricted' || stops.indexOf(from) >= 0;
+    helpers.log.debug("Leaving Agents.wasRestricted(). " + yes);
+    return yes;
   }
 
   /**
@@ -848,6 +910,56 @@ class Agents {
     }
     log.debug("Leaving Agents.ownerActive(). " + enabled);
     return enabled;
+  }
+
+  /**
+   * Whether somebody who may answer for the agent stands: its owner, or the
+   * deputy in their place.
+   *
+   * @param held - the agent
+   * @returns whether one does
+   */
+  private answered(held: Held): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.answered().");
+    const yes = this.ownerActive(held.owner) ||
+      !!governance.deputyActing(held);
+    log.debug("Leaving Agents.answered(). " + yes);
+    return yes;
+  }
+
+  /**
+   * Asks a person to become the sponsor (`agent_handover.ts`). Whoever may
+   * change the sponsor may ask; nothing changes until the person accepts.
+   *
+   * @param held - the agent
+   * @param form - the body: `sponsor`
+   * @param actor - the token's subject
+   * @returns the result
+   */
+  private askSponsor(held: Held, form: Json, actor: Actor): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.askSponsor().");
+    let refused: Json = null;
+    if (this.actorIsAgent(actor)) {
+      refused = this.refuse('STS-AGENT-0004', NOT_ADMIN);
+    } else if (held.lifecycle === 'quarantined') {
+      refused = this.refuse('STS-AGENT-0700', QUARANTINED);
+    } else if (UPDATABLE.indexOf(held.lifecycle) < 0) {
+      refused = this.refuse('STS-AGENT-0008',
+        'The agent is in a terminal state, so it cannot be changed ' +
+        'that way.');
+    } else if (this.operatorOnly(actor, held)) {
+      refused = this.refuse('STS-AGENT-0064', OPERATOR);
+    } else {
+      refused = require('./agent_handover').ask(held, form.sponsor,
+        actor.name);
+    }
+    log.debug("Leaving Agents.askSponsor(). " + !refused);
+    return refused || { ok: true,
+      message: 'The person was asked to sponsor the agent ' +
+        held.identifier + '.',
+      agent: this.viewOf(this.one(held.identifier) || held) };
   }
 
   /**
@@ -1099,7 +1211,7 @@ class Agents {
     const mine = function (dn: string): boolean {
       return keys.indexOf(ownership.dnKey(dn)) >= 0;
     };
-    const yes = !mine(held.owner) &&
+    const yes = !mine(held.owner) && !mine(governance.deputyActing(held)) &&
       (actor.steward === true || held.operators.some(mine));
     log.debug("Leaving Agents.operatorOnly(). " + yes);
     return yes;
@@ -1213,6 +1325,14 @@ class Agents {
       return { ok: false, result: refused };
     }
     const found = this.principal(text.trim());
+    // The one who is stored may be sent back: an update that does not change
+    // the sponsor is not the act that names one.
+    if (which === 'sponsor' && found.kind !== 'agent' &&
+        found.dn !== current && !governance.stands(found.dn)) {
+      const refused = this.refuse(code, NOT_PERSON[which]);
+      log.debug("Leaving Agents.namedPerson(). No enabled person.");
+      return { ok: false, result: refused };
+    }
     if (found.kind === 'agent') {
       const refused = this.refuse('STS-AGENT-0004', SELF_ADMIN);
       log.debug("Leaving Agents.namedPerson(). An agent.");
@@ -1401,6 +1521,8 @@ class Agents {
       return Agents.slotOf(DIGEST_SLOT, att.digest);
     })).concat(this.stewardsOf(held).map(function (dn: string): string {
       return Agents.slotOf(STEWARD_SLOT, dnKey(dn));
+    })).concat(governance.filedUnder(held).map(function (one): string {
+      return Agents.slotOf(one[0], one[1]);
     }));
     log.debug("Leaving Agents.recordedSlots(). " + slots.length);
     return { slots: slots };
@@ -1408,7 +1530,7 @@ class Agents {
 
   /**
    * Who may administer this agent besides an administrator: its owner and
-   * its operators.
+   * its operators. `ownership()` adds the deputy while the deputy acts.
    *
    * @param held - the agent
    * @returns their distinguished names
@@ -1434,7 +1556,8 @@ class Agents {
     const held = this.one(String(id || ''));
     log.debug("Leaving Agents.ownership(). " + !!held);
     return held ? { id: held.identifier, dn: held.dn,
-      owners: this.stewardsOf(held) } : null;
+      owners: this.stewardsOf(held).concat(
+        [governance.deputyActing(held)].filter(Boolean)) } : null;
   }
 
   /**
@@ -1448,7 +1571,9 @@ class Agents {
     const { log } = this.deps;
     log.debug("Entering Agents.ownsAny().");
     const yes = dns.some((dn) =>
-      this.holders(STEWARD_SLOT, dnKey(dn)).length > 0);
+      this.holders(STEWARD_SLOT, dnKey(dn)).length > 0 ||
+      this.holders('deputy', dnKey(dn)).some((held) =>
+        !!governance.deputyActing(held)));
     log.debug("Leaving Agents.ownsAny(). " + yes);
     return yes;
   }
@@ -1593,7 +1718,8 @@ class Agents {
         concept.capabilities.slice() : [],
       operators: Array.isArray(concept.operators) ?
         concept.operators.slice() : [],
-      approvalPolicy: String(concept.approvalPolicy || '')
+      approvalPolicy: String(concept.approvalPolicy || ''),
+      governance: governance.fromConcept(concept)
     };
     log.debug("Leaving Agents.heldOf(). " + held.identifier);
     return held;
@@ -1609,8 +1735,8 @@ class Agents {
     const { log } = this.deps;
     log.debug("Entering Agents.viewOf().");
     const now = Date.now();
-    const effective = this.effective(held.lifecycle, held.expiresAt, now);
-    const out = {
+    const effective = this.effective(held, now);
+    const out = Object.assign({
       id: held.identifier,
       dn: held.dn || null,
       displayName: held.displayName || null,
@@ -1629,7 +1755,7 @@ class Agents {
       capabilities: held.capabilities.slice(),
       operators: held.operators.slice(),
       approvalPolicy: held.approvalPolicy || null
-    };
+    }, governance.viewOf(held.governance));
     log.debug("Leaving Agents.viewOf().");
     return out;
   }
@@ -1689,7 +1815,7 @@ class Agents {
     const known = !life || STATES.indexOf(life) >= 0;
     const self = this;
     const matched = !known ? [] : all.filter(function (held: Held): boolean {
-      const seen = self.effective(held.lifecycle, held.expiresAt, now);
+      const seen = self.effective(held, now);
       if (life && seen !== life) {
         return false;
       }
@@ -1965,6 +2091,11 @@ class Agents {
       log.debug("Leaving Agents.perform(). Missing.");
       return refused;
     }
+    if (asked === 'askSponsor') {
+      const offered = this.askSponsor(held, form, actor);
+      log.debug("Leaving Agents.perform().");
+      return offered;
+    }
     if (asked === 'update') {
       const changed = this.update(held, form, actor);
       log.debug("Leaving Agents.perform(). Update.");
@@ -2000,6 +2131,8 @@ class Agents {
     if (actor.steward === true || this.actorIsAgent(actor)) {
       refused = this.refuse('STS-AGENT-0514',
         'Only a security administrator names an approval policy.');
+    } else if (held.lifecycle === 'quarantined') {
+      refused = this.refuse('STS-AGENT-0700', QUARANTINED);
     } else if (UPDATABLE.indexOf(held.lifecycle) < 0) {
       refused = this.refuse('STS-AGENT-0008',
         'The agent is in a terminal state, so it cannot be changed ' +
@@ -2148,6 +2281,14 @@ class Agents {
       log.debug("Leaving Agents.create(). Sponsor.");
       return sponsor.result;
     }
+    const governed = governance.take(form, governance.none(), owner.dn,
+      expiry.value);
+    if (!governed.ok) {
+      const refused = this.refuse(governed.person ? 'STS-AGENT-0701' :
+        'STS-AGENT-0007', governed.sentence);
+      log.debug("Leaving Agents.create(). Governance.");
+      return refused;
+    }
     if (!this.ownerActive(owner.dn)) {
       const refused = this.refuse('STS-AGENT-0063', NOT_OWNER);
       log.debug("Leaving Agents.create(). Owner inactive.");
@@ -2171,7 +2312,8 @@ class Agents {
       records: '',
       capabilities: caps.value.slice(),
       operators: operators.value.slice(),
-      approvalPolicy: ''
+      approvalPolicy: '',
+      governance: governed.value
     };
     if (Agents.present(form, 'approvalPolicy')) {
       const refused = this.refuse('STS-AGENT-0007',
@@ -2233,6 +2375,11 @@ class Agents {
     if (this.actorIsAgent(actor)) {
       const refused = this.refuse('STS-AGENT-0004', NOT_ADMIN);
       log.debug("Leaving Agents.update(). An agent.");
+      return refused;
+    }
+    if (held.lifecycle === 'quarantined') {
+      const refused = this.refuse('STS-AGENT-0700', QUARANTINED);
+      log.debug("Leaving Agents.update(). Quarantined.");
       return refused;
     }
     if (UPDATABLE.indexOf(held.lifecycle) < 0) {
@@ -2304,8 +2451,16 @@ class Agents {
       log.debug("Leaving Agents.update(). Sponsor.");
       return sponsor.result;
     }
+    const governed = governance.take(form, held.governance, owner.dn,
+      expiry.value);
+    if (!governed.ok) {
+      const refused = this.refuse(governed.person ? 'STS-AGENT-0701' :
+        'STS-AGENT-0007', governed.sentence);
+      log.debug("Leaving Agents.update(). Governance.");
+      return refused;
+    }
     if (owner.dn === held.owner && sponsor.dn === held.sponsor &&
-        !this.ownerActive(held.owner)) {
+        !this.answered(held)) {
       const refused = this.refuse('STS-AGENT-0063', NOT_OWNER);
       log.debug("Leaving Agents.update(). Owner inactive.");
       return refused;
@@ -2320,10 +2475,9 @@ class Agents {
       const operatorsChanged = operators.value.join('\n') !==
         held.operators.join('\n');
       if (owner.dn !== held.owner || sponsor.dn !== held.sponsor ||
-          operatorsChanged) {
-        const refused = this.refuse('STS-AGENT-0064',
-          'An operator cannot change the owner, the sponsor, or ' +
-          'the operators.');
+          operatorsChanged ||
+          governed.value.deputy !== held.governance.deputy) {
+        const refused = this.refuse('STS-AGENT-0064', OPERATOR);
         log.debug("Leaving Agents.update(). Operator.");
         return refused;
       }
@@ -2344,7 +2498,8 @@ class Agents {
       records: held.records,
       capabilities: caps.value.slice(),
       operators: operators.value.slice(),
-      approvalPolicy: held.approvalPolicy
+      approvalPolicy: held.approvalPolicy,
+      governance: governed.value
     };
     if (owner.dn !== held.owner) {
       next.lifecycleChange = Agents.appendHistory(
@@ -2357,6 +2512,7 @@ class Agents {
         });
     }
     if (sponsor.dn !== held.sponsor) {
+      next.governance = governance.withdrawn(next.governance);
       next.lifecycleChange = Agents.appendHistory(
         next.lifecycleChange, {
           kind: 'reassign-sponsor',
@@ -2390,11 +2546,18 @@ class Agents {
         'operators changed',
         { previous: held.operators, next: next.operators });
     }
+    if (next.governance.deputy !== held.governance.deputy) {
+      this.recordReassign('deputy', held.identifier, held.governance.deputy,
+        next.governance.deputy, actor.name);
+    }
     const changed = ['displayName', 'purpose', 'description', 'expiresAt',
       'capabilities'].filter(function (field): boolean {
         return String((next as Json)[field]) !==
           String((held as Json)[field]);
-      });
+      }).concat(['validFrom', 'autonomyLevel'].filter(function (field) {
+        return (next.governance as Json)[field] !==
+          (held.governance as Json)[field];
+      }));
     if (changed.length) {
       this.recorded('agent.update', held.identifier, actor.name,
         'changed ' + changed.join(', '), { changed: changed });
@@ -2438,10 +2601,18 @@ class Agents {
     const terminal = stored === 'revoked' || stored === 'terminated' ||
       stored === 'expired';
     const row = NEXT[stored] || {};
-    const target = row[action] || '';
+    const target = action === 'resume' && row[action] &&
+      (stored === 'suspended') && Agents.wasRestricted(held.lifecycleChange) ?
+      'restricted' : row[action] || '';
     const now = Date.now();
+    if (stored === 'quarantined' && action !== 'quarantine' &&
+        !governance.mayLift(actor)) {
+      const refused = this.refuse('STS-AGENT-0700', QUARANTINED);
+      log.debug("Leaving Agents.move(). Quarantined.");
+      return refused;
+    }
     if (action === 'resume' && (terminal ||
-        this.effective(stored, held.expiresAt, now) === 'expired')) {
+        this.effective(held, now) === 'expired')) {
       const refused = this.refuse('STS-AGENT-0008',
         'The agent is in a terminal state, so it cannot be changed ' +
         'that way.');
@@ -2455,11 +2626,17 @@ class Agents {
       log.debug("Leaving Agents.move(). Not allowed.");
       return refused;
     }
-    if (action !== 'revoke' && action !== 'terminate' &&
-        action !== 'suspend' &&
-        !this.ownerActive(held.owner)) {
+    if (['revoke', 'terminate', 'suspend', 'quarantine', 'release']
+      .indexOf(action) < 0 && !this.answered(held)) {
       const refused = this.refuse('STS-AGENT-0063', NOT_OWNER);
       log.debug("Leaving Agents.move(). Owner.");
+      return refused;
+    }
+    // Resuming what is only restricted gives it more, too.
+    if ((action === 'activate' || action === 'resume') &&
+        !governance.stands(held.sponsor)) {
+      const refused = this.refuse('STS-AGENT-0702', NOT_SPONSORED);
+      log.debug("Leaving Agents.move(). No sponsor.");
       return refused;
     }
     let reason = '';
@@ -2504,7 +2681,8 @@ class Agents {
       records: cascaded.records,
       capabilities: held.capabilities.slice(),
       operators: held.operators.slice(),
-      approvalPolicy: held.approvalPolicy
+      approvalPolicy: held.approvalPolicy,
+      governance: held.governance
     };
     if (!this.write(next)) {
       const refused = this.refuse('STS-AGENT-0006',
@@ -2516,7 +2694,8 @@ class Agents {
     // An expired agent's rows are stored suspended: a delegation has no
     // expired state of its own to store, and nothing resumes this agent.
     let complete = true;
-    if (action === 'suspend' || action === 'expire') {
+    if (action === 'suspend' || action === 'expire' ||
+        action === 'quarantine') {
       complete = this.suspendDelegations(next.identifier, actor.name);
     }
     if (action === 'revoke' || action === 'terminate') {
@@ -2528,6 +2707,7 @@ class Agents {
       this.noted(next.identifier, form, 'left');
     }
     if (target === 'suspended' || target === 'restricted' ||
+        target === 'quarantined' ||
         target === 'expired' || target === 'revoked' ||
         target === 'terminated') {
       complete = this.endSessions(next.dn || next.identifier, target) &&
@@ -2535,6 +2715,10 @@ class Agents {
     }
     this.told(SIGNAL_OF[target] || '', next.dn, reason,
       next.identifier);
+    if (target === 'quarantined' || stored === 'quarantined' ||
+        !actor.name) {
+      governance.tell(next, target, reason, actor.name);
+    }
     if (!complete) {
       // The agent IS stored and is issued nothing. The answer is not a
       // success, because a delegation may still be stored live.
@@ -2892,7 +3076,7 @@ class Agents {
       return [];
     }
     const now = Date.now();
-    const effective = this.effective(held.lifecycle, held.expiresAt, now);
+    const effective = this.effective(held, now);
     const out = bundle.credentials.map(function (cred: Cred): Json {
       return {
         id: cred.id,
@@ -3107,7 +3291,7 @@ class Agents {
     log.debug("Entering Agents.openForCredential().");
     const now = Date.now();
     const out = UPDATABLE.indexOf(held.lifecycle) >= 0 &&
-      this.effective(held.lifecycle, held.expiresAt, now) !== 'expired';
+      this.effective(held, now) !== 'expired';
     log.debug("Leaving Agents.openForCredential(). " + out);
     return out;
   }
@@ -3152,8 +3336,7 @@ class Agents {
   born(held: Held): string {
     const { log } = this.deps;
     log.debug("Entering Agents.born().");
-    const effective = this.effective(held.lifecycle, held.expiresAt,
-      Date.now());
+    const effective = this.unexpired(held, Date.now());
     const out = (effective === 'active' || effective === 'restricted') ?
       'active' : 'inactive';
     log.debug("Leaving Agents.born(). " + out);
@@ -3383,8 +3566,7 @@ class Agents {
     let to = '';
     let act = '';
     if (action === 'activateCredential') {
-      const effective = this.effective(held.lifecycle, held.expiresAt,
-        Date.now());
+      const effective = this.unexpired(held, Date.now());
       if (effective !== 'active' && effective !== 'restricted') {
         const refused = this.refuse('STS-AGENT-0015', NOT_ACTIVE);
         log.debug("Leaving Agents.moveCredential(). Agent.");
@@ -3812,8 +3994,7 @@ class Agents {
         return refused;
       }
     }
-    const effective = this.effective(held.lifecycle, held.expiresAt,
-      Date.now());
+    const effective = this.effective(held, Date.now());
     const usable = Agents.usable(status, effective);
     const out = {
       ok: true,
@@ -3859,6 +4040,11 @@ class Agents {
       log.debug("Leaving Agents.credentialAct(). Missing.");
       return refused;
     }
+    if (held.lifecycle === 'quarantined') {
+      const refused = this.refuse('STS-AGENT-0700', QUARANTINED);
+      log.debug("Leaving Agents.credentialAct(). Quarantined.");
+      return refused;
+    }
     if (!this.openForCredential(held)) {
       const refused = this.refuse('STS-AGENT-0008',
         'The agent is in a terminal state, so it cannot be changed ' +
@@ -3866,8 +4052,7 @@ class Agents {
       log.debug("Leaving Agents.credentialAct(). Terminal.");
       return refused;
     }
-    if (action !== 'attestWorkload' &&
-        !this.ownerActive(held.owner)) {
+    if (action !== 'attestWorkload' && !this.answered(held)) {
       const refused = this.refuse('STS-AGENT-0063', NOT_OWNER);
       log.debug("Leaving Agents.credentialAct(). Owner.");
       return refused;
@@ -4337,8 +4522,7 @@ class Agents {
       const id = identity.indexOf('agent:') === 0 ?
         identity.slice('agent:'.length) : '';
       const held = id ? this.one(id) : null;
-      out = held ? this.effective(held.lifecycle, held.expiresAt,
-        Date.now()) : 'missing';
+      out = held ? this.effective(held, Date.now()) : 'missing';
     }
     log.debug("Leaving Agents.lifecycleOf(). " + (out || 'No agent.'));
     return out;
@@ -4462,9 +4646,38 @@ class Agents {
       log.debug("Leaving Agents.delegate(). Not active.");
       return stopped;
     }
+    if (typeof form.sponsor === 'string' && form.sponsor.trim() &&
+        !governance.stands(form.sponsor)) {
+      const refused = this.refuse('STS-AGENT-0702', NOT_SPONSORED);
+      log.debug("Leaving Agents.delegate(). No sponsor.");
+      return refused;
+    }
     const granted = delegations.grant(form, by);
     log.debug("Leaving Agents.delegate().");
     return granted;
+  }
+
+  /**
+   * Resumes a delegation unless a party is an agent that may not hold one,
+   * or its sponsor is not an enabled person. Both doors resume one here.
+   *
+   * @param id - the relationship id
+   * @param by - `{ actor, through }`, who resumes it and by which door
+   * @returns the relationship, or a refusal
+   */
+  resumeDelegation(id: string, by?: Json): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.resumeDelegation().");
+    const delegations = require('./agent_delegations');
+    const read = delegations.read(id);
+    const row = read && read.ok === true ? read.relationship : null;
+    let refused = row ? this.partiesRefusal(row) : null;
+    if (row && !refused && !governance.stands(row.sponsor)) {
+      refused = this.refuse('STS-AGENT-0702', NOT_SPONSORED);
+    }
+    const out = refused || delegations.resume(id, by);
+    log.debug("Leaving Agents.resumeDelegation().");
+    return out;
   }
 
   /**
@@ -4552,7 +4765,7 @@ class Agents {
     let inactive = false;
     known.holders.forEach(function (held: Held): void {
       const bundle = Agents.bundle(held.records);
-      const effective = self.effective(held.lifecycle, held.expiresAt, now);
+      const effective = self.effective(held, now);
       (bundle ? bundle.credentials : []).forEach(function (
           cred: Cred): void {
         if (cred.kind !== 'oauth-client' ||
@@ -4689,7 +4902,8 @@ class Agents {
       return;
     }
     if (change && change.deleted) {
-      this.sponsorWent(dn, String(change.actor || ''));
+      this.sponsorWent(dn, String(change.actor || ''),
+        this.managersIn(change.before));
       log.debug("Leaving Agents.sponsorChanged(). Deleted.");
       return;
     }
@@ -4708,11 +4922,28 @@ class Agents {
       return;
     }
     if (before.length === 0 && after.length > 0) {
-      this.sponsorWent(dn, String(change.actor || ''));
+      this.sponsorWent(dn, String(change.actor || ''),
+        this.managersIn(change.after));
       log.debug("Leaving Agents.sponsorChanged(). Locked.");
       return;
     }
     log.debug("Leaving Agents.sponsorChanged(). Not a departure.");
+  }
+
+  // The `manager` values of a person's entry, as a write left or found it.
+  private managersIn(attributes: Json): string[] {
+    const { log } = this.deps;
+    log.debug("Entering Agents.managersIn().");
+    let out: string[] = [];
+    try {
+      out = require('./entry_observer').valuesIn(attributes || {}, 'manager');
+    } catch (e) {
+      // Nobody to ask, so the administrators are told.
+      log.debug("Caught in Agents.managersIn(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving Agents.managersIn(). " + out.length);
+    return out;
   }
 
   /**
@@ -4721,12 +4952,15 @@ class Agents {
    * that only names them as delegator is not one. Nothing is resumed.
    *
    * A person who was disabled or deleted, and a group or an application
-   * that was deleted: `ldap_server.js` says when.
+   * that was deleted: `ldap_server.js` says when. Then the agents they
+   * sponsor are suspended and somebody is asked to take over
+   * (`agent_handover.ts`).
    *
    * @param dn - the sponsor's distinguished name
    * @param by - who disabled or deleted them, when the caller knows
+   * @param managers - the `manager` values of their entry
    */
-  sponsorWent(dn: string, by?: string): void {
+  sponsorWent(dn: string, by?: string, managers: string[] = []): void {
     const { log } = this.deps;
     const self = this;
     log.debug("Entering Agents.sponsorWent().");
@@ -4755,6 +4989,7 @@ class Agents {
         ((e && (e as Error).message) || e));
       this.cascadeFailed('', 'suspended', dn, actor);
     }
+    require('./agent_handover').left(dn, managers, actor);
     log.debug("Leaving Agents.sponsorWent().");
   }
 
@@ -4805,7 +5040,8 @@ class Agents {
       if (answer && answer.ok === true &&
           answer.suspendAgent === true &&
           answer.type === 'runtime-compromise') {
-        this.suspendForCompromise(String(answer.subject || ''));
+        this.stop(String(answer.subject || ''), 'suspend',
+          'runtime-compromise');
       }
     } catch (e) {
       log.debug("Caught in Agents.signal(): " +
@@ -4815,51 +5051,37 @@ class Agents {
   }
 
   /**
-   * Suspends the agent a runtime-compromise event named.
+   * Stops an agent as this service's own act: a runtime-compromise event
+   * named it, its sponsor left, or a rule of its own was met.
    *
-   * The event is already queued. This does not emit
-   * runtime-compromise. The lifecycle suspend emits
-   * delegation-suspended, and that answer does not ask to suspend.
-   * An agent that is already suspended, revoked, terminated or
-   * expired is left, including one a reader already sees as
-   * expired, so the queued event is not failed. The actor is
-   * nobody: an empty name is not an agent and carries no
-   * administrator token, the same absence the sponsor path uses
-   * when it suspends a delegation. Suspending grants nothing and
-   * issues no token.
+   * An agent that is pending, or stopped at least as firmly already, is
+   * left as it is. The actor is nobody: an empty name is no agent and
+   * carries no administrator's rights. Stopping grants nothing and issues
+   * no token. For a compromise the event is queued already, and this emits
+   * no second one.
    *
-   * @param subject - the agent id the event named
+   * @param subject - the agent's id
+   * @param action - `suspend` or `quarantine`
+   * @param reason - why, for the history and the notice
+   * @returns the lifecycle act's answer, or null where nothing was done
    */
-  suspendForCompromise(subject: string): void {
+  stop(subject: string, action: string, reason: string): Json | null {
     const { log } = this.deps;
-    log.debug("Entering Agents.suspendForCompromise().");
+    log.debug("Entering Agents.stop(). " + action);
     const id = String(subject || '').trim();
     const held = id ? this.one(id) : null;
-    if (!held) {
-      log.debug("Leaving Agents.suspendForCompromise(). No agent.");
-      return;
+    const from = action === 'quarantine' ?
+      ['active', 'restricted', 'suspended'] : ['active', 'restricted'];
+    if (!held || from.indexOf(held.lifecycle) < 0 ||
+        this.unexpired(held, Date.now()) === 'expired') {
+      log.debug("Leaving Agents.stop(). Left as it is.");
+      return null;
     }
-    const seen = this.effective(held.lifecycle, held.expiresAt,
-      Date.now());
-    const left = held.lifecycle === 'suspended' ||
-      held.lifecycle === 'revoked' ||
-      held.lifecycle === 'terminated' ||
-      held.lifecycle === 'expired' ||
-      seen === 'expired';
-    if (left) {
-      log.debug("Leaving Agents.suspendForCompromise(). Left.");
-      return;
-    }
-    const actor: Actor = {
-      name: '',
-      kind: 'person',
-      sub: '',
-      clientId: '',
-      administrator: false
-    };
-    this.move(held, 'suspend', { reason: 'runtime-compromise' },
-      actor);
-    log.debug("Leaving Agents.suspendForCompromise().");
+    const actor: Actor = { name: '', kind: 'person', sub: '', clientId: '',
+      administrator: false };
+    const out = this.move(held, action, { reason: reason }, actor);
+    log.debug("Leaving Agents.stop().");
+    return out;
   }
 
   /**
@@ -4905,7 +5127,7 @@ class Agents {
       return { ok: false, result: refused };
     }
     const max = properties.AGENT_HISTORY_MAX;
-    if (action === 'suspend') {
+    if (action === 'suspend' || action === 'quarantine') {
       bundle.credentials.forEach(function (cred: Cred): void {
         if (cred.status === 'active') {
           Agents.shift(cred, 'suspended', 'suspend', actor, max);
@@ -4992,6 +5214,14 @@ export = {
   agentForOauthClient: slot.forward('agentForOauthClient'),
   sponsorChanged: slot.forward('sponsorChanged'),
   sponsorWent: slot.forward('sponsorWent'),
+  resumeDelegation: slot.forward('resumeDelegation'),
+  holders: slot.forward('holders'),
+  write: slot.forward('write'),
+  stop: slot.forward('stop'),
+  recordReassign: slot.forward('recordReassign'),
+  reassigned: (raw: string, kind: string, actor: string, from: string,
+      to: string): string => Agents.appendHistory(raw, { kind: kind,
+    at: new Date().toISOString(), actor: actor, from: from, to: to }),
   signal: slot.forward('signal'),
   SCHEMA: Agents.SCHEMA
 };
