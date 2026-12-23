@@ -70,3 +70,11 @@ portal**, at `/portal/agent-delegations`, and suspends, resumes and revokes
 what they granted; `portalPages.agentDelegations` hides the page. Every change
 of a delegation is a row of the audit log and an entry of its history. A token
 an agent is issued for a person names each agent of the delegation in `act`.
+
+**What an agent may do is decided by an XACML policy of the realm**,
+`agent-authorization`, on top of its delegation. An AuthZEN question about an
+agent reads the delegation, the session, the lifecycle, the host, the risk and
+the approval from this service's own records. An edit of the policy decides
+the next question, and a realm with none refuses its agents. Each decision is
+kept with its reason and the policy's revision, and read at
+`GET /admin-api/agent-decisions`.

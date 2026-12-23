@@ -21,10 +21,13 @@
 //   6. another realm's policy decides nothing here
 //   7. the attributes an administrator writes a rule on are all in the
 //      request, and a rule on each of them decides
+//   8. the ALFA example of `docs/v1.3.x/agents.md` imports and decides
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
 
+const fs = require('fs');
+const path = require('path');
 const world = require('./tools/agent_authz_world');
 
 const log = require('bunyan').createLogger({ name: 'agent_tool_policy',
@@ -206,6 +209,31 @@ function catalogue(t, k) {
   log.debug('Leaving catalogue().');
 }
 
+// The documentation's own text, so that a reader's copy works.
+function documented(t, k) {
+  log.debug('Entering documented().');
+  t.log.info('=== 8. the documented example ===');
+  const file = path.join(__dirname, '..', 'docs', 'v1.3.x', 'agents.md');
+  if (!fs.existsSync(file)) {
+    t.log.info('no docs in this image; nothing to hold');
+    log.debug('Leaving documented(). No docs.');
+    return;
+  }
+  const text = /```\n(namespace example \{[\s\S]*?)```/.exec(
+    fs.readFileSync(file, 'utf8'));
+  const done = require('../xacml/xacml_admin').policyAction(
+    { action: 'import-alfa', name: NAME, alfa: text ? text[1] : '' });
+  t.check(!!done && done.ok !== false, '8. it is imported',
+    JSON.stringify(done));
+  says(t, judge(k), 'STS-AGENT-0122', '8. the API it names is denied');
+  says(t, judge(k, { resource: 'https://other.example' }), '',
+    '8. another is permitted');
+  says(t, judge(k, { resource: 'https://other.example', risk: 'HIGH' }),
+    'STS-AGENT-0122', '8. and denied at HIGH');
+  world.editPolicy(k);
+  log.debug('Leaving documented().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
@@ -215,6 +243,7 @@ async function run(t) {
     unusable(t, k);
     absent(t, k);
     catalogue(t, k);
+    documented(t, k);
     t.log.info('=== 6. another realm ===');
     world.editPolicy(k, { deniedOperations: 'read' });
     await world.inRealm(k, 'atq', function () {
