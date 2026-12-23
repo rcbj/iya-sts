@@ -4405,7 +4405,14 @@ class Agents {
     const { log } = this.deps;
     log.debug("Entering Agents.evidenceOf().");
     const bundle = Agents.bundle(held.records);
-    const required = this.attestationRequired();
+    let required: boolean | Json = null;
+    try {
+      required = this.attestationRequired();
+    } catch (e) {
+      // Null below: what cannot be read is not the option being off.
+      log.debug("Caught in Agents.evidenceOf(): " +
+        ((e && (e as Error).message) || e));
+    }
     if (!bundle || typeof required !== 'boolean') {
       log.debug("Leaving Agents.evidenceOf(). Unreadable.");
       return null;

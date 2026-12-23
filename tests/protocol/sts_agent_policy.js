@@ -64,6 +64,8 @@ const DENIED = 'STS-AGENT-0122';
 const HELD = 'STS-AGENT-0223';
 const NO_OPERATIONS = 'STS-AGENT-0420';
 const BOTH = worlds.SCOPE + ' openid';
+// What UserInfo answers for: a token for another API is refused there.
+const OWN = BASE + '/resource';
 
 const job = kit.counter(log);
 
@@ -111,7 +113,7 @@ function doorsOf(w, agent, held, trust) {
     }],
     ['UserInfo', async function () {
       const r = await kit.call('GET', BASE + '/oauth2/userinfo', undefined,
-        { Authorization: 'Bearer ' + held.access });
+        { Authorization: 'Bearer ' + held.own });
       return r.status === HttpStatus.OK && !!r.json.sub;
     }],
     ['WS-Trust', trust]];
@@ -291,15 +293,19 @@ async function test() {
     })[0].id;
   await kit.delegate(BASE, w.dn, agent.urn, w.dn, { scopes: [worlds.SCOPE,
     'openid'], heldScopes: [worlds.SCOPE, 'openid'],
-    audiences: [w.audience], operations: ['read', 'list'] });
+    audiences: [w.audience, OWN], operations: ['read', 'list'] });
   const made = await w.exchange(agent.client, await w.signIn(BOTH), {
     scope: BOTH, requested_token_type: worlds.TYPE + 'refresh_token' });
   assert.ok(worlds.issued(made) && made.json.refresh_token,
             made.text.slice(0, 400));
+  const own = await w.exchange(agent.client, await w.signIn(BOTH), {
+    scope: 'openid', resource: OWN });
+  assert.ok(worlds.issued(own), own.text.slice(0, 400));
   const soapy = await trusted(w);
   soapy.delegation = (await kit.delegate(BASE, soapy.person,
     soapy.agent.urn, soapy.person, soapy.terms)).id;
   const doors = doorsOf(w, agent, { access: made.json.access_token,
+    own: own.json.access_token,
     refresh: made.json.refresh_token }, async function () {
     return (await soapy.ask()).given;
   });

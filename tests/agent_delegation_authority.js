@@ -542,7 +542,7 @@ function roleLost(t) {
     { scopes: [PAY], heldScopes: [PAY] }).ok,
     '8. a caller that says it is held does not bring it back');
   refused(t, grant(kin.a, kin.b, who.dn, { parent: kin.parent,
-    scopes: [PAY] }), HELD, '8. nor does a new child of that parent');
+    operations: ['run'], scopes: [PAY] }), HELD, '8. nor does a new child of that parent');
   t.equal(delegations.read(kin.parent).relationship.scopes.join(),
     [PAY, VIEW].join(), '8. the stored row is as it was granted');
   t.log.info('=== 10. what the other doors use ===');
@@ -719,7 +719,7 @@ function renewed(t, id, delegate, code) {
   log.debug('Entering renewed().');
   const ask = function (targetsNow) {
     const out = AgentRenewal.refusal({ relationshipId: id, agentId: delegate,
-      renews: { scopes: ['openid'], targets: targetsNow } }, ['none']);
+      renews: { scopes: [], targets: targetsNow } }, ['none']);
     return out ? out.code : null;
   };
   // Neither agent is registered, so a renewal that gets past the lists is
