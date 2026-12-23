@@ -40,6 +40,7 @@ type Object = Map<String, Json>;
 
 /// Runs `f` with a realm of the register ambient. `None` where there is no
 /// such realm.
+/// A hot path, so it carries no span (the logging rule's exemption).
 pub(crate) fn within<R>(
     registry: &RealmRegistry,
     id: &str,
@@ -51,6 +52,7 @@ pub(crate) fn within<R>(
     registry.get(id).map(|one| realm::run_sync(one, f))
 }
 
+/// A hot path, so it carries no span (the logging rule's exemption).
 pub(crate) fn no_realm(id: &str) -> Fault {
     Fault(format!("there is no realm \"{id}\""))
 }
@@ -163,6 +165,7 @@ impl Policies {
 }
 
 // A policy's entry under `ou=policies`, by its name.
+/// A hot path, so it carries no span (the logging rule's exemption).
 pub(crate) fn policy_entry<'t>(
     tree: &'t sts_directory::Directory,
     r: usize,

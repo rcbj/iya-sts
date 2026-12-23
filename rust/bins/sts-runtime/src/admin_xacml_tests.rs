@@ -12,6 +12,7 @@ use std::time::Duration;
 use axum::body::Body;
 use axum::http::Request;
 use serde_json::{json, Value as Json};
+use sts_core::errors::codes;
 use tower::ServiceExt as _;
 
 use super::first_start::tests::{product, started, Scratch};
@@ -347,14 +348,22 @@ async fn every_refusal_has_its_code_and_changes_nothing() {
     let stack = service(true).await;
     let before = get(&stack, "/policies").await["policies"].clone();
     for (action, body, code) in [
-        ("enable", json!({ "name": "nope" }), "STS-XACML-0033"),
-        ("set-root", json!({ "name": "nope" }), "STS-XACML-0033"),
-        ("delete", json!({ "name": "nope" }), "STS-XACML-0033"),
-        ("teleport", json!({}), "STS-XACML-0032"),
-        ("add-rule", json!({ "policy": "nope" }), "STS-XACML-0033"),
+        ("enable", json!({ "name": "nope" }), codes::STS_XACML_0033),
+        ("set-root", json!({ "name": "nope" }), codes::STS_XACML_0033),
+        ("delete", json!({ "name": "nope" }), codes::STS_XACML_0033),
+        ("teleport", json!({}), codes::STS_XACML_0032),
+        (
+            "add-rule",
+            json!({ "policy": "nope" }),
+            codes::STS_XACML_0033,
+        ),
     ] {
         let (status, coded, said) = act(&stack, action, body).await;
-        assert_eq!((status, coded.as_str()), (400, code), "{action}: {said}");
+        assert_eq!(
+            (status, coded.as_str()),
+            (400, code.as_str()),
+            "{action}: {said}"
+        );
         assert_eq!(said["ok"], false);
         assert!(!said.to_string().contains("STS-"), "{said}");
     }
@@ -363,6 +372,11 @@ async fn every_refusal_has_its_code_and_changes_nothing() {
     assert_eq!(act(&stack, "forget-pep", one).await.0, 404);
     assert_eq!(get(&stack, "/policies").await["policies"], before);
     stack.stop().await;
+}
+
+/// What a change takes to be numbered behind the answer.
+async fn a_moment(ms: u64) {
+    tokio::time::sleep(Duration::from_millis(ms)).await;
 }
 
 /// The repository's revision once everything in it is numbered, above
@@ -377,7 +391,7 @@ async fn numbered(stack: &Stack, known: u64) -> u64 {
         if is_whole && highest.flatten() == Some(revision) && revision > known {
             return revision;
         }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        a_moment(20).await;
     }
     panic!("a change was never numbered");
 }
@@ -391,7 +405,7 @@ async fn a_committed_change_is_numbered_and_the_number_only_rises() {
         act(&stack, "create-from-template", body).await;
         let second = numbered(&stack, first).await;
         // The stamp is no change of its own.
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        a_moment(300).await;
         assert_eq!(numbered(&stack, first).await, second);
         let body = json!({ "policy": "made", "path": "" });
         act(&stack, "add-rule", body).await;
