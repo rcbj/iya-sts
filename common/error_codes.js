@@ -26841,6 +26841,16 @@ const CODES = [
       'registered in the realm: a person, a group, an application or an ' +
       'agent that is not there (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0718',
+    summary: 'Recorded decisions about agents were removed before their ' +
+      'retention period ended, because the realm held as many as ' +
+      'agents.decisionsKept allows (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0719',
+    summary: 'Audit events were dropped before audit.retentionDays, because ' +
+      'the log is not stored in a database and held as many as ' +
+      'audit.maxEvents allows (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

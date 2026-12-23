@@ -497,9 +497,15 @@ The reason is for an administrator and is not in the answer.
 and `?session=` are the newest of one agent or one session. A decision holds
 the question, the facts, the policy with its revision and the digest of its
 text, and the reason. It does not change when the policy does. The
-`authzen.decision` row of the audit log has the same id. A decision is kept
-for 30 days, and a realm keeps its newest 10,000. A permit that cannot be
-recorded is answered as an error.
+`authzen.decision` row of the audit log has the same id. A permit
+that cannot be recorded is answered as an error.
+
+`agents.decisionRetentionDays` says how long a decision is kept: 30 days
+unless the realm changes it, and 184 covers any six months.
+`agents.decisionsKept` bounds how many the realm holds, 10,000 unless it is
+changed. When that removes one before its time, the audit log says so
+(`agent.decisions.dropped`) and `retention.droppedEarly` in the answer counts
+it. The audit log has a period of its own, `audit.retentionDays`.
 
 ## Agent hosts
 

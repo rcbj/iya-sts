@@ -21,11 +21,19 @@
 // realm's own policy is asked after the agent's and may refuse what this one
 // permitted.
 //
-// BOUNDED TWICE. A row is kept EXPLANATION_RETAIN_MS and a realm keeps
-// EXPLANATION_CAP of them; past the cap the oldest tenth goes at the next
-// write, so one agent asking without pause cannot fill the store, and costs
-// the other agents of its realm their oldest rows. The audit log is the
-// record that is kept longer. `sweep()` is the scheduler's.
+// BOUNDED TWICE. A row is kept `agents.decisionRetentionDays`, and a realm
+// keeps `agents.decisionsKept` of them: every process holds the rows in
+// memory, so there has to be a count. Past it the oldest tenth goes at the
+// next write, so one agent asking without pause cannot fill the store, and
+// costs the other agents of its realm their oldest rows.
+//
+// WHAT GOES EARLY IS SAID (section 23). A row the count removed before its
+// time leaves a gap in the evidence, so each removal is an audit row, a log
+// line, and a stored count that every answer carries. Two processes that
+// make room at once remove much the same rows and each writes its count;
+// `early()` counts such a pair once.
+//
+// `sweep()` is the scheduler's.
 //
 // It holds no token, no claim and no request property. The reason is for an
 // administrator and is not sent to the enforcement point.
@@ -35,11 +43,11 @@ import helpers = require('../common/helpers');
 import errorCodes = require('../common/error_codes');
 import stsCrypto = require('../common/crypto');
 import AgentStore = require('../common/agent_store');
+import audit = require('../common/audit');
+import config = require('../common/config');
 import XacmlProperties = require('./properties');
 
 type Json = any;
-
-const RETAIN_MS = XacmlProperties.EXPLANATION_RETAIN_MS;
 
 const NO_DECISION = 'No such decision.';
 
@@ -76,6 +84,8 @@ const JOB = 'agents.decisions-retention';
 
 const HOUR_MS = 60 * 60 * 1000;
 
+const DAY_MS = 24 * HOUR_MS;
+
 const ROWS = {
   persist: 'agents.explanations',
   // The key is a random UUID, so a deleted row is never written again.
@@ -91,12 +101,35 @@ const ROWS = {
 
 const sharedRows = AgentStore.shared<ExplanationRow>(ROWS);
 
+/** Decisions the count removed before their time: how many, from when. */
+interface DropRow {
+  id: string;
+  at: number;
+  from: number;
+  to: number;
+  count: number;
+  expiresAt: number;
+}
+
+const DROPS = {
+  persist: 'agents.explanationDrops',
+  tombstone: true,
+  expiresAt: function (row: DropRow): number {
+    return row.expiresAt;
+  }
+};
+
+const sharedDrops = AgentStore.shared<DropRow>(DROPS);
+
 interface ExplanationDeps {
   log: typeof helpers.log;
   errorCodes: { mark(target: object, code: string): object };
+  audit: { record(event: object): unknown };
   store: AgentStore<ExplanationRow>;
+  drops: AgentStore<DropRow>;
   now(): number;
-  cap: number;
+  cap(): number;
+  days(): number;
 }
 
 /**
@@ -105,6 +138,7 @@ interface ExplanationDeps {
 class AgentExplanations {
   /** The store's options, for a test that builds a store of its own. */
   static readonly ROWS = ROWS;
+  static readonly DROPS = DROPS;
 
   private readonly deps: ExplanationDeps;
 
@@ -116,9 +150,16 @@ class AgentExplanations {
     this.deps = Object.assign({
       log: helpers.log,
       errorCodes: errorCodes,
+      audit: audit,
       store: sharedRows,
+      drops: sharedDrops,
       now: Date.now,
-      cap: XacmlProperties.EXPLANATION_CAP
+      cap: function (): number {
+        return Number(config.value('agents.decisionsKept'));
+      },
+      days: function (): number {
+        return Number(config.value('agents.decisionRetentionDays'));
+      }
     }, deps || {});
     helpers.log.debug("Leaving AgentExplanations.constructor().");
   }
@@ -164,11 +205,11 @@ class AgentExplanations {
     const known = facts || {};
     const text = AgentExplanations.text;
     const at = this.deps.now();
-    if (store.size() >= this.deps.cap) {
+    if (store.size() >= this.deps.cap()) {
       this.evict();
     }
     store.put(id, {
-      id: id, at: at, expiresAt: at + RETAIN_MS,
+      id: id, at: at, expiresAt: at + this.deps.days() * DAY_MS,
       agentId: text(known.agentId).toLowerCase(),
       operation: text(known.operation), resource: text(known.resource),
       relationshipId: text(known.relationshipId),
@@ -190,7 +231,8 @@ class AgentExplanations {
   }
 
   /**
-   * Makes room: the oldest tenth of the realm's rows goes.
+   * Makes room: the oldest tenth of the realm's rows goes, and what went
+   * before its time is recorded.
    */
   private evict(): void {
     const { log, store } = this.deps;
@@ -198,11 +240,85 @@ class AgentExplanations {
     const rows = store.all().sort(function (a, b): number {
       return a.at - b.at;
     });
-    rows.slice(0, rows.length - Math.floor(this.deps.cap * 0.9))
-      .forEach(function (row): void {
-        store.remove(row.id);
-      });
+    const now = this.deps.now();
+    const gone = rows.slice(0, rows.length -
+      Math.floor(this.deps.cap() * 0.9));
+    gone.forEach(function (row): void {
+      store.remove(row.id);
+    });
+    const early = gone.filter(function (row): boolean {
+      return row.expiresAt > now;
+    });
+    if (early.length) {
+      this.tell(early, now);
+    }
     log.debug("Leaving AgentExplanations.evict().");
+  }
+
+  /**
+   * Records that rows went before their time.
+   *
+   * @param early - the rows, oldest first
+   * @param now - epoch milliseconds
+   */
+  private tell(early: ExplanationRow[], now: number): void {
+    const { log } = this.deps;
+    log.debug("Entering AgentExplanations.tell(). " + early.length);
+    const id = AgentExplanations.newId();
+    const from = early[0].at;
+    const to = early[early.length - 1].at;
+    this.deps.drops.put(id, { id: id, at: now, from: from, to: to,
+      count: early.length, expiresAt: now + this.deps.days() * DAY_MS });
+    const what = early.length + ' decisions about agents, recorded from ' +
+      new Date(from).toISOString() + ' to ' + new Date(to).toISOString() +
+      ', were removed before their retention period ended: the realm holds ' +
+      'agents.decisionsKept of them';
+    log.warn(errorCodes.tag('STS-AGENT-0718') + what + '.');
+    this.deps.audit.record({ category: 'admin',
+      action: 'agent.decisions.dropped', outcome: 'failure',
+      errorCode: 'STS-AGENT-0718', target: 'agent decisions',
+      protocol: 'Agents', channel: 'internal', summary: what,
+      detail: { removed: early.length, from: new Date(from).toISOString(),
+                to: new Date(to).toISOString() } });
+    log.debug("Leaving AgentExplanations.tell().");
+  }
+
+  /**
+   * How long decisions are kept, and what went before its time. Records
+   * that cover the same stretch of time are one removal that two processes
+   * made at once, and the larger count stands for it.
+   *
+   * @returns `{ days, kept, droppedEarly, droppedFrom, droppedTo }`
+   */
+  retention(): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentExplanations.retention().");
+    const now = this.deps.now();
+    const rows = this.deps.drops.all().filter(function (row): boolean {
+      return row.expiresAt > now;
+    }).sort(function (a, b): number {
+      return a.from - b.from || a.to - b.to;
+    });
+    let count = 0;
+    let held = 0;
+    let to = -Infinity;
+    rows.forEach(function (row): void {
+      if (row.from < to) {
+        held = Math.max(held, row.count);
+      } else {
+        count += held;
+        held = row.count;
+      }
+      to = Math.max(to, row.to);
+    });
+    const out: Json = { days: this.deps.days(), kept: this.deps.cap(),
+                        droppedEarly: count + held };
+    if (rows.length) {
+      out.droppedFrom = new Date(rows[0].from).toISOString();
+      out.droppedTo = new Date(to).toISOString();
+    }
+    log.debug("Leaving AgentExplanations.retention().");
+    return out;
   }
 
   /**
@@ -282,7 +398,7 @@ class AgentExplanations {
       return b.at - a.at || (a.id < b.id ? 1 : -1);
     });
     const self = this;
-    const out = { ok: true, total: rows.length,
+    const out = { ok: true, total: rows.length, retention: this.retention(),
       decisions: rows.slice(0, XacmlProperties.EXPLANATION_PAGE)
         .map(function (row) {
           return self.view(row);
@@ -305,6 +421,12 @@ class AgentExplanations {
     });
     dead.forEach(function (row): void {
       store.remove(row.id);
+    });
+    const drops = this.deps.drops;
+    drops.all().filter(function (row): boolean {
+      return row.expiresAt <= now;
+    }).forEach(function (row): void {
+      drops.remove(row.id);
     });
     log.debug("Leaving AgentExplanations.sweep(). " + dead.length);
     return dead.length;

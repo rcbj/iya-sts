@@ -461,7 +461,7 @@ const CELL_MINTED = [
   // cell permitted or refused an agent (#3028) is its own traffic.
   // A transaction waiting for approval names the people asked and a payee,
   // and is answered in the cell that asked.
-  'agents.explanations',
+  'agents.explanations', 'agents.explanationDrops',
   'agents.evidence', 'agents.hostSessions', 'agents.correlation',
   'agents.approvals', 'agents.standing',
   'acme.accountKeys', 'acme.accounts', 'acme.authorizations',

@@ -22016,6 +22016,18 @@ const SETTINGS = [
                  'store keeps at least the newest 1000 events and every event ' +
                  'of the last thirty days in each realm.' },
 
+  { key: 'audit.retentionDays', group: 'Audit log',
+    label: 'Keep every event for (days)',
+    env: 'AUDIT_RETENTION_DAYS', type: 'int', dflt: 0, min: 0, max: 3650,
+    runtime: true,
+    description: 'Every audit event of the realm is kept at least this long ' +
+                 'in the database, whatever audit.maxEvents says; 184 ' +
+                 'covers any six months. 0, the default, leaves it to that ' +
+                 'count. Each realm sets its own. The page still shows the ' +
+                 'newest audit.maxEvents. Where the log is not stored in a ' +
+                 'database the count decides, and the events it drops ' +
+                 'before their time are counted and shown.' },
+
   { key: 'audit.protocolCalls', group: 'Audit log',
     label: 'Record protocol endpoint calls',
     env: 'AUDIT_PROTOCOL_CALLS', type: 'bool', dflt: true, runtime: true,
@@ -26684,6 +26696,23 @@ const SETTINGS = [
                  'resource that is one of these, or begins with one. One ' +
                  'with a comma in it cannot be written here; put it on the ' +
                  'agent. Only a Security Administrator may change it.' },
+  { key: 'agents.decisionRetentionDays', group: 'Agents',
+    label: 'Keep decisions about agents (days)',
+    env: 'STS_AGENTS_DECISION_RETENTION_DAYS', type: 'int',
+    dflt: 30, min: 1, max: 3650, runtime: true,
+    description: 'How long the record of why an agent was permitted or ' +
+                 'refused is kept. 184 covers any six months. A record ' +
+                 'keeps the period that was set when it was written. ' +
+                 'agents.decisionsKept bounds how many there are, and what ' +
+                 'that removes earlier is counted, audited and shown with ' +
+                 'the decisions.' },
+  { key: 'agents.decisionsKept', group: 'Agents',
+    label: 'Most decisions about agents kept',
+    env: 'STS_AGENTS_DECISIONS_KEPT', type: 'int',
+    dflt: 10000, min: 1000, max: 200000, runtime: true,
+    description: 'How many of those records the realm holds. Every process ' +
+                 'holds them in memory, about one kilobyte each. Past it ' +
+                 'the oldest tenth is removed.' },
   { key: 'agents.approvalLifetimeS', group: 'Agents',
     label: 'Approval request lifetime (seconds)',
     env: 'STS_AGENTS_APPROVAL_LIFETIME_S', type: 'int',
