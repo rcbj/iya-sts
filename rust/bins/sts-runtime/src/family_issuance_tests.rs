@@ -333,3 +333,16 @@ fn a_slot_nobody_filled_lets_nobody_in() {
     let answer = slot.check(&json!({ "application": APP }));
     assert_eq!(answer["allowed"], false);
 }
+
+#[test]
+fn a_question_about_nothing_the_gate_knows_is_refused() {
+    for kind in ["saml-assertion", ""] {
+        let asked = json!({ "application": APP, "kind": kind });
+        let refused = refused_kind(&asked).expect("refused");
+        assert!(!refused.allowed);
+        assert_eq!(refused.code, Some(codes::STS_XACML_0183));
+    }
+    for kind in KINDS {
+        assert!(refused_kind(&json!({ "kind": kind })).is_none());
+    }
+}

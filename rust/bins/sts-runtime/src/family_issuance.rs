@@ -34,7 +34,7 @@ use sts_pdp::answer::Answer;
 use sts_pdp::eligibility::{self, EligibleRoles, RoleEligibility, RoleRow};
 use sts_pdp::issuance::{
     Condition, ConditionalAccess, HeldToken, IssuanceFacts, IssuanceGate,
-    Known, SignIn,
+    Known, SignIn, KINDS,
 };
 use sts_pdp::ports::{Asked, Fault, SignInFacts};
 use sts_pdp::role_pep::RolePep;
@@ -517,6 +517,9 @@ impl Issuance {
     /// `gate.check(asked)`, `asked` as Node's callers write it.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn check(&self, asked: &Json) -> Answer {
+        if let Some(refused) = refused_kind(asked) {
+            return refused;
+        }
         if let Some(refused) = self.refused_on_risk(asked) {
             return refused;
         }
@@ -528,6 +531,27 @@ impl Issuance {
     pub fn role_choice_owed(&self, session: &Json, application: &str) -> bool {
         role_choice_owed(&self.eligibility, session, application)
     }
+}
+
+// A question about nothing the gate knows. How a person signed in is asked
+// only about the kinds a browser is given, so a name no rule is written for
+// would pass every one of those rules.
+fn refused_kind(asked: &Json) -> Option<Answer> {
+    let kind = text(&asked["kind"]);
+    if KINDS.contains(&kind) {
+        return None;
+    }
+    tracing::error!(
+        "{}issuance: \"{kind}\" is nothing the issuance gate knows, so it is \
+         refused for \"{}\".",
+        tag(codes::STS_XACML_0183),
+        text(&asked["application"]),
+    );
+    Some(Answer::refused(
+        "Indeterminate",
+        Sentence::say("refusals.policy.noIssuanceDecision"),
+        Some(codes::STS_XACML_0183),
+    ))
 }
 
 /// `authn.roleChoiceOwed(session, application)`: whether the person has
