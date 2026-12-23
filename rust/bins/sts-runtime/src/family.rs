@@ -117,6 +117,8 @@ pub struct FamilyDeps {
     pub policies: Arc<crate::family_kerberos::policy::Policies>,
     /// The claims one node of the cluster at a time may hold.
     pub claims: Arc<dyn sts_cluster::scheduler::Claims>,
+    /// What runs a job by hand.
+    pub scheduler: Arc<sts_cluster::scheduler::Scheduler>,
     pub oauth: Arc<crate::oauth::OAuthStack>,
     pub sessions: Arc<sts_authn::Sessions>,
     /// The sign-in screen's logic, for a door that answers one.
@@ -338,7 +340,14 @@ pub struct Shared {
     pub(crate) registers: Registers,
     pub access: crate::family_gate::Access,
     pub names: Names,
+    /// What this realm says of itself as an OpenID4VP Verifier, which its
+    /// Entity Configuration carries: made by one family, asked by another.
+    pub verifier: std::sync::OnceLock<VerifierMetadata>,
 }
+
+/// `federationVerifierMetadata()` of the ambient realm at a base URL.
+pub type VerifierMetadata =
+    Box<dyn Fn(&str) -> Option<serde_json::Value> + Send + Sync>;
 
 impl Shared {
     #[tracing::instrument(level = "debug", skip_all)]
@@ -362,6 +371,7 @@ impl Shared {
             registers,
             access,
             names: Names::default(),
+            verifier: std::sync::OnceLock::new(),
         })
     }
 
@@ -441,6 +451,7 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_ssf::Ssf::family(shared.clone()),
         crate::family_spiffe::Spiffe::new(shared.clone()),
         crate::family_kerberos::KerberosFamily::declare(shared.clone())?,
+        crate::family_oidfed::Oidfed::family(shared.clone()),
         crate::family_oid4vc::Vc::family(shared),
     ]))
 }

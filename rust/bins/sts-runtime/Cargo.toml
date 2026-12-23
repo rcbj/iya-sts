@@ -49,6 +49,7 @@ sts-kerberos.workspace = true
 sts-policy.workspace = true
 sts-scim.workspace = true
 sts-oid4vc.workspace = true
+sts-oidfed.workspace = true
 serde.workspace = true
 sts-ssf.workspace = true
 sts-mail.workspace = true

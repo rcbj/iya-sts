@@ -41,7 +41,8 @@ use sts_trust::rules::Rules;
 
 use crate::admin_families::views::with_protocol_endpoints;
 use crate::family::{Family, Opened, Shared};
-use keys::{Keys, RealmJose};
+use keys::Keys;
+pub(crate) use keys::RealmJose;
 pub use stores::SelectedClaims;
 use stores::{Once, Stores};
 
@@ -187,7 +188,7 @@ impl Vc {
             authority: OnceLock::new(),
             certifying: Arc::default(),
         });
-        Arc::new(Vc {
+        let vc = Arc::new(Vc {
             stores: Arc::new(stores),
             keys,
             once: Once(d.claims.clone()),
@@ -203,8 +204,18 @@ impl Vc {
                 d.mode.clone(),
                 d.registry.clone(),
             )),
-            shared,
-        })
+            shared: shared.clone(),
+        });
+        let verifier = Arc::downgrade(&vc);
+        let told = move |base: &str| {
+            verifier
+                .upgrade()
+                .and_then(|vc| vc.federation_metadata(base))
+        };
+        if shared.verifier.set(Box::new(told)).is_err() {
+            tracing::debug!("oid4vp: the verifier's metadata is offered.");
+        }
+        vc
     }
 
     #[tracing::instrument(level = "debug", skip_all)]

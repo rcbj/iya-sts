@@ -1,0 +1,151 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Two nodes of one federation entity, on the PostgreSQL store that
+//! `STS_TEST_OIDFED_DATABASE_URL` names: a database of these tests' own,
+//! built from `postgres/schema.sql`, because a store opens only for the
+//! key-encryption key it was sealed under. Unset, the test says so and
+//! checks nothing.
+
+use std::time::Duration;
+
+use super::*;
+
+fn node(name: &str, url: &str, kek: &str, units: bool) -> Json {
+    let mut out = plain(units);
+    out["persistence"]["mode"] = json!("postgres");
+    out["persistence"]["databaseUrl"] = json!(url);
+    out["persistence"]["databaseTlsRejectUnauthorized"] = json!(false);
+    out["cluster"] = json!({ "mode": "active-active", "nodeName": name });
+    out["keys"] = json!({ "source": "persisted", "kekProvider": "file",
+                          "kekFile": kek });
+    out
+}
+
+/// Asks until it is so, for as long as a node may be behind another.
+async fn soon<F: std::future::Future<Output = bool>>(
+    what: &str,
+    so: impl Fn() -> F,
+) {
+    let until = async {
+        while !so().await {
+            pause(50).await;
+        }
+    };
+    let done = tokio::time::timeout(Duration::from_secs(20), until).await;
+    assert!(done.is_ok(), "{what}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn two_nodes_are_one_entity() {
+    for units in [false, true] {
+        one_entity_on_two_nodes(units).await;
+    }
+}
+
+async fn one_entity_on_two_nodes(units: bool) {
+    let Ok(url) = std::env::var("STS_TEST_OIDFED_DATABASE_URL") else {
+        eprintln!("STS_TEST_OIDFED_DATABASE_URL is not set: not checked");
+        return;
+    };
+    let run = sts_crypto::random::random_uuid().unwrap();
+    // A realm of this run's own: the store keeps the last one's.
+    let id = format!("r{}", &run.replace('-', "")[..12]);
+    let kek = std::env::temp_dir().join(format!("sts-oidfed-kek-{run}"));
+    std::fs::write(&kek, "00".repeat(32)).unwrap();
+    let path = kek.to_str().unwrap();
+    let one = Service::start(node("one", &url, path, units)).await;
+    one.realm(&id, json!({}));
+    let kept = &one.stack.persistence;
+    kept.directory_through(kept.generation()).await;
+    let two = Service::start(node("two", &url, path, units)).await;
+    let at = format!("/realm/{id}");
+    let me = format!("{ROOT}{at}");
+    soon("the other node has the realm", || async {
+        let path = format!("{at}/.well-known/openid-federation");
+        two.stack.registry.get(&id).is_some()
+            && two.get(&path, &[]).await.status == 200
+    })
+    .await;
+
+    // The realm's first key was asked for at both at once.
+    let id2 = format!("s{}", &id[1..]);
+    one.realm(&id2, json!({}));
+    kept.directory_through(kept.generation()).await;
+    soon("the other node has the second realm", || async {
+        two.stack.registry.get(&id2).is_some()
+    })
+    .await;
+    let own = format!("/realm/{id2}/.well-known/openid-federation");
+    let all = tokio::join!(
+        one.get(&own, &[]),
+        two.get(&own, &[]),
+        one.get(&own, &[]),
+        two.get(&own, &[]),
+    );
+    let keys: Vec<Json> = [all.0, all.1, all.2, all.3]
+        .iter()
+        .map(|said| said.signed(STATEMENT)["jwks"].clone())
+        .collect();
+    assert!(keys.iter().all(|one| one == &keys[0]), "{keys:?}");
+
+    // What one node resolved is no answer once the other one's act has
+    // changed what it rests on.
+    let sub = [("sub", me.as_str()), ("trust_anchor", ROOT)];
+    let said = two.get("/oidfed/resolve", &sub).await;
+    said.signed("resolve-response+jwt");
+    let asked = json!({ "entityId": me, "reason": "a test" });
+    one.done("", "suspend-subordinate", asked.clone()).await;
+    soon("the other node trusts it no more", || async {
+        two.get("/oidfed/resolve", &sub).await.status >= 400
+    })
+    .await;
+    two.done("", "reinstate-subordinate", asked).await;
+    soon("and trusts it again", || async {
+        one.get("/oidfed/resolve", &sub).await.status == 200
+    })
+    .await;
+
+    // Acts at both at once: all of them are kept.
+    let name = |n: usize| format!("https://{id}-{n}.example");
+    let party = Party::new(RP);
+    let add = |n: usize| {
+        let node = if n % 2 == 0 { &one } else { &two };
+        let asked = json!({ "entityId": name(n), "jwks": party.jwks(),
+                            "entityTypes": "openid_relying_party" });
+        async move { node.done("", "add-subordinate", asked).await }
+    };
+    tokio::join!(add(0), add(1), add(2), add(3), add(4), add(5),);
+    for node in [&one, &two] {
+        soon("every act is kept", || async {
+            let listed = node.get("/oidfed/list", &[]).await.text;
+            (0..6).all(|n| listed.contains(&name(n)))
+        })
+        .await;
+    }
+
+    // One registration, asked for at both at once.
+    let rp = Party::new(&name(9));
+    let chain = one.vouched(&rp).await;
+    soon("the other node has the client's authority", || async {
+        let asked = [("sub", rp.id.as_str())];
+        two.get("/oidfed/fetch", &asked).await.status == 200
+    })
+    .await;
+    let ask = |node| {
+        let object = rp.request_object(ROOT, chain.clone(), json!({}));
+        let rp = &rp;
+        async move {
+            let node: &Service = node;
+            let asked = [("client_id", rp.id.as_str()), ("request", &object)];
+            node.get("/oauth2/authorize", &asked).await
+        }
+    };
+    let (a, b) = tokio::join!(ask(&one), ask(&two));
+    for said in [a, b] {
+        assert!((302..=303).contains(&said.status), "{}", said.text);
+    }
+    one.stop().await;
+    two.stop().await;
+    std::fs::remove_file(kek).unwrap();
+}

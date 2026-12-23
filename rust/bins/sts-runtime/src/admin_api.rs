@@ -2941,15 +2941,55 @@ impl AdminStack {
                 async move {
                     let one = serial.lock_owned().await;
                     dir.reload();
-                    let response = next.run(request).await;
-                    dir.write_back();
-                    // To the unit's end: the copy shows what the request
-                    // wrote, and the next one may read it once that is
-                    // committed or put back.
-                    sts_core::unit::hold(one);
-                    response
+                    let turn = Turn {
+                        dir: dir.clone(),
+                        one: std::sync::Mutex::new(Some(one)),
+                    };
+                    TURN.scope(turn, async {
+                        let response = next.run(request).await;
+                        // To the unit's end: the copy shows what the request
+                        // wrote, and the next one may read it once that is
+                        // committed or put back.
+                        if let Some(one) = end_turn() {
+                            sts_core::unit::hold(one);
+                        }
+                        response
+                    })
+                    .await
                 }
             },
         ))
     }
+}
+
+/// A management request's turn at the registers' copy.
+struct Turn {
+    dir: Arc<LiveDir>,
+    one: std::sync::Mutex<Option<tokio::sync::OwnedMutexGuard<()>>>,
+}
+
+tokio::task_local! {
+    static TURN: Turn;
+}
+
+/// Puts back what the request wrote to the copy; what kept others from it,
+/// unless that was given up already.
+fn end_turn() -> Option<tokio::sync::OwnedMutexGuard<()>> {
+    let ended = TURN.try_with(|turn| {
+        let mut one = turn
+            .one
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let one = one.take()?;
+        turn.dir.write_back();
+        Some(one)
+    });
+    ended.ok().flatten()
+}
+
+/// Gives up this management request's turn before it waits for somebody
+/// else's answer. It may not touch the registers' copy afterwards.
+#[tracing::instrument(level = "debug")]
+pub(crate) fn leave_turn() {
+    drop(end_turn());
 }
