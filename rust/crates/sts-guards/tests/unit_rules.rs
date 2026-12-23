@@ -173,6 +173,10 @@ const JOBS: &[(&str, &str)] = &[
 /// be made there.
 const OUTBOUND: &[(&str, &str)] = &[
     (
+        "bins/sts-runtime/src/outbound/mod.rs|dial",
+        "the caller says what it does there, and a change is held back",
+    ),
+    (
         "crates/sts-audit/src/export/transport.rs|open",
         "the export job, of rows in the log already",
     ),
