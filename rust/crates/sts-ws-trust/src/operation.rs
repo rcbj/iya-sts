@@ -466,18 +466,29 @@ impl Exchange<'_> {
             records.push(Record::Act(act));
             read.refuse(refusal)
         })?;
-        records.push(Record::Authenticated {
-            name: whom.subject.clone(),
-            is_client: false,
-            method: "OnBehalfOf / ActAs (delegated)".to_string(),
-            note: "The requester named this subject; the subject presented \
+        self.met(
+            Record::Authenticated {
+                name: whom.subject.clone(),
+                is_client: false,
+                method: "OnBehalfOf / ActAs (delegated)".to_string(),
+                note:
+                    "The requester named this subject; the subject presented \
                    nothing. The delegation policy allowed the requester to \
                    act for them, or — in development — said it would have \
                    refused and was not enforced (#108, #186)."
-                .to_string(),
-            application: audience.to_string(),
-        });
+                        .to_string(),
+                application: audience.to_string(),
+            },
+            records,
+        );
         Ok(allowed)
+    }
+
+    /// Somebody was met, which the directory is told before it is asked for
+    /// their subject.
+    fn met(&self, record: Record, records: &mut Vec<Record>) {
+        self.service.directory.met(&record);
+        records.push(record);
     }
 
     fn mint(&self) -> Mint<'_> {
@@ -569,13 +580,16 @@ impl Exchange<'_> {
             not.refusal
         })?;
         if let Some(who) = &who {
-            records.push(Record::Authenticated {
-                name: who.subject.clone(),
-                is_client: who.is_client,
-                method: who.method.clone(),
-                note: who.note.clone(),
-                application,
-            });
+            self.met(
+                Record::Authenticated {
+                    name: who.subject.clone(),
+                    is_client: who.is_client,
+                    method: who.method.clone(),
+                    note: who.note.clone(),
+                    application,
+                },
+                records,
+            );
         }
         Ok(who)
     }

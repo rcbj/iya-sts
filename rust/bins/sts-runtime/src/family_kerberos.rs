@@ -28,6 +28,7 @@ mod realm;
 pub(crate) mod register;
 mod sockets;
 mod spnego;
+pub(crate) mod tokens;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -508,7 +509,7 @@ impl KerberosFamily {
     async fn ask(self: &Arc<Self>, message: &[u8], ask: Ask) -> Reply {
         let id = ambient::current_id();
         let ctx = match ask {
-            Ask::Answer { .. } => self.prepare(&id).await,
+            Ask::Answer { .. } | Ask::Look(_) => self.prepare(&id).await,
             _ => self.principals.contexts.of(&id),
         };
         let p = &self.shared.deps;
@@ -520,7 +521,7 @@ impl KerberosFamily {
             .map(|r| p.registry.base_dn_of(&r))
             .unwrap_or_default();
         // An answer that opens nothing needs no trust's keys and no krbtgt.
-        let opens = matches!(ask, Ask::Answer { .. });
+        let opens = matches!(ask, Ask::Answer { .. } | Ask::Look(_));
         let stored = StoredTrusts {
             directory: p.live.clone(),
             persistence: p.persistence.clone(),
@@ -588,6 +589,14 @@ impl KerberosFamily {
             Ask::Answer { pinned } => kdc.handle_message(message, pinned).await,
             Ask::NotCompleted(code) => kdc.not_completed(message, code),
             Ask::TooBig(length) => kdc.too_big_for_udp(length),
+            Ask::Look(look) => {
+                look(&kdc);
+                Reply {
+                    bytes: Vec::new(),
+                    refusal: None,
+                    generic: false,
+                }
+            }
         }
     }
 
@@ -701,11 +710,15 @@ fn said(status: StatusCode, body: String, code: ErrorCode) -> Response {
 }
 
 /// What one KDC is asked.
-#[derive(Clone, Copy)]
 enum Ask {
-    Answer { pinned: bool },
+    Answer {
+        pinned: bool,
+    },
     NotCompleted(ErrorCode),
     TooBig(usize),
+    /// Something other than a message: what it finds, it keeps itself, and
+    /// the reply is empty.
+    Look(Box<dyn FnOnce(&Kdc<'_>) + Send>),
 }
 
 fn seed_service(view: &View, identifier: &str, fields: &[(&str, Json)]) {
