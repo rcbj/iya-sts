@@ -346,22 +346,27 @@ impl Register {
         out
     }
 
-    // `cacheRegistry.makeRoom()`: the oldest go until one more fits.
+    // `cacheRegistry.makeRoom()`: the oldest go until no more than the most
+    // are left. Once the unit is kept: events that come together would each
+    // let go of the same oldest rows, and all but one would be refused.
     fn make_room(&self) {
         let most = self.settings.value_of("devices.eventsKept").as_int();
         let most = usize::try_from(most).unwrap_or(1).max(1);
-        let held = self.events.len();
-        if held < most {
-            return;
-        }
-        let mut all = self.events.entries();
-        all.sort_by(|(_, a), (_, b)| {
-            let at = |row: &Json| row["at"].as_f64().unwrap_or(0.0);
-            at(a).total_cmp(&at(b))
+        let events = self.events.clone();
+        unit::after_commit(move || {
+            let events = events.in_realm(&realm::current_id());
+            if events.len() <= most {
+                return;
+            }
+            let mut all = events.entries();
+            all.sort_by(|(_, a), (_, b)| {
+                let at = |row: &Json| row["at"].as_f64().unwrap_or(0.0);
+                at(a).total_cmp(&at(b))
+            });
+            for (key, _) in all.iter().take(all.len() - most) {
+                events.delete(key);
+            }
         });
-        for (key, _) in all.iter().take(held + 1 - most) {
-            self.events.delete(key);
-        }
     }
 
     fn certificate_revoked(
@@ -497,9 +502,9 @@ impl Register {
 
 impl Follower for Register {
     fn event(&self, row: &Json) {
-        self.make_room();
         let key = random::or_stop(random::random_uuid());
         self.events.set(&key, row.clone());
+        self.make_room();
     }
 
     fn audit(&self, row: &Json) {

@@ -12,6 +12,8 @@
 //! where somebody wrote to the realm meanwhile, and a session is not ended
 //! nor a receiver told for an act that was not kept.
 
+#![forbid(unsafe_code)]
+
 pub mod admin;
 pub mod follow;
 pub mod index;
