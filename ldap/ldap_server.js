@@ -3326,10 +3326,35 @@ const subtreeClocks = realms.keyed(function () {
   return { everywhere: 0, containers: new Map(), listings: new Map() };
 });
 
+// THE CREDENTIALS UNDER `ou=agents` (#3028): which agent entry records a
+// credential reference, for `agentEntriesBySlot()`. Declared here because
+// `touchDirectory()` marks it and runs while this file is still loading.
+// `all` until the first lookup and after a write that did not say where;
+// `dirty` holds the entries written since the last lookup, and only those
+// are read again. `bySlot` maps a reference to entry keys, `byKey` an entry
+// to its references, `unreadable` an entry to the text nothing could parse.
+const agentIndexes = realms.keyed(function () {
+  return { container: '', all: true, dirty: new Set(), builds: 0,
+           bySlot: new Map(), byKey: new Map(), unreadable: new Map() };
+});
+
+const agentIndexCount = cacheRegistry.counter('ldap.agent-index');
+
+// An entry under `ou=agents` was written, replaced or removed, here or by
+// another process whose change this one applied.
+function noteAgentIndexTouched(key) {
+  log.debug("Entering noteAgentIndexTouched().");
+  if (key.indexOf(',ou=agents,') >= 0) {
+    agentIndexes().dirty.add(key);
+  }
+  log.debug("Leaving noteAgentIndexTouched().");
+}
+
 function noteWriteUnder(dn) {
   log.debug("Entering noteWriteUnder().");
   const clock = subtreeClocks();
   let key = normalizeDn(dn);
+  noteAgentIndexTouched(key);
   let comma = key.indexOf(',');
   while (comma >= 0) {
     key = key.slice(comma + 1);
@@ -3345,6 +3370,7 @@ function noteWriteUnder(dn) {
 function noteWriteAnywhere() {
   log.debug("Entering noteWriteAnywhere().");
   subtreeClocks().everywhere = directoryVersion;
+  agentIndexes().all = true;
   log.debug("Leaving noteWriteAnywhere().");
 }
 
@@ -16451,6 +16477,103 @@ function readAgentEntry(cn) {
   return { dn: stored.dn, attributes: attributes };
 }
 
+// THE AGENTS RECORDING ONE CREDENTIAL REFERENCE, WITHOUT READING THE
+// REGISTER (#3028). Every token request asks which agent holds its client.
+//
+// `describe(row)` is `common/agents.ts`'s: the references one entry records
+// (`{ slots }`), or `{ slots: null, raw }` where its records cannot be
+// parsed. It is a fact about the entry alone, so the map holds nothing the
+// directory does not, and it is brought up to date from the entries
+// themselves: a write names its entry (`touchDirectory()`), here and for a
+// change another process made (`applyEntry()`, `removeEntry()`,
+// `restoreLocal()`), and only that entry is read again. A write that did not
+// say where, an LDAP modify among them, reads the container once.
+//
+// Answers `{ rows, unreadable }`. `unreadable` is true where an entry whose
+// records cannot be parsed names `text`, or recorded the reference while it
+// could still be read: the caller refuses, because "no agent holds this
+// client" is then not known. An unreadable entry that names something else
+// does not stop the other clients.
+function agentEntriesBySlot(slot, text, describe) {
+  log.debug('Entering agentEntriesBySlot().');
+  const container = normalizeDn(agentsDn());
+  const cache = agentIndexes();
+  if (cache.container !== container) {
+    cache.container = container;
+    cache.all = true;
+  }
+  if (cache.all) {
+    // Marked first: a throw below leaves it to be read again.
+    const keys = entriesUnder(agentsDn()).map(function (stored) {
+      return normalizeDn(stored.dn);
+    });
+    cache.dirty = new Set(keys.concat(Array.from(cache.byKey.keys()),
+                                      Array.from(cache.unreadable.keys())));
+    cache.all = false;
+    cache.builds += 1;
+    agentIndexCount.miss();
+  } else {
+    agentIndexCount.hit();
+  }
+  Array.from(cache.dirty).forEach(function (key) {
+    refreshAgentIndexEntry(cache, container, key, describe);
+    cache.dirty.delete(key);
+  });
+  const rows = [];
+  (cache.bySlot.get(slot) || new Set()).forEach(function (key) {
+    const stored = cache.unreadable.has(key) ? null : entries.get(key);
+    if (stored) {
+      rows.push(copiedDeviceEntry(stored));
+    }
+  });
+  let unreadable = false;
+  cache.unreadable.forEach(function (raw, key) {
+    const held = cache.byKey.get(key);
+    if (raw.indexOf(text) >= 0 || (held && held.has(slot))) {
+      unreadable = true;
+    }
+  });
+  log.debug('Leaving agentEntriesBySlot(). ' + rows.length + '.');
+  return { rows: rows, unreadable: unreadable };
+}
+
+// One entry's references, read again after a write to it. An entry that
+// cannot be parsed keeps the references it had, so that damaging a record
+// does not free the client it named.
+function refreshAgentIndexEntry(cache, container, key, describe) {
+  log.debug('Entering refreshAgentIndexEntry().');
+  const stored = key !== container && isUnder(key, container)
+    ? entries.get(key) : null;
+  const told = stored ? describe(copiedDeviceEntry(stored)) : { slots: [] };
+  if (!told.slots) {
+    cache.unreadable.set(key, String(told.raw || ''));
+    log.debug('Leaving refreshAgentIndexEntry(). Unreadable.');
+    return;
+  }
+  cache.unreadable.delete(key);
+  (cache.byKey.get(key) || new Set()).forEach(function (slot) {
+    const holders = cache.bySlot.get(slot);
+    if (holders) {
+      holders.delete(key);
+      if (!holders.size) {
+        cache.bySlot.delete(slot);
+      }
+    }
+  });
+  if (told.slots.length) {
+    cache.byKey.set(key, new Set(told.slots));
+  } else {
+    cache.byKey.delete(key);
+  }
+  told.slots.forEach(function (slot) {
+    if (!cache.bySlot.has(slot)) {
+      cache.bySlot.set(slot, new Set());
+    }
+    cache.bySlot.get(slot).add(key);
+  });
+  log.debug('Leaving refreshAgentIndexEntry(). ' + told.slots.length + '.');
+}
+
 function writeAgentEntry(cn, attributes) {
   log.debug('Entering writeAgentEntry(). cn=' + cn);
   const dn = agentEntryDn(cn);
@@ -16886,6 +17009,7 @@ if (typeof credentials.setDirectory === 'function') {
     // like the OpenID Federation register: an identity of its own.
     listAgentEntries: listAgentEntries,
     readAgentEntry: readAgentEntry,
+    agentEntriesBySlot: agentEntriesBySlot,
     writeAgentEntry: writeAgentEntry,
     isAgentDn: isAgentDn,
     resolveAgentPerson: resolveAgentPerson,
@@ -36108,6 +36232,37 @@ function describeDirectoryCaches() {
                      return cache.version === subtreeVersion(devicesDn());
                    }),
                    basis: 'ou=devices version' });
+      });
+      return out;
+    }
+  });
+  cacheRegistry.register({
+    name: 'ldap.agent-index',
+    title: 'Directory agent credential index',
+    description: 'Each credential reference an agent records, to its entry ' +
+      'under ou=agents, so finding the agent of an OAuth client at the ' +
+      'token endpoint does not read the register (#3028).',
+    owner: 'ldap/ldap_server.js',
+    scope: 'realm',
+    maxEntries: oneIndexPerRealm,
+    bound: indexBound,
+    settings: ['ldap.maxEntries'],
+    lifetime: function () {
+      return 'An entry is read again at the first lookup after it was ' +
+        'written, in every process. One index per realm.';
+    },
+    entries: function () {
+      const out = [];
+      agentIndexes.existing().forEach(function (cache, id) {
+        if (!cache.builds) {
+          return;
+        }
+        out.push({ realm: id,
+                   key: cache.bySlot.size + ' reference(s), built ' +
+                     cache.builds + ' time(s)',
+                   validUntil: null,
+                   valid: !cache.all && !cache.dirty.size,
+                   basis: 'ou=agents writes' });
       });
       return out;
     }

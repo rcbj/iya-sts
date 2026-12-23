@@ -1803,8 +1803,21 @@ async function sections(t, alice, bob, stamp) {
     const idleIssued = move(clientId, 'issueCredential', {
       kind: 'oauth-client', ref: idle
     });
-    const idleOpen = agents.oauthClientBlock(idle);
+    const idleCred = credByRef(idleIssued.agent, idle);
+    const idleDraft = agents.oauthClientBlock(idle);
     move(clientId, 'activate');
+    const idleBlocked = agents.oauthClientBlock(idle);
+    const idleOn = move(clientId, 'activateCredential', {
+      credential: idleCred && idleCred.id
+    });
+    const idleOpen = agents.oauthClientBlock(idle);
+    expect(t, idleBlocked, 'STS-AGENT-0351',
+      'That OAuth client credential has not been activated.',
+      '13q. a credential nobody activated is refused');
+    t.check(codeOf(idleDraft) === 'STS-AGENT-0351' &&
+      idleOn.ok === true,
+      '13q. a client of an agent that is not active is refused',
+      JSON.stringify({ draft: idleDraft, on: idleOn }));
     const liveIssued = move(clientId, 'issueCredential', {
       kind: 'oauth-client', ref: live
     });
@@ -1838,7 +1851,7 @@ async function sections(t, alice, bob, stamp) {
       liveHeld.ok === true && liveRevoked.ok === true &&
       liveAgain.ok === true && reopened === null && unknown === null &&
       liveRows.length === 2,
-      '13q. an inactive or active row is not refused, and the ' +
+      '13q. an active row is not refused, and the ' +
         'revoked row stays',
       JSON.stringify({ idle: idleOpen, live: liveOpen,
         again: reopened, rows: liveRows }));

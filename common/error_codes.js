@@ -26338,6 +26338,38 @@ const CODES = [
       'active: it is pending, suspended, expired, revoked, terminated or ' +
       'not in the register (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0350',
+    summary: 'The agent register could not say which agent records an ' +
+      'OAuth client, a SPIFFE ID or an attestation: there is no directory ' +
+      'to ask, or an agent\'s stored records cannot be parsed and name it. ' +
+      'The request is refused, never treated as an ordinary client\'s ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0351',
+    summary: 'An OAuth client that is an agent\'s credential tried to ' +
+      'authenticate and the credential has not been activated (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0352',
+    summary: 'A refresh token or a GNAP rotation of an agent\'s token was ' +
+      'refused: its delegation requires an approval, names another agent, ' +
+      'or could not be read, its client is now another agent\'s, or its ' +
+      'execution session was ended (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0353',
+    summary: 'An assertion grant by an agent was refused because the ' +
+      'delegation requires an approval, which the grant has nothing to ' +
+      'carry (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0354',
+    summary: 'An agent\'s token exchange was issued no refresh token, ' +
+      'because an approval covers that exchange only, or the token is a ' +
+      'workload grant or an identity assertion (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0355',
+    summary: 'An agent\'s GNAP client asked for a token for a person on a ' +
+      'user assertion, with nobody asked. It must derive from a token, on ' +
+      'a delegation (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

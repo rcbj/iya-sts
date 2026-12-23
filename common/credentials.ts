@@ -10837,7 +10837,9 @@ class Credentials {
   // loaded in this process. A person the register cannot see is
   // `{ kind: 'none' }`, so a missing directory is "no such person" and
   // never "this names an agent". One agent (`readAgentEntry`) is null
-  // when the hook is missing, never the list.
+  // when the hook is missing, never the list. The indexed lookup
+  // (`agentEntriesBySlot`) is null then too, which its caller reads as "not
+  // known" and refuses on, never as "no agent holds it".
   /**
    * Calls one of the directory's agent hooks over `ou=agents`; answers
    * nothing where no directory is loaded.
@@ -10852,7 +10854,8 @@ class Credentials {
     log.debug('Entering Credentials.agentStore(). ' + operation);
     const empty = operation === 'listAgentEntries' ? [] :
       (operation === 'resolveAgentPerson' ? { kind: 'none', dn: '' } :
-       (operation === 'readAgentEntry' ? null : false));
+       (operation === 'readAgentEntry' ||
+        operation === 'agentEntriesBySlot' ? null : false));
     if (!directory || typeof directory[operation] !== 'function') {
       log.debug('Leaving Credentials.agentStore(). No store.');
       return empty;

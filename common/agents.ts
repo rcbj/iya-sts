@@ -306,6 +306,16 @@ const CANNOT_DELEGATE =
 const CLIENT_BLOCKED =
   'That OAuth client credential is suspended or revoked.';
 
+const CLIENT_INACTIVE =
+  'That OAuth client credential has not been activated.';
+
+const UNREADABLE_CODE = 'STS-AGENT-0350';
+
+// The index's kind for an attestation digest, which is no credential kind.
+const DIGEST_SLOT = 'attestation-digest';
+
+const REGISTER_UNREADABLE = 'The agent register could not be read.';
+
 const DIGEST = /^[0-9a-f]{64}$/;
 
 /**
@@ -1313,6 +1323,90 @@ class Agents {
   }
 
   /**
+   * What one entry records, for the directory's index: a slot for each
+   * credential reference and attestation digest, or `slots` null and the
+   * raw text where the records cannot be parsed. It reads the entry given
+   * and nothing else, because the index keeps the answer.
+   *
+   * @param row - `{ dn, attributes }` from the directory
+   * @returns `{ slots }` or `{ slots: null, raw }`
+   */
+  recordedSlots(row: Json): { slots: string[] | null, raw?: string } {
+    const { log } = this.deps;
+    log.debug("Entering Agents.recordedSlots().");
+    const held = this.heldOf(row || {});
+    if (!held) {
+      log.debug("Leaving Agents.recordedSlots(). Not an agent.");
+      return { slots: [] };
+    }
+    const bundle = Agents.bundle(held.records);
+    if (!bundle) {
+      log.debug("Leaving Agents.recordedSlots(). Unreadable.");
+      return { slots: null, raw: held.records };
+    }
+    const slots = bundle.credentials.map(function (cred: Cred): string {
+      return Agents.slotOf(cred.kind, cred.ref);
+    }).concat(bundle.attestations.map(function (att: Attestation): string {
+      return Agents.slotOf(DIGEST_SLOT, att.digest);
+    }));
+    log.debug("Leaving Agents.recordedSlots(). " + slots.length);
+    return { slots: slots };
+  }
+
+  /**
+   * One reference as the directory's index files it.
+   *
+   * @param kind - the credential kind, or the attestation digest's
+   * @param ref - the reference
+   * @returns the slot
+   */
+  static slotOf(kind: string, ref: string): string {
+    helpers.log.debug("Entering Agents.slotOf().");
+    helpers.log.debug("Leaving Agents.slotOf().");
+    return kind + '\u0000' + ref;
+  }
+
+  /**
+   * The agents recording this reference, whatever the credential's status,
+   * from the directory's index: the register is not read.
+   *
+   * IT THROWS WHERE THE ANSWER IS NOT KNOWN, marked STS-AGENT-0350: no
+   * directory to ask, or an agent whose records cannot be parsed and that
+   * names this reference. "No agent holds it" is what lets a client be an
+   * ordinary one, so it is never guessed.
+   *
+   * @param kind - the credential kind, or the attestation digest's
+   * @param ref - the canonical reference
+   * @returns the agents
+   */
+  holders(kind: string, ref: string): Held[] {
+    const { log, credentials, errorCodes: codes } = this.deps;
+    log.debug("Entering Agents.holders().");
+    const self = this;
+    const quoted = JSON.stringify(ref);
+    const answer = credentials.agentStore('agentEntriesBySlot', [
+      Agents.slotOf(kind, ref), quoted.slice(1, -1),
+      function (row: Json): Json {
+        return self.recordedSlots(row);
+      }]);
+    if (!answer || answer.unreadable) {
+      const problem = new Error(REGISTER_UNREADABLE);
+      codes.mark(problem, UNREADABLE_CODE);
+      log.debug("Leaving Agents.holders(). Not known.");
+      throw problem;
+    }
+    const out: Held[] = [];
+    answer.rows.forEach(function (row: Json): void {
+      const held = self.heldOf(row);
+      if (held) {
+        out.push(held);
+      }
+    });
+    log.debug("Leaving Agents.holders(). " + out.length);
+    return out;
+  }
+
+  /**
    * One agent by the id this module assigned.
    *
    * The directory reads that entry. The list is not copied.
@@ -1609,8 +1703,8 @@ class Agents {
   /**
    * Whether some agent stored this credential, revoked included.
    *
-   * The register is read only for this question. A caller with no
-   * client id and no SPIFFE ID does not ask it. `one()` does not.
+   * The directory's index answers. A caller with no client id and no
+   * SPIFFE ID does not ask it.
    *
    * @param kind - the credential kind
    * @param ref - the canonical reference
@@ -1619,25 +1713,11 @@ class Agents {
   credentialHeld(kind: string, ref: string): boolean {
     const { log } = this.deps;
     log.debug("Entering Agents.credentialHeld().");
-    let yes = false;
     if (!kind || !ref) {
       log.debug("Leaving Agents.credentialHeld(). None.");
       return false;
     }
-    this.entries().forEach(function (held: Held): void {
-      if (yes) {
-        return;
-      }
-      const bundle = Agents.bundle(held.records);
-      if (!bundle) {
-        return;
-      }
-      bundle.credentials.forEach(function (cred: Cred): void {
-        if (cred.kind === kind && cred.ref === ref) {
-          yes = true;
-        }
-      });
-    });
+    const yes = this.holders(kind, ref).length > 0;
     log.debug("Leaving Agents.credentialHeld(). " + yes);
     return yes;
   }
@@ -1656,8 +1736,37 @@ class Agents {
    * @returns the result
    */
   act(action: string, body: Json, actorIn: unknown): Json {
-    const { log } = this.deps;
+    const { log, errorCodes: codes } = this.deps;
     log.debug("Entering Agents.act(). " + action);
+    let out: Json;
+    try {
+      out = this.perform(action, body, actorIn);
+    } catch (e) {
+      // Who holds a credential is not known, so neither the actor nor the
+      // reference could be judged. Anything else is a fault and goes on.
+      log.debug("Caught in Agents.act(): " +
+        ((e && (e as Error).message) || e));
+      if (codes.codeOf(e) !== UNREADABLE_CODE) {
+        log.debug("Leaving Agents.act(). Fault.");
+        throw e;
+      }
+      out = this.refuse(UNREADABLE_CODE, REGISTER_UNREADABLE);
+    }
+    log.debug("Leaving Agents.act().");
+    return out;
+  }
+
+  /**
+   * The act `act()` was asked for.
+   *
+   * @param action - the act
+   * @param body - the body
+   * @param actorIn - the token's subject
+   * @returns the result
+   */
+  private perform(action: string, body: Json, actorIn: unknown): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.perform(). " + action);
     let rawName = '';
     let rawKind = '';
     let rawSub = '';
@@ -1687,38 +1796,38 @@ class Agents {
       const refused = this.refuse('STS-AGENT-0003',
         'That lifecycle act is not allowed from the agent\'s ' +
         'current state.');
-      log.debug("Leaving Agents.act(). Unknown.");
+      log.debug("Leaving Agents.perform(). Unknown.");
       return refused;
     }
     if (asked === 'create') {
       const made = this.create(form, actor);
-      log.debug("Leaving Agents.act(). Create.");
+      log.debug("Leaving Agents.perform(). Create.");
       return made;
     }
     if (CREDENTIAL_ACTS.indexOf(asked) >= 0) {
       const recorded = this.credentialAct(asked, form, actor);
-      log.debug("Leaving Agents.act(). Credential.");
+      log.debug("Leaving Agents.perform(). Credential.");
       return recorded;
     }
     const id = Agents.identity(form);
     if (!id) {
       const refused = this.refuse('STS-AGENT-0005', 'No such agent.');
-      log.debug("Leaving Agents.act(). No id.");
+      log.debug("Leaving Agents.perform(). No id.");
       return refused;
     }
     const held = this.one(id);
     if (!held) {
       const refused = this.refuse('STS-AGENT-0005', 'No such agent.');
-      log.debug("Leaving Agents.act(). Missing.");
+      log.debug("Leaving Agents.perform(). Missing.");
       return refused;
     }
     if (asked === 'update') {
       const changed = this.update(held, form, actor);
-      log.debug("Leaving Agents.act(). Update.");
+      log.debug("Leaving Agents.perform(). Update.");
       return changed;
     }
     const moved = this.move(held, asked, form, actor);
-    log.debug("Leaving Agents.act().");
+    log.debug("Leaving Agents.perform().");
     return moved;
   }
 
@@ -2551,7 +2660,7 @@ class Agents {
     const { log } = this.deps;
     log.debug("Entering Agents.bound().");
     let owner = '';
-    this.entries().forEach(function (held: Held): void {
+    this.holders(kind, ref).forEach(function (held: Held): void {
       if (owner) {
         return;
       }
@@ -2581,21 +2690,7 @@ class Agents {
   seen(digest: string): boolean {
     const { log } = this.deps;
     log.debug("Entering Agents.seen().");
-    let found = false;
-    this.entries().forEach(function (held: Held): void {
-      if (found) {
-        return;
-      }
-      const bundle = Agents.bundle(held.records);
-      if (!bundle) {
-        return;
-      }
-      bundle.attestations.forEach(function (att: Attestation): void {
-        if (att.digest === digest) {
-          found = true;
-        }
-      });
-    });
+    const found = this.holders(DIGEST_SLOT, digest).length > 0;
     log.debug("Leaving Agents.seen(). " + found);
     return found;
   }
@@ -3855,15 +3950,63 @@ class Agents {
   }
 
   /**
-   * The token endpoint's question: is this client id a stored OAuth
-   * credential of an agent that can no longer authenticate? No row
-   * means an ordinary client, and the answer is null. An active or
-   * inactive row, including one recorded again after a revoked row
-   * of the same reference, is null. Only suspended, or every
-   * matching row revoked, is a refusal. Removing the reference is
-   * not this check: the row is still read.
+   * The agents recording this OAuth client, and the reference they record.
    *
-   * @param clientId - the client the token request named
+   * ONE APPLICATION ENTRY MAY ANSWER TO SEVERAL NAMES, its identifier and
+   * each of its client ids, and it authenticates as any of them. A name an
+   * agent records is that agent's; a name no agent records is looked up
+   * under the entry's other names, so a second client id is not a way round
+   * the first one's suspension or its agent. Throws as `holders()` does.
+   *
+   * @param clientId - the client the request named
+   * @returns the agents and the references that found them
+   */
+  private clientHolders(clientId: string):
+      { refs: string[], holders: Held[] } {
+    const { log, map } = this.deps;
+    log.debug("Entering Agents.clientHolders().");
+    const own = this.holders('oauth-client', clientId);
+    if (own.length) {
+      log.debug("Leaving Agents.clientHolders(). As named.");
+      return { refs: [clientId], holders: own };
+    }
+    const applications = require('./applications');
+    const entry: Json = applications.forClientId(clientId) ||
+      applications.get(clientId);
+    const names: string[] = entry ? [String(entry.identifier || '')]
+      .concat(map.fieldOf('OAuthClient', 'clientIds',
+        entry.fields || {}) || []) : [];
+    const refs: string[] = [];
+    const found: Held[] = [];
+    names.forEach((name: string): void => {
+      if (!name || name === clientId || refs.indexOf(name) >= 0) {
+        return;
+      }
+      const held = this.holders('oauth-client', name);
+      if (held.length) {
+        refs.push(name);
+        found.push(...held);
+      }
+    });
+    log.debug("Leaving Agents.clientHolders(). " + found.length);
+    return { refs: refs, holders: found };
+  }
+
+  /**
+   * Whether this client id is an agent's OAuth credential that may not
+   * authenticate now. Every door a client authenticates at asks it, and it
+   * does not throw.
+   *
+   * No agent recording it means an ordinary client, and the answer is null.
+   * It is also null while one ACTIVE credential of this client belongs to an
+   * agent whose lifecycle a reader sees as active or restricted. That is
+   * asked now and not read off the credential, because time expires an agent
+   * with no act to cascade from. Everything else is a refusal: a credential
+   * suspended or revoked (STS-AGENT-0161) or never activated
+   * (STS-AGENT-0351), an agent that is not active (STS-AGENT-0302), and a
+   * register that cannot say (STS-AGENT-0350).
+   *
+   * @param clientId - the client the request named
    * @returns a refusal, or null when the client may continue
    */
   oauthClientBlock(clientId: string): Json | null {
@@ -3874,28 +4017,43 @@ class Agents {
       log.debug("Leaving Agents.oauthClientBlock(). No client.");
       return null;
     }
-    let matched = false;
+    const self = this;
+    const now = Date.now();
+    let known: { refs: string[], holders: Held[] };
+    try {
+      known = this.clientHolders(ref);
+    } catch (e) {
+      log.debug("Caught in Agents.oauthClientBlock(): " +
+        ((e && (e as Error).message) || e));
+      const unread = this.refuse(UNREADABLE_CODE, REGISTER_UNREADABLE);
+      log.debug("Leaving Agents.oauthClientBlock(). Not known.");
+      return unread;
+    }
     let open = false;
-    this.entries().forEach(function (held: Held): void {
+    let active = false;
+    let inactive = false;
+    known.holders.forEach(function (held: Held): void {
       const bundle = Agents.bundle(held.records);
-      if (!bundle) {
-        return;
-      }
-      bundle.credentials.forEach(function (cred: Cred): void {
-        if (cred.kind !== 'oauth-client' || cred.ref !== ref) {
+      const effective = self.effective(held.lifecycle, held.expiresAt, now);
+      (bundle ? bundle.credentials : []).forEach(function (
+          cred: Cred): void {
+        if (cred.kind !== 'oauth-client' ||
+            known.refs.indexOf(cred.ref) < 0) {
           return;
         }
-        matched = true;
-        if (cred.status === 'active' || cred.status === 'inactive') {
-          open = true;
-        }
+        active = active || cred.status === 'active';
+        inactive = inactive || cred.status === 'inactive';
+        open = open || Agents.usable(cred.status, effective);
       });
     });
-    if (!matched || open) {
+    if (!known.holders.length || open) {
       log.debug("Leaving Agents.oauthClientBlock(). Open.");
       return null;
     }
-    const refused = this.refuse('STS-AGENT-0161', CLIENT_BLOCKED);
+    const refused = active ?
+      this.refuse('STS-AGENT-0302', AGENT_NOT_ACTIVE) :
+      (inactive ? this.refuse('STS-AGENT-0351', CLIENT_INACTIVE) :
+        this.refuse('STS-AGENT-0161', CLIENT_BLOCKED));
     log.debug("Leaving Agents.oauthClientBlock(). Blocked.");
     return refused;
   }
@@ -3910,7 +4068,8 @@ class Agents {
    * credentials on one agent are that one agent, including a revoked
    * row beside an active one. Two agents are a refusal. This grants
    * nothing, resolves no username and issues no token. A client id
-   * is not an agent id.
+   * is not an agent id. It throws where the register cannot say
+   * (`holders()`), which every caller refuses on.
    *
    * @param clientId - the client the caller already authenticated
    * @returns `{ ok: true, agentId }` or `{ ok: false }`
@@ -3926,14 +4085,16 @@ class Agents {
       return none;
     }
     const ids: string[] = [];
-    this.entries().forEach(function (held: Held): void {
+    const known = this.clientHolders(ref);
+    known.holders.forEach(function (held: Held): void {
       const bundle = Agents.bundle(held.records);
       if (!bundle) {
         return;
       }
       let counts = false;
       bundle.credentials.forEach(function (cred: Cred): void {
-        if (cred.kind !== 'oauth-client' || cred.ref !== ref) {
+        if (cred.kind !== 'oauth-client' ||
+            known.refs.indexOf(cred.ref) < 0) {
           return;
         }
         if (cred.status === 'active' || cred.status === 'inactive') {

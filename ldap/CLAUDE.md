@@ -1323,6 +1323,16 @@ base, structural class `stsAgent`, `cn` a UUID `common/agents.ts` assigns.
 It is not `ou=agents,ou=spiffe`. A credential reference stored on the entry
 confers no authority.
 
+**Which agent holds a credential is an index, never a listing.** Every token
+request asks it. `agentEntriesBySlot()` keeps, per realm, reference to entry,
+and `touchDirectory()` marks the entry a write named, so a local write and one
+applied from another process are both read again at the next lookup, and
+nothing else is. A write that did not say where reads the container once. An
+entry whose records cannot be parsed keeps the references it had and answers
+`unreadable` for them and for whatever its text still mentions;
+`common/agents.ts` refuses on that (`STS-AGENT-0350`), because "no agent
+holds this client" is then not known. `tests/agent_client_index.js`.
+
 ## `stsCibaUserCode`: THE PERSON'S CIBA USER CODE (2026-09-23, #131)
 
 The secret a CIBA client that registered `backchannel_user_code_parameter`
