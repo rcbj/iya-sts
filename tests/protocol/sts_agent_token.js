@@ -1024,7 +1024,8 @@ async function heldNow() {
     assert.strictEqual(narrowed.active, true, JSON.stringify(narrowed));
     assert.strictEqual(narrowed.scope, READ_NAME);
     assert.strictEqual(renews.scope.split(' ').length, 2, renews.scope);
-    assert.strictEqual(renewsLess.scope, READ_NAME);
+    // A refresh token is for no API, so it has what was granted.
+    assert.strictEqual(renewsLess.scope, READ);
     assert.strictEqual(emptied.active, false, JSON.stringify(emptied));
   });
   job.check('14. nor for an API the person may no longer use', function () {
