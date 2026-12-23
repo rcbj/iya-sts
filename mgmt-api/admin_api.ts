@@ -2383,7 +2383,9 @@ class AdminApi {
     // HELD WHERE THE PEOPLE WHO MAY DECIDE IT ARE (`holderOf()`), and run where
     // it was asked, or in the realm a run named.
     const here = String(realms.currentId());
+    act.requester = (res.locals && res.locals.apiCaller) || {};
     const holder = dualControl.holderOf(act);
+    const also = dualControl.alsoDecides(act);
     const runsIn = act.realm || here;
     const inHolder = function (fn) {
       return holder === here ? fn() : realms.run(realms.get(holder), fn);
@@ -2392,7 +2394,7 @@ class AdminApi {
       return dualControl.hold({
         row: row, operationId: operationId, route: act.route,
         action: act.action, body: act.body,
-        realm: runsIn === holder ? '' : runsIn,
+        realm: runsIn === holder ? '' : runsIn, also: also,
         where: act.realm
           ? (act.service ? '' : ' in the realm "' + act.realm + '"')
           : (holder === here ? '' : ', asked for in the realm "' + here + '"'),
@@ -2421,9 +2423,10 @@ class AdminApi {
     this.sendJson(res, HttpStatus.ACCEPTED, { ok: true, pending: true,
       message: result.request.what +
                ' is waiting for a second administrator: ' +
-               'two-person approval is on ' + (holder === here
+               'two-person approval is on ' + (holder === here && !also
                  ? 'in this realm. Another administrator'
-                 : 'for it. Another administrator of the service') +
+                 : 'for it. Another administrator of the service' +
+                   (also ? ' or of the realm "' + also + '"' : '')) +
                ' holding ' + result.request.authority +
                ' approves or refuses it on ' + page + ' (POST ' + operation +
                '/approve with id ' + result.request.id + ') ' +
@@ -2497,11 +2500,24 @@ class AdminApi {
       you: this.callerNameOf(res)
     };
     if (id) {
-      const one = dualControl.get(id);
-      out.request = one ? dualControl.viewOf(one) : null;
+      out.request = this.inHomeOf(id, function () {
+        const one = dualControl.get(id);
+        return one ? dualControl.viewOf(one) : null;
+      });
     }
     log.debug("Leaving AdminApi.approvalsView(). " + out.requests.length);
     return out;
+  }
+
+  // Runs a read or a decision in the realm a held act is held in, which is
+  // the default realm for one this realm may decide too.
+  private inHomeOf(id: string, fn: () => any): any {
+    const { log } = this.deps;
+    log.debug("Entering AdminApi.inHomeOf().");
+    const home = dualControl.homeOf(id);
+    log.debug("Leaving AdminApi.inHomeOf(). " + home);
+    return home === realms.currentId() ? fn()
+      : realms.run(realms.get(home), fn);
   }
 
   /**
@@ -2524,11 +2540,15 @@ class AdminApi {
     const reason = String(body.reason || '');
     if (body.action === 'refuse') {
       log.debug("Leaving AdminApi.decideHeld(). Refuse.");
-      return dualControl.refuse(id, caller, reason);
+      return self.inHomeOf(id, function () {
+        return dualControl.refuse(id, caller, reason);
+      });
     }
     if (body.action === 'withdraw') {
       log.debug("Leaving AdminApi.decideHeld(). Withdraw.");
-      return dualControl.withdraw(id, caller, reason);
+      return self.inHomeOf(id, function () {
+        return dualControl.withdraw(id, caller, reason);
+      });
     }
     if (body.action !== 'approve') {
       log.debug("Leaving AdminApi.decideHeld(). Unknown action.");
@@ -2551,14 +2571,15 @@ class AdminApi {
     // administrator's to decide.
     const stored = dualControl.get(id);
     if (stored && schedulerAdmin.confinedRealm(req) &&
-        dualControl.holderOf(stored) !== realms.currentId()) {
+        dualControl.holderOf(stored) !== realms.currentId() &&
+        dualControl.alsoDecides(stored) !== realms.currentId()) {
       log.debug("Leaving AdminApi.decideHeld(). Another realm's act.");
       return { ok: false, status: HttpStatus.FORBIDDEN,
                errorCode: 'STS-ADMIN-0973',
                errors: ['That act reaches past this realm, so only a ' +
                         'service administrator may approve it.'] };
     }
-    const result = await dualControl.approve(id, caller, function (row) {
+    const run = function (row) {
       const realm = row.realm ? realms.get(row.realm) : null;
       if (row.realm && !realm) {
         return Promise.resolve({ status: HttpStatus.NOT_FOUND, body: {
@@ -2568,6 +2589,9 @@ class AdminApi {
       return realm ? realms.run(realm, function () {
         return self.replayHeld(row, caller);
       }) : self.replayHeld(row, caller);
+    };
+    const result = await self.inHomeOf(id, function () {
+      return dualControl.approve(id, caller, run);
     });
     if (result.approval === undefined ||
         result.errorCode === 'STS-ADMIN-0987') {

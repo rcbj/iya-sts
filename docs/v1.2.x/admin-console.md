@@ -253,6 +253,13 @@ Root CA or rotating the key-encryption key, waits in the default realm
 whichever realm's address it was asked at, and a service administrator
 decides it there.
 
+An act on one realm asked for as a service administrator (removing the realm,
+**Run now** of a job in it, writing its two-person approval settings or
+resetting all of its settings) also waits in the default realm. While
+two-person approval is on in the realm it is about, that realm's
+administrators see it on their own **Pending approvals** and may decide it as
+well.
+
 **What the first administrator sees.** The console says the act is waiting. A
 program calling `/admin-api` gets HTTP **202** with `pending: true`,
 `approval.id`, and a `Location` header naming
@@ -296,7 +303,10 @@ act's row names both administrators.
 
 **A realm cannot be locked out.** When fewer than two people could decide an
 act (nobody but the requester holds the authority, or the management API is
-open in development), the act runs at once. The audit row says nobody
+open in development), the act runs at once. The service's administrators
+count for an act in any realm, and so does every realm whose administrators
+may decide it. Somebody with the requester's name in the other realm is taken
+for the requester. The audit row says nobody
 approved it (`STS-ADMIN-0976`, `STS-ADMIN-0977`). **Mode** (`/admin/mode`)
 shows whether two-person approval is on and in force, and how many people
 could decide each kind of act.

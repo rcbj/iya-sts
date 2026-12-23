@@ -787,7 +787,15 @@ file's header argues each point. What a maintainer needs quickly:
   in is held in the DEFAULT realm** (`holderOf()`, #3174): `admin_scope.ts`
   says which those are, so nobody approves what they could not ask for, and
   the single-administrator rule counts the service's administrators and not an
-  empty realm's. The row's `realm` is where it runs. Adding an action
+  empty realm's. A service administrator's `resetAllSettings` at a realm's
+  address is one, since it names no setting and clears the service-only ones.
+  **Either roster decides (rcbj on #3174)**: `alsoDecides()` names the realm
+  whose own business such an act is (a run in it, its removal, its settings)
+  while that realm's setting is on, and the row's `also` keeps it; that
+  realm's page lists the row and a decision runs in the default realm
+  (`homeOf()`), on the one row and claim. An act held in a realm counts the
+  default realm's administrators too (`decidersOf()`), who may act there. A
+  service-wide act has no second roster. The row's `realm` is where it runs. Adding an action
   is one row; `tests/dual_control.js` I holds every row to a management API
   POST that mirrors a console page. **And one name in the model (#2671)**:
   a held body and an approved answer are held to the model of the operation

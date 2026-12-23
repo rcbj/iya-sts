@@ -226,6 +226,10 @@ interface HeldRow {
   // holds it (a realm removed, or a realm's own settings written from
   // outside it).
   alsoIn?: (body: Json) => string;
+  // An act on the settings of the realm it is asked in, which that realm's
+  // administrators decide beside the service's, though some settings are
+  // not theirs to write (`subjectOf()`).
+  settings?: boolean;
   // THE SCHEDULER'S JOB THIS ACT QUEUES (#3174). An administrator's Run now of
   // it is the same act by another door, so it is held AS this one: `body` turns
   // the run's params into this operation's body, or answers null when they
@@ -407,12 +411,12 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
       return realms.DEFAULT_ID;
     } },
   // THE CONTROL'S OWN OFF SWITCH, at every door that writes a setting.
-  { operationId: 'setSetting',
+  { operationId: 'setSetting', settings: true,
     what: 'Turn two-person approval off, or change its lifetime',
     when: function (body: Json): boolean {
       return settingWrite(body);
     } },
-  { operationId: 'setSettings',
+  { operationId: 'setSettings', settings: true,
     what: 'Turn two-person approval off, or change its lifetime',
     when: function (body: Json): boolean {
       const b = body || {};
@@ -421,12 +425,12 @@ const HELD: ReadonlyArray<HeldRow> = Object.freeze([
           return settingWrite({ key: key, value: b[key] });
         });
     } },
-  { operationId: 'resetSetting',
+  { operationId: 'resetSetting', settings: true,
     what: 'Turn two-person approval off, or change its lifetime',
     when: function (body: Json): boolean {
       return SecurityOperations.settingsNamedIn(body).some(touchesControl);
     } },
-  { operationId: 'resetAllSettings',
+  { operationId: 'resetAllSettings', settings: true,
     what: 'Reset every setting, two-person approval with them' },
   { operationId: 'setRealmSetting',
     what: 'Turn a realm\'s two-person approval off, or change its lifetime',
@@ -663,8 +667,12 @@ class DualControl {
    * for such an act could approve it, and a realm with nobody in it would let
    * it run at once by the single-administrator rule.
    *
-   * @param act - `{ operationId, route, action, body, realm }`, `realm` the
-   *   other realm the act runs in, or ''
+   * A reset of every setting names none, and clears more for a service
+   * administrator than for the realm's own (#3175), so who asked decides.
+   *
+   * @param act - `{ operationId, route, action, body, realm, requester }`:
+   *   `realm` the other realm the act runs in, or '', and `requester` who
+   *   asked, with their realm
    * @returns the realm's id
    */
   holderOf(act: Json): string {
@@ -677,11 +685,91 @@ class DualControl {
       .replace(/\/:action$/, '');
     const past = here !== realms.DEFAULT_ID &&
       (!!act.realm || (!!other && other !== here) ||
+       (act.operationId === 'resetAllSettings' &&
+        String((act.requester && act.requester.realm) || '') !== here) ||
        !!this.deps.loadAdminScope().refusalFor(
          { authority: 'realm', identityRealm: here }, page,
          Object.assign({}, act.body, { action: act.action })));
     log.debug("Leaving DualControl.holderOf(). " + past);
     return past ? realms.DEFAULT_ID : here;
+  }
+
+  // The realm, other than the default one, whose own business an act is: the
+  // one a run or the body names, or the one whose settings it writes. '' for
+  // an act on the service, such as re-keying the Root, wherever it was asked:
+  // a realm's administrators never decide those.
+  private subjectOf(act: Json): string {
+    const { log, realms } = this.deps;
+    log.debug("Entering DualControl.subjectOf(). " + act.operationId);
+    const row = this.rowOf(act.operationId);
+    const named = String(act.realm ||
+                         (row && row.alsoIn ? row.alsoIn(act.body) : '') || '');
+    let out = named;
+    if (!named && row && row.settings &&
+        this.deps.loadAdminScope().serviceSettingsIn(act.body)
+          .every(touchesControl)) {
+      out = String(realms.currentId() || '');
+    }
+    log.debug("Leaving DualControl.subjectOf(). " + out);
+    return out === realms.DEFAULT_ID ? '' : out;
+  }
+
+  /**
+   * THE SECOND ROSTER (rcbj on #3174): an act held in the default realm that
+   * is one realm's own business, where that realm's own setting is on, is
+   * decided by either realm's administrators. Without theirs, a service with
+   * one administrator would run it at once though the realm has several.
+   *
+   * @param act - the act, as `holderOf()` takes it, or a stored request
+   * @returns the other realm whose administrators may decide it, or ''
+   */
+  alsoDecides(act: Json): string {
+    const { log, realms } = this.deps;
+    log.debug("Entering DualControl.alsoDecides(). " + act.operationId);
+    const subject = this.subjectOf(act);
+    const out = subject && subject !== this.holderOf(act) &&
+      realms.get(subject) && this.on(subject) ? subject : '';
+    log.debug("Leaving DualControl.alsoDecides(). " + out);
+    return out;
+  }
+
+  // The requests held in the default realm that this realm's administrators
+  // may decide too.
+  private sharedRows(): Json[] {
+    const { log, realms } = this.deps;
+    const self = this;
+    log.debug("Entering DualControl.sharedRows().");
+    const here = String(realms.currentId() || realms.DEFAULT_ID);
+    const out = here === realms.DEFAULT_ID ? []
+      : realms.run(realms.get(realms.DEFAULT_ID), function () {
+        return self.rows().filter(function (row: Json) {
+          return row.also === here;
+        }).map(function (row: Json) {
+          return self.get(row.id);
+        }).filter(Boolean);
+      });
+    log.debug("Leaving DualControl.sharedRows(). " + out.length);
+    return out;
+  }
+
+  /**
+   * The realm a request is held in, for somebody at this realm's address: the
+   * default realm for one held there that this realm may decide too. Every
+   * decision runs there, on the one row and its one claim.
+   *
+   * @param id - the request
+   * @returns the realm's id; this one when the request is not found
+   */
+  homeOf(id: string): string {
+    const { log, realms, requests } = this.deps;
+    log.debug("Entering DualControl.homeOf().");
+    const here = String(realms.currentId() || realms.DEFAULT_ID);
+    const shared = !requests.get(String(id || '')) &&
+      this.sharedRows().some(function (row: Json) {
+        return row.id === id;
+      });
+    log.debug("Leaving DualControl.homeOf(). " + shared);
+    return shared ? realms.DEFAULT_ID : here;
   }
 
   /**
@@ -790,13 +878,42 @@ class DualControl {
     return out;
   }
 
+  // The people who could decide an act held here, over both rosters that may:
+  // this realm's and the default realm's, whose administrators may act in
+  // every realm, or `also`'s for an act held in the default realm. A namesake
+  // of the requester is left out of each, as `mayDecide()` refuses them one
+  // to decide. EXCEPT for a requester from a realm that is neither: leaving
+  // out their namesake could find nobody left, and run the act.
+  private decidersOf(authority: string, caller: Caller | null,
+                     also: string): string[] {
+    const { log, realms } = this.deps;
+    const self = this;
+    log.debug("Entering DualControl.decidersOf(). " + authority);
+    const here = String(realms.currentId() || realms.DEFAULT_ID);
+    const rosters = [here, here === realms.DEFAULT_ID ? also
+      : realms.DEFAULT_ID].filter(Boolean);
+    const from = String((caller && caller.realm) || '');
+    const who = caller && (!from || rosters.indexOf(from) >= 0)
+      ? caller.name : '';
+    const out: string[] = [];
+    rosters.forEach(function (id: string) {
+      const realm = realms.get(id);
+      const names = id === here ? self.approversOf(authority, who)
+        : (realm ? realms.run(realm, function () {
+          return self.approversOf(authority, who);
+        }) : []);
+      out.push(...names);
+    });
+    log.debug("Leaving DualControl.decidersOf(). " + out.length);
+    return out;
+  }
+
   /**
-   * The people who could decide a request needing an authority, the
-   * requester left out.
+   * The people of this realm's roster who could decide a request needing an
+   * authority, the requester left out.
    *
    * @param authority - `ADMIN_WRITE` or `SECURITY_ADMIN`
-   * @param requester - the requester's name, or '' (somebody of that name in
-   *   another realm is not the requester)
+   * @param requester - the requester's name, or '' to leave nobody out
    * @returns the usernames
    */
   approversOf(authority: string, requester: string): string[] {
@@ -827,10 +944,11 @@ class DualControl {
    * Holds an act for a second administrator, or says why it runs at once.
    *
    * @param spec - `{ row, operationId, route, action, body, caller,
-   *   authority, realm, where }`: the table's row, the operation, its route
-   *   and action, the validated body, the gate's caller, the role the act
-   *   needed, the realm it runs in when that is not this one, and how the
-   *   approver is told so
+   *   authority, realm, also, where }`: the table's row, the operation, its
+   *   route and action, the validated body, the gate's caller, the role the
+   *   act needed, the realm it runs in when that is not this one, the other
+   *   realm whose administrators may decide it (`alsoDecides()`), and how the
+   *   approver is told where it runs
    * @returns `{ held: true, request }` for a stored request, `{ held: false,
    *   why, code }` for an act that runs at once, or `{ held: false, refused:
    *   true, errors, code }` when it can be neither held nor run
@@ -851,11 +969,8 @@ class DualControl {
       return { held: false, code: 'STS-ADMIN-0977' };
     }
     // THE SINGLE-ADMINISTRATOR RULE (the header).
-    // A requester from another realm is nobody on this roster, whatever their
-    // name: leaving out their namesake could find nobody left and run the act.
-    const here = String(self.deps.realms.currentId() || '');
-    const approvers = self.approversOf(authority,
-      caller.realm && caller.realm !== here ? '' : caller.name);
+    const approvers = self.decidersOf(authority, caller,
+                                      String(spec.also || ''));
     if (approvers.length < 1) {
       self.recordProceeded(spec, 'STS-ADMIN-0976',
                            'nobody but the requester holds ' + authority);
@@ -884,6 +999,8 @@ class DualControl {
         String(spec.where || ''),
       // The realm it runs in, when it is not the one that holds it.
       realm: String(spec.realm || ''),
+      // The other realm whose administrators may decide it.
+      also: String(spec.also || ''),
       route: String(spec.route || ''),
       action: String(spec.action || ''),
       body: spec.body && typeof spec.body === 'object'
@@ -955,7 +1072,8 @@ class DualControl {
   }
 
   /**
-   * Every request this realm holds, newest first, pending ones first.
+   * Every request this realm holds, and those of the default realm it may
+   * decide too, newest first, pending ones first.
    *
    * @returns the views
    */
@@ -965,7 +1083,7 @@ class DualControl {
     log.debug("Entering DualControl.list().");
     const out = self.rows().map(function (row: Json) {
       return self.get(row.id);
-    }).filter(Boolean).sort(function (a: Json, b: Json) {
+    }).filter(Boolean).concat(self.sharedRows()).sort(function (a: Json, b: Json) {
       const pa = a.status === 'pending' ? 0 : 1;
       const pb = b.status === 'pending' ? 0 : 1;
       return pa - pb || Number(b.createdAt) - Number(a.createdAt);
@@ -1031,7 +1149,7 @@ class DualControl {
     log.debug("Entering DualControl.state().");
     const on = self.on('');
     const authorities = Object.keys(AUTHORITY_ROSTER).map(function (a) {
-      const holders = self.approversOf(a, '');
+      const holders = self.decidersOf(a, null, '');
       return { authority: a, holders: holders.length,
                inForce: on && holders.length >= 2 };
     });
@@ -1059,7 +1177,10 @@ class DualControl {
     log.debug("Leaving DualControl.state(). " + inForce);
     return { on: on, lifetimeHours: Math.round(self.lifetimeS() / 3600),
              authorities: authorities, inForce: inForce, why: why,
-             pending: self.pendingCount() };
+             pending: self.pendingCount() +
+               self.sharedRows().filter(function (row: Json) {
+                 return row.status === 'pending';
+               }).length };
   }
 
   // -------------------------------------------------------------------------
@@ -1542,7 +1663,9 @@ class DualControl {
                              caller.name + ', ' + said + '.',
                     detail: { request: row.id, operation: row.operationId,
                               requestedBy: row.requester.name,
-                              approvedBy: caller.name, status: status } };
+                              approvedBy: caller.name,
+                              approverRealm: String(caller.realm || ''),
+                              status: status } };
     writeScope.afterCommit(function () {
       audit.audit(entry);
     });
@@ -1607,8 +1730,11 @@ class DualControl {
     }
     const row = found.row;
     const name = String((caller && caller.name) || '');
+    // A namesake in the other realm that may decide it is not who asked.
+    const from = String((caller && caller.realm) || '');
     if (!name || name.toLowerCase() !==
-        String(row.requester.name).toLowerCase()) {
+        String(row.requester.name).toLowerCase() ||
+        (from && row.requester.realm && from !== row.requester.realm)) {
       audit.audit({ action: 'admin.dual-control.decision-refused',
                     category: 'admin', actor: name, target: row.id,
                     errorCode: 'STS-ADMIN-0981',
@@ -1998,6 +2124,8 @@ export = {
   heldRowFor: slot.forward('heldRowFor'),
   actOfRun: slot.forward('actOfRun'),
   holderOf: slot.forward('holderOf'),
+  alsoDecides: slot.forward('alsoDecides'),
+  homeOf: slot.forward('homeOf'),
   holders: slot.forward('holders'),
   approversOf: slot.forward('approversOf'),
   hold: slot.forward('hold'),
