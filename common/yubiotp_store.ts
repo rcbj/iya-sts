@@ -149,6 +149,7 @@ interface YubiStoreDeps {
   now: () => number;
   loadCredentials: () => Json;
   loadHardwareTokens: () => Json;
+  loadDeviceBlocks: () => Json;
   loadYubi: () => Json;
   loadKeystore: () => Json;
   loadClaims: () => Json;
@@ -188,6 +189,9 @@ class YubiOtpStore {
       },
       loadHardwareTokens: function (): Json {
         return require('./hardware_tokens');
+      },
+      loadDeviceBlocks: function (): Json {
+        return require('./device_blocks');
       },
       loadYubi: function (): Json {
         return require('./yubiotp');
@@ -402,9 +406,9 @@ class YubiOtpStore {
    * allows one.
    *
    * @param spec - `{ csv, actor, via }`
-   * @returns `{ ok, imported, skipped }`, or a refusal
+   * @returns a promise of `{ ok, imported, skipped }`, or a refusal
    */
-  importCsv(spec: Json): Json {
+  async importCsv(spec: Json): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering YubiOtpStore.importCsv().");
     const s = spec || {};
@@ -429,24 +433,39 @@ class YubiOtpStore {
     const skipped: Json[] = parsed.errors.map(function (why: string) {
       return { serial: '', why: why };
     });
-    parsed.rows.forEach((row: Json) => {
-      if (inventory.get(row.serial)) {
+    for (const row of parsed.rows as Json[]) {
+      // As a PSKC import does (`oath_tokens.ts`, #3147): a device reported
+      // lost or stolen is not taken back, and an unblocked one's retired
+      // row is replaced.
+      const refusedDevice = this.deps.loadDeviceBlocks().refusalFor({
+        vendor: 'yubico', serial: row.serial });
+      if (refusedDevice) {
+        skipped.push({ serial: row.serial, why: String(refusedDevice.why) });
+        continue;
+      }
+      const known = inventory.get(row.serial);
+      const again = !!known && known.status === 'retired' &&
+        await this.deps.loadHardwareTokens().wasUnblocked('yubico',
+                                                          row.serial);
+      if (known && !again) {
         skipped.push({ serial: row.serial, why: 'That serial is already ' +
           'in this realm\'s inventory.' });
-        return;
+        continue;
       }
       if (publicIds.get(row.publicId) ||
-          inventory.lookup('p:' + row.publicId).length) {
+          inventory.lookup('p:' + row.publicId).some(function (one: Json) {
+            return !again || String(one) !== String(row.serial);
+          })) {
         skipped.push({ serial: row.serial, why: 'That public identity is ' +
           'already in this realm.' });
-        return;
+        continue;
       }
       const sealed = this.seal(JSON.stringify({ k: row.k, p: row.p }),
                                this.binding('inventory', row.serial));
       if (!sealed) {
         skipped.push({ serial: row.serial,
                        why: 'The secret could not be sealed.' });
-        return;
+        continue;
       }
       inventory.set(row.serial, {
         serial: row.serial, publicId: row.publicId,
@@ -455,7 +474,7 @@ class YubiOtpStore {
         importedAt: this.nowIso()
       });
       imported.push({ serial: row.serial, publicId: row.publicId });
-    });
+    }
     this.recordAudit('yubiotp.import', s.actor, '',
       imported.length + ' YubiKey OTP row(s) imported, ' + skipped.length +
       ' skipped', { imported: imported.length, skipped: skipped.length });
@@ -518,6 +537,14 @@ class YubiOtpStore {
       log.debug("Leaving YubiOtpStore.assign(). Not unassigned.");
       return this.refuse('STS-YUBIOTP-0022',
         'That YubiKey OTP is already ' + row.status + '.');
+    }
+    // A TOKEN REPORTED LOST OR STOLEN (#3147) is given to nobody until an
+    // administrator unblocks it.
+    const refusedDevice = this.deps.loadDeviceBlocks().refusalFor({
+      vendor: 'yubico', serial: serial });
+    if (refusedDevice) {
+      log.debug("Leaving YubiOtpStore.assign(). A blocked device.");
+      return refusedDevice;
     }
     const secret = this.secretOf(row);
     if (!secret) {

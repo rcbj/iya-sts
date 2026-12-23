@@ -484,10 +484,12 @@ async function checkReview(t) {
   }));
   const byBob = await own.markLost({ key: 'yubico/' + serial, actor: BOB,
                                      via: 'portal', onlyHolder: BOB });
-  t.check(byBob.ok && (byBob.notRetired || []).every(function (r) {
-    return r.errorCode === 'STS-HWTOKEN-0010';
-  }), '8g. a person holding a credential on the token may report it lost, ' +
-          'and only their own credentials are retired',
+  t.check(byBob.ok && byBob.retired.concat(byBob.notRetired)
+    .every(function (r) {
+      return r.ref === 'bob-cred-' + RUN;
+    }) && tokens.byKey('yubico/' + serial).status === 'lost',
+          '8g. a person holding a credential on the token may report it ' +
+          'lost, and the answer names only their own credentials (#3147)',
           JSON.stringify(byBob.errors || byBob.notRetired));
   // hwk for a passkey under `evidence`.
   t.equal(tokens.fidoAmr(ALICE, 'no-such-key'), 'hwk',

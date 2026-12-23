@@ -6889,7 +6889,8 @@ function cardAuthRefusalOf(cert) {
   try {
     refusal = require('../common/piv_attestation').signInRefusal(
       String((cert && cert.serialNumber) || ''),
-      String((cert && cert.fingerprint256) || ''));
+      String((cert && cert.fingerprint256) || ''),
+      (cert && cert.raw) || undefined);
   } catch (e) {
     log.debug('Caught in cardAuthRefusalOf(): ' + ((e && e.message) || e));
     refusal = null;

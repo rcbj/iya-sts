@@ -595,6 +595,10 @@
     "en": "f7fb5461e2325e1e",
     "text": "En maskinvarutoken anmäldes förlorad och dess inloggningsuppgifter återkallades"
   },
+  "audit.actions.hardware-token.unblock.label": {
+    "en": "21f9222f943ec85a",
+    "text": "En förlorad eller stulen hårdvarutoken avblockerades av en administratör"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "En maskinvarutoken togs bort från en persons post, och personens autentiseringsuppgifter på den lämnade registret"

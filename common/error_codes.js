@@ -25744,8 +25744,9 @@ const CODES = [
   { code: 'STS-HWTOKEN-0010',
     summary: 'At the portal\'s lost-key act a credential on the token was ' +
       'registered by another person, so it was left for an ' +
-      'administrator to retire (#1955).',
-    spec: '' },
+      'administrator to retire (#1955). Retired by #3147: a report ' +
+      'retires every credential on the device.',
+    spec: '', retired: true },
   { code: 'STS-HWTOKEN-0011',
     summary: 'A passkey was written and the hardware token register ' +
       'could not record the token its attestation named; the key ' +
@@ -25786,6 +25787,29 @@ const CODES = [
       'taken off, and audited with the writer: a serial is recorded only ' +
       'from attestation and a token assigned only by its inventory (#2051).',
     spec: 'none — audited' },
+  { code: 'STS-HWTOKEN-0018',
+    summary: 'A credential was refused, at a registration or a sign-in, ' +
+      'because the device it is on, or the key itself, was reported lost ' +
+      'or stolen in this realm. An administrator can unblock a recovered ' +
+      'device; the keys that were on it stay refused (#3147).',
+    spec: 'HTTP 403 (or the door\'s own refusal)' },
+  { code: 'STS-HWTOKEN-0019',
+    summary: 'Whether a device or key was reported lost or stolen could ' +
+      'not be read from the store, so the credential was refused rather ' +
+      'than taken unchecked (#3147).',
+    spec: 'HTTP 503 (or the door\'s own refusal)' },
+  { code: 'STS-HWTOKEN-0020',
+    summary: 'A report of a lost device gave a reason that is neither ' +
+      '`lost` nor `stolen` (#3147).',
+    spec: 'HTTP 400' },
+  { code: 'STS-HWTOKEN-0021',
+    summary: 'An administrator asked to unblock a device and gave no ' +
+      'reason (#3147).',
+    spec: 'HTTP 400' },
+  { code: 'STS-HWTOKEN-0022',
+    summary: 'An administrator asked to unblock a device that is not ' +
+      'blocked (#3147).',
+    spec: 'HTTP 409' },
   // ===== OATH ==============================================================
   { code: 'STS-OATH-0001',
     summary: 'An HOTP code (or a pair given to resynchronise) was not ' +

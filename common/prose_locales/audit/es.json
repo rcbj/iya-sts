@@ -595,6 +595,10 @@
     "en": "f7fb5461e2325e1e",
     "text": "Se notificó la pérdida de un token de hardware y se retiraron sus credenciales"
   },
+  "audit.actions.hardware-token.unblock.label": {
+    "en": "21f9222f943ec85a",
+    "text": "Un administrador desbloqueó un token de hardware perdido o robado"
+  },
   "audit.actions.hardware-token.entry-removed.label": {
     "en": "b0c30c4d2648746a",
     "text": "Se quitó un token de hardware de la entrada de una persona, y sus credenciales en él salieron del registro"

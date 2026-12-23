@@ -14867,6 +14867,25 @@ this directory has to know beside it:
   import answers its inventory key, which is the OATH credential's `ref`,
   so the `c:` index finds the token. The register's key is asked first. A
   refusal names the key the caller gave, never the token it resolved to.
+* **A LOST OR STOLEN DEVICE IS REFUSED IN ITS REALM (#3147, rcbj
+  2026-12-22).** `common/device_blocks.ts` holds the devices and the keys, a
+  GLOBAL store that names no person, because the register is cell tier and
+  goes with the entry. `refusalFor()` is asked by every door that registers a
+  credential (`addKey()`, `cert_enrollment.issue()`, the SSH CA, OpenPGP, the
+  two seed imports and their assignments, `recordAttested()`) and by the
+  sign-ins, for a credential the report could not retire. **A new credential
+  kind owes both questions and its key's identity.** The block is written
+  BEFORE the credentials are read, and a registration asks again after its
+  write, so one of the two always sees the other. A register that cannot be
+  read refuses (STS-HWTOKEN-0019). A report retires EVERY holder's
+  credentials and names only the reporter's (0010 is no longer raised).
+  **`unblock()` is an administrator's, with a reason**, and releases the
+  device, never its keys: they stay refused and new ones are made. A HOTP,
+  TOTP or Yubico OTP secret has no key row, since a factory seed cannot be
+  changed and the token would stay useless; its counter carries on. A device
+  that gave no serial is reported by its passkey (`markPasskeyLost()`), and a
+  new passkey on it cannot be recognized. `tests/device_blocks.js` runs the
+  cycle for each application.
 * **X4**: the authentication event records the credential's token
   (`authn.ts`'s `hardwareTokenOf()`), which is the authentication policy's
   `attested-hardware` mechanism (`authn_mechanisms.ts`) and the issuance

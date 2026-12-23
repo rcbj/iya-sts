@@ -291,7 +291,7 @@ class Krb5Pkinit {
         try {
           const refusal = require('../common/piv_attestation').signInRefusal(
             pki.certificateSerialHex(leaf),
-            cryptoLib.digest('sha256', leaf, 'hex'));
+            cryptoLib.digest('sha256', leaf, 'hex'), leaf);
           cardAuth = refusal ? String(refusal.why || 'card-auth') : '';
         } catch (e) {
           helpers.log.debug('Caught in hardwareEvidence(): ' +

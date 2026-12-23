@@ -119,6 +119,7 @@ import Classes = require('./domain_classes');
 import cacheRegistry = require('./cache_registry');
 import clusterClaims = require('../cluster/cluster_claims');
 import hardwareTokens = require('./hardware_tokens');
+import deviceBlocks = require('./device_blocks');
 import entryObserver = require('./entry_observer');
 import HttpStatus = require('./http_status');
 
@@ -904,6 +905,16 @@ class OpenPgpKeys {
       return refused(this.refuse(this.deps.errorCodes.codeOf(key) ||
                                  'STS-OPENPGP-0001', String(key.error)));
     }
+    // A KEY THAT WAS ON A LOST OR STOLEN DEVICE (#3147), its primary or a
+    // subkey.
+    const blocks = deviceBlocks.DeviceBlocks;
+    const refusedDevice = deviceBlocks.refusalFor({
+      keys: blocks.openpgpKeys(OpenPgpKeys.fingerprintsOf(
+        key.description)) });
+    if (refusedDevice) {
+      log.debug("Leaving OpenPgpKeys.register(). A blocked device.");
+      return refused(refusedDevice);
+    }
     // A POST-QUANTUM KEY, WHERE THE CALLER ASKS FOR ONE (#2009 P2: the
     // post-login mail-encryption activity): its encryption key one of RFC
     // 9980's ML-KEM composites. Asked before the proof, so a classical key
@@ -1211,6 +1222,25 @@ class OpenPgpKeys {
               out.summary);
     return failed ? Object.assign(out, { errorCode: 'STS-OPENPGP-0032' })
                   : out;
+  }
+
+  /**
+   * Every fingerprint a read key goes by: its primary's and each subkey's.
+   *
+   * @param description - the engine's description of the key
+   * @returns the fingerprints, hex
+   */
+  static fingerprintsOf(description: Json): string[] {
+    helpers.log.debug("Entering OpenPgpKeys.fingerprintsOf().");
+    const d = description || {};
+    const out = [d.fingerprint].concat((d.subkeys || []).map(
+      function (sub: Json) {
+        return sub && sub.fingerprint;
+      })).map(function (one: unknown) {
+      return String(one || '');
+    }).filter(Boolean);
+    helpers.log.debug("Leaving OpenPgpKeys.fingerprintsOf().");
+    return out;
   }
 
   /**

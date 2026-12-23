@@ -4362,6 +4362,14 @@ class Credentials {
     if (enrolledBy) {
       facts.enrolledBy = enrolledBy;
     }
+    // A DEVICE OR PASSKEY REPORTED LOST OR STOLEN (#3147).
+    const lostDevice = Credentials.lostDeviceRefusal(credential);
+    if (lostDevice) {
+      log.info('credentials: a passkey was NOT enrolled for ' + name + ': ' +
+               'its device is blocked in this realm.');
+      log.debug("Leaving Credentials.addKey(). A blocked device.");
+      return lostDevice;
+    }
     const synced = this.deps.passkeyPolicy.refusalFor('registration', facts);
     if (synced) {
       const reason = synced.reason === 'pin-length' ? 'pin-length'
@@ -4599,6 +4607,15 @@ class Credentials {
       require('./hardware_tokens').noteFidoKey(name, record, {
         actor: enrolledBy ? enrolledBy.username : name,
         via: enrolledBy ? 'admin' : 'webauthn' });
+      // REPORTED LOST BETWEEN THE CHECK ABOVE AND THE WRITE (#3147): the
+      // report blocks the device first and then retires what it finds, so
+      // asked again here one of the two always sees the other.
+      const since = Credentials.lostDeviceRefusal(record);
+      if (since) {
+        this.removeKey(name, record.credentialId, { lost: true });
+        log.debug("Leaving Credentials.addKey(). Blocked since.");
+        return since;
+      }
     } catch (e) {
       log.error(errorCodes.tag('STS-HWTOKEN-0011') +
                 'credentials: the passkey of ' + name + ' was written and ' +
@@ -6572,6 +6589,12 @@ class Credentials {
       return { done: coded('STS-AUTHN-0077', { ok: false, reason: 'unusable',
                detail: Sentence.say('refusals.factor.totpUnreadable') }) };
     }
+    // An imported token's serial; an authenticator app's record has none.
+    const lost = this.lostTokenRefusal(record.vendor, record.serial);
+    if (lost) {
+      log.debug('Leaving Credentials.totpPrepare(). A lost token.');
+      return { done: lost };
+    }
     const verdict = totp.verify(record, code, options);
     // Narrowed by the tag, as in confirmTotpEnrolment().
     if (verdict.ok === false) {
@@ -7253,6 +7276,35 @@ class Credentials {
 
   // Everything decided against the entry, before the store: totpPrepare()'s
   // shape.
+  // WHY A CREDENTIAL ON A DEVICE REPORTED LOST OR STOLEN IS REFUSED (#3147),
+  // or null: asked where one is registered and where one signs in, since a
+  // report that could not retire a credential leaves it on the entry.
+  static lostDeviceRefusal(key) {
+    helpers.log.debug("Entering Credentials.lostDeviceRefusal().");
+    const blocks = require('./device_blocks');
+    const att = (key && key.attestation) || {};
+    const attested = att.verified === true && att.trusted === true;
+    helpers.log.debug("Leaving Credentials.lostDeviceRefusal().");
+    return blocks.refusalFor({
+      vendor: attested
+        ? require('./hardware_tokens').HardwareTokens.fidoVendor(att) : '',
+      serial: attested ? String(att.deviceSerial || '') : '',
+      aaguid: String(att.aaguid || (key && key.aaguid) || ''),
+      keys: blocks.DeviceBlocks.fidoKeys(key && key.credentialId) });
+  }
+
+  // The same for an imported one-time code token, by the serial its import
+  // named; `{ done }` as a prepare step answers.
+  private lostTokenRefusal(vendor, serial) {
+    const { log } = this.deps;
+    log.debug("Entering Credentials.lostTokenRefusal().");
+    const refused = serial ? require('./device_blocks').refusalFor({
+      vendor: String(vendor || ''), serial: String(serial) }) : null;
+    log.debug("Leaving Credentials.lostTokenRefusal(). " + !!refused);
+    return refused ? this.coded(this.deps.errorCodes.codeOf(refused),
+      { ok: false, reason: refused.reason, detail: refused.why }) : null;
+  }
+
   private hotpPrepare(name, code, options) {
     const { log, errorCodes } = this.deps;
     const coded = this.coded.bind(this);
@@ -7272,6 +7324,11 @@ class Credentials {
       log.debug("Leaving Credentials.hotpPrepare(). Unusable.");
       return { done: coded('STS-OATH-0002', { ok: false, reason: 'unusable',
         detail: Sentence.say('refusals.factor.hotpUnreadable') }) };
+    }
+    const lost = this.lostTokenRefusal(record.vendor, record.serial);
+    if (lost) {
+      log.debug("Leaving Credentials.hotpPrepare(). A lost token.");
+      return { done: lost };
     }
     const verdict = this.hotpLib().verify(record, code, options);
     if (!verdict.ok) {
@@ -7978,6 +8035,11 @@ class Credentials {
       log.debug("Leaving Credentials.verifyYubiOtpAsync(). Unusable.");
       return coded('STS-YUBIOTP-0002', { ok: false, reason: 'unusable',
         detail: Sentence.say('refusals.factor.yubiUnreadable') });
+    }
+    const lost = this.lostTokenRefusal('yubico', record.serial);
+    if (lost) {
+      log.debug("Leaving Credentials.verifyYubiOtpAsync(). A lost token.");
+      return lost;
     }
     const opened = this.yubiLib().open(
       { k: record.k, p: record.p, publicId: record.publicId }, otp);

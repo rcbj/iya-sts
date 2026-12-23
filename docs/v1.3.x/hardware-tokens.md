@@ -221,32 +221,46 @@ Tokens recorded before 1.2.0 are copied onto their holders' entries by the
 
 ## Reporting a token lost
 
-The person, from the portal, or an administrator, from the console or with
-`POST /admin-api/hardware-tokens/lost` and `{ "key": "<vendor>/<serial>" }`,
-can report a token lost. The `key` may also be the one a
-[PSKC import](one-time-code-tokens.md) answered for an OATH token,
-`<vendor>/<serial>/<key id>`, once that token is assigned; it names the same
-token. On the portal, `POST /account-api/tokens` with `action` `lost` takes
-either key the same way. The service then does all of the following at once:
+A person, from the portal, or an administrator, from the console, can report
+a device **lost** or **stolen**. The device is then refused in this realm, for
+everybody and every application on it, until an administrator
+[unblocks it](#unblocking-a-recovered-device).
 
-1. The token is marked **lost**. From that moment none of its credentials
+| Door | How |
+|---|---|
+| Portal, Tokens and keys → Hardware tokens | *I lost this key* or *This key was stolen* on the token |
+| Portal, Passkeys | *I lost the device it is on* or *That device was stolen* on a passkey, for a device that is not listed as a hardware token |
+| Console, Directory → Hardware tokens | *Report lost* or *Report stolen* |
+| `POST /account-api/tokens` | `action` `lost`, `reason` `lost` (the default) or `stolen`, and `key` or `credentialId` |
+| `POST /admin-api/hardware-tokens/lost` | `reason`, and `key`, or `username` with `credentialId` |
+
+The `key` is `<vendor>/<serial>`. It may also be the one a
+[PSKC import](one-time-code-tokens.md) answered for an OATH token,
+`<vendor>/<serial>/<key id>`, once that token is assigned. The service then
+does all of the following at once:
+
+1. The device, and every key on it, is **blocked** in the realm. Nobody can
+   register a passkey, a PIV or SSH certificate, a one-time code token or an
+   OpenPGP key from it, and a credential that could not be removed below is
+   refused at sign-in. The block outlives the person's account.
+2. The token is marked **lost**. From that moment none of its credentials
    counts as hardware evidence.
-2. Each **passkey** on it is removed from its holder's entry. The removal
+3. Each **passkey** on it is removed from its holder's entry. The removal
    goes through even when the key was the person's only way to sign in,
    because whoever found the key could otherwise still use it. A person left
    with no way in needs an activation link or their recovery codes. The
    portal says so.
-3. Each **certificate** on it is revoked for `keyCompromise` through the
+4. Each **certificate** on it is revoked for `keyCompromise` through the
    ordinary revocation path, so the CRL and OCSP show it, and the sign-on
    sessions the certificate signed in end.
    Each **one-time code secret** imported from a seed file is taken off its
    holder's entry (where it is still that token's), and the token is marked
-   retired in the inventory, never to be assigned again.
-4. A CAEP **credential-change** is sent through Shared Signals for each
+   retired in the inventory.
+5. A CAEP **credential-change** is sent through Shared Signals for each
    credential, and the sign-on sessions those credentials started are ended.
-5. An audit row (`hardware-token.lost`) lists what was retired and what was
+6. An audit row (`hardware-token.lost`) lists what was retired and what was
    not.
-6. A person whose **every passkey** was on the lost token is handed to the
+7. A person whose **every passkey** was on the lost token is handed to the
    [account recovery](passkeys.md) rules: a `lost-key` recovery is recorded
    on their entry before the keys go. Under the passkey policy's
    `recoveryAssurance` `not-weaker` (the default in product mode), the next
@@ -254,16 +268,40 @@ either key the same way. The service then does all of the following at once:
    and not to an application. A passkey sign-in then completes the
    recovery. Under `any` nothing is recorded.
 
-The portal retires only the caller's own credentials, and asks for a recent
-sign-in. A person who holds any credential on the token may report it lost
-there. Someone else might have registered a credential on the same physical
-key; the portal leaves those for an administrator. When an administrator
-reports lost a token on which a Security Administrator holds a credential, the
-act needs `admin:security`, as clearing that person's factors does.
+The report retires **every** credential on the device, including one another
+person registered. On the portal, the answer names only the caller's own. The
+portal asks for a recent sign-in. When an administrator reports a token on
+which a Security Administrator holds a credential, the act needs
+`admin:security`, as clearing that person's factors does.
 
 If a credential cannot be retired, the service names it in the answer and on
-the audit row, and that credential is still live. A key that turns up again is
-registered again as a new passkey.
+the audit row.
+
+**A device that gave no serial.** Most security keys sold to individuals do not
+name their serial, so the service cannot recognize the device itself. Reporting
+its passkey removes the passkey and blocks it. A *new* passkey made on the same
+device looks like one from any other device and is not refused. To have a
+device recognized, register it with
+[enterprise attestation](passkeys.md).
+
+### Unblocking a recovered device
+
+An administrator unblocks a device that was found again on Directory →
+Hardware tokens, or with `POST /admin-api/hardware-tokens/unblock` and
+`{ "key": "<vendor>/<serial>", "reason": "..." }`. The reason is required and
+is on the audit row (`hardware-token.unblock`) with the administrator's name.
+The act asks for a recent sign-in. A person cannot unblock their own device.
+
+- **The device can be used again**, for every application: its owner registers
+  new passkeys, certificates and keys on it.
+- **The old credentials stay revoked and their keys stay blocked.** Whoever
+  had the device might have used them.
+- **A one-time code token or YubiKey OTP** has a secret set at the factory or
+  when it was programmed. Import its seed file again and assign it. Codes used
+  before the loss stay used. Unblock one only if you are sure nobody copied its
+  secret, because the service cannot replace it.
+
+A device reported lost before 1.3.0 is also refused until it is unblocked.
 
 ## What a sign-in claims
 

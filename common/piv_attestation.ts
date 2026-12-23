@@ -96,6 +96,7 @@ import config = require('./config');
 import pki = require('./pki');
 import stsCrypto = require('./crypto');
 import errorCodes = require('./error_codes');
+import deviceBlocks = require('./device_blocks');
 import audit = require('./audit');
 import CertificateTrust = require('./certificate_trust');
 import truststores = require('./truststores');
@@ -624,11 +625,21 @@ class PivAttestation {
    * @param thumbprint - the certificate's SHA-256, hex, where the caller
    *   has the certificate: a serial is unique per issuer only, so an
    *   enrolled record whose thumbprint differs is another certificate
+   * @param der - the certificate, where the caller has it: its key is
+   *   asked of the realm's lost and stolen devices (#3147)
    * @returns a refusal sentence marked with its code, or null
    */
-  signInRefusal(serialHex: string, thumbprint?: string): Json {
+  signInRefusal(serialHex: string, thumbprint?: string, der?: Buffer): Json {
     const { log } = this.deps;
     log.debug("Entering PivAttestation.signInRefusal().");
+    // A CERTIFICATE WHOSE KEY WAS ON A LOST OR STOLEN DEVICE (#3147), when
+    // its revocation did not go through: refused by the key.
+    const blocked = der ? deviceBlocks.refusalFor({
+      keys: deviceBlocks.DeviceBlocks.certificateKeys(der) }) : null;
+    if (blocked) {
+      log.debug("Leaving PivAttestation.signInRefusal(). Blocked.");
+      return blocked;
+    }
     const enrolled = this.enrolledPivOf(serialHex, thumbprint);
     if (!enrolled || !enrolled.cardAuth) {
       log.debug("Leaving PivAttestation.signInRefusal(). Not card auth.");

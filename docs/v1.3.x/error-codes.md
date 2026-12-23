@@ -5359,7 +5359,7 @@ Raised from: common/hardware_tokens.ts, mgmt-api/hardware_tokens_api.ts, portal/
 | `STS-HWTOKEN-0007` | A credential on a hardware token reported lost could not be retired: its kind's retire action refused or threw. The token is marked lost; the credential named on the audit row is still live and must be removed by hand (#1955). | — |
 | `STS-HWTOKEN-0008` | A retire action for a hardware token credential kind was refused at installation: it named an unknown kind, no label or no retire function (#1955, rule 3e). | — |
 | `STS-HWTOKEN-0009` | A credential on a hardware token reported lost is of a kind no retire action is installed for, so it was not retired and is still live (#1955). | — |
-| `STS-HWTOKEN-0010` | At the portal's lost-key act a credential on the token was registered by another person, so it was left for an administrator to retire (#1955). | — |
+| `STS-HWTOKEN-0010` *(retired)* | At the portal's lost-key act a credential on the token was registered by another person, so it was left for an administrator to retire (#1955). Retired by #3147: a report retires every credential on the device. | — |
 | `STS-HWTOKEN-0011` | A passkey was written and the hardware token register could not record the token its attestation named; the key stands, and the token is recorded when it is next registered (#1955). | — |
 | `STS-HWTOKEN-0012` | A hardware token act named an action that is not one of the page's (#1955). | HTTP 400 (the page with the sentence) |
 | `STS-HWTOKEN-0013` | The hardware token list or the lost-key act failed with an unexpected error at /admin-api; the log line has the stack (#1955). | HTTP 500 |
@@ -5367,6 +5367,11 @@ Raised from: common/hardware_tokens.ts, mgmt-api/hardware_tokens_api.ts, portal/
 | `STS-HWTOKEN-0015` | A token's value could not be written onto its holder's entry (stsHardwareToken, stsOathToken or stsYubiOtpToken); the index row is marked pending and the hardware-tokens.entries job writes it again (#2051). | none — logged |
 | `STS-HWTOKEN-0016` | The hardware-tokens.entries job, or the manual rebuild of the token indexes from the entries, could not read a store or the directory; nothing more was done this run (#2051). | none — logged |
 | `STS-HWTOKEN-0017` | A hardware, OATH or YubiKey OTP token value written onto a person's entry by a door other than its own module was not what the index recorded for them, so it was put back as recorded or taken off, and audited with the writer: a serial is recorded only from attestation and a token assigned only by its inventory (#2051). | none — audited |
+| `STS-HWTOKEN-0018` | A credential was refused, at a registration or a sign-in, because the device it is on, or the key itself, was reported lost or stolen in this realm. An administrator can unblock a recovered device; the keys that were on it stay refused (#3147). | HTTP 403 (or the door's own refusal) |
+| `STS-HWTOKEN-0019` | Whether a device or key was reported lost or stolen could not be read from the store, so the credential was refused rather than taken unchecked (#3147). | HTTP 503 (or the door's own refusal) |
+| `STS-HWTOKEN-0020` | A report of a lost device gave a reason that is neither `lost` nor `stolen` (#3147). | HTTP 400 |
+| `STS-HWTOKEN-0021` | An administrator asked to unblock a device and gave no reason (#3147). | HTTP 400 |
+| `STS-HWTOKEN-0022` | An administrator asked to unblock a device that is not blocked (#3147). | HTTP 409 |
 
 ## STS-OATH
 

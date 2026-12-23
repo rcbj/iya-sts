@@ -3054,6 +3054,19 @@ class CertEnrollment {
                 "refused it.");
       return auditRefusal(piv);
     }
+    // A DEVICE OR KEY REPORTED LOST OR STOLEN (#3147), before anything is
+    // issued: by the request's key, and by the device a PIV attestation
+    // names.
+    const blocks = require('./device_blocks');
+    const refusedDevice = blocks.refusalFor({
+      vendor: piv.facts ? 'yubico' : '',
+      serial: piv.facts ? String(piv.facts.serial || '') : '',
+      keys: asked.keySource === 'server' ? []
+        : blocks.DeviceBlocks.spkiKeys(asked.publicKeyPem) });
+    if (refusedDevice) {
+      log.debug("Leaving CertEnrollment.issue(). A blocked device.");
+      return auditRefusal(refusedDevice);
+    }
     const nowMs = Date.now();
     const existing = self.parseJsonValues(
       self.heldValues(resolved, 'certificate'));
