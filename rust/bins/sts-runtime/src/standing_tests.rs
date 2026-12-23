@@ -187,37 +187,58 @@ impl World {
         }
     }
 
-    /// A sign-in at the screen: the screen's own record, then the password.
-    async fn sign_in(&self, name: &str) -> Answer {
-        let path = "/oauth2/authorize?client_id=standing&response_type=code\
-                    &scope=openid&redirect_uri=https%3A%2F%2Frp.example%2Fcb";
-        let mut jar = Vec::new();
-        let ask = Request::get(path).header("host", HOST);
-        let to = self.send(ask.body(Body::empty()).unwrap()).await;
-        jar.extend(to.cookies);
-        let id = to.location.split("authn=").nth(1).unwrap();
-        let id = id.split('&').next().unwrap();
-        let page = format!("/authn/login?authn={id}");
-        let at = format!("/authn-api/pending/{id}");
-        let mut view = Json::Null;
-        for path in [&page, &at] {
-            let ask = Request::get(path)
-                .header("host", HOST)
-                .header("cookie", jar.join("; "));
-            let said = self.send(ask.body(Body::empty()).unwrap()).await;
-            jar.extend(said.cookies);
-            view = said.body;
-        }
-        let csrf = view["csrf"].as_str().unwrap().to_string();
-        let form = json!({ "username": name, "password": "any" });
-        let ask = Request::post(format!("{at}/password"))
+    async fn look(&self, path: &str, jar: &mut Vec<String>) -> Answer {
+        let ask = Request::get(path)
+            .header("host", HOST)
+            .header("cookie", jar.join("; "));
+        let said = self.send(ask.body(Body::empty()).unwrap()).await;
+        jar.extend(said.cookies.clone());
+        said
+    }
+
+    /// A form of a screen, under the token the screen was given.
+    async fn post(
+        &self,
+        path: &str,
+        view: &Answer,
+        form: &Json,
+        jar: &[String],
+    ) -> Answer {
+        let ask = Request::post(path)
             .header("host", HOST)
             .header("origin", format!("https://{HOST}"))
             .header("content-type", "application/json")
             .header("content-length", form.to_string().len())
-            .header("x-csrf-token", csrf)
+            .header("x-csrf-token", view.body["csrf"].as_str().unwrap())
             .header("cookie", jar.join("; "));
         self.send(ask.body(Body::from(form.to_string())).unwrap())
+            .await
+    }
+
+    /// A sign-in at the screen: the screen's own record, then the password.
+    /// An administrator is offered a second factor there, and declines it.
+    async fn sign_in(&self, name: &str) -> Answer {
+        let path = "/oauth2/authorize?client_id=standing&response_type=code\
+                    &scope=openid&redirect_uri=https%3A%2F%2Frp.example%2Fcb";
+        let mut jar = Vec::new();
+        let to = self.look(path, &mut jar).await;
+        let id = to.location.split("authn=").nth(1).unwrap();
+        let id = id.split('&').next().unwrap();
+        self.look(&format!("/authn/login?authn={id}"), &mut jar)
+            .await;
+        let at = format!("/authn-api/pending/{id}");
+        let view = self.look(&at, &mut jar).await;
+        let form = json!({ "username": name, "password": "any" });
+        let said = self
+            .post(&format!("{at}/password"), &view, &form, &jar)
+            .await;
+        if said.body["step"] != "enrol" {
+            return said;
+        }
+        let at =
+            format!("/authn-api/mfa/{}", said.body["id"].as_str().unwrap());
+        let view = self.look(&at, &mut jar).await;
+        self.post(&format!("{at}/skip"), &view, &json!({}), &jar)
             .await
     }
 
@@ -321,7 +342,8 @@ impl World {
     fn has_session(&self, said: &Answer) -> bool {
         let named =
             |c: &String| c.strip_prefix("sts_session=").map(str::to_string);
-        let cookie = said.cookies.iter().find_map(named).unwrap();
+        let cookie = said.cookies.iter().find_map(named);
+        let cookie = cookie.unwrap_or_else(|| panic!("no session: {said:?}"));
         let sid = cookie.split('.').next().unwrap();
         let one = self.stack.registry.default_realm();
         realm::run_sync(one, || {

@@ -505,6 +505,9 @@ async fn nobody_reads_an_uncommitted_kerberos_write() {
                 stack.persistence.clone(),
                 crate::solo::AuditedEffects::new(
                     stack.audit.clone(),
+                    stack.trust.door.clone(),
+                    stack.settings.clone(),
+                    stack.mode.clone(),
                     Default::default(),
                     Default::default(),
                 ),

@@ -28,6 +28,9 @@ use tokio::net::{TcpListener, TcpStream};
 
 use crate::stack::Stack;
 
+mod own_grants_tests;
+mod transaction_tests;
+
 /// The header the test's connection says its certificate in: what the TLS
 /// listener would have told of a handshake.
 const SHOWN: &str = "x-shown-certificate";
@@ -82,17 +85,13 @@ struct Service {
 }
 
 fn plain(atomic: bool) -> Json {
-    let mut out = json!({
-        "persistence": { "mode": "memory" },
+    json!({
+        "persistence": { "mode": "memory", "atomicUnits": atomic },
         "adminApi": { "authRequired": false },
         "gnap": { "continueWaitS": 0, "pushAllowHttp": true },
         "federation": { "outboundAllowHttp": true },
         "risk": { "assessSignIns": false },
-    });
-    if atomic {
-        out["persistence"]["atomicUnits"] = json!(true);
-    }
-    out
+    })
 }
 
 /// `plain()` with one more setting.
@@ -586,21 +585,37 @@ impl Browser {
     }
 
     async fn sign_in(&self, on: &Service, realm: &str, page: &str) {
+        self.sign_in_as(on, realm, page, "olive").await;
+    }
+
+    async fn sign_in_as(
+        &self,
+        on: &Service,
+        realm: &str,
+        page: &str,
+        who: &str,
+    ) {
         let asked = self.get(on, page).await;
-        assert_eq!(asked.status, 303, "{}", asked.text);
+        assert!([302, 303].contains(&asked.status), "{}", asked.text);
         let login = asked.header("location").to_string();
-        let id = login.split("authn=").nth(1).unwrap().to_string();
+        let id = login.split("authn=").nth(1);
+        let id = id.unwrap_or_else(|| panic!("no sign-in: {login}"));
         let id = id.split(['&', '#']).next().unwrap().to_string();
         assert_eq!(self.get(on, &login).await.status, 200, "{login}");
         let pending = format!("{realm}/authn-api/pending/{id}");
         let view = self.get(on, &pending).await.ok();
         let csrf = view["csrf"].as_str().unwrap();
-        let act = self.act(
+        let ask = json!({ "operation": "signInWithPassword", "type": "api" });
+        let made = format!("{realm}/authn-api/transactions");
+        let made = on.send(&self.act(on, &made, csrf, &ask)).await.ok();
+        let mut act = self.act(
             on,
             &format!("{pending}/password"),
             csrf,
-            &json!({ "username": "olive", "password": "a password" }),
+            &json!({ "username": who, "password": "a password" }),
         );
+        let id = made["transactionId"].as_str().unwrap();
+        act.set("Iya-Transaction-ID", id);
         let signed = self.go(on, act).await;
         assert_eq!(signed.status, 200, "{}", signed.text);
     }
@@ -650,6 +665,46 @@ async fn a_type_that_cannot_be_declared_is_said_as_node_says_it() {
                 number of seconds from 1 to 31536000.";
     assert_eq!(got.json()["errors"], json!([said]));
     on.stop().await;
+}
+
+/// Where the portal of `base` sends a browser to sign in.
+fn authorization(base: &str, verifier: &str) -> String {
+    let challenge = b64::encode(&sha256(verifier.as_bytes()));
+    let at = format!("{base}/oauth2/authorize");
+    let mut at = url::Url::parse(&at).unwrap();
+    at.query_pairs_mut()
+        .append_pair("response_type", "code")
+        .append_pair("client_id", "sts-user-portal")
+        .append_pair("redirect_uri", &format!("{base}/portal/callback"))
+        .append_pair("scope", "openid account:manage")
+        .append_pair("state", "s1")
+        .append_pair("nonce", "n1")
+        .append_pair("code_challenge", &challenge)
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("resource", &format!("{base}/account-api"));
+    at.into()
+}
+
+/// A service at the plain address its portal is reached at, with a realm an
+/// administrator made: the portal's own applications are in it.
+async fn with_portal(atomic: bool) -> Service {
+    let plainly = with(atomic, "global", "https", json!(false));
+    let on = Service::start(plainly).await;
+    on.manage("", "realms/create", json!({ "id": "own" })).await;
+    on
+}
+
+/// The rows of a realm's audit log that `of` picks.
+fn told(
+    on: &Service,
+    realm: &str,
+    of: impl Fn(&sts_audit::AuditRow) -> bool,
+) -> usize {
+    let id = realm.strip_prefix("/realm/").unwrap_or("default");
+    let realm = on.stack.registry.get(id).unwrap();
+    let audit = &on.stack.audit;
+    let rows = sts_core::realm::run_sync(realm, || audit.local_events());
+    rows.iter().filter(|row| of(row)).count()
 }
 
 /// The members a finish sends the browser back with.

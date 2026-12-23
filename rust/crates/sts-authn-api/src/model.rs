@@ -157,7 +157,9 @@ fn validator(key: String, schema: &Json) -> Option<Arc<jsonschema::Validator>> {
 }
 
 /// What is wrong with an answer, `None` where it is what the model says
-/// (`problemOf()`).
+/// (`problemOf()`). `registry`: a refusal of the transaction registry's,
+/// held to the operation's `default` refusal and not to what the operation
+/// answers with at that status (#2491).
 #[tracing::instrument(level = "debug", skip(body))]
 pub fn problem_of(
     method: &str,
@@ -165,6 +167,7 @@ pub fn problem_of(
     status: u16,
     media: &str,
     body: &[u8],
+    registry: bool,
 ) -> Option<String> {
     let media = media
         .split(';')
@@ -197,6 +200,7 @@ pub fn problem_of(
     let responses = entry.get("responses")?;
     let declared = responses
         .get(status.to_string())
+        .filter(|_| !registry)
         .or_else(|| responses.get("default"));
     let Some(declared) = declared else {
         return Some(format!(
@@ -227,7 +231,8 @@ pub fn problem_of(
         .get("schema")
         .cloned()
         .unwrap_or(Json::Object(Map::new()));
-    let key = format!("{} {} {}", op.id, status, media);
+    let of = if registry { "registry" } else { "answer" };
+    let key = format!("{} {} {} {}", op.id, status, media, of);
     let Some(v) = validator(key, &schema) else {
         return Some(format!(
             "{} answered {}: the model does not compile",

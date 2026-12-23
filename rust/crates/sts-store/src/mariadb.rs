@@ -439,7 +439,8 @@ const MINTED_LIMITS: &[(&str, usize)] =
 /// The engine's failure as a store failure, and what may be done about it
 /// (`dialect.isRetryable()`, `dialect.isPermanentDataError()`): 1213 is a
 /// deadlock and 1205 a lock wait that ran out.
-fn err<E: std::fmt::Display + 'static>(e: E) -> StoreError {
+// Hot path (a value is built): no span.
+pub(crate) fn err<E: std::fmt::Display + 'static>(e: E) -> StoreError {
     let any: &dyn std::any::Any = &e;
     let fault = match any
         .downcast_ref::<mysql_async::Error>()
@@ -918,7 +919,8 @@ impl MariadbDriver {
         })
     }
 
-    async fn conn(&self) -> StoreResult<Conn> {
+    // Hot path (every statement): no span.
+    pub(crate) async fn conn(&self) -> StoreResult<Conn> {
         self.pool.get_conn().await.map_err(err)
     }
 
@@ -1763,6 +1765,12 @@ impl Driver for MariadbDriver {
     }
 
     fn change_log(&self) -> Option<&dyn ChangeLog> {
+        Some(self)
+    }
+
+    fn transactions(
+        &self,
+    ) -> Option<&dyn crate::transactions::TransactionRows> {
         Some(self)
     }
 

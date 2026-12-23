@@ -376,18 +376,13 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "Refused, by the function each calls.",
     ),
     (
-        "bins/sts-runtime/src/family_gnap/tokens.rs|TokenDoor for Door",
-        "configured_claims",
-        "UNTIL FILLED: a token without the claims a realm configured for it.",
-    ),
-    (
         "crates/sts-credentials/src/ports.rs|trait CredentialDirectory",
         "entry_uuids read_password_reset_expiry",
         "a default: overridden by `DirectoryPorts`.",
     ),
     (
         "crates/sts-credentials/src/ports.rs|trait AccountSignals",
-        "credential_changed credential_compromised",
+        "certificate_changed credential_changed credential_compromised",
         "a default: nobody listens.",
     ),
     (
@@ -684,6 +679,12 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "crates/sts-store/src/replication.rs|trait Applier",
         "prefetch",
         "a default: nothing to read ahead.",
+    ),
+    (
+        "crates/sts-transactions/src/lib.rs|TokenSessions for NoSessions",
+        "session_of",
+        "Lets nothing through: a token without a session is given no \
+         identifier. The server has the token register instead.",
     ),
     (
         "crates/sts-ws-trust/src/verification.rs|trait Directory",

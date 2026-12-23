@@ -93,6 +93,24 @@ impl Database {
     }
 }
 
+/// The command that is Node's own transaction registry: `node` and the path
+/// of `tests/tools/transactions-interop.js`. By hand too.
+pub fn node_transactions() -> Option<String> {
+    let given = std::env::var("STS_TEST_NODE_TRANSACTIONS").ok();
+    if given.is_none() {
+        eprintln!("STS_TEST_NODE_TRANSACTIONS is not set: Node is not asked");
+    }
+    given
+}
+
+/// A command for the shell, told which database to use.
+pub fn shell_over(command: &str, url: &str) -> std::process::Command {
+    let mut shell = std::process::Command::new("sh");
+    shell.arg("-c").arg(command);
+    shell.env("STS_TEST_DATABASE_URL", url);
+    shell
+}
+
 /// The database and the directory of a proof whose other half is Node's
 /// (`tests/tools/*-interop.js`), either engine's by the address. It is run
 /// by hand, so a run that requires its databases does not require this.

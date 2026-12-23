@@ -91,6 +91,9 @@ pub struct Answer {
     pub cookies: Vec<String>,
     pub headers: Vec<(String, String)>,
     pub code: Option<ErrorCode>,
+    /// The transaction registry's refusal of a marked operation, which is
+    /// held to the refusal every operation declares (#2491).
+    pub registry: bool,
 }
 
 impl Answer {
@@ -103,6 +106,7 @@ impl Answer {
             cookies: Vec::new(),
             headers: Vec::new(),
             code: None,
+            registry: false,
         }
     }
 
