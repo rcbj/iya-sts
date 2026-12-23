@@ -5417,20 +5417,20 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0181` | The delegation could not be stored (#3028). | — |
 | `STS-AGENT-0182` | Name the relationship (#3028). | — |
 | `STS-AGENT-0200` *(retired)* | The approval requires a WebAuthn authentication (#3028). | — |
-| `STS-AGENT-0201` | Standing approval is off (#3028). | — |
-| `STS-AGENT-0202` | Only a security administrator can set standing (#3028). | — |
-| `STS-AGENT-0203` | Name the caller (#3028). | — |
-| `STS-AGENT-0204` | The schedule is longer than 90 days (#3028). | — |
-| `STS-AGENT-0205` | The end must be an ISO-8601 instant in UTC, (#3028). | — |
-| `STS-AGENT-0206` | That standing approval already exists (#3028). | — |
-| `STS-AGENT-0207` | That run is outside the standing approval (#3028). | — |
-| `STS-AGENT-0208` | That run is past the run limit (#3028). | — |
-| `STS-AGENT-0209` | That run is past the end of the standing approval (#3028). | — |
-| `STS-AGENT-0210` | The error class record is full (#3028). | — |
-| `STS-AGENT-0211` | The risk level could not be read (#3028). | — |
-| `STS-AGENT-0212` | The standing approval was revoked (#3028). | — |
-| `STS-AGENT-0213` | The run could not be counted (#3028). | — |
-| `STS-AGENT-0214` | A stored limit cannot be turned off or raised (#3028). | — |
+| `STS-AGENT-0201` | A person asked for a standing approval of an agent's payment, or an administrator restored one, and the agent's policy allows none (#3028). | — |
+| `STS-AGENT-0202` *(retired)* | Only a security administrator can set standing (#3028). | — |
+| `STS-AGENT-0203` *(retired)* | Name the caller (#3028). | — |
+| `STS-AGENT-0204` | A schedule for a standing approval went beyond the days or the runs the agent's policy allows (#3028). | — |
+| `STS-AGENT-0205` | A schedule for a standing approval was not a whole number of days and of runs (#3028). | — |
+| `STS-AGENT-0206` | An act named a standing approval that does not exist (#3028). | — |
+| `STS-AGENT-0207` *(retired)* | That run is outside the standing approval (#3028). | — |
+| `STS-AGENT-0208` | A standing approval ended because its runs are used up, or an act named one that is over (#3028). | — |
+| `STS-AGENT-0209` *(retired)* | That run is past the end of the standing approval (#3028). | — |
+| `STS-AGENT-0210` | A standing approval ended because the agent's request failed in a way it had not failed before (#3028). | — |
+| `STS-AGENT-0211` | A standing approval ended because the risk level of a run reached the policy's limit (#3028). | — |
+| `STS-AGENT-0212` | An act named a standing approval that was revoked (#3028). | — |
+| `STS-AGENT-0213` | A standing approval was revoked and the shared counter could not be moved, so another node may not know yet (#3028). | — |
+| `STS-AGENT-0214` | A new schedule for a standing approval was longer than the person approved (#3028). | — |
 | `STS-AGENT-0215` | Name the agent host (#3028). | — |
 | `STS-AGENT-0216` | Name the agent hosts (#3028). | — |
 | `STS-AGENT-0217` | That host is not an agent host (#3028). | — |
@@ -5558,8 +5558,20 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0447` | A decision about an agent could not be kept. A permit is then refused (#3028). | — |
 | `STS-AGENT-0448` | A read of the decisions about agents was refused because of its query (#3028). | — |
 | `STS-AGENT-0449` | A read of the decisions about agents named one the realm does not hold (#3028). | — |
+| `STS-AGENT-0460` | A notice about an agent named nobody in this realm's directory and was not kept (#3028). | — |
+| `STS-AGENT-0461` | A notice about an agent was of a kind this service has no sentence for and was not kept (#3028). | — |
+| `STS-AGENT-0462` | A notice about an agent could not be stored, so the person does not find it in the portal. What it was about stands (#3028). | — |
+| `STS-AGENT-0463` | A message about an agent was not queued for somebody it was for: no mail transport, no address, or a ceiling, which the mail log says. What it was about stands (#3028). | — |
+| `STS-AGENT-0464` | A realm has no administrator of its own to tell about an agent, or its roster could not be read (#3028). | — |
+| `STS-AGENT-0465` | A realm has more administrators than one act tells, so some were not told about an agent (#3028). | — |
+| `STS-AGENT-0466` | A restore named a hold that is already restored. Nothing changed and nobody was told (#3028). | HTTP 400 |
+| `STS-AGENT-0467` | A hold was placed again, or restored by somebody else, while a restore of it was being answered, and that restore changed nothing (#3028). | HTTP 400 |
+| `STS-AGENT-0468` | The claims store could not say whether a hold's restore was the first, so the hold stays in place (#3028). | HTTP 503 |
+| `STS-AGENT-0469` | The standing approvals under a hold could not be read, so the answer says null in their place (#3028). | — |
+| `STS-AGENT-0470` | An agent, by its own credential or by a token that names it, asked to place or restore a hold (#3028). | HTTP 403 |
+| `STS-AGENT-0471` | The person a hold is on asked to restore it as the host's owner or operator, and not as an administrator (#3028). | HTTP 403 |
 | `STS-AGENT-0490` | An agent's token request was refused because its delegation requires an approval and it named no complete transaction, or named one where none can be approved (#3028). | — |
-| `STS-AGENT-0491` | An agent's token request was refused because the payment it names was already asked about with another amount, payee, currency, session, scope or audience (#3028). | — |
+| `STS-AGENT-0491` | An agent's token request was refused because the transaction it names was already asked about with another operation, resource, detail, payment, session, scope or audience (#3028). | — |
 | `STS-AGENT-0492` | An agent's token request waits: nobody has answered the approval of its transaction yet (#3028). | — |
 | `STS-AGENT-0493` | An agent's token request was refused because a person denied its transaction, or withdrew the approval (#3028). | — |
 | `STS-AGENT-0494` | An agent's transaction was refused, or could not be answered, because its approval request expired (#3028). | — |
@@ -5573,6 +5585,16 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0502` | An approval of an agent's transaction was refused because its delegation, its agent or its execution session has ended (#3028). | — |
 | `STS-AGENT-0503` | An approval of an agent's transaction was refused because the session did not prove the authentication the delegation asks for, or not recently enough (#3028). | — |
 | `STS-AGENT-0504` | An answer to an agent's transaction was refused because the access token was issued to an agent's own OAuth client, or the register could not say (#3028). | — |
+| `STS-AGENT-0505` | An agent's token request was refused because the transaction it names is an operation or a resource the delegation does not list (#3028). | — |
+| `STS-AGENT-0506` | A person or an administrator chose the schedule of a standing approval, which the agent's policy does not let them do (#3028). | — |
+| `STS-AGENT-0507` | A standing approval was refused because the delegation has as many as it may have (#3028). | — |
+| `STS-AGENT-0508` | A person asked for a standing approval with a limit that names no detail of the transaction, or a ceiling on one that is not a number (#3028). | — |
+| `STS-AGENT-0509` | An agent approval policy profile was named in a way no profile can be (#3028). | — |
+| `STS-AGENT-0510` | An agent approval policy was not saved: a field was missing or out of its range (#3028). | — |
+| `STS-AGENT-0511` | An agent approval policy was not saved: this process has no embedded directory (#3028). | — |
+| `STS-AGENT-0512` | An agent approval policy was not saved: the directory is full (#3028). | — |
+| `STS-AGENT-0513` | An agent names an approval policy its realm does not hold, or was asked to. It may have no standing approval (#3028). | — |
+| `STS-AGENT-0514` | A caller who is not a security administrator asked to name an agent's approval policy (#3028). | — |
 
 ## STS-HWTOKEN
 

@@ -291,7 +291,12 @@ class GnapRequest {
       return this.refusal('STS-GNAP-0024', '"' + where + '" must be an ' +
                           'object (RFC 9635 section 2.1.1).');
     }
-    const access = this.checkAccess(one.access, where + '.access');
+    const approved = this.checkTransaction(one.access);
+    if (!approved.ok) {
+      log.debug("Leaving GnapRequest.checkTokenRequest(). Bad transaction.");
+      return approved;
+    }
+    const access = this.checkAccess(approved.access, where + '.access');
     if (!access.ok) {
       log.debug("Leaving GnapRequest.checkTokenRequest(). Bad access.");
       return access;
@@ -340,9 +345,36 @@ class GnapRequest {
       }
     }
     log.debug("Leaving GnapRequest.checkTokenRequest().");
-    return { ok: true, token: { label: one.label === undefined ? null :
-                                one.label, access: access.access, bearer:
-                                !!seen.bearer } };
+    return { ok: true, transaction: approved.transaction,
+             token: { label: one.label === undefined ? null :
+                      one.label, access: access.access, bearer:
+                      !!seen.bearer } };
+  }
+
+  // AN AGENT'S TRANSACTION (#3028) is an access right of its own type, which
+  // a person approves. It is taken out of the access here: it is no right at
+  // a resource server until the approval is spent, and the grant puts it on
+  // that one token.
+  private checkTransaction(access): any {
+    const { log } = this.deps;
+    log.debug("Entering GnapRequest.checkTransaction().");
+    const approvals = require('../common/agent_approvals');
+    const type = approvals.constructor.TYPE;
+    const named = (right) => this.isObject(right) && right.type === type;
+    const found = Array.isArray(access) ? access.filter(named) : [];
+    if (!found.length) {
+      log.debug("Leaving GnapRequest.checkTransaction(). None.");
+      return { ok: true, access: access, transaction: null };
+    }
+    const read = approvals.readTransaction(found[0]);
+    if (found.length > 1 || read.error) {
+      log.debug("Leaving GnapRequest.checkTransaction(). Refused.");
+      return this.refusal('STS-AGENT-0490', found.length > 1
+        ? 'An access token carries one ' + type + ' at most.' : read.error);
+    }
+    log.debug("Leaving GnapRequest.checkTransaction().");
+    return { ok: true, transaction: read.transaction,
+             access: access.filter((right) => !named(right)) };
   }
 
   // Section 2.1: an object for one token, an array for several.
@@ -371,6 +403,12 @@ class GnapRequest {
               '" is used by more than one requested access token (RFC 9635 ' +
                               'section 2.1.2).');
         }
+        if (one.transaction) {
+          log.debug("Leaving GnapRequest.checkAccessTokenMember(). A " +
+                    "transaction among several tokens.");
+          return this.refusal('STS-AGENT-0490', 'A transaction is one ' +
+                              'token\'s, so ask for one access token.');
+        }
         labels[one.token.label] = true;
         tokens.push(one.token);
       }
@@ -385,7 +423,8 @@ class GnapRequest {
       return single;
     }
     log.debug("Leaving GnapRequest.checkAccessTokenMember(). One token.");
-    return { ok: true, multiple: false, tokens: [single.token] };
+    return { ok: true, multiple: false, tokens: [single.token],
+             transaction: single.transaction };
   }
 
   // RFC 9493 section 3, in GNAP's spelling.
@@ -871,7 +910,7 @@ class GnapRequest {
     const out = { tokens: [], multiple: false, subject: null, client: null,
                   user: null,
                   interact: null, existingAccessToken: null,
-                  agentSession: '' };
+                  agentSession: '', transaction: null };
     if (body.access_token === undefined && body.subject === undefined) {
       log.debug("Leaving GnapRequest.parseGrantRequest(). Neither " +
                 "access_token nor subject.");
@@ -888,6 +927,7 @@ class GnapRequest {
       }
       out.tokens = tokens.tokens;
       out.multiple = tokens.multiple;
+      out.transaction = tokens.transaction || null;
     }
     if (body.subject !== undefined) {
       const subject = this.checkSubjectMember(body.subject);
@@ -1026,7 +1066,7 @@ class GnapRequest {
                           '"interact_ref" (RFC 9635 section 5.3).');
     }
     const out = { tokens: null, multiple: false, subject: null, user: null,
-                  interact: null };
+                  interact: null, transaction: null };
     if (body.access_token !== undefined) {
       const tokens = this.checkAccessTokenMember(body.access_token);
       if (!tokens.ok) {
@@ -1036,6 +1076,7 @@ class GnapRequest {
       }
       out.tokens = tokens.tokens;
       out.multiple = tokens.multiple;
+      out.transaction = tokens.transaction || null;
     }
     if (body.subject !== undefined) {
       const subject = this.checkSubjectMember(body.subject);
@@ -1183,6 +1224,15 @@ class GnapRequest {
     if (!envelope.ok) {
       log.debug("Leaving GnapRequest.parseRegistration(). Envelope refused.");
       return envelope;
+    }
+    // A resource set holding one would put a transaction on a token by
+    // reference, with nobody asked.
+    const stray = this.checkTransaction(body.access);
+    if (!stray.ok || stray.transaction) {
+      log.debug("Leaving GnapRequest.parseRegistration(). A " +
+                "transaction.");
+      return stray.ok ? this.refusal('STS-AGENT-0490', 'A resource set ' +
+        'cannot hold a transaction, which a person approves.') : stray;
     }
     const access = this.checkAccess(body.access, 'access');
     if (!access.ok) {

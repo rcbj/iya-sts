@@ -41,7 +41,8 @@ const TYPE = 'urn:ietf:params:oauth:token-type:';
 const AGENT = 'urn:uuid:33333333-3333-4333-8333-333333333333';
 const PERSON = 'uid=ada,ou=users,dc=example,dc=com';
 const PAY = 'https://api.example/pay';
-const DETAIL = { type: 'agent_transaction', payment_id: 'inv-9',
+const DETAIL = { type: 'agent_transaction', transaction_id: 'inv-9',
+                 actions: ['pay'], identifier: PAY,
                  payee: 'Acme Ltd', amount: '10.00', currency: 'USD' };
 
 const state = { approval: 'ciba', facts: 'LOW', held: null, ended: null };
@@ -110,6 +111,10 @@ function install(undo) {
   stub(approvals.deps, 'ended', function () {
     return null;
   }, undo);
+  stub(approvals.deps, 'covers', function (id, operation, resource) {
+    return id === 'rel-token-approval' && operation === 'pay' &&
+      resource === PAY;
+  }, undo);
   log.debug('Leaving install().');
 }
 
@@ -136,7 +141,7 @@ function says(t, result, error, code, what) {
 async function cases(t, server) {
   log.debug('Entering cases().');
   says(t, await ask(server, { details: null, subject: { sub: PERSON,
-    approvalId: 'a', paymentId: 'inv-9', payee: 'Acme Ltd',
+    approvalId: 'a', transactionId: 'inv-9', payee: 'Acme Ltd',
     amount: '10.00', currency: 'USD', amr: ['webauthn'],
     standingApprovalId: 'b' } }), 'invalid_request', 'STS-AGENT-0490',
   'A. claims of the subject token are no transaction and no approval');
@@ -152,6 +157,9 @@ async function cases(t, server) {
   says(t, await ask(server), 'invalid_request', 'STS-AGENT-0153',
     'C. a risk that cannot be read is refused first');
   state.facts = 'LOW';
+  says(t, await ask(server, { details: [Object.assign({}, DETAIL,
+    { actions: ['close_account'] })] }), 'invalid_authorization_details',
+  'STS-AGENT-0505', 'C. so is an operation outside the delegation');
   t.equal(approvals.waitingFor('ada').length, 0,
     'C. and nobody was asked in vain');
   says(t, await ask(server, { tokenType: TYPE + 'access_token' }),
@@ -159,7 +167,7 @@ async function cases(t, server) {
   const row = approvals.waitingFor('ada')[0];
   t.check(row && row.agentId === AGENT && row.sessionId === 'session-9' &&
     row.scopes.join() === 'pay' && row.audiences.join() === PAY &&
-    row.paymentId === 'inv-9' && row.payee === 'Acme Ltd' &&
+    row.transactionId === 'inv-9' && row.payee === 'Acme Ltd' &&
     row.amount === '10.00' && row.currency === 'USD' &&
     row.risk === 'LOW' && row.subject === PERSON,
   'B. the person sees what the token would carry', JSON.stringify(row));
@@ -175,7 +183,8 @@ async function cases(t, server) {
   state.held = null;
   const got = await ask(server);
   t.check(got.refused === false && got.approved === true &&
-    got.renewable === false && got.scope === 'pay', 'B. approved, it is ' +
+    got.renewable === false && got.scope === 'pay' &&
+    got.operations.join() === 'pay', 'B. approved, it is ' +
     'issued once, with no refresh token', JSON.stringify(got));
   says(t, await ask(server), 'invalid_grant', 'STS-AGENT-0495',
     'B. and not twice');

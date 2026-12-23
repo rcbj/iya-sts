@@ -9,7 +9,7 @@
 // STANDING APPROVAL IS ON THE MANAGEMENT TABLE (#3028).
 //
 // The four operations are rows of `mgmt-api/admin_api`'s ROUTES, each
-// POST, each with the TypeSpec operationId. Taking the spread out of
+// with the TypeSpec operationId, and nothing there grants one. Taking the spread out of
 // `AdminApi.buildRoutes` leaves them off that table, and the path
 // checks below fail. They are not read off
 // `agent_standing_api.ROUTES`, which exists whether or not the
@@ -32,12 +32,12 @@ const log = require('bunyan').createLogger({
 });
 
 const STANDING = [
-  { path: '/admin-api/agent-standing/enable',
-    operationId: 'setAgentStandingEnabled' },
-  { path: '/admin-api/agent-standing/grant',
-    operationId: 'grantAgentStanding' },
-  { path: '/admin-api/agent-standing/run',
-    operationId: 'runAgentStanding' },
+  { method: 'GET', path: '/admin-api/agent-standing',
+    operationId: 'getAgentStanding' },
+  { path: '/admin-api/agent-standing/restore',
+    operationId: 'restoreAgentStanding' },
+  { path: '/admin-api/agent-standing/schedule',
+    operationId: 'scheduleAgentStanding' },
   { path: '/admin-api/agent-standing/revoke',
     operationId: 'revokeAgentStanding' }
 ];
@@ -119,6 +119,10 @@ function run(t) {
       want.path + ' is ' + (want.method || 'POST'));
     t.equal(row && row.operationId, want.operationId,
       want.path + ' is ' + want.operationId);
+  });
+  ['enable', 'grant', 'run'].forEach(function (gone) {
+    t.check(!rowFor(routes, '/admin-api/agent-standing/' + gone),
+      'nobody can ' + gone + ' a standing approval there');
   });
   const metadata = require('../sts_metadata');
   const endpoints = metadata && metadata.ENDPOINTS;

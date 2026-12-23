@@ -10,11 +10,12 @@
 //
 // The handlers, called with a fake request and response, against the
 // real hold store. A control that is reversed fails here: a missing
-// host and one only the body lists are refusals, restore clears the row without an
-// approvals field and does not drop approvals a body sends as empty,
-// the notify hook is told the caller rather than the body's actor,
-// and a presented token without admin:write is forbidden and places
-// nothing. No Authorization header is the open API, not a 403.
+// host and one only the body lists are refusals, restore clears the row
+// without an approvals field, a second restore is refused and tells
+// nobody, the notify hook is told the caller rather than the body's
+// actor, and a presented token without admin:write is forbidden and
+// places nothing. No Authorization header is the open API, not a 403.
+// Owners, operators and agents are `tests/agent_hold_operators.js`'s.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -82,6 +83,9 @@ function directoryStub() {
       const text = String(value).toLowerCase();
       return text === 'alice' || text === ALICE
         ? { kind: 'person', dn: ALICE } : { kind: 'none', dn: '' };
+    },
+    actorIsAgent: function () {
+      return false;
     }
   };
   log.debug('Leaving directoryStub().');
@@ -137,6 +141,9 @@ function build() {
     person: function (value) {
       return directoryStub().person(value).dn;
     },
+    standing: function () {
+      return ['keep-me', 'also'];
+    },
     notify: function (notice) {
       notices.push(notice);
     }
@@ -165,7 +172,7 @@ function build() {
   return out;
 }
 
-function call(fn, options) {
+async function call(fn, options) {
   log.debug('Entering call().');
   const opts = options || {};
   const captured = { status: 0, text: '', cache: '' };
@@ -213,7 +220,7 @@ function call(fn, options) {
   let thrown = null;
   if (typeof fn === 'function') {
     try {
-      fn(req, res, function (err) {
+      await fn(req, res, function (err) {
         thrown = err || new Error('next');
       });
     } catch (e) {
@@ -299,10 +306,10 @@ function routes(t) {
   log.debug('Leaving routes().');
 }
 
-function missingHost(t) {
+async function missingHost(t) {
   log.debug('Entering missingHost().');
   const built = build();
-  const placed = call(built.handlers[PLACE], {
+  const placed = await call(built.handlers[PLACE], {
     caller: openCaller('ada'),
     body: {
       userId: 'alice',
@@ -312,7 +319,7 @@ function missingHost(t) {
   });
   refused(t, placed, HttpStatus.BAD_REQUEST, CODE_HOST, NAME_HOST,
     'a missing host is refused, and the body actor is not enough');
-  const looked = call(built.handlers[CHECK], {
+  const looked = await call(built.handlers[CHECK], {
     caller: openCaller('ada'),
     body: {
       agentId: 'agent-1',
@@ -328,10 +335,10 @@ function missingHost(t) {
   log.debug('Leaving missingHost().');
 }
 
-function serverFacts(t) {
+async function serverFacts(t) {
   log.debug('Entering serverFacts().');
   const built = build();
-  const placed = call(built.handlers[PLACE], {
+  const placed = await call(built.handlers[PLACE], {
     caller: openCaller('ada'),
     body: {
       userId: 'alice',
@@ -342,7 +349,7 @@ function serverFacts(t) {
   });
   refused(t, placed, HttpStatus.BAD_REQUEST, CODE_NOT_HOST, NOT_HOST,
     'a host only the body lists is not a host');
-  const looked = call(built.handlers[CHECK], {
+  const looked = await call(built.handlers[CHECK], {
     caller: openCaller('ada'),
     body: {
       agentId: 'agent-1',
@@ -352,7 +359,7 @@ function serverFacts(t) {
   });
   refused(t, looked, HttpStatus.BAD_REQUEST, CODE_NOT_HOST, NOT_HOST,
     'and check does not pass it');
-  const nobodys = call(built.handlers[PLACE], {
+  const nobodys = await call(built.handlers[PLACE], {
     caller: openCaller('ada'),
     body: { userId: 'alcie', hostId: 'Host-1', agentId: 'agent-1' }
   });
@@ -364,17 +371,17 @@ function serverFacts(t) {
   log.debug('Leaving serverFacts().');
 }
 
-function listed(t) {
+async function listed(t) {
   log.debug('Entering listed().');
   const built = build();
-  ['Host-1', 'Host-2'].forEach(function (id) {
-    call(built.handlers[PLACE], {
+  for (const id of ['Host-1', 'Host-2']) {
+    await call(built.handlers[PLACE], {
       caller: openCaller('ada'),
       body: { userId: 'alice', hostId: id }
     });
-  });
-  const every = call(built.handlers[LIST], {});
-  const one = call(built.handlers[LIST], { query: { host: 'host-2' } });
+  }
+  const every = await call(built.handlers[LIST], {});
+  const one = await call(built.handlers[LIST], { query: { host: 'host-2' } });
   t.check(every.status === HttpStatus.OK && every.body.ok === true &&
     every.body.total === 2 && every.body.holds.length === 2 &&
     every.cache === 'no-store',
@@ -385,10 +392,10 @@ function listed(t) {
   log.debug('Leaving listed().');
 }
 
-function roundTrip(t) {
+async function roundTrip(t) {
   log.debug('Entering roundTrip().');
   const built = build();
-  const placed = call(built.handlers[PLACE], {
+  const placed = await call(built.handlers[PLACE], {
     caller: openCaller('ada'),
     body: placeBody()
   });
@@ -416,7 +423,7 @@ function roundTrip(t) {
       notices: built.notices,
       rows: built.rows
     }));
-  const held = call(built.handlers[CHECK], {
+  const held = await call(built.handlers[CHECK], {
     caller: openCaller('ada'),
     body: {
       agentId: 'agent-1',
@@ -428,7 +435,7 @@ function roundTrip(t) {
   refused(t, held, HttpStatus.BAD_REQUEST, CODE_HELD, HELD,
     'check refuses the agent the place is holding');
   const omitted = restoreBody(hold ? hold.id : '');
-  const cleared = call(built.handlers[RESTORE], {
+  const cleared = await call(built.handlers[RESTORE], {
     caller: openCaller('bea'),
     body: omitted
   });
@@ -455,7 +462,7 @@ function roundTrip(t) {
       notices: built.notices,
       rows: built.rows
     }));
-  const read = call(built.handlers[CHECK], {
+  const read = await call(built.handlers[CHECK], {
     caller: openCaller('ada'),
     body: {
       agentId: 'agent-1',
@@ -468,34 +475,26 @@ function roundTrip(t) {
   const readHold = read.body || {};
   t.check(!read.thrown && read.status === HttpStatus.OK &&
     readHold.ok === true && readHold.held === false &&
-    readHold.status === 'cleared' &&
-    approvalsOf(readHold) === '["keep-me","also"]' &&
-    clean(read.body),
-    'check after restore is not a hold and still returns the ' +
-      'approvals',
+    readHold.status === 'cleared' && clean(read.body),
+    'check after restore is not a hold',
     JSON.stringify(read.body));
-  const wiped = call(built.handlers[RESTORE], {
+  const wiped = await call(built.handlers[RESTORE], {
     caller: openCaller('cara'),
     body: restoreBody(hold ? hold.id : '', {
       standingApprovalIds: []
     })
   });
-  const kept = wiped.body && wiped.body.hold;
-  const toldWiped = noticeAt(built, 2);
-  t.check(!wiped.thrown && wiped.status === HttpStatus.OK &&
-    kept && kept.status === 'cleared' && kept.actor === 'cara' &&
-    approvalsOf(kept) === '["keep-me","also"]' &&
-    built.notices.length === 3 &&
-    toldWiped.actor === 'cara' && toldWiped.kind === 'hold-restored',
-    'an empty approvals field on restore does not delete them',
-    JSON.stringify(wiped.body));
+  refused(t, wiped, HttpStatus.BAD_REQUEST, 'STS-AGENT-0466',
+    'That hold is already restored.', 'a second restore is refused');
+  t.check(built.notices.length === 2 && built.rows.length === 2,
+    'and tells nobody', JSON.stringify(built.notices));
   log.debug('Leaving roundTrip().');
 }
 
-function noWrite(t) {
+async function noWrite(t) {
   log.debug('Entering noWrite().');
   const built = build();
-  const denied = call(built.handlers[PLACE], {
+  const denied = await call(built.handlers[PLACE], {
     caller: { name: 'ada', scopes: ['admin:read'] },
     body: placeBody()
   });
@@ -508,7 +507,7 @@ function noWrite(t) {
     row.errorCode === WRITE,
     'the refusal names the caller, not the body',
     JSON.stringify(built.rows));
-  const gated = call(built.handlers[CHECK], {
+  const gated = await call(built.handlers[CHECK], {
     caller: { name: 'ada', scopes: ['admin:read'] },
     body: {
       agentId: 'agent-1',
@@ -519,7 +518,7 @@ function noWrite(t) {
   });
   refused(t, gated, HttpStatus.FORBIDDEN, WRITE, NEEDS_WRITE,
     'check refuses a presented token without admin:write');
-  const looked = call(built.handlers[CHECK], {
+  const looked = await call(built.handlers[CHECK], {
     caller: openCaller('ada'),
     body: {
       agentId: 'agent-1',
@@ -536,10 +535,10 @@ function noWrite(t) {
   log.debug('Leaving noWrite().');
 }
 
-function bearer(t) {
+async function bearer(t) {
   log.debug('Entering bearer().');
   const built = build();
-  const denied = call(built.handlers[PLACE], {
+  const denied = await call(built.handlers[PLACE], {
     caller: openCaller('ada'),
     authorization: 'Bearer not-a-token',
     body: placeBody()
@@ -550,7 +549,7 @@ function bearer(t) {
     'an unverified token does not place the hold',
     JSON.stringify(built.notices));
   const writer = build();
-  const made = call(writer.handlers[PLACE], {
+  const made = await call(writer.handlers[PLACE], {
     caller: { name: 'cara', scopes: ['admin:write'] },
     authorization: 'Bearer not-a-token',
     body: placeBody()
@@ -567,10 +566,10 @@ function bearer(t) {
   log.debug('Leaving bearer().');
 }
 
-function nobody(t) {
+async function nobody(t) {
   log.debug('Entering nobody().');
   const built = build();
-  const answered = call(built.handlers[PLACE], {
+  const answered = await call(built.handlers[PLACE], {
     body: placeBody()
   });
   refused(t, answered, HttpStatus.BAD_REQUEST, CODE_CALLER,
@@ -586,23 +585,23 @@ function nobody(t) {
   log.debug('Leaving nobody().');
 }
 
-function run(t) {
+async function run(t) {
   log.debug('Entering run().');
   t.log.info('=== 1. the routes ===');
   routes(t);
   t.log.info('=== 2. a missing host is refused ===');
-  missingHost(t);
+  await missingHost(t);
   t.log.info('=== 3. the host and the user are the server\'s ===');
-  serverFacts(t);
-  listed(t);
+  await serverFacts(t);
+  await listed(t);
   t.log.info('=== 4. place, then restore ===');
-  roundTrip(t);
+  await roundTrip(t);
   t.log.info('=== 5. admin:write is required of a presented token ===');
-  noWrite(t);
+  await noWrite(t);
   t.log.info('=== 6. a bearer token is not the open API ===');
-  bearer(t);
+  await bearer(t);
   t.log.info('=== 7. no caller is not a 403 ===');
-  nobody(t);
+  await nobody(t);
   log.debug('Leaving run().');
 }
 

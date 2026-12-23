@@ -53,9 +53,17 @@ activated, or whose agent is not active, no longer authenticates** at any
 endpoint that asks a client who it is.
 
 **A delegation can require a person to approve each transaction.** The agent
-names the payment in its token exchange and waits. The person sees it on the
+names one action in its token exchange, such as deleting a record or paying
+an invoice, and waits. The person sees it on the
 portal's **Agent approvals** page, with a passkey where the delegation says
-so, and the approval is good for one token for exactly that payment.
+so, and the approval is good for one token for exactly that action.
+
+**A person can let an approved action repeat**, where a Security Administrator
+allows it. The new [agent approval policy](policies.md#agent-approval-policy)
+is off by default. The person fixes the details, gives a number a ceiling, and
+chooses for how long and how often, up to 90 days and 100 runs unless the
+policy says otherwise. It ends early on a new kind of error or on high risk,
+and anything outside its limits asks the person again.
 
 An agent runs on an agent host, and one whose host is not known is refused,
 at the token endpoints and by AuthZEN. Administrators manage hosts, hold the
@@ -98,3 +106,9 @@ the approval from this service's own records. An edit of the policy decides
 the next question, and a realm with none refuses its agents. Each decision is
 kept with its reason and the policy's revision, and read at
 `GET /admin-api/agent-decisions`.
+
+A restriction hold covers every agent of one person on one host. An owner or
+an operator of the host may place and restore it without being an
+administrator, and an agent may not. A hold already restored is refused. The
+person and every administrator of the realm are told, by mail and on the
+portal.
