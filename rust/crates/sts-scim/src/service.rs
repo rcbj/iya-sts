@@ -341,6 +341,28 @@ impl<'r> Work<'r> {
         Ok(())
     }
 
+    // Whether the caller's own account may still be used: it was when the
+    // credential was checked. Node does not ask again. An application's is
+    // no account.
+    fn may_act(&self) -> Result<(), ScimError> {
+        let name = self.caller.principal();
+        if self.caller.is_client()
+            || !self.asked(self.deps.authority.is_disabled(name))
+        {
+            return Ok(());
+        }
+        tracing::info!("scim: refusing {name}: the account is disabled.");
+        Err(refuse(
+            codes::STS_AUTHN_0200,
+            403,
+            None,
+            format!(
+                "The account \"{name}\" was disabled while this request was \
+                 being answered. Nothing was written."
+            ),
+        ))
+    }
+
     // Makes a write that `may` allows, asked again in the act that writes.
     fn allowed<T>(
         &self,
@@ -350,7 +372,7 @@ impl<'r> Work<'r> {
         may()?;
         let refusal = RefCell::new(None);
         let done = write(&|| {
-            let now = may();
+            let now = self.may_act().and_then(|()| may());
             let still = now.is_ok();
             *refusal.borrow_mut() = now.err();
             still
@@ -1087,13 +1109,16 @@ impl<'r> Work<'r> {
                         .into());
                     }
                 }
+                let person = NewPerson {
+                    user_name,
+                    invent: self.settings.invent_on_create,
+                    by: Some(self.caller),
+                };
                 let dn = self
-                    .directory()
-                    .create_person(&NewPerson {
-                        user_name,
-                        invent: self.settings.invent_on_create,
-                        by: Some(self.caller),
-                    })
+                    .allowed(
+                        || Ok(()),
+                        |still| self.directory().create_person(&person, still),
+                    )?
                     .map_err(|e| {
                         let (status, kind) = if e.existing {
                             (409, ScimType::Uniqueness)

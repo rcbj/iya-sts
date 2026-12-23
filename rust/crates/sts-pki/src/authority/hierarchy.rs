@@ -238,6 +238,11 @@ pub struct Authority {
     rows: Arc<dyn RowStore>,
     config: RwLock<PkiConfig>,
     builds: Mutex<()>,
+    /// Held from reading a row to attaching it changed. Node does both in
+    /// one turn of its event loop; two threads here would each write the
+    /// row they read, and the second undo the first's change — a
+    /// revocation among them.
+    row: Mutex<()>,
     /// `lastCrlNumbers`: the highest CRL number this process signed, per
     /// authority.
     pub(super) crl_numbers: Mutex<BTreeMap<String, i64>>,
@@ -298,6 +303,7 @@ impl Authority {
             rows,
             config: RwLock::new(config),
             builds: Mutex::new(()),
+            row: Mutex::new(()),
             crl_numbers: Mutex::new(BTreeMap::new()),
         })
     }
@@ -325,6 +331,13 @@ impl Authority {
 
     fn lock_builds(&self) -> MutexGuard<'_, ()> {
         self.builds.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Taken for a read, change and [`Authority::save_row`] of one row,
+    /// never around a signature and never twice.
+    // Hot path: a lock taken; its callers have the span.
+    pub(super) fn lock_row(&self) -> MutexGuard<'_, ()> {
+        self.row.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     // -----------------------------------------------------------------
@@ -1171,6 +1184,7 @@ impl Authority {
                 &format!("the \"{}\" branch was rebuilt", id),
             );
         }
+        let _row = self.lock_row();
         let base = self.raw_row_for(&id).unwrap_or(existing);
         let objects = base.get("objects").cloned().unwrap_or_else(|| json!([]));
         let mut row = base;
@@ -1364,6 +1378,7 @@ impl Authority {
                 })?;
             made.insert(uc.id.to_string(), tier);
         }
+        let _row = self.lock_row();
         let mut fresh = self.raw_row_for(id).unwrap_or(row);
         let names: Vec<String> = made.keys().cloned().collect();
         if let Some(issuing) =
@@ -1734,6 +1749,7 @@ impl Authority {
                 extensions: Some(extensions),
             },
         )?;
+        let _row = self.lock_row();
         let mut current = self.raw_row_for(&id).unwrap_or_else(|| json!({}));
         let now_text = DateTime::from_timestamp_millis(now)
             .map(|t| time::iso(&t))
@@ -1934,6 +1950,7 @@ impl Authority {
         if let Some(kid) = &spec.kid {
             record["kid"] = Json::from(kid.clone());
         }
+        let _row = self.lock_row();
         let mut fresh = self.raw_row_for(&id).unwrap_or_else(|| json!({}));
         let slot_key = match (&spec.kid, spec.generation_slot) {
             (Some(kid), true) => format!("{}:{}@{}", uc.id, spec.slot, kid),

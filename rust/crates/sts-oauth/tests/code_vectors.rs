@@ -230,6 +230,16 @@ impl sts_cluster::scheduler::Claims for LocalClaims {
         }
         Box::pin(async {})
     }
+    fn is_claimed(
+        &self,
+        scope: &str,
+        value: &str,
+        realm: &str,
+    ) -> sts_cluster::schedule::BoxFuture<'_, Result<bool, String>> {
+        let key = format!("{}|{}|{}", scope, realm, value);
+        let held = self.0.lock().unwrap().contains(&key);
+        Box::pin(async move { Ok(held) })
+    }
 }
 
 struct Person(Json);

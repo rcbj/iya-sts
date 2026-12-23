@@ -12,6 +12,7 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_mgmt_api::account::{refuse, Asked, Out};
 use sts_oauth::device_authorization::DeviceCodes;
+use tokio::runtime::Handle;
 
 use super::Account;
 
@@ -20,6 +21,10 @@ use super::Account;
 const WRONG_LIMIT: u32 = 5;
 const WRONG_WINDOW_MS: i64 = 10 * 60 * 1000;
 const WRONG_SESSIONS: usize = 10_000;
+
+/// `ANSWER_RETRY_AFTER_S`: when to answer again, where the claim store could
+/// not be asked.
+const ANSWER_RETRY_AFTER_S: u32 = 5;
 
 /// The most members of a request context the page shows, and of each.
 const CONTEXT_MEMBERS: usize = 12;
@@ -166,17 +171,31 @@ impl Account {
             "acr": text(&sign_on["acr"]), "amr": list(&sign_on["amr"]),
             "authTime": sign_on["authTime"], "sessionId": text(&sign_on["id"]),
         });
+        let typed = asked.said("user_code");
         let answered = match self.device_codes() {
-            Some(codes) => {
-                codes.answer(&asked.said("user_code"), who, approve, &approval)
+            Some(codes) => Handle::current()
+                .block_on(codes.answer(&typed, who, approve, &approval)),
+            None => {
+                Err((None, "signing in a device is turned off here".into()))
             }
-            None => Err("signing in a device is turned off here".into()),
         };
         let record = match answered {
             Ok(record) => record,
-            Err(why) => {
-                self.wrong_codes.note(&key, now_ms());
+            Err((code, why)) => {
+                // A code already answered, here or at another node, matched
+                // a request: it is no wrong guess.
+                if code.is_none() {
+                    self.wrong_codes.note(&key, now_ms());
+                }
                 let view = json!({ "view": self.device_view("", None) });
+                // The store could not be asked. Nothing was recorded, and
+                // the same answer may be tried again.
+                if code == Some(codes::STS_OAUTH_1033) {
+                    let mut out = refuse(503, codes::STS_OAUTH_1033, why, view);
+                    let wait = ANSWER_RETRY_AFTER_S.to_string();
+                    out.headers.push(("retry-after", wait));
+                    return out;
+                }
                 return refuse(400, codes::STS_PORTAL_0095, why, view);
             }
         };
