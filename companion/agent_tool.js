@@ -46,13 +46,12 @@ const log = util.logger("iya-sts-companion-agent-tool");
 function approved(tool, args, details) {
   log.debug("Entering approved().");
   const one = details.length === 1 && details[0] ? details[0] : {};
-  const said = Object.assign({}, one.details);
-  // What the realm calls these when the transaction is a payment.
-  ["payee", "amount", "currency"].forEach(function (name) {
-    if (one[name] !== undefined) {
-      said[name] = one[name];
-    }
-  });
+  // Whatever else the entry says about the act is an argument of it too.
+  const said = Object.assign({}, one, one.details);
+  ["type", "transaction_id", "actions", "identifier", "details"].forEach(
+    function (name) {
+      delete said[name];
+    });
   const names = Object.keys(said);
   const out = [].concat(one.actions || []).join("\n") === tool.operation &&
     one.identifier === tool.resource &&
