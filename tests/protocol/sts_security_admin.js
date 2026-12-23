@@ -269,6 +269,15 @@ async function theKinds(writer) {
   refusedToWrite(await asWriter(writer, "POST",
     "/admin-api/policies/reset-password-policy", { profile: "strict" }),
     "a policy reset");
+  // #3175. As a section's Reset button sends it: `set-many` takes any
+  // member. Nothing is reset if it is let through: no job sets it.
+  refusedToWrite(await asWriter(writer, "POST", "/admin-api/config/reset",
+    { key: "admin.securityGroup" }),
+    "a reset of the setting that names the role's group");
+  refusedToWrite(await asWriter(writer, "POST", "/admin-api/config/set-many",
+    { reset: "admin.securityGroup" }), "that reset sent with a save");
+  letWrite(await asWriter(writer, "POST", "/admin-api/config/set-many",
+    { reset: "saml.organizationName" }), "a reset of another setting");
   refusedToWrite(await asWriter(writer, "POST", "/admin-api/rbac/revoke",
     { username: OFFICER, role: "security" }), "a revoke of the role");
   refusedToWrite(await asWriter(writer, "POST", "/admin-api/roles/add-member",
