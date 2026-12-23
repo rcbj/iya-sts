@@ -20200,6 +20200,9 @@ sum. `tests/agent_metrics_nodes.js` runs three processes over one store.
    met with their number an hour after it ended.
 7. **The caps keep the counts**: a session row dropped at a host's 5000 is
    added to the host's `dropped`, which `unique` includes.
+8. **An approval request is counted by the node that won its claim**
+   (`AgentApprovals.ASK_SCOPE`), which is the one that writes it and tells the
+   people.
 
 **ONE HOST A CLIENT, ACROSS NODES.** The index of `agent_hosts.ts` cannot see
 a host another node is making at this moment, so a door calls
