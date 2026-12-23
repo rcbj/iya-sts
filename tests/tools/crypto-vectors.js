@@ -6796,6 +6796,13 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./wsfed-vectors.js').build(ROOT);
                    } },
+                 // XACML's administration: the editor, the templates, ALFA
+                 // and the acts (#444, the policy families):
+                 // tests/tools/xacml-admin-vectors.js.
+                 { file: 'xacml-admin-node.json',
+                   build: function () {
+                     return require('./xacml-admin-vectors.js').build(ROOT);
+                   } },
                  // GNAP's documents, rights, limits and grants (#444 phase
                  // 8, the `gnap` slice): tests/tools/gnap-vectors.js.
                  { file: 'gnap-node.json',
