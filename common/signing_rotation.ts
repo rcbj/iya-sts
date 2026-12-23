@@ -786,6 +786,19 @@ class SigningRotation {
   // and the refresh-token keys. An emergency needs `confirm` to be the word
   // `compromised`, because it signs everybody out and cannot be undone.
   // ---------------------------------------------------------------------------
+  // The refusal of an emergency rotation that does not carry its
+  // confirmation, or null: asked by its own page and by Run now (#3174).
+  private unconfirmed(o: Json): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering SigningRotation.unconfirmed().");
+    const lacks = !!o.emergency && String(o.confirm || '') !== 'compromised';
+    log.debug("Leaving SigningRotation.unconfirmed(). " + lacks);
+    return lacks ? { errorCode: 'STS-KEYS-0066',
+      why: 'An emergency rotation revokes the keys\' certificates ' +
+           'for keyCompromise and signs everybody in the realm out; ' +
+           'confirm it by sending confirm: "compromised".' } : null;
+  }
+
   /**
    * Queues a run of `signing.rotate-now` for the console or the API; nothing
    * rotates in the request.
@@ -818,12 +831,11 @@ class SigningRotation {
                     '. The units of this realm are ' + known.join(', ') +
                     '.' };
     }
-    if (o.emergency && String(o.confirm || '') !== 'compromised') {
+    const lacking = this.unconfirmed(o);
+    if (lacking) {
       log.debug("Leaving SigningRotation.requestRotation(). Unconfirmed.");
-      return { ok: false, errorCode: 'STS-KEYS-0066', status: 400,
-               why: 'An emergency rotation revokes the keys\' certificates ' +
-                    'for keyCompromise and signs everybody in the realm out; ' +
-                    'confirm it by sending confirm: "compromised".' };
+      return { ok: false, errorCode: lacking.errorCode, status: 400,
+               why: lacking.why };
     }
     const answer = scheduler().requestRun(ROTATE_NOW_JOB, {
       realm: realmId,
@@ -1288,6 +1300,10 @@ class SigningRotation {
                 'replaces is retired, verifying through its grace.',
       owner: 'common/signing_rotation.ts',
       kind: 'cluster', scope: 'realm', manualOnly: true, manual: true,
+      runParams: ['units', 'emergency', 'confirm'],
+      unconfirmed: function (params: Json): Json | null {
+        return self.unconfirmed(params);
+      },
       run: function (ctx: Json): Promise<Json> {
         const p = ctx.params || {};
         return self.rotate(ctx.realm, {

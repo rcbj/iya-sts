@@ -441,6 +441,21 @@ class KrbtgtRotation {
   // `confirm` to be the word `invalidate`, because it ends every TGT in the
   // realm and cannot be undone.
   // -------------------------------------------------------------------------
+  // The refusal of "rotate and invalidate" without its confirmation, or
+  // null: asked by its own page and by the scheduler's Run now (#3174).
+  private unconfirmed(o: Json): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering KrbtgtRotation.unconfirmed().");
+    const lacks = !!o.invalidate &&
+      String(o.confirm || '').trim() !== CONFIRM_WORD;
+    log.debug("Leaving KrbtgtRotation.unconfirmed(). " + lacks);
+    return lacks ? { errorCode: 'STS-ADMIN-0610',
+      why: '"Rotate and invalidate" ends EVERY ticket-granting ticket in the ' +
+           'realm at once — everybody signs in to Kerberos again — and ' +
+           'cannot be undone. Confirm it by sending confirm: "' +
+           CONFIRM_WORD + '".' } : null;
+  }
+
   /**
    * Queues a by-hand rotation on the scheduler rather than rotating in the
    * request; the invalidate form needs `confirm` to be the confirm word.
@@ -466,17 +481,15 @@ class KrbtgtRotation {
         (kerberos.reason || 'krb5.enabled is off for it') + '.'] },
         'STS-KRB-0128');
     }
-    if (invalidate && String(o.confirm || '').trim() !== CONFIRM_WORD) {
+    const lacking = this.unconfirmed(o);
+    if (lacking) {
       log.debug("Leaving KrbtgtRotation.requestRotation(). Unconfirmed.");
-      return errorCodes.mark({ ok: false, errors: ['"Rotate and invalidate" ' +
-        'ends EVERY ticket-granting ticket in the realm at once — everybody ' +
-        'signs in to Kerberos again — and cannot be undone. Confirm it by ' +
-        'sending confirm: "' + CONFIRM_WORD + '".'] }, 'STS-ADMIN-0610');
+      return errorCodes.mark({ ok: false, errors: [lacking.why] },
+                             lacking.errorCode);
     }
     const answer = scheduler().requestRun(ROTATE_NOW_JOB, {
       realm: id,
-      params: { invalidate: invalidate, actor: String(o.requestedBy || ''),
-                via: String(o.via || 'console') },
+      params: { invalidate: invalidate },
       requestedBy: String(o.requestedBy || ''), via: String(o.via || ''),
       channel: String(o.channel || 'console') });
     if (!answer.ok) {
@@ -632,12 +645,17 @@ class KrbtgtRotation {
                 'and a Shared Signals event says so.',
       owner: 'kerberos/krb5_krbtgt_rotation.ts',
       kind: 'cluster', scope: 'realm', manualOnly: true, manual: true,
+      runParams: ['invalidate', 'confirm'],
+      unconfirmed: function (params: Json): Json | null {
+        return self.unconfirmed(params);
+      },
       run: function (ctx: Json): Promise<Json> {
         const p = ctx.params || {};
         return self.rotate(ctx.realm, {
           invalidate: !!p.invalidate,
           reason: p.invalidate ? 'invalidated' : 'requested',
-          actor: String(p.actor || ''), via: String(p.via || 'console')
+          actor: String(ctx.requestedBy || ''),
+          via: String(ctx.requestedVia || 'console')
         }).then(function (done: Json): Json {
           if (!done || !done.ok) {
             throw new Error('the krbtgt rotation was refused: ' +

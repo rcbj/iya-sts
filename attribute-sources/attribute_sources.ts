@@ -920,7 +920,7 @@ class AttributeSources {
       everyMs: function (): number {
         return 60000;
       },
-      manual: true,
+      manual: true, runParams: ['source'],
       run: function (ctx: Json): Promise<Json> {
         return self.runScheduled(ctx);
       }

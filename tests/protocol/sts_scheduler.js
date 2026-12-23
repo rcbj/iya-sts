@@ -548,6 +548,16 @@ async function runNow(consoleClient) {
           assert.strictEqual(done.trigger, "manual");
           assert.ok(done.nodeName || done.host, JSON.stringify(done));
         });
+  const unconfirmed = await api("POST", "/admin-api/scheduler/run", {
+    job: "signing.rotate-now", params: { emergency: true } });
+  check("Run now of an emergency key rotation without its confirmation is " +
+        "refused, and queues nothing (#3174)", function () {
+    assert.strictEqual(unconfirmed.status, 400,
+                       unconfirmed.text.slice(0, 300));
+    assert.ok(!unconfirmed.body.runId, unconfirmed.text.slice(0, 300));
+    assert.ok(/compromised/.test(unconfirmed.text),
+              unconfirmed.text.slice(0, 300));
+  });
   const viaConsole = await consolePost(consoleClient, "/admin/scheduler",
                                        { action: "run", job: target });
   // The form is the operation since the cutover (#446): 202, with the run.
