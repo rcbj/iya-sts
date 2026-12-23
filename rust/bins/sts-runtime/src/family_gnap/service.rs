@@ -30,7 +30,7 @@ use sts_directory::funnel::LEGACY_SUBJECT_PREFIX;
 use sts_gnap::application::Application;
 use sts_gnap::approval::{ApprovalPorts, ApprovalSettings, Screen};
 use sts_gnap::delegation::{
-    ActRow, ActorNames, Asked, Decision, DelegationPorts,
+    Act as GnapAct, ActRow, ActorNames, Asked, Decision, DelegationPorts,
 };
 use sts_gnap::js;
 use sts_gnap::keys::{CertificateRules, Held, PresentedKey};
@@ -38,6 +38,7 @@ use sts_gnap::ownership::{
     DirectoryFacts, Fetched, OwnershipPorts, MAX_CACHED_OWNERS,
 };
 use sts_gnap::proof::{Claimed, MtlsTrust, ProofHistory};
+use sts_oauth::delegation_acts::Act;
 use sts_gnap::push::{url_verdict, PushRefusal, PushSettings};
 use sts_gnap::rights::{
     Interaction, LeftOut, Nonconformance, Question, Ruling, Verdict,
@@ -665,8 +666,12 @@ impl DelegationPorts for World {
             })
             .collect();
         let (kind, identifier, note) = &row.consumed;
-        acts.record(&json!({
-            "protocol": PROTOCOL, "type": row.kind,
+        let act = match row.kind {
+            GnapAct::Impersonation => Act::GnapImpersonation,
+            GnapAct::Derivation => Act::GnapDerivation,
+        };
+        acts.record(act, &json!({
+            "protocol": PROTOCOL,
             "outcome": if row.issued { "issued" } else { "refused" },
             "initial": { "presented": row.subject, "what": row.subject_is },
             "intermediary": { "presented": row.actor,

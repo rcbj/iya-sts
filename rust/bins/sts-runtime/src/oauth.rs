@@ -996,6 +996,10 @@ impl OAuthStack {
                 &parts.lifecycle,
                 &parts.handles,
             ),
+            tally: sts_oauth::delegation_acts::DelegationActs::declare_tally(
+                &parts.lifecycle,
+                &parts.handles,
+            ),
             // THIS PROCESS'S OWN `seq`, rising from the instant it
             // started: unique within the process, and told apart from
             // Node's blocks (`seq_allocator.ts`) by `origin`.

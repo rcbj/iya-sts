@@ -1,0 +1,149 @@
+{"name":"sts-config","hostname":"d4f50dd5f3ed","pid":1,"level":30,"msg":"config: 1794 settings from /usr/src/sts/env/npm-tests.js over /usr/src/sts/env/defaults.js, 1596 of them changeable while running. /admin/config shows them all.","time":"2026-12-23T09:56:32.204Z","v":0}
+{"name":"sts-config","hostname":"d4f50dd5f3ed","pid":1,"level":40,"msg":"config: 1636 setting(s) are not in /usr/src/sts/env/npm-tests.js and are coming from /usr/src/sts/env/defaults.js instead: listeners.custom, listeners.realm, listeners.applications, listeners.adminOnMain, global.edgeProxies, global.edgeSecret, global.trustedProxies, http.keepAliveTimeoutS, http.headersTimeoutS, http.maxRequestsPerSocket, http.maxConnections, http.http2, and 1624 more. That is not an error — the union is what that file is for, and the value is the same either way — but a file that is meant to list the whole surface no longer does.","time":"2026-12-23T09:56:32.270Z","v":0}
+{"name":"sts","hostname":"d4f50dd5f3ed","pid":1,"level":30,"msg":"Log initialized. logLevel=30","time":"2026-12-23T09:56:32.744Z","v":0}
+{"name":"sts","hostname":"d4f50dd5f3ed","pid":1,"level":30,"msg":"The audit log is running: every authentication, session, directory operation, console interaction, management API call and protocol endpoint call is recorded as an event. It is at /admin/audit and GET /admin-api/audit, holds at most 5000 events in memory, and carries no credential of any kind.","time":"2026-12-23T09:56:32.769Z","v":0}
+{
+ "modes": [
+  {
+   "mode": "impersonation",
+   "label": "Impersonation",
+   "what": "What comes out names the initial identity and nothing else. The service at the far end cannot tell an intermediary was involved, and neither can anybody reading the credential afterwards — which is why the issuer is the only place this is ever visible."
+  },
+  {
+   "mode": "delegation",
+   "label": "Delegation",
+   "what": "What comes out CARRIES the chain: an `act` claim, a composite ActAs, or S4U_DELEGATION_INFO in the PAC. The far end can see who is really asking, and can decide differently because of it."
+  }
+ ],
+ "types": [
+  {
+   "type": "krb5-s4u2self",
+   "protocol": "Kerberos v5",
+   "mode": "impersonation",
+   "label": "S4U2Self (protocol transition)",
+   "spec": "[MS-SFU] 3.2.5.1",
+   "policed": true,
+   "what": "A service asked for a ticket TO ITSELF naming a user who was not involved at all — no password, no ticket of theirs, nothing they consented to. It is how a service that authenticated somebody by other means gets a Kerberos identity for them, and it is not a privilege: the ticket is to yourself. [MS-SFU] calls it protocol transition, and it is the one impersonation in a Kerberos chain: the S4U2Proxy hops after it are delegation (#491)."
+  },
+  {
+   "type": "krb5-s4u2proxy-classic",
+   "protocol": "Kerberos v5",
+   "mode": "delegation",
+   "label": "S4U2Proxy — classic constrained delegation",
+   "spec": "[MS-SFU] 3.2.5.2",
+   "policed": true,
+   "what": "The front end then reached ANOTHER service as that user. Authorized by msDS-AllowedToDelegateTo on the FRONT-END account, which only a domain admin can set, and requiring the evidence ticket to be forwardable. Delegation even when its evidence came from S4U2Self: the ticket carries the chain in the PAC's S4U_DELEGATION_INFO ([MS-SFU] constrained delegation, #491)."
+  },
+  {
+   "type": "krb5-s4u2proxy-rbcd",
+   "protocol": "Kerberos v5",
+   "mode": "delegation",
+   "label": "S4U2Proxy — resource-based (RBCD)",
+   "spec": "[MS-SFU] 3.2.5.2",
+   "policed": true,
+   "what": "The same messages, authorized from the opposite direction: msDS-AllowedToActOnBehalfOfOtherIdentity on the BACK-END account, which whoever controls that object can set themselves. That is the entire security story of RBCD. It needs PA-PAC-OPTIONS, and since the CVE-2020-16996 update ([MS-SFU] 3.2.5.2.3) forwardable evidence too (#492). Delegation, like classic (#491)."
+  },
+  {
+   "type": "krb5-forwarded",
+   "protocol": "Kerberos v5",
+   "mode": "impersonation",
+   "label": "Forwarded TGT (unconstrained delegation)",
+   "spec": "RFC 4120 5.8.1",
+   "policed": true,
+   "what": "The client handed over its whole ticket-granting ticket. Whoever holds it can reach ANYTHING as that client until it expires, with no further reference to this KDC — so there is no list of permitted targets, because there is no constraint. The only control is at issue time, and it is on the ACCOUNT being protected (NOT_DELEGATED) rather than on any service."
+  },
+  {
+   "type": "wstrust-onbehalfof",
+   "protocol": "WS-Trust",
+   "mode": "impersonation",
+   "label": "WS-Trust OnBehalfOf",
+   "spec": "WS-Trust 1.3 §9.2",
+   "policed": true,
+   "what": "The requester asked for a token ABOUT somebody else. The token names that somebody and does not name the requester, so the relying party sees an ordinary sign-in."
+  },
+  {
+   "type": "wstrust-actas",
+   "protocol": "WS-Trust",
+   "mode": "delegation",
+   "label": "WS-Trust ActAs (composite)",
+   "spec": "WS-Trust 1.4 §9.3",
+   "policed": true,
+   "what": "The 1.4 addition, and composite by definition: the token is about the named subject AND says the requester is acting. It is the element to reach for when the far end must be able to tell."
+  },
+  {
+   "type": "oauth-impersonation",
+   "protocol": "OAuth 2.0",
+   "mode": "impersonation",
+   "label": "Token exchange — impersonation",
+   "spec": "RFC 8693 §1.1",
+   "policed": true,
+   "what": "A subject_token and no actor_token. What comes back is a token for the subject with no record of who exchanged it."
+  },
+  {
+   "type": "oauth-delegation",
+   "protocol": "OAuth 2.0",
+   "mode": "delegation",
+   "label": "Token exchange — delegation",
+   "spec": "RFC 8693 §4.1",
+   "policed": true,
+   "what": "A subject_token AND an actor_token. What comes back carries an `act` claim naming the actor — and `act` nests, so a second hop appears underneath the first rather than replacing it."
+  },
+  {
+   "type": "oauth-assertion-grant",
+   "protocol": "OAuth 2.0",
+   "mode": "delegation",
+   "label": "JWT bearer assertion grant",
+   "spec": "RFC 7523 §2.1",
+   "policed": true,
+   "what": "A trusted party signs a JWT saying who the token is for, and this authorization server issues one. No browser, no password and no consent step: the signature is the whole of the authorization, which is why the issuer must be declared on an application entry as `oauthAssertionIssuer` before any of it is believed."
+  },
+  {
+   "type": "oauth-saml-assertion-grant",
+   "protocol": "OAuth 2.0",
+   "mode": "delegation",
+   "label": "SAML 2.0 bearer assertion grant",
+   "spec": "RFC 7522 §2.1",
+   "policed": true,
+   "what": "A trusted party signs a SAML 2.0 assertion saying who the token is for, and this authorization server issues one. No browser, no password and no consent step: the XML Signature is the whole of the authorization, which is why the Issuer must be declared on an application entry as `oauthSamlAssertionIssuer` and the certificate registered there before any of it is believed. It is RFC 7523's sibling and NOT the same mechanism — the two profiles hold separate key pairs, and neither can sign for the other."
+  },
+  {
+   "type": "gnap-impersonation",
+   "protocol": "GNAP",
+   "mode": "impersonation",
+   "label": "GNAP grant by user assertion, without interaction",
+   "spec": "RFC 9635 §2.4, §2.3.3",
+   "policed": true,
+   "what": "A client trusted to skip interaction (gnapSkipInteraction) presented a verified assertion about a person and was issued tokens for them. The person was not asked: the assertion is the whole of their part in it, and the token is theirs with no record of the client in it."
+  },
+  {
+   "type": "gnap-derivation",
+   "protocol": "GNAP",
+   "mode": "delegation",
+   "label": "GNAP token derivation (resource server to downstream)",
+   "spec": "RFC 9767 §4",
+   "policed": true,
+   "what": "A resource server presented a token it was handed and asked for one to reach a downstream resource server as the same person. The derived token carries no more access than the one it came from, and names the deriving resource server in its act chain."
+  }
+ ],
+ "outcomes": [
+  "issued",
+  "refused"
+ ],
+ "roles": [
+  {
+   "role": "initial",
+   "label": "Initial identity",
+   "what": "Who the credential is ABOUT. The person who signed in somewhere else, or who never signed in at all — under S4U2Self and OnBehalfOf they were not present and proved nothing."
+  },
+  {
+   "role": "intermediary",
+   "label": "Intermediary",
+   "what": "Who is acting on their behalf: the front-end service, the requester, the client performing the exchange. This is the party that presented a credential of its own, and under an impersonation it is the party the far end will never see."
+  },
+  {
+   "role": "target",
+   "label": "Target",
+   "what": "What is being reached — the back-end service, the AppliesTo, the audience or resource. It is an application rather than a person, and it is the layer that decides whether any of this mattered."
+  }
+ ]
+}

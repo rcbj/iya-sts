@@ -117,7 +117,7 @@ pub struct Decided {
 /// A row of the delegation register.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActRow {
-    pub kind: &'static str,
+    pub kind: Act,
     pub issued: bool,
     pub subject: String,
     pub subject_is: String,
@@ -251,7 +251,7 @@ pub fn record(
         };
         let itself = one.target == *actor;
         ports.record(&ActRow {
-            kind: q.act.row_type(),
+            kind: q.act,
             issued: produced.is_some(),
             subject: q.subject.clone(),
             subject_is: if person {

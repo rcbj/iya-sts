@@ -332,6 +332,14 @@ function oauthReports() {
 // the use cases a truststore is assigned to
 // (`common/truststore_use_cases.ts`'s ROWS), and the vendors' attestation
 // roots (`common/pki_*_anchors.json`), each still pinned by its SHA-256.
+// The delegation register's vocabulary (`common/delegation.js`): what an act
+// may be, which `sts-oauth`'s `delegation_acts.rs` names one by one.
+function delegationRegister() {
+  const register = require(path.join(ROOT, 'common', 'delegation.js'));
+  return { modes: register.MODES, types: register.TYPES,
+           outcomes: register.OUTCOMES, roles: register.ROLES };
+}
+
 const TRUST_DATA = path.join(ROOT, 'rust', 'crates', 'sts-trust', 'tables');
 
 function trustPurposes() {
@@ -392,6 +400,7 @@ const EXPORTS = [
     build: truststoreUseCases },
   { file: 'shipped_anchors.json', dir: TRUST_DATA, build: shippedAnchors },
   { file: 'oauth_reports.json', dir: OAUTH_DATA, build: oauthReports },
+  { file: 'delegation.json', dir: OAUTH_DATA, build: delegationRegister },
   { file: 'mail_templates.json', dir: MAIL_DATA, build: mailTemplates },
   { file: 'audit_vocabulary.json', dir: AUDIT_DATA, build: auditVocabulary },
   { file: 'error_codes.json', build: errorCodes },
