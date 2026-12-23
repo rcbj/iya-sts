@@ -230,9 +230,19 @@ What the unit itself writes does not count: an administrator may lock their
 own account. A unit that wrote nothing is not asked again. With units off
 there is no end to ask at, as in Node, and a lock committed on another node is
 seen once its change arrives. With units on, a unit that is asked this reads
-the change log before its commit (`Persistence::sync_now()`, one pull, shared
+the change log before its commit (`Persistence::caught_up()`, one pull, shared
 by the units that wait together), so a lock another node had committed by then
-stops it too; where the log cannot be read, the unit is not kept.
+stops it too.
+
+**A store that is only busy costs that unit time, and not a refusal.** Whoever
+would refuse without what the other nodes committed waits in `caught_up()`, and
+nowhere else: for what is left of the request's limit
+(`workers.readBarrierTimeoutMs`), and never past the end of a claim the unit
+won, less the two seconds its write needs (`unit::no_later_than()`, said by the
+store of the claims). The read belongs to nobody, so one waiter's time running
+out does not begin it again for the next. A read that fails is asked again ten
+times a second. At the limit the unit is not kept, and the refusal says which
+it was: a log that could not be read, or one that was still being read.
 
 ### 5.4 What is not in the write set
 

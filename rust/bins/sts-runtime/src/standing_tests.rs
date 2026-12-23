@@ -604,8 +604,10 @@ pub(crate) static ADMINISTRATORS: tokio::sync::Mutex<()> =
 /// after, over one database: nothing of the caller's is kept. The change log
 /// brings nothing here by itself, so it is the end that reads it.
 async fn another_node_locks_the_caller(database: Database) {
-    let kek =
-        std::env::temp_dir().join(format!("sts-standing-kek-{database:?}"));
+    let kek = std::env::temp_dir().join(format!(
+        "sts-standing-kek-{database:?}-{}",
+        std::process::id()
+    ));
     // The same at every run: the store keeps what it sealed.
     std::fs::write(&kek, "00".repeat(32)).unwrap();
     let Some(store) = store(database, kek.to_str().unwrap()) else {

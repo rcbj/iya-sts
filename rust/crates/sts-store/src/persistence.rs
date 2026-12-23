@@ -44,6 +44,7 @@ use sts_core::order::{holding, Placed, Rank};
 use sts_core::realm::DEFAULT_ID;
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::settings::Settings;
+use sts_core::unit::Time;
 use tokio::sync::oneshot;
 use tokio::time::{Duration, Instant};
 
@@ -1596,6 +1597,36 @@ impl Persistence {
             Some(r) => Some(r.sync_now().await),
             None => None,
         }
+    }
+
+    /// WHOEVER WOULD REFUSE WITHOUT WHAT THE OTHER NODES COMMITTED WAITS HERE:
+    /// until it has all been read, for as long as its operation still may
+    /// (`time`, of `workers.readBarrierTimeoutMs`).
+    /// A store that is only busy costs time and not a refusal. `Ok` at once
+    /// where this process does not coordinate.
+    // Hot path (every operation whose standing is asked again): no span.
+    pub async fn caught_up(
+        &self,
+        time: Time,
+    ) -> Result<(), crate::replication::Behind> {
+        let replication = self
+            .replication
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let Some(replication) = replication else {
+            return Ok(());
+        };
+        replication.caught_up(self.may_wait(time)).await
+    }
+
+    /// What is left of the time an operation may wait for the store or for
+    /// another node, `workers.readBarrierTimeoutMs` in all.
+    // Hot path (every operation whose standing is asked again): no span.
+    pub fn may_wait(&self, time: Time) -> Duration {
+        let whole = self.settings.value_of("workers.readBarrierTimeoutMs");
+        let whole = Duration::from_millis(whole.as_int().max(1).unsigned_abs());
+        time.left(whole)
     }
 
     /// Opens the store and reads back what it holds: the keystore's data
