@@ -499,7 +499,7 @@ The entry is kept when it is revoked or terminated.
 | `stsAgentOperator` | the DN of a person recorded on the agent. Not a group. Absent when none was named. Recording one confers no authority |
 | `stsAgentApprovalPolicy` | a policy name stored on the agent. Absent when none was set. The name confers no authority |
 | `stsAgentExpiresAt` | an ISO-8601 instant in UTC. Absent means it does not expire. A reader may see `expired` while this attribute and `stsAgentLifecycle` still say what was stored |
-| `stsAgentCredential` | one JSON value: `credentials` and `attestations`. A credential is `id`, `kind` (`oauth-client`, `certificate` or `spiffe`), `ref`, `status`, `rotatedFrom` and `history`. An attestation is `id`, `credentialId`, `digest`, `presentedAt` and `expiresAt`. Never a secret, and never the attestation bytes. Absent when the agent has none |
+| `stsAgentCredential` | one JSON value: `credentials` and `attestations`. A credential is `id`, `kind` (`oauth-client`, `certificate`, `spiffe` or `workload`), `ref`, `issuer` and `subject` for a `workload`, `status`, `rotatedFrom` and `history`. An attestation is `id`, `credentialId`, `digest`, `presentedAt` and `expiresAt`. Never a secret, and never the attestation bytes. Absent when the agent has none |
 | `description` | a note (RFC 4519) |
 
 ## OpenID Federation: `ou=oidfed` (#132, #136, #137)

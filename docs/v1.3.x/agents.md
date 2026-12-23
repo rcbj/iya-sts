@@ -46,7 +46,7 @@ An agent starts **pending**. Nothing moves it except an explicit act:
 |---|---|
 | pending | activate, revoke |
 | active | suspend, restrict, expire, revoke |
-| suspended | resume, expire, revoke |
+| suspended | suspend, resume, expire, revoke |
 | restricted | resume, expire, revoke |
 | revoked | terminate |
 | terminated | none |
@@ -124,6 +124,20 @@ it suspends every credential that is not already revoked. Revoking or
 terminating it revokes those credentials. Activating, resuming or
 restricting the agent leaves the credentials as they are.
 
+The delegations that name the agent are changed in the same act, and the
+change is stored on each one. Suspending or expiring the agent suspends them.
+Revoking or terminating it revokes them and every delegation granted under
+them, and ends its sessions. Resuming the agent resumes no delegation:
+resume each one that should work again. When a sponsor is disabled or
+deleted, every delegation naming that sponsor is suspended, and enabling the
+sponsor again resumes none.
+
+If the delegations cannot be read or written, the agent is stored in its new
+state, but the act answers 503 and says that it is not finished. Do the same
+act again to finish it. Suspending a suspended agent is allowed for that
+reason. A suspended agent is not resumed until its delegations have been
+stored suspended.
+
 The display name, purpose, description, expiry, owner, sponsor and
 capability list can be updated while the stored lifecycle is pending,
 active, suspended or restricted, including an active agent a reader
@@ -137,22 +151,49 @@ terminated. Reassigning the owner or the sponsor records the previous
 principal and the next principal. That act issues nothing. A disabled
 person can be replaced by an active person, a group, or an application.
 
+Each change writes an audit row naming who made it: a lifecycle act, a change
+of owner or sponsor with both distinguished names, a change of operators, a
+credential act, an attestation, and each delegation a lifecycle act changed.
+
+## Owners, sponsors and operators
+
+A person who owns an agent, or is one of its operators, does not need to be
+an administrator to manage it. An access token carrying `owner:write` reaches
+the acts on that agent, and `owner:read` reads it. A member of a group that
+owns the agent counts as an owner.
+
+| | Owner | Operator | Administrator |
+|---|---|---|---|
+| Lifecycle and credential acts, purpose, expiry | yes | yes | yes |
+| Change the sponsor, the owner or the operators | yes | no | yes |
+| Register an agent, list the register | no | no | yes |
+
+An owner or operator binds an OAuth client only when they own its
+application, and binds no certificate or SPIFFE ID. Nobody binds one of this
+service's own applications. An administrator can take acts away from owners
+with the `ownerAgentActions` parameter of the access-control policy.
+
 ## Credentials and workload bindings
 
-A credential is a reference recorded on the agent. It is not the agent's
-id. The kinds are an OAuth client id, a certificate fingerprint, and a
-SPIFFE ID. The client id is not the agent id. An OAuth client credential
-administers nothing. Once that client id is stored on an agent, a token
-for that client does not register an agent or change one. An application
-whose client id is stored on no agent is not that refusal, and a bare
-username is not an agent. A token whose subject is `urn:uuid:` plus an
-agent's id, or whose SPIFFE ID is a credential stored on an agent, is
-the same refusal. The client must already be an application in this
-realm before its id can be stored. The fingerprint is `certificate-sha256:` and 64 lowercase
-hexadecimal digits. This service does not mint that certificate when it
-records the reference. The SPIFFE ID must name a workload, and the
-reserved `/spire` path is refused. The ID does not have to exist in the
-SPIRE registry.
+A credential is a reference recorded on the agent. It is not the agent's id.
+The kinds are an OAuth client id, a certificate fingerprint, a SPIFFE ID,
+and an outside platform's workload. The client id is not the agent id. An
+OAuth client credential administers nothing. Once that client id is stored
+on an agent, a token for that client does not register an agent or change
+one. An application whose client id is stored on no agent is not that
+refusal, and a bare username is not an agent. A token whose subject is
+`urn:uuid:` plus an agent's id, or whose SPIFFE ID is a credential stored on
+an agent, is the same refusal. The client must already be an application in
+this realm before its id can be stored. The fingerprint is
+`certificate-sha256:` and 64 lowercase hexadecimal digits. This service does
+not mint that certificate when it records the reference. The SPIFFE ID must
+name a workload, and the reserved `/spire` path is refused. The ID does not
+have to exist in the SPIRE registry.
+
+A **workload** is named by an outside platform, by an `issuer` and a
+`subject` and no `ref`. The two together are the name: the same subject
+under two issuers is two workloads and may be two agents. Both are compared
+exactly, case included. Recording one accepts no token from that issuer.
 
 A live reference is unique across the agents of the realm. Revoking it
 releases the reference, so it can be recorded again. Rotating revokes
@@ -185,6 +226,19 @@ holds at most 32 credentials and 32 attestation digests. A full list is
 refused. Nothing already stored is dropped. A digest confers no
 authority.
 
+An agent with stored attestations is issued a token only while one of them,
+on a credential that is not revoked, is still fresh. An agent with none is
+issued a token unless `agents.requireAttestation` is on. That setting is off
+by default, and only a Security Administrator turns it on or off, in every
+realm. When the register or the setting cannot be read, nothing is issued.
+
+In a token exchange an agent may send its workload's JWT-SVID as the
+`actor_token`, with the token endpoint as the audience. The SVID must verify,
+and its SPIFFE ID must be an active credential of the agent whose client
+authenticated. The SVID of another agent, or of a suspended or revoked
+credential, is refused. It is evidence only: with no delegation nothing is
+issued.
+
 `resolveCredential` names the agent a live reference is bound to. A
 revoked reference does not resolve. The act does not change the agent.
 An OAuth client that was deleted after it was recorded still resolves:
@@ -209,8 +263,10 @@ clamped to the last page. `?agent=<id>` reads one agent.
 `resolveCredential`. The caller is the subject of the access token, not a
 field of the body. A create ignores an id, a lifecycle and an actor sent
 in the body. It also ignores a credential. A presented access token
-without `admin:write` is refused on registration, update, and every
-lifecycle act, in every mode, and the attempt is audited. A request
+without `admin:write`, and without `owner:write` for an agent its subject
+owns or operates, is refused on registration, update, and every lifecycle
+act, in every mode, and the attempt is audited. An agent is refused even
+when it acts for its owner. A request
 that presents no token is development's open management API. The
 token's client id is read only to see whether it is a stored OAuth
 credential of some agent.
