@@ -178,7 +178,13 @@ async function nodeMain() {
       wake();
     }
   });
+  let deaf = false;
   const query = function (sql, params) {
+    const asked = typeof sql === 'object' ? sql.text : String(sql);
+    if (deaf && /^\s*(\/\*.*?\*\/\s*)?select\b[^]*\bsts_changes\b/i
+      .test(asked) && !/max\(|exists/i.test(asked)) {
+      return Promise.resolve({ rows: [], rowCount: 0 });
+    }
     return new Promise(function (resolve, reject) {
       const id = next;
       next += 1;
@@ -262,11 +268,16 @@ async function nodeMain() {
       return require('../common/agents').act('issueCredential', {
         id: order.agent, kind: 'oauth-client', ref: order.client }, 'ain');
     },
-    // It applies nothing first: what it knows is what it last read.
+    // From here on nothing the other process writes is heard of.
+    deafen: function () {
+      deaf = true;
+      return { ok: true };
+    },
     mint: async function (order) {
       const got = await post('/oauth2/token', { client_id: order.client,
         client_secret: 'secret-' + order.client,
         grant_type: 'client_credentials' });
+      deaf = false;
       return got.access_token || JSON.stringify(got);
     }
   };
@@ -506,6 +517,7 @@ async function drive(t, nodes, store, env) {
     };
     const before = [await read(minter, one.token),
                     await read(binder, one.token)];
+    await nodes[minter].ask({ act: 'deafen' });
     const bound = await nodes[binder].ask(Object.assign({}, one,
                                                         { act: 'bind' }));
     const second = (await nodes[minter].ask({ act: 'mint',
@@ -516,7 +528,7 @@ async function drive(t, nodes, store, env) {
     t.check(bound.result === true && claims.client_id === one.client &&
             !claims.sts_agent, 'node ' + minter + ' issued an ordinary ' +
             'token while node ' + binder + ' made the client an agent\'s',
-            JSON.stringify([bound, second]).slice(0, 400));
+            JSON.stringify([bound.result, claims]));
     const after = [await read(minter, one.token),
                    await read(binder, one.token),
                    await read(minter, second), await read(binder, second)];
@@ -545,8 +557,6 @@ async function run(t) {
   Object.assign(env, { LOG_LEVEL: 'error', STS_LOG_LEVEL: 'error',
     STS_PERSISTENCE_MODE: 'postgres', STS_PERSISTENCE_COORDINATE: 'true',
     STS_PERSISTENCE_MINTED: 'true', STS_KEYS_SOURCE: 'persisted',
-    // A node hears of the other's writes when it is told to.
-    STS_PERSISTENCE_POLL_INTERVAL: '3600000',
     STS_KEYS_KEK_PROVIDER: 'file', STS_KEYS_KEK_FILE: kek,
     STS_SECRETS_ALLOW_LOCAL_SECRETS: 'true',
     // Everything whole in memory: the double answers no synchronous read.

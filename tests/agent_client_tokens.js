@@ -65,7 +65,7 @@ function main() {
       }).length;
     };
     const rows = function () {
-      return audit.list({ limit: 1000 }).entries.filter(function (row) {
+      return audit.list().filter(function (row) {
         return row.action === ACTION;
       });
     };
@@ -133,9 +133,12 @@ function main() {
     };
     // Development's anonymous writer may not change a protected field.
     const fields = w.load('common/protected_fields');
-    const refusal = fields.refusal;
+    const kept = { refusal: fields.refusal, changed: fields.changed };
     fields.refusal = function () {
       return null;
+    };
+    fields.changed = function () {
+      return [];
     };
     const naming = function (ref) {
       const copy = entry(id);
@@ -145,6 +148,7 @@ function main() {
           .split(JSON.stringify(one)).join(JSON.stringify(ref))] }) };
     };
     const uuid = w.load('common/crypto').randomUuid;
+    let said = null;
     const doors = {
       'the register': async function (ref) {
         return bind(agent('door'), ref).ok === true;
@@ -165,7 +169,7 @@ function main() {
       'an LDAP modify': async function (ref) {
         const to = agent('modified');
         const from = naming(ref);
-        await socket('modify', entry(to).dn, { changes: [{
+        said = await socket('modify', entry(to).dn, { changes: [{
           operation: 'replace', modification: { type: from.key,
             values: from.attributes[from.key] } }] });
         return JSON.stringify(entry(to).attributes).indexOf(ref) >= 0;
@@ -182,20 +186,22 @@ function main() {
       };
       const failed = await doors[name](ref);
       stats.revokeFiledUnder = revoke;
-      const said = rows()[0] || {};
+      const written = rows()[0] || {};
       w.note(failed === false && live(jtis) === 3 &&
         w.agents.recordsClient(ref) === false,
       '3. ' + name + ' records no client whose tokens cannot be revoked',
       failed + ' ' + live(jtis));
-      w.note(said.errorCode === 'STS-AGENT-0694' && said.outcome === 'error',
+      w.note(written.errorCode === 'STS-AGENT-0694' &&
+        written.outcome === 'error',
         '3. ' + name + ': and the audit row says so',
-        JSON.stringify(said).slice(0, 400));
+        JSON.stringify([written, said]).slice(0, 400));
       const stored = await doors[name](ref);
       w.note(stored === true && w.agents.recordsClient(ref) === true &&
         live(jtis) === 0, '2. ' + name + ' that records a client revokes ' +
-        'its tokens', stored + ' ' + live(jtis));
+        'its tokens', stored + ' ' + live(jtis) + ' ' +
+        JSON.stringify(said));
     }
-    fields.refusal = refusal;
+    Object.assign(fields, kept);
 
     // 4.
     const late = mint(one, 'Bearer');
@@ -223,7 +229,7 @@ function main() {
       try {
         server.refuseUndelegated(clientId, opts);
       } catch (e) {
-        code = codes.codeOf(e) || String(e.message);
+        code = codes.codeOf(e.refusal || e) || String(e.message);
       }
       return code;
     };

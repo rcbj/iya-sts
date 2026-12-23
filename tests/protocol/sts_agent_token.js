@@ -1156,27 +1156,30 @@ async function formerly() {
     appDelegationSemantics: ['delegation', 'impersonation'],
     oauthGrantType: ['authorization_code', 'refresh_token', EXCHANGE,
       'client_credentials'] });
-  const authorize = function () {
+  const authorize = function (extra) {
     return chain.authorizationCode(BASE, { clientId: client,
       redirectUri: redirectUri, username: ALICE, password: PASSWORD,
-      scope: 'openid ' + READ, extra: { resource: AUDIENCE } });
+      scope: 'openid ' + READ, extra: extra });
   };
   const redeem = function (granted) {
     return token(client, { grant_type: 'authorization_code',
       code: granted.code, redirect_uri: redirectUri,
       code_verifier: granted.verifier });
   };
-  const signedIn = await redeem(await authorize());
+  const signedIn = await redeem(await authorize({ resource: AUDIENCE }));
   const held = { 'the person\'s access token':
     issued(signedIn, 'the code of an ordinary client'),
+  'the person\'s token for UserInfo': issued(await redeem(
+    await authorize({})), 'a second code'),
   'the refresh token': signedIn.json.refresh_token,
   'the client\'s own token': issued(await token(client, {
     grant_type: 'client_credentials', scope: READ, resource: AUDIENCE }),
   'its own token') };
-  const unspent = await authorize();
+  const unspent = await authorize({ resource: AUDIENCE });
   const userinfo = function () {
     return kit.call('GET', BASE + '/oauth2/userinfo', undefined, {
-      Authorization: 'Bearer ' + held['the person\'s access token'] });
+      Authorization: 'Bearer ' +
+        held['the person\'s token for UserInfo'] });
   };
   for (const what of Object.keys(held)) {
     await introspect(held[what]);
@@ -1209,7 +1212,7 @@ async function formerly() {
   const audited = await kit.call('GET', BASE + '/admin-api/audit?per=500&' +
     'action=oauth2.authorization-change-revoked');
   job.check('20. the audit log counts them and names none', function () {
-    assert.ok(/\b3 token\(s\) revoked/.test(audited.text),
+    assert.ok(/\b5 token\(s\) revoked/.test(audited.text),
       audited.text.slice(0, 600));
     ['the person\'s access token', 'the client\'s own token'].forEach(
       function (what) {
