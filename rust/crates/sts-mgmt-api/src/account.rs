@@ -31,38 +31,45 @@
 //! held to its closed model in `generated/openapi.account.json` (#1353); a
 //! mismatch is a 500 marked STS-API-0139.
 //!
-//! PORTED: `GET /account-api/me`, `/overview` and `/announcements`, the
-//! three the portal asks before it draws its first page. Every other
-//! operation the document has answers as an operation not yet ported does
-//! — the gate runs, then Express's 404 — and the miss is logged. Opaque
-//! access tokens (#501, off by default) are not ported: a handle answers
-//! 0002. A recent sign-in (`recentAuth`) is asked by no operation ported.
+//! The operations themselves are the runtime's ([`AccountPorts::answer`]);
+//! here are the four that are the API's own, the index and the document,
+//! and the route wrapper is `account/run.rs`. An operation the runtime has
+//! none for answers Express's 404 after the gate, and the miss is logged.
+//! Opaque access tokens (#501, off by default) are not ported: a handle
+//! answers 0002.
+
+mod run;
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use axum::body::Body;
-use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::Response;
-use axum::routing::any;
-use axum::Router;
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
+use sts_core::mode::Mode;
 use sts_core::realm;
+use sts_core::realm::RealmRegistry;
+use sts_core::settings::Settings;
+use sts_core::version::VersionInfo;
 use sts_crypto::jws::ClaimChecks;
 use sts_crypto::keys::KeyPolicy;
+use sts_oauth::dpop::ProofContext;
 use sts_oauth::jwt_access_token::JwtAccessTokens;
 use sts_oauth::presented::{AccessToken, Shown, Unproved};
 use sts_oauth::sender_constraints::access_token_refusal;
 
-use crate::request::{check_declared, check_headers, parse_query, Query};
-use crate::router::Services;
+use crate::router::KeySource;
+
+pub use run::{Arrived, Asked};
 
 /// The API's path.
 pub const BASE: &str = "/account-api";
-/// The one scope every operation takes.
+/// The scope every operation takes.
 pub const SCOPE: &str = "account:manage";
+/// The scope a read takes as well (#2168).
+pub const READ_SCOPE: &str = "account:read";
 /// The user portal's client.
 pub const PORTAL_CLIENT: &str = "sts-user-portal";
 
@@ -123,221 +130,62 @@ pub trait AccountPorts: Send + Sync {
     fn locale(&self, headers: &HeaderMap, username: &str) -> Json;
     /// `i18n.offered()`.
     fn offered(&self) -> Vec<Json>;
-    /// `customAttributesOf(entry)`: the realm's custom attributes this
-    /// person may see.
-    fn custom_attributes(&self, entry: &Json) -> Vec<Json> {
-        let _ = entry;
-        Vec::new()
-    }
-    /// `PortalPseudonyms.listView(username)`: the person's sign-in names,
-    /// the pending address, the cap and whether mail can be sent; `None`
-    /// where there is no directory.
-    fn pseudonyms(&self, username: &str) -> Option<Json> {
-        let _ = username;
-        None
-    }
-    /// `writePseudonyms(username, {op, value, source})`.
-    fn write_pseudonyms(
-        &self,
-        username: &str,
-        op: &str,
-        value: &str,
-        source: &str,
-    ) -> Json {
-        let _ = (username, op, value, source);
-        json!({ "ok": false, "code": "" })
-    }
-    /// `personGrantsView()`: a page of the GNAP grants the person gave;
-    /// `None` in a process without GNAP.
-    fn gnap_grants(&self, username: &str, page: i64) -> Option<Json> {
-        let _ = (username, page);
-        None
-    }
-    /// `revokeOwnGrant()`: the grant ended; `None` where none of the
-    /// person's was.
-    fn revoke_gnap_grant(&self, username: &str, id: &str) -> Option<Json> {
-        let _ = (username, id);
-        None
-    }
-    /// `mail.available()`.
-    fn mail_available(&self) -> bool {
-        false
-    }
-    /// `ctx.translatorFor(username).text(key, params)`: one of the
-    /// portal's messages in the person's language.
+    /// One of the portal's messages in the person's language, or in English
+    /// for nobody.
     fn text(
         &self,
         username: &str,
         key: &str,
         params: &[(&str, &str)],
-    ) -> String {
-        let _ = (username, params);
-        key.to_string()
-    }
-}
-
-/// `NO_DIRECTORY` (`portal/portal_pseudonyms.ts`).
-const NO_DIRECTORY: &str =
-    "The directory is not available, so this could not be done.";
-/// `NO_MAIL`.
-const NO_MAIL: &str =
-    "This service has no way to send mail here at the moment.";
-/// `NO_PERSON`.
-const NO_PERSON: &str = "There is no such person in this realm.";
-
-/// `GET` and `POST /account-api/pseudonyms` (`portal/portal_pseudonyms.ts`,
-/// #644; the `apis5` slice of #444): the list, and an add, a removal or a
-/// cancelled pending address, written by the directory with `source:
-/// self`.
-///
-/// NOT YET: the shared `mail-verify` attempt limit before an add
-/// (`websecurity.attemptShared()`), and an unverified ADDRESS added while
-/// mail can be sent — the pending link and its mail — which answers as an
-/// operation not yet ported.
-fn pseudonyms_answer(
-    ports: &dyn AccountPorts,
-    caller: &AccountCaller,
-    post: Option<&Json>,
-) -> Option<Out> {
-    let who = caller.username.as_str();
-    let Some(view) = ports.pseudonyms(who) else {
-        return Some(refuse(
-            503,
-            codes::STS_PORTAL_0623,
-            NO_DIRECTORY.into(),
-            json!({ "view": { "refused": NO_DIRECTORY } }),
-        ));
-    };
-    let Some(body) = post else {
-        return Some(Out {
-            status: 200,
-            body: view,
-            code: None,
-            headers: Vec::new(),
-        });
-    };
-    let text = |k: &str| match body.get(k) {
-        None | Some(Json::Null) => String::new(),
-        Some(Json::String(t)) => t.clone(),
-        Some(v) => v.to_string(),
-    };
-    let action = text("action");
-    let value = text("value").trim().to_string();
-    if !["add", "remove", "cancel-pending"].contains(&action.as_str()) {
-        return Some(refuse(
-            400,
-            codes::STS_LDAP_0199,
-            "That is not something this page does.".into(),
-            json!({ "view": view }),
-        ));
-    }
-    let email = !value.is_empty()
-        && !value.contains(char::is_whitespace)
-        && value.contains('@');
-    if action == "add" && email {
-        if !ports.mail_available() {
-            return Some(refuse(
-                400,
-                codes::STS_MAIL_0032,
-                NO_MAIL.into(),
-                json!({ "view": view }),
-            ));
-        }
-        return None;
-    }
-    let op = if action == "cancel-pending" {
-        "cancel"
-    } else {
-        action.as_str()
-    };
-    let written = ports.write_pseudonyms(who, op, &value, "self");
-    if written.get("ok") != Some(&Json::Bool(true)) {
-        let mut code = written
-            .get("code")
-            .and_then(Json::as_str)
-            .unwrap_or("")
-            .to_string();
-        let mut sentence = written
-            .get("sentence")
-            .and_then(Json::as_str)
-            .unwrap_or("")
-            .to_string();
-        if code.is_empty() {
-            code = codes::STS_LDAP_0093.as_str().into();
-            if sentence.is_empty() {
-                sentence = NO_PERSON.into();
-            }
-        }
-        let status = if code == codes::STS_LDAP_0093.as_str()
-            || code == codes::STS_PORTAL_0623.as_str()
-        {
-            503
-        } else {
-            400
-        };
-        let view = ports.pseudonyms(who).unwrap_or(view);
-        let code =
-            sts_core::errors::known(&code).unwrap_or(codes::STS_LDAP_0093);
-        return Some(refuse(status, code, sentence, json!({ "view": view })));
-    }
-    let key = match action.as_str() {
-        "remove" => "portalPseudonyms.done.removed",
-        "cancel-pending" => "portalPseudonyms.done.cancelled",
-        _ => "portalPseudonyms.done.added",
-    };
-    Some(Out {
-        status: 200,
-        body: json!({ "ok": true, "message": ports.text(who, key, &[]) }),
-        code: None,
-        headers: Vec::new(),
-    })
-}
-
-/// `GET` and `POST /account-api/gnap` (`portal/portal_gnap.ts`): the grants
-/// the person gave, and the end of one. The person is the token's, and
-/// nothing else names them.
-fn gnap_answer(
-    ports: &dyn AccountPorts,
-    caller: &AccountCaller,
-    query: &Query,
-    post: Option<&Json>,
-) -> Option<Out> {
-    let who = caller.username.as_str();
-    let page = |value: Option<&Json>| {
-        let read = match value {
-            Some(Json::String(text)) => text.trim().parse().ok(),
-            Some(value) => value.as_i64(),
-            None => None,
-        };
-        read.filter(|page| *page > 0).unwrap_or(1)
-    };
-    let answer = |body: Json| Out {
-        status: 200,
-        body,
-        code: None,
-        headers: Vec::new(),
-    };
-    let Some(body) = post else {
-        return Some(answer(ports.gnap_grants(who, page(query.get("page")))?));
-    };
-    let at = page(body.get("page"));
-    let id = body.get("grant").and_then(Json::as_str).unwrap_or("");
-    let Some(ended) = ports.revoke_gnap_grant(who, id) else {
-        return Some(refuse(
-            400,
-            codes::STS_PORTAL_0163,
-            "There is no such grant of yours with anything left to revoke. \
-             It may already have ended."
-                .into(),
-            json!({ "view": ports.gnap_grants(who, at)? }),
-        ));
-    };
-    let name = ended["clientName"].as_str().unwrap_or("");
-    Some(answer(json!({
-        "ok": true, "go": format!("/portal/gnap?page={at}"),
-        "message": ports.text(who, "portalGnap.doneRevoked",
-                              &[("name", name)]),
-    })))
+    ) -> String;
+    /// `customAttributesOf(entry)`: the realm's custom attributes this
+    /// person may see.
+    fn custom_attributes(&self, entry: &Json) -> Vec<Json>;
+    /// The revoked-token register.
+    fn revoked(&self, jti: &str) -> bool;
+    /// Whether a person's account is disabled.
+    fn disabled(&self, name: &str) -> bool;
+    /// Whether a sign-on session has ended; false for one the register
+    /// forgot.
+    fn session_ended(&self, sid: &str) -> bool;
+    /// A client's `token_endpoint_auth_method`.
+    fn client_method(&self, client: &str) -> String;
+    /// `scopePolicy.declares()`.
+    fn declares(&self, client: &str, scope: &str) -> bool;
+    /// `accessGate.check()`: an `Err` says why it was refused.
+    fn access(&self, asked: &Json) -> Result<(), String>;
+    /// `authn.lastAuthenticatedAt(session)`, in seconds, or 0.
+    fn last_authenticated_at(&self, session: Option<&Json>) -> i64;
+    /// `rolesOf(who, realm)` with `write` held and the console not open
+    /// (`writePrincipalFor()`, #2971).
+    fn holds_admin_write(&self, who: &str) -> bool;
+    /// Counts one act against `most` in the window: the seconds to wait
+    /// where it is over (`websecurity.attemptShared()`).
+    fn over_budget(
+        &self,
+        what: &str,
+        subject: &str,
+        most: i64,
+        window_s: i64,
+    ) -> Option<i64>;
+    /// `validation.checkParsed(value, where, schema)`: the members as the
+    /// schema keeps them, or the sentence that refuses them.
+    fn checked(
+        &self,
+        value: &Json,
+        where_: &str,
+        schema: &Json,
+    ) -> Result<Map<String, Json>, String>;
+    /// `announcementsFor('user-portal', since)`.
+    fn announcements(&self, since: i64) -> Json;
+    /// `SensitiveValues.policy()`, where it is known.
+    fn masking(&self) -> Json;
+    /// `PortalOffers.forPerson(name)`.
+    fn offers(&self, name: &str) -> Json;
+    /// One row of the audit log.
+    fn audit(&self, row: &Json);
+    /// The operation's handler; `None` for one the runtime has none for.
+    fn answer(&self, asked: &Asked<'_>) -> Option<Out>;
 }
 
 /// The signed-in person (`AccountCaller`).
@@ -350,24 +198,52 @@ pub struct AccountCaller {
     pub scopes: Vec<String>,
     pub expires_at: Option<i64>,
     pub session_id: String,
+    /// The token's own identifier.
+    pub jti: String,
     pub sign_on: Option<Json>,
 }
 
-/// The API: the management API's services and the account's own ports.
+/// What the API is built over.
+pub struct AccountServices {
+    pub settings: Arc<Settings>,
+    pub mode: Arc<Mode>,
+    pub registry: Arc<RealmRegistry>,
+    pub tokens: Arc<JwtAccessTokens>,
+    pub keys: Arc<dyn KeySource>,
+    pub dpop: Arc<dyn ProofContext + Send + Sync>,
+    pub version: VersionInfo,
+}
+
+/// The API.
 pub struct AccountApi {
-    pub services: Arc<Services>,
+    pub services: AccountServices,
     pub ports: Arc<dyn AccountPorts>,
 }
 
 /// A refusal or an answer, before it is sent.
-struct Out {
-    status: u16,
-    body: Json,
-    code: Option<ErrorCode>,
-    headers: Vec<(&'static str, String)>,
+pub struct Out {
+    pub status: u16,
+    pub body: Json,
+    pub code: Option<ErrorCode>,
+    pub headers: Vec<(&'static str, String)>,
 }
 
-fn refuse(status: u16, code: ErrorCode, why: String, extra: Json) -> Out {
+impl Out {
+    // A hot path, a record's making: no span.
+    /// A 200 with its body.
+    pub fn ok(body: Json) -> Out {
+        Out {
+            status: 200,
+            body,
+            code: None,
+            headers: Vec::new(),
+        }
+    }
+}
+
+/// `refuse()`: `{ ok: false, errors, ...extra }`, with its code recorded.
+#[tracing::instrument(level = "debug", skip_all, fields(code = %code.as_str()))]
+pub fn refuse(status: u16, code: ErrorCode, why: String, extra: Json) -> Out {
     let mut body = json!({ "ok": false, "errors": [why] });
     if let (Some(o), Some(more)) = (body.as_object_mut(), extra.as_object()) {
         for (k, v) in more {
@@ -424,26 +300,17 @@ fn js_json(v: Option<&Json>) -> String {
     }
 }
 
-/// The operation at a method and a path: its id and its entry.
-/// The members an operation's JSON body may hold: its schema's
-/// `properties`, the schema followed through one `$ref`; None where it
-/// declares no object shape or admits any member.
-fn body_fields(entry: &Json) -> Option<Vec<String>> {
-    let mut schema =
+/// An operation's JSON body as it is declared, followed through one `$ref`.
+fn body_schema(entry: &Json) -> Option<&Json> {
+    let schema =
         entry.pointer("/requestBody/content/application~1json/schema")?;
-    if let Some(r) = schema.get("$ref").and_then(Json::as_str) {
-        schema = DOCUMENT.pointer(r.strip_prefix('#')?)?;
+    match schema.get("$ref").and_then(Json::as_str) {
+        Some(r) => DOCUMENT.pointer(r.strip_prefix('#')?),
+        None => Some(schema),
     }
-    if schema
-        .get("additionalProperties")
-        .is_some_and(|a| a != &Json::Bool(false))
-    {
-        return None;
-    }
-    let props = schema.get("properties")?.as_object()?;
-    Some(props.keys().cloned().collect())
 }
 
+/// The operation at a method and a path: its id and its entry.
 fn operation_of(method: &str, path: &str) -> Option<(String, &'static Json)> {
     let verb = if method.eq_ignore_ascii_case("HEAD") {
         "get".to_string()
@@ -515,15 +382,6 @@ pub fn problem_of(
 }
 
 impl AccountApi {
-    /// The router: every path under `/account-api`.
-    #[tracing::instrument(level = "debug", skip_all)]
-    pub fn router(self: Arc<Self>) -> Router {
-        Router::new()
-            .route(BASE, any(serve))
-            .route(&format!("{}/{{*rest}}", BASE), any(serve))
-            .with_state(self)
-    }
-
     fn base(&self, headers: &HeaderMap, over_tls: bool) -> String {
         let settings = &self.services.settings;
         let pinned = settings
@@ -558,7 +416,6 @@ impl AccountApi {
     fn rules_of_the_token(
         &self,
         token: &str,
-        realm_id: &str,
         base: &str,
         now: i64,
         claims: &Json,
@@ -641,8 +498,8 @@ impl AccountApi {
         }
         let person = self.person_of(claims);
         let jti = text(claims.get("jti"));
-        if (!jti.is_empty() && s.gate_ports.revoked(realm_id, &jti))
-            || (!person.is_empty() && s.gate_ports.disabled(realm_id, &person))
+        if (!jti.is_empty() && self.ports.revoked(&jti))
+            || (!person.is_empty() && self.ports.disabled(&person))
         {
             return Err(unauthorized(
                 codes::STS_ACCOUNT_0007,
@@ -655,7 +512,7 @@ impl AccountApi {
         } else {
             self.ports.session_id_of(&jti)
         };
-        if !sid.is_empty() && s.gate_ports.session_ended(realm_id, &jti) {
+        if !sid.is_empty() && self.ports.session_ended(&sid) {
             return Err(unauthorized(
                 codes::STS_ACCOUNT_0008,
                 "invalid_token",
@@ -675,7 +532,8 @@ impl AccountApi {
         headers: &HeaderMap,
         htu: &str,
         base: &str,
-        op: &str,
+        accepted: &[&str],
+        reading: bool,
         certificate: Option<&[u8]>,
     ) -> Result<AccountCaller, Out> {
         let s = &self.services;
@@ -696,7 +554,7 @@ impl AccountApi {
                 ),
             ));
         }
-        let now = (s.now)();
+        let now = chrono::Utc::now().timestamp();
         let held = s.keys.key_set(&realm_id).and_then(|keys| {
             AccessToken::verified(&token, |jws| {
                 keys.verify_own_jws(
@@ -707,7 +565,7 @@ impl AccountApi {
                         ..Default::default()
                     },
                     KeyPolicy::STRICT,
-                    &s.eddsa_curve,
+                    "",
                     now as f64 * 1000.0,
                 )
                 .ok()
@@ -723,8 +581,7 @@ impl AccountApi {
             ));
         };
         if let Some(refused) = held.refused(|claims| {
-            self.rules_of_the_token(&token, &realm_id, base, now, claims)
-                .err()
+            self.rules_of_the_token(&token, base, now, claims).err()
         }) {
             return Err(refused);
         }
@@ -792,7 +649,7 @@ impl AccountApi {
             s.settings.value_of("global.https").as_bool(),
             sts_oauth::sender_constraints::dpop_bound_public_client(
                 &issued_to,
-                &s.gate_ports.client_method(&realm_id, &issued_to),
+                &self.ports.client_method(&issued_to),
             ),
         );
         if let Some(r) = access_token_refusal(&s.settings, &presented) {
@@ -812,13 +669,22 @@ impl AccountApi {
             .split_whitespace()
             .map(str::to_string)
             .collect();
-        if !carried.iter().any(|c| c == SCOPE) {
+        // `account:manage`, a narrower scope THIS operation names, or on a
+        // read `account:read` (#2168): the first the token carries is the
+        // one the client must still declare.
+        let used = accepted.iter().find(|a| carried.iter().any(|c| c == *a));
+        let Some(used) = used else {
+            let or = if accepted.len() > 1 {
+                format!(" (or here \"{}\")", accepted[1..].join("\", \""))
+            } else {
+                String::new()
+            };
             let mut out = refuse(
                 403,
                 codes::STS_ACCOUNT_0013,
                 format!(
-                    "That access token does not carry \"{}\", which every operation of this API takes.",
-                    SCOPE
+                    "That access token does not carry \"{SCOPE}\", which \
+                     every operation of this API takes{or}."
                 ),
                 json!({ "error": "insufficient_scope" }),
             );
@@ -826,21 +692,20 @@ impl AccountApi {
                 "www-authenticate",
                 format!(
                     "DPoP error=\"insufficient_scope\", scope=\"{}\"",
-                    SCOPE
+                    accepted.join(" ")
                 ),
             ));
             return Err(out);
-        }
-        if !s.gate_ports.declares(&realm_id, &issued_to, SCOPE) {
+        };
+        if !self.ports.declares(&issued_to, used) {
             return Err(refuse(
                 403,
                 codes::STS_ACCOUNT_0014,
                 format!(
-                    "The client this token was issued to, {}, no longer holds a delegated permission grant of \
-                     \"{}\" (urn:sts:account-api:{} on sts-account-api, #1141).",
+                    "The client this token was issued to, {}, no longer \
+                     holds a delegated permission grant of \"{used}\" \
+                     (urn:sts:account-api:{used} on sts-account-api, #1141).",
                     serde_json::to_string(&issued_to).unwrap_or_default(),
-                    SCOPE,
-                    SCOPE
                 ),
                 json!({ "error": "forbidden" }),
             ));
@@ -850,33 +715,29 @@ impl AccountApi {
         } else {
             self.ports.session(&sid)
         };
-        if s.settings.value_of("xacml.enforceAccess").as_bool() {
-            let read = *method == Method::GET;
-            let asked = json!({
-                "resource": "user-portal",
-                "action": if read { "read" } else { "manage-own" },
-                "owner": person,
-                "subject": { "name": person, "authenticated": true },
-            });
-            let answer = s.access.check(&asked, &[], &[]);
-            if !answer.allowed {
-                tracing::info!(
-                    "account-api: the access policy refused {} {} for {}. {}",
-                    method,
-                    op,
-                    person,
-                    answer.why
-                );
-                return Err(refuse(
-                    403,
-                    codes::STS_ACCOUNT_0015,
-                    format!(
-                        "The access policy refused this request. {}",
-                        answer.why
-                    ),
-                    json!({ "error": "forbidden" }),
-                ));
-            }
+        let path = htu.get(base.len()..).unwrap_or("");
+        let asked = json!({
+            "resource": "user-portal",
+            "action": if reading { "read" } else { "manage-own" },
+            "subject": {
+                "name": person, "authenticated": true,
+                "sessionId": if sid.is_empty() { Json::Null }
+                             else { json!(sid) },
+            },
+            "owner": person,
+            "context": { "method": method.as_str(), "path": path },
+        });
+        if let Err(why) = self.ports.access(&asked) {
+            tracing::info!(
+                "account-api: the access policy refused {method} {path} for \
+                 {person}. {why}"
+            );
+            return Err(refuse(
+                403,
+                codes::STS_ACCOUNT_0015,
+                format!("The access policy refused this request. {why}"),
+                json!({ "error": "forbidden" }),
+            ));
         }
         Ok(AccountCaller {
             username: person,
@@ -889,6 +750,7 @@ impl AccountApi {
                 .and_then(Json::as_f64)
                 .map(|e| e as i64),
             session_id: sid,
+            jti,
             sign_on,
         })
     }
@@ -901,8 +763,7 @@ impl AccountApi {
             .and_then(|s| s.get("user"))
             .cloned()
             .unwrap_or(json!({}));
-        let v = &self.services.version;
-        json!({
+        let mut out = json!({
             "user": { "username": caller.username, "sub": caller.sub,
                       "name": text(user.get("name")),
                       "email": text(user.get("email")),
@@ -913,10 +774,21 @@ impl AccountApi {
             "expiresAt": caller.expires_at,
             "mode": self.services.mode.current(),
             "locale": self.ports.locale(headers, &caller.username),
-            "masking": crate::console::masking(&self.services),
-            "version": { "version": v.version,
-                         "buildInfo": crate::console::build_info(v) },
-        })
+            "version": self.version_data(),
+        });
+        out["masking"] = self.ports.masking();
+        out["offers"] = self.ports.offers(&caller.username);
+        out
+    }
+
+    /// `versionData()`: both empty where the build may not be shown (#2142).
+    fn version_data(&self) -> Json {
+        if !self.services.mode.publishes_build_detail() {
+            return json!({ "version": "", "buildInfo": "" });
+        }
+        let v = &self.services.version;
+        json!({ "version": v.version,
+                "buildInfo": crate::console::build_info(v) })
     }
 
     /// `AccountOverview.overview(caller)`.
@@ -1131,201 +1003,5 @@ fn send(method: &Method, path: &str, out: Out) -> Response {
     match code {
         Some(c) => sts_http::mark(response, c),
         None => response,
-    }
-}
-
-async fn serve(
-    State(api): State<Arc<AccountApi>>,
-    request: Request,
-) -> Response {
-    let (parts, raw) = request.into_parts();
-    // The body a POST carries, as JSON (the portal's runtime sends JSON);
-    // anything else is no body.
-    let posted: Option<Json> = if parts.method == axum::http::Method::POST {
-        axum::body::to_bytes(raw, 1 << 20)
-            .await
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Json>(&b).ok())
-            .or(Some(json!({})))
-    } else {
-        None
-    };
-    let over_tls = parts
-        .extensions
-        .get::<sts_http::cookie_wire::OverTls>()
-        .is_some();
-    let path = parts.uri.path().to_string();
-    let trimmed = if path.len() > 1 {
-        path.trim_end_matches('/').to_string()
-    } else {
-        path.clone()
-    };
-    let base = api.base(&parts.headers, over_tls);
-    let htu = format!("{}{}", base, path);
-    let Some((id, entry)) = operation_of(parts.method.as_str(), &trimmed)
-    else {
-        let mut response =
-            sts_http::html(sts_http::express::error_document(&format!(
-                "Cannot {} {}",
-                parts.method,
-                sts_http::express::escape_html(&path)
-            )));
-        *response.status_mut() = StatusCode::NOT_FOUND;
-        return response;
-    };
-    let person = entry
-        .get("security")
-        .and_then(Json::as_array)
-        .is_some_and(|s| !s.is_empty());
-    let caller = if person {
-        match api.authenticate(
-            &parts.method,
-            &parts.headers,
-            &htu,
-            &base,
-            &id,
-            crate::router::certificate_of(&parts.extensions),
-        ) {
-            Ok(c) => Some(c),
-            Err(out) => return send(&parts.method, &trimmed, out),
-        }
-    } else {
-        None
-    };
-    let query: Query = parse_query(parts.uri.query().unwrap_or(""));
-    let mut parameters: Vec<Json> = entry
-        .get("parameters")
-        .and_then(Json::as_array)
-        .cloned()
-        .unwrap_or_default();
-    parameters.extend(SHARED.iter().cloned());
-    if let Some((code, sentence)) = check_declared(&parameters, &query) {
-        let code = if code == codes::STS_API_0143 {
-            codes::STS_ACCOUNT_0021
-        } else {
-            codes::STS_ACCOUNT_0020
-        };
-        return send(
-            &parts.method,
-            &trimmed,
-            refuse(400, code, sentence, json!({})),
-        );
-    }
-    if let Some(sentence) =
-        check_headers(&parameters, parts.headers.keys().map(|k| k.as_str()))
-    {
-        return send(
-            &parts.method,
-            &trimmed,
-            refuse(400, codes::STS_ACCOUNT_0022, sentence, json!({})),
-        );
-    }
-    // A FIELD THE OPERATION DOES NOT TAKE IS REFUSED, NOT DROPPED
-    // (`AccountApi.run()`'s `unknownFields()`): asked of the operation's
-    // declared object shape; one that admits any member is left alone.
-    if let (Some(body), Some(fields)) = (posted.as_ref(), body_fields(entry)) {
-        let mut unknown: Vec<&String> = body
-            .as_object()
-            .map(|o| o.keys().filter(|k| !fields.contains(k)).collect())
-            .unwrap_or_default();
-        unknown.sort();
-        if !unknown.is_empty() {
-            let named: Vec<String> =
-                unknown.iter().map(|n| format!("\"{n}\"")).collect();
-            return send(
-                &parts.method,
-                &trimmed,
-                refuse(
-                    400,
-                    codes::STS_ACCOUNT_0018,
-                    format!(
-                        "body: {} {} this operation takes.",
-                        named.join(", "),
-                        if unknown.len() == 1 {
-                            "is not a field"
-                        } else {
-                            "are not fields"
-                        }
-                    ),
-                    json!({}),
-                ),
-            );
-        }
-    }
-    if let ("getPseudonyms" | "postPseudonyms", Some(c)) =
-        (id.as_str(), caller.as_ref())
-    {
-        let post = if id == "postPseudonyms" {
-            posted.as_ref()
-        } else {
-            None
-        };
-        // WHO IS WRITING (#2971): the person, whose own console role is not
-        // read because nothing this API writes yet is a protected field. A
-        // door that comes to write one is refused until it says who.
-        let _writing = sts_directory::ProtectedFields::enter(
-            sts_directory::WritePrincipal {
-                who: c.username.clone(),
-                ..Default::default()
-            },
-        );
-        if let Some(out) = pseudonyms_answer(api.ports.as_ref(), c, post) {
-            return send(&parts.method, &trimmed, out);
-        }
-    }
-    if let ("getGnapGrants" | "revokeGnapGrant", Some(c)) =
-        (id.as_str(), caller.as_ref())
-    {
-        let ends = id == "revokeGnapGrant";
-        let empty = json!({});
-        let post = ends.then(|| posted.as_ref().unwrap_or(&empty));
-        if let Some(out) = gnap_answer(api.ports.as_ref(), c, &query, post) {
-            return send(&parts.method, &trimmed, out);
-        }
-    }
-    let answered = match (id.as_str(), caller.as_ref()) {
-        ("getMe", Some(c)) => Some(api.me(c, &parts.headers)),
-        ("getOverview", Some(c)) => Some(api.overview(c)),
-        ("getAnnouncements", Some(_)) => {
-            let since = query
-                .get("since")
-                .and_then(|v| match v {
-                    Json::String(t) => t.trim().parse::<f64>().ok(),
-                    Json::Number(n) => n.as_f64(),
-                    _ => None,
-                })
-                .filter(|n| n.is_finite())
-                .map_or(0, |n| n as i64);
-            Some(api.services.console.announcements("user-portal", since))
-        }
-        _ => None,
-    };
-    match answered {
-        Some(body) => send(
-            &parts.method,
-            &trimmed,
-            Out {
-                status: 200,
-                body,
-                code: None,
-                headers: Vec::new(),
-            },
-        ),
-        None => {
-            tracing::info!(
-                "account-api: {} {} ({}) is not ported to this runtime yet.",
-                parts.method,
-                trimmed,
-                id
-            );
-            let mut response =
-                sts_http::html(sts_http::express::error_document(&format!(
-                    "Cannot {} {}",
-                    parts.method,
-                    sts_http::express::escape_html(&path)
-                )));
-            *response.status_mut() = StatusCode::NOT_FOUND;
-            response
-        }
     }
 }

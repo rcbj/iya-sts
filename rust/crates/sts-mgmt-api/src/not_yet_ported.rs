@@ -134,8 +134,6 @@ macro_rules! not_yet_ported {
         | Operation::ClearKerberosSignOut
         | Operation::SetGroupMail
         | Operation::SetGroupPolicy
-        | Operation::AddGroupOwner
-        | Operation::RemoveGroupOwner
         | Operation::GetDirectoryApplications
         | Operation::GetDirectoryFederations
         | Operation::GetDirectorySpiffe

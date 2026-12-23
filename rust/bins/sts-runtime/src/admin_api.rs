@@ -50,7 +50,7 @@ pub(crate) mod groups;
 #[path = "admin_identity.rs"]
 pub mod identity;
 #[path = "admin_owners.rs"]
-mod owners;
+pub(crate) mod owners;
 #[path = "admin_realm_seed.rs"]
 mod realm_seed;
 #[path = "admin_roles.rs"]
@@ -158,9 +158,6 @@ pub struct AdminParts {
     pub credentials: Arc<sts_credentials::credentials::Credentials>,
     /// The passkey policy, which says when a recovery is held to a passkey.
     pub webauthn: Arc<sts_credentials::webauthn::policy::WebauthnPolicy>,
-    /// The sign-in surface's facts: whether a passkey may be a first or a
-    /// second factor here (`webauthnPolicy.useAllowed()`).
-    pub facts: Arc<dyn sts_authn_api::ports::SignInFacts>,
     pub catalogs: Arc<sts_http::i18n::Catalogs>,
     pub version: sts_core::version::VersionInfo,
     /// The protocol-independent sign-out (`logout/logout.ts`), which a
@@ -723,6 +720,7 @@ impl rp::RoleDirectory for RoleDir {
         let writer = groups::GroupWriter {
             dir: self.0.clone(),
             settings: self.1.clone(),
+            audit: None,
         };
         let made = writer.create_group(&wanted, options).value;
         if made.get("ok") == Some(&Json::Bool(true)) {
@@ -2413,191 +2411,6 @@ pub fn announcements_for(
     })
 }
 
-/// What `/account-api` reads, in the ambient realm.
-struct Account {
-    settings: Arc<Settings>,
-    mode: Arc<Mode>,
-    dir: Arc<LiveDir>,
-    tokens: Arc<sts_oauth::minted::TokenRegister>,
-    sessions: Arc<sts_authn::Sessions>,
-    credentials: Arc<sts_credentials::credentials::Credentials>,
-    facts: Arc<dyn sts_authn_api::ports::SignInFacts>,
-    catalogs: Arc<sts_http::i18n::Catalogs>,
-    selected: crate::family_oid4vc::SelectedClaims,
-    gnap: crate::family_gnap::Seam,
-}
-
-impl sts_mgmt_api::account::AccountPorts for Account {
-    fn gnap_grants(&self, username: &str, page: i64) -> Option<Json> {
-        self.gnap.person_view(username, page)
-    }
-    fn revoke_gnap_grant(&self, username: &str, id: &str) -> Option<Json> {
-        self.gnap.revoke_own(username, id)
-    }
-    fn name_for_subject(&self, sub: &str) -> String {
-        self.dir
-            .with(|t| t.name_for_subject(&realm::current_id(), sub))
-    }
-    fn subject_is_gone(&self, sub: &str) -> bool {
-        sub.trim().to_lowercase().starts_with("urn:uuid:")
-            && self.name_for_subject(sub).is_empty()
-    }
-    fn session_id_of(&self, jti: &str) -> String {
-        self.tokens
-            .get(&realm::current_id(), jti)
-            .and_then(|row| row["sessionId"].as_str().map(str::to_string))
-            .unwrap_or_default()
-    }
-    fn session(&self, sid: &str) -> Option<Json> {
-        self.sessions.session_by_id(sid)
-    }
-    fn sign_on_facts(&self, session: &Json) -> Json {
-        self.sessions.sign_on_facts_for(session)
-    }
-    fn person_entry(&self, name: &str) -> Option<Json> {
-        self.dir.with(|t| {
-            let r = LiveDir::realm_index(t, &realm::current_id())?;
-            t.existing_user_entry(r, name)
-                .map(|e| json!({ "dn": e.dn, "attributes": e.attributes }))
-        })
-    }
-    fn mechanisms(&self, name: &str) -> Json {
-        // `credentials.mechanismsFor(name)`'s members the Overview reads.
-        // The emailed second factor (#64, off by default) is not ported.
-        let keys = self.credentials.keys_of(name);
-        let held = keys.len();
-        let mfa = if held > 0 && self.facts.key_use_allowed("mfa").is_ok() {
-            held
-        } else {
-            0
-        };
-        let totp = self.credentials.totp_of(name);
-        let unusable =
-            totp.as_ref().is_some_and(|t| t["unusable"] == json!(true));
-        json!({
-            "password": self.credentials.has_password(name),
-            "keys": keys,
-            "totp": totp.is_some(),
-            "totpUsable": totp.is_some() && !unusable,
-            "mfaRequired": mfa > 0 || totp.is_some(),
-            "secondFactor": if mfa > 0 { "webauthn" }
-                            else if totp.is_some() { "totp" } else { "" },
-            "backupCodes": self.credentials.backup_code_status(name),
-        })
-    }
-    fn times_signed_in(&self, _name: &str) -> Option<i64> {
-        // `stats.userDetail()` is the identity register's, not ported: no
-        // row, so the page draws no figure rather than a zero.
-        None
-    }
-    fn photo_path(&self, _name: &str) -> String {
-        String::new()
-    }
-    fn photo_view(&self, name: &str) -> Json {
-        // `ProfilePhoto.viewFor(name)`: the photos themselves are not
-        // ported (#719), so there is no path and no origin; the settings
-        // are the realm's.
-        let n = |k: &str| self.settings.value_of(k).as_int();
-        json!({ "path": self.photo_path(name), "origin": "",
-                "selfService":
-                    self.settings.value_of("profilePhoto.selfService").as_bool(),
-                "limits": {
-                    "maxFileBytes": n("profilePhoto.maxFileBytes"),
-                    "maxStoredBytes": n("profilePhoto.maxStoredBytes"),
-                    "minPixels": n("profilePhoto.minPixels"),
-                    "maxPixels": n("profilePhoto.maxPixels"),
-                    "types": ["image/jpeg", "image/png"],
-                } })
-    }
-    fn locale(&self, headers: &HeaderMap, _username: &str) -> Json {
-        sts_mgmt_api::console::locale_data(
-            &self.catalogs,
-            &sts_mgmt_api::console::preferences_of(headers, None),
-            &["portal", "chooser"],
-        )
-    }
-    fn offered(&self) -> Vec<Json> {
-        self.catalogs.offered()
-    }
-    fn pseudonyms(&self, username: &str) -> Option<Json> {
-        // `listView(username)`: `Credential.fromEntry()`'s two members of
-        // the entry, `rules.CAP` and `mail.available()`.
-        let entry = self.person_entry(username);
-        let at = entry.as_ref().map(|e| e["attributes"].clone());
-        let list = |a: &str| -> Vec<Json> {
-            at.as_ref()
-                .and_then(|x| x.get(a))
-                .and_then(Json::as_array)
-                .cloned()
-                .unwrap_or_default()
-        };
-        let pending = list("stspseudonymverifyaddress")
-            .first()
-            .and_then(Json::as_str)
-            .filter(|p| !p.is_empty())
-            .map_or(Json::Null, |p| json!(p));
-        Some(
-            json!({ "pseudonyms": list("stspseudonym"), "pending": pending,
-                     "cap": 8, "available": self.mail_available() }),
-        )
-    }
-    fn write_pseudonyms(
-        &self,
-        username: &str,
-        op: &str,
-        value: &str,
-        source: &str,
-    ) -> Json {
-        rp::PersonWriter::write_pseudonyms(
-            &PersonWriter {
-                dir: self.dir.clone(),
-                mode: self.mode.clone(),
-                selected: self.selected.clone(),
-            },
-            username,
-            op,
-            value,
-            source,
-        )
-    }
-    fn mail_available(&self) -> bool {
-        // `Mail.available()`: `default` is capture in development and off
-        // in product.
-        let captures = self.mode.predicate("capturesMail").unwrap_or(false);
-        let named = self.settings.value_of("mail.transport");
-        let t = match named.as_str() {
-            "" | "default" => {
-                if captures {
-                    "capture"
-                } else {
-                    "off"
-                }
-            }
-            other => other,
-        };
-        t != "off" && !(t == "capture" && !captures)
-    }
-    fn text(
-        &self,
-        username: &str,
-        key: &str,
-        params: &[(&str, &str)],
-    ) -> String {
-        // `PageLocale.forPage({application: sts-user-portal, username})`,
-        // as far as the person's own preferredLanguage; English after it.
-        let preferred: Vec<String> = self
-            .person_entry(username)
-            .and_then(|e| {
-                e["attributes"]["preferredlanguage"][0]
-                    .as_str()
-                    .map(str::to_string)
-            })
-            .map(|p| sts_http::i18n::accept_language(&p))
-            .unwrap_or_default();
-        self.catalogs.translator(&preferred, "").text(key, params)
-    }
-}
-
 /// What a set of registers is made over.
 pub(crate) struct RegisterParts {
     pub signals: crate::account_events::Signals,
@@ -2824,7 +2637,6 @@ pub struct AdminStack {
     /// other's writes.
     pub(crate) serial: Arc<tokio::sync::Mutex<()>>,
     /// `/account-api` over the same services.
-    account: Arc<sts_mgmt_api::account::AccountApi>,
     /// The families' acts, answered once the router hands them over.
     pub families: Arc<crate::admin_families::AdminFamilies>,
     /// Written by this service's own Shared Signals receivers
@@ -2906,6 +2718,7 @@ impl AdminStack {
                 groups: Some(Arc::new(groups::GroupWriter {
                     dir: dir.clone(),
                     settings: settings.clone(),
+                    audit: Some(parts.audit.clone()),
                 })),
                 credentials: credentials.clone(),
                 service_accounts: Arc::new(NoServiceAccounts),
@@ -3091,25 +2904,9 @@ impl AdminStack {
             eddsa_curve: String::new(),
             now: Arc::new(|| chrono::Utc::now().timestamp()),
         });
-        let account = Arc::new(sts_mgmt_api::account::AccountApi {
-            services: services.clone(),
-            ports: Arc::new(Account {
-                selected: parts.selected.clone(),
-                gnap: parts.oauth.gnap.clone(),
-                settings: settings.clone(),
-                mode: mode.clone(),
-                dir: dir.clone(),
-                tokens: parts.oauth.tokens.register.clone(),
-                sessions: parts.sessions.clone(),
-                credentials: parts.credentials.clone(),
-                facts: parts.facts.clone(),
-                catalogs: parts.catalogs.clone(),
-            }),
-        });
         Arc::new(AdminStack {
             services,
             dir,
-            account,
             families,
             first,
             registers,
@@ -3144,10 +2941,7 @@ impl AdminStack {
     /// refilled before the request and its writes put back after it.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn router(&self) -> axum::Router {
-        self.one_at_a_time(
-            sts_mgmt_api::router::router(self.services.clone())
-                .merge(self.account.clone().router()),
-        )
+        self.one_at_a_time(sts_mgmt_api::router::router(self.services.clone()))
     }
 
     /// The routes that work on the registers' directory.
