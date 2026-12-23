@@ -5270,7 +5270,8 @@ class GnapGrants {
     const ended = this.deps.revocation.tokenProblem(record);
     if (ended) {
       log.debug("Leaving GnapGrants.manageVerified(). " + ended.why);
-      return this.refusal('STS-GNAP-0732', 'this access token cannot be ' +
+      return this.refusal(ended.code === 'STS-AGENT-0395' ? ended.code
+        : 'STS-GNAP-0732', 'this access token cannot be ' +
                           'rotated: ' + ended.why + '.', 'invalid_rotation');
     }
     // And an agent's is decided again (#3028): the credential, its
