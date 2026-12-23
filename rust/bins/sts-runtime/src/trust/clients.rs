@@ -452,6 +452,7 @@ impl Trust {
         connection: Option<ConnectionFacts>,
     ) -> Option<PeerCertificate> {
         let tls = connection?.tls?;
+        let (leaf, _) = tls.leaf_and_path()?;
         let presented = self.door.presented(&handshake_of(&tls)?)?;
         let revocation_refused = self.refused_on_revocation(&presented).await;
         let issued = self.issued_identity(&presented);
