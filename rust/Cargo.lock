@@ -5846,6 +5846,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sts-authn",
+ "sts-authzen",
  "sts-cluster",
  "sts-core",
  "sts-credentials",

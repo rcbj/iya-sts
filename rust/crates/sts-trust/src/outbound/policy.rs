@@ -95,6 +95,19 @@ pub static AUDIT: Family = Family {
     skip_ignored: codes::STS_AUDIT_0012,
 };
 
+/// The external AuthZEN PDP: the federation family's switches, and a use
+/// case of its own.
+pub static AUTHZEN_PDP: Family = Family {
+    what: "a question to the external AuthZEN PDP",
+    sends: "federation.outbound",
+    allow_http: "",
+    skip_verification: "federation.outboundSkipTlsVerification",
+    use_case: "outbound-authzen-pdp",
+    loopback_http: false,
+    http_refused: codes::STS_FED_0112,
+    skip_ignored: codes::STS_FED_0113,
+};
+
 // `xacml/xacml_pep_http.ts`, whose two switches were retired.
 pub static PEP_NUDGE: Family = Family {
     what: "an XACML PEP nudge",

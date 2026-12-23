@@ -71,6 +71,7 @@ mod certificates;
 mod claim_sets;
 #[cfg(test)]
 mod decision_count_tests;
+mod external_pdp;
 mod family;
 mod family_account;
 mod family_authzen;
