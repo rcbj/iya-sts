@@ -22,7 +22,7 @@
 // NEVER IS**: `markLost()` is asked with `onlyHolder` set to the token's
 // subject, so a key naming somebody else's token matches nothing (OWASP
 // A01, `portal/CLAUDE.md`), and a credential somebody else registered on
-// the same physical key is left for an administrator (STS-HWTOKEN-0010).
+// the same physical key is retired with theirs and not named to them (#3147).
 //
 // **IT ASKS FOR A RECENT SIGN-IN** (`recentAuth`), as removing a passkey
 // does: the act removes ways in. A person whose every passkey was on the
@@ -315,6 +315,8 @@ class AccountTokens {
       serial: String(one.serial), model: String(one.model),
       formFactor: String(one.formFactor), attested: !!one.attested,
       status: String(one.status), lostAt: String(one.lostAt || ''),
+      lossReason: String(one.lossReason || ''), blocked: !!one.blocked,
+      unblockedAt: String(one.unblockedAt || ''),
       registeredAt: String(one.registeredAt || ''),
       credentials: (one.credentials || []).map(function (c: Json) {
         const row: Json = { kind: String(c.kind),
@@ -362,13 +364,21 @@ class AccountTokens {
       log.debug("Leaving AccountTokens.act(). A PIV act.");
       return this.pivAct(ctx, res, caller, action, body || {});
     }
-    const done: Json = await this.deps.hardwareTokens.markLost({
-      key: String((body && body.key) || ''), actor: username,
-      via: 'portal', initiatingEntity: 'user', onlyHolder: username });
+    // LOST OR STOLEN (#3147): a token by its key, or a passkey whose device
+    // gave no serial by its credential id. The person is always the token's
+    // subject.
+    const report = { key: String((body && body.key) || ''), actor: username,
+      reason: String((body && body.reason) || 'lost'), username: username,
+      credentialId: String((body && body.credentialId) || ''),
+      via: 'portal', initiatingEntity: 'user', onlyHolder: username };
+    const done: Json = report.credentialId && !report.key
+      ? await this.deps.hardwareTokens.markPasskeyLost(report)
+      : await this.deps.hardwareTokens.markLost(report);
     if (!done.ok) {
       log.debug("Leaving AccountTokens.act(). Refused.");
       const code = ctx.errorCodes.codeOf(done) || 'STS-HWTOKEN-0005';
-      return ctx.refuse(res, code === 'STS-HWTOKEN-0006' ? 409 : 404, code,
+      return ctx.refuse(res, code === 'STS-HWTOKEN-0006' ? 409
+        : (code === 'STS-HWTOKEN-0020' ? 400 : 404), code,
                         (done.errors || [done.error])[0],
                         { view: await this.view(caller) });
     }
@@ -384,7 +394,8 @@ class AccountTokens {
     // registering a new one, and the person is told that rather than to go
     // and find an administrator.
     const recovering = (done.recoveryNoted || []).indexOf(username) >= 0;
-    const message = t.text('portalTokens.done.lost',
+    const message = t.text(report.reason === 'stolen'
+      ? 'portalTokens.done.stolen' : 'portalTokens.done.lost',
                            { n: (done.retired || []).length }) +
       ((done.notRetired || []).length
         ? ' ' + t.text('portalTokens.done.notAll',

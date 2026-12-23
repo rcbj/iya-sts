@@ -1559,6 +1559,18 @@
     "en": "f55874a104fe39a1",
     "text": "預設相同。devices.androidRevocationRequired 開啟時，未檢查的憑證鏈會記錄為自我宣稱：此時裝置金鑰會被拒絕（STS-DEVICE-0024），WebAuthn android-key 聲明則不受信任。"
   },
+  "mode.requirements.device-reports-heard.what": {
+    "en": "446078cfd5fe1223",
+    "text": "當此節點無法得知哪些裝置已在其他節點回報遺失時，拒絕硬體憑證"
+  },
+  "mode.requirements.device-reports-heard.development": {
+    "en": "f507a0f14c8897fc",
+    "text": "已有一分鐘未讀取其他節點的變更，或變更記錄提取已關閉的節點，會根據其已有的回報作答，因此此後在其他節點回報遺失的裝置仍可在此登入。"
+  },
+  "mode.requirements.device-reports-heard.product": {
+    "en": "928ac21f7148b553",
+    "text": "此類節點會拒絕使用通行密鑰、用戶端憑證或匯入的驗證碼權杖進行登入和註冊，直到再次讀取其他節點的變更 (STS-HWTOKEN-0019)。無法讀取的已封鎖裝置清單在兩種模式下都會導致拒絕。"
+  },
   "mode.requirements.fresh-key-attestation.what": {
     "en": "703b4411bf1f7787",
     "text": "裝置憑證請求中的 TPM 金鑰證明必須是新的"

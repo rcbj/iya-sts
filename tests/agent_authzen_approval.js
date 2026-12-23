@@ -8,9 +8,9 @@
 // ===========================================================================
 // THE APPROVAL AN AUTHZEN QUESTION READS (#3028, sections 10 and 12).
 //
-// The real decision over the real registers. The approvals are
-// `common/agent_approvals.ts`'s where the last section needs the real
-// ones; before it, a stand-in that records what it was asked.
+// The real decision over the real registers. Sections 1 to 5 ask a stand-in
+// for the approvals, which records what it was asked; section 6 asks
+// `common/agent_approvals.ts` itself.
 //
 //   1. a delegation that asks for no approval asks no question
 //   2. one that does is refused without a transaction, with a transaction
@@ -19,6 +19,9 @@
 //      session, the scopes, the audiences and the transaction
 //   4. the decision never spends: `settle` and `answer` are not called
 //   5. an approvals store that throws refuses
+//   6. with the real approvals: a request nobody answered refuses, the
+//      person's approval permits, again and again, and the exchange can
+//      still spend it once
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -75,10 +78,52 @@ function says(t, got, code, what) {
   log.debug('Leaving says().');
 }
 
+async function realApprovals(t, k) {
+  log.debug('Entering realApprovals().');
+  const approvals = require('../common/agent_approvals');
+  const w = world.ready(k, { approval: 'ciba' });
+  const named = { transaction: PAYMENT, scopes: ['openid'],
+                  audiences: [world.RESOURCE] };
+  const settle = function () {
+    return approvals.settle({ agentId: w.agent.urn,
+      relationshipId: w.relationship, sessionId: w.session,
+      scopes: named.scopes, audiences: named.audiences,
+      transaction: PAYMENT, approval: 'ciba', subject: w.owner.dn,
+      risk: 'LOW', refusal: function () {
+        return null;
+      } });
+  };
+  says(t, world.ask(k, w.agent.urn, { named: named }), 'STS-AGENT-0443',
+    '6. nobody was asked');
+  const asked = await settle();
+  t.equal(k.errorCodes.codeOf(asked), 'STS-AGENT-0492',
+    '6. the exchange waits');
+  says(t, world.ask(k, w.agent.urn, { named: named }), 'STS-AGENT-0443',
+    '6. asked, and not answered');
+  const row = approvals.waitingFor(w.owner.name)[0];
+  const said = await approvals.answer(row && row.id, w.owner.name, true,
+                                      { amr: ['pwd'] });
+  t.check(said.ok === true, '6. the owner approves', JSON.stringify(said));
+  for (const again of ['once', 'and again']) {
+    const yes = world.ask(k, w.agent.urn, { named: named });
+    t.check(yes.permit && yes.facts.approval === 'approved',
+      '6. permitted ' + again, JSON.stringify(yes));
+  }
+  says(t, world.ask(k, w.agent.urn, { named: Object.assign({}, named, {
+    transaction: Object.assign({}, PAYMENT, { payee: 'Other Ltd' }) }) }),
+  'STS-AGENT-0443', '6. another payee is not approved');
+  const spent = await settle();
+  t.check(spent && spent.ok !== false, '6. and the exchange can spend it',
+    JSON.stringify(spent));
+  t.equal(k.errorCodes.codeOf(await settle()), 'STS-AGENT-0495',
+    '6. once');
+  log.debug('Leaving realApprovals().');
+}
+
 function run(t) {
   log.debug('Entering run().');
   const k = world.registers();
-  return world.inRealm(k, 'aap', function () {
+  return world.inRealm(k, 'aap', async function () {
     const state = { asked: [], hashed: [], spent: 0, approved: '' };
     const decision = standIn(k, state);
     const ask = function (w, named) {
@@ -124,6 +169,7 @@ function run(t) {
       state.broken = false;
     });
     t.equal(state.spent, 0, '4. nothing was spent');
+    await realApprovals(t, k);
   });
 }
 

@@ -351,6 +351,22 @@
     "en": "1d89a0731fc525e7",
     "text": "eine bereits gesehene Signatur, sodass die Anfrage abgelehnt wurde"
   },
+  "caches.store.hardware_tokens.blocks.title": {
+    "en": "e663071d35938097",
+    "text": "Gesperrte Geräte und Schlüssel"
+  },
+  "caches.store.hardware_tokens.blocks.description": {
+    "en": "65ecb8204330d2a2",
+    "text": "Die in diesem Bereich als verloren oder gestohlen gemeldeten Hardware-Token und die Schlüssel darauf; sie werden bei jeder Registrierung und Anmeldung abgelehnt. Eine Zeile nennt keine Person und enthält kein Geheimnis."
+  },
+  "caches.store.hardware_tokens.blocks.bound": {
+    "en": "1b2409611ca2ae53",
+    "text": "Erzwungen: die Zeilen, die ein Prozess hält, sind ein Cache von 5.000 pro Vertrauensbereich; die ältesten werden verworfen und beim nächsten Abruf erneut aus dem Speicher gelesen."
+  },
+  "caches.store.hardware_tokens.blocks.lifetime": {
+    "en": "0227c6e3f09eed8f",
+    "text": "Bleibt erhalten: ein Gerät, bis ein Administrator es entsperrt, ein Schlüssel dauerhaft."
+  },
   "caches.store.hardware_tokens.register.title": {
     "en": "f1c8d3f653154823",
     "text": "Hardware-Token-Register"

@@ -32,7 +32,8 @@
 //    An answer carries neither the reason nor an error code.
 // 8. The audit log has the decision's id.
 // 9. A batch answers each of its questions.
-// 10. A delegation that needs an approval is refused without one.
+// 10. A payment nobody approved is refused; approved, it is permitted, and
+//     asking spends nothing.
 // 11. A hold on the person refuses. A revoked delegation refuses.
 // 12. Another realm reads none of the decisions, and does not know the agent.
 //
@@ -47,6 +48,8 @@ const serviceTrust = require('../tools/service_trust.js');
 const credentials = require('../tools/pep-credential.js');
 const kit = require('./agent_job_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
+const exchangeKit = require('./agent_exchange_kit.js');
+const portalSignin = require('./portal_signin.js');
 
 let appconfig;
 let appconfigProblem = null;
@@ -500,20 +503,61 @@ async function otherRealm() {
   log.debug('Leaving otherRealm().');
 }
 
-async function unapproved() {
-  log.debug('Entering unapproved().');
-  const approval = await readyAgent('c', ALICE, world.alice,
-                                    { approval: 'ciba' });
+// One payment: refused until its person approves it, permitted as often as
+// it is asked after that, and still there for the exchange to spend.
+async function approval() {
+  log.debug('Entering approval().');
+  const w = await exchangeKit.world(BASE);
+  const portal = await portalSignin.signInToThePortal(BASE, w.username,
+    null, { password: w.password });
+  const agent = await w.agent('ask', true);
+  agent.delegation = await kit.delegate(BASE, w.dn, agent.urn, w.dn, {
+    scopes: [exchangeKit.SCOPE], heldScopes: [exchangeKit.SCOPE],
+    audiences: [w.audience], resources: [w.audience],
+    operations: ['read'], approval: 'ciba' });
+  const payment = { type: 'agent_transaction', payment_id: 'p-1',
+    payee: 'Acme Ltd', amount: '125.00', currency: 'EUR' };
+  const subject = await w.signIn();
+  const exchange = function () {
+    return w.exchange(agent.client, subject,
+      { authorization_details: JSON.stringify([payment]) });
+  };
+  const ask = function (changed) {
+    return evaluate(agent, { resource: w.audience, named: {
+      delegation: agent.delegation.id, scopes: [exchangeKit.SCOPE],
+      audiences: [w.audience],
+      transaction: Object.assign({}, payment, changed || {}) } });
+  };
+  const waits = await exchange();
+  assert.strictEqual(waits.json.error, 'authorization_pending',
+                     waits.text.slice(0, 300));
   await kit.refusedAs(BASE, 'STS-AGENT-0443', function () {
-    return evaluate(approval, { named: { transaction: {
-      type: 'agent_transaction', payment_id: 'p-1', payee: 'Acme Ltd',
-      amount: '125.00', currency: 'EUR' }, scopes: ['openid'],
-    audiences: [API] } });
+    return ask();
   }, function (r) {
     return r.json.decision === false;
   });
   job.check('10. a transaction nobody approved is refused', function () {});
-  log.debug('Leaving unapproved().');
+  const page = await portal.page('/portal/agent-approvals');
+  const row = page.json.rows.filter(function (one) {
+    return one.paymentId === 'p-1';
+  })[0];
+  assert.ok(row, 'nothing waits: ' + page.text.slice(0, 300));
+  const said = await portal.api('POST', '/account-api/agent-approvals',
+    { action: 'approve', id: row.id });
+  assert.strictEqual(said.status, HttpStatus.OK, said.text.slice(0, 300));
+  const yes = answered(await ask(), true, '10. approved, it is permitted');
+  answered(await ask(), true, '10. and again, since asking spends nothing');
+  const read = await why(yes);
+  job.check('10. the decision says it was approved', function () {
+    assert.strictEqual(read.approval, 'approved', JSON.stringify(read));
+  });
+  answered(await ask({ amount: '125.01' }), false,
+    '10. another amount is not what was approved');
+  const got = await exchange();
+  job.check('10. and the exchange still has it to spend', function () {
+    assert.ok(exchangeKit.issued(got), got.text.slice(0, 300));
+  });
+  log.debug('Leaving approval().');
 }
 
 async function main() {
@@ -528,7 +572,7 @@ async function main() {
     await twoPeople();
     await reading();
     await otherRealm();
-    await unapproved();
+    await approval();
   } catch (e) {
     log.debug('Caught in main(): ' + ((e && e.message) || e));
     failed = e;

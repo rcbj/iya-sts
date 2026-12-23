@@ -304,6 +304,7 @@
   items:
     - { title: The compose stack, url: /docker-compose.html }
     - { title: Availability and resource limits, url: /availability.html }
+    - { title: System sizing, url: /sizing.html }
     - { title: Dependencies, limits and timeouts, url: /dependencies.html }
     - { title: Persistence, url: /persistence.html }
     - { title: PostgreSQL schema, url: /postgres-schema.html }

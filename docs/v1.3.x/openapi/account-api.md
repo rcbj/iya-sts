@@ -16435,6 +16435,7 @@ Scope: `account:manage`.
 | `tokenChoices[].vendor` | string | yes |  |
 | `tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
+| `tokens[].blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
 | `tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
 | `tokens[].credentials[].algorithm` | string |  | The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none. |
@@ -16443,11 +16444,13 @@ Scope: `account:manage`.
 | `tokens[].credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `tokens[].formFactor` | string | yes | How it is made, where its evidence says; empty where it does not. |
 | `tokens[].key` | string | yes | The token's register key, `<vendor>/<serial>`: what `actOnTokens` names. |
+| `tokens[].lossReason` | string | yes | What was reported: `lost` or `stolen`; empty where nothing was (#3147). |
 | `tokens[].lostAt` | string | yes | When it was reported lost, or empty. |
 | `tokens[].model` | string | yes |  |
 | `tokens[].registeredAt` | string | yes |  |
 | `tokens[].serial` | string | yes | The serial its attestation named. |
 | `tokens[].status` | string | yes | `active` or `lost`. |
+| `tokens[].unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
 | `tokens[].vendor` | string | yes |  |
 | `tokensPaging` | object | yes | Which page of `tokens` this is. |
 | `tokensPaging.page` | integer |  |  |
@@ -16515,7 +16518,7 @@ Scope: `account:manage`.
 
 **Reports one of your hardware tokens lost, claims an imported token, enrols a PIV certificate, or recovers an escrowed key**
 
-`claim` (#1955 P4) takes a one-time code token an administrator imported from its vendor's PSKC file: give the `serial` printed on it and a `code` it shows now (rate limited, one refusal for a wrong serial and a wrong code alike), and it becomes your second factor with that code spent. `lost` marks the token lost and retires every credential of yours on it: its passkeys are removed, its certificates revoked (keyCompromise), a CAEP credential-change is sent for each, and the sign-on sessions they signed in end. `enrol-piv` issues you a PIV slot certificate (`profile`) from a certificate request (`csr`) and, optionally, its YubiKey PIV attestation: the slot's attestation certificate (`attestationCertificate`) and the f9 attestation certificate (`attestationIssuer`). `recover-key` answers your escrowed piv-key-management key for certificate `serial`. `attach-key` notes which of your tokens (`key`) the escrowed key of certificate `serial` was loaded on, so reporting the token lost revokes it. Each asks for a recent sign-in. A refusal carries the page's `view`.
+`claim` (#1955 P4) takes a one-time code token an administrator imported from its vendor's PSKC file: give the `serial` printed on it and a `code` it shows now (rate limited, one refusal for a wrong serial and a wrong code alike), and it becomes your second factor with that code spent. `lost` reports the token lost or stolen (`reason`), blocks it in this realm so that nobody can register or sign in with it until an administrator unblocks it, and retires every credential on it: its passkeys are removed, its certificates revoked (keyCompromise), a CAEP credential-change is sent for each, and the sign-on sessions they signed in end. `enrol-piv` issues you a PIV slot certificate (`profile`) from a certificate request (`csr`) and, optionally, its YubiKey PIV attestation: the slot's attestation certificate (`attestationCertificate`) and the f9 attestation certificate (`attestationIssuer`). `recover-key` answers your escrowed piv-key-management key for certificate `serial`. `attach-key` notes which of your tokens (`key`) the escrowed key of certificate `serial` was loaded on, so reporting the token lost revokes it. Each asks for a recent sign-in. A refusal carries the page's `view`.
 
 The door of the portal's `POST /portal/tokens`.
 
@@ -16537,9 +16540,11 @@ Scope: `account:manage`.
 | `attestationCertificate` | string |  | `enrol-piv`: the slot's attestation certificate, PEM (ykman piv keys attest). |
 | `attestationIssuer` | string |  | `enrol-piv`: the f9 attestation certificate, PEM (ykman piv certificates export f9), and any intermediate after it. |
 | `code` | string |  | `claim`: a code the token shows now. |
+| `credentialId` | string |  | `lost`, with no `key`: one of your passkeys whose device gave no serial, by its credential id. |
 | `csr` | string |  | `enrol-piv`: the PKCS#10 certificate request, PEM. |
 | `key` | string |  | `lost` and `attach-key`: the token's key, `<vendor>/<serial>`. `lost` also takes the key its OATH import was given, `<vendor>/<serial>/<key id>`. |
 | `profile` | string |  | `enrol-piv`: piv-auth, piv-sign, piv-key-management or piv-card-auth. |
+| `reason` | one of `lost`, `stolen` |  | `lost`: what happened to it; `lost` where none is given. |
 | `serial` | string |  | `claim`: the serial printed on the token. `recover-key` and `attach-key`: the escrowed certificate's serial, hex. |
 
 **200**: The answer.
@@ -16592,6 +16597,7 @@ Scope: `account:manage`.
 | `(shape 1).view.tokenChoices[].vendor` | string | yes |  |
 | `(shape 1).view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `(shape 1).view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
+| `(shape 1).view.tokens[].blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
 | `(shape 1).view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `(shape 1).view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
 | `(shape 1).view.tokens[].credentials[].algorithm` | string |  | The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none. |
@@ -16600,11 +16606,13 @@ Scope: `account:manage`.
 | `(shape 1).view.tokens[].credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `(shape 1).view.tokens[].formFactor` | string | yes | How it is made, where its evidence says; empty where it does not. |
 | `(shape 1).view.tokens[].key` | string | yes | The token's register key, `<vendor>/<serial>`: what `actOnTokens` names. |
+| `(shape 1).view.tokens[].lossReason` | string | yes | What was reported: `lost` or `stolen`; empty where nothing was (#3147). |
 | `(shape 1).view.tokens[].lostAt` | string | yes | When it was reported lost, or empty. |
 | `(shape 1).view.tokens[].model` | string | yes |  |
 | `(shape 1).view.tokens[].registeredAt` | string | yes |  |
 | `(shape 1).view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `(shape 1).view.tokens[].status` | string | yes | `active` or `lost`. |
+| `(shape 1).view.tokens[].unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
 | `(shape 1).view.tokens[].vendor` | string | yes |  |
 | `(shape 1).view.tokensPaging` | object | yes | Which page of `tokens` this is. |
 | `(shape 1).view.tokensPaging.page` | integer |  |  |
@@ -16668,6 +16676,7 @@ Scope: `account:manage`.
 | `view.tokenChoices[].vendor` | string | yes |  |
 | `view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
+| `view.tokens[].blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
 | `view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
 | `view.tokens[].credentials[].algorithm` | string |  | The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none. |
@@ -16676,11 +16685,13 @@ Scope: `account:manage`.
 | `view.tokens[].credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `view.tokens[].formFactor` | string | yes | How it is made, where its evidence says; empty where it does not. |
 | `view.tokens[].key` | string | yes | The token's register key, `<vendor>/<serial>`: what `actOnTokens` names. |
+| `view.tokens[].lossReason` | string | yes | What was reported: `lost` or `stolen`; empty where nothing was (#3147). |
 | `view.tokens[].lostAt` | string | yes | When it was reported lost, or empty. |
 | `view.tokens[].model` | string | yes |  |
 | `view.tokens[].registeredAt` | string | yes |  |
 | `view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `view.tokens[].status` | string | yes | `active` or `lost`. |
+| `view.tokens[].unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
 | `view.tokens[].vendor` | string | yes |  |
 | `view.tokensPaging` | object | yes | Which page of `tokens` this is. |
 | `view.tokensPaging.page` | integer |  |  |
@@ -16774,6 +16785,7 @@ Scope: `account:manage`.
 | `view.tokenChoices[].vendor` | string | yes |  |
 | `view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
+| `view.tokens[].blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
 | `view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
 | `view.tokens[].credentials[].algorithm` | string |  | The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none. |
@@ -16782,11 +16794,13 @@ Scope: `account:manage`.
 | `view.tokens[].credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `view.tokens[].formFactor` | string | yes | How it is made, where its evidence says; empty where it does not. |
 | `view.tokens[].key` | string | yes | The token's register key, `<vendor>/<serial>`: what `actOnTokens` names. |
+| `view.tokens[].lossReason` | string | yes | What was reported: `lost` or `stolen`; empty where nothing was (#3147). |
 | `view.tokens[].lostAt` | string | yes | When it was reported lost, or empty. |
 | `view.tokens[].model` | string | yes |  |
 | `view.tokens[].registeredAt` | string | yes |  |
 | `view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `view.tokens[].status` | string | yes | `active` or `lost`. |
+| `view.tokens[].unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
 | `view.tokens[].vendor` | string | yes |  |
 | `view.tokensPaging` | object | yes | Which page of `tokens` this is. |
 | `view.tokensPaging.page` | integer |  |  |
@@ -16844,6 +16858,7 @@ Scope: `account:manage`.
 | `view.tokenChoices[].vendor` | string | yes |  |
 | `view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
+| `view.tokens[].blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
 | `view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
 | `view.tokens[].credentials[].algorithm` | string |  | The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none. |
@@ -16852,11 +16867,13 @@ Scope: `account:manage`.
 | `view.tokens[].credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `view.tokens[].formFactor` | string | yes | How it is made, where its evidence says; empty where it does not. |
 | `view.tokens[].key` | string | yes | The token's register key, `<vendor>/<serial>`: what `actOnTokens` names. |
+| `view.tokens[].lossReason` | string | yes | What was reported: `lost` or `stolen`; empty where nothing was (#3147). |
 | `view.tokens[].lostAt` | string | yes | When it was reported lost, or empty. |
 | `view.tokens[].model` | string | yes |  |
 | `view.tokens[].registeredAt` | string | yes |  |
 | `view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `view.tokens[].status` | string | yes | `active` or `lost`. |
+| `view.tokens[].unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
 | `view.tokens[].vendor` | string | yes |  |
 | `view.tokensPaging` | object | yes | Which page of `tokens` this is. |
 | `view.tokensPaging.page` | integer |  |  |
@@ -16914,6 +16931,7 @@ Scope: `account:manage`.
 | `view.tokenChoices[].vendor` | string | yes |  |
 | `view.tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `view.tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
+| `view.tokens[].blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
 | `view.tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `view.tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
 | `view.tokens[].credentials[].algorithm` | string |  | The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none. |
@@ -16922,11 +16940,13 @@ Scope: `account:manage`.
 | `view.tokens[].credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `view.tokens[].formFactor` | string | yes | How it is made, where its evidence says; empty where it does not. |
 | `view.tokens[].key` | string | yes | The token's register key, `<vendor>/<serial>`: what `actOnTokens` names. |
+| `view.tokens[].lossReason` | string | yes | What was reported: `lost` or `stolen`; empty where nothing was (#3147). |
 | `view.tokens[].lostAt` | string | yes | When it was reported lost, or empty. |
 | `view.tokens[].model` | string | yes |  |
 | `view.tokens[].registeredAt` | string | yes |  |
 | `view.tokens[].serial` | string | yes | The serial its attestation named. |
 | `view.tokens[].status` | string | yes | `active` or `lost`. |
+| `view.tokens[].unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
 | `view.tokens[].vendor` | string | yes |  |
 | `view.tokensPaging` | object | yes | Which page of `tokens` this is. |
 | `view.tokensPaging.page` | integer |  |  |
@@ -16997,6 +17017,7 @@ Scope: `account:manage`.
 | `tokenChoices[].vendor` | string | yes |  |
 | `tokens` | list | yes | One page of the tokens the caller holds or has a credential on, newest first, twenty a page (`tokensPage`). |
 | `tokens[].attested` | boolean | yes | Whether attestation evidence is recorded for it (always, today: a serial is recorded only from attestation). |
+| `tokens[].blocked` | boolean | yes | Whether the device is refused in this realm now: reported lost or stolen, and not unblocked since. |
 | `tokens[].credentials` | list | yes | The caller's own credentials on it. |
 | `tokens[].credentials[].addedAt` | string | yes | When it was recorded on the token, ISO 8601. |
 | `tokens[].credentials[].algorithm` | string |  | The signature algorithm recorded for it, when the door that wrote it named one (an ML-DSA passkey's COSE algorithm). Absent where the credential has none. |
@@ -17005,11 +17026,13 @@ Scope: `account:manage`.
 | `tokens[].credentials[].retired` | boolean | yes | Whether the lost-key act retired it. |
 | `tokens[].formFactor` | string | yes | How it is made, where its evidence says; empty where it does not. |
 | `tokens[].key` | string | yes | The token's register key, `<vendor>/<serial>`: what `actOnTokens` names. |
+| `tokens[].lossReason` | string | yes | What was reported: `lost` or `stolen`; empty where nothing was (#3147). |
 | `tokens[].lostAt` | string | yes | When it was reported lost, or empty. |
 | `tokens[].model` | string | yes |  |
 | `tokens[].registeredAt` | string | yes |  |
 | `tokens[].serial` | string | yes | The serial its attestation named. |
 | `tokens[].status` | string | yes | `active` or `lost`. |
+| `tokens[].unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
 | `tokens[].vendor` | string | yes |  |
 | `tokensPaging` | object | yes | Which page of `tokens` this is. |
 | `tokensPaging.page` | integer |  |  |
