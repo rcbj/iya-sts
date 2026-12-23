@@ -1029,7 +1029,11 @@ impl Stack {
             Arc::downgrade(&persistence),
             threads.crypto.clone(),
         );
-        let watch = crate::policy_watch::PolicyWatch::new();
+        let watch = crate::policy_watch::PolicyWatch::new(
+            &lifecycle,
+            &handles,
+            &persistence,
+        );
         let policies = Arc::new(crate::family_kerberos::policy::Policies::new(
             Arc::new(crate::family_kerberos::policy::World {
                 watch: watch.clone(),

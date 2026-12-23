@@ -10,16 +10,17 @@
 //! such an asker both are null, and
 //! `allowed + refused + unenforced == decisions` holds in every total.
 //!
-//! **THE COUNTS ARE THIS PROCESS'S OWN.** Node keeps them in a store its
-//! nodes merge (`xacml_monitor.counters`), and there is no such store here
-//! yet.
+//! **EACH PROCESS KEEPS A ROW OF ITS OWN** and a page adds them up
+//! (`xacml_monitor.counters`, `merge: 'own'`): a count is an increment, which
+//! two processes writing one row would lose.
 
-use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{json, Map, Value as Json};
 use sts_core::errors::codes;
 use sts_core::log::tag;
+use sts_core::realm_lifecycle::RealmLifecycle;
+use sts_core::realm_store::{Merge, RealmMap, Reason, StoreHandles, StoreSpec};
 use sts_pdp::js;
 
 use crate::surface;
@@ -37,34 +38,27 @@ const COUNTS: [&str; 9] = [
     "undischargeable",
 ];
 
-#[derive(Debug, Clone, Default)]
-struct Counted {
-    counts: HashMap<&'static str, u64>,
-    last_at: Option<String>,
-    last_decision: Option<String>,
-    last_allowed: Option<bool>,
+/// The store the counts are kept in.
+pub const HANDLE: &str = "xacml_monitor.counters";
+
+/// `replication.remoteRows()` of the counters: what every other process
+/// holds for one asker of a realm.
+pub type Others = Arc<dyn Fn(&str, &str) -> Vec<Json> + Send + Sync>;
+
+/// `emptyRow()`.
+fn empty() -> Json {
+    let mut out: Map<String, Json> = COUNTS
+        .iter()
+        .map(|name| (name.to_string(), json!(0)))
+        .collect();
+    for name in ["lastAt", "lastDecision", "lastAllowed"] {
+        out.insert(name.into(), Json::Null);
+    }
+    Json::Object(out)
 }
 
-impl Counted {
-    fn add(&mut self, name: &'static str, n: u64) {
-        let count = self.counts.entry(name).or_default();
-        *count = count.saturating_add(n);
-    }
-
-    fn of(&self, name: &str) -> u64 {
-        self.counts.get(name).copied().unwrap_or(0)
-    }
-
-    fn to_json(&self) -> Json {
-        let mut out: Map<String, Json> = COUNTS
-            .iter()
-            .map(|name| (name.to_string(), json!(self.of(name))))
-            .collect();
-        out.insert("lastAt".into(), json!(self.last_at));
-        out.insert("lastDecision".into(), json!(self.last_decision));
-        out.insert("lastAllowed".into(), json!(self.last_allowed));
-        Json::Object(out)
-    }
+fn add(row: &mut Json, name: &str, n: f64) {
+    row[name] = js::json_number(count_of(row, name) + n);
 }
 
 /// What the page says besides the counts.
@@ -80,8 +74,12 @@ pub struct Facts<'a> {
 }
 
 /// The counters, by realm and asker.
+#[allow(missing_debug_implementations)]
 pub struct Monitor {
-    counters: Mutex<HashMap<String, HashMap<String, Counted>>>,
+    counters: RealmMap<Json>,
+    // One count at a time: a row is read, added to and written back.
+    adding: Mutex<()>,
+    others: Others,
     since: String,
 }
 
@@ -102,17 +100,26 @@ fn count_of(row: &Json, name: &str) -> f64 {
     js::finite(row.get(name)).unwrap_or(0.0)
 }
 
-impl Default for Monitor {
-    fn default() -> Monitor {
-        Monitor::new()
-    }
-}
-
 impl Monitor {
+    /// Declares the store, before the store of the process opens.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn new() -> Monitor {
+    pub fn declare(
+        lifecycle: &Arc<RealmLifecycle>,
+        handles: &Arc<StoreHandles>,
+        others: Others,
+    ) -> Monitor {
+        let spec = StoreSpec {
+            merge: Merge::Own,
+            independent: Some(Reason::new(
+                "a count of the decisions made is no part of the unit a \
+                 decision was made in: one refused is counted too",
+            )),
+            ..StoreSpec::persisted(HANDLE)
+        };
         Monitor {
-            counters: Mutex::default(),
+            counters: RealmMap::new(lifecycle, handles, spec),
+            adding: Mutex::new(()),
+            others,
             since: now(),
         }
     }
@@ -138,48 +145,41 @@ impl Monitor {
             "Indeterminate" => "indeterminate",
             _ => "other",
         };
-        let at = now();
-        let mut counters =
-            self.counters.lock().unwrap_or_else(PoisonError::into_inner);
-        let row = counters
-            .entry(realm.to_string())
-            .or_default()
-            .entry(id.to_string())
-            .or_default();
-        row.add("decisions", 1);
-        row.add(bucket, 1);
+        let counters = self.counters.in_realm(realm);
+        let _one = self.adding.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut row = counters.get(id).unwrap_or_else(empty);
+        add(&mut row, "decisions", 1.0);
+        add(&mut row, bucket, 1.0);
         if enforces(definition) {
-            row.add(if allowed { "allowed" } else { "refused" }, 1);
-            row.last_allowed = Some(allowed);
+            let which = if allowed { "allowed" } else { "refused" };
+            add(&mut row, which, 1.0);
+            row["lastAllowed"] = json!(allowed);
         }
-        row.last_at = Some(at);
-        row.last_decision =
-            (!decision.is_empty()).then(|| decision.to_string());
+        row["lastAt"] = json!(now());
+        row["lastDecision"] = match decision {
+            "" => Json::Null,
+            decision => json!(decision),
+        };
+        counters.set(id, row);
     }
 
-    /// This node's own row for one asker, as another node is told it.
-    #[tracing::instrument(level = "debug", skip(self))]
-    pub fn counted(&self, realm: &str, id: &str) -> Json {
-        self.own(realm, id).to_json()
-    }
-
-    /// Lets go of what was counted in a realm that is gone.
-    #[tracing::instrument(level = "debug", skip(self))]
-    pub fn forget(&self, realm: &str) {
-        self.counters
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(realm);
-    }
-
-    fn own(&self, realm: &str, id: &str) -> Counted {
-        self.counters
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(realm)
-            .and_then(|askers| askers.get(id))
-            .cloned()
-            .unwrap_or_default()
+    // `merge()`: this process's row and every other's, added up. The last
+    // decision is the latest of them.
+    fn merged(&self, realm: &str, id: &str) -> Json {
+        let mine = self.counters.in_realm(realm).get(id);
+        let mut out = mine.unwrap_or_else(empty);
+        let others = (self.others)(realm, id);
+        for row in others.iter().filter(|row| row.is_object()) {
+            for name in COUNTS {
+                add(&mut out, name, count_of(row, name));
+            }
+            if js::text(row.get("lastAt")) > js::text(out.get("lastAt")) {
+                for name in ["lastAt", "lastDecision", "lastAllowed"] {
+                    out[name] = row[name].clone();
+                }
+            }
+        }
+        out
     }
 
     fn rows(&self, realm: &str) -> Vec<Json> {
@@ -187,7 +187,7 @@ impl Monitor {
             .iter()
             .map(|one| {
                 let id = one["id"].as_str().unwrap_or("");
-                let mut row = self.own(realm, id).to_json();
+                let mut row = self.merged(realm, id);
                 if !enforces(one) {
                     row["allowed"] = Json::Null;
                     row["refused"] = Json::Null;
