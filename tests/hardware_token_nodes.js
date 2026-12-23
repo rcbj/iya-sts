@@ -89,6 +89,16 @@ function sectionA(t, merge) {
     row({ rev: 4, status: 'active', lost: null, previousLoss: lost,
           credentials: [cred('d', 6)], removed: [{ kind: 'fido', ref: 'a',
                                                    at: at(6) }] }),
+    // Registered again, one left over; and a copy that had not heard.
+    row({ rev: 4, status: 'active', holder: 'u3', registeredAt: at(7),
+          previousLoss: Object.assign({}, lost, { retired: [
+            { kind: 'fido', ref: 'a', ok: true },
+            { kind: 'fido', ref: 'b', ok: false }] }), credentials: [
+            Object.assign(cred('b', 1), { sinceLoss: '' }),
+            Object.assign(cred('g', 7), { sinceLoss: lost.at })] }),
+    row({ rev: 9, credentials: [Object.assign(cred('a', 0),
+      { sinceLoss: '' }), Object.assign(cred('late', 8),
+      { sinceLoss: '' })] }),
     // Made at two nodes at once, each its first write.
     row({ registeredAt: at(1), holder: 'u2', credentials: [cred('e', 1)] }),
     // A row written before the merge.

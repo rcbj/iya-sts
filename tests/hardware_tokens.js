@@ -390,28 +390,168 @@ async function checkTogether(t) {
     log.debug('Caught in checkTogether(): ' + ((e && e.message) || e));
   });
   const half = tokens.byKey('example-keys/' + s5);
-  const renewed = seed(CAROL, s5, 'Example Keys Inc.');
-  t.check(half.status === 'lost' && renewed.ok &&
-          tokens.byKey('example-keys/' + s5).credentials.length ===
-            half.credentials.length + 1,
+  const evidence = function (ref) {
+    log.debug("Entering evidence().");
+    log.debug("Leaving evidence().");
+    return tokens.evidenceFor('hotp', ref).token !== '';
+  };
+  const first = 'Example Keys/' + s5 + '/1';
+  const anew = seed(CAROL, s5, 'Example Keys Inc.');
+  const row5 = function () {
+    log.debug("Entering row5().");
+    log.debug("Leaving row5().");
+    return handle.read(realms.currentId(), 'example-keys/' + s5).value;
+  };
+  t.check(half.status === 'lost' && anew.ok &&
+          refs(row5()).split(',').length === 2 && !evidence(first) &&
+          evidence('Example Keys Inc./' + s5 + '/1'),
           '1y-ii. A DEVICE REGISTERED AGAIN KEEPS WHAT ITS LOSS NEVER ' +
-          'RETIRED, so the next report finds it', JSON.stringify(
-            [half, renewed]));
-  const e5 = make();
+          'RETIRED, as evidence of nothing', JSON.stringify(
+            [half, row5()]));
+  const later = function (made) {
+    log.debug("Entering later().");
+    made.own.deps.now = function () {
+      return Date.now() + 600000;
+    };
+    log.debug("Leaving later().");
+    return made;
+  };
+  const e5 = later(make());
+  await e5.own.syncEntries();
+  t.check(e5.gone.filter(function (one) {
+    return one.indexOf(s5) >= 0;
+  }).join(',') === first && row5().status === 'active' &&
+          refs(row5()) === 'Example Keys Inc./' + s5 + '/1',
+          '1y-iii. THE ENTRIES JOB THEN RETIRES IT, and nothing registered ' +
+          'since', JSON.stringify([e5.gone, row5()]));
+
+  // A retirement that failed, by a report and after registering again.
+  const s6 = 'tg6-' + RUN;
+  seed(CAROL, s6, 'Example Keys');
+  const e6 = make();
   let works = false;
-  e5.own.registerRetirer('hotp', { label: 'HOTP secret',
-    retire: function () {
+  const tried6 = [];
+  e6.own.registerRetirer('hotp', { label: 'HOTP secret',
+    retire: function (token, credential) {
+      tried6.push(credential.ref);
       return works ? { ok: true } : { ok: false, why: 'not now' };
     } });
-  const tried = await e5.own.markLost({ key: 'example-keys/' + s5,
-    actor: 'admin-' + RUN, via: 'admin' });
+  const report6 = function () {
+    log.debug("Entering report6().");
+    log.debug("Leaving report6().");
+    return e6.own.markLost({ key: 'example-keys/' + s6,
+                             actor: 'admin-' + RUN, via: 'admin' });
+  };
+  const failed6 = await report6();
+  const other6 = seed(CAROL, s6, 'Example Keys Inc.');
+  const old6 = 'Example Keys/' + s6 + '/1';
   works = true;
-  const retried = await e5.own.markLost({ key: 'example-keys/' + s5,
-    actor: 'admin-' + RUN, via: 'admin' });
-  t.check(tried.notRetired.length === 2 && retried.ok &&
-          retried.retired.length === 2 && !retried.notRetired.length,
-          '1y-iii. AND A SECOND REPORT TRIES AGAIN WHAT FAILED',
-          JSON.stringify([tried, retried]));
+  tried6.length = 0;
+  const kept6 = !evidence(old6);
+  const second6 = await report6();
+  t.check(failed6.notRetired.length === 1 && other6.ok && kept6 &&
+          second6.retired.length === 2 && tried6.indexOf(old6) >= 0,
+          '1y-iv. A CREDENTIAL WHOSE RETIREMENT FAILED stays on the device ' +
+          'registered again, and the next report retires it',
+          JSON.stringify([failed6, second6]));
+  works = false;
+  const s7 = 'tg7-' + RUN;
+  seed(CAROL, s7, 'Example Keys');
+  const report7 = function () {
+    log.debug("Entering report7().");
+    log.debug("Leaving report7().");
+    return e6.own.markLost({ key: 'example-keys/' + s7,
+                             actor: 'admin-' + RUN, via: 'admin' });
+  };
+  await report7();
+  works = true;
+  const retried = await report7();
+  t.check(retried.ok && retried.retired.length === 1,
+          '1y-v. and a second report tries again what failed',
+          JSON.stringify(retried));
+
+  // R2 of the #3152 review: the job never reports a loss itself.
+  const s8 = 'tg8-' + RUN;
+  const s9 = 'tg9-' + RUN;
+  for (const serial of [s8, s9]) {
+    seed(CAROL, serial, 'Example Keys');
+    await stopped.markLost({ key: 'example-keys/' + serial, actor: 'x',
+                             via: 'admin' }).catch(function (e) {
+      log.debug('Caught in checkTogether(): ' + ((e && e.message) || e));
+    });
+  }
+  const lossOf8 = handle.read(realms.currentId(), 'example-keys/' + s8)
+    .value.lost.at;
+  const e8 = later(make());
+  let renewed = '';
+  e8.own.registerRetirer('hotp', { label: 'HOTP secret',
+    retire: function (token, credential) {
+      e8.gone.push(credential.ref);
+      if (!renewed && [s8, s9].indexOf(token.serial) >= 0) {
+        renewed = token.serial === s8 ? s9 : s8;
+        seed(BOB, renewed, 'Example Keys Inc.');
+      }
+      return { ok: true };
+    } });
+  await e8.own.syncEntries();
+  const bobs = 'Example Keys Inc./' + renewed + '/1';
+  const row8 = handle.read(realms.currentId(), 'example-keys/' + renewed)
+    .value;
+  t.check(renewed && row8.status === 'active' && refs(row8) === bobs &&
+          e8.gone.indexOf(bobs) < 0 && evidence(bobs),
+          '1y-vi. A DEVICE REGISTERED AGAIN WHILE THE JOB IS ON ANOTHER ROW ' +
+          'keeps its new credentials and is not reported lost',
+          JSON.stringify([e8.gone, row8]));
+  const s11 = 'tg11-' + RUN;
+  seed(CAROL, s11, 'Example Keys');
+  await stopped.markLost({ key: 'example-keys/' + s11, actor: 'x',
+                           via: 'admin' }).catch(function (e) {
+    log.debug('Caught in checkTogether(): ' + ((e && e.message) || e));
+  });
+  seed(BOB, s8, 'Example Keys Inc.');
+  e8.gone.length = 0;
+  const direct = await e8.own.markRecordLost({ key: 'example-keys/' + s8,
+    actor: 'x', via: 'admin' }, { finishing: lossOf8 });
+  const wrong = await e8.own.markRecordLost({ key: 'example-keys/' + s11,
+    actor: 'x', via: 'admin' }, { finishing: '2020-01-01T00:00:00.000Z' });
+  t.check(!direct.ok && !wrong.ok && !e8.gone.length &&
+          tokens.byKey('example-keys/' + s8).status === 'active',
+          '1y-vii. asked to finish a loss with nothing left, or another ' +
+          'one, it does nothing', JSON.stringify([direct, wrong]));
+
+  // R5: registered again while the report itself is running.
+  const s10 = 'tg10-' + RUN;
+  seed(CAROL, s10, 'Example Keys');
+  const e10 = make();
+  e10.own.registerRetirer('hotp', { label: 'HOTP secret',
+    retire: function () {
+      seed(BOB, s10, 'Example Keys Inc.');
+      return { ok: true };
+    } });
+  await e10.own.markLost({ key: 'example-keys/' + s10,
+                           actor: 'admin-' + RUN, via: 'admin' });
+  const row10 = handle.read(realms.currentId(), 'example-keys/' + s10).value;
+  t.check(row10.status === 'active' &&
+          refs(row10) === 'Example Keys Inc./' + s10 + '/1' &&
+          row10.previousLoss.retired.length === 1 &&
+          row10.previousLoss.retired[0].ok === true,
+          '1y-viii. REGISTERED AGAIN WHILE THE REPORT RUNS, the device has ' +
+          'the outcome on its previous loss and only the new credential',
+          JSON.stringify(row10));
+  // And a copy that still lists the retired one does not put it back.
+  const stale10 = copy(row10, { rev: row10.rev + 5, status: 'active',
+    lost: null, previousLoss: null, registeredAt: at(0), holder: 'u9',
+    removed: [], credentials: [Object.assign(cred('late', 1),
+      { kind: 'hotp', sinceLoss: '' }), Object.assign(cred('x', 1),
+      { kind: 'hotp', ref: 'Example Keys/' + s10 + '/1', sinceLoss: '' })] });
+  const met = merge(copy(row10, {}), stale10);
+  t.check(refs(met).indexOf('Example Keys/' + s10 + '/1') < 0 &&
+          met.holder === row10.holder &&
+          Cls.unsettled(met).map(function (one) {
+            return one.ref;
+          }).join(',') === 'late', '1y-ix. a copy that had not heard neither ' +
+          'puts the retired one back nor takes the device\'s holder; what it ' +
+          'added is still to be retired', JSON.stringify(met));
   // The removals are written by the register itself.
   const s4 = 'tg4-' + RUN;
   const mine = await makersKey(s4, 'Example Keys');
