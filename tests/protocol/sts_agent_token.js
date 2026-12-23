@@ -95,7 +95,8 @@ async function application(identifier, fields) {
   log.debug('Entering application(). ' + identifier);
   secrets[identifier] = 'Secret-' + kit.stamp() + kit.stamp();
   await kit.admin(BASE, '/applications/create', { identifier: identifier,
-    kind: 'oauth2-client', name: identifier, protocols: ['oauth2'],
+    kind: 'oauth2-client', name: identifier,
+    protocols: ['oauth2', 'oidc'],
     fields: Object.assign({ oauthClientId: [identifier],
       oauthClientSecret: secrets[identifier], oauthConfidential: 'TRUE',
       oauthTokenEndpointAuthMethod: 'client_secret_post',

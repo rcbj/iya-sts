@@ -241,7 +241,7 @@ class PortalDevice {
       String(record.clientId || ''), caller.username);
     if (undelegated) {
       log.debug("Leaving PortalDevice.getView(). No delegation.");
-      return ctx.refuse(res, HttpStatus.FORBIDDEN, undelegated.code,
+      return ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-AGENT-0398',
                         undelegated.sentence);
     }
     log.debug("Leaving PortalDevice.getView(). The request.");

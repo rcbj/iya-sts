@@ -218,6 +218,8 @@ const BUILT = {
           { call: 'spiffeAuditDirectory', arg: 0 },
           { call: 'writeGroupOwners', arg: 3 }] },
   // ---- mgmt-api: an agent's session and hold (#3028).
+  'common/agent_sessions.ts|action': {
+    via: { call: 'this.audited', arg: 0 } },
   'mgmt-api/agent_sessions_api.ts|action': {
     values: ['agent.session.opened', 'agent.session.terminated'] },
   "mgmt-api/agent_hosts_api.ts|'agent.host.' + action": {

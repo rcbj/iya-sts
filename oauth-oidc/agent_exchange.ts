@@ -652,7 +652,7 @@ class AgentExchange {
       // agent, as at every other door.
       if (presenter && (!actor || actor.sub === norm.clientId ||
           actor.sub === 'urn:sts:client:' + norm.clientId)) {
-        actor = { ...(actor || {}), sub: presenter };
+        actor = Object.assign({}, actor, { sub: presenter });
       }
     }
     log.debug("Leaving AgentExchange.actorFor().");
