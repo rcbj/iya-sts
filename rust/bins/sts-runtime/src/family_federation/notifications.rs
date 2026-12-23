@@ -9,27 +9,20 @@
 //! a caller's: what is believed is the provider's signature, for this
 //! relationship's own client, once.
 
-use std::sync::PoisonError;
-
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
-use sts_core::log::tag;
-use sts_core::realm;
-use sts_core::time::now_ms_f64;
-use sts_federation::links::{self, Link};
+use sts_federation::links;
 use sts_federation::record::Record;
 use sts_federation::relying::jwt::{Expected, Verified};
 use sts_federation::subject::People as _;
-use sts_federation::{person, providers, rules, surface};
-use sts_oauth::consent::ConsentRegister;
+use sts_federation::{providers, rules, surface};
 use sts_oauth::used_assertions::{ClaimAsk, NotClaimed};
 use sts_registers::js;
 
 use super::ports::{relationship, Persons, Rules};
-use super::{Federation, Step, Turn};
-use crate::admin_api::LiveDir;
+use super::{Step, Turn, Turns};
 
 /// What takes a person's link with it.
 const UNLINKING: [&str; 2] = ["consent-revoked", "account-delete"];
@@ -179,9 +172,9 @@ impl Turn<'_> {
         let mut unlinked = 0;
         if UNLINKING.contains(&told.kind.as_str()) {
             for username in &holders {
-                match self.fed.unlink(username, &link) {
-                    Ok(()) => unlinked += 1,
-                    Err(why) => tracing::warn!(
+                match self.fed.relink(Turns::Taken, username, &link, false) {
+                    Ok(_) => unlinked += 1,
+                    Err((_, why)) => tracing::warn!(
                         "federation: {id}: a link was not removed: {why}"
                     ),
                 }
@@ -202,120 +195,6 @@ impl Turn<'_> {
                         "unlinked": unlinked, "cellsUnreached": 0 },
         }));
         answer(StatusCode::OK, &json!({ "ok": true }))
-    }
-}
-
-impl Federation {
-    /// `writeFederationLink(name, value, false)`, and what follows a link
-    /// that went: the sessions its partner signed the person in to.
-    #[tracing::instrument(level = "debug", skip(self, link))]
-    pub(super) fn unlink(
-        &self,
-        username: &str,
-        link: &str,
-    ) -> Result<(), String> {
-        let now = ConsentRegister::generalized_time(now_ms_f64());
-        self.shared.door.act(
-            |dir| {
-                let mut tree =
-                    dir.tree.lock().unwrap_or_else(PoisonError::into_inner);
-                let r = LiveDir::realm_index(&tree, &realm::current_id())
-                    .ok_or("the realm has no directory")?;
-                let found = tree
-                    .locate(r, username)
-                    .filter(|one| tree.is_person_dn(r, &one.dn));
-                let Some(mut entry) = found.cloned() else {
-                    return Err(format!(
-                        "There is no person called \"{username}\" in this \
-                         realm's directory."
-                    ));
-                };
-                person::relink(&mut entry, link, false, &now)
-                    .map_err(|(_, why)| why)?;
-                let all: Vec<_> =
-                    entry.attributes.clone().into_iter().collect();
-                tree.put_entry(
-                    r,
-                    &entry.dn,
-                    &all,
-                    entry.origin.as_deref(),
-                    None,
-                )
-                .map_err(|e| e.message)?;
-                if let Some(at) = entry.created_at.as_deref() {
-                    tree.restamp_created(r, &entry.dn, at);
-                }
-                Ok(())
-            },
-            || "the directory never held still".to_string(),
-        )?;
-        if let Some(gone) = links::parse(link) {
-            self.end_partner_sessions(username, &gone, "a directory write");
-        }
-        Ok(())
-    }
-
-    /// `endPartnerSessions()`: those one partner signed a person in to. The
-    /// link is gone whatever becomes of them.
-    #[tracing::instrument(level = "debug", skip(self, gone))]
-    pub(super) fn end_partner_sessions(
-        &self,
-        username: &str,
-        gone: &Link,
-        by: &str,
-    ) {
-        let deps = &self.shared.deps;
-        let sessions = &deps.sessions;
-        // The link's own subject says whose a sign-in was, whatever the
-        // person is called now; one that names none goes by the name.
-        let named = username.to_lowercase();
-        let through = |row: &Json| {
-            let name = js::or_empty(row["user"].get("username"));
-            let same = name.to_lowercase() == named;
-            let events = row["events"].as_array().into_iter().flatten();
-            events.into_iter().any(|event| {
-                let from = &event["authority"];
-                let subject = js::or_empty(from.get("subject"));
-                from["kind"] == "federation"
-                    && from["id"] == gone.relationship.as_str()
-                    && match subject.as_str() {
-                        "" => same,
-                        subject => subject == gone.subject,
-                    }
-            })
-        };
-        let view = sessions.store().in_realm(&realm::current_id());
-        let mine = view.pick(|_, row| through(row));
-        let mut ended = 0;
-        for (id, _) in &mine {
-            let via = "an administrator removing the federation link it \
-                       came through";
-            match sessions.end_session_by_id(id, via, "admin") {
-                Some(_) => ended += 1,
-                None => tracing::warn!(
-                    "{}federation: a session of {username} was gone before \
-                     it was ended.",
-                    tag(codes::STS_FED_0110)
-                ),
-            }
-        }
-        let id = &gone.relationship;
-        deps.audit.audit(&json!({
-            "action": "federation.unlink", "actor": "",
-            "channel": "internal", "protocol": "Federation",
-            "target": username,
-            "summary": format!(
-                "{username}'s federation link through {id} was removed \
-                 ({by}); {ended} session(s) that partner signed them in to \
-                 were ended"
-            ),
-            "detail": { "username": username, "ended": ended.to_string(),
-                        "relationships": id },
-        }));
-        tracing::info!(
-            "federation: {username} was unlinked from {id}; {ended} \
-             session(s) ended."
-        );
     }
 }
 

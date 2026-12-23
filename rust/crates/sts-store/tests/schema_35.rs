@@ -26,6 +26,7 @@ use sts_core::mode::Mode;
 use sts_core::realm::{RealmRegistry, SettingsEnvironment};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::settings::Settings;
+use sts_guards::databases::Database;
 use sts_store::mariadb::MariadbDriver;
 use sts_store::persistence::{
     MemoryDirectory, Persistence, StoreMode, Through,
@@ -234,12 +235,10 @@ async fn check(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn postgres_at_version_35() {
-    let Ok(url) = std::env::var("STS_TEST_DATABASE_URL") else {
-        eprintln!("STS_TEST_DATABASE_URL is not set: not checked");
+    let Some(url) = Database::Postgres.address() else {
         return;
     };
-    let app = std::env::var("STS_TEST_DATABASE_APP_URL")
-        .unwrap_or_else(|_| url.clone());
+    let app = Database::Postgres.address_of_the_role().unwrap();
     let owner = Owner::postgres(&url).await;
     check(StoreMode::Postgres, &owner, || {
         Arc::new(PostgresDriver::new(&app, false, 4).unwrap())
@@ -249,12 +248,10 @@ async fn postgres_at_version_35() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mariadb_at_version_35() {
-    let Ok(url) = std::env::var("STS_TEST_MARIADB_URL") else {
-        eprintln!("STS_TEST_MARIADB_URL is not set: not checked");
+    let Some(url) = Database::Mariadb.address() else {
         return;
     };
-    let app = std::env::var("STS_TEST_MARIADB_APP_URL")
-        .unwrap_or_else(|_| url.clone());
+    let app = Database::Mariadb.address_of_the_role().unwrap();
     let owner = Owner::mariadb(&url);
     check(StoreMode::Mariadb, &owner, || {
         Arc::new(MariadbDriver::new(&app, false, "", 4).unwrap())

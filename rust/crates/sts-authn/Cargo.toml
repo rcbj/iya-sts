@@ -25,6 +25,8 @@ url.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+# Where a test's database is (`sts_guards::databases`).
+sts-guards.workspace = true
 mysql_async.workspace = true
 tokio-postgres.workspace = true
 postgres-openssl.workspace = true

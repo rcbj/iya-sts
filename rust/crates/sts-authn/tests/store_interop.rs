@@ -40,7 +40,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -54,6 +53,7 @@ use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::StoreHandles;
 use sts_core::settings::Settings as CoreSettings;
 use sts_core::unit::{Ended, Units};
+use sts_guards::databases::interop;
 use sts_store::mariadb::MariadbDriver;
 use sts_store::persistence::{MemoryDirectory, Persistence, StoreMode};
 use sts_store::postgres::PostgresDriver;
@@ -66,12 +66,6 @@ const PEOPLE: &[(&str, &str)] = &[
     ("gil", "5e4d3c2b-1a09-4f8e-9d7c-6b5a4e3d2c55"),
     ("emil", "7d0f2a44-1b9c-4f3e-8a6d-5c2b1e9f4d22"),
 ];
-
-fn setting() -> Option<(String, PathBuf)> {
-    let url = std::env::var("STS_TEST_DATABASE_URL").ok()?;
-    let dir = std::env::var("STS_INTEROP_DIR").ok()?;
-    Some((url, PathBuf::from(dir)))
-}
 
 /// The ports of a realm with no policy.
 struct Plain {
@@ -373,8 +367,7 @@ fn request(cookie: &str) -> Request {
 
 #[tokio::test]
 async fn rust_honours_what_node_wrote() {
-    let Some((url, dir)) = setting() else {
-        eprintln!("STS_TEST_DATABASE_URL or STS_INTEROP_DIR unset: skipped");
+    let Some((url, dir)) = interop() else {
         return;
     };
     if std::env::var("STS_INTEROP_WRITE").is_ok() {
@@ -594,8 +587,7 @@ async fn clear(url: &str) {
 
 #[tokio::test]
 async fn rust_signs_in_for_node() {
-    let Some((url, dir)) = setting() else {
-        eprintln!("STS_TEST_DATABASE_URL or STS_INTEROP_DIR unset: skipped");
+    let Some((url, dir)) = interop() else {
         return;
     };
     if std::env::var("STS_INTEROP_WRITE").is_err() {

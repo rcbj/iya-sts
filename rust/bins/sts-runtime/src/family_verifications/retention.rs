@@ -97,19 +97,19 @@ fn shard_of(subject: &str) -> u64 {
 
 /// The store's `indexBy`: the keys Node looks a row up by.
 // A hot path (every row a flush writes), so it carries no span.
-pub(crate) fn filed_under(row: &Json, key: &str) -> Vec<Json> {
+pub(crate) fn filed_under(row: &Json, key: &str) -> Vec<String> {
     if key.starts_with("$dm$") {
-        return vec![json!("h:m")];
+        return vec!["h:m".to_string()];
     }
     if let Some(day) = key.strip_prefix("$dd$") {
-        return vec![json!(format!("hd:{}", day.get(..7).unwrap_or(day)))];
+        return vec![format!("hd:{}", day.get(..7).unwrap_or(day))];
     }
     let day = text(row, "day");
     if key.starts_with('$') || !is_day(day) {
         return Vec::new();
     }
     let shard = row["shard"].as_u64().unwrap_or(0).min(SHARDS - 1);
-    vec![json!(format!("v:{day}:{shard:02}"))]
+    vec![format!("v:{day}:{shard:02}")]
 }
 
 /// Who a person's entry is, and their verifications.

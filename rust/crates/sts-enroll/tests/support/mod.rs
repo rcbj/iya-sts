@@ -296,7 +296,19 @@ impl sts_credentials::ports::Environment for Env {
     }
 }
 
+/// What was said of a credential.
+#[derive(Default)]
+pub struct Told(pub std::sync::Mutex<Vec<Json>>);
+impl sts_enroll::ports::Signals for Told {
+    fn certificate_changed(&self, _: &Json) {}
+    fn credential_changed(&self, event: &Json) {
+        self.0.lock().unwrap().push(event.clone());
+    }
+    fn credential_compromised(&self, _: &Json) {}
+}
+
 pub struct World {
+    pub told: Arc<Told>,
     pub core: Arc<Core>,
     pub directory: Arc<Directory>,
     pub acme: Arc<Acme>,
@@ -334,6 +346,7 @@ pub fn world() -> World {
     );
     directory.add("person", "bobw", &[("mail", &["bobw@example.test"])]);
     let quiet = Arc::new(Quiet);
+    let told = Arc::new(Told::default());
     let fields = Arc::new(Fields {
         authority: authority.clone(),
         refuse: Default::default(),
@@ -354,7 +367,7 @@ pub fn world() -> World {
         gate: Arc::new(Declares),
         fields: fields.clone(),
         audit: quiet.clone(),
-        signals: quiet.clone(),
+        signals: told.clone(),
         monitor: quiet,
         keystore: Arc::new(Plain),
         claims: Arc::new(HeldClaims::default()),
@@ -364,6 +377,7 @@ pub fn world() -> World {
         )),
     });
     World {
+        told,
         acme: Acme::new(core.clone(), AcmeStore::declare(&lifecycle, &handles)),
         est: Est::new(core.clone(), EstStore::declare(&lifecycle, &handles)),
         scep: Scep::new(core.clone(), ScepStore::declare(&lifecycle, &handles)),

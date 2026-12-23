@@ -10,6 +10,7 @@ use sts_core::errors::codes;
 use sts_registers::js;
 
 use super::asks::{self, Parameters};
+use super::fapi;
 use super::flow::Flow;
 use super::sign_in::federated_amr;
 use super::{bag_rows, Refused, Row};
@@ -281,6 +282,48 @@ pub fn token_request(
     authenticated(record, form, secret)
 }
 
+/// What this realm signs an assertion with where no profile says.
+pub const KEY_ALG: &str = "ES256";
+// How long one is good for, in seconds.
+const ASSERTION_S: i64 = 300;
+
+/// Whether a relationship that has no FAPI profile authenticates with a key
+/// of this realm's (`private_key_jwt`).
+// A hot path: no span.
+pub fn is_key_client(record: &Record) -> bool {
+    fapi::Profile::of(record).is_none()
+        && record.text("fedTokenAuth") == "private_key_jwt"
+}
+
+/// Who asks, as an assertion's claims (RFC 7523 section 3): for the token
+/// endpoint, and once.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn client_assertion(
+    record: &Record,
+    now: i64,
+) -> sts_crypto::CryptoResult<Map<String, Json>> {
+    let mut claims = fapi::client_assertion(record, now)?;
+    claims.insert("aud".into(), record.text("fedTokenUrl").into());
+    claims.insert("exp".into(), (now + ASSERTION_S).into());
+    Ok(claims)
+}
+
+/// The request with that assertion, and with no secret whatever is held.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn asserted(
+    record: &Record,
+    mut asked: TokenRequest,
+    assertion: String,
+) -> TokenRequest {
+    asked.basic = None;
+    asked.form.set("client_id", record.text("fedClientId"));
+    asked
+        .form
+        .set("client_assertion_type", fapi::CLIENT_ASSERTION_TYPE);
+    asked.form.set("client_assertion", assertion);
+    asked
+}
+
 /// A token request, with who asks: a shared secret where there is one.
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn authenticated(
@@ -293,7 +336,7 @@ pub fn authenticated(
     if providers::adapts(record, "tiktok-client-key") {
         form.set("client_key", client);
         form.set("client_secret", secret);
-    } else if secret.is_empty() {
+    } else if secret.is_empty() || is_key_client(record) {
         form.set("client_id", client);
     } else if record.text("fedTokenAuth") == "client_secret_post"
         || providers::adapts(record, "apple-client-secret")

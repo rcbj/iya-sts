@@ -64,8 +64,6 @@ use sts_store::origin::{AdoptOptions, Adopted};
 use sts_store::persistence::{Persistence, StoreMode};
 use sts_store::postgres::PostgresDriver;
 use sts_store::side::IndexHooks;
-
-use crate::family_verifications::retention;
 use sts_store::Driver;
 
 /// The scheduler's run store (`cluster/scheduler.ts`'s `runStore`).
@@ -620,13 +618,7 @@ pub fn configure_minted(minted: &sts_store::minted::Minted) {
         },
     );
     minted.set_restore_expiring(RUNS_HANDLE, false);
-    minted.set_index_hooks(
-        retention::HANDLE,
-        IndexHooks {
-            lookups_of: Some(Arc::new(retention::filed_under)),
-            ..IndexHooks::default()
-        },
-    );
+    crate::minted_index::declare(minted);
 }
 
 /// The run store's `reconcile.restore`: every row admitted from outside

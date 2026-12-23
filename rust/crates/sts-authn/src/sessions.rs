@@ -2501,6 +2501,9 @@ impl Sessions {
             );
             return None;
         }
+        if !to_end {
+            self.act_while_live(id);
+        }
         let skipped = self.deps.binding.note_skipped(&session, Some(request));
         if let Some(binding) = skipped {
             session["dbsc"] = binding.clone();
@@ -2528,6 +2531,13 @@ impl Sessions {
         session["lastSeenAt"] = js::num(now);
         self.here().set(id, session.clone());
         session
+    }
+
+    /// An operation let in by this session is refused at its end where the
+    /// session has been ended by then ([`sts_core::unit::provided`]).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn act_while_live(&self, id: &str) {
+        self.here().provided(id, |row| row.is_some());
     }
 
     /// `sessionById(id)`: the ambient realm's row, expiring nothing.

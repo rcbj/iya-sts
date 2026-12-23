@@ -31,7 +31,8 @@
 //      development and off in product), the existing person untouched.
 //   6. A DOMAIN RULE refuses a linked person (STS-FED-0092).
 //   7. `POST /admin-api/users/federation-unlink` ends the partner's sessions.
-//   8. SCIM's iya-sts extension sets a link, and a pre-linked sign-in follows.
+//   8. SCIM's iya-sts extension sets a link, and a pre-linked sign-in follows;
+//      a PATCH that removes it ends the sessions that partner made.
 //   9. The relationship's view lists who is linked through it.
 //
 // THE PARTNER IS ANOTHER REALM OF THE SAME SERVICE, on the front-channel
@@ -909,6 +910,34 @@ async function scimAndViews(pre) {
     assert.ok(users.indexOf(pre) >= 0 && users.indexOf(who) >= 0,
               JSON.stringify(users));
   });
+  // Another door than the administrator's: the link goes, and with it what
+  // the partner signed in.
+  const held = (await spView(who)).federated;
+  const emptied = await fetch(realmBase(SP) + "/scim/v2/Users/" +
+                              encodeURIComponent(created.id), {
+    method: "PATCH",
+    headers: { "content-type": "application/scim+json",
+               authorization: "Basic " + Buffer.from(caller + ":" + PASSWORD)
+                 .toString("base64") },
+    body: JSON.stringify({
+      schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+      Operations: [{ op: "remove", path: EXT + ":federationLinks" }] }) });
+  const emptiedText = await emptied.text();
+  let left = await spView(who);
+  for (let i = 0; i < 20 && left.federated > 0; i += 1) {
+    await sleep(500);
+    left = await spView(who);
+  }
+  await check("a PATCH over SCIM that removes federationLinks takes the link " +
+              "away and ends the sessions that partner made",
+              async function () {
+    assert.strictEqual(emptied.status, HttpStatus.OK,
+                       emptiedText.slice(0, 300));
+    assert.ok(held >= 1, "no federated session to end");
+    assert.strictEqual(left.links.length, 0);
+    assert.strictEqual(left.federated, 0,
+                       "federated sessions left: " + left.federated);
+  });
   log.debug("Leaving scimAndViews().");
 }
 
@@ -934,7 +963,7 @@ async function test() {
   }
   // A FLOOR ON THE COUNT: a section that stops being called takes its
   // assertions with it and the run would still say "passed".
-  assert.ok(checks >= 20, "only " + checks + " checks ran; a section " +
+  assert.ok(checks >= 21, "only " + checks + " checks ran; a section " +
                           "stopped being called");
   log.info(checks + " checks passed.");
   log.info("Test completed successfully.");

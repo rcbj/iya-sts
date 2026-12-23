@@ -62,6 +62,9 @@ use crate::threads::Threads;
 pub struct Stack {
     /// Who else holds something in a person's name, filled by its family.
     pub forgetters: sts_registers::cascade::Forgetters,
+    /// What a sign-out tells the partner a session came from through,
+    /// filled by its family.
+    pub logout_federation: Arc<sts_logout::wiring::FederationSlot>,
     /// Who hears of a changed or compromised credential.
     pub signals: crate::account_events::Signals,
     pub settings: Arc<Settings>,
@@ -469,6 +472,7 @@ impl Stack {
         // the store once it opens (where minted state is persisted).
         persistence.attach_minted(handles.clone());
         let units = Units::new(settings.clone());
+        directory.published_through(units.publication());
         units.commit_through(Arc::new(Commits(UnitCommits::new(&persistence))));
         // The audit log (`common/audit.js`): the ring per realm every row
         // of this process lands in, the call log's included, mirrored into
@@ -901,6 +905,10 @@ impl Stack {
             settings.clone(),
             revoked,
         );
+        let hears = signals.clone();
+        tokens.tell_of_grants(Arc::new(move |ended| {
+            hears.say(crate::account_events::Change::Grant(Box::new(ended)));
+        }));
         // TRANSACTION REPLAY PROTECTION (#2447): the registry of single-use
         // identifiers, and its four sweeps.
         let transactions = crate::transactions::registry(
@@ -1059,10 +1067,12 @@ impl Stack {
             Arc::downgrade(&persistence),
             threads.crypto.clone(),
         );
+        let watch = crate::policy_watch::PolicyWatch::new();
         let policies = Arc::new(crate::family_kerberos::policy::Policies::new(
             Arc::new(crate::family_kerberos::policy::World {
                 passkeys: signin.profiles.clone(),
                 devices: devices.clone(),
+                watch: watch.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
                 lifecycle: lifecycle.clone(),
@@ -1170,6 +1180,8 @@ impl Stack {
         // 23a, second to last): `/logout`, `/logout/signed-out`, and the
         // page's operations behind `/authn-api/logout`.
         let logout_saml2 = Arc::new(sts_logout::wiring::Saml2Slot::default());
+        let logout_federation =
+            Arc::new(sts_logout::wiring::FederationSlot::default());
         let logout = sts_logout::wiring::LogoutStack::build(
             sts_logout::wiring::LogoutParts {
                 settings: settings.clone(),
@@ -1183,6 +1195,7 @@ impl Stack {
                 surfaces: surfaces.clone(),
                 saml2: logout_saml2.clone(),
                 frontchannel: oauth.frontchannel.clone(),
+                federation: logout_federation.clone(),
                 gnap: Some(Arc::new(oauth.gnap.clone())),
             },
         );
@@ -1195,6 +1208,7 @@ impl Stack {
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
                 devices: devices.clone(),
+                watch: watch.clone(),
                 trust: trust.clone(),
                 claim_sets,
                 directory_ports: directory_ports.clone(),
@@ -1263,6 +1277,7 @@ impl Stack {
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
+            watch: watch.clone(),
             signals: signals.clone(),
             issuing: custom.clone(),
             policies: policies.clone(),
@@ -1289,6 +1304,7 @@ impl Stack {
             records: records.clone(),
             logout: logout.logout.clone(),
             logout_saml2,
+            logout_federation: logout_federation.clone(),
             signin_gate,
             application_documents: documents,
             saml: saml.clone(),
@@ -1334,6 +1350,7 @@ impl Stack {
         ))));
         Ok(Stack {
             forgetters,
+            logout_federation,
             signals,
             settings,
             mode,
@@ -1637,7 +1654,8 @@ impl Stack {
     }
 
     /// Finishes what is in flight, writes what is pending and closes the
-    /// store.
+    /// store. Each step has a limit of its own and says what it waited for
+    /// (`Threads::stop()`, `Persistence::stop()`).
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn stop(&self) {
         self.families.stop();
@@ -1650,7 +1668,7 @@ impl Stack {
         if let Err(e) = self.persistence.stop().await {
             tracing::error!(
                 "{}runtime: the store could not be closed cleanly: {}",
-                tag(codes::STS_STORE_0001),
+                tag(codes::STS_STORE_0008),
                 e
             );
         }
@@ -1850,11 +1868,17 @@ mod tests {
     /// answered.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_flood_of_sign_ins_leaves_the_request_threads_answering() {
+        for atomic in [false, true] {
+            flood(atomic).await;
+        }
+    }
+
+    async fn flood(atomic: bool) {
         const QUEUE: usize = 6;
         const SENT: usize = 40;
         let stack = Arc::new(
             Stack::build(settings(json!({
-                "persistence": { "mode": "memory" },
+                "persistence": { "mode": "memory", "atomicUnits": atomic },
                 "threads": { "crypto": 2, "cryptoQueueLimit": QUEUE },
                 // This counts the crypto queue, and the first run of
                 // `spiffe.authority-rotation` would have a place in it.
@@ -1915,10 +1939,16 @@ mod tests {
     /// and what comes after is refused.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_stop_answers_what_is_in_flight() {
+        for atomic in [false, true] {
+            stop_in_flight(atomic).await;
+        }
+    }
+
+    async fn stop_in_flight(atomic: bool) {
         const SENT: usize = 12;
         let stack = Arc::new(
             Stack::build(settings(json!({
-                "persistence": { "mode": "memory" },
+                "persistence": { "mode": "memory", "atomicUnits": atomic },
                 "threads": { "crypto": 1, "cryptoQueueLimit": 64 },
                 // This counts the crypto queue, and the first run of
                 // `spiffe.authority-rotation` would have a place in it.

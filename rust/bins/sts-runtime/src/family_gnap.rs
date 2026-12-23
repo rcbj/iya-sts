@@ -468,6 +468,7 @@ impl Gnap {
             Arc::new(PolicyWorld {
                 devices: d.devices.clone(),
                 passkeys: d.passkeys.clone(),
+                watch: d.watch.clone(),
                 settings: d.settings.clone(),
                 mode: d.mode.clone(),
                 lifecycle: d.lifecycle.clone(),

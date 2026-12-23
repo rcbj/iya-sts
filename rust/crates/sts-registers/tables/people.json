@@ -432,355 +432,768 @@
    "name": "cn",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": true,
+   "label": "Common name",
+   "schema": "RFC 4519 2.3",
+   "note": "",
+   "group": "name",
+   "example": "Alice Smith",
+   "simple": true
   },
   {
    "name": "sn",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": true,
+   "label": "Surname",
+   "schema": "RFC 4519 2.32",
+   "note": "",
+   "group": "name",
+   "example": "Smith",
+   "simple": true
   },
   {
    "name": "telephoneNumber",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Telephone number",
+   "schema": "RFC 4519 2.35",
+   "note": "",
+   "group": "contact",
+   "example": "+1 555 0100",
+   "simple": true
   },
   {
    "name": "seeAlso",
    "multi": true,
    "format": "dn",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "See also",
+   "schema": "RFC 4519 2.30",
+   "note": "a distinguished name, such as uid=bob,ou=users,dc=example,dc=com",
+   "group": "other",
+   "example": "cn=staff,ou=groups,dc=example,dc=com",
+   "simple": false
   },
   {
    "name": "description",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Description",
+   "schema": "RFC 4519 2.5",
+   "note": "",
+   "group": "other",
+   "example": "Joined in 2026",
+   "simple": true
   },
   {
    "name": "title",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Job title",
+   "schema": "RFC 4519 2.38",
+   "note": "",
+   "group": "organization",
+   "example": "Principal Engineer",
+   "simple": true
   },
   {
    "name": "ou",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Organizational unit",
+   "schema": "RFC 4519 2.20",
+   "note": "",
+   "group": "organization",
+   "example": "Engineering",
+   "simple": true
   },
   {
    "name": "l",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Locality",
+   "schema": "RFC 4519 2.16",
+   "note": "",
+   "group": "address",
+   "example": "Springfield",
+   "simple": true
   },
   {
    "name": "st",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "State or province",
+   "schema": "RFC 4519 2.33",
+   "note": "",
+   "group": "address",
+   "example": "Illinois",
+   "simple": true
   },
   {
    "name": "street",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Street address",
+   "schema": "RFC 4519 2.34",
+   "note": "",
+   "group": "address",
+   "example": "1 Main Street",
+   "simple": true
   },
   {
    "name": "postalAddress",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Postal address",
+   "schema": "RFC 4519 2.23",
+   "note": "",
+   "group": "address",
+   "example": "1 Main Street$Springfield",
+   "simple": false
   },
   {
    "name": "postalCode",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Postal code",
+   "schema": "RFC 4519 2.24",
+   "note": "",
+   "group": "address",
+   "example": "62701",
+   "simple": true
   },
   {
    "name": "postOfficeBox",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Post office box",
+   "schema": "RFC 4519 2.25",
+   "note": "",
+   "group": "address",
+   "example": "PO Box 42",
+   "simple": false
   },
   {
    "name": "physicalDeliveryOfficeName",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Delivery office",
+   "schema": "RFC 4519 2.22",
+   "note": "",
+   "group": "organization",
+   "example": "Headquarters",
+   "simple": false
   },
   {
    "name": "registeredAddress",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Registered address",
+   "schema": "RFC 4519 2.27",
+   "note": "",
+   "group": "address",
+   "example": "1 Main Street$Springfield",
+   "simple": false
   },
   {
    "name": "destinationIndicator",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Destination indicator",
+   "schema": "RFC 4519 2.6",
+   "note": "",
+   "group": "address",
+   "example": "USNYC",
+   "simple": false
   },
   {
    "name": "preferredDeliveryMethod",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Preferred delivery method",
+   "schema": "RFC 4519 2.26",
+   "note": "",
+   "group": "address",
+   "example": "telephone",
+   "simple": false
   },
   {
    "name": "facsimileTelephoneNumber",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Fax number",
+   "schema": "RFC 4519 2.10",
+   "note": "",
+   "group": "contact",
+   "example": "+1 555 0104",
+   "simple": false
   },
   {
    "name": "internationalISDNNumber",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "ISDN number",
+   "schema": "RFC 4519 2.15",
+   "note": "",
+   "group": "other",
+   "example": "+1 555 0105",
+   "simple": false
   },
   {
    "name": "telexNumber",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Telex number",
+   "schema": "RFC 4519 2.37",
+   "note": "",
+   "group": "other",
+   "example": "123456 ACME US",
+   "simple": false
   },
   {
    "name": "teletexTerminalIdentifier",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Teletex terminal",
+   "schema": "RFC 4519 2.36",
+   "note": "",
+   "group": "other",
+   "example": "ACME-01",
+   "simple": false
   },
   {
    "name": "x121Address",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "X.121 address",
+   "schema": "RFC 4519 2.42",
+   "note": "",
+   "group": "other",
+   "example": "31102100000123",
+   "simple": false
   },
   {
    "name": "displayName",
    "multi": false,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Display name",
+   "schema": "RFC 2798 2.3",
+   "note": "",
+   "group": "name",
+   "example": "Alice Smith",
+   "simple": true
   },
   {
    "name": "givenName",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Given name",
+   "schema": "RFC 4519 2.12",
+   "note": "",
+   "group": "name",
+   "example": "Alice",
+   "simple": true
   },
   {
    "name": "initials",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Initials",
+   "schema": "RFC 4519 2.14",
+   "note": "",
+   "group": "name",
+   "example": "A. J.",
+   "simple": false
   },
   {
    "name": "o",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Organization",
+   "schema": "RFC 4519 2.19",
+   "note": "",
+   "group": "organization",
+   "example": "Example Corp",
+   "simple": true
   },
   {
    "name": "businessCategory",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Business category",
+   "schema": "RFC 4519 2.1",
+   "note": "",
+   "group": "organization",
+   "example": "Software",
+   "simple": false
   },
   {
    "name": "departmentNumber",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Department number",
+   "schema": "RFC 2798 2.2",
+   "note": "",
+   "group": "organization",
+   "example": "4711",
+   "simple": true
   },
   {
    "name": "employeeNumber",
    "multi": false,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Employee number",
+   "schema": "RFC 2798 2.4",
+   "note": "",
+   "group": "organization",
+   "example": "E-10042",
+   "simple": true
   },
   {
    "name": "employeeType",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Employee type",
+   "schema": "RFC 2798 2.5",
+   "note": "",
+   "group": "organization",
+   "example": "Employee",
+   "simple": true
   },
   {
    "name": "roomNumber",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Room number",
+   "schema": "RFC 4524 2.22",
+   "note": "",
+   "group": "organization",
+   "example": "3.14",
+   "simple": false
   },
   {
    "name": "manager",
    "multi": true,
    "format": "dn",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Manager",
+   "schema": "RFC 4524 2.17",
+   "note": "a distinguished name, such as uid=bob,ou=users,dc=example,dc=com",
+   "group": "organization",
+   "example": "uid=bob,ou=users,dc=example,dc=com",
+   "simple": true
   },
   {
    "name": "secretary",
    "multi": true,
    "format": "dn",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Secretary",
+   "schema": "RFC 4524 2.23",
+   "note": "a distinguished name, such as uid=bob,ou=users,dc=example,dc=com",
+   "group": "organization",
+   "example": "uid=carol,ou=users,dc=example,dc=com",
+   "simple": false
   },
   {
    "name": "homePhone",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Home phone",
+   "schema": "RFC 4524 2.12",
+   "note": "",
+   "group": "contact",
+   "example": "+1 555 0102",
+   "simple": false
   },
   {
    "name": "homePostalAddress",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Home address",
+   "schema": "RFC 4524 2.13",
+   "note": "",
+   "group": "address",
+   "example": "9 Elm Road$Springfield",
+   "simple": false
   },
   {
    "name": "mobile",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Mobile number",
+   "schema": "RFC 4524 2.18",
+   "note": "",
+   "group": "contact",
+   "example": "+1 555 0101",
+   "simple": true
   },
   {
    "name": "pager",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Pager number",
+   "schema": "RFC 4524 2.20",
+   "note": "",
+   "group": "contact",
+   "example": "+1 555 0103",
+   "simple": false
   },
   {
    "name": "carLicense",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Car licence",
+   "schema": "RFC 2798 2.1",
+   "note": "",
+   "group": "organization",
+   "example": "ABC 123",
+   "simple": false
   },
   {
    "name": "preferredLanguage",
    "multi": false,
    "format": "language",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Preferred language",
+   "schema": "RFC 2798 2.7",
+   "note": "a language range, such as en-GB or \"da, en-gb;q=0.8\"",
+   "group": "contact",
+   "example": "en-GB",
+   "simple": true
   },
   {
    "name": "labeledURI",
    "multi": true,
    "format": "uri",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Labelled URI",
+   "schema": "RFC 2079",
+   "note": "an http or https URL, optionally followed by a space and a label",
+   "group": "contact",
+   "example": "https://example.com/~alice Alice's page",
+   "simple": false
   },
   {
    "name": "x500UniqueIdentifier",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "X.500 unique identifier",
+   "schema": "RFC 4519 2.43",
+   "note": "",
+   "group": "identity",
+   "example": "#'0101'B",
+   "simple": false
   },
   {
    "name": "schacPersonalTitle",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Title (honorific)",
+   "schema": "SCHAC 1.5.0 (not RFC 4519)",
+   "note": "",
+   "group": "name",
+   "example": "Dr",
+   "simple": false
   },
   {
    "name": "salutation",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Salutation",
+   "schema": "this service's own (no standard type)",
+   "note": "",
+   "group": "name",
+   "example": "Dear Dr Smith",
+   "simple": false
   },
   {
    "name": "schacCountryOfCitizenship",
    "multi": true,
    "format": "country",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Nationalities",
+   "schema": "SCHAC 1.5.0 (not RFC 4519)",
+   "note": "an ISO 3166-1 alpha-2 country code, such as SE",
+   "group": "identity",
+   "example": "US",
+   "simple": true
   },
   {
    "name": "birthFamilyName",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Family name at birth",
+   "schema": "this service's own (no standard type)",
+   "note": "",
+   "group": "name",
+   "example": "Jones",
+   "simple": false
   },
   {
    "name": "birthGivenName",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Given name at birth",
+   "schema": "this service's own (no standard type)",
+   "note": "",
+   "group": "name",
+   "example": "Alice",
+   "simple": false
   },
   {
    "name": "birthMiddleName",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Middle name at birth",
+   "schema": "this service's own (no standard type)",
+   "note": "",
+   "group": "name",
+   "example": "Jane",
+   "simple": false
   },
   {
    "name": "alsoKnownAs",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Also known as",
+   "schema": "this service's own (no standard type)",
+   "note": "",
+   "group": "name",
+   "example": "Ally Smith",
+   "simple": false
   },
   {
    "name": "placeOfBirthCountry",
    "multi": false,
    "format": "country",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Country of birth",
+   "schema": "this service's own (no standard type)",
+   "note": "an ISO 3166-1 alpha-2 country code, such as SE",
+   "group": "identity",
+   "example": "US",
+   "simple": true
   },
   {
    "name": "placeOfBirthRegion",
    "multi": false,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Region of birth",
+   "schema": "this service's own (no standard type)",
+   "note": "",
+   "group": "identity",
+   "example": "Illinois",
+   "simple": false
   },
   {
    "name": "placeOfBirthLocality",
    "multi": false,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Locality of birth",
+   "schema": "this service's own (no standard type)",
+   "note": "",
+   "group": "identity",
+   "example": "Springfield",
+   "simple": false
   },
   {
    "name": "schacDateOfBirth",
    "multi": false,
    "format": "date",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Date of birth",
+   "schema": "SCHAC 1.5.0 (not RFC 4519)",
+   "note": "a date, YYYYMMDD or YYYY-MM-DD",
+   "group": "identity",
+   "example": "19800131",
+   "simple": true
   },
   {
    "name": "c",
    "multi": false,
    "format": "country",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Country",
+   "schema": "RFC 4519 2.2",
+   "note": "an ISO 3166-1 alpha-2 country code, such as SE",
+   "group": "address",
+   "example": "US",
+   "simple": true
   },
   {
    "name": "middleName",
    "multi": false,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Middle name",
+   "schema": "this service's own (no standard type)",
+   "note": "",
+   "group": "name",
+   "example": "Jane",
+   "simple": false
   },
   {
    "name": "schacGender",
    "multi": false,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Gender",
+   "schema": "SCHAC 1.5.0 (not RFC 4519)",
+   "note": "",
+   "group": "name",
+   "example": "2",
+   "simple": false
   },
   {
    "name": "timeZone",
    "multi": false,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Time zone",
+   "schema": "this service's own (no standard type)",
+   "note": "",
+   "group": "contact",
+   "example": "Europe/Stockholm",
+   "simple": false
   },
   {
    "name": "pictureUrl",
    "multi": false,
    "format": "uri",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Picture URL",
+   "schema": "this service's own (no standard type)",
+   "note": "an http or https URL, optionally followed by a space and a label",
+   "group": "contact",
+   "example": "https://example.com/~alice/photo.jpg",
+   "simple": false
   },
   {
    "name": "profileUrl",
    "multi": false,
    "format": "uri",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Profile page URL",
+   "schema": "this service's own (no standard type)",
+   "note": "an http or https URL, optionally followed by a space and a label",
+   "group": "contact",
+   "example": "https://example.com/~alice/",
+   "simple": false
   },
   {
    "name": "employeeStatus",
    "multi": false,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Employee status",
+   "schema": "this service's own (no standard type)",
+   "note": "",
+   "group": "organization",
+   "example": "active",
+   "simple": false
   },
   {
    "name": "stsServiceAccountPolicy",
@@ -788,7 +1201,14 @@
    "format": "",
    "choices": [
     "default"
-   ]
+   ],
+   "must": false,
+   "label": "The service-account policy this person names",
+   "schema": "policy reference (#1235)",
+   "note": "",
+   "group": "policies",
+   "example": "default",
+   "simple": true
   },
   {
    "name": "stsAttributePolicy",
@@ -796,19 +1216,96 @@
    "format": "",
    "choices": [
     "default"
-   ]
+   ],
+   "must": false,
+   "label": "The attribute policy this person names",
+   "schema": "policy reference (#1235)",
+   "note": "",
+   "group": "policies",
+   "example": "default",
+   "simple": true
   },
   {
    "name": "stsPivCardUuid",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Outside PIV or CAC card UUIDs",
+   "schema": "FIPS 201-3 card UUID (#1955)",
+   "note": "",
+   "group": "other",
+   "example": "3f2b7c1e-9d4a-4e6b-8c2f-1a5d7e9b0c34",
+   "simple": false
   },
   {
    "name": "stsCertificateBinding",
    "multi": true,
    "format": "",
-   "choices": null
+   "choices": null,
+   "must": false,
+   "label": "Certificate sign-in bindings",
+   "schema": "certificate binding (#2012)",
+   "note": "",
+   "group": "other",
+   "example": "issuer-serial:5b0e8a1f3c9d2e7b4a6f1c8d3e9b2a7f5c1d8e3b9a2f7c4d1e8b3a9f2c7d4e1b:1a2b3c4d",
+   "simple": false
+  }
+ ],
+ "withheld": [
+  {
+   "name": "userPassword",
+   "label": "Password",
+   "kind": "secret",
+   "why": "It is a credential. The password controls on the person's page reset it, and POST /admin-api/users/set-password sets one, hashing it under the password policy."
+  },
+  {
+   "name": "uid",
+   "label": "User id",
+   "kind": "managed",
+   "why": "It is the username: it names the entry and every sign-in finds the person by it. A rename is not an attribute edit."
+  },
+  {
+   "name": "mail",
+   "label": "Email address",
+   "kind": "managed",
+   "why": "It has a control of its own (Set the address on the person's page, or POST /admin-api/users/set-mail), because a write of it is VERIFIED and the former address is told it changed."
+  },
+  {
+   "name": "jpegPhoto",
+   "label": "Photograph (JPEG)",
+   "kind": "binary",
+   "why": "Its values are octets, not text, and a text box cannot hold one honestly. An LDAP client writes it."
+  },
+  {
+   "name": "photo",
+   "label": "Photograph (G3 fax)",
+   "kind": "binary",
+   "why": "Its values are octets, not text, and a text box cannot hold one honestly. An LDAP client writes it."
+  },
+  {
+   "name": "audio",
+   "label": "Audio",
+   "kind": "binary",
+   "why": "Its values are octets, not text, and a text box cannot hold one honestly. An LDAP client writes it."
+  },
+  {
+   "name": "userCertificate",
+   "label": "X.509 certificate",
+   "kind": "binary",
+   "why": "Its values are octets, not text, and a text box cannot hold one honestly. An LDAP client writes it."
+  },
+  {
+   "name": "userSMIMECertificate",
+   "label": "S/MIME certificate",
+   "kind": "binary",
+   "why": "Its values are octets, not text, and a text box cannot hold one honestly. An LDAP client writes it."
+  },
+  {
+   "name": "userPKCS12",
+   "label": "PKCS#12 bundle",
+   "kind": "binary",
+   "why": "Its values are octets, not text, and a text box cannot hold one honestly. An LDAP client writes it."
   }
  ],
  "formatHints": {

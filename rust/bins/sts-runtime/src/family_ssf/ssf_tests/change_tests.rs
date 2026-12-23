@@ -8,6 +8,7 @@
 
 use std::time::Duration;
 
+use sts_guards::databases::Database;
 use sts_store::live_directory::WriteOver;
 
 use super::claim_tests::Browser;
@@ -706,8 +707,7 @@ async fn acts_at_once_are_each_told_once_and_in_their_order() {
 /// (unset: this says so and passes): the node an act came to tells of it,
 /// and the other, which hears of the write from the store, does not.
 async fn told_by_one_node(units: bool) {
-    let Ok(url) = std::env::var("STS_TEST_SSF_DATABASE_URL") else {
-        eprintln!("STS_TEST_SSF_DATABASE_URL is not set: not checked");
+    let Some(url) = Database::Services.address() else {
         return;
     };
     let run = sts_crypto::random::random_uuid().unwrap();

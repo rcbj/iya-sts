@@ -25,6 +25,7 @@ use sts_federation::subject::{self, Decision, How};
 use sts_federation::surface;
 use sts_oauth::signin::{Begin, SignInHandOff as _};
 
+use super::people::Alone;
 use super::ports::{relationship, Persons, Rules};
 use super::start::served;
 use super::stores::NotTaken;
@@ -92,14 +93,34 @@ impl Turn<'_> {
         // decided and written: a cap is counted, and a link looked for,
         // before somebody is made.
         let turn = self.fed.shared.door.turn();
-        let decision = self.decided(record, &result, &mapped)?;
+        let mut decision = self.decided(record, &result, &mapped)?;
+        // And at every other node, where somebody is to be made or linked.
+        let mut alone = None;
+        if decision.create || decision.how == How::Matched {
+            alone = Some(self.alone(record)?);
+            decision = self.decided(record, &result, &mapped)?;
+        }
         if decision.how == How::Confirm {
             drop(turn);
             return self.begin_linking(record, result, &decision);
         }
         let session = self.session(record, &result, &mapped, &decision)?;
+        drop(alone);
         drop(turn);
         self.signed_in(record, &result, &mapped, &decision, &session)
+    }
+
+    // Nobody else, at any node, is let in for the first time through this
+    // relationship while it is held.
+    fn alone(&self, record: &Record) -> Step<Alone> {
+        self.fed.alone(self.rt, record.id()).map_err(|why| {
+            let mut no = failed(format!(
+                "who comes in through {} cannot be decided: {why}",
+                record.id()
+            ));
+            no.status = 503;
+            no
+        })
     }
 
     // `subjectDecision()`, and `refuseSubject()` where it is a refusal.
@@ -327,6 +348,7 @@ impl Turn<'_> {
         })?;
         self.still_accepted(&record, &signer)?;
         let turn = self.fed.shared.door.turn();
+        let alone = self.alone(&record)?;
         let mut decision = self.decided(&record, &result, &mapped)?;
         let same = decision.username.to_lowercase() == who.to_lowercase();
         if !same || !matches!(decision.how, How::Confirm | How::Linked) {
@@ -345,6 +367,7 @@ impl Turn<'_> {
             decision.link = held.link.clone();
         }
         let session = self.session(&record, &result, &mapped, &decision)?;
+        drop(alone);
         drop(turn);
         self.signed_in(&record, &result, &mapped, &decision, &session)
     }
@@ -600,8 +623,8 @@ impl Turn<'_> {
             mapped.mapped.len(),
             mapped.unmapped.len()
         );
-        self.no_groups(record, username, mapped, decision);
-        self.fed.used(record.id(), username);
+        self.groups(record, username, mapped, decision);
+        self.fed.used(record.id(), username, &result.application);
         self.partner_seen(record);
         if result.return_to.is_empty() {
             let creates = subject::creates_people(&Rules(self.deps()), record);
@@ -609,7 +632,14 @@ impl Turn<'_> {
                 record, result, mapped, username, sid, creates,
             );
             let application = result.application.as_str();
-            return Ok(self.pages().view(200, view, application, username));
+            let pages = self.pages();
+            // The linking step is a page of this service's own. A partner's
+            // answer arrives where no script may be needed.
+            return Ok(if self.surface {
+                pages.view(200, view, application, username)
+            } else {
+                pages.signed_in(&view, application, username)
+            });
         }
         let to = self.deps().sessions.account_ticket_for(
             &self.arrived.session_request(),
@@ -650,47 +680,6 @@ impl Turn<'_> {
                  partner; the sign-in itself stands: {why}",
                 tag(codes::STS_FED_0045)
             );
-        }
-    }
-
-    // `provisionGroups()`. Whether a group grants anything by being held is
-    // not asked yet, so nobody is put into one: each is told of, and the
-    // sign-in stands.
-    fn no_groups(
-        &self,
-        record: &Record,
-        username: &str,
-        mapped: &Incoming,
-        decision: &Decision,
-    ) {
-        if !record.on("fedProvisionGroups", false) {
-            return;
-        }
-        let claim = self.deps().settings.value_of("groups.claimName");
-        for group in mapped.group_names(claim.as_str()) {
-            tracing::warn!(
-                "{}federation: {} did not add {username} to \"{group}\": \
-                 this service does not provision groups yet. The sign-in \
-                 stands.",
-                tag(codes::STS_FED_0161),
-                record.id()
-            );
-            self.deps().audit.audit(&json!({
-                "action": "federation.group-ignored",
-                "actor": format!("federation:{}", record.id()),
-                "channel": "internal", "protocol": "Federation",
-                "target": username, "outcome": "refused",
-                "errorCode": codes::STS_FED_0161.as_str(),
-                "summary": format!(
-                    "{username} was not added to the group \"{group}\" \
-                     through {} (not provisioned yet)", record.id()
-                ),
-                "detail": {
-                    "relationship": record.id(), "username": username,
-                    "subject": decision.subject, "group": group,
-                    "reason": "unserved",
-                },
-            }));
         }
     }
 }

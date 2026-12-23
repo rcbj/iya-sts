@@ -18,17 +18,20 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
+use indexmap::IndexSet;
 use sts_core::errors::codes;
 use sts_core::log::tag;
 use sts_core::realm::{self, Realm};
 use sts_core::unit;
 use sts_credentials::js::string_or;
 use sts_directory::{Directory as Tree, EntryExt as _};
+use sts_oauth::grant_signals::EndedGrant;
 use sts_pki::fields::certificate_identifiers;
 use sts_pki::x509::keys::pem_to_der;
 use sts_ssf::account_signals::{
-    certificate_changed, credential_compromised, device_event,
-    sessions_revoked, CertificateNames,
+    certificate_changed, credential_change_required, credential_compromised,
+    device_event, recovery_activated, sessions_revoked, CertificateNames,
+    Raised,
 };
 use sts_ssf::received::About;
 use sts_ssf::register::StoreError;
@@ -58,6 +61,9 @@ enum Due {
         identifier: String,
         dn: String,
     },
+    ChangeRequired(Json),
+    Recovery(Json),
+    Grant(Box<EndedGrant>),
     Withdrawn(Withdrawn),
     Entry(Written),
     Members(Arc<Members>),
@@ -90,10 +96,16 @@ impl Due {
             | Due::Compromised(change)
             | Due::Device(change)
             | Due::SessionsRevoked(change)
+            | Due::ChangeRequired(change)
+            | Due::Recovery(change)
             | Due::Certificate(change) => of(change),
             Due::ApplicationRemoved { identifier, .. } => {
                 format!("a {identifier}")
             }
+            Due::Grant(ended) if ended.username.is_empty() => {
+                format!("a {}", ended.application)
+            }
+            Due::Grant(ended) => format!("p {}", ended.username),
             Due::Withdrawn(of) => format!("a {}", of.identifier),
             Due::Entry(written) => format!("p {}", written.username),
             Due::Verified { username, .. }
@@ -107,7 +119,27 @@ impl Due {
 
 /// The lines, by realm and account. One that is here has a task on it.
 #[derive(Default)]
-pub(super) struct Lines(Mutex<HashMap<String, VecDeque<Due>>>);
+pub(super) struct Lines(
+    Mutex<HashMap<String, VecDeque<Due>>>,
+    // The grants told of, by realm: the last ones, and a grant told of twice
+    // is a duplicate a receiver takes (CAEP section 3.1).
+    Mutex<IndexSet<(String, String)>>,
+);
+
+/// How many grants a process remembers having told of.
+const GRANTS_TOLD: usize = 5000;
+
+impl Lines {
+    // Whether this grant of the ambient realm was not told of here before.
+    fn first_of(&self, grant: &str) -> bool {
+        let mut told = self.1.lock().unwrap_or_else(PoisonError::into_inner);
+        let first = told.insert((realm::current_id(), grant.to_string()));
+        while told.len() > GRANTS_TOLD {
+            told.shift_remove_index(0);
+        }
+        first
+    }
+}
 
 impl Lines {
     // Whether the line was empty, and so wants a task.
@@ -162,20 +194,21 @@ impl Here {
         });
     }
 
-    // An account's event of RISC, as `account_signals.ts` raises it.
+    // An act of RISC's, as its own notice says it.
     fn raised(
         &self,
         rt: &Handle,
-        raised: &sts_credentials::js::Object,
+        raised: &Raised,
     ) -> Result<Emitted, StoreError> {
-        let text = |name: &str| string_or(raised.get(name), "");
+        let notice = &raised.notice;
+        let text = |name: &str| string_or(notice.get(name), "");
         self.account_act(
             rt,
             &AccountNotice {
                 act: &text("act"),
                 username: &text("username"),
                 application: &text("application"),
-                values: raised.get("values").cloned().unwrap_or_default(),
+                values: notice.get("values").cloned().unwrap_or_default(),
                 context: ActContext {
                     initiating_entity: &text("initiatingEntity"),
                     reason_admin: &text("reasonAdmin"),
@@ -204,16 +237,29 @@ impl Here {
                 self.device_event(rt, &device_event(&object(notice)).notice)
             }
             Due::SessionsRevoked(notice) => {
-                self.raised(rt, &sessions_revoked(&object(notice)).notice)
+                self.raised(rt, &sessions_revoked(&object(notice)))
             }
             Due::Compromised(notice) => {
-                self.raised(rt, &credential_compromised(&object(notice)).notice)
+                self.raised(rt, &credential_compromised(&object(notice)))
+            }
+            Due::ChangeRequired(notice) => {
+                self.raised(rt, &credential_change_required(&object(notice)))
+            }
+            Due::Recovery(notice) => {
+                self.raised(rt, &recovery_activated(&object(notice)))
             }
             Due::Certificate(change) => {
                 let change = object(change);
                 let names = names_in(&string_or(change.get("pem"), ""));
                 let raised = certificate_changed(&change, &names);
                 self.credential_event(rt, &raised.notice)
+            }
+            // One act revokes a grant as several tokens: it is told once.
+            Due::Grant(ended) => {
+                if !self.lines.first_of(&ended.grant_id) {
+                    return Ok(Emitted::default());
+                }
+                self.oauth_grant_event(rt, &ended)
             }
             // `accountSignals.applicationPurged()`.
             Due::ApplicationRemoved { identifier, dn } => self.account_act(
@@ -401,7 +447,10 @@ impl Listener for Hearing {
             Change::Compromised(notice) => Due::Compromised(notice),
             Change::Device(notice) => Due::Device(notice),
             Change::SessionsRevoked(notice) => Due::SessionsRevoked(notice),
+            Change::ChangeRequired(notice) => Due::ChangeRequired(notice),
+            Change::Recovery(notice) => Due::Recovery(notice),
             Change::Certificate(change) => Due::Certificate(change),
+            Change::Grant(ended) => Due::Grant(ended),
             Change::ApplicationRemoved {
                 identifier,
                 dn,

@@ -105,6 +105,10 @@ pub fn family_of(path: &str) -> &'static str {
         "users/verifications"
         | "users/record-verification"
         | "users/remove-verification" => return "identity-verifications",
+        // Two acts on a person that are federation's.
+        "users/federation-link" | "users/federation-unlink" => {
+            return "federation";
+        }
         "users/certificates"
         | "users/add-certificate"
         | "users/remove-certificate"
@@ -122,6 +126,7 @@ pub fn family_of(path: &str) -> &'static str {
         "scep" => "scep",
         "scim" => "scim",
         "gnap" => "gnap",
+        "xacml" => "xacml",
         // One family with four `:action` routes, told apart after the slash.
         "verifier-request" => "oid4vc/verifier-request",
         "verifications" => "oid4vc/verifications",

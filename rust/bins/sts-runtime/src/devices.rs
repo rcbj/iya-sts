@@ -643,6 +643,7 @@ impl Follower for Register {
                     || holds(&bound.spki, row, "x5tSpki")
             },
             why,
+            sts_oauth::grant_signals::Act::by(entity),
             chrono::Utc::now().timestamp_millis(),
         );
         (grants, tokens)

@@ -17,6 +17,7 @@ use std::sync::{Arc, OnceLock};
 use serde_json::Value as Json;
 use sts_core::settings::Settings;
 use sts_mgmt_api::identity_verifications::LevelChange;
+use sts_oauth::grant_signals::EndedGrant;
 use sts_registers::port as rp;
 use sts_store::live_directory::{EntryWrite, WriteObserver};
 
@@ -31,8 +32,14 @@ pub(crate) enum Change {
     Device(Json),
     /// `sessionsRevoked(notice)`: every session of an account on a device.
     SessionsRevoked(Json),
+    /// `credentialChangeRequired(notice)`.
+    ChangeRequired(Json),
+    /// `recoveryActivated(notice)`.
+    Recovery(Json),
     /// `certificateChanged(change)`.
     Certificate(Json),
+    /// An OAuth grant that a revocation ended.
+    Grant(Box<EndedGrant>),
     /// `noteApplicationRemoved()`: an application's entry is gone.
     ApplicationRemoved {
         identifier: String,
@@ -236,5 +243,14 @@ impl sts_credentials::ports::AccountSignals for Signals {
 impl rp::AccountSignals for Signals {
     fn credential_changed(&self, change: &Json) {
         self.say(Change::Credential(change.clone()));
+    }
+    fn credential_change_required(&self, notice: &Json) {
+        self.say(Change::ChangeRequired(notice.clone()));
+    }
+    fn recovery_activated(&self, notice: &Json) {
+        self.say(Change::Recovery(notice.clone()));
+    }
+    fn credential_compromised(&self, notice: &Json) {
+        self.say(Change::Compromised(notice.clone()));
     }
 }

@@ -42,7 +42,6 @@ macro_rules! not_yet_ported {
         | Operation::ResetMailTemplate
         | Operation::GetMailOutbox
         | Operation::RetryMailDeadLetter
-        | Operation::GetServiceAccounts
         | Operation::GetScheduler
         | Operation::RunSchedulerJob
         | Operation::StepDownScheduler
@@ -60,22 +59,13 @@ macro_rules! not_yet_ported {
         | Operation::GetUserAppPasswords
         | Operation::GetUserSelfIssuedSubjects
         | Operation::GetUserPublishedDids
-        | Operation::IssueActivationLink
         | Operation::ClearUserEmailFactor
         | Operation::SetUserAudSub
         | Operation::SetUserMail
-        | Operation::SetUserAttribute
-        | Operation::AddUserAttributeValue
-        | Operation::RemoveUserAttributeValue
-        | Operation::UpdateUserFields
         | Operation::DisableUserPasskeys
         | Operation::DisableUserSecondFactors
         | Operation::RequireUserSecondFactor
         | Operation::StopRequiringUserSecondFactor
-        | Operation::SetUserServiceAccount
-        | Operation::AddServiceAccountOwner
-        | Operation::RemoveServiceAccountOwner
-        | Operation::SetServiceAccountDestination
         | Operation::RotateServiceAccountPassword
         | Operation::SetUserNotDelegated
         | Operation::SetUserMayAct
@@ -87,8 +77,6 @@ macro_rules! not_yet_ported {
         | Operation::RemoveUserSelfIssuedSubject
         | Operation::SetUserPreferredSelfIssuedSubject
         | Operation::DeactivateUserPublishedDid
-        | Operation::LinkUserFederation
-        | Operation::UnlinkUserFederation
         | Operation::CreateUserAppPassword
         | Operation::RevokeUserAppPassword
         | Operation::BeginUserPasskeyUpgrade
@@ -174,53 +162,7 @@ macro_rules! not_yet_ported {
         | Operation::LoadProtectedResourceMetadata
         | Operation::ExportApplicationLdif
         | Operation::ImportApplicationLdif
-        | Operation::GetXacml
-        | Operation::GetXacmlPolicies
-        | Operation::GetXacmlEditor
-        | Operation::GetXacmlDecision
-        | Operation::GetXacmlMonitor
         | Operation::GetXacmlPeps
-        | Operation::CreateXacmlPolicy
-        | Operation::ImportXacmlAlfa
-        | Operation::EnableXacmlPolicy
-        | Operation::DisableXacmlPolicy
-        | Operation::SetXacmlRootPolicy
-        | Operation::DeleteXacmlPolicy
-        | Operation::EditXacmlPolicy
-        | Operation::AddXacmlRule
-        | Operation::EditXacmlMatch
-        | Operation::RemoveXacmlNode
-        | Operation::AddXacmlTargetClause
-        | Operation::AddXacmlAlternative
-        | Operation::AddXacmlMatch
-        | Operation::EditXacmlRule
-        | Operation::AddXacmlCondition
-        | Operation::SetXacmlApply
-        | Operation::SetXacmlValue
-        | Operation::SetXacmlDesignator
-        | Operation::SetXacmlVariable
-        | Operation::AddXacmlArgument
-        | Operation::EditXacmlApply
-        | Operation::EditXacmlValue
-        | Operation::EditXacmlDesignator
-        | Operation::AddXacmlRuleObligation
-        | Operation::AddXacmlPolicyObligation
-        | Operation::AddXacmlRuleAdvice
-        | Operation::AddXacmlPolicyAdvice
-        | Operation::EditXacmlObligation
-        | Operation::AddXacmlAssignment
-        | Operation::AddXacmlPolicyToSet
-        | Operation::AddXacmlPolicySetToSet
-        | Operation::AddXacmlPolicyReference
-        | Operation::AddXacmlPolicySetReference
-        | Operation::EditXacmlReference
-        | Operation::AddXacmlVariable
-        | Operation::RenameXacmlVariable
-        | Operation::SetXacmlExpressionSelector
-        | Operation::EditXacmlSelector
-        | Operation::SetXacmlExpressionFunction
-        | Operation::EditXacmlFunctionReference
-        | Operation::EditXacmlAssignment
         | Operation::DisableXacmlPep
         | Operation::EnableXacmlPep
         | Operation::ForgetXacmlPep

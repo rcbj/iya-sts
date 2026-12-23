@@ -68,6 +68,7 @@ pub struct World {
     pub lifecycle: Arc<RealmLifecycle>,
     pub register: Arc<Register>,
     pub audit: Arc<AuditLog>,
+    pub watch: Arc<crate::policy_watch::PolicyWatch>,
 }
 
 impl World {
@@ -190,14 +191,8 @@ impl Journal for World {
     fn audit(&self, _realm: &str, row: Object) {
         self.audit.audit(&Json::Object(row));
     }
-    // The XACML monitor's counts (`monitor.record()`) are not kept in this
-    // runtime yet.
     fn record(&self, realm: &str, asker: &str, decision: &str, allowed: bool) {
-        tracing::debug!(
-            "issuance: the PDP answered {asker} {decision} (allowed: \
-             {allowed}) \
-             in {realm}"
-        );
+        self.watch.monitor.record(realm, asker, decision, allowed);
     }
 }
 

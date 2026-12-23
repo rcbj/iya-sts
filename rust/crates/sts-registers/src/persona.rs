@@ -92,6 +92,16 @@ pub struct EditableRow {
     pub multi: bool,
     pub format: String,
     pub choices: Option<Vec<String>>,
+    /// One the schema requires of every person.
+    #[serde(default)]
+    pub must: bool,
+}
+
+/// An attribute the editor leaves to another door, and which.
+#[derive(Debug, Clone, Deserialize)]
+pub struct WithheldRow {
+    pub name: String,
+    pub why: String,
 }
 
 impl EditableRow {
@@ -112,6 +122,19 @@ impl EditableRow {
             }
             .to_string(),
             choices: None,
+            must: false,
+        }
+    }
+
+    /// A policy a person names, and the names there are.
+    #[tracing::instrument(level = "debug")]
+    pub fn reference(name: &str, choices: Vec<String>) -> EditableRow {
+        EditableRow {
+            name: name.to_string(),
+            multi: false,
+            format: String::new(),
+            choices: Some(choices),
+            must: false,
         }
     }
 
@@ -154,6 +177,8 @@ pub struct Tables {
     pub catalogue: Vec<CatalogueRow>,
     pub default_selection: Vec<String>,
     pub person_fields: Vec<String>,
+    #[serde(default)]
+    pub withheld: Vec<WithheldRow>,
     pub editable: Vec<EditableRow>,
     pub format_hints: Map<String, Value>,
     pub max_value_length: usize,
@@ -382,9 +407,11 @@ pub fn check_create_values(
     custom: &[EditableRow],
 ) -> Option<Value> {
     let t = TABLES.as_ref()?;
-    let row = t
-        .editable
-        .iter()
+    // A policy reference is held to the policies there are now, which the
+    // realm's rows name; the table's row knows `default` alone.
+    let live = custom.iter().filter(|r| r.choices.is_some());
+    let row = live
+        .chain(&t.editable)
         .chain(custom)
         .find(|r| r.name.to_lowercase() == name.to_lowercase())?;
     if !row.multi && values.len() > 1 {
@@ -411,11 +438,12 @@ pub fn check_create_values(
             }
         };
         if let Some(choices) = &row.choices {
-            // `PolicySelection.referenceProblem()`: not reached in a
-            // realm whose policy kinds name no person (the export's).
-            if !value.is_empty() && !choices.contains(&value) {
-                return Some(json!({ "error": format!(
-                    "\"{value}\" is not one of {}.", choices.join(", ")),
+            if let Some(why) = sts_policy::selection::reference_problem(
+                &json!(value),
+                Some(choices),
+                &row.name,
+            ) {
+                return Some(json!({ "error": why,
                     "reason": { "key": "policy", "params": {
                         "name": row.name,
                         "value": js::slice_utf16(&value, 80),
@@ -429,6 +457,54 @@ pub fn check_create_values(
         }
     }
     Some(json!({ "name": row.name, "values": out }))
+}
+
+/// Every row the editor knows: the schema's and the catalogue's, then those
+/// of the realm, whose policy references take the place of the table's.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn editor_rows(realm: Vec<EditableRow>) -> Vec<EditableRow> {
+    let mut rows = TABLES
+        .as_ref()
+        .map(|t| t.editable.clone())
+        .unwrap_or_default();
+    for one in realm {
+        match rows
+            .iter_mut()
+            .find(|r| r.name.eq_ignore_ascii_case(&one.name))
+        {
+            Some(row) if one.choices.is_some() => row.choices = one.choices,
+            Some(_) => {}
+            None => rows.push(one),
+        }
+    }
+    rows
+}
+
+/// The row of an attribute, by its name in any case.
+// A hot path (a save asks it of each field), so it carries no span.
+pub fn find_row<'a>(
+    rows: &'a [EditableRow],
+    name: &str,
+) -> Option<&'a EditableRow> {
+    rows.iter().find(|r| r.name.eq_ignore_ascii_case(name))
+}
+
+/// `withheldAttributes()`: an attribute that is not edited here, as it is
+/// written, and the door to use instead.
+#[tracing::instrument(level = "debug")]
+pub fn withheld_why(name: &str) -> Option<(&'static str, &'static str)> {
+    let rows = &TABLES.as_ref()?.withheld;
+    let row = rows.iter().find(|r| r.name.eq_ignore_ascii_case(name))?;
+    Some((&row.name, &row.why))
+}
+
+/// `normalised(row, raw)`: the value in its normal form, or why it is none.
+#[tracing::instrument(level = "debug", skip(raw))]
+pub fn normal_value(row: &EditableRow, raw: &str) -> Result<String, String> {
+    let Some(t) = TABLES.as_ref() else {
+        return Err("cannot be checked in this process".to_string());
+    };
+    normalised(t, row, raw).map_err(|(_, why)| why)
 }
 
 // `normalised(row, raw)`: its length counted in UTF-16 code units, as

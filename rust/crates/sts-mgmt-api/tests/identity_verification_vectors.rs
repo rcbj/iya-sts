@@ -5,7 +5,7 @@
 //! is now: `identity-verifications-node.json`, which
 //! `tests/tools/identity-verification-vectors.js` writes. The directory is
 //! `STS_CRYPTO_VECTORS`, never committed; without the recording this test
-//! says so and passes, unless `STS_TEST_REQUIRE_VECTORS` is set.
+//! says so and passes, which `sts-guards` refuses where vectors are required.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)] // a test file
 
@@ -16,14 +16,12 @@ use sts_mgmt_api::identity_verifications as ida;
 use sts_oauth::requested_claims::Produced;
 
 fn recording() -> Option<Json> {
-    let is_required = std::env::var_os("STS_TEST_REQUIRE_VECTORS").is_some();
     let dir = std::env::var("STS_CRYPTO_VECTORS").unwrap_or_default();
     let file = Path::new(&dir).join("identity-verifications-node.json");
     match std::fs::read(&file) {
         Ok(held) => Some(serde_json::from_slice(&held).unwrap()),
         Err(e) => {
-            assert!(!is_required, "{}: {e}", file.display());
-            eprintln!("{} is not there: not checked", file.display());
+            eprintln!("{}: {e}: not checked", file.display());
             None
         }
     }

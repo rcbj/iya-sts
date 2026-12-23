@@ -159,8 +159,19 @@ pub struct Refusal {
     pub why: String,
 }
 
+/// What an eligibility policy is written from.
+#[derive(Debug, Clone, Default)]
+pub struct PolicySource {
+    /// XACML 3.0 XML; empty for no source.
+    pub document: String,
+    /// The entry's description, where the source has one.
+    pub description: Option<String>,
+    pub is_alfa: bool,
+}
+
 impl Refusal {
-    fn new(code: ErrorCode, failure: &'static str, why: String) -> Refusal {
+    /// A hot path, so it carries no span (the logging rule's exemption).
+    pub fn new(code: ErrorCode, failure: &'static str, why: String) -> Refusal {
         Refusal { code, failure, why }
     }
 }
@@ -580,6 +591,25 @@ impl RoleEligibility {
         document: &str,
         actor: &str,
     ) -> Asked<Result<PolicySet, Refusal>> {
+        let source = || {
+            Ok(PolicySource {
+                document: document.to_string(),
+                ..PolicySource::default()
+            })
+        };
+        self.set_policy_from(realm, name, &source, actor)
+    }
+
+    /// `setPolicy()` with a source that is read once the role is known to
+    /// take a policy: ALFA is, by whoever has a reader of it.
+    #[tracing::instrument(level = "debug", skip(self, source))]
+    pub fn set_policy_from(
+        &self,
+        realm: &str,
+        name: &str,
+        source: &dyn Fn() -> Result<PolicySource, Refusal>,
+        actor: &str,
+    ) -> Asked<Result<PolicySet, Refusal>> {
         let Some(role) = self.roles.role(realm, name)? else {
             return Ok(Err(Refusal::new(
                 codes::STS_XACML_0311,
@@ -598,7 +628,11 @@ impl RoleEligibility {
                 ),
             )));
         }
-        if js::trim(document).is_empty() {
+        let given = match source() {
+            Ok(given) => given,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        if js::trim(&given.document).is_empty() {
             return Ok(Err(Refusal::new(
                 codes::STS_XACML_0321,
                 "no-source",
@@ -614,15 +648,18 @@ impl RoleEligibility {
         let entry = own.map_or_else(|| name_for(name), |row| row.name.clone());
         let options = WriteOptions {
             enabled: Some(true),
-            description: format!(
-                "The eligibility policy of the dynamic role \"{name}\" \
-                 (#1072)."
-            ),
+            description: given.description.unwrap_or_else(|| {
+                format!(
+                    "The eligibility policy of the dynamic role \"{name}\" \
+                     (#1072)."
+                )
+            }),
             role: Some(name.to_string()),
             application: Some(String::new()),
             ..Default::default()
         };
-        let written = self.store.write(realm, &entry, document, &options)?;
+        let written =
+            self.store.write(realm, &entry, &given.document, &options)?;
         let id = match written {
             Ok(written) => written.id,
             Err(refused) => {
@@ -653,7 +690,8 @@ impl RoleEligibility {
         let done = if is_created { "Created" } else { "Rewrote" };
         let detail = format!(
             "{done} \"{entry}\", the eligibility policy of the dynamic role \
-             \"{name}\"."
+             \"{name}\"{}",
+            if given.is_alfa { ", from ALFA." } else { "." }
         );
         let row = json!({
             "action": "xacml.policy.write", "actor": actor,

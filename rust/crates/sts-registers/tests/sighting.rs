@@ -8,7 +8,7 @@
 #![allow(clippy::unwrap_used)] // tests
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 use sts_core::mode::Mode;
@@ -23,7 +23,7 @@ fn register(mode: &str) -> ApplicationRegistry {
         HashMap::from([("STS_MODE".to_string(), mode.to_string())]),
     ));
     ApplicationRegistry::new(
-        Some(Arc::new(Mutex::new(Directory::new("dc=example,dc=com")))),
+        Some(Arc::new(Directory::new("dc=example,dc=com").into())),
         Arc::new(CoreEnv {
             settings: settings.clone(),
             mode: Mode::shared(settings),

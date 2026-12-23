@@ -68,13 +68,13 @@ fn a_row_follows_the_entry_and_goes_with_it() {
     let shard = row["shard"].as_u64().unwrap();
     assert_eq!(
         filed_under(&row, "urn:uuid:u-1"),
-        [json!(format!("v:2027-03-04:{shard:02}"))]
+        [format!("v:2027-03-04:{shard:02}")]
     );
     let of_month = rows.get("$dm$2027-03").unwrap();
-    assert_eq!(filed_under(&of_month, "$dm$2027-03"), [json!("h:m")]);
+    assert_eq!(filed_under(&of_month, "$dm$2027-03"), ["h:m"]);
     let of_day = rows.get("$dd$2027-03-04").unwrap();
     let filed = filed_under(&of_day, "$dd$2027-03-04");
-    assert_eq!(filed, [json!("hd:2027-03")]);
+    assert_eq!(filed, ["hd:2027-03"]);
     // A rename: the entry gone under one name and there under another.
     let key = String::new();
     due.wrote(
