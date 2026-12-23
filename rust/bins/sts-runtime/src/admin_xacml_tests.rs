@@ -346,6 +346,8 @@ async fn every_operation_is_answered_through_the_router() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn every_refusal_has_its_code_and_changes_nothing() {
     let stack = service(true).await;
+    // The seeded policy is numbered behind the start.
+    numbered(&stack, 0).await;
     let before = get(&stack, "/policies").await["policies"].clone();
     for (action, body, code) in [
         ("enable", json!({ "name": "nope" }), codes::STS_XACML_0033),
