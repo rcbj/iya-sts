@@ -42,9 +42,6 @@ macro_rules! not_yet_ported {
         | Operation::ResetMailTemplate
         | Operation::GetMailOutbox
         | Operation::RetryMailDeadLetter
-        | Operation::GetScheduler
-        | Operation::RunSchedulerJob
-        | Operation::StepDownScheduler
         | Operation::GetCaches
         | Operation::GetDatabase
         | Operation::GetSecrets

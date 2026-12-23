@@ -75,6 +75,15 @@ impl BlockingThreads {
         T: Send + 'static,
         F: FnOnce() -> T + Send + 'static,
     {
+        self.start(Box::new(work))
+    }
+
+    // Of one type for every work: each type of closure is a copy of the
+    // whole of tokio's task, and there are a hundred of them.
+    fn start<T: Send + 'static>(
+        &self,
+        work: Box<dyn FnOnce() -> T + Send>,
+    ) -> tokio::task::JoinHandle<T> {
         let counts = self.counts.clone();
         let waiting = Gauge::up(&counts, |c| &c.waiting);
         let asked = Instant::now();
