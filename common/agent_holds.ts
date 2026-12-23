@@ -96,6 +96,8 @@ const log = bunyan.createLogger({
   level: process.env.LOG_LEVEL || process.env.STS_LOG_LEVEL || 'info'
 });
 
+const UNRESOLVED = 'Who that is could not be established.';
+
 const NAME_HOST = 'Name the agent host.';
 
 const NAME_HOSTS = 'Name the agent hosts.';
@@ -371,6 +373,8 @@ class AgentHolds {
 
   static readonly CODE_STANDING = 'STS-AGENT-0469';
 
+  static readonly CODE_UNRESOLVED = 'STS-AGENT-0522';
+
   static readonly CLAIM_SCOPE = 'agent-hold-restore';
 
   /** Longer than two restores of one hold can overlap. */
@@ -488,22 +492,21 @@ class AgentHolds {
   }
 
   /**
-   * The person a user id names in this realm's directory: a username,
-   * a DN or a subject. '' when it names nobody, or the directory cannot
-   * be read.
+   * The DN a user id names in this realm's directory: a person by username,
+   * DN or subject, or the group or application a delegation begins with.
+   * '' when it names nobody, or the directory cannot be read, and then
+   * nobody can say whether they are held.
    *
    * @param userId - the user, as a caller spelled it
-   * @returns the person's DN, or ''
+   * @returns the DN, or ''
    */
   private static personDn(userId: string): string {
     log.debug("Entering AgentHolds.personDn().");
     let dn = '';
     try {
-      const found = require('./agents').person(userId);
-      dn = found && found.kind === 'person' ? String(found.dn || '') : '';
+      const found = require('./agents').principal(userId);
+      dn = found && found.kind !== 'agent' ? String(found.dn || '') : '';
     } catch (e) {
-      // The id is then compared as text, which still matches the same
-      // spelling, so a hold is not lost to a directory failure.
       log.debug("Caught in AgentHolds.personDn(): " +
         ((e && (e as Error).message) || e));
     }
@@ -554,7 +557,12 @@ class AgentHolds {
       return ready;
     }
     const realm = this.realmNow();
-    const id = this.idOf(ready.userId, ready.hostKey);
+    const dn = this.deps.person(ready.userId);
+    if (!dn) {
+      logger.debug("Leaving AgentHolds.place(). Nobody by that name.");
+      return this.refuse(AgentHolds.CODE_UNRESOLVED, UNRESOLVED);
+    }
+    const id = this.idOf(dn, ready.hostKey);
     const { holds } = this.deps;
     if (!holds.get(id)) {
       if (!this.makeRoom()) {
@@ -739,7 +747,12 @@ class AgentHolds {
         return refusal;
       }
     }
-    if (this.covered(host.key, userId)) {
+    const dn = userId ? this.deps.person(userId) : '';
+    if (userId && !dn) {
+      logger.debug("Leaving AgentHolds.check(). Nobody by that name.");
+      return this.refuse(AgentHolds.CODE_UNRESOLVED, UNRESOLVED);
+    }
+    if (this.covered(host.key, dn)) {
       const refusal = this.refuse(AgentHolds.CODE_HELD, HELD);
       logger.debug("Leaving AgentHolds.check(). Held.");
       return refusal;
@@ -1149,34 +1162,19 @@ class AgentHolds {
   }
 
   /**
-   * The user, spelled one way: the person's DN, or the text itself
-   * when the directory knows nobody by it.
-   *
-   * @param userId - the user, as a caller spelled it
-   * @returns the key
-   */
-  private userKey(userId: string): string {
-    const { log: logger } = this.deps;
-    logger.debug("Entering AgentHolds.userKey().");
-    const out = (this.deps.person(userId) || userId).toLowerCase()
-      .replace(/\s*,\s*/g, ',');
-    logger.debug("Leaving AgentHolds.userKey().");
-    return out;
-  }
-
-  /**
    * The one id a user's hold on a host has. The digest keeps the name
    * out of it.
    *
-   * @param userId - the user
+   * @param dn - the user's DN, which the caller has resolved
    * @param hostKey - the host id, lower case
    * @returns the id
    */
-  private idOf(userId: string, hostKey: string): string {
+  private idOf(dn: string, hostKey: string): string {
     const { log: logger } = this.deps;
     logger.debug("Entering AgentHolds.idOf().");
     const out = stsCrypto.digest('sha256',
-      JSON.stringify([this.userKey(userId), hostKey]), 'base64url');
+      JSON.stringify([dn.toLowerCase().replace(/\s*,\s*/g, ','),
+        hostKey]), 'base64url');
     logger.debug("Leaving AgentHolds.idOf().");
     return String(out);
   }
@@ -1186,15 +1184,15 @@ class AgentHolds {
    * the host answers yes.
    *
    * @param hostKey - the host id, lower case
-   * @param userId - the user, or '' when the check did not name one
+   * @param dn - the user's DN, or '' when the check did not name one
    * @returns true when held
    */
-  private covered(hostKey: string, userId: string): boolean {
+  private covered(hostKey: string, dn: string): boolean {
     const { log: logger, holds } = this.deps;
     logger.debug("Entering AgentHolds.covered().");
     let yes = false;
-    if (userId) {
-      const row = holds.get(this.idOf(userId, hostKey));
+    if (dn) {
+      const row = holds.get(this.idOf(dn, hostKey));
       yes = !!row && row.places.length > 0;
     } else {
       yes = holds.keys('held:' + hostKey).length > 0;

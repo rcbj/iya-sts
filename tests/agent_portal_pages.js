@@ -19,7 +19,9 @@
 
 delete process.env.CONFIG_FILE;
 
+const agents = require('../common/agents');
 const hosts = require('../common/agent_hosts');
+const ldap = require('../ldap/ldap_server');
 const errorCodes = require('../common/error_codes');
 const approvals = require('../portal/portal_agent_approvals');
 const hostPages = require('../portal/portal_agent_hosts');
@@ -31,14 +33,15 @@ const log = require('bunyan').createLogger({
   level: process.env.LOG_LEVEL || 'info'
 });
 
-const ALICE = 'cn=Alice,ou=people,dc=example,dc=com';
-const BOB = 'cn=Bob,ou=people,dc=example,dc=com';
-const OP = 'cn=Op,ou=people,dc=example,dc=com';
-const GINA = 'cn=Gina,ou=people,dc=example,dc=com';
-const ADMIN = 'cn=Admin,ou=people,dc=example,dc=com';
-const DUTY = 'cn=Duty,ou=groups,dc=example,dc=com';
-const OTHER = 'cn=Other,ou=people,dc=example,dc=com';
-const AGENT = 'uid=bot,ou=agents,dc=example,dc=com';
+// Real entries, made in `run()`: who a person is comes from the directory.
+const STAMP = require('crypto').randomBytes(3).toString('hex');
+let ALICE = '';
+let BOB = '';
+let OP = '';
+let DUTY = '';
+let OTHER = '';
+let AGENT = '';
+const ADMIN = 'uid=the-admin,ou=users,dc=example,dc=com';
 
 const NOT_PORTAL = 'Creating, deleting, and renaming a host are ' +
   'not done from the portal.';
@@ -137,9 +140,11 @@ function door() {
 
 function person(username) {
   log.debug('Entering person().');
+  const real = username && username.indexOf('=') < 0 ?
+    username + '-' + STAMP : username;
   const caller = {
-    username: username,
-    sub: username,
+    username: real,
+    sub: real,
     realm: 'default',
     clientId: 'sts-user-portal',
     scopes: ['account:manage']
@@ -148,29 +153,33 @@ function person(username) {
   return caller;
 }
 
-function directory() {
-  log.debug('Entering directory().');
-  const dir = {
-    groupsOfUser: function (username) {
-      log.debug('Entering groupsOfUser().');
-      let found = { dn: '', groups: [] };
-      if (username === 'alice') {
-        found = { dn: ALICE, groups: [] };
-      } else if (username === 'bob') {
-        found = { dn: BOB, groups: [] };
-      } else if (username === 'op') {
-        found = { dn: OP, groups: [] };
-      } else if (username === 'gina') {
-        found = { dn: GINA, groups: [{ dn: DUTY }] };
-      } else if (username === 'bot') {
-        found = { dn: AGENT, groups: [] };
-      }
-      log.debug('Leaving groupsOfUser().');
-      return found;
-    }
-  };
-  log.debug('Leaving directory().');
-  return dir;
+function personOf(name) {
+  log.debug('Entering personOf().');
+  const username = name + '-' + STAMP;
+  const made = ldap.createUser(username, { invent: false, attributes: {
+    cn: username, givenName: name, sn: 'Portal',
+    mail: username + '@example.test' } });
+  log.debug('Leaving personOf().');
+  return String(made.dn || '');
+}
+
+function people(t) {
+  log.debug('Entering people().');
+  ALICE = personOf('alice');
+  BOB = personOf('bob');
+  OP = personOf('op');
+  OTHER = personOf('other');
+  personOf('gina');
+  personOf('carol');
+  const group = ldap.createGroup('duty-' + STAMP,
+    { members: ['gina-' + STAMP] });
+  DUTY = ldap.groupDnFor('duty-' + STAMP);
+  const agent = agents.act('create', { owner: 'alice-' + STAMP,
+    sponsor: 'alice-' + STAMP, purpose: 'pages' }, 'the-admin');
+  AGENT = agent.ok ? agent.agent.dn : '';
+  t.check(!!(ALICE && BOB && OP && OTHER && AGENT && group),
+    'fixture: the people, a group and an agent', JSON.stringify(agent));
+  log.debug('Leaving people().');
 }
 
 function portalHosts(store) {
@@ -181,11 +190,6 @@ function portalHosts(store) {
       log.debug('Entering hosts().');
       log.debug('Leaving hosts().');
       return store;
-    },
-    directory: function () {
-      log.debug('Entering directoryFn().');
-      log.debug('Leaving directoryFn().');
-      return directory();
     },
     errorCodes: errorCodes
   });
@@ -270,7 +274,8 @@ function countTasks(html) {
 
 function lists(t) {
   log.debug('Entering lists().');
-  const held = { alice: [], bob: [waiting('task-bob')] };
+  const held = { ['alice-' + STAMP]: [],
+    ['bob-' + STAMP]: [waiting('task-bob')] };
   const book = new approvals.PortalAgentApprovals(Object.assign(
     approvals.PortalAgentApprovals.defaultDeps(), {
       approvals: function () {
@@ -288,7 +293,7 @@ function lists(t) {
     }));
   let i = 0;
   for (i = 0; i < 25; i += 1) {
-    held.alice.push(waiting('task-' + i));
+    held['alice-' + STAMP].push(waiting('task-' + i));
   }
   const opened = door();
   const tasks = operation(book, opened.ctx, 'GET',
@@ -379,7 +384,7 @@ function lists(t) {
     { query: {}, body: {} });
   t.check(bob && bob.paging.total === 1 && bob.rows.length === 1 &&
     bob.rows[0].id === 'task-bob' &&
-    nobody && nobody.paging.total === 0 && nobody.rows.length === 0,
+    nobody && nobody.ok === false && !nobody.rows,
     '1e. a list is the signed-in person, and nobody else',
     JSON.stringify([bob && bob.paging, nobody && nobody.paging]));
   const tasksPage = PortalPages.find('/portal/agent-approvals');
@@ -555,14 +560,14 @@ function rules(t) {
     body: { id: id, displayName: 'Renamed', roles: ['writer'] }
   });
   const afterName = store.get(id);
-  t.check(opened.bag.status === 403 && opened.bag.code === '' &&
-    renamed && renamed.ok === false && renamed.errors &&
+  t.check(opened.bag.status === 403 && opened.bag.code ===
+    'STS-AGENT-0520' && renamed && renamed.ok === false && renamed.errors &&
     renamed.errors[0] === NOT_PORTAL &&
     afterName.host.displayName === 'Gateway' &&
     afterName.host.roles[0] === 'reader',
     '3h. creating, deleting and renaming are not done from the portal',
     JSON.stringify(renamed));
-  const agent = call(post, opened.bag, person('bot'), {
+  const agent = call(post, opened.bag, person(AGENT), {
     query: {},
     body: { id: id, roles: ['writer'] }
   });
@@ -579,7 +584,7 @@ function rules(t) {
   });
   const afterMail = store.get(id);
   t.check(opened.bag.status === 200 && mailed && mailed.ok === true &&
-    mailed.message === 'portalAgents.host.saved for alice' &&
+    mailed.message === 'portalAgents.host.saved for alice-' + STAMP &&
     afterMail.host.roles.length === 1 &&
     afterMail.host.roles[0] === 'writer' &&
     !afterMail.host.email &&
@@ -623,6 +628,7 @@ function rules(t) {
 
 function run(t) {
   log.debug('Entering run().');
+  people(t);
   t.log.info('=== 1. two lists, twenty a page ===');
   lists(t);
   t.log.info('=== 2. hosts, twenty a page ===');

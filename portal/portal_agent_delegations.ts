@@ -20,7 +20,8 @@
 // THE RULES ARE THE REGISTER'S, the same ones the administrator's route
 // (`mgmt-api/agent_delegations_api.ts`) goes through: `agents.delegate()` for
 // a grant, and `common/agent_delegations.ts` for what the person holds, the
-// expiry, the direction and the depth. Nothing is decided twice here.
+// expiry, the direction and the depth. WHOSE a delegation is, and who may
+// resume one, is the access-control policy's (`portal_agent_door.ts`).
 //
 // A PERSON RESUMES ONLY WHAT THEY SUSPENDED. A delegation an administrator
 // suspended, or that was suspended because its agent or its sponsor was, says
@@ -35,6 +36,7 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import ModelZod = require('../common/model_zod');
 import HttpStatus = require('../common/http_status');
+import PortalAgentDoor = require('./portal_agent_door');
 import PortalProperties = require('./properties');
 
 type Json = any;
@@ -48,11 +50,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const UNREADABLE_CODE = 'STS-AGENT-0330';
 const STORE_CODE = 'STS-AGENT-0181';
 
-const NOT_PERSON = 'Only a person of this realm delegates here.';
-const NO_DELEGATION = 'No such delegation.';
 const NEEDS = 'Name at least one scope and one audience.';
-const NOT_YOURS = 'You did not suspend this delegation, so an ' +
-  'administrator resumes it.';
 const NOT_AGENT = 'Name the agent by the id its owner gave you.';
 const TOO_MANY = 'You have as many agent delegations as you may have at ' +
   'once. Revoke one first.';
@@ -466,20 +464,15 @@ class PortalAgentDelegations {
    * @param ctx - the account API's helpers
    * @param res - the response
    * @param me - the person
+   * @param row - their delegation
    * @param body - `{ id, action }`
    * @returns the answer
    */
-  private act(ctx: AccountContext, res: Json, me: Me,
+  private act(ctx: AccountContext, res: Json, me: Me, row: Json,
               body: Json): unknown {
     const { log } = this.deps;
     log.debug("Entering PortalAgentDelegations.act().");
     const engine = this.deps.delegations();
-    const row = this.mine(me, String(body.id || '').trim());
-    if (!row) {
-      log.debug("Leaving PortalAgentDelegations.act(). Not theirs.");
-      return ctx.refuse(res, HttpStatus.NOT_FOUND, 'STS-AGENT-0411',
-        NO_DELEGATION);
-    }
     const by = { actor: me.username, through: 'portal' };
     const said = ctx.translatorFor(me.username);
     let result: Json = null;
@@ -491,13 +484,6 @@ class PortalAgentDelegations {
       result = engine.revoke(row.id, by);
       message = said.text('portalAgents.delegation.revoked');
     } else {
-      if (row.status === 'suspended' && (!this.sponsored(row) ||
-          engine.suspendedThrough(row) !== 'portal')) {
-        log.debug("Leaving PortalAgentDelegations.act(). Not theirs to " +
-          "resume.");
-        return ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-AGENT-0413',
-          NOT_YOURS);
-      }
       result = this.deps.agents().partiesRefusal(row) ||
         engine.resume(row.id, by);
       message = said.text('portalAgents.delegation.resumed');
@@ -512,28 +498,60 @@ class PortalAgentDelegations {
   }
 
   /**
-   * Runs one operation as the signed-in person. Somebody who is not one is
-   * refused, and a register that throws is a refusal.
+   * What the policy is told of one delegation: that it is the person's, and
+   * what a resume depends on.
+   *
+   * @param row - the person's relationship, or null
+   * @param act - the act
+   * @returns `{ id, relations, state }`
+   */
+  private facts(row: Json | null, act: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering PortalAgentDelegations.facts().");
+    const state: string[] = row ? [String(row.status)] : [];
+    if (row && act === 'resume') {
+      if (this.deps.delegations().suspendedThrough(row) === 'portal') {
+        state.push('suspended-in-portal');
+      }
+      if (this.sponsored(row)) {
+        state.push('sponsor-stands');
+      }
+    }
+    log.debug("Leaving PortalAgentDelegations.facts(). " + state.join(' '));
+    return { id: row ? row.id : '', relations: row ? ['delegator'] : [],
+      state: state };
+  }
+
+  /**
+   * Runs one operation as the signed-in person, when the policy permits it.
+   * A register that throws is a refusal.
    *
    * @param ctx - the account API's helpers
    * @param res - the response
    * @param caller - the gate's caller
-   * @param run - the operation
+   * @param act - `list`, `grant`, `read`, `suspend`, `resume` or `revoke`
+   * @param id - the delegation, or '' for an act on none
+   * @param run - the operation, on the person's own delegation when one is
+   *   named
    * @returns the answer
    */
   private asPerson(ctx: AccountContext, res: Json,
-                   caller: AccountCaller | null,
-                   run: (me: Me) => unknown): unknown {
+                   caller: AccountCaller | null, act: string, id: unknown,
+                   run: (me: Me, row: Json) => unknown): unknown {
     const { log, errorCodes } = this.deps;
-    log.debug("Entering PortalAgentDelegations.asPerson().");
-    const me = this.me(caller);
-    if (!me) {
-      log.debug("Leaving PortalAgentDelegations.asPerson(). Nobody.");
-      return ctx.refuse(res, HttpStatus.FORBIDDEN, 'STS-AGENT-0410',
-        NOT_PERSON);
-    }
+    log.debug("Entering PortalAgentDelegations.asPerson(). " + act);
     try {
-      const out = run(me);
+      const who = PortalAgentDoor.who(caller);
+      const me = this.me(caller);
+      const row = me ? this.mine(me, String(id || '').trim()) : null;
+      if (!me && who.kind === 'person') {
+        // An entry that is not an enabled person's delegates nothing.
+        who.kind = 'nobody';
+      }
+      const yes = PortalAgentDoor.admit(ctx, res, Object.assign({
+        kind: 'agent-delegation', act: act, caller: who
+      }, this.facts(row, act)));
+      const out = yes ? run(me as Me, row) : undefined;
       log.debug("Leaving PortalAgentDelegations.asPerson().");
       return out;
     } catch (e) {
@@ -562,7 +580,8 @@ class PortalAgentDelegations {
         access: 'person', mirrors: 'GET ' + ctx.PORTAL + '/agent-delegations',
         query: ModelZod.query('account', 'getOwnAgentDelegations'),
         handler: function (_req, res, caller, input): unknown {
-          return self.asPerson(ctx, res, caller, function (me): unknown {
+          return self.asPerson(ctx, res, caller, 'list', '',
+            function (me): unknown {
             const listed = self.listFor(me, input.query);
             return listed && listed.ok === true ?
               ctx.json(res, 200, listed.view) :
@@ -575,7 +594,8 @@ class PortalAgentDelegations {
         mirrors: 'POST ' + ctx.PORTAL + '/agent-delegations',
         body: ModelZod.body('account', 'grantOwnAgentDelegation'),
         handler: function (_req, res, caller, input): unknown {
-          return self.asPerson(ctx, res, caller, function (me): unknown {
+          return self.asPerson(ctx, res, caller, 'grant', '',
+            function (me): unknown {
             return self.grant(ctx, res, me, input.body);
           });
         } },
@@ -585,11 +605,9 @@ class PortalAgentDelegations {
         mirrors: 'GET ' + ctx.PORTAL + '/agent-delegations/delegation',
         query: ModelZod.query('account', 'getOwnAgentDelegation'),
         handler: function (_req, res, caller, input): unknown {
-          return self.asPerson(ctx, res, caller, function (me): unknown {
-            const row = self.mine(me, String(input.query.id || '').trim());
-            return row ? ctx.json(res, 200, self.oneFor(row)) :
-              ctx.refuse(res, HttpStatus.NOT_FOUND, 'STS-AGENT-0411',
-                NO_DELEGATION);
+          return self.asPerson(ctx, res, caller, 'read', input.query.id,
+            function (_me, row): unknown {
+            return ctx.json(res, 200, self.oneFor(row));
           });
         } },
       { method: 'POST', path: ctx.BASE + '/agent-delegations/delegation',
@@ -598,8 +616,9 @@ class PortalAgentDelegations {
         mirrors: 'POST ' + ctx.PORTAL + '/agent-delegations/delegation',
         body: ModelZod.body('account', 'actOnOwnAgentDelegation'),
         handler: function (_req, res, caller, input): unknown {
-          return self.asPerson(ctx, res, caller, function (me): unknown {
-            return self.act(ctx, res, me, input.body);
+          return self.asPerson(ctx, res, caller, String(input.body.action),
+            input.body.id, function (me, row): unknown {
+            return self.act(ctx, res, me, row, input.body);
           });
         } }
     ];

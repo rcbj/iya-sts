@@ -45,12 +45,10 @@
 // ---------------------------------------------------------------------------
 
 import ApiRows = require('../common/api_rows');
-import AgentCaller = require('./agent_caller');
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
-import realms = require('../common/realms');
 import CommonProperties = require('../common/properties');
 
 type Json = any;
@@ -60,27 +58,20 @@ interface AgentsApiDeps {
   parseBody: typeof helpers.parseBody;
   errorCodes: typeof errorCodes;
   audit: typeof audit;
-  realms: typeof realms;
-  verifyOwnJws: typeof helpers.verifyOwnJws;
+  // Reads who is calling. The register asks the access-control policy.
+  administration(): Json;
   // The register, lazily: it is asked when the routes are built and
   // inside a handler, not at this module's load.
   loadAgents(): Json;
 }
 
-const NEEDS_WRITE = 'This operation needs admin:write.';
-const WRITE_CODE = 'STS-AGENT-0071';
-
-// The register's refusals that are about WHO asked, which are audited as
-// the door's own are: an agent, an operator, a steward binding a credential
-// that is not theirs, and anybody binding this service's own application.
-const NOT_THIS_ACTOR = Object.freeze(['STS-AGENT-0004', 'STS-AGENT-0064',
-  'STS-AGENT-0370', 'STS-AGENT-0371', 'STS-AGENT-0514']);
-
-// The one act that is a security administrator's (`security_operations.ts`),
-// with the scope the gate asks for it. No owner and no operator has it.
-const POLICY_ACT = 'setApprovalPolicy';
-const POLICY_SCOPE = 'admin:security';
-const NEEDS_SECURITY = 'This operation needs admin:security.';
+// The refusals that are about WHO asked, which are audited, and those of
+// them that are a 403. The rest have always been a 400.
+const FORBIDDEN = Object.freeze(['STS-AGENT-0071', 'STS-AGENT-0514',
+  'STS-AGENT-0518', 'STS-AGENT-0519']);
+const NOT_THIS_ACTOR = Object.freeze(FORBIDDEN.concat(['STS-AGENT-0004',
+  'STS-AGENT-0064', 'STS-AGENT-0350', 'STS-AGENT-0370',
+  'STS-AGENT-0371']));
 
 const BASE = '/admin-api';
 
@@ -136,8 +127,9 @@ class AgentsApi {
       parseBody: helpers.parseBody,
       errorCodes: errorCodes,
       audit: audit,
-      realms: realms,
-      verifyOwnJws: helpers.verifyOwnJws,
+      administration: function (): Json {
+        return require('../common/agent_administration');
+      },
       loadAgents: function (): Json {
         return require('../common/agents');
       }
@@ -192,6 +184,8 @@ class AgentsApi {
       this.sendJson(res, 404, body);
     } else if (code === 'STS-AGENT-0006' || code === 'STS-AGENT-0373') {
       this.sendJson(res, 503, body);
+    } else if (FORBIDDEN.indexOf(code) >= 0) {
+      this.sendJson(res, 403, body);
     } else {
       this.sendJson(res, 400, body);
     }
@@ -209,8 +203,8 @@ class AgentsApi {
    * @param agent - the agent it named, or empty
    * @returns nothing
    */
-  note(actor: string, action: string, code: string = WRITE_CODE,
-      summary: string = NEEDS_WRITE, agent: string = ''): void {
+  note(actor: string, action: string, code: string,
+      summary: string, agent: string): void {
     const { log } = this.deps;
     log.debug("Entering AgentsApi.note().");
     try {
@@ -233,255 +227,6 @@ class AgentsApi {
         ((e && (e as Error).message) || e));
     }
     log.debug("Leaving AgentsApi.note().");
-  }
-
-  /**
-   * Refuses a presented token that does not carry the act's scope. The
-   * code is marked and audited, and is not in the JSON.
-   *
-   * @param res - the response
-   * @param action - the act that was asked for
-   * @param actor - the caller
-   * @returns nothing
-   */
-  refuseWrite(res: Json, action: string, actor: string): void {
-    const { log, errorCodes: codes } = this.deps;
-    log.debug("Entering AgentsApi.refuseWrite().");
-    const policy = action === POLICY_ACT;
-    const code = policy ? 'STS-AGENT-0514' : WRITE_CODE;
-    const sentence = policy ? NEEDS_SECURITY : NEEDS_WRITE;
-    this.note(actor, action, code, sentence);
-    codes.mark(res, code);
-    // error-code: none — marked above
-    this.sendJson(res, 403, { ok: false, errors: [sentence] });
-    log.debug("Leaving AgentsApi.refuseWrite().");
-  }
-
-  /**
-   * The access token the request presents, or empty.
-   *
-   * Bearer and DPoP are both a presented token. Anything else is no
-   * token, which is development's open management API.
-   *
-   * @param req - the request
-   * @returns the compact token, or empty
-   */
-  presentedToken(req: Json): string {
-    const { log } = this.deps;
-    log.debug("Entering AgentsApi.presentedToken().");
-    const headers = (req && req.headers) || {};
-    const said = String(headers.authorization ||
-      headers.Authorization || '');
-    const matched = /^(Bearer|DPoP)\s+(\S+)\s*$/i.exec(said);
-    const token = matched ? matched[2].trim() : '';
-    log.debug("Leaving AgentsApi.presentedToken(). " +
-      (token ? 'Presented.' : 'None.'));
-    return token;
-  }
-
-  /**
-   * The claims of a token this service signed, or null.
-   *
-   * This realm's key is tried first. A service-wide token presented
-   * under a realm prefix was signed by the default realm, so that
-   * key is the second try. A token neither key verifies is refused.
-   *
-   * @param token - the compact token
-   * @returns the claims, or null
-   */
-  verifiedClaims(token: string): Json | null {
-    const { log, verifyOwnJws, realms: realmTable } = this.deps;
-    log.debug("Entering AgentsApi.verifiedClaims().");
-    try {
-      const claims = verifyOwnJws(token);
-      log.debug("Leaving AgentsApi.verifiedClaims(). This realm.");
-      return claims;
-    } catch (e) {
-      // The ambient key did not verify it. The default realm's key
-      // is a different signature, not a second error to the caller.
-      log.debug("Caught in AgentsApi.verifiedClaims(): " +
-        ((e && (e as Error).message) || e));
-    }
-    try {
-      const claims = realmTable.run(
-        realmTable.get(realmTable.DEFAULT_ID), function (): Json {
-          return verifyOwnJws(token);
-        });
-      log.debug("Leaving AgentsApi.verifiedClaims(). " +
-        "The default realm.");
-      return claims;
-    } catch (e) {
-      // Neither key verified it. The act is refused, not retried.
-      log.debug("Caught in AgentsApi.verifiedClaims(): " +
-        ((e && (e as Error).message) || e));
-    }
-    log.debug("Leaving AgentsApi.verifiedClaims(). None.");
-    return null;
-  }
-
-  /**
-   * A name for the audit row: the caller's name or client id, never
-   * a field of the body.
-   *
-   * @param caller - the gate's caller, if it set one
-   * @param claims - the verified claims, if this door verified them
-   * @returns the name, or empty
-   */
-  callerLabel(caller: Json, claims: Json | null): string {
-    const { log } = this.deps;
-    log.debug("Entering AgentsApi.callerLabel().");
-    let name = '';
-    if (claims) {
-      name = String(claims.username || claims.client_id || '').trim();
-    } else if (caller) {
-      name = String(caller.name || caller.clientId || '').trim();
-    }
-    log.debug("Leaving AgentsApi.callerLabel().");
-    return name.slice(0, 256);
-  }
-
-  /**
-   * Whether the subject holds this agent, as owner or operator, directly
-   * or through a group. Create is never that. A missing id and a register
-   * that cannot be read are not. The answer fails closed.
-   *
-   * @param action - the act
-   * @param body - the body; `id` is the agent, as the register reads it
-   * @param name - the token's subject
-   * @returns whether that person holds the named agent
-   */
-  relates(action: string, body: Json, name: string): boolean {
-    const { log } = this.deps;
-    log.debug("Entering AgentsApi.relates().");
-    const id = String((body && body.id) || '').trim();
-    const yes = action !== 'create' && !!id && id.length <= 128 &&
-      require('../common/ownership').owns(name, 'agent', id) === true;
-    log.debug("Leaving AgentsApi.relates(). " + yes);
-    return yes;
-  }
-
-  /**
-   * Whether this write may proceed, and whether the caller is a
-   * realm administrator.
-   *
-   * admin:write is an administrator, before the owner is considered.
-   * A token without it is admitted only when it carries owner:write
-   * and the subject is the owner or an operator of the named agent:
-   * a steward, who is not an administrator. No list and no token is
-   * development's open API, and is not an administrator. The response is
-   * already sent when this returns false.
-   *
-   * @param req - the request
-   * @param res - the response
-   * @param action - the act
-   * @param body - the body
-   * @returns whether to act, the claims this door verified, and the
-   *   administrator flag
-   */
-  writeAdmitted(req: Json, res: Json, action: string, body: Json):
-      { ok: boolean, claims: Json | null, administrator: boolean } {
-    const { log } = this.deps;
-    log.debug("Entering AgentsApi.writeAdmitted().");
-    const caller = res.locals && res.locals.apiCaller;
-    const asked = String(action || '');
-    const policy = asked === POLICY_ACT;
-    const wanted = policy ? POLICY_SCOPE : 'admin:write';
-    if (caller && Array.isArray(caller.scopes)) {
-      if (caller.scopes.indexOf(wanted) >= 0) {
-        log.debug("Leaving AgentsApi.writeAdmitted(). The gate's token.");
-        return { ok: true, claims: null, administrator: true };
-      }
-      if (!policy && caller.kind !== 'application' &&
-          caller.scopes.indexOf('owner:write') >= 0 &&
-          this.relates(asked, body, caller.name)) {
-        log.debug("Leaving AgentsApi.writeAdmitted(). Holds it.");
-        return { ok: true, claims: null, administrator: false };
-      }
-      this.refuseWrite(res, asked, this.callerLabel(caller, null));
-      log.debug("Leaving AgentsApi.writeAdmitted(). Refused.");
-      return { ok: false, claims: null, administrator: false };
-    }
-    const token = this.presentedToken(req);
-    if (!token) {
-      log.debug("Leaving AgentsApi.writeAdmitted(). No token.");
-      return { ok: true, claims: null, administrator: false };
-    }
-    const claims = this.verifiedClaims(token);
-    if (!claims) {
-      this.refuseWrite(res, asked, '');
-      log.debug("Leaving AgentsApi.writeAdmitted(). Unverified.");
-      return { ok: false, claims: null, administrator: false };
-    }
-    const scopes = String(claims.scope || '').split(/\s+/).filter(Boolean);
-    const username = String(claims.username || '').trim();
-    if (scopes.indexOf(wanted) >= 0) {
-      log.debug("Leaving AgentsApi.writeAdmitted(). Verified.");
-      return { ok: true, claims: claims, administrator: true };
-    }
-    if (!policy && username && scopes.indexOf('owner:write') >= 0 &&
-        this.relates(asked, body, username)) {
-      log.debug("Leaving AgentsApi.writeAdmitted(). Holds it.");
-      return { ok: true, claims: claims, administrator: false };
-    }
-    this.refuseWrite(res, asked, this.callerLabel(null, claims));
-    log.debug("Leaving AgentsApi.writeAdmitted(). No admin:write.");
-    return { ok: false, claims: null, administrator: false };
-  }
-
-  /**
-   * The actor the register sees.
-   *
-   * Claims this door verified are the caller: client_credentials
-   * carries no username, so the name is the client id. The client id
-   * is passed only for the register's credential check. The gate's
-   * caller is used when the gate already verified the token, and when
-   * development presented none.
-   *
-   * @param caller - the gate's caller
-   * @param claims - the claims this door verified, or null
-   * @param administrator - whether the token carries admin:write
-   * @param presented - the claims the gate verified, or null
-   * @returns the actor
-   */
-  actorOf(caller: Json, claims: Json | null,
-      administrator: boolean, presented: Json = null): Json {
-    const { log } = this.deps;
-    log.debug("Entering AgentsApi.actorOf().");
-    const admin = administrator === true;
-    // Admitted without admin:write, on a token: `writeAdmitted()` let it in
-    // as the agent's owner or operator. No token at all is development.
-    const steward = !admin && !!(claims || (caller &&
-      Array.isArray(caller.scopes)));
-    const parties = AgentCaller.partiesOf(claims || presented);
-    if (claims) {
-      const clientId = String(claims.client_id || '').trim().slice(0, 256);
-      const sub = String(claims.sub || '').trim().slice(0, 256);
-      const username = String(claims.username || '').trim();
-      const application = sub === clientId ||
-        sub.indexOf('urn:sts:client:') === 0;
-      const actor = {
-        name: (username || clientId).slice(0, 256),
-        kind: application ? 'application' : 'person',
-        sub: sub,
-        clientId: clientId,
-        administrator: admin,
-        steward: steward,
-        parties: parties
-      };
-      log.debug("Leaving AgentsApi.actorOf(). From the token.");
-      return actor;
-    }
-    const actor = {
-      name: String((caller && caller.name) || ''),
-      kind: String((caller && caller.kind) || ''),
-      sub: String((caller && caller.sub) || ''),
-      clientId: String((caller && caller.clientId) || ''),
-      administrator: admin,
-      steward: steward,
-      parties: parties
-    };
-    log.debug("Leaving AgentsApi.actorOf(). From the caller.");
-    return actor;
   }
 
   /**
@@ -580,22 +325,10 @@ class AgentsApi {
           log.debug("Entering the management API agents action.");
           const body = parseBody(req) || {};
           const action = String(req.params.action || '');
-          // admin:write is an administrator. A token without it is
-          // admitted only for that agent's owner or an operator.
-          // No token is development, and is not an administrator.
-          const admitted = self.writeAdmitted(req, res, action, body);
-          if (!admitted.ok) {
-            log.debug("Leaving the management API agents action. " +
-              "No admin:write.");
-            return Promise.resolve();
-          }
           // THE CALLER is the subject of the token the gate verified,
-          // never the body's (#1579). The client id is read only to
-          // match a stored OAuth credential.
-          const caller = res.locals && res.locals.apiCaller;
-          const actor = self.actorOf(caller, admitted.claims,
-            admitted.administrator,
-            (res.locals && res.locals.apiTokenClaims) || null);
+          // never the body's (#1579). The register asks the policy.
+          const caller = self.deps.administration()
+            .fromManagement(req, res);
           const register = self.deps.loadAgents();
           if (names.indexOf(action) < 0) {
             codes.mark(res, 'STS-AGENT-0003');
@@ -606,12 +339,12 @@ class AgentsApi {
             return Promise.resolve();
           }
           return Promise.resolve().then(function (): Json {
-            return register.act(action, body, actor);
+            return register.act(action, body, caller);
           }).then(function (result: Json): void {
             if (!result || result.ok !== true) {
               const code = codes.codeOf(result) || 'STS-AGENT-0006';
               if (NOT_THIS_ACTOR.indexOf(code) >= 0) {
-                self.note(actor.name, action, code,
+                self.note(caller.name, action, code,
                   String((result.errors && result.errors[0]) || ''),
                   String(body.id || ''));
               }

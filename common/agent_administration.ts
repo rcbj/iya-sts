@@ -291,15 +291,16 @@ class AgentAdministration {
   }
 
   /**
-   * Whether a token was issued to somebody acting for its subject.
+   * Whether a token was issued on an agent's delegation. A client that is
+   * no agent and acts for a person (`act`, RFC 8693) is not one: the
+   * management API takes its token as the person's, as it always has.
    *
    * @param claims - the verified claims
-   * @returns true when it names an actor, an agent or a delegation
+   * @returns true when it names an agent or a delegation
    */
   static delegated(claims: Json): boolean {
     log.debug("Entering AgentAdministration.delegated().");
-    const yes = !!(claims && (claims.act || claims.sts_agent ||
-      claims.relationshipId));
+    const yes = !!(claims && (claims.sts_agent || claims.relationshipId));
     log.debug("Leaving AgentAdministration.delegated(). " + yes);
     return yes;
   }
@@ -495,7 +496,8 @@ class AgentAdministration {
       sub: row.sub || (row.claims && row.claims.sub),
       clientId: row.clientId,
       parties: AgentAdministration.partiesOf(row.claims),
-      delegated: row.delegated === true ||
+      // In the portal nobody acts for the person, agent or not.
+      delegated: row.delegated === true || !!(row.claims && row.claims.act) ||
         AgentAdministration.delegated(row.claims),
       standing: ['person'], door: 'portal' });
     log.debug("Leaving AgentAdministration.fromPortal().");

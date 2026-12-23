@@ -26,6 +26,7 @@ const hosts = require('../common/agent_hosts');
 const api = require('../mgmt-api/agent_hosts_api');
 const errorCodes = require('../common/error_codes');
 const HttpStatus = require('../common/http_status');
+const { gated } = require('./tools/agent_callers');
 
 const log = require('bunyan').createLogger({ name: 'agent_hosts_routes',
   level: process.env.LOG_LEVEL || 'info' });
@@ -188,7 +189,7 @@ function call(fn, opts) {
     }
   };
   if (options.caller) {
-    res.locals.apiCaller = options.caller;
+    res.locals.apiCaller = gated(options.caller);
   }
   let thrown = null;
   try {
