@@ -183,7 +183,6 @@ async function nodeMain() {
   await require('../common/service_state').start({});
   const persistence = require('../persistence/persistence');
   const minted = require('../persistence/persistence_minted');
-  await persistence.coordinate();
   const server = require('http').createServer(require('../common/app'));
   await new Promise(function (resolve) {
     server.listen(0, '127.0.0.1', resolve);
@@ -351,7 +350,9 @@ function startNode(store, env) {
       }
     }
   };
-  child.stdout.resume();
+  child.stdout.on('data', function (chunk) {
+    stderr = (stderr + chunk).slice(-3000);
+  });
   child.stderr.on('data', function (chunk) {
     stderr = (stderr + chunk).slice(-3000);
   });
@@ -373,7 +374,7 @@ function startNode(store, env) {
       }
     });
   });
-  child.on('exit', function (code, signal) {
+  child.on('close', function (code, signal) {
     problem = 'the node exited ' + code + ' ' + signal + ': ' + stderr;
     settle();
   });
@@ -440,7 +441,7 @@ async function run(t) {
       env[key] = process.env[key];
     }
   });
-  Object.assign(env, { LOG_LEVEL: 'fatal', STS_LOG_LEVEL: 'fatal',
+  Object.assign(env, { LOG_LEVEL: 'error', STS_LOG_LEVEL: 'error',
     STS_PERSISTENCE_MODE: 'postgres', STS_PERSISTENCE_COORDINATE: 'true',
     STS_PERSISTENCE_MINTED: 'true', STS_KEYS_SOURCE: 'persisted',
     STS_KEYS_KEK_PROVIDER: 'file', STS_KEYS_KEK_FILE: kek,

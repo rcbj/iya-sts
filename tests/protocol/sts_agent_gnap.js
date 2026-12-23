@@ -367,7 +367,8 @@ async function test() {
     kind: 'oauth2-client', name: gate, protocols: ['oauth2'],
     fields: { oauthClientId: [gate], oauthAudience: [cast.esb.uri],
       appRequiredRole: [gate] } });
-  await kit.refusedAs(G.base, 'STS-AGENT-0352', function () {
+  // For no API it may still use, the token has ended.
+  await kit.refusedAs(G.base, 'STS-AGENT-0395', function () {
     return rotate(tier, renewed.json.access_token);
   }, denied);
   job.check('4. nor rotated once the person may not use its audience',

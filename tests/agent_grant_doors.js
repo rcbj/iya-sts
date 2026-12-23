@@ -785,10 +785,11 @@ function childMain() {
     }
     // What the person has lost since is off the token, and a token with
     // nothing left is not active.
-    delegate(top, { scopes: [READ, WRITE] });
+    const keeper = agentOf('keeper');
+    delegate(keeper, { scopes: [READ, WRITE] });
     alice = await personToken();
-    const wide = await exchange(top.client, 'refresh_token');
-    const one = await exchange(top.client, 'access_token',
+    const wide = await exchange(keeper.client, 'refresh_token');
+    const one = await exchange(keeper.client, 'access_token',
       { scope: WRITE });
     const real6 = delegations.liveById;
     const seen6 = async function (lost) {
