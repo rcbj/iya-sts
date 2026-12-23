@@ -25,7 +25,9 @@ use sts_directory::{DomainMap, FromOptions};
 use sts_registers::applications::record::values_of;
 use sts_ssf::application_sessions;
 use sts_ssf::caep::{self, Principal, SessionDue, SessionNotice};
-use sts_ssf::events::{validate_event, CAEP_PREFIX, RISC_PREFIX};
+use sts_ssf::events::{
+    generate, validate_event, CAEP_PREFIX, RISC_PREFIX, STS_PREFIX,
+};
 use sts_ssf::ports::{Clock, People as _, Random as _};
 use sts_ssf::register::{self, Payload, Reasons, StoreError};
 use sts_ssf::risc::{
@@ -742,6 +744,50 @@ impl Here {
             }
         }
         Ok(out)
+    }
+
+    /// `serviceKeyChanged(kind, notice)`: this service's own event for a key
+    /// relying parties pin, to every stream of the realm that takes it, with
+    /// the address to fetch again.
+    #[tracing::instrument(level = "debug", skip(self, rt))]
+    pub fn service_key_changed(
+        &self,
+        rt: &Handle,
+        kind: &str,
+        rotated: &str,
+        reason: &str,
+    ) -> Result<Emitted, StoreError> {
+        let (name, member, path) = match kind {
+            "federation" => (
+                "federation-key-rotated",
+                "entity_configuration_uri",
+                "/.well-known/openid-federation",
+            ),
+            other => {
+                return Err(StoreError(format!("no such kind of key: {other}")))
+            }
+        };
+        let uri = format!("{STS_PREFIX}{name}");
+        let id = realm::current_id();
+        let mut values =
+            json!({ "realm": id, "reason": reason, "rotated": rotated });
+        values[member] = json!(format!("{}{path}", self.own_base_url()));
+        let to = self.takers_of(&uri)?;
+        if to.is_empty() {
+            tracing::debug!("ssf: a {name} is due and no stream takes it.");
+            return Ok(Emitted::default());
+        }
+        let payload = Payload {
+            body: generate(self.world(), &uri, &values),
+            ..Payload::default()
+        };
+        let sent = self.send_all(rt, &to, &self.event_of(&uri, &payload, None));
+        tracing::info!(
+            "ssf: {name} for the \"{id}\" realm went to {} of {} stream(s).",
+            sent.sent,
+            sent.streams
+        );
+        Ok(sent)
     }
 
     // `emitProtocolEvent(asked)`.

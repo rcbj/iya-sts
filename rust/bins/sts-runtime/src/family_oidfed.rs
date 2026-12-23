@@ -12,8 +12,7 @@
 //! **NOT HERE**: this service as a relying party of a partner found through
 //! a federation (`oidfed_rp.ts`). `sts_oidfed::relying_party` makes what it
 //! sends; the relationships and the sign-in are `sts-federation`'s, and
-//! until that is connected no realm publishes `openid_relying_party`. The
-//! Shared Signals a key change announces are not sent either.
+//! until that is connected no realm publishes `openid_relying_party`.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError, Weak};

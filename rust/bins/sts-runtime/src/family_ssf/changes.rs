@@ -48,8 +48,16 @@ enum Due {
     Credential(Json),
     Compromised(Json),
     Certificate(Json),
-    ApplicationRemoved { identifier: String, dn: String },
+    ApplicationRemoved {
+        identifier: String,
+        dn: String,
+    },
     Withdrawn(Withdrawn),
+    ServiceKey {
+        kind: &'static str,
+        rotated: String,
+        reason: &'static str,
+    },
     Entry(Written),
 }
 
@@ -74,6 +82,7 @@ impl Due {
                 format!("a {identifier}")
             }
             Due::Withdrawn(of) => format!("a {}", of.identifier),
+            Due::ServiceKey { kind, .. } => format!("k {kind}"),
             Due::Entry(written) => format!("p {}", written.username),
         }
     }
@@ -184,6 +193,20 @@ impl Here {
                 },
             ),
             Due::Withdrawn(of) => self.scope_withdrawn(rt, &of),
+            Due::ServiceKey {
+                kind,
+                rotated,
+                reason,
+            } => self
+                .service_key_changed(rt, kind, &rotated, reason)
+                .or_else(|e| {
+                    tracing::error!(
+                        "{}ssf: the event of a {kind} key could not be \
+                         sent: {e}",
+                        tag(codes::STS_SSF_0123)
+                    );
+                    Ok(Emitted::default())
+                }),
             Due::Entry(written) => self.entry_written(rt, &written),
         }
     }
@@ -333,6 +356,15 @@ impl Listener for Hearing {
                 scope,
                 audience,
             }),
+            Change::ServiceKey {
+                kind,
+                rotated,
+                reason,
+            } => Due::ServiceKey {
+                kind,
+                rotated: rotated.join(", "),
+                reason,
+            },
         };
         here.told(due);
     }

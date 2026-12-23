@@ -27,6 +27,8 @@ use sts_oidfed::federation_keys::{
 use sts_oidfed::store::Row;
 use sts_oidfed::subordinate_events::RealmEvent;
 
+use crate::account_events::Change;
+
 use super::host::{key_algorithm, signer_of, Here};
 use super::Oidfed;
 
@@ -214,6 +216,16 @@ impl Keys {
             "summary": change.summary(id),
         }));
         tracing::info!("oidfed: {} {}", change.action, change.detail);
+        let unit = |(from, to): &(String, String)| {
+            format!("federation-entity-key {from} -> {to}")
+        };
+        if !change.rotated.is_empty() {
+            family.shared.deps.signals.say(Change::ServiceKey {
+                kind: "federation",
+                rotated: change.rotated.iter().map(unit).collect(),
+                reason: change.reason,
+            });
+        }
     }
 
     /// `keysChanged()`: the change recorded by the realm's superior in this
