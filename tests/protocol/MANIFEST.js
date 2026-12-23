@@ -2041,6 +2041,13 @@ const JOBS = [
   // realms/set.
   { file: 'sts_return_addresses.js', browser: false, local: true,
     optIn: '444' },
+  // #444: what a remote PEP's reverse proxy asks the service, on the PEP's
+  // own DPoP-bound token and with no container: the gate of every door, the
+  // proxy and settings pulls (a cluster's too), the validations, the
+  // identity for a headers, a jwt and a saml route, a PIP query, a
+  // listener's certificate. In a realm of its own.
+  { file: 'sts_xacml_pep_doors.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): rate_limiter.js and scan_and_rate_limits.js — the client-secret
   // limiter at its realm-configured limit, and the second-factor roster's cap.
   { file: 'sts_rate_limits.js', browser: false, local: true,

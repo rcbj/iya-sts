@@ -222,9 +222,15 @@ impl AuditedEffects {
         }
     }
 
-    /// Names the registers an application removed is taken out of, once.
+    /// Names the registers an application removed is taken out of, once, and
+    /// the directory whose remote points may be bound to it.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn told(&self, registers: &sts_registers::cascade::Registers) {
+    pub fn told(
+        &self,
+        registers: &sts_registers::cascade::Registers,
+        dir: &Arc<crate::admin_api::LiveDir>,
+    ) {
+        let dir = Arc::downgrade(dir);
         let roles = Arc::downgrade(&registers.roles);
         let applications = Arc::downgrade(&registers.applications);
         let audit = registers.audit.clone();
@@ -242,6 +248,12 @@ impl AuditedEffects {
                 forgetters: forgetters.clone(),
             }
             .application_gone(identifier, via);
+            if let Some(dir) = dir.upgrade() {
+                let audit = audit.as_ref();
+                crate::pep_ports::application_gone(
+                    &dir, audit, identifier, via,
+                );
+            }
         }));
         if filled.is_err() {
             tracing::debug!("the registers were named already");

@@ -70,6 +70,8 @@ mod browser_sso;
 mod certificates;
 mod claim_sets;
 mod client_registration;
+#[cfg(test)]
+mod decision_count_tests;
 mod devices;
 mod family;
 mod family_account;
@@ -93,6 +95,7 @@ mod family_ssf;
 mod family_tests;
 mod family_verifications;
 mod family_ws_trust;
+mod family_xacml;
 mod identity_funnel;
 mod issuance;
 mod key_certification;
@@ -108,6 +111,8 @@ mod minted_index_tests;
 mod oauth;
 mod outbound;
 mod own_rows;
+mod pep_nudge;
+mod pep_ports;
 mod person_editing;
 mod person_rules;
 #[cfg(test)]

@@ -697,6 +697,55 @@ impl Saml {
         }
     }
 
+    /// `pepProxyResponseAsync()`: a Response a remote enforcement point's
+    /// proxy posts for a person it signed in, and when its assertion ends.
+    /// Whether one may be issued is the caller's to ask first. An `Err` says
+    /// why there is none.
+    #[tracing::instrument(level = "debug", skip(self, session))]
+    pub(crate) fn proxied_response(
+        &self,
+        base: &str,
+        session: &Json,
+        sp: &str,
+        acs: &str,
+    ) -> Result<(String, String), String> {
+        let to = To {
+            sp: sp.to_string(),
+            idp: crate::saml::issuer_of(&self.deps().settings, base),
+            acs: acs.to_string(),
+            binding: String::new(),
+            relay_state: String::new(),
+            in_response_to: String::new(),
+        };
+        let unsigned = |failure: SigningFailure| {
+            format!(
+                "the {} could not be signed, so none was built",
+                failure.what
+            )
+        };
+        let built = self
+            .assertion_for(session, &Asked::default(), &to)
+            .map_err(unsigned)?;
+        let ends = built
+            .split_once("NotOnOrAfter=\"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(at, _)| at.to_string())
+            .unwrap_or_default();
+        let sealed = self.seal_assertion(sp, built).map_err(|why| {
+            format!(
+                "the assertion for \"{sp}\" is configured to be encrypted \
+                 and could not be ({why})"
+            )
+        })?;
+        let done = Status {
+            code: status("Success"),
+            sub: "",
+            message: String::new(),
+        };
+        let xml = self.response(&to, &done, sealed).map_err(unsigned)?;
+        Ok((xml, ends))
+    }
+
     fn issued(
         &self,
         visit: &Visit,

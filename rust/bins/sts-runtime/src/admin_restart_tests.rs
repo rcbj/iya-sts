@@ -41,7 +41,7 @@ const KINDS: [(&str, bool); 4] = [
 ];
 
 #[derive(Clone, Copy)]
-enum Engine {
+pub(crate) enum Engine {
     Postgres,
     Mariadb,
 }
@@ -87,13 +87,14 @@ async fn connect(url: &str) -> Client {
 }
 
 /// One database of a test's own.
-struct Database {
+pub(crate) struct Database {
     engine: Engine,
-    url: String,
+    pub(crate) url: String,
 }
 
 impl Database {
-    async fn new(engine: Engine) -> Option<Database> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn new(engine: Engine) -> Option<Database> {
         let from = engine.given().address()?;
         let (server, template) = from.rsplit_once('/').unwrap();
         let run = sts_crypto::random::random_uuid().unwrap();

@@ -271,6 +271,44 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetXacmlEditor
         | Operation::GetXacmlDecision
         | Operation::GetXacmlMonitor
+        | Operation::GetDirectoryPeps
+        | Operation::GetXacmlPeps
+        | Operation::DisableXacmlPep
+        | Operation::EnableXacmlPep
+        | Operation::ForgetXacmlPep
+        | Operation::IssueXacmlPepCertificate
+        | Operation::ReportPepDecisions
+        | Operation::GetXacmlPepClusters
+        | Operation::SyncXacmlPep
+        | Operation::IssueXacmlPepCredential
+        | Operation::SetXacmlPepProxy
+        | Operation::ClearXacmlPepProxy
+        | Operation::SetXacmlPepRouteIdentity
+        | Operation::SetXacmlPepSettings
+        | Operation::ClearXacmlPepSettings
+        | Operation::SetXacmlPepApplication
+        | Operation::ClearXacmlPepApplication
+        | Operation::SetXacmlPepListener
+        | Operation::SetXacmlPepEnvironmentTuning
+        | Operation::RemoveXacmlPepListener
+        | Operation::RenewXacmlPepListenerCertificate
+        | Operation::SetXacmlPepRoute
+        | Operation::RemoveXacmlPepRoute
+        | Operation::SetXacmlPepRouteApplication
+        | Operation::SetXacmlPepRouteAuthorization
+        | Operation::GenerateXacmlPepRoutePolicy
+        | Operation::CreateXacmlPepCluster
+        | Operation::DeleteXacmlPepCluster
+        | Operation::AddXacmlPepClusterMember
+        | Operation::RemoveXacmlPepClusterMember
+        | Operation::SetXacmlPepClusterMember
+        | Operation::SetXacmlPepClusterProxy
+        | Operation::SetXacmlPepClusterSettings
+        | Operation::SetXacmlPepClusterRoute
+        | Operation::RemoveXacmlPepClusterRoute
+        | Operation::GenerateXacmlPepClusterRoutePolicy
+        | Operation::SetXacmlPepClusterListener
+        | Operation::RemoveXacmlPepClusterListener
         | Operation::CreateXacmlPolicy
         | Operation::ImportXacmlAlfa
         | Operation::EnableXacmlPolicy
