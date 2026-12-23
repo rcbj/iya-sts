@@ -496,6 +496,7 @@ async function presentation(t, ctx) {
     delegator: ctx.ownerDn,
     delegate: ctx.agentDn,
     sponsor: ctx.carolDn,
+    operations: ['read'],
     scopes: ['payroll.read'],
     heldScopes: ['payroll.read'],
     audiences: ['https://payroll.example/api'],

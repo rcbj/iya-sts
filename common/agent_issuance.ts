@@ -47,6 +47,8 @@ interface Wanted extends Asking {
   audiences?: string[];
   resources?: string[];
   operations?: string[];
+  // Addresses, whichever of a delegation's two lists has them.
+  targets?: string[];
   // A session the presented token was issued in, used when none is named.
   priorSessionId?: string;
   // The door settles an approval next, where the delegation asks for one.
@@ -75,7 +77,7 @@ const { ACTION } = verdicts;
 
 const LISTS: ReadonlyArray<[keyof Question, string]> = Object.freeze([
   ['scope', 'scopes'], ['audience', 'audiences'], ['resource', 'resources'],
-  ['operation', 'operations']] as Array<[keyof Question, string]>);
+  ['operation', 'operations'], ['target', 'targets']] as Array<[keyof Question, string]>);
 
 /**
  * Asks the policies on behalf of the doors that issue to an agent.
@@ -194,7 +196,7 @@ class AgentIssuance {
    * Decides one issuance, and opens its session.
    *
    * @param wanted - the agent, the delegation and what is asked for
-   * @returns `{ ok: true }` with the four lists, `sessionId`, `risk` and
+   * @returns `{ ok: true }` with the lists of what is kept, `sessionId`, `risk` and
    *   `approvalKind`, or a refusal marked with its code
    */
   issue(wanted: Wanted): Json {
@@ -231,7 +233,8 @@ class AgentIssuance {
         (verdict.refused as Json).reason === 'uncovered' ? EMPTY : undefined);
     }
     const audience = String(wanted.audience ||
-      AgentIssuance.values(verdict.kept, 'audience')[0] || '');
+      AgentIssuance.values(verdict.kept, 'audience')[0] ||
+      AgentIssuance.values(verdict.kept, 'target')[0] || '');
     const session = this.deps.sessions().resolve({ agentId: wanted.agentId,
       delegationId: wanted.relationshipId, audience: audience,
       named: wanted.sessionId, prior: wanted.priorSessionId });
@@ -257,7 +260,8 @@ class AgentIssuance {
    * holds, sponsor and risk do, and the realm's policy.
    *
    * @param wanted - the agent, its client, the grant and what is asked for
-   * @returns `{ ok: true }` with `scopes` and `audiences`, or a refusal
+   * @returns `{ ok: true }` with `scopes`, `audiences` and `targets`, or a
+   *   refusal
    */
   issueItself(wanted: Wanted): Json {
     const { log } = this.deps;
@@ -273,7 +277,8 @@ class AgentIssuance {
     this.record(about, verdict, ACTION.ISSUE, '');
     const out = verdict.ok ? { ok: true,
       scopes: AgentIssuance.values(verdict.kept, 'scope'),
-      audiences: AgentIssuance.values(verdict.kept, 'audience') }
+      audiences: AgentIssuance.values(verdict.kept, 'audience'),
+      targets: AgentIssuance.values(verdict.kept, 'target') }
       : this.deps.verdicts.refusal(verdict);
     log.debug("Leaving AgentIssuance.issueItself(). " + verdict.ok);
     return out;
@@ -293,7 +298,7 @@ class AgentIssuance {
     const about = this.deps.question.gather(wanted);
     const approved = wanted.approval;
     const questions = AgentIssuance.questions({ scopes: wanted.scopes,
-      audiences: wanted.audiences, resources: [], operations: [] });
+      audiences: wanted.audiences, targets: wanted.targets });
     if (approved) {
       questions.push({ operation: approved.operation,
                        resource: approved.resource });

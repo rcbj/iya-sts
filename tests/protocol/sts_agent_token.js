@@ -569,7 +569,8 @@ async function whoIsAnAgent() {
     return kit.call('POST', BASE + '/admin-api/agent-delegations/grant', {
       delegator: world.alice, delegate: impostor, sponsor: world.alice,
       expiresAt: '2099-01-01T00:00:00Z', scopes: [READ],
-      heldScopes: [READ], audiences: [AUDIENCE], resources: [AUDIENCE] });
+      heldScopes: [READ], audiences: [AUDIENCE], resources: [AUDIENCE],
+      operations: ['read'] });
   }, function (r) {
     return r.status === HttpStatus.BAD_REQUEST && r.json.ok === false;
   });
@@ -858,7 +859,7 @@ async function heldNow() {
   const grant = { delegator: world.alice, delegate: agent.urn,
     sponsor: world.alice, expiresAt: '2099-01-01T00:00:00Z',
     scopes: [READ, PAY], audiences: [AUDIENCE, VAULT_API],
-    resources: [AUDIENCE, VAULT_API] };
+    resources: [AUDIENCE, VAULT_API], operations: ['read'] };
   await kit.refusedAs(BASE, 'STS-AGENT-0416', function () {
     return kit.call('POST', BASE + '/admin-api/agent-delegations/grant',
       Object.assign({}, grant, { scopes: [READ] }));
@@ -948,7 +949,8 @@ async function heldNow() {
       assert.deepStrictEqual(read.json.relationship.audiences,
         grant.audiences);
       assert.deepStrictEqual(read.json.passesOn, { scopes: [READ],
-        operations: [], audiences: [AUDIENCE], resources: [AUDIENCE] });
+        operations: ['read'], audiences: [AUDIENCE],
+        resources: [AUDIENCE] });
     });
   await member(true, KEEPER);
   const back = await ask(READ, VAULT_API);

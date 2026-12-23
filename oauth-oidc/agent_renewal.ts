@@ -55,6 +55,14 @@ const UNDELEGATED = 'This client is an agent\'s own. It may act for a ' +
 const OUTSIDE = 'The delegation this token was issued on no longer covers ' +
   'its renewal.';
 
+/** What is left of a presented token; no code when it is good. */
+interface Use {
+  code: string;
+  scope: string;
+  scopes: string[];
+  targets: string[];
+}
+
 /**
  * Decides whether an agent's credential may be renewed, and what is left of
  * one it presents.
@@ -141,9 +149,9 @@ class AgentRenewal {
    *
    * @param claims - the verified token's claims, or a GNAP token's record:
    *   `relationshipId`, `sessionId`, `sts_agent`, `scope`, `aud`, `access`
-   * @returns the code of the refusal or '', and the scopes that are left
+   * @returns the code of the refusal or '', and what is left
    */
-  static use(claims: Json): { code: string, scope: string } {
+  static use(claims: Json): Use {
     log.debug("Entering AgentRenewal.use().");
     const body = claims || {};
     const relationshipId = String(body.relationshipId || '');
@@ -151,17 +159,20 @@ class AgentRenewal {
     const carried = String(body.scope || '');
     if (!relationshipId && !body.sessionId && !agentId) {
       log.debug("Leaving AgentRenewal.use(). Not an agent's.");
-      return { code: '', scope: carried };
+      return { code: '', scope: carried, scopes: [], targets: [] };
     }
-    const scopes = carried.split(/\s+/).filter(Boolean);
+    const rights = AgentRenewal.rights(body.access);
+    const scopes = carried.split(/\s+/).filter(Boolean)
+      .concat(rights.scopes);
     const verdicts = require('../common/agent_issuance');
-    let out = { code: 'STS-AGENT-0395', scope: '' };
+    let out: Use = { code: 'STS-AGENT-0395', scope: '', scopes: [],
+                     targets: [] };
     try {
       const audiences = [].concat(body.aud || []).map(String);
       const names = AgentRenewal.identifiers(scopes, audiences);
-      const targets = audiences.concat(...[].concat(body.access || [])
-        .map((right: Json): string[] => (right && right.locations) || []))
-        .map(String);
+      // A GNAP token's `aud` is its resource servers' names, and what a
+      // delegation lists is where its rights are.
+      const targets = rights.targets.length ? rights.targets : audiences;
       const got = verdicts.mayUse({ agentId: agentId,
         relationshipId: relationshipId,
         sessionId: String(body.sessionId || ''), door: 'use',
@@ -176,15 +187,45 @@ class AgentRenewal {
         one.question.scope === undefined ? !left('target').length
           : !left('scope').length)[0];
       const kept = left('scope');
-      out = !got.ok || lost
-        ? { code: String((lost || got.refused).code), scope: '' }
-        : { code: '', scope: scopes.filter((one, i) =>
-          kept.indexOf(one) >= 0 || kept.indexOf(names[i]) >= 0).join(' ') };
+      if (!got.ok || lost) {
+        out.code = String((lost || got.refused).code);
+      } else {
+        const still = scopes.filter((one, i) =>
+          kept.indexOf(one) >= 0 || kept.indexOf(names[i]) >= 0);
+        out = { code: '', scope: still.join(' '), scopes: still,
+                targets: left('target') };
+      }
     } catch (e) {
       log.debug("Caught in AgentRenewal.use(): " +
         ((e && (e as Error).message) || e));
     }
     log.debug("Leaving AgentRenewal.use(). " + (out.code || 'Good.'));
+    return out;
+  }
+
+  /**
+   * What GNAP access rights carry, as a delegation lists it. An action is a
+   * scope, a right that is a reference string is one too, and a location is
+   * an address. The transaction a person approved is neither.
+   *
+   * @param access - the rights
+   * @returns the scopes and the addresses, each once
+   */
+  static rights(access: unknown): { scopes: string[], targets: string[] } {
+    log.debug("Entering AgentRenewal.rights().");
+    const type = require('../common/applications').AGENT_DETAILS_TYPE;
+    const list: Json[] = (Array.isArray(access) ? access : [])
+      .filter((right) => !right || right.type !== type);
+    const every = function (read: (right: Json) => unknown): string[] {
+      return [...new Set([].concat(...list.map((right) =>
+        [].concat(read(right) || []))).map(String).filter(Boolean))];
+    };
+    const out = {
+      scopes: every((right) => typeof right === 'string' ? right
+        : right && right.actions),
+      targets: every((right) => right && right.locations)
+    };
+    log.debug("Leaving AgentRenewal.rights().");
     return out;
   }
 

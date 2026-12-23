@@ -8,8 +8,8 @@
 // ===========================================================================
 // ONE PROJECTION FOR THREE DOORS (#3028, section 9), in process.
 //
-// The real adapter, calling the real projection. Not a stub and not a
-// scan of its source. The four situations differ by subject, actor and
+// The real adapter, calling the real projection and the real boundary
+// policy, over delegations written here (`tools/agent_facts_kit.js`). The four situations differ by subject, actor and
 // relationship. A client id is not an agent id. The same agent, session
 // and audience are allowed or refused the same way through RFC 8693,
 // GNAP and WS-Trust. The act chain is not authority. A human token is
@@ -20,14 +20,13 @@
 
 delete process.env.CONFIG_FILE;
 
-const exchange = require('../oauth-oidc/agent_exchange');
+const exchange = require('./tools/agent_facts_kit').exchange();
 const errorCodes = require('../common/error_codes');
 
 const log = require('bunyan').createLogger({ name: 'agent_exchange',
   level: process.env.LOG_LEVEL || 'info' });
 
 const NO_RELATIONSHIP = 'Name the relationship.';
-const NOT_ACTIVE = 'The relationship is not active.';
 const EMPTY = 'The intersection of the request and the relationship ' +
   'is empty.';
 const NAME_AGENT = 'Name the agent.';
@@ -39,8 +38,8 @@ const WRONG_AUDIENCE =
   'That audience is not the audience of this exchange.';
 const ACT = 'The act chain is not the grant.';
 const HUMAN = 'A human token is not accepted at the tool.';
-const ON_BEHALF = 'OnBehalfOf requires impersonation.';
-const SCOPE = 'The requested scope is outside the relationship.';
+const ON_BEHALF = 'The delegation does not allow impersonation.';
+const REFUSED = 'The agent may not do this now.';
 const NO_REL = 'STS-AGENT-0105';
 const NO_HIT = 'STS-AGENT-0106';
 const BAD_AGENT = 'STS-AGENT-0107';
@@ -49,7 +48,8 @@ const BAD_AUDIENCE = 'STS-AGENT-0109';
 const BAD_ACT = 'STS-AGENT-0110';
 const BAD_HUMAN = 'STS-AGENT-0111';
 const BAD_BEHALF = 'STS-AGENT-0112';
-const BAD_SCOPE = 'STS-AGENT-0113';
+const ENDED = 'STS-AGENT-0077';
+const HOST = 'host-1';
 const NO_HOST = 'STS-AGENT-0215';
 const NAME_HOST = 'Name the agent host.';
 const FUTURE = '2099-01-01T00:00:00Z';
@@ -741,23 +741,22 @@ function behalf(t) {
 function workload(t) {
   log.debug('Entering workload().');
   t.log.info('=== 7. the workload grant is the intersection ===');
-  const write = exchange.evaluate({
-    relationship: relation({ id: 'rel-w', scopes: ['read'] }),
-    requestedScope: 'write'
-  });
-  const wider = exchange.evaluate({
-    relationship: relation({ id: 'rel-wider', scopes: ['read'] }),
-    requestedScope: 'read write'
-  });
-  const kept = exchange.evaluate({
-    relationship: relation({
-      id: 'rel-kept',
-      scopes: ['read', 'write']
-    }),
-    requestedScope: 'read'
-  });
-  const missing = exchange.evaluate({ requestedScope: 'read' });
-  expect(t, write, BAD_SCOPE, SCOPE,
+  const ask = function (id, held, scope, over) {
+    return exchange.evaluate(Object.assign({
+      protocol: 'wag',
+      clientId: 'agent-client',
+      agentId: AGENT,
+      subject: AGENT,
+      audience: AUDIENCE,
+      scope: scope,
+      relationship: relation({ id: id, scopes: held })
+    }, over || {}), HOST);
+  };
+  const write = ask('rel-w', ['read'], 'write');
+  const wider = ask('rel-wider', ['read'], 'read write');
+  const kept = ask('rel-kept', ['read', 'write'], 'read');
+  const missing = ask('', [], 'read', { relationship: undefined });
+  expect(t, write, NO_HIT, EMPTY,
     '7a. write on a relationship of read is refused');
   t.check(JSON.stringify(write).indexOf('write') < 0 &&
     JSON.stringify(write).indexOf('read') < 0,
@@ -766,29 +765,15 @@ function workload(t) {
     JSON.stringify(write));
   issued(t, wider, 'read',
     '7c. a wider request issues the intersection');
-  t.check(wider.scopes.indexOf('write') < 0 &&
-    kept.ok === true && kept.scopes.join(',') === 'read' &&
-    kept.scopes.indexOf('write') < 0,
+  t.check(wider.scopes && wider.scopes.indexOf('write') < 0 &&
+    kept.ok === true && kept.scopes.join(',') === 'read',
     '7d. the relationship\'s other scopes are not issued',
     JSON.stringify([wider, kept]));
   expect(t, missing, NO_REL, NO_RELATIONSHIP,
     '7e. a workload grant without a relationship is refused');
-  const client = exchange.evaluate({
-    clientId: 'c',
-    agentId: 'c',
-    requestedScope: 'read',
-    relationship: relation({ id: 'rel-wc', scopes: ['read'] })
-  });
-  expect(t, client, BAD_AGENT, NAME_AGENT,
-    '7f. a client id is not granted the workload scope');
-  const clientWrite = exchange.evaluate({
-    clientId: 'c',
-    agentId: 'c',
-    requestedScope: 'write',
-    relationship: relation({ id: 'rel-wc2', scopes: ['read'] })
-  });
-  expect(t, clientWrite, BAD_SCOPE, SCOPE,
-    '7f. a scope outside the relationship is still that refusal');
+  expect(t, ask('rel-wc', ['read'], 'read', { clientId: 'c', agentId: 'c',
+    subject: PERSON }), BAD_AGENT, NAME_AGENT,
+  '7f. a client id is not granted the workload scope');
   const bound = exchange.evaluate({
     protocol: 'wag',
     clientId: 'agent-client',
@@ -796,7 +781,7 @@ function workload(t) {
     subject: AGENT,
     sessionId: 's-wag',
     audience: AUDIENCE,
-    requestedScope: 'read write',
+    scope: 'read write',
     relationship: relation({ id: 'rel-wag', scopes: ['read'] }),
     exchangeId: 'ax-wag'
   });
@@ -873,8 +858,8 @@ function subjectForm(t) {
     relationship: relation({ id: 'rel-idle', status: 'revoked' }),
     exchangeId: 'ax-idle'
   });
-  expect(t, idle, NO_REL, NOT_ACTIVE,
-    '8e. a relationship that is not active is refused');
+  expect(t, idle, ENDED, REFUSED,
+    '8e. a relationship that is revoked is refused');
   const byDn = exchange.evaluate({
     clientId: 'agent-client',
     agentId: AGENT_DN,

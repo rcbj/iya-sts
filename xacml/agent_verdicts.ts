@@ -125,6 +125,7 @@ const CODES: Record<string, Record<string, string>> = Object.freeze({
   'named': { default: 'STS-AGENT-0076',
     act: 'STS-AGENT-0439' },
   'approval-unknown': { default: 'STS-AGENT-0073' },
+  'no-operations': { default: 'STS-AGENT-0420', use: 'STS-AGENT-0420' },
   'widened': { default: 'STS-AGENT-0073',
     act: 'STS-AGENT-0439' },
   'standing': { default: 'STS-AGENT-0331',
@@ -402,6 +403,8 @@ class AgentVerdicts {
         TYPE.DATETIME);
     env(FACT.LINK_DEPTH, chain.map((one) => one.depth), TYPE.INTEGER);
     env(FACT.LINK_APPROVAL, chain.map((one) => one.approval));
+    env(FACT.LISTS_OPERATIONS, chain.filter((one) =>
+      one.operationsListed === true).map((one) => one.id));
     env(FACT.PARTY, facts.parties);
     env(FACT.STANDING, facts.standing);
     env(FACT.DELEGATOR, [chain[0].from]);

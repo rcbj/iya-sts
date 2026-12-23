@@ -99,7 +99,13 @@ approval page of its own GNAP request, and what they do approve is issued on
 their delegation, or not at all. [WS-Trust](ws-trust.md)'s `ActAs` follows the
 same rule. `OnBehalfOf` hides the actor, so it is refused for an agent.
 
-A delegation that requires an approval can be used by a token exchange only.
+In GNAP, each `action` of an access right, and a right written as a string, is
+compared with the delegation's `scopes`, and each of its `locations` with its
+`audiences` and `resources`. A right is granted only when all of them are
+passed on. A delegation does not limit `type`, `identifier`, `datatypes` or
+`privileges`.
+
+A delegation that requires an approval cannot be used by WS-Trust.
 
 ## What the token says
 

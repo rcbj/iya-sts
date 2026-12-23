@@ -14,7 +14,7 @@
 // shows here as the one that goes on issuing.
 //
 // 1. The doors are open to begin with: an exchange, a refresh, client
-//    credentials, introspection and UserInfo.
+//    credentials, introspection, UserInfo and WS-Trust.
 // 2. ONLY THE POLICY CHANGES. Each refuses, and each works again once the
 //    policy is put back.
 // 3. A restriction hold stops a live token while it is in force, and the
@@ -23,7 +23,10 @@
 //    the client that asks.
 // 5. The token says which operations it is good for, and an operation the
 //    policy denies is not among them.
-// 6. An ordinary client is asked nothing.
+// 6. An ordinary client is asked nothing: it is served while the policy
+//    denies every agent.
+// 7. A delegation that lists no operation is issued no token, by an exchange
+//    or by WS-Trust, though everything else about it is in order.
 //
 // `local: true`. The realm is left standing; its agents are terminated.
 // ===========================================================================
@@ -32,7 +35,9 @@ const assert = require('assert');
 const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const worlds = require('./agent_exchange_kit.js');
+const registry = require('./sts_applications.js');
 const chain = require('./token_exchange_chain_kit.js');
+const soap = require('./wstrust_chain_kit.js');
 
 let appconfig;
 let appconfigProblem = null;
@@ -57,6 +62,8 @@ const BASE = ROOT + '/realm/' + REALM;
 const POLICY = 'agent-authorization';
 const DENIED = 'STS-AGENT-0122';
 const HELD = 'STS-AGENT-0223';
+const NO_OPERATIONS = 'STS-AGENT-0420';
+const BOTH = worlds.SCOPE + ' openid';
 
 const job = kit.counter(log);
 
@@ -82,7 +89,7 @@ async function active(token) {
 
 // The doors of one agent that has a token and a refresh token, each as
 // `[name, () => whether it answered]`.
-function doorsOf(w, agent, held) {
+function doorsOf(w, agent, held, trust) {
   log.debug('Entering doorsOf().');
   const out = [
     ['an exchange', async function () {
@@ -94,8 +101,20 @@ function doorsOf(w, agent, held) {
         { grant_type: 'client_credentials' }));
     }],
     ['introspection', async function () {
-      return (await active(held)).active;
-    }]];
+      return (await active(held.access)).active;
+    }],
+    ['a refresh', async function () {
+      const r = await w.token(agent.client, { grant_type: 'refresh_token',
+        refresh_token: held.refresh });
+      held.refresh = r.json.refresh_token || held.refresh;
+      return worlds.issued(r);
+    }],
+    ['UserInfo', async function () {
+      const r = await kit.call('GET', BASE + '/oauth2/userinfo', undefined,
+        { Authorization: 'Bearer ' + held.access });
+      return r.status === HttpStatus.OK && !!r.json.sub;
+    }],
+    ['WS-Trust', trust]];
   log.debug('Leaving doorsOf().');
   return out;
 }
@@ -121,6 +140,15 @@ async function policyDecides(w, agent, doors) {
   await policy({ refuseRisk: 'LOW' });
   try {
     await every(doors, false, '2. a policy that denies stops every door');
+    const plain = await w.client('plain');
+    const served = await w.exchange(plain, await w.signIn());
+    const itself = await w.token(plain, { grant_type: 'client_credentials' });
+    const seen = await active(served.json.access_token || 'none');
+    job.check('6. and an ordinary client is served meanwhile', function () {
+      assert.ok(worlds.issued(served), served.text.slice(0, 400));
+      assert.ok(worlds.issued(itself), itself.text.slice(0, 400));
+      assert.strictEqual(seen.active, true, JSON.stringify(seen));
+    });
     await kit.refusedAs(BASE, DENIED, async function () {
       return w.exchange(agent.client, await w.signIn());
     }, function (r) {
@@ -135,8 +163,10 @@ async function policyDecides(w, agent, doors) {
   log.debug('Leaving policyDecides().');
 }
 
-async function holds(w, agent, doors) {
+async function holds(w, agent, all) {
   log.debug('Entering holds().');
+  // The WS-Trust agent is another person's; `sts_agent_wstrust.js` holds it.
+  const doors = all.filter((one) => one[0] !== 'WS-Trust');
   const first = await kit.hold(BASE, w.dn, agent.host);
   await every(doors, false, '3. a hold stops every door, a live token\'s ' +
     'use among them');
@@ -182,6 +212,72 @@ async function operations(w, agent) {
   log.debug('Leaving operations().');
 }
 
+// The WS-Trust chain's web application, as another client of the agent's:
+// a function that asks for its user in ActAs, and says whether it got one.
+async function trusted(w) {
+  log.debug('Entering trusted().');
+  const cast = soap.castFor('agy' + w.stamp, 'jwt');
+  await soap.provisionCast(BASE, cast, 'delegation',
+                           { applicationSecrets: true });
+  const tier = cast.webapp;
+  const target = soap.tierNamed(cast, tier.next);
+  await registry.ensurePerson(BASE, cast.user, cast.password);
+  const person = await kit.personDn(BASE, cast.user);
+  const agent = await kit.agent(BASE, cast.user, tier.identifier,
+                                'soap ' + w.stamp);
+  agent.host = (await kit.host(BASE, person, tier.identifier)).id;
+  const inner = (await soap.signIn(BASE, cast)).inner;
+  const ask = async function () {
+    const r = await fetch(BASE + '/sts', { method: 'POST',
+      headers: { 'Content-Type': 'application/soap+xml',
+                 Accept: 'application/soap+xml' },
+      body: soap.rstWith(soap.usernameToken(tier.identifier, tier.secret),
+        cast.tokenType, target.appliesTo, 'ActAs', inner) });
+    const text = await r.text();
+    return { status: r.status, json: {}, text: text,
+             given: /<wsse:BinarySecurityToken[^>]*>[^<]+</.test(text) };
+  };
+  const terms = { scopes: ['chain.read'], heldScopes: ['chain.read'],
+                  audiences: [target.appliesTo] };
+  log.debug('Leaving trusted().');
+  return { ask: ask, agent: agent, person: person, terms: terms };
+}
+
+async function noOperations(w, agent, doors, soapy) {
+  log.debug('Entering noOperations().');
+  await kit.admin(BASE, '/agent-delegations/revoke',
+                  { id: soapy.delegation });
+  const bare = await w.agent('bare', true);
+  const none = { operations: [] };
+  const made = async function (from, to, terms) {
+    const r = await kit.call('POST',
+      BASE + '/admin-api/agent-delegations/grant', Object.assign({
+        delegator: from, delegate: to, sponsor: from,
+        expiresAt: '2099-01-01T00:00:00Z', resources: terms.audiences },
+      terms, none));
+    // Refusing to make one is the same rule, held earlier.
+    return r.status === HttpStatus.OK;
+  };
+  const oauth = await made(w.dn, bare.urn, { scopes: [worlds.SCOPE],
+    heldScopes: [worlds.SCOPE], audiences: [w.audience] });
+  const trust = await made(soapy.person, soapy.agent.urn, soapy.terms);
+  await kit.refusedAs(BASE, oauth ? NO_OPERATIONS : 'STS-AGENT-0105',
+    async function () {
+      return w.exchange(bare.client, await w.signIn());
+    }, function (r) {
+      return !worlds.issued(r);
+    });
+  job.check('7. an exchange on a delegation that lists no operation gets ' +
+    'nothing', function () {});
+  await kit.refusedAs(BASE, trust ? NO_OPERATIONS : 'STS-AGENT-0105',
+    soapy.ask, function (r) {
+      return r.status >= HttpStatus.BAD_REQUEST && !r.given;
+    });
+  job.check('7. nor does WS-Trust', function () {});
+  await kit.admin(BASE, '/agents/terminate', { id: bare.id });
+  log.debug('Leaving noOperations().');
+}
+
 async function test() {
   log.debug('Entering test().');
   await kit.admin(ROOT, '/realms/create', { id: REALM,
@@ -193,17 +289,25 @@ async function test() {
     .json.hosts.filter(function (one) {
       return one.clientId === agent.client;
     })[0].id;
-  await kit.delegate(BASE, w.dn, agent.urn, w.dn, { scopes: [worlds.SCOPE],
-    heldScopes: [worlds.SCOPE], audiences: [w.audience],
-    operations: ['read', 'list'] });
-  const made = await w.exchange(agent.client, await w.signIn());
-  assert.ok(worlds.issued(made), made.text.slice(0, 400));
-  const doors = doorsOf(w, agent, made.json.access_token);
+  await kit.delegate(BASE, w.dn, agent.urn, w.dn, { scopes: [worlds.SCOPE,
+    'openid'], heldScopes: [worlds.SCOPE, 'openid'],
+    audiences: [w.audience], operations: ['read', 'list'] });
+  const made = await w.exchange(agent.client, await w.signIn(BOTH), {
+    scope: BOTH, requested_token_type: worlds.TYPE + 'refresh_token' });
+  assert.ok(worlds.issued(made) && made.json.refresh_token,
+            made.text.slice(0, 400));
+  const soapy = await trusted(w);
+  soapy.delegation = (await kit.delegate(BASE, soapy.person,
+    soapy.agent.urn, soapy.person, soapy.terms)).id;
+  const doors = doorsOf(w, agent, { access: made.json.access_token,
+    refresh: made.json.refresh_token }, async function () {
+    return (await soapy.ask()).given;
+  });
   await every(doors, true, '1. every door is open to begin with');
   const problems = [];
-  for (const part of [policyDecides, holds, operations]) {
+  for (const part of [policyDecides, holds, operations, noOperations]) {
     try {
-      await part(w, agent, doors);
+      await part(w, agent, doors, soapy);
     } catch (e) {
       log.debug('Caught in test(): ' + ((e && e.message) || e));
       problems.push(part.name + ': ' + String(e.message).slice(0, 400));
@@ -211,7 +315,8 @@ async function test() {
   }
   assert.deepStrictEqual(problems, [], problems.join('\n'));
   await kit.admin(BASE, '/agents/terminate', { id: agent.id });
-  assert.ok(job.checks >= 12, 'only ' + job.checks + ' checks ran');
+  await kit.admin(BASE, '/agents/terminate', { id: soapy.agent.id });
+  assert.ok(job.checks >= 15, 'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving test().');
 }
