@@ -1107,7 +1107,7 @@ Scope: `admin:read`.
 | Name | In | Type | Required | What it is |
 |---|---|---|---|---|
 | `q` | query | string |  | A serial, matched exactly, or a username for that person's tokens; empty for every token. |
-| `status` | query | one of empty, `active`, `lost` |  | `active` or `lost`; empty for both. |
+| `status` | query | one of empty, `active`, `lost`, `shared` |  | `active` or `lost`, or `shared` for the devices more than one person has a credential on (#3168); empty for every token. |
 | `page` | query | integer |  | Which page; a page past the end answers the last one. |
 | `per` | query | integer |  | Rows per page, 50 by default and at most 300. |
 | `DPoP` | header | string |  | RFC 9449: the proof of possession for a DPoP-bound access token, as `Authorization: DPoP <token>` requires. |
@@ -1182,6 +1182,7 @@ Scope: `admin:read`.
 | `tokens[].model` | string | yes |  |
 | `tokens[].registeredAt` | string | yes |  |
 | `tokens[].serial` | string | yes |  |
+| `tokens[].shared` | boolean | yes | Whether more than one person has a credential on it (#3168). In product mode, with `allowSharedDevices` off in the default passkey policy, such a device keeps working for them and takes no new holder. |
 | `tokens[].status` | string | yes | `active` or `lost`. |
 | `tokens[].unblockReason` | string | yes | The reason they gave, or empty. |
 | `tokens[].unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
@@ -1860,6 +1861,7 @@ Scope: `admin:write`.
 | `token.model` | string | yes |  |
 | `token.registeredAt` | string | yes |  |
 | `token.serial` | string | yes |  |
+| `token.shared` | boolean | yes | Whether more than one person has a credential on it (#3168). In product mode, with `allowSharedDevices` off in the default passkey policy, such a device keeps working for them and takes no new holder. |
 | `token.status` | string | yes | `active` or `lost`. |
 | `token.unblockReason` | string | yes | The reason they gave, or empty. |
 | `token.unblockedAt` | string | yes | When an administrator unblocked it, or empty. |
@@ -2465,6 +2467,7 @@ Scope: `admin:write`.
 | `token.model` | string | yes |  |
 | `token.registeredAt` | string | yes |  |
 | `token.serial` | string | yes |  |
+| `token.shared` | boolean | yes | Whether more than one person has a credential on it (#3168). In product mode, with `allowSharedDevices` off in the default passkey policy, such a device keeps working for them and takes no new holder. |
 | `token.status` | string | yes | `active` or `lost`. |
 | `token.unblockReason` | string | yes | The reason they gave, or empty. |
 | `token.unblockedAt` | string | yes | When an administrator unblocked it, or empty. |

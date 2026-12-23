@@ -14838,6 +14838,20 @@ One record per physical token (a YubiKey, a smart card) per realm, keyed by
 as `{ kind, ref }`. The file's header is the argument; what a maintainer of
 this directory has to know beside it:
 
+* **One person per device, in product (#3168)**: `sharedRefusal()` judges by
+  the credentials their holders still have (`stillHeld()`), never by the
+  record's `holder`. **Only a removed passkey leaves the record by itself**,
+  so each kind's retirer answers `holds(credential, username)`, and a new kind
+  owes one: without it a device of that kind can never be handed on. What
+  cannot be read counts as held, **and most readers answer a failed read as
+  "none"** (`keysOf()`, `enrolledOf()`), so `stillHeld()` first asks that the
+  holder can be found by name. A device handed on keeps the former keys as
+  `formerKeys`, which a loss report blocks. **A new
+  door that records a credential calls it through `underDevice()`**, which
+  holds the serial's claim until the write has committed, takes back what it
+  wrote when `DeviceBlocks.isRefusal()` says so, and asks `sharedRefusalFor()`
+  first where it issues something. `recordAttested()` asks again, so a door
+  that forgets is refused on one node and only the race is open.
 * **The #1955 review**: a certificate is filed by `sha256:<thumbprint>` with
   its serial beside it, and `certificateEvidence()` (the TLS doors, PKINIT,
   the sign-in snapshot, the SSH PIV match) answers only for the
@@ -14906,7 +14920,11 @@ this directory has to know beside it:
   (`blockOldLosses()`, the job `hardware-tokens.block-old-losses`): the cursor
   moves only once a page's blocks are committed, since they are in the global
   tier and it in the cell's, and each block carries its loss's own instant, so
-  a pass made again changes nothing an administrator has done since. A
+  a pass made again changes nothing an administrator has done since. **The
+  same job then lists the devices several people held, in a second pass with a
+  cursor of its own (`shared`, #3168)**: a build between #3161 and #3168 had
+  finished the first pass knowing no shared devices, so hanging the index on
+  that one would have left them out for good. A
   person's reports block at most twenty passkeys with no serial a year
   (`mayBlockSerialless()`), since anybody can make those in software; past
   that the passkey is only removed.

@@ -1379,6 +1379,14 @@
     "en": "52a07dbeabc876c9",
     "text": "AV SOM STANDARD. På ombeds webbläsaren att genomdriva raden ovan (enforceCredentialProtectionPolicy), och en registrering vars autentiserare rapporterar en lägre nivå än raden ovan begär avvisas; en nyckel som inte rapporterar något är på nivå 1. Kräver att raden ovan är satt till en annan nivå än none. Utelämnad vid en sparning behålls den inbyggda standarden."
   },
+  "passkey.FIELDS.allowSharedDevices.label": {
+    "en": "82b16396def93a42",
+    "text": "Tillåt att en hårdvaruenhet delas mellan personer"
+  },
+  "passkey.FIELDS.allowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "AV SOM STANDARD. I produktläge nekas alla andra i denna realm en säkerhetsnyckel eller ett smartkort som bär en persons autentiseringsuppgift (en passkey, ett certifikat, en SSH- eller OpenPGP-nyckel, en kodtoken). På: flera personer får registrera autentiseringsuppgifter på en enhet; anmäler en av dem den förlorad eller stulen tas allas bort. En enhet känns igen bara om dess attestering anger serienumret. Enheter som flera redan delar fortsätter att fungera och tar ingen ny person medan detta är av. Utvecklingsläget nekar ingen. Anges bara i standardprofilen, för hela realmen. Utelämnas det när profilen sparas behålls det sparade värdet."
+  },
   "passkey.SCHEMA.objectClasses.stsPasskeyPolicy.what": {
     "en": "44bab556bd6240cc",
     "text": "Den här tjänstens klass för en nyckelpolicy: hur nycklar beter sig i den här sfären. Posten namnges efter PROFILEN (`cn=default`)."
@@ -1494,6 +1502,10 @@
   "passkey.SCHEMA.attributes.stsPasskeyEnforceCredProtect.what": {
     "en": "52a07dbeabc876c9",
     "text": "AV SOM STANDARD. På ombeds webbläsaren att genomdriva raden ovan (enforceCredentialProtectionPolicy), och en registrering vars autentiserare rapporterar en lägre nivå än raden ovan begär avvisas; en nyckel som inte rapporterar något är på nivå 1. Kräver att raden ovan är satt till en annan nivå än none. Utelämnad vid en sparning behålls den inbyggda standarden."
+  },
+  "passkey.SCHEMA.attributes.stsPasskeyAllowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "AV SOM STANDARD. I produktläge nekas alla andra i denna realm en säkerhetsnyckel eller ett smartkort som bär en persons autentiseringsuppgift (en passkey, ett certifikat, en SSH- eller OpenPGP-nyckel, en kodtoken). På: flera personer får registrera autentiseringsuppgifter på en enhet; anmäler en av dem den förlorad eller stulen tas allas bort. En enhet känns igen bara om dess attestering anger serienumret. Enheter som flera redan delar fortsätter att fungera och tar ingen ny person medan detta är av. Utvecklingsläget nekar ingen. Anges bara i standardprofilen, för hela realmen. Utelämnas det när profilen sparas behålls det sparade värdet."
   },
   "passkey.SCHEMA.attributes.stsPasskeyPrecedence.what": {
     "en": "cd02467de702ad24",
@@ -1666,6 +1678,10 @@
   "passkey.sentences.adminEnrolment": {
     "en": "41023a55f549b1cd",
     "text": "en administratör får registrera en nyckel för en person, i administratörens egen webbläsare, verifierad som personens egen"
+  },
+  "passkey.sentences.allowSharedDevices": {
+    "en": "67cae1dc32b89668",
+    "text": "en hårdvaruenhet får bära flera personers autentiseringsuppgifter"
   },
   "passkey.sentences.clientRules": {
     "en": "1081afaa606e937a",

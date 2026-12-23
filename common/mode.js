@@ -2408,6 +2408,24 @@ function refusesWhileDeviceReportsUnheard() {
   return isProduct();
 }
 
+// Is a hardware device that holds one person's credential refused to anybody
+// else (#3168; rcbj, 2026-12-23)? Product says yes, unless the realm's
+// passkey policy allows sharing: one holder's loss report takes every
+// holder's credentials on the device. Development says no, so one test key
+// can be registered to several test people. `common/hardware_tokens.ts` asks
+// it.
+/**
+ * Tells whether a credential is refused on a hardware device that already
+ * holds another person's.
+ *
+ * @returns true in product mode
+ */
+function refusesSharedHardware() {
+  log.debug("Entering refusesSharedHardware().");
+  log.debug("Leaving refusesSharedHardware().");
+  return isProduct();
+}
+
 // May a password alone open a PASSWORD-ONLY DOOR for a person who holds, or
 // is required to hold, a second factor (#101, 2026-09-22)? An LDAP simple
 // bind, a WS-Security UsernameToken, SCIM and SSF HTTP Basic and EST Basic
@@ -5161,6 +5179,17 @@ const REQUIREMENTS = [
              'the others\' changes again (STS-HWTOKEN-0019). A list of ' +
              'blocked devices that cannot be read refuses in both modes.',
     where: 'common/device_blocks.ts' },
+  // 2026-12-23 (#3168).
+  { id: 'one-person-per-device',
+    what: 'A hardware device holds the credentials of one person',
+    development: 'Several people may register credentials on one security ' +
+                 'key or smart card.',
+    product: 'A device whose attestation names its serial is refused to a ' +
+             'second person while it holds somebody else\'s credential ' +
+             '(STS-HWTOKEN-0026), unless allowSharedDevices is on in the ' +
+             'realm\'s default passkey policy. A device several people held ' +
+             'before keeps working for them and takes no new holder.',
+    where: 'common/hardware_tokens.ts' },
   // 2026-10-06 (#257).
   { id: 'fresh-key-attestation',
     what: 'A TPM key attestation in a device certificate request must be ' +
@@ -5863,6 +5892,7 @@ module.exports = {
   acceptsUnattestedDeviceKeys: acceptsUnattestedDeviceKeys,
   refusesUncheckedAttestationRevocation: refusesUncheckedAttestationRevocation,
   refusesWhileDeviceReportsUnheard: refusesWhileDeviceReportsUnheard,
+  refusesSharedHardware: refusesSharedHardware,
   requiresFreshKeyAttestation: requiresFreshKeyAttestation,
   acceptsPasswordAloneFromSecondFactorAccounts:
     acceptsPasswordAloneFromSecondFactorAccounts,
