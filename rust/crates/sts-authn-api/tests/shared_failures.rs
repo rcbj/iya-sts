@@ -21,6 +21,7 @@ use sts_core::realm::{RealmRegistry, SettingsEnvironment};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::StoreHandles;
 use sts_core::settings::Settings;
+use sts_guards::databases::Database;
 use sts_store::model::StoredEntry;
 use sts_store::persistence::{MemoryDirectory, Persistence, StoreMode};
 use sts_store::postgres::PostgresDriver;
@@ -133,8 +134,7 @@ async fn guess(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_guess_at_one_node_waits_for_the_refusals_at_the_other() {
-    let Ok(url) = std::env::var("STS_TEST_DATABASE_URL") else {
-        eprintln!("STS_TEST_DATABASE_URL is not set: not checked");
+    let Some(url) = Database::Postgres.address() else {
         return;
     };
     // A name of this run's own: the window outlives the test.
@@ -179,8 +179,7 @@ async fn a_guess_at_one_node_waits_for_the_refusals_at_the_other() {
 /// proof that the screen asks for a token as it asks for an app.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn one_use_of_a_tokens_code_wins_over_two_nodes() {
-    let Ok(url) = std::env::var("STS_TEST_DATABASE_URL") else {
-        eprintln!("STS_TEST_DATABASE_URL is not set: not checked");
+    let Some(url) = Database::Postgres.address() else {
         return;
     };
     let now = sts_core::time::now_ms_f64() as i64;

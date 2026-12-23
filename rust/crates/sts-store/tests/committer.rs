@@ -420,6 +420,10 @@ async fn mariadb_a_value_it_can_never_hold() {
 /// The flush that meets such a value answers that something was lost; no
 /// later one does, not even one that walks the whole directory, until the
 /// value is another.
+///
+/// On one thread: from the first write to the wait for it nothing else runs,
+/// so the flush that a write starts by itself does not come in between and
+/// say it to nobody.
 async fn the_flush_says_it_once(engine: Engine) {
     let Some(url) = engine.url() else {
         return;
@@ -456,12 +460,12 @@ async fn the_flush_says_it_once(engine: Engine) {
     owner.clean().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[tokio::test]
 async fn postgres_a_flush_says_a_lost_value_once() {
     the_flush_says_it_once(Engine::Postgres).await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[tokio::test]
 async fn mariadb_a_flush_says_a_lost_value_once() {
     the_flush_says_it_once(Engine::Mariadb).await;
 }

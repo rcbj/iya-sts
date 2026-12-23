@@ -27,6 +27,7 @@ use sts_core::mode::Mode;
 use sts_core::realm::{RealmRegistry, SettingsEnvironment};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::settings::Settings;
+use sts_guards::databases::Database;
 use sts_store::persistence::{
     MemoryDirectory, Persistence, StoreMode, Through,
 };
@@ -95,8 +96,7 @@ async fn flush(n: &Node) {
 
 #[tokio::test]
 async fn the_postgres_store() {
-    let Ok(url) = std::env::var("STS_TEST_DATABASE_URL") else {
-        eprintln!("STS_TEST_DATABASE_URL is not set: the postgres driver is not checked");
+    let Some(url) = Database::Postgres.address() else {
         return;
     };
     // A clean store.
@@ -359,10 +359,7 @@ async fn raw_exec(url: &str, sql: &str) -> Result<u64, String> {
 /// first written — so both compute the same keyed digest.
 #[tokio::test]
 async fn data_keys_on_postgres() {
-    let Ok(url) = std::env::var("STS_TEST_DATABASE_URL") else {
-        eprintln!(
-            "STS_TEST_DATABASE_URL is not set: the data keys are not checked"
-        );
+    let Some(url) = Database::Postgres.address() else {
         return;
     };
     raw_exec(&url, "DELETE FROM sts_keys").await.unwrap();

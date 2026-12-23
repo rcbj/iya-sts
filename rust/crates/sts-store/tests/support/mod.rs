@@ -25,6 +25,7 @@ use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
 use sts_core::unit::Units;
+use sts_guards::databases::Database;
 use sts_store::mariadb::MariadbDriver;
 use sts_store::persistence::{
     MemoryDirectory, Persistence, StoreMode, Through,
@@ -49,15 +50,11 @@ pub enum Engine {
 
 impl Engine {
     pub fn url(self) -> Option<String> {
-        let name = match self {
-            Engine::Postgres => "STS_TEST_DATABASE_URL",
-            Engine::Mariadb => "STS_TEST_MARIADB_URL",
-        };
-        let url = std::env::var(name).ok();
-        if url.is_none() {
-            eprintln!("{name} is not set: {self:?} is not checked");
+        match self {
+            Engine::Postgres => Database::Postgres,
+            Engine::Mariadb => Database::Mariadb,
         }
-        url
+        .address()
     }
 
     pub fn driver(self, url: &str) -> Arc<dyn Driver> {

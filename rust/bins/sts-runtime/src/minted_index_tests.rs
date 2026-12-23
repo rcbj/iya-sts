@@ -162,12 +162,10 @@ fn a_token_is_filed_as_node_files_it() {
 async fn rust_writes_tokens_node_looks_up() {
     use sts_oauth::minted::IssuedUnder;
     let named = |name| std::env::var(name).ok();
-    let (Some(url), Some(dir)) =
-        (named("STS_TEST_DATABASE_URL"), named("STS_INTEROP_DIR"))
-    else {
-        eprintln!("STS_TEST_DATABASE_URL or STS_INTEROP_DIR unset: skipped");
+    let Some((url, dir)) = sts_guards::databases::interop() else {
         return;
     };
+    let dir = dir.to_str().unwrap().to_string();
     let kek = format!("{dir}/interop-kek.txt");
     let engine = if url.starts_with("postgres") {
         "postgres"

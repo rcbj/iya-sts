@@ -66,6 +66,8 @@ tracing.workspace = true
 tower = { version = "0.5", features = ["util"] }
 
 [dev-dependencies]
+# Where a test's database is (`sts_guards::databases`).
+sts-guards.workspace = true
 # The generated gRPC clients and the HTTP/2 under them, which drive SPIFFE's
 # listeners in the tests.
 sts-spiffe = { workspace = true, features = ["client"] }

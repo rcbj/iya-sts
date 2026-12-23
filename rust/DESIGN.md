@@ -970,6 +970,15 @@ for byte. Where a scheme is randomised, the test is cross-verification.
 this repository commits no key material (`tests/tools/crypto-vectors.js`
 writes them into a gitignored directory or `STS_CRYPTO_VECTORS`).
 
+**A test without its vectors or its database passes and checks nothing**, so
+that a crate can be tested on any machine. A run that is to prove something
+sets `STS_TEST_REQUIRE_VECTORS=1` (every file of Node's answers any test names
+is there: `sts-guards`, `test_inputs.rs`, so that crate is in the run) and
+`STS_TEST_REQUIRE_DATABASES=1` (a database test with no address fails:
+`sts_guards::databases`, the only reader of the addresses
+`STS_TEST_DATABASE_URL`, `STS_TEST_MARIADB_URL` and
+`STS_TEST_SSF_DATABASE_URL`).
+
 ## 7. Libraries
 
 | Need | Crate | Why this one |
