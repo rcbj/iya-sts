@@ -200,9 +200,9 @@ async function assertion(G, cast) {
   const person = await kit.personDn(G.base, cast.user);
   await kit.host(G.base, person, cast.webapp.identifier);
   // Asked on the page from here on.
-  await chain.provisionCast(G, cast, { webapp1: IMPERSONATES,
-    apigw1: DELEGATES },
-    { finish: G.h.FINISH });
+  await kit.admin(G.base, '/applications/set', { application:
+    cast.webapp.identifier, attribute: 'gnapSkipInteraction',
+    value: 'FALSE' });
   await kit.refusedAs(G.base, 'STS-AGENT-0105', async function () {
     try {
       const got = await ask();
