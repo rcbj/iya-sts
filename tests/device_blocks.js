@@ -376,6 +376,52 @@ function seedFile(kind, serial, secret) {
     data + '</Data></Key></KeyPackage></KeyContainer>';
 }
 
+// A SECOND TOKEN REFUSED AFTER IT WAS INSTALLED, as when it is reported lost
+// meanwhile: Ann has the one they had.
+async function checkOathPutBack(t, kind, number) {
+  log.debug("Entering checkOathPutBack().");
+  const held = function () {
+    log.debug("Entering held().");
+    log.debug("Leaving held().");
+    return JSON.stringify(kind === 'hotp' ? credentials.hotpOf(ANN)
+                                          : credentials.totpOf(ANN));
+  };
+  const loaded = await oath.importPskc({ pskc: seedFile(kind,
+    kind.toUpperCase() + 'B' + RUN, nodeCrypto.randomBytes(20)),
+    actor: ADMIN, via: 'test' });
+  const key = ((loaded.imported || [])[0] || {}).key;
+  const was = held();
+  const record = tokens.recordAttested;
+  let during = '';
+  let refused = null;
+  tokens.recordAttested = function () {
+    during = held();
+    return errorCodes.mark({ ok: false, status: 403, why: 'lost',
+                             errors: ['lost'] }, BLOCKED);
+  };
+  try {
+    refused = await oath.assign({ key: key, username: ANN, actor: ADMIN,
+                                  via: 'api' });
+  } finally {
+    tokens.recordAttested = record;
+  }
+  t.check(key && code(refused) === BLOCKED && was !== 'null' &&
+          during !== was && held() === was, number + 'l. A TOKEN REFUSED ' +
+          'AFTER IT WAS INSTALLED puts back the one it replaced',
+          JSON.stringify([key, code(refused), during !== was,
+                          held() === was]));
+  const other = await oath.assign({ key: key, username: BEN, actor: ADMIN,
+                                    via: 'api' });
+  t.check(other.ok, number + 'm. and it can be assigned later',
+          JSON.stringify(other.errors));
+  if (kind === 'hotp') {
+    credentials.removeHotp(BEN);
+  } else {
+    credentials.removeTotp(BEN);
+  }
+  log.debug("Leaving checkOathPutBack().");
+}
+
 async function checkOath(t, kind, number) {
   log.debug("Entering checkOath().");
   t.log.info('=== ' + number + '. ' + kind + ', a seed file of ours ===');
@@ -440,6 +486,9 @@ async function checkOath(t, kind, number) {
       { digits: 6 }));
     t.check(next.ok, number + 'k. and the next one signs in',
             JSON.stringify(next));
+  }
+  await checkOathPutBack(t, kind, number);
+  if (kind === 'hotp') {
     credentials.removeHotp(ANN);
   } else {
     credentials.removeTotp(ANN);
