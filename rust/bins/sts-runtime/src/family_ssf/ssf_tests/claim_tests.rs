@@ -454,8 +454,11 @@ async fn claimed_at_two_nodes(units: bool, at_once: bool) {
                       "kekFile": kek.to_str().unwrap() },
             "global": { "publicBaseUrl": "http://sts.example" },
             "adminApi": { "authRequired": false },
-            // The store keeps the realms of every run before this one.
+            // The store keeps the realms of every run before this one, and
+            // their entries: over the ceiling, a realm is made without its
+            // administrator.
             "realms": { "maxCount": 100_000 },
+            "ldap": { "maxEntries": 1_000_000 },
         })
     };
     let here = Service::start(more("one")).await;
