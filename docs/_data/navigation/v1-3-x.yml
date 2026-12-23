@@ -21,7 +21,7 @@
 - section: Start here
   items:
     - { title: Overview, url: / }
-    - { title: "Video: introducing iya-sts", url: /introduction-video.html }
+    - { title: "Video: introducing Iya-STS", url: /introduction-video.html }
     - { title: Getting started, url: /getting-started.html }
     - { title: Release notes, url: /release-notes/, root: true }
     - { title: Support policy, url: /support-policy.html }
