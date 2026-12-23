@@ -1313,6 +1313,7 @@ Raised from: common/pki.js, common/pki_authoring.ts, common/pki_revocation.js, c
 | `STS-PKI-0333` | A certificate authority key just made in the HSM could not be entered in the register of keys destroyed once superseded (#2354). The CA is built as usual; the pki.hsm-key-destroy job enters the key at its next run while a CA holds it, and one that no CA ever held stays in the token. | none — the CA is built |
 | `STS-PKI-0334` | The Certificate Workbench was asked to issue with a key algorithm its cryptographic approach does not offer — a classical key under Pure post-quantum or Composite, or a post-quantum one under Classical (#3091). Nothing was generated. | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
 | `STS-PKI-0335` | The Certificate Workbench was asked to sign a certificate with a signature algorithm its cryptographic approach does not allow — an RSA or ECDSA issuer under Pure post-quantum, for one (#3091). The sentence names the signatures the signing key can make under the approach, or says it can make none. | Console refusal banner; /admin-api HTTP 400 with {ok:false, errors} |
+| `STS-PKI-0336` | The truststores assigned to an outbound use case whose own CA replaces every other (the kubelet, the Kubernetes API server, the external AuthZEN PDP) hold no certificate, so the connection was refused rather than made over other anchors. | an internal reason; the attestation or the decision asked for is refused under its own code |
 
 ## STS-ENROLL
 
@@ -4299,6 +4300,7 @@ Raised from: spiffe/.
 | `STS-SPIFFE-0158` | A tpm_devid attestation was refused: the attestation key's public area lacks one of the object attributes an attestation key carries (sign, restricted, fixedTPM, fixedParent). | gRPC INVALID_ARGUMENT |
 | `STS-SPIFFE-0159` | A SPIFFE gRPC call changed the store and the commit of that change failed, so the call was answered UNAVAILABLE and what it changed was rolled back, for the client to retry (#1590). | gRPC UNAVAILABLE |
 | `STS-SPIFFE-0160` | In product mode, an X509-SVID presented to the SPIRE Server API or the Broker API is signed over SHA-224 or SHA3-224, a 224-bit hash this service does not rely on (#3070, ASVS 5.0.0 11.4.3). Development mode accepts it, and tls.acceptSha224ClientCertificates admits it (STS-TLS-0105). | gRPC PERMISSION_DENIED |
+| `STS-SPIFFE-0161` | A realm's SPIRE Server API or Broker API listener could not take a new certificate though the one it presents is past half its life. It keeps the old one and the job spiffe.listener-certificate tries again at its next run; once the old one expires every caller refuses the listener. | an error log line |
 
 ## STS-TLS
 

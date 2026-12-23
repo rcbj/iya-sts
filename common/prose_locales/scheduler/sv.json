@@ -855,6 +855,14 @@
     "en": "4f47ccc2e2ee9287",
     "text": "Roterar sfärens SPIFFE X.509-utfärdare när den har passerat halva sin livslängd och dess JWT-utfärdare när den är äldre än halva spiffe.caTtl; de gamla förblir publicerade (spiffe.retainedAuthorities)."
   },
+  "sched.jobs.spiffe.listener-certificate.title": {
+    "en": "2f32b9e212dbd3c6",
+    "text": "SPIFFE-lyssnarnas certifikat"
+  },
+  "sched.jobs.spiffe.listener-certificate.describe": {
+    "en": "768a61bdd893841c",
+    "text": "Ger varje sfärs lyssnare för SPIRE Server API och Broker API i den här processen ett nytt certifikat när det som visas har passerat halva sin livslängd, utan att stänga lyssnaren."
+  },
   "sched.jobs.spiffe.sigstore-tuf-refresh.title": {
     "en": "6111c578fd8cd145",
     "text": "Uppdatering av sigstore TUF"

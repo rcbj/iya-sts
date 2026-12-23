@@ -6757,6 +6757,13 @@ const CODES = [
       'make under the approach, or says it can make none.',
     spec: 'Console refusal banner; /admin-api HTTP 400 with {ok:false, ' +
       'errors}' },
+  { code: 'STS-PKI-0336',
+    summary: 'The truststores assigned to an outbound use case whose own ' +
+      'CA replaces every other (the kubelet, the Kubernetes API server, ' +
+      'the external AuthZEN PDP) hold no certificate, so the connection ' +
+      'was refused rather than made over other anchors.',
+    spec: 'an internal reason; the attestation or the decision asked for ' +
+      'is refused under its own code' },
   { code: 'STS-ENROLL-0001',
     summary: 'A certificate request named a profile that is not one of the nine issued over an enrollment protocol.',
     spec: 'the protocol\'s refusal: ACME malformed / badCSR, EST HTTP 400, SCEP failInfo badRequest' },
@@ -20555,6 +20562,13 @@ const CODES = [
       'Development mode accepts it, and tls.acceptSha224ClientCertificates ' +
       'admits it (STS-TLS-0105).',
     spec: 'gRPC PERMISSION_DENIED' },
+  { code: 'STS-SPIFFE-0161',
+    summary: 'A realm\'s SPIRE Server API or Broker API listener could not ' +
+      'take a new certificate though the one it presents is past half its ' +
+      'life. It keeps the old one and the job spiffe.listener-certificate ' +
+      'tries again at its next run; once the old one expires every caller ' +
+      'refuses the listener.',
+    spec: 'an error log line' },
   { code: 'STS-TLS-0001',
     summary: 'The service did not start: tls.minVersion, tls.ciphers, ' +
       'tls.groups or tls.signatureAlgorithms cannot build a TLS context.',
