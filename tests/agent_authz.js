@@ -228,7 +228,8 @@ function eachRule(t, d) {
   });
   t.equal(Object.keys(RULES).sort().join(), named.slice().sort().join(),
     '1. every rule of the boundary has a row here');
-  named.forEach(function (name) {
+  // By the rows and not by the policy: a rule that is gone is asked too.
+  Object.keys(RULES).forEach(function (name) {
     const row = RULES[name];
     const before = d.asked.length;
     refused(t, d.ask(row[0], row[1], row[3]), row[2], row[4] || name,
@@ -237,6 +238,25 @@ function eachRule(t, d) {
       'is not asked');
   });
   log.debug('Leaving eachRule().');
+}
+
+// What was approved is one thing, so a token without it is no token.
+function approvedWhole(t, d) {
+  log.debug('Entering approvedWhole().');
+  t.log.info('=== 1c. what was approved ===');
+  const ask = function (operation) {
+    return d.ask(A.ISSUE, function (f) {
+      f.approvalKind = 'ciba';
+      f.approval = 'approved';
+      f.approvedFor = { operation: operation, resource: API };
+    }, [{ scope: 'openid' }, { operation: operation, resource: API }]);
+  };
+  const yes = ask('read');
+  t.check(yes.ok === true && yes.kept.length === 2, '1c. an approved ' +
+    'operation the delegation covers is kept', JSON.stringify(yes));
+  refused(t, ask('shred'), '0106', 'uncovered',
+    '1c. one it does not cover leaves nothing, the scope included');
+  log.debug('Leaving approvedWhole().');
 }
 
 // An agent that acts for itself, which asks with client credentials.
@@ -344,6 +364,7 @@ function run(t) {
   const d = decider();
   eachRule(t, d);
   itself(t, d);
+  approvedWhole(t, d);
   values(t, d);
   needed(t, d);
   realm(t);
