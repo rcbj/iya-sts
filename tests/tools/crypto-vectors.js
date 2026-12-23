@@ -6746,6 +6746,12 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                      return require('./identity-verification-vectors.js')
                        .build(ROOT);
                    } },
+                 // Front-Channel Logout's fan-out (#444):
+                 // tests/tools/frontchannel-vectors.js.
+                 { file: 'frontchannel-node.json',
+                   build: function () {
+                     return require('./frontchannel-vectors.js').build(ROOT);
+                   } },
                  // The authorization server's core (#444, phase 5):
                  // tests/tools/oauth-vectors.js.
                  { file: 'oauth-node.json',

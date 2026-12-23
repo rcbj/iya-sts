@@ -286,6 +286,7 @@ impl FirstStart {
         }
         self.builder.dir.write_back();
         seeder.seed_account(&one.id);
+        seeder.remote_peps.everybody(&one.id, "startup");
         let done = self.password(&one.id)?;
         seeder.report_closed_console(&one.id);
         Ok(done)
@@ -560,3 +561,5 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "admin_restart_tests.rs"]
 mod restart_tests;
+#[cfg(test)]
+pub(crate) use restart_tests::{Database, Engine};

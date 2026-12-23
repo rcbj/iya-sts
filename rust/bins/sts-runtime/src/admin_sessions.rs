@@ -43,7 +43,8 @@ pub struct ConsoleSessions {
 }
 
 /// The rows could not be read: never answered as nobody signed in.
-fn unread(why: String) -> Answered {
+#[tracing::instrument(level = "debug")]
+pub(super) fn unread(why: String) -> Answered {
     Answered {
         status: 500,
         code: Some(codes::STS_AUTHN_0338),

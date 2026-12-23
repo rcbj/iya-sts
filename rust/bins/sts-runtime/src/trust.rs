@@ -64,7 +64,7 @@ mod clients;
 pub(crate) mod pin_sources;
 mod signers;
 
-pub(crate) use clients::{slot_holder, Identity};
+pub(crate) use clients::{common_name_of, slot_holder, Identity};
 pub(crate) use signers::{alone, hex_of, NamedBy, SignedBy, StoredOn, Unknown};
 
 use crate::outbound::{

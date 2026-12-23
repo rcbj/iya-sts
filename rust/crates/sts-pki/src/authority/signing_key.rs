@@ -121,6 +121,9 @@ pub struct SigningKeySpec {
     pub key_alg: Option<String>,
     /// `pki.leafLifetimeDays` where it is not above zero.
     pub days: i64,
+    /// The subject's own key, of `key_alg`, whose private half was never
+    /// here. A key pair is made where there is none.
+    pub public_key_pem: Option<String>,
 }
 
 /// A key pair issued, its private half in the caller's hands alone.
@@ -190,16 +193,23 @@ fn jws_alg_for(key: &KeyAlg, signature: &algorithms::SigAlg) -> Option<String> {
                 .as_str()
                 .map(str::to_string)
         }
-        (_, SigKind::Rsa { hash, pss }) => {
+        // An RSA key, whatever family of authority certified it: a digest of
+        // the signature's, where it has one.
+        (_, kind) => {
+            let (hash, family) = match kind {
+                SigKind::Rsa { hash, pss: true } => (Some(hash), "PS"),
+                SigKind::Rsa { hash, .. } | SigKind::Ec { hash } => {
+                    (Some(hash), "RS")
+                }
+                _ => (None, "RS"),
+            };
             let bits = match hash {
-                Hash::Sha512 => "512",
-                Hash::Sha384 => "384",
+                Some(Hash::Sha512) => "512",
+                Some(Hash::Sha384) => "384",
                 _ => "256",
             };
-            Some(format!("{}{}", if pss { "PS" } else { "RS" }, bits))
+            Some(format!("{family}{bits}"))
         }
-        // An RSA key certified by an authority of another family.
-        _ => Some("RS256".into()),
     }
 }
 
@@ -556,8 +566,10 @@ impl Authority {
                 format!("The certificate could not be issued: {why}"),
             )
         };
-        let (private_pem, public_pem) =
-            key.generate().map_err(|e| refused(e.to_string()))?;
+        let (private_pem, public_pem) = match &spec.public_key_pem {
+            Some(own) => (String::new(), own.clone()),
+            None => key.generate().map_err(|e| refused(e.to_string()))?,
+        };
         let common_name = if spec.common_name.is_empty() {
             &spec.identifier
         } else {

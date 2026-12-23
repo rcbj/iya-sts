@@ -21,11 +21,15 @@
 //! entity is ever resolved and no entity expansion can be used against the
 //! PDP.
 
+/// The namespace of the PIP's own elements, which XACML does not define.
+pub const NS_PIP: &str = "urn:sts:xacml:pip:1.0";
+
 mod reader;
 mod writer;
 
 pub use reader::{
-    parse_policy, parse_policy_unchecked, parse_request, parse_response,
-    read_request, ExpectedResponse, ExpectedResult, MAX_ELEMENT_DEPTH,
+    parse_pip_query, parse_policy, parse_policy_unchecked, parse_request,
+    parse_response, read_request, ExpectedResponse, ExpectedResult, PipProblem,
+    PipQuery, MAX_ELEMENT_DEPTH,
 };
 pub use writer::{escape, write_policy};

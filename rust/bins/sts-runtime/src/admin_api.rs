@@ -55,18 +55,25 @@ mod factors;
 mod fga;
 #[path = "admin_first_start.rs"]
 pub(crate) mod first_start;
+#[cfg(test)]
+pub(crate) use first_start::{Database, Engine};
 #[path = "admin_groups.rs"]
 pub(crate) mod groups;
 #[path = "admin_identity.rs"]
 pub mod identity;
 #[path = "admin_owners.rs"]
 pub(crate) mod owners;
+#[path = "admin_person_sessions.rs"]
+mod person_sessions;
 #[path = "admin_policies.rs"]
 mod policies;
 #[path = "admin_realm_seed.rs"]
 mod realm_seed;
+#[path = "admin_remote_peps.rs"]
+pub(crate) mod remote_peps;
 #[path = "admin_roles.rs"]
 pub(crate) mod roles;
+pub(crate) use roles::application_choices;
 #[path = "admin_service_accounts.rs"]
 mod service_accounts_views;
 #[path = "admin_sessions.rs"]
@@ -449,6 +456,7 @@ impl LiveDir {
         } else {
             self.copy.wrote(before, applied);
         }
+        // What follows a delete may come back to the tree.
         drop(tree);
         self.devices.follow_kept(owed);
         true
@@ -900,6 +908,7 @@ impl rp::RoleDirectory for RoleDir {
             dir: self.0.clone(),
             settings: self.1.clone(),
             audit: None,
+            remote_peps: None,
         };
         let made = writer.create_group(&wanted, options).value;
         if made.get("ok") == Some(&Json::Bool(true)) {
@@ -2485,6 +2494,16 @@ impl SetupPorts for Setup {
     fn application_software_statements(&self, row: &Json) -> Option<Json> {
         self.families.application_software_statements(row)
     }
+    fn application_points(&self, row: &Json) -> Option<Json> {
+        let identifier = row["identifier"].as_str()?;
+        self.views
+            .xacml
+            .of_application(identifier)
+            .inspect_err(|e| {
+                tracing::warn!("an application's points are not read: {}", e.0)
+            })
+            .ok()
+    }
     fn view(
         &self,
         asked: &sts_mgmt_api::families::Asked<'_>,
@@ -2834,13 +2853,15 @@ impl Registers {
                 keys.filter_map(|k| k.as_str().map(String::from)).collect(),
             )
         }));
-        // An application removed leaves no role that names it.
-        effects.told(&sts_registers::cascade::Registers {
+        // An application removed leaves no role and no remote point that names
+        // it.
+        let told = sts_registers::cascade::Registers {
             roles: roles.clone(),
             applications: apps.clone(),
             audit: Arc::new(LogAudit(parts.audit.clone())),
             forgetters: parts.forgetters.clone(),
-        });
+        };
+        effects.told(&told, &dir);
         Registers {
             forgetters: parts.forgetters.clone(),
             dir,
@@ -2949,10 +2970,29 @@ pub struct AdminStack {
     /// Written by this service's own Shared Signals receivers
     /// (`family_ssf`), and declared here.
     pub(crate) announcements: RealmMap<Json>,
+    /// What the console shares of the remote enforcement points with the
+    /// points' own doors (`family_xacml`).
+    pub(crate) points: Arc<crate::pep_ports::PepShared>,
     /// What a start finds missing.
     first: first_start::FirstStart,
     /// The roles and applications that name who is deleted or renamed.
     pub(crate) registers: sts_registers::cascade::Registers,
+}
+
+/// The remote PEPs' service accounts, over a directory of the registers.
+fn designator_over(
+    parts: &AdminParts,
+    dir: Arc<LiveDir>,
+) -> remote_peps::Designator {
+    remote_peps::Designator {
+        dir,
+        settings: parts.settings.clone(),
+        mode: parts.mode.clone(),
+        secrets: parts.persistence.cluster_secrets(),
+        credentials: parts.credentials.clone(),
+        logout: parts.logout.clone(),
+        audit: parts.audit.clone(),
+    }
 }
 
 /// The request with its body here in full, before it takes the turn: a
@@ -3029,7 +3069,12 @@ impl AdminStack {
         );
         let console_roles =
             Arc::new(roles::ConsoleRoles::new(&settings, &registers, &engines));
+        let families =
+            Arc::new(crate::admin_families::AdminFamilies::default());
+        let points =
+            crate::pep_ports::PepShared::declare(&parts, families.clone());
         let console_xacml = xacml::ConsoleXacml::new(
+            &points,
             &engines,
             &registers,
             &parts.registry,
@@ -3084,6 +3129,7 @@ impl AdminStack {
                 credentials: parts.credentials.clone(),
                 webauthn: parts.webauthn.clone(),
             });
+        let designator = Arc::new(designator_over(&parts, dir.clone()));
         let people = Arc::new(sts_registers::people::People::new(
             sts_registers::people::PeopleDeps {
                 people: Some(Arc::new(PersonWriter {
@@ -3095,6 +3141,7 @@ impl AdminStack {
                     dir: dir.clone(),
                     settings: settings.clone(),
                     audit: Some(parts.audit.clone()),
+                    remote_peps: Some(designator.clone()),
                 })),
                 credentials: credentials.clone(),
                 service_accounts: service_accounts.clone(),
@@ -3138,6 +3185,7 @@ impl AdminStack {
             secrets: parts.persistence.cluster_secrets(),
             audit: parts.audit.clone(),
             selected: parts.selected.clone(),
+            remote_peps: designator.clone(),
         });
         let registers = sts_registers::cascade::Registers {
             roles: roles.clone(),
@@ -3160,7 +3208,7 @@ impl AdminStack {
         parts.oauth.console_claim.install(bootstrap::Gating {
             permissions: live.permissions(reg_mode, parts.audit.clone()),
             seeder: bootstrap::Seeder {
-                dir: live.dir,
+                dir: live.dir.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
                 registry: parts.registry.clone(),
@@ -3169,12 +3217,11 @@ impl AdminStack {
                 secrets: parts.persistence.cluster_secrets(),
                 audit: parts.audit.clone(),
                 selected: parts.selected.clone(),
+                remote_peps: Arc::new(designator_over(&parts, live.dir)),
             },
             one: Mutex::default(),
             recorded: Arc::default(),
         });
-        let families =
-            Arc::new(crate::admin_families::AdminFamilies::default());
         families.set_apps(apps.clone());
         crate::trust::pin_sources::of_registers(
             &parts.trust.pins,
@@ -3353,6 +3400,7 @@ impl AdminStack {
             services,
             dir,
             families,
+            points,
             first,
             registers,
             serial: Arc::new(tokio::sync::Mutex::new(())),

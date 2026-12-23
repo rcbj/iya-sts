@@ -390,6 +390,24 @@ impl SamlStack {
             .unwrap_or_default()
     }
 
+    /// `listenerChainPem()`: what the main listener presents and is
+    /// verified against, empty until it is made.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn listener_pem(&self) -> String {
+        let Some((leaves, chain, root)) = self.back_channel.get().map(|f| f())
+        else {
+            return String::new();
+        };
+        let mut out: Vec<String> = Vec::new();
+        for pem in leaves.into_iter().chain(chain).chain(root) {
+            let pem = format!("{}\n", pem.trim());
+            if !out.contains(&pem) {
+                out.push(pem);
+            }
+        }
+        out.concat()
+    }
+
     /// `listenerKeys.keyDescriptors()`: one signing KeyDescriptor per
     /// certificate the back channel presents, on an HTTPS main port.
     fn back_channel_keys(&self) -> String {

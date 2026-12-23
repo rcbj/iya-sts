@@ -146,6 +146,7 @@ pub fn family_of(path: &str) -> &'static str {
         _ if under.starts_with("kerberos/claims/") => {
             return "kerberos-claims";
         }
+        "ldap/peps" => return "xacml",
         _ => {}
     }
     let page = under.strip_prefix("console/").unwrap_or("");
@@ -162,7 +163,7 @@ pub fn family_of(path: &str) -> &'static str {
         "scep" => "scep",
         "scim" => "scim",
         "gnap" => "gnap",
-        "xacml" => "xacml",
+        "xacml" | "pep-audit" => "xacml",
         // One family with four `:action` routes, told apart after the slash.
         "verifier-request" => "oid4vc/verifier-request",
         "verifications" => "oid4vc/verifications",

@@ -119,28 +119,14 @@ pub trait LogoutChannels: Send + Sync {
         String::new()
     }
     /// `frontchannel.enabled()`.
-    fn front_enabled(&self) -> bool {
-        false
-    }
+    fn front_enabled(&self) -> bool;
     /// `frontchannel.notificationsFor(session, issuer)`.
-    fn notifications_for(&self, _session: &Json, _issuer: &str) -> Vec<Json> {
-        Vec::new()
-    }
+    fn notifications_for(&self, session: &Json, issuer: &str) -> Vec<Json>;
     /// `frontchannel.render(notifications)`.
-    fn render_notifications(&self, _rows: &[Json]) -> String {
-        String::new()
-    }
+    fn render_notifications(&self, rows: &[Json]) -> String;
     /// `frontchannel.contentSecurityPolicyFor(notifications)`.
-    fn content_security_policy_for(&self, _rows: &[Json]) -> String {
-        String::new()
-    }
+    fn content_security_policy_for(&self, rows: &[Json]) -> String;
 }
-
-/// No relying party is notified: Node's answer for clients that
-/// registered no logout URI.
-pub struct NoChannels;
-
-impl LogoutChannels for NoChannels {}
 
 /// The endpoint.
 pub struct LogoutEndpoint {

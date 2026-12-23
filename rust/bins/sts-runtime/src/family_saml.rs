@@ -162,15 +162,14 @@ impl Served for Saml {
 impl Saml {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn families(
-        shared: Arc<Shared>,
+        saml: &Arc<Saml>,
         kerberos: Arc<KerberosFamily>,
     ) -> [Arc<dyn Family>; 4] {
-        let saml = Saml::over(shared);
         [
             Arc::new(SamlFamily(saml.clone())),
             saml11::Saml11::family(saml.clone()),
             crate::family_ws_federation::WsFederation::family(saml.clone()),
-            crate::family_ws_trust::WsTrust::family(saml, kerberos),
+            crate::family_ws_trust::WsTrust::family(saml.clone(), kerberos),
         ]
     }
 

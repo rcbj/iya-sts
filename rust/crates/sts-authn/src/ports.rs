@@ -32,6 +32,8 @@ pub struct Request {
     pub user_agent: String,
     /// The client address the audit log would record.
     pub address: String,
+    /// The `Secure-Session-Skipped` header (#743).
+    pub skipped: String,
     /// The sign-in form's `device_fp`, where it posted one (#62 P6).
     pub device_fp: String,
     /// The client certificate of the connection, for the device it may be
@@ -333,9 +335,17 @@ pub trait SessionObserver: Send + Sync {
 
 /// The device-bound session (#725, `authn/device_bound_sessions.ts`).
 pub trait DeviceBinding: Send + Sync {
-    fn offer(&self, response: &mut Response, session: &Value);
+    /// The answer sets this session's cookie: the binding (`dbsc`) to keep
+    /// on it, where it was offered one.
+    fn offer(&self, session: &Value) -> Option<Value>;
     fn honours(&self, session: &Value, request: Option<&Request>) -> bool;
-    fn note_skipped(&self, session: &Value, request: Option<&Request>);
+    /// The browser said that it will not bind this session: the binding to
+    /// keep on it, where that is news.
+    fn note_skipped(
+        &self,
+        session: &Value,
+        request: Option<&Request>,
+    ) -> Option<Value>;
     fn binding_of(&self, session: &Value) -> Value;
 }
 

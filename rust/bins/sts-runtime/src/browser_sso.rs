@@ -378,6 +378,7 @@ impl BrowserSso {
         let mut session = Request {
             cookie: text("cookie"),
             user_agent: text("user-agent"),
+            skipped: text("secure-session-skipped"),
             address: http.client_address_of(&headers, peer.as_ref()),
             url,
             ..Request::default()

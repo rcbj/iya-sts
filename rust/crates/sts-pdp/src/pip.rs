@@ -72,7 +72,7 @@ pub fn subject_of(request: &Request) -> Option<&str> {
 }
 
 /// `subjectKindOf()`: `application` where any value of it says so first.
-fn subject_kind_of(request: &Request) -> &'static str {
+pub(crate) fn subject_kind_of(request: &Request) -> &'static str {
     let is_application = request
         .categories
         .iter()
@@ -247,7 +247,10 @@ fn plain_dn(dn: &str) -> String {
 }
 
 /// A directory attribute by its name whatever its case.
-fn attribute_of<'e>(entry: &'e Object, name: &str) -> Option<&'e Value> {
+pub(crate) fn attribute_of<'e>(
+    entry: &'e Object,
+    name: &str,
+) -> Option<&'e Value> {
     let wanted = name.to_lowercase();
     entry
         .iter()

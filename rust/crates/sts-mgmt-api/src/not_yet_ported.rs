@@ -84,7 +84,6 @@ macro_rules! not_yet_ported {
         | Operation::GetDirectorySpiffe
         | Operation::GetDirectoryRoles
         | Operation::GetDirectoryPolicies
-        | Operation::GetDirectoryPeps
         | Operation::ClearEmailFactor
         | Operation::GenerateApplicationDidKey
         | Operation::SignApplicationDomainLinkage
@@ -96,11 +95,6 @@ macro_rules! not_yet_ported {
         | Operation::LoadProtectedResourceMetadata
         | Operation::ExportApplicationLdif
         | Operation::ImportApplicationLdif
-        | Operation::GetXacmlPeps
-        | Operation::DisableXacmlPep
-        | Operation::EnableXacmlPep
-        | Operation::ForgetXacmlPep
-        | Operation::IssueXacmlPepCertificate
         | Operation::BuildPkiRoot
         | Operation::PinPkiKeyPair
         | Operation::UnpinPkiKeyPair
@@ -216,7 +210,6 @@ macro_rules! not_yet_ported {
         | Operation::GetFederationMap
         | Operation::GenerateClientSecret
         // New in the model since 2026-11-15 (the 2026-12-22 re-baseline).
-        | Operation::ReportPepDecisions
         | Operation::SetUserLocalizedClaims
         | Operation::DeleteUser
         | Operation::ImportUserU2fKey
@@ -231,37 +224,6 @@ macro_rules! not_yet_ported {
         | Operation::GetOathTokensSettings
         | Operation::GetSshUserCaSettings
         | Operation::GetOpenPgpSettings
-        | Operation::GetXacmlPepClusters
-        | Operation::SyncXacmlPep
-        | Operation::IssueXacmlPepCredential
-        | Operation::SetXacmlPepProxy
-        | Operation::ClearXacmlPepProxy
-        | Operation::SetXacmlPepRouteIdentity
-        | Operation::SetXacmlPepSettings
-        | Operation::ClearXacmlPepSettings
-        | Operation::SetXacmlPepApplication
-        | Operation::ClearXacmlPepApplication
-        | Operation::SetXacmlPepListener
-        | Operation::SetXacmlPepEnvironmentTuning
-        | Operation::RemoveXacmlPepListener
-        | Operation::RenewXacmlPepListenerCertificate
-        | Operation::SetXacmlPepRoute
-        | Operation::RemoveXacmlPepRoute
-        | Operation::SetXacmlPepRouteApplication
-        | Operation::SetXacmlPepRouteAuthorization
-        | Operation::GenerateXacmlPepRoutePolicy
-        | Operation::CreateXacmlPepCluster
-        | Operation::DeleteXacmlPepCluster
-        | Operation::AddXacmlPepClusterMember
-        | Operation::RemoveXacmlPepClusterMember
-        | Operation::SetXacmlPepClusterMember
-        | Operation::SetXacmlPepClusterProxy
-        | Operation::SetXacmlPepClusterSettings
-        | Operation::SetXacmlPepClusterRoute
-        | Operation::RemoveXacmlPepClusterRoute
-        | Operation::GenerateXacmlPepClusterRoutePolicy
-        | Operation::SetXacmlPepClusterListener
-        | Operation::RemoveXacmlPepClusterListener
         | Operation::RekeyPkiCaIntoHsm
         | Operation::GetTlsKeyExchange
         | Operation::GetNewPolicyForm

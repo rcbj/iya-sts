@@ -116,6 +116,10 @@ pub struct Opened {
 pub struct FamilyDeps {
     /// The register of devices.
     pub(crate) devices: Arc<crate::devices::Register>,
+    /// The passkey profiles, as the sign-in service reads them.
+    pub passkeys: Arc<sts_authn_api::passkey_wiring::PasskeyProfiles>,
+    /// Sessions bound to a key their browser holds.
+    pub binding: Arc<sts_authn::device_bound::DeviceBound>,
     /// Where the registers say what changed; Shared Signals hears it.
     pub signals: crate::account_events::Signals,
     /// The claims a token is issued with.
@@ -193,6 +197,9 @@ pub struct FamilyDeps {
     pub trust: Arc<crate::trust::Trust>,
     /// Whether several nodes share the store.
     pub clustered: bool,
+    /// What the console and the points' own doors share of the remote
+    /// enforcement points.
+    pub(crate) points: Arc<crate::pep_ports::PepShared>,
 }
 
 /// The directory as the families have it.
@@ -398,6 +405,8 @@ pub struct Shared {
     pub door: Arc<Door>,
     pub(crate) registers: Registers,
     pub access: crate::family_gate::Access,
+    /// The policy engine and its repository over the registers here.
+    pub(crate) engines: Arc<crate::family_gate::Engines>,
     /// Whether an application may have something for a person.
     pub issuance: crate::family_issuance::Issuance,
     pub names: Names,
@@ -455,8 +464,11 @@ impl Shared {
             threads: deps.threads.clone(),
         });
         let access = crate::family_gate::Access::new(&engines);
-        let issuance =
-            crate::family_issuance::Issuance::new(&deps, &registers, engines);
+        let issuance = crate::family_issuance::Issuance::new(
+            &deps,
+            &registers,
+            engines.clone(),
+        );
         let intents = crate::remote_intents::RemoteIntents::declare(&deps);
         let shared = Arc::new(Shared {
             intents,
@@ -465,6 +477,7 @@ impl Shared {
             door,
             registers,
             access,
+            engines,
             issuance,
             names: Names::default(),
             wallet: OnceLock::new(),
@@ -483,6 +496,19 @@ impl Shared {
             tracing::warn!("the roles a session chose were given twice");
         }
         shared
+    }
+
+    /// `scopePolicy.declares()`: whether an application still declares a
+    /// scope; one a delegated permission governs, by its grant alone.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn declares(&self, application: &str, scope: &str) -> bool {
+        let scopes = &self.registers.scopes;
+        if !scopes.delegated_permission_api_of(scope).is_empty() {
+            let held = scopes.delegated_permission_scopes(application);
+            return held.iter().any(|one| one == scope);
+        }
+        let held = scopes.declared_scopes(application);
+        held.is_some_and(|held| held.iter().any(|one| one == scope))
     }
 
     /// Runs a request's work on the blocking pool, where it may wait: for
@@ -558,8 +584,9 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
     shared.deps.devices.joined_to(&shared);
     let kerberos =
         crate::family_kerberos::KerberosFamily::declare(shared.clone())?;
+    let saml = crate::family_saml::Saml::over(shared.clone());
     let [saml2, saml11, ws_federation, ws_trust] =
-        crate::family_saml::Saml::families(shared.clone(), kerberos.clone());
+        crate::family_saml::Saml::families(&saml, kerberos.clone());
     let delegation = crate::family_delegation::Delegation::family(
         shared.clone(),
         kerberos.clone(),
@@ -574,6 +601,7 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_launch::Launch::family(shared.clone()),
         crate::family_account::AccountFamily::family(shared.clone()),
         crate::family_devices::Devices::family(shared.clone()),
+        crate::family_device_bound::DeviceBoundSessions::family(shared.clone()),
         crate::family_verifications::Verifications::family(shared.clone()),
         crate::family_scim::Scim::family(shared.clone()),
         crate::family_ssf::Ssf::family(shared.clone()),
@@ -581,7 +609,8 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         kerberos,
         crate::family_oid4vc::Vc::family(shared.clone()),
         crate::family_gnap::Gnap::family(shared.clone()),
-        crate::family_federation::Federation::family(shared),
+        crate::family_federation::Federation::family(shared.clone()),
+        crate::family_xacml::Xacml::family(shared, saml),
     ]))
 }
 

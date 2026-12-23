@@ -112,9 +112,19 @@ pub(crate) struct Holder<'a> {
     pub mail: &'a str,
 }
 
+/// Who keeps rows of its own in step with the directory's entries. It is
+/// told inside the writer's unit, so what it writes stands or falls with
+/// the entry.
+pub(crate) trait Follower: Send + Sync {
+    fn wrote(&self, realm: &str, writes: &[EntryWrite]);
+}
+
 /// The one place every register and the directory say it.
 #[derive(Clone, Default)]
-pub struct Signals(Arc<OnceLock<Arc<dyn Listener>>>);
+pub struct Signals(
+    Arc<OnceLock<Arc<dyn Listener>>>,
+    Arc<OnceLock<Arc<dyn Follower>>>,
+);
 
 impl Signals {
     /// Installs the listener, at start; the first one stays.
@@ -122,6 +132,14 @@ impl Signals {
     pub(crate) fn heard_by(&self, listener: Arc<dyn Listener>) {
         if self.0.set(listener).is_err() {
             tracing::warn!("the account signals have their listener already");
+        }
+    }
+
+    /// Installs the follower of the entries, at start; the first one stays.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn followed_by(&self, follower: Arc<dyn Follower>) {
+        if self.1.set(follower).is_err() {
+            tracing::warn!("the entries have their follower already");
         }
     }
 
@@ -197,6 +215,9 @@ pub(crate) fn because<R>(reason: &str, work: impl FnOnce() -> R) -> R {
 
 impl WriteObserver for Signals {
     fn wrote(&self, realm: &str, writes: Vec<EntryWrite>) {
+        if let Some(follower) = self.1.get() {
+            follower.wrote(realm, &writes);
+        }
         self.say(Change::Entries {
             realm: realm.to_string(),
             writes,

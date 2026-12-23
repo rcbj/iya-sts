@@ -187,11 +187,15 @@ impl AuditLog for Plain {
 }
 
 impl DeviceBinding for Plain {
-    fn offer(&self, _r: &mut Response, _s: &Value) {}
+    fn offer(&self, _s: &Value) -> Option<Value> {
+        None
+    }
     fn honours(&self, _s: &Value, _r: Option<&Request>) -> bool {
         true
     }
-    fn note_skipped(&self, _s: &Value, _r: Option<&Request>) {}
+    fn note_skipped(&self, _s: &Value, _r: Option<&Request>) -> Option<Value> {
+        None
+    }
     fn binding_of(&self, _s: &Value) -> Value {
         Value::Null
     }
@@ -381,9 +385,12 @@ fn world_at(product: bool, later_ms: i64) -> World {
             },
             artifacts: artifacts.clone(),
             register: Some(register.clone()),
-            settings,
+            settings: settings.clone(),
         }),
-        frontchannel: unported.clone(),
+        frontchannel: Arc::new(sts_logout::frontchannel::FrontChannel {
+            settings: settings.clone(),
+            clients: Arc::new(NoClients),
+        }),
         backchannel: unported.clone(),
         saml2: Arc::new(sts_logout::wiring::Saml2Slot::default()),
         wsfed: Arc::new(sts_logout::wiring::WsFedSlot::default()),
@@ -432,6 +439,14 @@ fn revoked(w: &World, jti: &str) -> bool {
     w.register
         .get(&realm, jti)
         .is_some_and(|r| r["revoked"] == json!(true))
+}
+
+struct NoClients;
+
+impl sts_logout::frontchannel::Registered for NoClients {
+    fn client_config_of(&self, _client_id: &str) -> Value {
+        Value::Null
+    }
 }
 
 #[test]

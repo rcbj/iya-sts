@@ -15,7 +15,7 @@
 //! changes of one account wait in a line, and one task at a time works on
 //! it; those of different accounts are worked on side by side.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use indexmap::IndexSet;
@@ -32,11 +32,13 @@ use sts_pki::x509::keys::pem_to_der;
 use sts_ssf::account_signals::{
     certificate_changed, credential_change_required, credential_compromised,
     device_event, recovery_activated, sessions_revoked, CertificateNames,
+    Raised,
 };
 use sts_ssf::received::About;
 use sts_ssf::register::StoreError;
 use sts_ssf::risc::{AccountNotice, ActContext, Write};
 use sts_store::live_directory::EntryWrite;
+use sts_store::StoredEntry;
 use tokio::runtime::Handle;
 
 use super::claims::{releases, FanOut, Members};
@@ -201,16 +203,17 @@ impl Here {
     fn raised(
         &self,
         rt: &Handle,
-        raised: &sts_credentials::js::Object,
+        raised: &Raised,
     ) -> Result<Emitted, StoreError> {
-        let text = |name: &str| string_or(raised.get(name), "");
+        let notice = &raised.notice;
+        let text = |name: &str| string_or(notice.get(name), "");
         self.account_act(
             rt,
             &AccountNotice {
                 act: &text("act"),
                 username: &text("username"),
                 application: &text("application"),
-                values: raised.get("values").cloned().unwrap_or_default(),
+                values: notice.get("values").cloned().unwrap_or_default(),
                 context: ActContext {
                     initiating_entity: &text("initiatingEntity"),
                     reason_admin: &text("reasonAdmin"),
@@ -239,17 +242,17 @@ impl Here {
                 self.device_event(rt, &device_event(&object(notice)).notice)
             }
             Due::SessionsRevoked(notice) => {
-                self.raised(rt, &sessions_revoked(&object(notice)).notice)
+                self.raised(rt, &sessions_revoked(&object(notice)))
             }
             Due::Compromised(notice) => {
-                self.raised(rt, &credential_compromised(&object(notice)).notice)
+                self.raised(rt, &credential_compromised(&object(notice)))
             }
             Due::ChangeRequired(notice) => {
                 let raised = credential_change_required(&object(notice));
-                self.raised(rt, &raised.notice)
+                self.raised(rt, &raised)
             }
             Due::Recovery(notice) => {
-                self.raised(rt, &recovery_activated(&object(notice)).notice)
+                self.raised(rt, &recovery_activated(&object(notice)))
             }
             Due::Certificate(change) => {
                 let change = object(change);
@@ -329,6 +332,25 @@ fn failed(why: &StoreError) {
 /// registers that speak to it.
 struct Hearing(Weak<Ssf>);
 
+// Whether a write changed what makes a person a service account and nothing
+// else: `writeServiceAccount()`'s, which is no act upon the account.
+fn only_designated(was: &StoredEntry, is: &StoredEntry) -> bool {
+    let own = |name: &str| name.starts_with("stsserviceaccount");
+    // Its class goes with it, and the time of the write.
+    let with_it =
+        |name: &str| name == "objectclass" || name == "modifytimestamp";
+    let part = |entry: &StoredEntry, wanted: &dyn Fn(&str) -> bool| {
+        entry
+            .attributes
+            .iter()
+            .map(|(name, values)| (name.to_lowercase(), values.clone()))
+            .filter(|(name, _)| wanted(name))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let rest = |name: &str| !own(name) && !with_it(name);
+    part(was, &own) != part(is, &own) && part(was, &rest) == part(is, &rest)
+}
+
 impl Hearing {
     // The people among the entries one step wrote. An entry gone and the
     // same one under another name is one account renamed, and nobody's was
@@ -369,6 +391,8 @@ impl Hearing {
             }
             let write = match (&one.before, &one.after) {
                 (None, Some(_)) => Write::Created,
+                // `writeServiceAccount()` tells no observer.
+                (Some(was), Some(is)) if only_designated(was, is) => continue,
                 (Some(_), Some(_)) => Write::Updated,
                 (Some(_), None) => Write::Deleted,
                 (None, None) => continue,

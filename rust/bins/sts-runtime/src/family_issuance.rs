@@ -96,6 +96,7 @@ struct Facts {
     lifecycle: Arc<RealmLifecycle>,
     people: DirectoryPorts,
     policies: SignInPolicies,
+    passkeys: Arc<sts_authn_api::passkey_wiring::PasskeyProfiles>,
     audit: Arc<sts_audit::AuditLog>,
     settings: Arc<Settings>,
     mode: Arc<Mode>,
@@ -283,8 +284,8 @@ impl SignInFacts for Facts {
     fn held_factors(&self, _: &str, _: &str) -> Asked<Vec<String>> {
         missing("the factors a person holds")
     }
-    fn device_bound_required(&self, _: &str, _: &str) -> Asked<bool> {
-        missing("an application's passkey profile")
+    fn device_bound_required(&self, _: &str, application: &str) -> Asked<bool> {
+        Ok(self.passkeys.device_bound_required(application))
     }
 }
 
@@ -461,6 +462,7 @@ impl Issuance {
                 deps.settings.clone(),
                 deps.mode.clone(),
             ),
+            passkeys: deps.passkeys.clone(),
             audit: deps.audit.clone(),
             settings: deps.settings.clone(),
             mode: deps.mode.clone(),
