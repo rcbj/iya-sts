@@ -283,9 +283,10 @@ const register = realms.map({
   }
 });
 
-// HOW FAR `blockOldLosses()` HAS READ THE REGISTER, one row, `progress`:
-// `{ cursor, done, at }`. Cell tier, as the register is.
 const SHARED_INDEX = 'x:shared';
+// HOW FAR `blockOldLosses()` HAS READ THE REGISTER, a row a pass, `progress`
+// (the losses) and `shared`: `{ cursor, done, at }`. Cell tier, as the
+// register is.
 const oldLosses = realms.map({ persist: 'hardware_tokens.oldLosses' });
 
 cacheRegistry.register({
@@ -375,6 +376,8 @@ interface HardwareTokensDeps {
   // A person's entry by entryUUID, null when there is none; it THROWS when
   // that cannot be read, where `nameForSubject()` answers nobody.
   personEntry: (uuid: string) => Json;
+  // The same by name, as each kind of credential reads it.
+  personNamed: (username: string) => Json;
   // Whether this process's directory holds everything other nodes had
   // committed when it was asked.
   caughtUp: () => Promise<boolean>;
@@ -447,6 +450,9 @@ class HardwareTokens {
       },
       personEntry: function (uuid: string): Json {
         return require('../ldap/ldap_server').entryByUuid(uuid);
+      },
+      personNamed: function (username: string): Json {
+        return require('../ldap/ldap_server').locateEntry(username).stored;
       },
       caughtUp: async function (): Promise<boolean> {
         const persistence = require('../persistence/persistence');
@@ -954,8 +960,9 @@ class HardwareTokens {
       } else {
         const name = this.nameOfHolder(String(c.holder || record.holder));
         const retirer = this.retirers[c.kind];
+        // The kinds read by name, and answer a failed read as nothing held.
         held = !name || !retirer || typeof retirer.holds !== 'function' ||
-          retirer.holds(c, name) !== false;
+          !this.deps.personNamed(name) || retirer.holds(c, name) !== false;
       }
     } catch (e) {
       log.debug("Caught in HardwareTokens.stillHeld(): " +
@@ -2832,10 +2839,13 @@ class HardwareTokens {
           Promise<Json> {
         return self.retireCertificate(token, c, ctx);
       },
-      // One revoked or expired is held no more.
+      // One revoked or expired is held no more. `enrolledOf()` answers an
+      // entry it could not read as one with none, so that is asked first.
       holds: function (c: TokenCredential, username: string): boolean {
-        return (self.deps.loadEnrollment().enrolledOf({ kind: 'person',
-          id: username }) || []).some(function (one: Json) {
+        const enrollment = self.deps.loadEnrollment();
+        const entry = { kind: 'person', id: username };
+        return !enrollment.resolveEntry('person', username).ok ||
+          (enrollment.enrolledOf(entry) || []).some(function (one: Json) {
           return one.status === 'valid' &&
             [c.ref, c.serial].indexOf(HardwareTokens.refOf('x509',
               one.serialHex)) >= 0;
@@ -3305,7 +3315,7 @@ class HardwareTokens {
   // A FAILURE IS THROWN, so the scheduler's row of the run says failed.
   // -------------------------------------------------------------------------
   /**
-   * Whether the ambient realm's one pass is made, so the scheduled job has
+   * Whether the ambient realm's two passes are made, so the scheduled job has
    * nothing left to do in it.
    *
    * @returns true once it is
@@ -3313,88 +3323,116 @@ class HardwareTokens {
   oldLossesDone(): boolean {
     const { log } = this.deps;
     log.debug("Entering HardwareTokens.oldLossesDone().");
-    const held: Json = oldLosses.get('progress');
-    log.debug("Leaving HardwareTokens.oldLossesDone().");
-    return !!(held && held.done);
+    const done = ['progress', 'shared'].every(function (name) {
+      const held: Json = oldLosses.get(name);
+      return !!(held && held.done);
+    });
+    log.debug("Leaving HardwareTokens.oldLossesDone(). " + done);
+    return done;
   }
 
   /**
    * One run of the job that blocks the devices reported lost before 1.3.0,
-   * in the ambient realm.
+   * and then lists the ones several people held (#3168), in the ambient
+   * realm: two passes, each with its own cursor.
    *
    * @param opts - `{ again }` to start the pass over; `stillOwner`, asked
    *   before each page
-   * @returns a promise of `{ ok, done, read, blocked }`; it rejects, marked
+   * @returns a promise of `{ ok, done, read, blocked, shared }`, `read` the
+   *   first pass's; it rejects, marked
    *   STS-HWTOKEN-0025, when a page could not be read or committed
    */
   async blockOldLosses(opts?: Json): Promise<Json> {
     const { log } = this.deps;
     log.debug("Entering HardwareTokens.blockOldLosses().");
     const o = opts || {};
-    const held: Json = oldLosses.get('progress') || {};
+    let losses: Json = null;
+    let shared: Json = null;
+    try {
+      losses = await this.passOver('progress', o,
+        (key: string, record: Json) => {
+          return this.blockOldLoss(key, record);
+        });
+      shared = await this.passOver('shared', o,
+        async (key: string, record: Json) => {
+          return this.indexShared(key, record);
+        });
+    } catch (e) {
+      const why = String((e && e.message) || e);
+      log.error(this.deps.errorCodes.tag('STS-HWTOKEN-0025') +
+                'hardware_tokens: the devices reported lost, or shared, ' +
+                'before 1.3.0 were not all read in this run, and the next ' +
+                'one goes on from the last page finished: ' + why);
+      log.debug("Leaving HardwareTokens.blockOldLosses(). Failed.");
+      throw this.deps.errorCodes.mark(new Error('The devices reported ' +
+        'lost, or shared, before 1.3.0 were not all read in this run: ' +
+        why), 'STS-HWTOKEN-0025');
+    }
+    if (losses.wrote) {
+      log.info('hardware_tokens: ' + losses.wrote + ' device(s) reported ' +
+               'lost before are blocked in this realm (#3147).');
+    }
+    log.debug("Leaving HardwareTokens.blockOldLosses(). " + losses.read +
+              " read.");
+    return { ok: true, done: losses.done && shared.done, read: losses.read,
+             blocked: losses.wrote, shared: shared.wrote };
+  }
+
+  // One paged pass of the register from where its row of `oldLosses` says,
+  // `each` answering whether it wrote.
+  private async passOver(name: string, o: Json,
+      each: (key: string, record: Json) => Promise<boolean>): Promise<Json> {
+    const { log } = this.deps;
+    log.debug("Entering HardwareTokens.passOver(). " + name);
+    const held: Json = oldLosses.get(name) || {};
     if (held.done && !o.again) {
-      log.debug("Leaving HardwareTokens.blockOldLosses(). Done before.");
-      return { ok: true, done: true, read: 0, blocked: 0 };
+      log.debug("Leaving HardwareTokens.passOver(). Done before.");
+      return { done: true, read: 0, wrote: 0 };
     }
     const started = this.deps.now();
     let cursor = o.again ? '' : String(held.cursor || '');
     let done = false;
     let read = 0;
-    let blocked = 0;
-    try {
-      while (!done && this.deps.now() - started <
-               CommonProperties.OLD_LOSS_BUDGET_MS &&
-             (!o.stillOwner || o.stillOwner())) {
-        const page: Json = register.pageFrom(cursor);
-        let wrote = 0;
-        for (const row of page.rows) {
-          read += 1;
-          wrote += await this.blockOldLoss(String(row.key), row.value) ? 1 : 0;
-          this.indexShared(String(row.key), row.value);
-        }
-        if (wrote) {
-          await this.deps.committed();
-        }
-        blocked += wrote;
-        cursor = String(page.next || '');
-        done = !cursor;
-        oldLosses.set('progress', { cursor: cursor, done: done,
-                                    at: this.nowIso() });
-        // The event loop back between pages.
-        await new Promise(function (resolve) {
-          setImmediate(resolve);
-        });
+    let wrote = 0;
+    while (!done && this.deps.now() - started <
+             CommonProperties.OLD_LOSS_BUDGET_MS &&
+           (!o.stillOwner || o.stillOwner())) {
+      const page: Json = register.pageFrom(cursor);
+      let here = 0;
+      for (const row of page.rows) {
+        read += 1;
+        here += await each(String(row.key), row.value) ? 1 : 0;
       }
-    } catch (e) {
-      const why = String((e && e.message) || e);
-      log.error(this.deps.errorCodes.tag('STS-HWTOKEN-0025') +
-                'hardware_tokens: the devices reported lost before 1.3.0 ' +
-                'were not all blocked in this run, and the next one goes on ' +
-                'from the last page finished: ' + why);
-      log.debug("Leaving HardwareTokens.blockOldLosses(). Failed.");
-      throw this.deps.errorCodes.mark(new Error('The devices reported lost ' +
-        'before 1.3.0 were not all blocked in this run: ' + why),
-        'STS-HWTOKEN-0025');
+      if (here) {
+        await this.deps.committed();
+      }
+      wrote += here;
+      cursor = String(page.next || '');
+      done = !cursor;
+      oldLosses.set(name, { cursor: cursor, done: done, at: this.nowIso() });
+      // The event loop back between pages.
+      await new Promise(function (resolve) {
+        setImmediate(resolve);
+      });
     }
-    if (blocked) {
-      log.info('hardware_tokens: ' + blocked + ' device(s) reported lost ' +
-               'before are blocked in this realm (#3147).');
-    }
-    log.debug("Leaving HardwareTokens.blockOldLosses(). " + read + " read.");
-    return { ok: true, done: done, read: read, blocked: blocked };
+    log.debug("Leaving HardwareTokens.passOver(). " + read + " read.");
+    return { done: done, read: read, wrote: wrote };
   }
 
   // A device several people held before 1.3.0 has no index row saying so
-  // (#3168); this pass reads every record once, and writing it again adds
-  // the row.
-  private indexShared(key: string, record: Json): void {
+  // (#3168); writing its record again adds the row. A PASS OF ITS OWN, since
+  // the losses' may have finished on a build that knew no shared devices.
+  private indexShared(key: string, record: Json): boolean {
     const { log } = this.deps;
     log.debug("Entering HardwareTokens.indexShared().");
-    if (HardwareTokens.holdersOf(record).length > 1) {
-      const now = register.get(key) || record;
+    // The page was read before an await, so the row now decides.
+    const now = register.get(key) || record;
+    const shared = HardwareTokens.holdersOf(now).length > 1;
+    if (shared) {
       register.set(key, this.advance(now, now));
     }
-    log.debug("Leaving HardwareTokens.indexShared().");
+    log.debug("Leaving HardwareTokens.indexShared(). " + shared);
+    return shared;
   }
 
   // One record's part: a lost device and the keys that were on it, or the

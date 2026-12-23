@@ -25871,9 +25871,9 @@ const CODES = [
     spec: '' },
   { code: 'STS-HWTOKEN-0025',
     summary: 'The hardware-tokens.block-old-losses job, which blocks the ' +
-      'devices reported lost before 1.3.0, could not read the register or ' +
-      'commit a page of blocks. Its next run goes on from the last page ' +
-      'finished (#3147).',
+      'devices reported lost before 1.3.0 and lists the ones several ' +
+      'people held, could not read the register or commit a page. Its next ' +
+      'run goes on from the last page finished (#3147, #3168).',
     spec: '' },
   { code: 'STS-HWTOKEN-0026',
     summary: 'A credential was refused on a hardware device that holds ' +
