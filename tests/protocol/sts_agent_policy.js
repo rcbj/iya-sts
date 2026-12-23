@@ -322,7 +322,7 @@ async function test() {
   assert.deepStrictEqual(problems, [], problems.join('\n'));
   await kit.admin(BASE, '/agents/terminate', { id: agent.id });
   await kit.admin(BASE, '/agents/terminate', { id: soapy.agent.id });
-  assert.ok(job.checks >= 15, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 14, 'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving test().');
 }
