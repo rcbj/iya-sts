@@ -91,6 +91,8 @@ mod store;
 mod surface_callbacks;
 mod threads;
 mod transactions;
+#[cfg(test)]
+mod transactions_tests;
 mod trust;
 #[cfg(test)]
 mod unit_tests;

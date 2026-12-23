@@ -71,6 +71,7 @@ tower = { version = "0.5", features = ["util"] }
 # listeners in the tests.
 sts-spiffe = { workspace = true, features = ["client"] }
 hyper = { workspace = true, features = ["client"] }
+reqwest.workspace = true
 
 [lints]
 workspace = true
