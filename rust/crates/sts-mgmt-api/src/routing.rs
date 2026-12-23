@@ -592,6 +592,15 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetUserVerifications
         | Operation::RecordUserVerification
         | Operation::RemoveUserVerification
+        | Operation::GetRisk
+        | Operation::GetRiskMetrics
+        | Operation::UploadRiskDataset
+        | Operation::ImportRiskDataset
+        | Operation::ActivateRiskDataset
+        | Operation::ReloadRiskDatasetVersion
+        | Operation::RollbackRiskDataset
+        | Operation::AcceptRiskProviderTerms
+        | Operation::DeleteRiskDatasetVersion
         | Operation::GetNewDeviceForm => Some(Handler::Family),
         Operation::PostAdminTransactions
         | Operation::PostAdminTransactionsStatus
@@ -653,6 +662,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/federation/:action"
         | "/admin-api/saml11/:action"
         | "/admin-api/saml2/:action"
+        | "/admin-api/risk/:action"
         | "/admin-api/devices/:action" => Some(Handler::Family),
         _ => None,
     }

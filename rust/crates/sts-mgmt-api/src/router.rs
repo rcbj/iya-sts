@@ -385,6 +385,14 @@ async fn serve(
         let bare = path.trim_end_matches('/');
         return refused(&methods_at(if bare.is_empty() { path } else { bare }));
     }
+    // A dataset's file is as large as it is, and is read by who keeps it.
+    let is_file =
+        sts_http::body::is_streamed_upload(&parts.method, parts.uri.path());
+    let (body, file) = if is_file {
+        (Body::empty(), Some(body))
+    } else {
+        (body, None)
+    };
     let text = match parts.extensions.get::<sts_http::body::ParsedBody>() {
         Some(parsed) => parsed.text.clone().unwrap_or_default(),
         None => match axum::body::to_bytes(body, sts_http::body::LIMIT).await {
@@ -431,6 +439,9 @@ async fn serve(
         crate::transactions::step(&services, &asked, &admitted).await
     {
         return named(admitted.caller, answered);
+    }
+    if let Some(file) = file {
+        return received(&services, &asked, admitted, file).await;
     }
     let on_crypto = computes(&method, &path);
     let crypto = services.crypto.clone();
@@ -479,6 +490,44 @@ async fn serve(
             )
         }
     }
+}
+
+/// A file, admitted: handed on as it arrives.
+async fn received(
+    services: &Services,
+    asked: &Asked,
+    admitted: Admitted,
+    file: Body,
+) -> Response {
+    let Admitted {
+        caller,
+        query,
+        wanted,
+        ..
+    } = admitted;
+    let said = |name| header_text(&asked.headers, name).unwrap_or("");
+    let upload = crate::families::Upload {
+        content_type: said("content-type").to_string(),
+        length: said("content-length").parse().ok(),
+        query,
+        caller: caller.clone(),
+        file,
+    };
+    let row = match wanted {
+        Wanted::Operation(row) => Some(row),
+        _ => None,
+    };
+    let Some(receiving) = row.and(services.families.receive(upload)) else {
+        let path = original_url_path(&asked.original_url);
+        return named(caller, express_404(&asked.method, &path));
+    };
+    let done = receiving.await;
+    let mut response = send(&asked.method, &asked.path, row, done.answered);
+    if done.close {
+        let close = HeaderValue::from_static("close");
+        response.headers_mut().insert(header::CONNECTION, close);
+    }
+    named(caller, response)
 }
 
 /// `GET /admin-api/tls-connection`, admitted: its answer waits for a

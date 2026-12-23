@@ -182,6 +182,8 @@ const RESERVED: &[&str] = &[
 
 /// What the composition root hands [`AdminStack::declare`].
 pub struct AdminParts {
+    /// Where a person stands, for their page.
+    pub(crate) risk: Arc<crate::risk::Risk>,
     /// The register of devices.
     pub(crate) devices: Arc<crate::devices::Register>,
     pub trust: Arc<crate::trust::Trust>,
@@ -2998,7 +3000,14 @@ fn designator_over(
 /// The request with its body here in full, before it takes the turn: a
 /// client may take its time over it. One that is too long, or that breaks
 /// off, is none, as the handlers read it.
+/// A dataset's file is left where it is: it is read with the turn given up.
 async fn received(request: axum::extract::Request) -> axum::extract::Request {
+    if sts_http::body::is_streamed_upload(
+        request.method(),
+        request.uri().path(),
+    ) {
+        return request;
+    }
     let (head, body) = request.into_parts();
     let body = axum::body::to_bytes(body, sts_http::body::LIMIT).await;
     let body = body.unwrap_or_else(|e| {
@@ -3346,6 +3355,7 @@ impl AdminStack {
                     register: identity_register,
                     audit: parts.audit.clone(),
                     persistence: parts.persistence.clone(),
+                    risk: parts.risk.clone(),
                     gnap: parts.oauth.gnap.clone(),
                 }),
                 persistence: parts.persistence.clone(),

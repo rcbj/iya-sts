@@ -12,6 +12,7 @@
 
 use std::collections::BTreeSet;
 
+use serde_json::{json, Value as Json};
 use sts_core::errors::codes;
 use sts_crypto::content_hash::sha256_hex;
 use sts_store::risk::{VersionName, VersionRow};
@@ -33,6 +34,24 @@ pub struct Moved {
     /// It was the version in use, and there is none now.
     pub unloaded: bool,
     pub message: String,
+}
+
+impl Moved {
+    /// What whoever asked for it is answered.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn to_json(&self, removed: bool) -> Json {
+        let mut out = json!({
+            "ok": true, "dataset": self.dataset, "version": self.version,
+        });
+        if removed {
+            out["rows"] = json!(self.rows);
+            out["unloaded"] = json!(self.unloaded);
+        } else {
+            out["previous"] = json!(self.previous);
+        }
+        out["message"] = json!(self.message);
+        out
+    }
 }
 
 fn name_of(realm: &str, dataset: &str, version: &str) -> VersionName {

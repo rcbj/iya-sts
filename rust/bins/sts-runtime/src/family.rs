@@ -20,7 +20,7 @@ use sts_core::realm_store::{RealmMap, StoreHandles};
 use sts_core::settings::Settings;
 use sts_core::unit::Around;
 use sts_directory::Directory;
-use sts_mgmt_api::families::Asked;
+use sts_mgmt_api::families::{Asked, Receiving, Upload};
 use sts_mgmt_api::setup::Answered;
 use sts_store::persistence::{MemoryDirectory, Persistence};
 
@@ -94,6 +94,12 @@ pub trait Family: Send + Sync {
     /// call [`Door::act`]; it writes with [`Door::act_in_turn`].
     fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
         let _ = asked;
+        None
+    }
+
+    /// A file its console page takes, read as it arrives.
+    fn receive(&self, upload: Upload) -> Option<Receiving> {
+        drop(upload);
         None
     }
 }
@@ -601,6 +607,7 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_account::AccountFamily::family(shared.clone()),
         crate::family_devices::Devices::family(shared.clone()),
         crate::family_device_bound::DeviceBoundSessions::family(shared.clone()),
+        crate::family_risk::RiskAdmin::family(shared.clone()),
         crate::family_verifications::Verifications::family(shared.clone()),
         crate::family_scim::Scim::family(shared.clone()),
         crate::family_ssf::Ssf::family(shared.clone()),
@@ -657,6 +664,13 @@ impl Families {
             .iter()
             .find(|f| f.administers(asked.family))
             .and_then(|f| f.admin(asked))
+    }
+
+    /// The family that takes files in: risk's datasets are the only ones.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn receive(&self, upload: Upload) -> Option<Receiving> {
+        let of = self.0.iter().find(|f| f.administers("risk"));
+        of.and_then(|f| f.receive(upload))
     }
 }
 

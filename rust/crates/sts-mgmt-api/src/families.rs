@@ -12,6 +12,9 @@
 
 use serde_json::Value as Json;
 
+use std::future::Future;
+use std::pin::Pin;
+
 use crate::gate::Caller;
 use crate::request::Query;
 use crate::setup::Answered;
@@ -39,11 +42,37 @@ pub struct Asked<'a> {
     pub setup: Option<&'a crate::setup::Setup<'a>>,
 }
 
+/// A file sent as a request's body, which no parser has read
+/// (`risk/upload`). The request was admitted; the fields are its query.
+pub struct Upload {
+    pub content_type: String,
+    /// What the request declares; `None` for nothing.
+    pub length: Option<u64>,
+    pub query: Query,
+    pub caller: Option<Box<Caller>>,
+    pub file: axum::body::Body,
+}
+
+/// The answer to a file, and whether the connection ends with it: the file
+/// may still be arriving, and nobody reads it any more.
+pub struct Received {
+    pub answered: Answered,
+    pub close: bool,
+}
+
+pub type Receiving = Pin<Box<dyn Future<Output = Received> + Send>>;
+
 /// What answers them.
 pub trait FamilyPorts: Send + Sync {
     /// The answer, or `None` while the families do not exist.
     fn answer(&self, asked: &Asked<'_>) -> Option<Answered> {
         let _ = asked;
+        None
+    }
+
+    /// Takes a file in, or `None` where nobody does.
+    fn receive(&self, upload: Upload) -> Option<Receiving> {
+        drop(upload);
         None
     }
 }
@@ -73,6 +102,7 @@ pub fn acts_on_crypto(family: &str) -> bool {
             | "devices"
             | "device-compliance"
             | "federation"
+            | "risk"
     )
 }
 
@@ -185,6 +215,7 @@ pub fn family_of(path: &str) -> &'static str {
         "token-lifetimes" => "token-lifetimes",
         "logout" => "logout",
         "consent" => "consent",
+        "risk" => "risk",
         "devices" => "devices",
         "device-registration" => "device-registration",
         "device-compliance" => "device-compliance",

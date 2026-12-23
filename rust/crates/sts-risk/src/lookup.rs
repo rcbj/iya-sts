@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use serde_json::{Map, Value as Json};
+use serde_json::{json, Map, Value as Json};
 use sts_cache::LruOptions;
 use sts_store::risk::address::{address, prefix};
 use sts_store::risk::{AsnRow, GeoRow, ListRow, RangeRow, VersionName};
@@ -47,6 +47,32 @@ pub struct Known {
     pub credits: Vec<Json>,
     /// What was to be read when it was read.
     from: Vec<(&'static str, String)>,
+}
+
+impl Known {
+    /// What the page's lookup draws.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn to_json(&self) -> Json {
+        let named = |dataset: &str, row: Json| {
+            let mut out = json!({ "dataset": dataset });
+            if let (Some(out), Json::Object(row)) = (out.as_object_mut(), row) {
+                out.extend(row);
+            }
+            out
+        };
+        let lists: Vec<Json> = self
+            .lists
+            .iter()
+            .map(|l| json!({ "dataset": l.dataset, "category": l.category }))
+            .collect();
+        json!({
+            "address": self.address, "prefix": self.prefix,
+            "geo": self.geo.as_ref().map(|(of, row)| named(of, json!(row))),
+            "asn": self.asn.as_ref().map(|row| named("asn", json!(row))),
+            "lists": lists, "datasets": self.datasets, "stale": self.stale,
+            "attributions": self.credits,
+        })
+    }
 }
 
 /// What may be read for a realm, and what is too old to be.

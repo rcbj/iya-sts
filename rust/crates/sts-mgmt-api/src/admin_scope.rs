@@ -15,8 +15,7 @@
 //!
 //! NOT PORTED: the scheduler's `run` rule for a job of the whole service
 //! (the scheduler's jobs are not in this runtime; a `step-down` and a run
-//! naming another realm are refused as Node refuses them), and the risk
-//! rules that look a dataset up in the risk catalogue (`accept-terms` is).
+//! naming another realm are refused as Node refuses them).
 
 use serde_json::Value as Json;
 use sts_core::errors::{codes, ErrorCode};
@@ -129,6 +128,30 @@ fn tls_server_key_rule(body: &Json) -> String {
     }
 }
 
+/// A realm administrator manages the realm's own operator lists: every other
+/// dataset is the whole service's.
+fn risk_rule(body: &Json, realm_id: &str) -> String {
+    let id = field(body, "dataset");
+    let Some(of) = sts_risk::catalogue::dataset(&id) else {
+        return String::new();
+    };
+    if !of.per_realm {
+        return format!(
+            "{id} is the whole service's dataset; a realm administrator \
+             manages their realm's operator allow and deny lists only."
+        );
+    }
+    let named = field(body, "realm");
+    if named == realm_id {
+        return String::new();
+    }
+    format!(
+        "That action names the \"{}\" realm's list, and a realm \
+         administrator of \"{realm_id}\" may change that realm's lists only.",
+        if named.is_empty() { "default" } else { &named }
+    )
+}
+
 /// `serviceActions[path](body, realmId)`.
 fn service_action(path: &str, body: &Json, realm_id: &str) -> String {
     let action = field(body, "action");
@@ -189,6 +212,7 @@ fn service_action(path: &str, body: &Json, realm_id: &str) -> String {
              is a service administrator's act."
                 .into()
         }
+        "/admin/risk" => risk_rule(body, realm_id),
         "/admin/kerberos/trusts" => {
             let mirrored = matches!(body.get("mirror"), Some(Json::Bool(true)))
                 || field(body, "mirror") == "true";

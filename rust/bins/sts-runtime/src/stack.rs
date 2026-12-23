@@ -1282,6 +1282,7 @@ impl Stack {
             Arc::new(crate::application_documents::DocumentSlot::default());
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
+                risk: risk.clone(),
                 watch: watch.clone(),
                 artifacts: artifacts.clone(),
                 devices: devices.clone(),
@@ -1784,8 +1785,6 @@ impl Stack {
 mod tests {
     #![allow(clippy::unwrap_used)] // tests
 
-    use std::collections::HashMap;
-
     use axum::body::Body;
     use axum::http::Request;
     use serde_json::json;
@@ -1794,7 +1793,10 @@ mod tests {
     use super::*;
 
     fn settings(operator: Json) -> Arc<Settings> {
-        Arc::new(Settings::new(operator, HashMap::new()))
+        Arc::new(Settings::new(
+            operator,
+            crate::test_environment::dials_nobody(),
+        ))
     }
 
     #[tokio::test]

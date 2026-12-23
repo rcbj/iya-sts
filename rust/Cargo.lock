@@ -5579,6 +5579,7 @@ dependencies = [
  "sts-oauth",
  "sts-pdp",
  "sts-registers",
+ "sts-risk",
  "sts-store",
  "sts-threads",
  "sts-tls",

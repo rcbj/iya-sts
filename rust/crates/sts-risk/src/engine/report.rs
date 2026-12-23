@@ -383,7 +383,14 @@ impl Engine {
         };
         let history = self.history();
         let assessed = history.list_assessments(&realm, &filter).await;
-        let assessed = assessed.map_err(Refusal::store)?;
+        let mut assessed = json!(assessed.map_err(Refusal::store)?);
+        for row in assessed["rows"].as_array_mut().into_iter().flatten() {
+            // Kept for the engine: the address in full, though sealed, and
+            // the keys a client proved are nobody's to read here.
+            for own in ["addressSealed", "jkt", "certFingerprint"] {
+                row.as_object_mut().map(|row| row.remove(own));
+            }
+        }
         let (limit, offset) = (ask.subjects_limit, ask.subjects_offset);
         let people = history.list_standings(&realm, limit, offset).await;
         let people = people.map_err(Refusal::store)?;

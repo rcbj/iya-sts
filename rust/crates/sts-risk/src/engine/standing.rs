@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use serde_json::Value as Json;
+use serde_json::{json, Value as Json};
 use sts_core::{realm, unit};
 use sts_credentials::js;
 use sts_store::risk::StandingRow;
@@ -160,7 +160,27 @@ impl Engine {
         Some(risk)
     }
 
-    /// `standingFor()`: the row itself, for a page.
+    /// `standingFor()`: where a person of the ambient realm stands, for
+    /// their page; null where nothing was assessed or the store cannot say.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub async fn standing_for(&self, subject: &str) -> Json {
+        match self.standing_row(&realm::current_id(), subject).await {
+            Ok(Some(row)) => json!({
+                "subject": subject, "level": row.level,
+                "score": js::num(row.score),
+                "previousLevel": row.previous_level, "reason": row.reason,
+                "lastAssessment": row.last_assessment,
+                "crossedAt": row.crossed_at, "updatedAt": row.updated_at,
+            }),
+            Ok(None) => Json::Null,
+            Err(e) => {
+                tracing::debug!("risk: a standing not read: {}", e.why);
+                Json::Null
+            }
+        }
+    }
+
+    /// The row a standing is kept in.
     #[tracing::instrument(level = "debug", skip(self))]
     pub async fn standing_row(
         &self,
