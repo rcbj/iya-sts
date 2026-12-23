@@ -363,12 +363,16 @@ function tables() {
       sharedWith: block.sharedWith
     };
   });
-  // The certificate enrollment tab's settings blocks (#444, phase 5, the
-  // `apis2` slice): one page, each family's group alone.
-  // And the groups page's (#444, phase 5, the `apis3` slice).
-  // And the role roster's and the new-user form's (the `apis5` slice).
-  const blockPages = ['/admin/cert-issuance', '/admin/pki', '/admin/groups',
-                      '/admin/rbac'];
+  // EVERY OTHER PAGE A SETTINGS GROUP LIVES ON (#444), so a protocol
+  // family that is connected finds its page's block here and adds nothing.
+  const blockPages = [];
+  config.homes.forEach(function (home) {
+    home.pages.forEach(function (page) {
+      if (!pageSettings[page] && blockPages.indexOf(page) < 0) {
+        blockPages.push(page);
+      }
+    });
+  });
   blockPages.forEach(function (page) {
     const block = admin.configSettingsJson(page);
     pageSettings[page] = {

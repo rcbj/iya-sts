@@ -51,7 +51,7 @@ use crate::model::{DirectoryChange, StoredEntry};
 use crate::sealed_settings::SealedSettings;
 use crate::shadow::{EntryLookup, Shadow, Snapshot, Walk};
 
-pub use crate::live_directory::{MemoryDirectory, WrittenOver};
+pub use crate::live_directory::{MemoryDirectory, WriteOver, WrittenOver};
 
 const RETRY_FIRST_MS: u64 = 1000;
 const RETRY_MAX_MS: u64 = 30_000;

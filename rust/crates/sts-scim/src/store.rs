@@ -107,11 +107,14 @@ pub struct GroupEntry {
     pub members: Vec<Member>,
 }
 
-/// What a create is of.
+/// What a name is held for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Create<'a> {
     /// A person, by `userName` as it was sent.
     Person(&'a str),
+    /// Somebody's new `userName`. **Node holds none here**, so two nodes can
+    /// give one name to two people; this service holds it as a create's.
+    Rename(&'a str),
     /// A group, by `displayName`.
     Group(&'a str),
     /// A HOBA key, by its key id.
@@ -162,6 +165,12 @@ pub trait Directory: Send + Sync {
         &self,
         person: &NewPerson<'_>,
     ) -> Result<String, NotCreated>;
+    /// Runs one write, however many steps it has: where it answers false,
+    /// nothing of it stays, if the directory can take it back whole. One
+    /// that cannot runs it as it is, and the write undoes what it must.
+    fn whole(&self, write: &mut dyn FnMut() -> bool) {
+        write();
+    }
     /// Takes back a person made by the create that is being refused.
     fn undo_create(&self, dn: &str) -> Result<(), String>;
     /// `populateVcAttributesAt()`: makes up what `scim.inventOnCreate`
@@ -214,6 +223,17 @@ pub trait Directory: Send + Sync {
 
     /// `claimCreate()`: holds a name across every node while it is made.
     fn hold(&self, what: Create<'_>) -> Result<Box<dyn Held>, NotHeld>;
+}
+
+/// Runs a write by [`Directory::whole`]: an `Err` keeps nothing.
+// A hot path: one operation of a Bulk, inside its span.
+pub(crate) fn as_one<T, E>(
+    directory: &dyn Directory,
+    mut write: impl FnMut() -> Result<T, E>,
+) -> Result<T, E> {
+    let mut out = None;
+    directory.whole(&mut || out.insert(write()).is_ok());
+    out.unwrap_or_else(write)
 }
 
 /// `common/attribute_policy.ts`, as a create and an edit ask it.

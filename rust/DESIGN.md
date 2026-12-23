@@ -466,7 +466,20 @@ families. They are not global. `tests/no_periodic_timers.js`'s rule becomes a
 Clippy `disallowed_methods` entry on `tokio::time::interval` and on spawning a
 sleep loop outside `sts-cluster`.
 
-### 4.4a Certificate trust, and the one way out
+### 4.4a A protocol family in the runtime is one file (2026-12-22)
+
+`bins/sts-runtime/src/family_<name>.rs` implements its crate's ports and the
+trait `Family`. **Adding one is that file, a line in `family::declare()`, a
+`mod` in `main.rs` and its crate in `Cargo.toml`.** A handler does its work in
+`Shared::waiting()`, which carries the request's unit, realm and audit row. A
+write to the directory is ONE `Door::act()`: the closure looks (a name, a
+federated subject, what a caller compared), refuses, and only then writes; it
+runs again where another door wrote. Writes that stand or fall together are
+one `unit::savepoint_blocking()`. A port nothing implements refuses. Its
+console operations move from `not_yet_ported.rs` to `Handler::Family`; its
+fixed sentences are exported from Node (`tests/tools/export-scim-surface.js`).
+
+### 4.4b Certificate trust, and the one way out
 
 Certificate trust is a service of the same kind, not a family. `sts-trust` is
 the library (truststores, purposes, revocation of foreign certificates, the

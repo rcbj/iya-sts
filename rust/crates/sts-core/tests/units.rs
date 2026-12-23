@@ -1253,3 +1253,74 @@ async fn an_outbound_write_is_held_back_while_a_unit_is_open() {
     };
     assert_eq!(sent.load(Ordering::SeqCst), 1);
 }
+
+/// A lock two parts of one operation both come by is taken once, kept to
+/// the operation's end, and is another operation's only then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_guard_of_the_operation_is_taken_once_and_kept_to_its_end() {
+    let w = Arc::new(world(true));
+    let lock = Arc::new(tokio::sync::Mutex::new(()));
+    let inside = Arc::new(AtomicUsize::new(0));
+    let asked: Vec<_> = (0..12)
+        .map(|i| {
+            let (w, lock, inside) = (w.clone(), lock.clone(), inside.clone());
+            tokio::spawn(async move {
+                let free = lock.clone();
+                let work = async {
+                    let around = unit::carried().unwrap();
+                    let part = move || {
+                        around(&mut || {
+                            for _ in 0..3 {
+                                let guard =
+                                    || lock.clone().blocking_lock_owned();
+                                assert!(unit::hold_once(1, guard).is_none());
+                            }
+                            assert_eq!(
+                                inside.fetch_add(1, Ordering::SeqCst),
+                                0
+                            );
+                            std::thread::sleep(Duration::from_millis(1));
+                            inside.fetch_sub(1, Ordering::SeqCst);
+                        });
+                    };
+                    tokio::task::spawn_blocking(part).await.unwrap();
+                };
+                w.units.run("one", work, |()| i % 2 == 0).await;
+                drop(free);
+            })
+        })
+        .collect();
+    for one in asked {
+        one.await.unwrap();
+    }
+    assert!(lock.try_lock().is_ok());
+    // Outside an operation it is the caller's own.
+    assert!(unit::hold_once(1, || ()).is_some());
+}
+
+/// A savepoint of work on a thread that waits is kept or dropped alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_blocking_savepoint_is_kept_or_dropped_alone() {
+    let w = world(true);
+    let store = Arc::new(w.store("s"));
+    let rows = store.clone();
+    let work = async {
+        let around = unit::carried().unwrap();
+        let part = move || {
+            around(&mut || {
+                let rt = tokio::runtime::Handle::current();
+                for (key, kept) in [("kept", true), ("dropped", false)] {
+                    let done = unit::savepoint_blocking(&rt, || {
+                        rows.set(key, json!(1));
+                        kept.then_some(()).ok_or(())
+                    });
+                    assert_eq!(done.is_ok(), kept);
+                    assert_eq!(rows.get(key).is_some(), kept);
+                }
+            });
+        };
+        tokio::task::spawn_blocking(part).await.unwrap();
+    };
+    w.units.run("one", work, |()| true).await;
+    assert!(store.get("kept").is_some() && store.get("dropped").is_none());
+}

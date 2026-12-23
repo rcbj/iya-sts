@@ -58,6 +58,12 @@ mod admin_api;
 mod admin_families;
 mod admin_node;
 mod certificates;
+mod family;
+mod family_gate;
+mod family_policy;
+mod family_scim;
+#[cfg(test)]
+mod family_tests;
 mod identity_funnel;
 mod ldap_listener;
 mod listener;
@@ -578,6 +584,12 @@ async fn run(settings: Arc<Settings>) -> Result<(), String> {
     // 7.
     let mut owners = SocketOwners::default();
     owners.listen(&settings, &listeners, &host).await;
+    // The protocol families' own, each reporting its own failure.
+    for l in stack.families.listeners() {
+        if let Err(why) = l.listen(&host) {
+            tracing::error!("{}: not listening: {why}", l.name());
+        }
+    }
     tokio::select! {
         _ = async { while tasks.join_next().await.is_some() {} } => {}
         _ = shutdown_signal() => {
