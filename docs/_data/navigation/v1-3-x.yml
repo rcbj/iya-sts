@@ -229,6 +229,22 @@
     - { title: "Console: roles", url: "/admin-console.html#roles--adminroles" }
     - { title: "Console: delegated permissions", url: "/admin-console.html#delegated-permissions" }
 
+# AGENT IDENTITY (#3028) GATHERS THE AGENT PAGES. `agents.md` stays under
+# Directory, because an agent is a directory entry, and this section LINKS to
+# its headings, as Authorization does.
+- section: Agent identity
+  items:
+    - { title: Agent identity overview, url: /agent-identity.html }
+    - { title: "Registering an agent and its lifecycle", url: "/agents.html#lifecycle" }
+    - { title: "Agent credentials", url: "/agents.html#credentials-and-workload-bindings" }
+    - { title: Agent delegation, url: /agent-delegation.html }
+    - { title: Agent sessions and tokens, url: /agent-tokens.html }
+    - { title: Agent approvals, url: /agent-approvals.html }
+    - { title: "Agent authorization, risk and signals", url: /agent-authorization.html }
+    - { title: "Agent hosts", url: "/agents.html#agent-hosts" }
+    - { title: "Restriction holds", url: "/agents.html#restriction-holds" }
+    - { title: Agent gateways, url: /agent-gateways.html }
+
 - section: Shared Signals
   items:
     - { title: "Shared Signals: SSF, CAEP, RISC", url: /shared-signals.html }

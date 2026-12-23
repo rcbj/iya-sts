@@ -222,6 +222,15 @@ spoke ·
 [SCIM 2.0](scim.md) ·
 [Bulk directory import](bulk-import.md).
 
+**Agent identity** (draft for 1.3.0): an identity of its own for an AI
+agent, and how a person passes it a limited authority.
+[Agent identity](agent-identity.md) ·
+[Agent delegation](agent-delegation.md) ·
+[Agent sessions and tokens](agent-tokens.md) ·
+[Agent approvals](agent-approvals.md) ·
+[Agent authorization, risk and signals](agent-authorization.md) ·
+[Agent gateways](agent-gateways.md).
+
 **Configuration recipes** — what to register, which settings to change and
 what the client sends, each given as admin console steps and as Management
 API calls, with values from this repository's test jobs. Each sits in its

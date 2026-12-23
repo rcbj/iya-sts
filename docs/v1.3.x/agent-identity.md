@@ -1,0 +1,112 @@
+---
+title: "Agent identity"
+---
+
+# Agent identity
+
+> **Draft for 1.3.0.** This section is written while the feature is being
+> built. A heading marked *(planned)* describes behavior that is not in the
+> service yet, and it can change. The table under [Status](#status) says
+> which parts are in place.
+
+An AI agent acts for somebody. It may act for a person, for the team that
+runs it, or for another agent. It may run once, or every Friday for three
+months. This section describes how a realm gives an agent an identity of its
+own, how a person passes it a limited authority, and how that authority is
+checked, narrowed, watched and withdrawn.
+
+One rule holds the section together: **identity is not authority.** Knowing
+which agent is asking says nothing about what it may do, whose authority it is
+using, or whether this run is still allowed. Each of those is a separate
+record, and each is read again when a token is issued.
+
+## The pages
+
+| Page | What it covers |
+|---|---|
+| [Agents](agents.md) | The directory entry: registration, lifecycle, credentials, hosts and holds |
+| [Agent delegation](agent-delegation.md) | What a person, an application or an agent passes on, and its limits |
+| [Agent sessions and tokens](agent-tokens.md) | Execution sessions, token exchange, GNAP, WS-Trust, and the grants from outside the realm |
+| [Agent approvals](agent-approvals.md) | Asking a person before an action, once or for a recurring activity |
+| [Agent authorization, risk and signals](agent-authorization.md) | The policy decision, the risk facts, and telling others when something changes |
+| [Agent gateways](agent-gateways.md) | An MCP gateway in front of tools, with a worked example |
+
+## The records
+
+| Record | What it says | What it never says |
+|---|---|---|
+| Agent | Which agent this is, who owns it and who sponsors it | What it may do |
+| Credential | How the agent proves itself: an OAuth client, a certificate or a SPIFFE ID | Which agent it is, by itself, or what that agent may do |
+| Delegation | What one party passed to one agent, until when | That a token has to be issued |
+| Execution session | That one run of the agent is under way | That another run is allowed |
+| Approval | That a person agreed to one action, or one recurring activity | Anything outside that action |
+| Agent host | Where agents run | Which agent is asking |
+
+A client id is never an agent id. An agent can change its credentials and stay
+the same agent, with the same delegations and the same history.
+
+## Who does what
+
+| Role | May |
+|---|---|
+| Owner | Administer the agent, name its operators, change its sponsor |
+| Sponsor | Stand behind the agent. When the sponsor is disabled, the delegations that name them are suspended |
+| Operator | Run the agent day to day: suspend it, resume it, change its configuration. An operator cannot change the owner, the sponsor or the operators |
+| Delegator | Pass on part of what they hold, and take it back |
+| Realm administrator | All of the above in their realm, except the security administrator's policies |
+| Security administrator | Decide whether standing approvals and required workload evidence apply in the realm |
+
+One person may hold several of these roles. **An agent holds none of them over
+itself.** It cannot register itself, change its owner, grant itself a
+delegation or approve its own action.
+
+## The four situations
+
+A resource server has to be able to tell these apart. The token and its
+[introspection](agent-tokens.md#what-the-token-says) say which one it is.
+
+| Situation | Subject | Actor |
+|---|---|---|
+| A person acts directly | the person | none |
+| An agent acts for a person | the person | the agent |
+| An agent acts for its sponsor, with no person involved | the agent | none, or the sponsor |
+| An agent acts for another agent | the original subject | each agent in the chain, nested |
+
+## What stops an agent
+
+Any one of these stops the next token, whatever the others say:
+
+* the agent is not active or restricted, or an agent above it is not;
+* the delegation is suspended, revoked, expired or not yet started;
+* the delegator no longer holds what they passed on;
+* the credential the agent used is not active;
+* the agent's host is not known, or a hold covers this person's agents there;
+* the delegation asks for an approval and there is none;
+* a record needed for the decision cannot be read.
+
+These checks are made in development mode and in product mode alike.
+
+## Status
+
+| Part | State |
+|---|---|
+| The agent entry, its lifecycle and credentials | In place |
+| Delegations, made through the management API | In place |
+| A delegator's roles checked at the grant and at each use | In place for scopes. Audiences and resources: planned |
+| A person making a delegation in the user portal | Planned |
+| Token exchange, GNAP and WS-Trust for an agent | In place |
+| Execution sessions | In place in one process. Shared across a cluster: planned |
+| Agent hosts | In place |
+| Restriction holds | Partly in place. A hold on one person stops everybody's agents on that host for now, which is wider than intended |
+| One-transaction and standing approvals | Partly in place |
+| Authorization through AuthZEN and XACML | Partly in place |
+| Risk facts and security events for agents | Partly in place |
+| Agent-host metrics | Planned |
+| Workload Authorization Grant and ID-JAG from an outside issuer | Planned |
+| Transaction Tokens | Planned |
+
+## What this service does not do
+
+It does not run agents, and it is not an MCP server, an A2A server or a
+gateway for language models. It answers who the agent is, what it may do now,
+and for whom. The gateway and the tools enforce the answer.

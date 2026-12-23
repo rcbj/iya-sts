@@ -5514,6 +5514,19 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0300` | The workload-evidence link could not be mailed (#3028). | — |
 | `STS-AGENT-0301` | Name the correlation (#3028). | — |
 | `STS-AGENT-0302` | An agent of the exchange or of its delegation chain is not active: it is pending, suspended, expired, revoked, terminated or not in the register (#3028). | — |
+| `STS-AGENT-0310` | An agent host was not created: the realm already has 1000 (#3028). | — |
+| `STS-AGENT-0311` | A restriction hold was not placed: the realm is at its cap and every hold is still held. Restore one first (#3028). | — |
+| `STS-AGENT-0312` | A hold or a workload-evidence link named somebody who is not a person in this realm's directory (#3028). | — |
+| `STS-AGENT-0313` | An agent host's owner or operator is not a person or a group in this realm's directory (#3028). | — |
+| `STS-AGENT-0314` | A workload-evidence link named an agent this realm's register does not hold (#3028). | — |
+| `STS-AGENT-0330` | The delegation register could not be read, so a delegation was refused (#3028). | — |
+| `STS-AGENT-0331` | The delegator of a delegation is missing from the realm's directory, disabled, or its authority could not be read (#3028). | — |
+| `STS-AGENT-0350` | The agent register could not say which agent records an OAuth client, a SPIFFE ID or an attestation: there is no directory to ask, or an agent's stored records cannot be parsed and name it. The request is refused, never treated as an ordinary client's (#3028). | — |
+| `STS-AGENT-0351` | An OAuth client that is an agent's credential tried to authenticate and the credential has not been activated (#3028). | — |
+| `STS-AGENT-0352` | A refresh token or a GNAP rotation of an agent's token was refused: its delegation requires an approval, names another agent, or could not be read, its client is now another agent's, or its execution session was ended (#3028). | — |
+| `STS-AGENT-0353` | An assertion grant by an agent was refused because the delegation requires an approval, which the grant has nothing to carry (#3028). | — |
+| `STS-AGENT-0354` | An agent's token exchange was issued no refresh token, because an approval covers that exchange only, or the token is a workload grant or an identity assertion (#3028). | — |
+| `STS-AGENT-0355` | An agent's GNAP client asked for a token for a person on a user assertion, with nobody asked. It must derive from a token, on a delegation (#3028). | — |
 
 ## STS-HWTOKEN
 
