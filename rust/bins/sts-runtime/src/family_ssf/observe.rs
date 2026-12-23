@@ -36,7 +36,7 @@ use sts_ssf::streams::StreamStore as _;
 use sts_ssf::subjects::{
     application_subject, complex_subject, describe_subject, workload_subject,
 };
-use sts_ssf::transmit::Event;
+use sts_ssf::transmit::{under_stream_issuer, Event};
 use sts_store::model::StoredEntry;
 use tokio::runtime::Handle;
 
@@ -69,16 +69,21 @@ impl Here {
         subject: Option<&Json>,
     ) -> Result<Vec<Object>, StoreError> {
         let mut out = Vec::new();
+        let own = self.issuer(None);
         for record in self.stores.records()? {
             let owner = self.owner_of(&record).map_err(StoreError)?;
             let takes = owner.delivered(&record).iter().any(|one| one == uri);
+            // `coversSubject()`: a receiver added the person under the
+            // issuer it discovered, which is its stream's.
             let covers = || {
+                let theirs =
+                    subject.map(|one| under_stream_issuer(&record, &own, one));
                 sts_ssf::owner::covers(
                     self.world(),
                     self,
                     &owner,
                     &record,
-                    subject,
+                    theirs.as_ref(),
                 )
             };
             if takes && covers() {
