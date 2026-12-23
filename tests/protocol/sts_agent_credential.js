@@ -132,7 +132,7 @@ async function test() {
   const agent = await kit.agent(R.base, owner.username, client, 'tours');
   await kit.host(R.base, owner.dn, client);
   const relationship = await kit.delegate(R.base, other.dn, agent.urn,
-    owner.dn, { scopes: ['a.read'], heldScopes: ['a.read'],
+    owner.dn, { scopes: ['openid'], heldScopes: ['openid'],
       audiences: ['https://a.example.com'] });
 
   const metadata = async function () {

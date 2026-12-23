@@ -91,7 +91,7 @@ async function main() {
     name: 'The first realm', profile: 'id-jag', issuer: first.issuer,
     jwks: JSON.stringify({ keys: first.keys.keys.filter(function (one) {
       return one.kty === 'RSA' || one.kty === 'EC';
-    }) }), federation: 'first', scopes: [exchanges.SCOPE],
+    }) }), federation: 'first', scopes: [second.world.scope],
     audiences: [second.world.audience] });
   const theirs = exchanges.claimsOf(first.token);
   await kit.admin(second.base, '/users/federation-link', {
@@ -99,7 +99,7 @@ async function main() {
     subject: theirs.sub });
   const present = function (form) {
     return second.world.token(second.agent.client, Object.assign({
-      resource: second.world.audience, scope: exchanges.SCOPE }, form));
+      resource: second.world.audience, scope: second.world.scope }, form));
   };
   // A platform's registration declares nobody whose assertions are about
   // people, so these two are from an issuer this realm does not know.

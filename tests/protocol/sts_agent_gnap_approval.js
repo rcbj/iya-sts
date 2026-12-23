@@ -211,7 +211,7 @@ function delegated(G, person, agent, audience) {
   log.debug('Entering delegated().');
   log.debug('Leaving delegated().');
   return kit.delegate(G.base, person, agent.urn, person, {
-    scopes: ['read'], heldScopes: ['read'], audiences: [audience],
+    scopes: [audience + 'read'], audiences: [audience],
     operations: ['delete', 'archive'], approval: 'ciba' });
 }
 
@@ -504,8 +504,10 @@ async function main() {
     overrides: { 'mail.transport': 'off', 'gnap.continueWaitS': 0,
                  'gnap.maxPolls': 10000 } });
   const { G, cast } = await chain.start(TAG, REALM);
+  kit.addresses(cast);
   await chain.provisionCast(G, cast, { apigw1: DELEGATES },
     { finish: G.h.FINISH });
+  await kit.permissions(G.base, cast, ['read']);
   const person = await kit.personDn(G.base, cast.user);
   const signIn = function () {
     return portalSignin.signInToThePortal(G.base, cast.user, null,

@@ -246,7 +246,7 @@ async function setUp() {
   for (const id of [REALM, NEXT]) {
     await kit.admin(ROOT, '/realms/create', { id: id,
       domain: id + '.example.net', name: 'agent authorization (#3028)',
-      overrides: { 'global.mode': 'development', 'mail.transport': 'off' } });
+      overrides: { 'mail.transport': 'off' } });
   }
   world.alice = await person(ALICE);
   world.bob = await person(BOB);
@@ -522,7 +522,7 @@ async function approval() {
     null, { password: w.password });
   const agent = await w.agent('ask', true);
   agent.delegation = await kit.delegate(BASE, w.dn, agent.urn, w.dn, {
-    scopes: [exchangeKit.SCOPE], heldScopes: [exchangeKit.SCOPE],
+    scopes: [w.scope], heldScopes: [w.scope],
     audiences: [w.audience], resources: [w.audience],
     operations: ['read'], approval: 'ciba' });
   // On the API the delegation is for: an approval is of one resource.
@@ -535,7 +535,7 @@ async function approval() {
   };
   const ask = function (another) {
     return evaluate(agent, { resource: w.audience, named: {
-      delegation: agent.delegation.id, scopes: [exchangeKit.SCOPE],
+      delegation: agent.delegation.id, scopes: [w.scope],
       audiences: [w.audience],
       transaction: another || asked } });
   };

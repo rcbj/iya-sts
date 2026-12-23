@@ -81,7 +81,8 @@ const PLAIN = 'agm-plain-' + STAMP;
 const DEVICE = 'urn:ietf:params:oauth:grant-type:device_code';
 const EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 const ASSERTION = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
-const SCOPE = 'agm.read';
+// Which scope is not this job's subject: one that every installation has.
+const SCOPE = 'openid';
 const AT_ONCE = 10;
 const HOSTS = '/account-api/agent-hosts';
 const OP_ROLES = 'An operator cannot change the roles.';
@@ -102,7 +103,7 @@ async function application(identifier, fields, grants) {
     fields: Object.assign({ oauthClientId: [identifier],
       oauthClientSecret: secrets[identifier], oauthConfidential: 'TRUE',
       oauthTokenEndpointAuthMethod: 'client_secret_basic',
-      oauthGrantType: grants, oauthAllowedScope: ['openid', SCOPE] },
+      oauthGrantType: grants, oauthAllowedScope: [SCOPE] },
     fields || {}) });
   log.debug('Leaving application().');
 }
@@ -386,7 +387,7 @@ async function mechanisms() {
       Object.assign({ client_id: DEVICE_APP }, form)));
   };
   const asked = await post('/oauth2/device_authorization',
-    { scope: 'openid ' + SCOPE });
+    { scope: SCOPE });
   assert.strictEqual(asked.status, HttpStatus.OK, asked.text.slice(0, 300));
   const waiting = await post('/oauth2/token', { grant_type: DEVICE,
     device_code: asked.json.device_code });

@@ -166,8 +166,8 @@ async function setting(key, value) {
 async function approvedAgent(w, name, terms) {
   log.debug('Entering approvedAgent(). ' + name);
   const made = await w.agent(name, true);
-  const given = Object.assign({ scopes: [exchangeKit.SCOPE],
-    heldScopes: [exchangeKit.SCOPE], audiences: [w.audience],
+  const given = Object.assign({ scopes: [w.scope],
+    heldScopes: [w.scope], audiences: [w.audience],
     operations: ['pay', 'refund'], approval: 'ciba' }, terms || {});
   const sponsor = given.sponsor || w.dn;
   delete given.sponsor;
@@ -217,7 +217,7 @@ async function askedAndSpent(w, alice, bob, agent) {
               JSON.stringify(row));
     assert.deepStrictEqual([row.payee, row.amount, row.currency],
       ['Acme Ltd', '125.00', 'EUR']);
-    assert.deepStrictEqual(row.scopes, [exchangeKit.SCOPE]);
+    assert.deepStrictEqual(row.scopes, [w.scope]);
     assert.deepStrictEqual(row.audiences, [w.audience]);
     assert.strictEqual(row.state, 'pending');
   });

@@ -80,15 +80,6 @@ function policy(params) {
   return kit.admin(BASE, '/xacml/create-from-template', body);
 }
 
-async function active(token) {
-  log.debug('Entering active().');
-  const r = await kit.call('POST', BASE + '/oauth2/introspect',
-    new URLSearchParams({ token: token }));
-  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
-  log.debug('Leaving active(). ' + r.json.active);
-  return r.json;
-}
-
 // The doors of one agent that has a token and a refresh token, each as
 // `[name, () => whether it answered]`.
 function doorsOf(w, agent, held, trust) {
@@ -103,7 +94,7 @@ function doorsOf(w, agent, held, trust) {
         { grant_type: 'client_credentials' }));
     }],
     ['introspection', async function () {
-      return (await active(held.access)).active;
+      return (await w.introspect(held.access)).active;
     }],
     ['a refresh', async function () {
       const r = await w.token(agent.client, { grant_type: 'refresh_token',
@@ -145,7 +136,7 @@ async function policyDecides(w, agent, doors) {
     const plain = await w.client('plain');
     const served = await w.exchange(plain, await w.signIn());
     const itself = await w.token(plain, { grant_type: 'client_credentials' });
-    const seen = await active(served.json.access_token || 'none');
+    const seen = await w.introspect(served.json.access_token || 'none');
     job.check('6. and an ordinary client is served meanwhile', function () {
       assert.ok(worlds.issued(served), served.text.slice(0, 400));
       assert.ok(worlds.issued(itself), itself.text.slice(0, 400));
@@ -239,7 +230,8 @@ async function trusted(w) {
     return { status: r.status, json: {}, text: text,
              given: /<wsse:BinarySecurityToken[^>]*>[^<]+</.test(text) };
   };
-  const terms = { scopes: ['chain.read'], heldScopes: ['chain.read'],
+  const right = await kit.soapPermission(BASE, tier, target, 'chain.read');
+  const terms = { scopes: [right], heldScopes: [right],
                   audiences: [target.appliesTo] };
   log.debug('Leaving trusted().');
   return { ask: ask, agent: agent, person: person, terms: terms };
@@ -260,8 +252,8 @@ async function noOperations(w, agent, doors, soapy) {
     // Refusing to make one is the same rule, held earlier.
     return r.status === HttpStatus.OK;
   };
-  const oauth = await made(w.dn, bare.urn, { scopes: [worlds.SCOPE],
-    heldScopes: [worlds.SCOPE], audiences: [w.audience] });
+  const oauth = await made(w.dn, bare.urn, { scopes: [w.scope],
+    heldScopes: [w.scope], audiences: [w.audience] });
   const trust = await made(soapy.person, soapy.agent.urn, soapy.terms);
   await kit.refusedAs(BASE, oauth ? NO_OPERATIONS : 'STS-AGENT-0105',
     async function () {
@@ -284,21 +276,25 @@ async function test() {
   log.debug('Entering test().');
   await kit.admin(ROOT, '/realms/create', { id: REALM,
     domain: REALM + '.example.net', name: 'agent policy (#3028)',
-    overrides: { 'global.mode': 'development', 'mail.transport': 'off' } });
+    overrides: { 'mail.transport': 'off',
+      // A UsernameToken carries no second factor, which product asks for,
+      // and this client is automated, which risk scoring is right to say.
+      'authn.passwordAloneDoors': 'wstrust',
+      'risk.assessSignIns': false, 'transactions.enforce': 'warn' } });
   const w = await worlds.world(BASE);
   const agent = await w.agent('one', true);
   agent.host = (await kit.call('GET', BASE + '/admin-api/agent-hosts'))
     .json.hosts.filter(function (one) {
       return one.clientId === agent.client;
     })[0].id;
-  await kit.delegate(BASE, w.dn, agent.urn, w.dn, { scopes: [worlds.SCOPE,
-    'openid'], heldScopes: [worlds.SCOPE, 'openid'],
+  await kit.delegate(BASE, w.dn, agent.urn, w.dn, { scopes: [w.scope,
+    'openid'], heldScopes: [w.scope, 'openid'],
     audiences: [w.audience, OWN], operations: ['read', 'list'] });
-  const made = await w.exchange(agent.client, await w.signIn(BOTH), {
+  const made = await w.exchange(agent.client, await w.signIn(), {
     scope: BOTH, requested_token_type: worlds.TYPE + 'refresh_token' });
   assert.ok(worlds.issued(made) && made.json.refresh_token,
             made.text.slice(0, 400));
-  const own = await w.exchange(agent.client, await w.signIn(BOTH), {
+  const own = await w.exchange(agent.client, await w.signIn(), {
     scope: 'openid', resource: OWN });
   assert.ok(worlds.issued(own), own.text.slice(0, 400));
   const soapy = await trusted(w);

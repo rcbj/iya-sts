@@ -61,7 +61,9 @@ const REALM = ('ses' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 30);
 const REALM_B = ('b' + REALM).slice(0, 30);
 const ALICE = ('sesa' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 32);
 const TOOLS = 'https://tools.example/';
-const READ = 'ses.read';
+const READ_NAME = 'ses.read';
+// A permission of the tool's API, as a delegation names it.
+const READ = TOOLS + READ_NAME;
 const FUTURE = '2099-01-01T00:00:00Z';
 const LIVE_CAP = 100;
 const AUDIENCE_ONE = 'https://tools.example/one';
@@ -520,7 +522,8 @@ async function main() {
 
   await act('/applications/create', { identifier: 'tool-' + STAMP,
     kind: 'oauth2-client', name: 'tool', protocols: ['oauth2'],
-    fields: { oauthClientId: ['tool-' + STAMP],
+    fields: { oauthClientId: ['tool-' + STAMP], oauthAudience: [TOOLS],
+      oauthPermissionBaseUri: TOOLS, oauthPermission: [READ_NAME],
       oauthAllowedScope: [READ] } });
   await act('/agents/activate', { id: agentId });
   const alice = await personDn(ALICE);

@@ -93,7 +93,7 @@ async function setUp() {
     name: 'Partner sign-in', profile: 'id-jag',
     issuer: state.outside.issuer,
     jwks: JSON.stringify(state.outside.jwks), federation: LOGIN,
-    scopes: [exchanges.SCOPE], audiences: [world.audience] });
+    scopes: [world.scope], audiences: [world.audience] });
   log.debug('Leaving setUp().');
 }
 
@@ -110,7 +110,7 @@ function redeem(claims, form, client) {
   log.debug('Entering redeem().');
   log.debug('Leaving redeem().');
   return state.world.token(client || state.agent.client, Object.assign({
-    grant_type: platforms.GRANT, scope: exchanges.SCOPE,
+    grant_type: platforms.GRANT, scope: state.world.scope,
     resource: state.world.audience, assertion: grant(claims) }, form),
   undefined, { DPoP: state.holder.proof(TARGET) });
 }
@@ -196,7 +196,7 @@ async function issued() {
     grant_type: exchanges.EXCHANGE, subject_token: got.json.access_token,
     subject_token_type: exchanges.TYPE + 'access_token',
     requested_token_type: exchanges.TYPE + 'refresh_token',
-    resource: state.world.audience, scope: exchanges.SCOPE },
+    resource: state.world.audience, scope: state.world.scope },
   undefined, { DPoP: state.holder.proof(TARGET) });
   const after = exchanges.issued(later)
     ? exchanges.claimsOf(later.json.access_token) : null;

@@ -124,8 +124,8 @@ async function restricted(G, cast, agent, person, hostId) {
   const second = Object.assign({}, cast, { user: 'other-' + TAG });
   await registry.ensurePerson(G.base, second.user, cast.password);
   const other = await kit.personDn(G.base, second.user);
-  await kit.delegate(G.base, other, agent.urn, other, { scopes: ['read'],
-    heldScopes: ['read'], audiences: [cast.esb.uri] });
+  await kit.delegate(G.base, other, agent.urn, other, {
+    scopes: [cast.esb.uri + 'read'], audiences: [cast.esb.uri] });
   const hers = (await chain.approvedGrant(G, cast)).value;
   const his = (await chain.approvedGrant(G, second)).value;
   const first = await chain.derive(G, cast, tier, hers);
@@ -269,7 +269,7 @@ async function assertion(G, cast) {
     function () {});
   const delegate = function () {
     return kit.delegate(G.base, person, agent.urn, person, {
-      scopes: ['read'], heldScopes: ['read'],
+      scopes: [cast.gateway.uri + 'read'],
       audiences: [cast.gateway.uri] });
   };
   const undo = function (row) {
@@ -370,6 +370,7 @@ async function absentOwner(root) {
     overrides: { 'mail.transport': 'off', 'gnap.ownerApproval': true } });
   const base = root + '/realm/' + id;
   const cast = chain.castFor('ro' + TAG);
+  kit.addresses(cast);
   const h = flow.harness({ base: root, realm: id, password: cast.password,
     log: log });
   cast.tiers.forEach(function (tier) {
@@ -378,6 +379,7 @@ async function absentOwner(root) {
   });
   await chain.provisionCast({ base: base, api: base + '/admin-api', h: h },
     cast, { webapp1: DELEGATES }, { finish: h.FINISH });
+  await kit.permissions(base, cast, ['read']);
   const person = await kit.personDn(base, cast.user);
   const client = cast.webapp.client;
   const agent = await kit.agent(base, cast.user, cast.webapp.identifier,
@@ -408,8 +410,8 @@ async function absentOwner(root) {
   await kit.refusedAs(base, 'STS-AGENT-0398', approve, function (r) {
     return r.status === HttpStatus.BAD_REQUEST && r.json.ok !== true;
   });
-  await kit.delegate(base, person, agent.urn, person, { scopes: ['read'],
-    heldScopes: ['read'], audiences: [cast.gateway.uri] });
+  await kit.delegate(base, person, agent.urn, person, {
+    scopes: [cast.gateway.uri + 'read'], audiences: [cast.gateway.uri] });
   const given = await approve();
   job.check('11. an absent owner\'s answer on the portal needs the ' +
     'delegation', function () {
@@ -426,8 +428,11 @@ async function test() {
   const G = started.G;
   const cast = started.cast;
   const tier = cast.gateway;
+  kit.addresses(cast);
   await chain.provisionCast(G, cast, { apigw1: DELEGATES },
     { finish: G.h.FINISH });
+  await kit.permissions(G.base, cast, ['read', 'write']);
+  const read = cast.esb.uri + 'read';
   const person = await kit.personDn(G.base, cast.user);
   const agent = await kit.agent(G.base, cast.user, tier.identifier,
     'gnap ' + TAG);
@@ -441,7 +446,7 @@ async function test() {
 
   const host = await kit.host(G.base, person, tier.identifier);
   const narrow = await kit.delegate(G.base, person, agent.urn, person, {
-    scopes: ['write'], heldScopes: ['read', 'write'],
+    scopes: [cast.esb.uri + 'write'],
     audiences: [cast.esb.uri] });
   const outside = await deriving(G, cast, held);
   job.check('3. a right outside the delegation is refused', function () {
@@ -450,7 +455,7 @@ async function test() {
   await kit.admin(G.base, '/agent-delegations/revoke', { id: narrow.id });
 
   const relationship = await kit.delegate(G.base, person, agent.urn,
-    person, { scopes: ['read'], heldScopes: ['read'],
+    person, { scopes: [read],
       // Two, so that losing one leaves the delegation live.
       audiences: [cast.esb.uri, cast.gateway.uri] });
   const derived = await chain.derive(G, cast, tier, held);
@@ -514,7 +519,7 @@ async function test() {
   });
 
   const asking = await kit.delegate(G.base, person, agent.urn, person, {
-    scopes: ['read'], heldScopes: ['read'], audiences: [cast.esb.uri],
+    scopes: [read], audiences: [cast.esb.uri],
     approval: 'ciba' });
   // A token of its own: `held` stays in the session it was derived in.
   const fresh = (await chain.approvedGrant(G, cast)).value;

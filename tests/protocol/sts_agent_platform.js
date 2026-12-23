@@ -79,7 +79,7 @@ function portal(form) {
   log.debug('Leaving portal().');
   return kit.call('POST', BASE + '/oauth2/token', new URLSearchParams(
     Object.assign({ client_id: PORTAL, client_secret: SECRET,
-      scope: exchanges.SCOPE, resource: state.world.audience }, form)));
+      scope: state.world.scope, resource: state.world.audience }, form)));
 }
 
 function present(claims, typ) {
@@ -103,7 +103,7 @@ async function setUp() {
     fields: { oauthClientId: [PORTAL], oauthClientSecret: SECRET,
       oauthConfidential: 'TRUE',
       oauthTokenEndpointAuthMethod: 'client_secret_post',
-      oauthAllowedScope: [exchanges.SCOPE],
+      oauthAllowedScope: [state.world.scope],
       oauthGrantType: [platforms.GRANT,
         'urn:ietf:params:oauth:grant-type:token-exchange'],
       oauthAssertionIssuer: [state.outside.issuer],
@@ -208,7 +208,7 @@ async function registered() {
   const made = await kit.admin(BASE, '/agent-platforms/register', {
     name: 'Night shift', profile: 'wag', issuer: platform.issuer,
     jwks: JSON.stringify(platform.jwks), sponsor: state.world.username,
-    host: machine.id, scopes: [exchanges.SCOPE],
+    host: machine.id, scopes: [state.world.scope],
     audiences: [state.world.audience] });
   const listed = await kit.call('GET', BASE +
     '/admin-api/agent-platforms?platform=' + made.platform.id);
@@ -233,7 +233,7 @@ async function registered() {
   const redeem = function (claims, header, how) {
     const h = how || {};
     return kit.call('POST', target, new URLSearchParams({
-      grant_type: platforms.GRANT, scope: exchanges.SCOPE,
+      grant_type: platforms.GRANT, scope: state.world.scope,
       resource: state.world.audience,
       assertion: (h.signer || platform).sign(Object.assign({
         aud: state.issuer, sub: 'worker-7' }, claims),
@@ -284,7 +284,7 @@ async function registered() {
     { typ: platforms.WAG });
   const send = function (assertion) {
     return kit.call('POST', target, new URLSearchParams({
-      grant_type: platforms.GRANT, scope: exchanges.SCOPE,
+      grant_type: platforms.GRANT, scope: state.world.scope,
       resource: state.world.audience, assertion: assertion }),
     { DPoP: holder.proof(target) });
   };

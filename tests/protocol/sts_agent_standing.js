@@ -156,7 +156,7 @@ async function agentFor(w, name, named) {
   log.debug('Entering agentFor(). ' + name);
   const agent = await w.agent(name, true);
   agent.delegation = (await kit.delegate(BASE, w.dn, agent.urn, w.dn, {
-    scopes: [exchangeKit.SCOPE], heldScopes: [exchangeKit.SCOPE],
+    scopes: [w.scope], heldScopes: [w.scope],
     audiences: [w.audience], approval: 'ciba',
     operations: ['delete', 'archive', 'pay'] })).id;
   if (named) {
@@ -499,8 +499,14 @@ async function heldAndFailed(w, alice, agent) {
     assert.deepStrictEqual([row.state, row.runs], ['active', 2]);
   });
   runs(await agent.act(inside), '8. and once lifted, it goes on');
+  // An API this client may reach, and that the delegation does not name.
+  const other = 'std-other-' + STAMP;
+  const elsewhere = 'https://' + other + '.example.com';
+  await w.application(other, { oauthAudience: [elsewhere],
+    oauthDelegatedPermission: [],
+    appAllowedToActOnBehalfOf: [w.web, agent.client] });
   const wrong = function () {
-    return agent.act(inside, { audience: 'https://elsewhere.example' });
+    return agent.act(inside, { resource: elsewhere, scope: 'openid' });
   };
   const failed = await wrong();
   row = (await rowsOf(agent))[0];

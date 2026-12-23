@@ -36,6 +36,7 @@ const assert = require("assert");
 const http = require("http");
 const nodeCrypto = require("crypto");
 const K = require("./oauth_wire_kit.js").kit("sts_agent_signals");
+const facts = require("./service_facts.js");
 const HttpStatus = require('../../common/http_status');
 const exchange = require("./agent_exchange_kit.js");
 const kit = require("./agent_job_kit.js");
@@ -163,7 +164,10 @@ async function quiet(one) {
 // ---------------------------------------------------------------- the world
 async function setUp(prefix, overrides) {
   log.debug("Entering setUp(). " + prefix);
-  const realm = await K.realm(prefix, "development", overrides);
+  // The mode of the service: that kit makes a development realm unasked.
+  const product = await facts.isProduct(K.base + "/admin-api");
+  const realm = await K.realm(prefix, product ? "product" : "development",
+                              overrides);
   const world = await exchange.world(K.rb(realm));
   world.realm = realm;
   world.tool = "agw-tool-" + world.stamp;
@@ -192,7 +196,7 @@ async function repeats(world) {
   log.debug("Entering repeats().");
   const agent = await world.agent("repeats", true);
   await kit.delegate(world.base, world.dn, agent.urn, world.dn, {
-    scopes: [exchange.SCOPE], heldScopes: [exchange.SCOPE],
+    scopes: [world.scope], heldScopes: [world.scope],
     audiences: [world.audience], approval: "ciba", operations: ["delete"] });
   await act(world, "/xacml/create-from-template", {
     template: "agent-approval", name: "repeat", p_personChooses: "yes",
@@ -306,8 +310,8 @@ async function everyType(world, concerned, stranger) {
     delegator: await kit.personDn(world.base, other), delegate: agent.urn,
     sponsor: world.dn,
     expiresAt: "2099-01-01T00:00:00Z", operations: ["read"],
-    scopes: [exchange.SCOPE],
-    heldScopes: [exchange.SCOPE], audiences: [world.audience],
+    scopes: [world.scope],
+    heldScopes: [world.scope], audiences: [world.audience],
     resources: [world.audience] }, ["agent-delegation-changed granted"]);
   const row = { id: granted.relationship.id };
   await caused("/agent-delegations/suspend", row,

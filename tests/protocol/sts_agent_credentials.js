@@ -564,7 +564,7 @@ async function exchanges() {
   const b = await world.agent('b');
   const person = await world.signIn();
   const own = await world.token(b.client, {
-    grant_type: 'client_credentials', scope: exchangeKit.SCOPE });
+    grant_type: 'client_credentials', scope: 'openid' });
   assert.ok(exchangeKit.issued(own), own.text.slice(0, 300));
   const asOther = await world.exchange(a.client, person, {
     actor_token: own.json.access_token,

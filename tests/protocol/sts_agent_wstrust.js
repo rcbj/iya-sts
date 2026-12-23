@@ -207,21 +207,8 @@ async function hostSession(mode) {
   const tier = cast.webapp;
   await chain.provisionCast(base, cast, 'delegation',
     { applicationSecrets: true });
-  // In product a person holds what an application defines, and no other
-  // scope, so the target defines one and both ends may carry it.
   const target = chain.tierNamed(cast, tier.next);
-  const right = target.appliesTo + '/read';
-  await kit.admin(base, '/applications/set', { application:
-    target.identifier, attribute: 'oauthPermissionBaseUri',
-  value: target.appliesTo + '/' });
-  await kit.admin(base, '/applications/add', { application:
-    target.identifier, attribute: 'oauthPermission', value: 'read' });
-  for (const one of [tier, target]) {
-    for (const attribute of ['oauthAllowedScope', 'wstrustJwtScope']) {
-      await kit.admin(base, '/applications/add', { application:
-        one.identifier, attribute: attribute, value: right });
-    }
-  }
+  const right = await kit.soapPermission(base, tier, target, READ);
   const inner = (await chain.signIn(base, cast)).inner;
   const person = await kit.personDn(base, cast.user);
   const agent = await kit.agent(base, cast.user, tier.identifier,
@@ -300,7 +287,9 @@ async function test() {
   }
 
   const host = await kit.host(BASE, person, tier.identifier);
-  const terms = { scopes: [READ], heldScopes: [READ],
+  const right = await kit.soapPermission(BASE, tier,
+    chain.tierNamed(cast, tier.next), READ);
+  const terms = { scopes: [right], heldScopes: [right],
     audiences: [audience] };
   const plain = await kit.delegate(BASE, person, agent.urn, person, terms);
   const acted = claimsOf(await ask(cast, 'ActAs', inner), 'ActAs');
@@ -308,7 +297,7 @@ async function test() {
   job.check('2. ActAs is answered, and names the relationship',
     function () {
       assert.strictEqual(acted.relationshipId, plain.id);
-      assert.strictEqual(acted.scope, READ);
+      assert.strictEqual(acted.scope, right);
       assert.strictEqual(acted.situation, 'agent-for-person');
       assert.ok(acted.sessionId, JSON.stringify(acted));
     });

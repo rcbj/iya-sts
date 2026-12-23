@@ -869,15 +869,15 @@ async function elsewhere(w) {
   log.debug('Entering elsewhere().');
   const second = 'agw-second-' + w.stamp;
   const audience = 'https://' + second + '.example.com';
-  await w.application(second, { oauthAudience: [audience] });
   const agent = await w.agent('second-user', true);
+  await w.application(second, { oauthAudience: [audience],
+    appAllowedToActOnBehalfOf: [w.web, agent.client] });
   await kit.admin(BASE, '/applications/add', { application: agent.client,
     attribute: 'appAllowedToDelegateTo', value: second });
-  await kit.delegate(BASE, w.dn, agent.urn, w.dn, { scopes: [READ],
-    heldScopes: [READ], audiences: [audience] });
-  const got = await w.exchange(agent.client,
-    await w.signIn({ resource: audience, scope: READ }),
-    { resource: audience, scope: READ });
+  await kit.delegate(BASE, w.dn, agent.urn, w.dn, { scopes: ['openid'],
+    heldScopes: ['openid'], audiences: [audience] });
+  const got = await w.exchange(agent.client, await w.signIn(),
+    { resource: audience, scope: 'openid' });
   assert.deepStrictEqual([].concat(claimsOf(got).aud), [audience]);
   log.debug('Leaving elsewhere().');
   return got.json.access_token;
@@ -962,7 +962,7 @@ async function careful(w, name, extra) {
   log.debug('Entering careful(). ' + name);
   const agent = await w.agent(name, true);
   agent.delegation = (await kit.delegate(BASE, w.dn, agent.urn, w.dn, {
-    scopes: [READ], heldScopes: [READ], audiences: [w.audience],
+    scopes: [w.scope], heldScopes: [w.scope], audiences: [w.audience],
     approval: 'ciba', operations: ['delete', 'pay'] })).id;
   if (extra) {
     await kit.admin(BASE, '/agents/setApprovalPolicy',
