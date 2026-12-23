@@ -442,6 +442,46 @@ async function second() {
   log.debug('Leaving second().');
 }
 
+// An execution session, begun and ended, and an access question.
+async function acts() {
+  log.debug('Entering acts().');
+  const agent = 'urn:uuid:' + await register(world.second, 'three');
+  await kit.admin(BASE, '/agents/activate', { id: agent.slice(9) });
+  const audience = 'https://' + PLAIN + '.example.net';
+  const held = await kit.delegate(BASE, world.alice, agent, world.bob, {
+    scopes: [SCOPE], heldScopes: [SCOPE], approval: 'none',
+    audiences: [audience] });
+  // The enforcement point that asks, a client of its own.
+  await kit.admin(BASE, '/permissions/grant-permission', { client: PLAIN,
+    permission: 'urn:sts:authzen-api:authzen:evaluate' });
+  const app = await kit.call('GET', API + '/applications?application=' +
+    encodeURIComponent(PLAIN));
+  await kit.admin(BASE, '/groups/add-member', { group: 'authzen-peps',
+    member: app.json.dn || app.json.application.dn });
+  const pep = issued(await token(PLAIN, { grant_type: 'client_credentials',
+    scope: 'authzen:evaluate', resource: BASE + '/access/v1' }),
+  'the enforcement point');
+  const before = await figures();
+  const one = await kit.openSession(BASE, agent, held.id, audience);
+  await kit.admin(BASE, '/agent-sessions/terminate', { id: one.id });
+  const asked = await kit.call('POST', BASE + '/access/v1/evaluation', {
+    subject: { type: 'agent', id: agent }, action: { name: 'erase' },
+    resource: { type: 'record', id: 'agm-1' } },
+  { Authorization: 'Bearer ' + pep });
+  const seen = await until(function (now) {
+    return now.sessionsEnded === before.sessionsEnded + 1 &&
+      now.denies === before.denies + 1;
+  });
+  job.check('7. an execution session begun and ended, and an access ' +
+    'question denied, are each counted once', function () {
+    assert.strictEqual(asked.json.decision, false, asked.text.slice(0, 300));
+    equal(seen, { sessionsStarted: before.sessionsStarted + 1,
+      sessionsEnded: before.sessionsEnded + 1, denies: before.denies + 1,
+      permits: before.permits, unique: before.unique }, 'the realm');
+  });
+  log.debug('Leaving acts().');
+}
+
 async function ended() {
   log.debug('Entering ended().');
   const before = await figures();
@@ -620,7 +660,8 @@ async function main() {
   await kit.admin(ROOT, '/realms/create', { id: REALM,
     domain: REALM + '.example.net', name: 'agent host metrics (#3028)',
     overrides: { 'mail.transport': 'off',
-      'oauth2.deviceAuthorization': true } });
+      'oauth2.deviceAuthorization': true,
+      'authzen.callerAuthentication': 'bearer' } });
   for (const who of [ALICE, BOB, CARA, DANA]) {
     await registry.ensurePerson(BASE, who, PASSWORD);
   }
@@ -638,10 +679,11 @@ async function main() {
   await strangers();
   await mechanisms();
   await second();
+  await acts();
   await ended();
   await powerless();
   await inThePortal();
-  assert.strictEqual(job.checks, 19, job.checks + ' checks ran');
+  assert.strictEqual(job.checks, 20, job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

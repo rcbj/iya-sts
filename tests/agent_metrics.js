@@ -487,6 +487,33 @@ function drawnCases(t) {
   log.debug('Leaving drawnCases().');
 }
 
+function riskCases(t) {
+  log.debug('Entering riskCases().');
+  const Facts = require('../risk/agent_facts');
+  const Class = typeof Facts === 'function' ? Facts : Facts.constructor;
+  const facts = new Class();
+  const id = register();
+  const before = figures();
+  facts.record({ subject: 'urn:uuid:' + id, score: 10, realm: 'default' });
+  facts.record({ subject: ALICE, score: 10, realm: 'default' });
+  t.check(figures().riskDecisions === before.riskDecisions + 1,
+          '11. a risk decision of an agent is counted, a person\'s is not',
+          String(figures().riskDecisions - before.riskDecisions));
+  const Surface = require('../authzen/authzen').AuthzenSurface;
+  const door = new Surface(Surface.defaultDeps());
+  const question = { subject: { id: 'urn:uuid:' + id } };
+  const first = figures();
+  door.agentCounted(question, { decision: 'permit' });
+  door.agentCounted(question, { decision: 'deny' });
+  door.agentCounted(question, { decision: 'deny' });
+  door.agentCounted(question, null);
+  t.check(figures().permits === first.permits + 1 &&
+          figures().denies === first.denies + 2,
+          '11. an access decision is a permit or a denial',
+          JSON.stringify([first, figures()]));
+  log.debug('Leaving riskCases().');
+}
+
 async function run(t) {
   log.debug('Entering run().');
   ldap.createUser(OWNER, { invent: false, attributes: {
@@ -501,6 +528,7 @@ async function run(t) {
   clientCases(t);
   sweepCases(t);
   drawnCases(t);
+  riskCases(t);
   log.debug('Leaving run().');
 }
 
