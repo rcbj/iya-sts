@@ -310,6 +310,7 @@ fn endpoint(w: &World, people: Arc<Dora>) -> TokenEndpoint {
             w.settings.clone(),
             revoked,
         ),
+        registered: None,
         status: Arc::new(sts_oauth::token_endpoint::LocalStatusList::default()),
         signer: Arc::new(Accepts),
         crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),

@@ -23,8 +23,7 @@
 //!
 //! WHAT IS NOT HERE, and what is answered meanwhile: ID Token encryption,
 //! the enterprise claims, the Claims Providers, `cnf`
-//! for `bound_key`, the device claims and `ds_hash`, and
-//! `oauth2.breakIdTokenNonce`.
+//! for `bound_key`, and `oauth2.breakIdTokenNonce`.
 //!
 //! A POST-QUANTUM ALGORITHM (ML-DSA, SLH-DSA, the composites) is signed with
 //! the realm's `pqKeys`, made on first use and stored in Node's format
@@ -235,12 +234,15 @@ impl CoreIdTokens {
             p.insert("nonce".into(), json!(nonce));
         }
         let sid = s(issuing.get("session_id"));
+        let device_secret = s(issuing.get("device_secret"));
         if !sid.is_empty()
             && (self
                 .settings
                 .value_of("oauth2.frontchannelLogout")
                 .as_bool()
-                || self.settings.value_of("oauth2.backchannelLogout").as_bool())
+                || self.settings.value_of("oauth2.backchannelLogout").as_bool()
+                // Native SSO section 3.4: the exchange checks it.
+                || !device_secret.is_empty())
         {
             p.insert("sid".into(), json!(sid));
         }
@@ -277,6 +279,14 @@ impl CoreIdTokens {
                 custom.release(&mut asked, &context, "requested claim(s)");
             }
             p.extend(asked);
+        }
+        if !device_secret.is_empty() {
+            let half = Self::half(&device_secret, &alg);
+            p.insert("ds_hash".into(), json!(half));
+        }
+        let device = s(issuing.get("device_id"));
+        if !device.is_empty() {
+            p.insert("device_id".into(), json!(device));
         }
         let access = s(issuing.get("access_token"));
         if !access.is_empty() {

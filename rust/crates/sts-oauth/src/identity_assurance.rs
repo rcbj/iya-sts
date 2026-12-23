@@ -433,7 +433,7 @@ pub fn list(raw: Option<&str>, username: &str) -> Vec<Json> {
             let mut kept = Map::new();
             kept.insert("verification".into(), one["verification"].clone());
             kept.insert("claims".into(), one["claims"].clone());
-            for name in ["id", "recorded", "source", "by"] {
+            for name in ["id", "recorded", "source", "by", "evidenceRemoved"] {
                 if let Some(Json::String(t)) = one.get(name) {
                     kept.insert(name.into(), json!(t));
                 }

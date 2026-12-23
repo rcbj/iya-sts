@@ -121,6 +121,8 @@ pub struct OAuthParts {
     /// The realm's claim sets, as a token is issued from them.
     pub custom: Arc<crate::claim_sets::Issuing>,
     pub gnap: crate::family_gnap::Seam,
+    /// The register of devices, for the one a token request proves.
+    pub devices: Arc<crate::devices::Register>,
 }
 
 /// The authorization server, built.
@@ -1086,6 +1088,15 @@ impl OAuthStack {
                 )),
             ),
             register,
+            registered: Some(Arc::new(
+                sts_oauth::registered_devices::RegisteredDevices {
+                    register: Arc::new(crate::devices::Authorizing {
+                        register: parts.devices.clone(),
+                        sessions: parts.sessions.clone(),
+                    }),
+                    pairwise: pairwise.clone(),
+                },
+            )),
             status: Arc::new(
                 sts_oauth::token_endpoint::LocalStatusList::default(),
             ),

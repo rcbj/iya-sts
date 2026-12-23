@@ -81,6 +81,11 @@ pub trait Clients: Send + Sync {
     fn permission_of(&self, _id: &str) -> Option<(String, String, String)> {
         None
     }
+    /// `nativeSsoOf(clientId)`: the Native SSO group the client is enabled
+    /// in, or `""`.
+    fn native_sso_group(&self, _client_id: &str) -> String {
+        String::new()
+    }
     /// `forClientId(name)` found an application.
     fn is_client_id(&self, _name: &str) -> bool {
         false
@@ -686,6 +691,13 @@ impl Clients for RegisterClients {
                 crate::js::string_of(f.get("baseUri")),
             )
         })
+    }
+
+    #[tracing::instrument(level = "debug", skip(self))]
+    fn native_sso_group(&self, client_id: &str) -> String {
+        crate::js::string_of(
+            self.registry.native_sso_of(client_id).get("group"),
+        )
     }
 
     #[tracing::instrument(level = "debug", skip(self))]

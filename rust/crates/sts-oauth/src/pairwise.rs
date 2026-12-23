@@ -40,6 +40,9 @@ use crate::clients::Clients;
 /// `LABEL`.
 const LABEL: &str = "oidc-pairwise-sub";
 
+/// `DEVICE_LABEL`: a device's own, so its value is never a person's.
+const DEVICE_LABEL: &str = "oidc-pairwise-device-id";
+
 fn s(v: Option<&Json>) -> String {
     crate::js::string_of(v)
 }
@@ -139,6 +142,39 @@ impl PairwiseSubjects {
                 .map_err(|e| e.to_string())
             }
             _ => Ok(local.to_string()),
+        }
+    }
+
+    /// `deviceIdFor(clientId, deviceId, person)`: a person's device as the
+    /// client is told of it, since its id correlates as a `sub` does. An
+    /// ephemeral client is told of none (`""`), nor is a pairwise one with
+    /// no sector.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn device_id_for(
+        &self,
+        client_id: &str,
+        device: &str,
+        is_a_persons: bool,
+    ) -> Result<String, String> {
+        if device.is_empty() || client_id.is_empty() || !is_a_persons {
+            return Ok(device.to_string());
+        }
+        let cfg = self.clients.client_config_of(client_id);
+        match s(cfg.get("subject_type")).as_str() {
+            "ephemeral" => Ok(String::new()),
+            "pairwise" => {
+                let sector = Self::sector_of(&cfg);
+                if sector.is_empty() {
+                    return Ok(String::new());
+                }
+                sts_crypto::secrets::derive_shared_credential(
+                    &(self.secret)(),
+                    DEVICE_LABEL,
+                    &[&sts_core::realm::current_id(), &sector, device],
+                )
+                .map_err(|e| e.to_string())
+            }
+            _ => Ok(device.to_string()),
         }
     }
 

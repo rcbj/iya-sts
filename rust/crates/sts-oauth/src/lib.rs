@@ -102,6 +102,7 @@ pub mod pairwise;
 pub mod par;
 pub mod presented;
 pub mod refresh_crypto;
+pub mod registered_devices;
 pub mod reports;
 pub mod request_object;
 pub mod requested_claims;

@@ -30,9 +30,8 @@
 //! token that does not verify is answered 200 with nothing revoked.
 //!
 //! NOT PORTED, and how this answers meanwhile: UMA's gate (`uma_gate.ts`:
-//! a PCT, a permission ticket's `permissions`) and Native SSO's device
-//! secret at revocation, opaque access tokens (#501, off by default: a
-//! handle is inactive), the per-client view of RFC 9396
+//! a PCT, a permission ticket's `permissions`), opaque access tokens (#501,
+//! off by default: a handle is inactive), the per-client view of RFC 9396
 //! `authorization_details`, a named server's advertised authentication
 //! methods (the default advertises every method), and an x5c in a JWT
 //! answer's header (`certificateHeader: 'introspection'`).
@@ -745,6 +744,14 @@ impl TokenEndpoint {
                 Ok(c) => caller = c,
                 Err(a) => return finish(a),
             }
+        }
+        let named = if caller.identified {
+            caller.client_id.as_str()
+        } else {
+            ""
+        };
+        if let Some(done) = self.device_secret_revoked(&token, named).await {
+            return done.map_or_else(finish, |()| ok());
         }
         if !token.contains('.') {
             return ok();

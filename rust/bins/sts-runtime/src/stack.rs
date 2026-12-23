@@ -1103,6 +1103,7 @@ impl Stack {
                 signals: signals.clone(),
                 custom: custom.clone(),
                 gnap,
+                devices: devices.clone(),
                 policies: policies.clone(),
                 index: index.clone(),
                 claims: enroll_claims.clone(),

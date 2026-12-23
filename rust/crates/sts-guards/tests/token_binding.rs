@@ -100,6 +100,10 @@ const VERIFIES: &[(&str, &str)] = &[
         "the actor, the same",
     ),
     (
+        "crates/sts-oauth/src/token_endpoint/native_sso.rs|native_sso_exchange",
+        "the subject, its binding held to the request's own proof",
+    ),
+    (
         "crates/sts-oauth/src/userinfo.rs|answer",
         "the reason of a refusal already made",
     ),

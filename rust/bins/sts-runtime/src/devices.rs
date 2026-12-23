@@ -44,10 +44,12 @@ use crate::admin_api::LiveDir;
 use crate::family::Shared;
 use crate::family_kerberos::basics::setting_json;
 
+mod authorization;
 mod certification;
 pub(crate) mod enrolment;
 mod one_key;
 
+pub(crate) use authorization::Authorizing;
 pub(crate) use certification::Certifier;
 use one_key::{InAct, Keys};
 

@@ -34,6 +34,9 @@ pub struct Question<'a> {
     pub act: &'a Json,
     /// The sign-on session it rests on, `""` for none.
     pub session_id: &'a str,
+    /// The registered device the request proved, as a fact; `Null` for
+    /// none, and the session's sign-in then says which.
+    pub device: &'a Json,
 }
 
 /// Why nothing is issued, and the code each endpoint records it under.

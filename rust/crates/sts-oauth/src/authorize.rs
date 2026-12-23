@@ -3023,6 +3023,7 @@ impl AuthorizationEndpoint {
             grant: "authorization_code",
             act: &Json::Null,
             session_id: &session_id,
+            device: &Json::Null,
         }) {
             return back(
                 refused.authorization_code,

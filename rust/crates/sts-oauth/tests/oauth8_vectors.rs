@@ -189,6 +189,7 @@ fn nodes_exchange_types_chains_verdicts_and_decisions() {
         let actor_type = text(&row["body"], "actor_token_type");
         let unported = |t: &str| {
             !t.trim().is_empty()
+                && t.trim() != exchange::DEVICE_SECRET_TYPE
                 && !exchange::TOKEN_TYPES.iter().any(|(u, _)| *u == t.trim())
         };
         if theirs.is_empty()
@@ -204,7 +205,16 @@ fn nodes_exchange_types_chains_verdicts_and_decisions() {
             Some(at) => {
                 // PINNED: Rust's list is its own.
                 assert_eq!(description[..at], theirs[..at], "{}", row);
-                assert!(description.ends_with(&format!("it takes {}.", ours)));
+                let actors = format!(
+                    "it takes {ours}, or {} for Native SSO.",
+                    exchange::DEVICE_SECRET_TYPE
+                );
+                let subjects = format!("it takes {ours}.");
+                assert!(
+                    description.ends_with(&actors)
+                        || description.ends_with(&subjects),
+                    "{description}"
+                );
             }
             None => assert_eq!(description, theirs, "{}", row),
         }
