@@ -132,6 +132,16 @@ pub trait AssertionIssuers: Send + Sync {
     /// `subjectIsSelf()`: whether a subject names this person — their
     /// username, a name they issue under, or their `urn:uuid:` subject.
     fn is_self(&self, person: &Person, subject: &str) -> bool;
+    /// `applicationNamed()`: the application registered in this realm that
+    /// an audience names, `""` for none.
+    fn relying_party(&self, _audience: &str) -> String {
+        String::new()
+    }
+    /// `clientAcs()`: the assertion consumer services registered on a
+    /// client.
+    fn consumer_services(&self, _client_id: &str) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// Nobody may.
@@ -157,6 +167,21 @@ impl AssertionIssuers for NoIssuers {
     }
 }
 
+/// WHAT A TOKEN EXCHANGE DECIDES OTHERWISE THAN THE GRANT (#114): it is not
+/// the grant, whose setting does not switch it off; its declared type says
+/// which SAML version; and its audience may be widened.
+#[derive(Clone, Debug)]
+pub struct Exchange {
+    /// `2.0` or `1.1`. SAML 1.1 has no profile of RFC 7521, and is
+    /// exchanged all the same.
+    pub version: &'static str,
+    /// `oauth2.tokenExchangeAudience` is `any-declared-relying-party`: an
+    /// assertion addressed to an application registered in this realm is
+    /// taken, and its Recipient may be an assertion consumer service of the
+    /// exchanging client.
+    pub forwarding: bool,
+}
+
 /// What a grant's document is checked against.
 #[derive(Clone, Debug, Default)]
 pub struct GrantAsk {
@@ -170,6 +195,20 @@ pub struct GrantAsk {
     /// Its registration, for the secret an assertion may be encrypted
     /// under.
     pub registered: Json,
+    /// Presented to the token exchange, and not as a grant.
+    pub exchange: Option<Exchange>,
+}
+
+impl GrantAsk {
+    /// What the used-assertion history says it was used as.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn used_as(&self) -> &'static str {
+        if self.exchange.is_some() {
+            "token-exchange"
+        } else {
+            AUTHORIZATION_GRANT
+        }
+    }
 }
 
 /// An assertion that holds.
@@ -194,6 +233,16 @@ pub struct Asserted {
     pub directly_authenticated: bool,
     /// What goes onto the access token.
     pub claims: Map<String, Json>,
+    /// `jwt`, `saml` or `saml11`.
+    pub format: &'static str,
+    /// The audience it was accepted for.
+    pub audience: String,
+    /// The application registered here that audience names, where it was
+    /// FORWARDED: addressed to that application and not to this server.
+    pub relying_party: String,
+    /// What a JWT exchanged said, whole. What is read of it is said by
+    /// [`crate::token_endpoint`]'s exchange.
+    pub said: Json,
 }
 
 /// A refused grant: its code, the OAuth error and why.
@@ -292,7 +341,7 @@ impl ClientAuth {
         &self,
         ask: &GrantAsk,
     ) -> Result<Asserted, AuthRefusal> {
-        if self.is_off("oauth2.jwtBearerGrant") {
+        if ask.exchange.is_none() && self.is_off("oauth2.jwtBearerGrant") {
             return Err(refused_as(
                 "unsupported_grant_type",
                 codes::STS_OAUTH_0037,
@@ -363,6 +412,15 @@ impl ClientAuth {
         let found = self.keys_of_issuer(&iss, party.as_ref(), &header).await?;
         let (claims, used) =
             self.verify_against(ask, &jws, &alg, &iss, &found, &header)?;
+        let named: Vec<String> = match claims.get("aud") {
+            None => Vec::new(),
+            Some(Json::Array(all)) => all
+                .iter()
+                .map(|one| crate::js::string_of(Some(one)))
+                .collect(),
+            one => vec![crate::js::string_of(one)],
+        };
+        let (audience, relying_party) = self.audience_for(ask, &named)?;
         if used.jwk.is_object() {
             self.keys
                 .registered_key(&used, &iss)
@@ -428,7 +486,7 @@ impl ClientAuth {
         self.spend_grant(
             &AssertionClaim {
                 format: "jwt",
-                used_as: AUTHORIZATION_GRANT,
+                used_as: ask.used_as(),
                 issuer: iss.clone(),
                 identifier: jti.clone(),
                 client_id: ask.client_id.clone(),
@@ -471,7 +529,62 @@ impl ClientAuth {
             encryption,
             by_chain: used.issued.is_some(),
             directly_authenticated: false,
+            format: "jwt",
+            audience,
+            relying_party,
+            said: if ask.exchange.is_some() {
+                claims
+            } else {
+                Json::Null
+            },
         })
+    }
+
+    /// The audience an assertion is taken for, and the application it was
+    /// addressed to where that is not this server. A grant's audience was
+    /// checked by its own profile.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn audience_for(
+        &self,
+        ask: &GrantAsk,
+        named: &[String],
+    ) -> Result<(String, String), AuthRefusal> {
+        let ours = named.iter().find(|one| ask.audiences.contains(one));
+        let Some(exchange) = &ask.exchange else {
+            return Ok((ours.cloned().unwrap_or_default(), String::new()));
+        };
+        if let Some(ours) = ours {
+            return Ok((ours.clone(), String::new()));
+        }
+        if exchange.forwarding {
+            for one in named {
+                let party = self.issuers.relying_party(one);
+                if !party.is_empty() {
+                    return Ok((one.clone(), party));
+                }
+            }
+        }
+        let ours = ask.audiences.join(" or ");
+        Err(refused(
+            codes::STS_OAUTH_0796,
+            format!(
+                "this assertion is addressed to {}, which \
+                 oauth2.tokenExchangeAudience does not accept for a token \
+                 exchange: it must name this authorization server \
+                 ({ours}){}.",
+                if named.is_empty() {
+                    "nobody".to_string()
+                } else {
+                    named.join(", ")
+                },
+                if exchange.forwarding {
+                    " or an application registered in this realm"
+                } else {
+                    "; `any-declared-relying-party` would also accept a \
+                     registered relying party"
+                }
+            ),
+        ))
     }
 
     /// The keys an issuer may have signed with, and the refusal of one
@@ -572,7 +685,13 @@ impl ClientAuth {
         };
         let checks = ClaimChecks {
             issuer: Some(iss.to_string()),
-            audience: ask.audiences.clone(),
+            // An exchange's is asked by its own rule, once the signature
+            // vouches for the claim.
+            audience: if ask.exchange.is_some() {
+                Vec::new()
+            } else {
+                ask.audiences.clone()
+            },
             clock_tolerance: self.skew(),
             now: Some(self.now_s()),
         };

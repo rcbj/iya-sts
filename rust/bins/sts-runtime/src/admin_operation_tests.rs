@@ -44,7 +44,9 @@ fn users(stack: &Stack, body: Json) -> (Json, Option<ErrorCode>) {
     (done.answer, done.code)
 }
 
+/// One operation; `action` is `family/action` where the family answers it.
 fn view(stack: &Stack, id: &str, action: &str, body: &Json) -> Answered {
+    let (family, action) = action.split_once('/').unwrap_or(("", action));
     let services = &stack.admin.services;
     let one = sts_mgmt_api::router::setup(services, realm::DEFAULT_ID);
     let query: Query = body
@@ -56,7 +58,7 @@ fn view(stack: &Stack, id: &str, action: &str, body: &Json) -> Answered {
     let asked = Asked {
         path: "",
         operation_id: id,
-        family: "",
+        family,
         action,
         query: &query,
         body,
@@ -239,6 +241,341 @@ async fn a_surface_learns_its_address_in_development_and_never_in_product() {
     let why = console_callback(&stack, "console.example.org");
     assert!(why[0].contains("is not taught new addresses"), "{why:?}");
     assert!(!uris(&stack).contains(&there));
+    stack.stop().await;
+}
+
+#[tokio::test]
+async fn a_policy_saved_is_shown_and_kept_while_a_group_names_it() {
+    let stack = started(json!({ "persistence": { "mode": "memory" } })).await;
+    let act = |action: &str, body: Json| {
+        view(&stack, "", &format!("policies/{action}"), &body)
+    };
+    let shown =
+        |body: Json| view(&stack, "getPolicies", "policies/", &body).body;
+
+    let blank = act("save-passkey-policy", json!({ "profile": " " }));
+    assert_eq!(blank.code, Some(codes::STS_ADMIN_0549), "{}", blank.body);
+
+    let locker = json!({ "name": "locker", "label": "Locker",
+                         "syntax": "string", "multi": false });
+    let made = act("define-person-attribute", locker.clone());
+    assert_eq!(made.status, 200, "{}", made.body);
+    assert_ne!(act("define-person-attribute", locker).status, 200);
+    let kept = act(
+        "save-attributes-policy",
+        json!({ "profile": "staff", "precedence": 7,
+                "requiredAttributes": "givenName, locker" }),
+    );
+    assert_eq!(kept.status, 200, "{}", kept.body);
+    let rules = kept.body["rules"].to_string();
+    assert!(rules.contains("locker"), "{rules}");
+
+    let page = shown(json!({}));
+    let named = &page["attributes"]["named"][0];
+    assert_eq!(named["name"], "staff", "{named}");
+    assert_eq!(named["precedence"], 7);
+    assert_eq!(page["attributes"]["custom"][0]["name"], "locker");
+    let catalogue = page["attributes"]["catalogue"].as_array().unwrap();
+    assert!(catalogue.iter().any(|row| row["name"] == "locker"));
+
+    // A group names it: shown, and the policy is not removed.
+    request(&stack, || {
+        let mut tree = stack.admin.dir.tree();
+        let r = LiveDir::realm_index(&tree, realm::DEFAULT_ID).unwrap();
+        let dn = format!("cn=keepers,{}", tree.groups_dn(r));
+        let group = [
+            ("cn".to_string(), vec!["keepers".to_string()]),
+            ("stsAttributePolicy".to_string(), vec!["Staff".to_string()]),
+        ];
+        tree.put_entry(r, &dn, &group, None, None).unwrap();
+    });
+    let page = shown(json!({}));
+    let holders = &page["attributes"]["named"][0]["namedBy"];
+    assert_eq!(holders["groups"], json!(["keepers"]), "{holders}");
+    let gone = act("reset-attributes-policy", json!({ "profile": "staff" }));
+    assert_eq!(gone.code, Some(codes::STS_LDAP_0197), "{}", gone.body);
+    stack.stop().await;
+}
+
+#[tokio::test]
+async fn a_group_is_given_an_address_a_policy_and_an_owner() {
+    let stack = started(json!({ "persistence": { "mode": "memory" } })).await;
+    let people = stack.admin.services.setup_ports.people().unwrap();
+    let act = |body: Json| {
+        let done = request(&stack, || people.groups(&body, ""));
+        (done.answer, done.code)
+    };
+    let person = json!({ "action": "create", "username": "dora",
+                         "credential": "none" });
+    assert_eq!(users(&stack, person).0["ok"], true);
+    let (made, code) = act(json!({ "action": "create", "group": "keepers",
+                                   "members": ["dora"] }));
+    assert_eq!(made["ok"], true, "{made} {code:?}");
+    let dn = made["dn"].as_str().unwrap().to_string();
+    let held = |attribute: &str| {
+        stack.admin.dir.reload();
+        stack.admin.dir.with(|t| {
+            let r = LiveDir::realm_index(t, realm::DEFAULT_ID).unwrap();
+            t.get(r, &dn).unwrap().values(attribute).to_vec()
+        })
+    };
+    let mail = |mail: &str| {
+        act(json!({ "action": "set-mail", "group": "keepers", "mail": mail }))
+    };
+    assert_eq!(mail("nowhere").1, Some(codes::STS_LDAP_0177));
+    assert_eq!(mail("keepers@example.org").0["changed"], true);
+    assert_eq!(mail("keepers@example.org").0["changed"], false);
+    assert_eq!(held("mail"), ["keepers@example.org"]);
+    assert_eq!(mail("").0["changed"], true);
+    assert!(held("mail").is_empty());
+
+    let policy = |attribute: &str, policy: &str| {
+        act(json!({ "action": "set-policy", "group": "keepers",
+                    "attribute": attribute, "policy": policy }))
+    };
+    assert_eq!(policy("mail", "default").1, Some(codes::STS_LDAP_0194));
+    let none = policy("stsPasswordPolicy", "no-such-policy");
+    assert_eq!(none.1, Some(codes::STS_LDAP_0195));
+    let (done, code) = policy("STSPASSWORDPOLICY", "Default");
+    assert_eq!(done["value"], "default", "{done} {code:?}");
+    assert_eq!(held("stspasswordpolicy"), ["default"]);
+
+    let owner = |action: &str, owner: &str| {
+        act(json!({ "action": action, "group": "keepers", "owner": owner }))
+    };
+    let nobody = owner("add-owner", "nobody-here");
+    assert_eq!(nobody.1, Some(codes::STS_LDAP_0135));
+    let itself = owner("add-owner", "keepers");
+    assert_eq!(itself.1, Some(codes::STS_LDAP_0136));
+    let (done, code) = owner("add-owner", "dora");
+    assert_eq!(done["changed"], true, "{done} {code:?}");
+    assert_eq!(done["owners"][0]["name"], "dora", "{done}");
+    assert_eq!(owner("add-owner", "dora").0["changed"], false);
+    let dora = held("owner");
+    assert_eq!(dora.len(), 1);
+    assert_eq!(owner("remove-owner", &dora[0]).0["changed"], true);
+    assert!(held("owner").is_empty());
+    // What was not asked about is as it was.
+    assert_eq!(held("member").len(), 1);
+    stack.stop().await;
+}
+
+/// A reset takes the password away before the link that sets another is
+/// answered, and the entry keeps neither the link's token nor a password.
+#[tokio::test]
+async fn a_password_reset_is_a_link_or_a_password_shown_once() {
+    let scratch = Scratch::new("reset-password");
+    let stack = started(product(&scratch.0)).await;
+    let (made, code) = users(
+        &stack,
+        json!({ "action": "create", "username": "dora",
+                "credential": "password",
+                "password": "Correct-Horse-Battery-7!",
+                "attributes": { "givenName": "Dora", "sn": "Osei",
+                                "mail": "dora@example.org" } }),
+    );
+    assert_eq!(made["ok"], true, "{made} {code:?}");
+    let act = |action: &str, more: Json| {
+        let mut body = json!({ "action": action, "user": "dora" });
+        for (k, v) in more.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        users(&stack, body)
+    };
+    let held = |attribute: &str| values(&stack, "dora", attribute);
+
+    let (sent, code) =
+        act("issue-password-reset", json!({ "deliver": "mail" }));
+    assert_eq!(sent["ok"], true, "{sent} {code:?}");
+    assert_eq!(sent["passwordRevoked"], true);
+    assert!(sent["mailError"].is_string(), "{sent}");
+    let url = sent["resetUrl"].as_str().unwrap();
+    let token = url.split_once("#token=").unwrap().1;
+    assert!(token.len() >= 43, "{url}");
+    assert!(held("userPassword").is_empty());
+    assert_eq!(held("pwdHistory").len(), 1);
+    assert!(held("pwdReset").is_empty());
+    let kept = held("stsPasswordResetToken");
+    assert_eq!(kept.len(), 1);
+    assert!(!kept[0].contains(token));
+    assert_eq!(held("stsPasswordResetSource"), ["operator"]);
+
+    // Nothing to take away the second time, and another link.
+    let (again, _) = act("issue-password-reset", json!({}));
+    assert_eq!(again["passwordRevoked"], false, "{again}");
+    assert_ne!(held("stsPasswordResetToken"), kept);
+
+    // A password shown once spends the link, and is changed at first use.
+    let (reset, code) = act("reset-password", json!({}));
+    assert_eq!(reset["ok"], true, "{reset} {code:?}");
+    assert_eq!(reset["forcedChange"], true);
+    assert_eq!(held("pwdReset"), ["TRUE"]);
+    assert!(held("stsPasswordResetToken").is_empty());
+    assert!(held("stsPasswordResetExpires").is_empty());
+    let hash = &held("userPassword")[0];
+    assert!(!hash.contains(reset["password"].as_str().unwrap()));
+
+    let (_, code) = users(
+        &stack,
+        json!({ "action": "issue-password-reset", "user": "nobody-here" }),
+    );
+    assert_eq!(code, Some(codes::STS_AUTHN_0061));
+    stack.stop().await;
+}
+
+#[tokio::test]
+async fn who_holds_a_factor_is_listed_and_an_administrator_takes_it_away() {
+    let scratch = Scratch::new("factors");
+    let stack = started(product(&scratch.0)).await;
+    for name in ["dora", "emil"] {
+        let (made, code) = users(
+            &stack,
+            json!({ "action": "create", "username": name,
+                    "credential": "password",
+                    "password": "Correct-Horse-Battery-7!",
+                    "attributes": { "givenName": name, "sn": "Osei",
+                                    "mail": format!("{name}@example.org") } }),
+        );
+        assert_eq!(made["ok"], true, "{made} {code:?}");
+    }
+    let held = &stack.signin.signin.credentials;
+    let begun = held.begin_totp_enrolment("dora", "https://sts.example.org");
+    assert!(begun.ok(), "{}", begun.value);
+    let secret = begun.value["secret"].as_str().unwrap();
+    let code = held.totp().code_at(secret, None, None, None, None).unwrap();
+    let done = held.confirm_totp_enrolment("dora", &json!(code)).unwrap();
+    assert!(done.ok(), "{}", done.value);
+    // A set shown is thrown away by the person it was shown to, and by
+    // nobody else.
+    let shown = held.begin_backup_codes("dora", None, None);
+    let handle = shown.value["handle"].as_str().unwrap();
+    let discard = |who: &str| held.discard_backup_codes(who, handle);
+    assert_eq!(discard("emil")["discarded"], false);
+    assert_eq!(discard("dora")["discarded"], true);
+    assert_eq!(discard("dora")["discarded"], false);
+    assert!(!held.confirm_backup_codes("dora", handle).ok());
+
+    let roster = |query: Json| {
+        let answer = view(&stack, "getMultiFactor", "", &query);
+        assert_eq!(answer.status, 200);
+        answer.body
+    };
+    let named = |list: &Json| -> Vec<String> {
+        let rows = list["people"].as_array().unwrap();
+        let name = |r: &Json| r["username"].as_str().unwrap().to_string();
+        rows.iter().map(name).collect()
+    };
+    let list = roster(json!({ "factor": "totp" }));
+    assert_eq!(named(&list), ["dora"], "{list}");
+    let row = &list["people"][0];
+    assert_eq!(row["totpUsable"], true, "{row}");
+    assert_eq!(row["secondFactor"], "totp");
+    assert_eq!(row["recoveryAdvised"], true);
+    assert_eq!(list["counts"]["withTotp"], 1);
+    assert_eq!(list["directoryCounts"]["withSecond"], 1);
+    assert!(!list.to_string().contains(secret));
+    let list = roster(json!({ "factor": "none", "q": "emil" }));
+    assert_eq!(named(&list), ["emil"], "{list}");
+    let one = view(&stack, "getUsers", "", &json!({ "user": "dora" })).body;
+    assert_eq!(one["factors"]["totpDetail"]["digits"], 6, "{one}");
+    let doors = &one["factors"]["passwordOnlyDoors"];
+    assert_eq!(doors["secondFactor"], true);
+    assert!(!doors["refused"].as_array().unwrap().is_empty(), "{doors}");
+
+    // Product asks how the person was identified.
+    let clear = |evidence: &str| {
+        let body = json!({ "action": "clear-totp", "user": "dora",
+                           "evidence": evidence });
+        users(&stack, body)
+    };
+    assert_eq!(clear("short").1, Some(codes::STS_ADMIN_0916));
+    assert_eq!(values(&stack, "dora", "stsTotpCredential").len(), 1);
+    let (done, code) = clear("a passport, in person");
+    assert_eq!(done["ok"], true, "{done} {code:?}");
+    assert_eq!(done["sessionsEnded"], 0);
+    assert!(values(&stack, "dora", "stsTotpCredential").is_empty());
+    let (_, code) = clear("a passport, in person");
+    assert_eq!(code, Some(codes::STS_AUTHN_0076));
+    assert_eq!(roster(json!({}))["counts"]["withTotp"], 0);
+    stack.stop().await;
+}
+
+#[tokio::test]
+async fn an_application_has_a_policy_of_its_own_and_says_where_it_starts() {
+    let stack = started(json!({ "persistence": { "mode": "memory" } })).await;
+    let registers = &stack.admin.registers;
+    let apps = &registers.applications;
+    let at = stack.registry.default_realm();
+    let act = |f: &dyn Fn()| {
+        realm::run_sync(at.clone(), || request(&stack, f));
+    };
+    for id in ["a.b", "a-b"] {
+        act(&|| {
+            let made = apps.create_application(&json!({
+                "identifier": id, "kind": "saml2-service-provider",
+                "actor": "api" }));
+            assert!(made.is_ok(), "{:?}", made.answer);
+        });
+    }
+    let policies = || {
+        stack.admin.dir.reload();
+        stack.admin.dir.with(|t| {
+            let r = LiveDir::realm_index(t, realm::DEFAULT_ID).unwrap();
+            let own = |e: &&sts_directory::Entry| {
+                e.first("xacmlapplication").is_some()
+            };
+            let all = t.in_container(r, "policies").into_iter().filter(own);
+            all.cloned().collect::<Vec<_>>()
+        })
+    };
+    let detail = |id: &str| {
+        let q = json!({ "application": id }).as_object().unwrap().clone();
+        realm::run_sync(at.clone(), || {
+            apps.application_detail_json(&q, id, "https://sts.example.org")
+        })
+    };
+    // Two identifiers that read alike have a policy each, and each names
+    // its own.
+    let named = |id: &str| {
+        let policy = detail(id)["fields"]["appFgaPolicy"].clone();
+        policy.as_str().unwrap().to_string()
+    };
+    let (first, second) = (named("a.b"), named("a-b"));
+    assert!(first.starts_with("fga-a-b-") && first != second, "{first}");
+    let held = policies();
+    let of = |name: &str| {
+        let found = held.iter().find(|e| e.first("cn") == Some(name));
+        found.unwrap().clone()
+    };
+    assert_eq!(of(&first).first("xacmlapplication"), Some("a.b"));
+    assert_eq!(of(&first).first("xacmlenabled"), Some("TRUE"));
+    let id = of(&first).first("xacmlpolicyid").map(str::to_string);
+    assert_eq!(id.as_deref(), Some("urn:sts:xacml:fga:a.b"));
+
+    let page = detail("a.b")["page"].clone();
+    let link = &page["launchUrls"]["saml2"];
+    let url = "https://sts.example.org/launch/a.b?protocol=saml2";
+    assert_eq!(link["url"], url, "{page}");
+    assert_eq!(link["enabled"], false);
+    assert_eq!(link["missing"], json!(["samlAssertionConsumerService"]));
+    assert_eq!(page["launchUrls"]["oidc"], Json::Null);
+    assert_eq!(page["owners"], json!([]));
+    assert_eq!(page["maxOwners"], 25);
+
+    // Deleted, its policy is kept, off and marked; the other's is not.
+    act(&|| {
+        let gone = apps.delete_application("a.b", &json!({ "actor": "api" }));
+        assert!(gone.is_ok(), "{:?}", gone.answer);
+    });
+    let held = policies();
+    let of = |name: &str| {
+        let found = held.iter().find(|e| e.first("cn") == Some(name));
+        found.unwrap().clone()
+    };
+    assert_eq!(of(&first).first("xacmlenabled"), Some("FALSE"));
+    assert!(of(&first).first("xacmlorphanedat").is_some());
+    assert_eq!(of(&second).first("xacmlenabled"), Some("TRUE"));
+    assert_eq!(of(&second).first("xacmlorphanedat"), None);
     stack.stop().await;
 }
 

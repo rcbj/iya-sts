@@ -8,12 +8,13 @@
 
 use std::sync::Arc;
 
-use serde_json::json;
+use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::mode::Mode;
 use sts_core::settings::Settings;
 use sts_oauth::token_endpoint::pre_authorized::{CredentialOffers, Offered};
 use sts_oauth::token_endpoint::Awaited;
+use sts_oid4vc::claims;
 use sts_oid4vc::configs::config;
 use sts_oid4vc::offers::{key_of, Offers};
 use sts_oid4vc::ports::SystemRandom;
@@ -72,6 +73,7 @@ impl Redeemed {
             }
         }
         Ok(Offered {
+            configurations: record.configuration_ids.clone(),
             scopes,
             user: record.user.clone(),
             session_id: record.session_id.clone(),
@@ -89,6 +91,29 @@ impl CredentialOffers for Redeemed {
         tx_code: &'a str,
     ) -> Awaited<'a, Result<Offered, (ErrorCode, String)>> {
         Box::pin(self.redeem_one(code, tx_code))
+    }
+
+    fn detail(&self, asked: &Json) -> Result<Json, String> {
+        let named = &asked["credential_configuration_id"];
+        let id = match named.as_str() {
+            Some(id) if !id.is_empty() => id,
+            _ => "IdentityCredential",
+        };
+        let Some(configuration) = config(id) else {
+            return Err(format!(
+                "credential_configuration_id \"{id}\" is not one this \
+                 issuer offers."
+            ));
+        };
+        let mut out = json!({ "type": "openid_credential",
+                              "credential_configuration_id": id });
+        let rows = claims::selected(&self.stores.selected());
+        let advertised = claims::advertised(&rows, configuration.format);
+        let wanted = claims::asked_for(&asked["claims"], &advertised, id)?;
+        if !wanted.is_null() {
+            out["claims"] = wanted;
+        }
+        Ok(out)
     }
 
     fn answered(&self, offered: &Offered, access_token: &str) {

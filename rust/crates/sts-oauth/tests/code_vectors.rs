@@ -741,12 +741,12 @@ async fn the_code_flow() {
             crypto: sts_threads::crypto::CryptoPool::start(1, 16).unwrap(),
             clock,
             id_tokens: Some(Arc::new(sts_oauth::id_token::CoreIdTokens {
+                custom: None,
                 settings: settings.clone(),
                 clients: clients.clone(),
                 signer: signer.clone(),
                 now_s: Arc::new(move || *n3.lock().unwrap() / 1000),
                 pairwise: None,
-                configured: None,
             })),
             scopes,
             grants: grants.clone(),
@@ -765,8 +765,8 @@ async fn the_code_flow() {
             passwords: None,
             used: None,
             records: None,
-            configured: None,
             requested: None,
+            custom: None,
             delegation: None,
             acts: None,
             devices: None,
@@ -788,6 +788,7 @@ async fn the_code_flow() {
                 base: &s(&case["base"]),
                 ui_locales: ui,
                 grant_types: tokens.grant_types_supported(),
+                details_types: tokens.rich().types_supported(),
                 mtls_available: true,
                 realm_base: &s(&case["base"]),
             };
@@ -1083,6 +1084,9 @@ impl sts_oauth::token_endpoint::pre_authorized::CredentialOffers
             ))
         })
     }
+    fn detail(&self, asked: &Json) -> Result<Json, String> {
+        Ok(asked.clone())
+    }
     fn answered(
         &self,
         _: &sts_oauth::token_endpoint::pre_authorized::Offered,
@@ -1090,11 +1094,12 @@ impl sts_oauth::token_endpoint::pre_authorized::CredentialOffers
     ) {
     }
 }
-fn none_offered() -> sts_oauth::token_endpoint::pre_authorized::OffersSlot {
+fn none_offered() -> Arc<sts_oauth::token_endpoint::pre_authorized::OffersSlot>
+{
     let slot = std::sync::OnceLock::new();
     let filled: Arc<
         dyn sts_oauth::token_endpoint::pre_authorized::CredentialOffers,
     > = Arc::new(NoneOffered);
     slot.set(filled).ok();
-    slot
+    Arc::new(slot)
 }

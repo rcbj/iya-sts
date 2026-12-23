@@ -366,13 +366,14 @@ async fn guarded(
         return unavailable(codes::STS_WORKER_0053);
     }
     let before = guard.gate.mark();
-    // The request is one unit of work: kept for every answer but a 5xx, so
+    // The request is one unit of work: kept for every answer but a 5xx that
+    // is no protocol's refusal, so
     // a refusal keeps what it recorded (a failed attempt counted, a code
     // spent), and a failure keeps nothing.
     let name = format!("{} {}", request.method(), request.uri().path());
     let ended = guard
         .units
-        .run(&name, next.run(request), |r| !r.status().is_server_error())
+        .run(&name, next.run(request), |r| !sts_http::undoes(r))
         .await;
     let response = match ended {
         Ended::Committed(response) | Ended::RolledBack(response) => response,
@@ -964,6 +965,12 @@ impl Stack {
                 crypto: threads.crypto.clone(),
             },
         );
+        let who = Arc::new(crate::who::Who {
+            sessions: signin.sessions.clone(),
+            signin: signin.signin.clone(),
+        });
+        http.set_actor_resolver(who.clone());
+        http.set_steps(who);
         // THE REALM CHOOSER in front of /admin, /portal and /report
         // (`common/realm_chooser.ts`), which asks the session core whether
         // the browser is signed in anywhere.
@@ -1021,8 +1028,26 @@ impl Stack {
             }),
             None,
         ));
+        // THE CLAIM SETS, which a token is issued from and the console
+        // changes: the one declaration of both stores.
+        let claim_sets =
+            crate::claim_sets::ClaimSets::new(&lifecycle, &handles);
+        let custom = Arc::new(crate::claim_sets::Issuing::over(
+            &crate::admin_api::RegisterParts {
+                claims: enroll_claims.clone(),
+                settings: settings.clone(),
+                mode: mode.clone(),
+                registry: registry.clone(),
+                persistence: persistence.clone(),
+                live: directory.clone(),
+                audit: audit.clone(),
+                forgetters: forgetters.clone(),
+            },
+            claim_sets.clone(),
+        ));
         let oauth =
             crate::oauth::OAuthStack::declare(crate::oauth::OAuthParts {
+                custom,
                 policies: policies.clone(),
                 index: index.clone(),
                 claims: enroll_claims.clone(),
@@ -1042,6 +1067,7 @@ impl Stack {
                     Some(surfaces.shells().surfaces.rules.clone()),
                 ),
                 pending: signin.signin.stores.pending.clone(),
+                profiles: signin.profiles.clone(),
                 people: directory_ports.clone(),
                 directory_ports: directory_ports.clone(),
                 client_display: {
@@ -1069,6 +1095,7 @@ impl Stack {
         // THE PROTOCOL-INDEPENDENT SIGN-OUT (`common/protocol_stack.ts`'s
         // 23a, second to last): `/logout`, `/logout/signed-out`, and the
         // page's operations behind `/authn-api/logout`.
+        let logout_saml2 = Arc::new(sts_logout::wiring::Saml2Slot::default());
         let logout = sts_logout::wiring::LogoutStack::build(
             sts_logout::wiring::LogoutParts {
                 settings: settings.clone(),
@@ -1080,14 +1107,21 @@ impl Stack {
                 pending: signin.signin.stores.pending.clone(),
                 http: http.clone(),
                 surfaces: surfaces.clone(),
+                saml2: logout_saml2.clone(),
             },
         );
         let authn_routes = authn_routes.merge(logout.mount(&signin.api));
         // THE MANAGEMENT API (`19`, #444 phase 5's `apis` slice): phase 4's
         // router over the runtime's registers, its one store declared
         // before the store opens.
+        let documents =
+            Arc::new(crate::application_documents::DocumentSlot::default());
         let admin = crate::admin_api::AdminStack::declare(
             crate::admin_api::AdminParts {
+                trust: trust.clone(),
+                claim_sets,
+                directory_ports: directory_ports.clone(),
+                documents: documents.clone(),
                 claims: enroll_claims.clone(),
                 settings: settings.clone(),
                 mode: mode.clone(),
@@ -1137,6 +1171,16 @@ impl Stack {
             &handles,
         );
         scheduler.register(back_links.clone().job())?;
+        // SAML 2.0 (`10a`, #444 phase 7): its stores under Node's handles,
+        // declared before the store opens.
+        let saml = crate::saml::SamlStack::declare(
+            settings.clone(),
+            mode.clone(),
+            persistence.clone(),
+            &lifecycle,
+            &handles,
+            certifier.clone(),
+        );
         // THE PROTOCOL FAMILIES (`family.rs`), each one file of its own and
         // one line of `family::declare()`; none is named here.
         let families = crate::family::declare(crate::family::FamilyDeps {
@@ -1163,6 +1207,9 @@ impl Stack {
             limits: signin.signin.limits.clone(),
             records: records.clone(),
             logout: logout.logout.clone(),
+            logout_saml2,
+            application_documents: documents,
+            saml: saml.clone(),
             identities: identity_rows,
             people: directory_ports.clone(),
             announcements: admin_stack.announcements.clone(),
@@ -1177,17 +1224,6 @@ impl Stack {
         }
         admin_stack.families.set_protocols(families.clone());
         let authn_routes = authn_routes.merge(families.routes());
-        // SAML 2.0 (`10a`, #444 phase 7): its stores under Node's handles,
-        // declared before the store opens.
-        let saml = crate::saml::SamlStack::declare(
-            settings.clone(),
-            mode.clone(),
-            persistence.clone(),
-            &lifecycle,
-            &handles,
-            threads.crypto.clone(),
-            certifier.clone(),
-        );
         let enroll =
             sts_enroll::wiring::EnrollStack::declare(&lifecycle, &handles);
         let barrier_settings = settings.clone();
@@ -1396,8 +1432,6 @@ impl Stack {
                 }),
             );
         }
-        // SAML 2.0 (`10a`): the routes ported so far.
-        routes = routes.merge(self.saml.router(self.http.clone()));
         // `pki/pki_service.ts` (17b): the public revocation surface.
         if let Some(authority) = self.pki.get() {
             routes = routes.merge(crate::pki::routes(

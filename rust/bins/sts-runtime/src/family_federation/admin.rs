@@ -205,8 +205,8 @@ impl Federation {
         let rules = Rules(deps);
         let vault = Keys(deps);
         let mut rows = Kept::default();
-        let done = shared.door.act_in(
-            turns,
+        let done = turns.act(
+            shared,
             |dir| {
                 rows = Kept::default();
                 let tree = Held { shared, dir };

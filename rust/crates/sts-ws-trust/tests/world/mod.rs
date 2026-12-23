@@ -263,6 +263,11 @@ impl OwnKeys for World<'_> {
             }),
         }
     }
+
+    // Every token of a case is bound to what it names, or to nothing.
+    fn unshown_binding(&self, _: &str, _: &Json) -> Option<String> {
+        self.case["unshown"].as_str().map(str::to_string)
+    }
 }
 
 impl Signers for World<'_> {

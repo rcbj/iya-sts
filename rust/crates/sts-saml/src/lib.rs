@@ -15,6 +15,7 @@
 //! | [`artifact`] | `mintArtifact()`, `isForeignArtifact()`, the stored row |
 //! | [`signing_failure`] | `saml/signing_failure.ts`: not signed, so not sent |
 //! | [`sp_signature`] | `saml/request_signature.ts` |
+//! | [`sp_metadata`] | `saml/sp_metadata.ts`, what it reads and decides |
 //!
 //! Each is a library: no route, no store of its own. The runtime declares
 //! the stores under Node's handles and wires the endpoints
@@ -32,5 +33,7 @@ pub mod model;
 pub mod request;
 pub mod response;
 pub mod saml11;
+pub mod saml11_profile;
 pub mod signing_failure;
+pub mod sp_metadata;
 pub mod sp_signature;

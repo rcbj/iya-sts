@@ -44,6 +44,9 @@ use sts_threads::crypto::{CryptoPool, PoolError};
 
 use crate::answer::Answer;
 use crate::assertion_grant::Profile;
+use crate::authorization_details::{
+    narrowed, with_identifiers, Place, RichAuthorization,
+};
 use crate::authorize::IssuanceSubject;
 use crate::bcp::{self, BcpMode, Question};
 use crate::client_auth::{
@@ -60,6 +63,7 @@ pub mod assertion;
 pub mod ciba_grant;
 pub mod device;
 pub mod exchange;
+mod exchange_assertion;
 pub mod pre_authorized;
 
 /// What a token request is.
@@ -171,6 +175,7 @@ pub trait IdTokens: Send + Sync {
 /// registered refused (`STS-OAUTH-0986`). RFC 9396 details are a later
 /// slice's.
 #[tracing::instrument(level = "debug", skip(clients, settings, policy))]
+#[allow(clippy::too_many_arguments)]
 pub fn plan_for(
     clients: &dyn Clients,
     settings: &Settings,
@@ -179,6 +184,7 @@ pub fn plan_for(
     scope: &str,
     client_id: &str,
     explicit: &[String],
+    details: &DetailAudience,
 ) -> crate::jwt_access_token::AudiencePlan {
     let reserved =
         crate::scopes::protocol_scopes(settings, &policy.credential_scopes);
@@ -209,7 +215,7 @@ pub fn plan_for(
         &crate::jwt_access_token::JwtAccessTokens::default_audience_for(base),
         explicit,
         &scopes,
-        &DetailAudience::default(),
+        details,
     );
     plan.derived = named.audiences.clone();
     if plan.refusal.is_none() {
@@ -281,12 +287,11 @@ pub struct TokenEndpoint {
     /// subject is asked for, so the directory creates the person where
     /// this service creates people; `None` records nothing.
     pub records: Option<Arc<dyn sts_authn::ports::Records>>,
-    /// What the registers say of whoever a token is about; `None` adds
-    /// nothing.
-    pub configured: Option<Arc<dyn crate::configured_claims::ConfiguredClaims>>,
     /// OIDC Core 5.5's claims request (`requestedClaimsOf()`), answered
     /// into the ID Token; `None` answers no claims request.
     pub requested: Option<Arc<crate::requested_claims::RequestedClaims>>,
+    /// The realm's claim sets, which every token is given.
+    pub custom: Option<Arc<dyn crate::custom_claims::CustomClaims>>,
     /// Who may act for whom (rule 3az): the token exchange's decision and
     /// every access token's `may_act`; `None` decides over an empty
     /// directory.
@@ -306,7 +311,7 @@ pub struct TokenEndpoint {
     /// OpenID4VCI's Credential Offers, which the family that makes them
     /// fills in after this endpoint exists. Empty, the pre-authorized code
     /// grant is neither advertised nor answered.
-    pub offers: pre_authorized::OffersSlot,
+    pub offers: Arc<pre_authorized::OffersSlot>,
 }
 
 /// `credentials.verifyAsync()` and `mechanismsFor()` for the password
@@ -413,7 +418,12 @@ pub fn client_from(
     let mut asserted = String::new();
     let assertion = s(body.get("client_assertion"));
     if !assertion.is_empty() && s(body.get("client_id")).is_empty() {
-        if let Ok(claims) = crate::js::segment_json(&assertion, 1) {
+        // Which document it is, its declared type says.
+        if s(body.get("client_assertion_type"))
+            == crate::client_auth::SAML_ASSERTION_TYPE
+        {
+            asserted = crate::saml_assertion::unverified_subject(&assertion);
+        } else if let Ok(claims) = crate::js::segment_json(&assertion, 1) {
             asserted = s(claims.get("sub"));
         }
     }
@@ -903,10 +913,24 @@ impl TokenEndpoint {
                 );
             }
         }
+        // RFC 9396 section 6: every grant may carry them. A Credential
+        // Offer bounds its own, below.
+        let details = if grant == pre_authorized::GRANT {
+            None
+        } else {
+            match self.rich().parse(
+                body.get("authorization_details"),
+                &client.client_id,
+                Place::Token,
+            ) {
+                Ok(details) => details,
+                Err((code, why)) => return self.details_refused(code, &why),
+            }
+        };
         // RFC 9068 section 3, NOT for the token exchange, whose audience is
         // assembled inside its branch; tokenSet()'s plan is its backstop.
         if grant != exchange::GRANT
-            && (!scope.is_empty() || !resources.is_empty())
+            && (!scope.is_empty() || !resources.is_empty() || details.is_some())
         {
             let plan = plan_for(
                 self.clients.as_ref(),
@@ -916,6 +940,7 @@ impl TokenEndpoint {
                 &scope,
                 &client.client_id,
                 &resources,
+                &self.rich().audience_for(&json!(details)),
             );
             if let Some(r) = plan.refusal {
                 return self.refusal(r.code, 400, r.error, &r.description);
@@ -1045,6 +1070,7 @@ impl TokenEndpoint {
             dpop_claims,
             flows,
             resources: resources.clone(),
+            details,
         };
         match grant.as_str() {
             "client_credentials" => {
@@ -1217,6 +1243,7 @@ impl TokenEndpoint {
                 scope: f.scope.clone(),
                 audience: f.resources.clone(),
                 resources: f.resources.clone(),
+                details: f.details.clone(),
                 grant: f.grant.clone(),
                 session_id: f.session_id.clone(),
                 nobody_signed_in: !f.session_authenticated,
@@ -1224,6 +1251,7 @@ impl TokenEndpoint {
                 auth_time: f.auth_time,
                 amr: f.amr.clone(),
                 acr: f.acr.clone(),
+                claims: f.claims.clone(),
                 with_refresh: false,
                 ..Mint::default()
             };
@@ -1235,6 +1263,7 @@ impl TokenEndpoint {
                 &f.scope,
                 &f.client_id,
                 &f.resources,
+                &self.rich().audience_for(&f.details),
             );
             if let Some(r) = plan.refusal {
                 return Err(self.refusal(r.code, 400, r.error, &r.description));
@@ -1268,6 +1297,13 @@ impl TokenEndpoint {
                 });
                 if let Some(state) = &f.state {
                     facts["state"] = json!(state);
+                }
+                if let (Some(r), true) = (&self.requested, f.claims.is_object())
+                {
+                    let who = s(f.user.get("username"));
+                    let of = Some(&f.claims);
+                    facts["requested_claims"] =
+                        Json::Object(r.answer(of, "id_token", &who, &f.user));
                 }
                 if f.scope_claims {
                     facts["scope_claims"] =
@@ -1314,6 +1350,9 @@ impl TokenEndpoint {
         );
         let audience: Vec<String> = if !resources.is_empty() {
             resources.to_vec()
+        } else if issuing.details.is_some() {
+            // The details name their own resource.
+            Vec::new()
         } else {
             // `clientCredentialsAudience()`: a scope of this service's own,
             // or one naming its resource, says the audience itself.
@@ -1494,6 +1533,50 @@ impl TokenEndpoint {
             ..Mint::default()
         };
         self.respond(self.issue(issuing, opts).await)
+    }
+
+    /// Rich authorization requests, over this endpoint's own parts.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn rich(&self) -> RichAuthorization {
+        RichAuthorization {
+            settings: self.settings.clone(),
+            clients: self.clients.clone(),
+            offers: self.offers.clone(),
+        }
+    }
+
+    /// Details that are not granted. One that could not be DECIDED is a
+    /// fault, and not the client's.
+    fn details_refused(
+        &self,
+        code: sts_core::errors::ErrorCode,
+        why: &str,
+    ) -> Answer {
+        if code == codes::STS_FGA_0015 {
+            self.refusal(code, 500, "server_error", why)
+        } else {
+            self.refusal(code, 400, "invalid_authorization_details", why)
+        }
+    }
+
+    /// What a code or a refresh token authorized, narrowed to what this
+    /// request asks for; the grant's own where it asks for nothing.
+    fn details_of(
+        &self,
+        issuing: &Issuing<'_>,
+        granted: Option<&Json>,
+        sub: &str,
+    ) -> Result<(Json, Json), Answer> {
+        let whole = match granted.and_then(Json::as_array) {
+            Some(all) => json!(with_identifiers(all.clone(), sub)),
+            None => Json::Null,
+        };
+        let Some(asked) = &issuing.details else {
+            return Ok((whole.clone(), whole));
+        };
+        let some = narrowed(asked, &whole)
+            .map_err(|(code, why)| self.details_refused(code, &why))?;
+        Ok((json!(some), whole))
     }
 
     /// The scopes a token carries: the client's declaration narrows what
@@ -1969,6 +2052,16 @@ impl TokenEndpoint {
         } else {
             narrowed
         };
+        // Asked before the code is spent: a request refused for its details
+        // has bought nothing.
+        let (details, grant_details) = match self.details_of(
+            issuing,
+            record.get("authorization_details"),
+            &s(record["user"].get("sub")),
+        ) {
+            Ok(both) => both,
+            Err(refused) => return refused,
+        };
         if ours.is_none() {
             match self
                 .claims
@@ -1998,6 +2091,8 @@ impl TokenEndpoint {
             audience: for_resources.clone(),
             resources: for_resources,
             grant_resources: Some(granted.clone()).filter(|g| !g.is_empty()),
+            details,
+            grant_details,
             grant: "authorization_code".into(),
             jkt: issuing.dpop_jkt.clone(),
             session_id: s(record.get("session_id")),
@@ -2434,6 +2529,17 @@ impl TokenEndpoint {
                 if granted_resources.is_empty() { "no resource at all".to_string() } else { granted_resources.join(", ") },
                 extra.join(", ")));
         }
+        // RFC 9396 section 6, one grant later: a refresh may narrow the
+        // details its token carries and may not add to them.
+        let both = self.details_of(
+            issuing,
+            claims.get("authorization_details"),
+            &s(claims.get("sub")),
+        );
+        let (details, grant_details) = match both {
+            Ok(both) => both,
+            Err(refused) => return refused,
+        };
         let refresh_resources = if issuing.resources.is_empty() {
             granted_resources.clone()
         } else {
@@ -2528,6 +2634,8 @@ impl TokenEndpoint {
             audience: refresh_resources.clone(),
             resources: refresh_resources,
             grant_resources: Some(granted_resources),
+            details,
+            grant_details,
             chain_iat: js::to_number(
                 claims.get("chain_iat").unwrap_or(&Json::Null),
             ),
@@ -2720,6 +2828,14 @@ impl TokenEndpoint {
         }
         opts.client_authenticated = issuing.observed_authenticated;
         opts.x5t = issuing.x5t.clone();
+        // A direct grant's details are the ones it asks for; a code's and a
+        // refresh token's were narrowed out of the grant already.
+        if opts.details.is_null() {
+            if let Some(asked) = &issuing.details {
+                opts.details =
+                    json!(with_identifiers(asked.clone(), &opts.sub));
+            }
+        }
         self.token_set(&issuing.ask.base, &opts, issuing).await
     }
 
@@ -2807,6 +2923,7 @@ impl TokenEndpoint {
             }
             scope = s(narrowed.get("scope"));
         }
+        let rich = self.rich();
         let plan = plan_for(
             self.clients.as_ref(),
             &self.settings,
@@ -2815,10 +2932,18 @@ impl TokenEndpoint {
             &scope,
             &opts.client_id,
             &opts.audience,
+            &rich.audience_for(&opts.details),
         );
         if let Some(r) = plan.refusal {
             return Err(self.refusal(r.code, 400, r.error, &r.description));
         }
+        let life = rich
+            .token_rules(
+                &opts.details,
+                !opts.jkt.is_empty() || !opts.x5t.is_empty(),
+                &json!({ "acr": opts.acr, "amr": opts.amr }),
+            )
+            .map_err(|(code, why)| self.details_refused(code, &why))?;
         // What the refresh token remembers is what was GRANTED: the scope as
         // it was narrowed, and the audience the scope named, so a scope
         // taken away later cannot readdress the next token to this
@@ -2832,6 +2957,7 @@ impl TokenEndpoint {
         let opts = &Mint {
             scope: scope.clone(),
             resources,
+            most_s: life,
             ..opts.clone()
         };
         if opts.x5t.is_empty() {
@@ -2897,6 +3023,9 @@ impl TokenEndpoint {
         body.insert("expires_in".into(), json!(expires));
         if !plan.scope.is_empty() {
             body.insert("scope".into(), json!(plan.scope));
+        }
+        if opts.details.is_array() {
+            body.insert("authorization_details".into(), opts.details.clone());
         }
         if opts.with_refresh {
             let refresh = self
@@ -3005,6 +3134,15 @@ impl TokenEndpoint {
             .unwrap_or_else(|| opts.resources.clone());
         if !resources.is_empty() {
             p.insert("resources".into(), json!(resources));
+        }
+        // The whole grant's, which a later refresh may narrow again.
+        let details = if opts.grant_details.is_null() {
+            &opts.details
+        } else {
+            &opts.grant_details
+        };
+        if details.is_array() {
+            p.insert("authorization_details".into(), details.clone());
         }
         // The claims request, so a refreshed access token still carries it.
         if opts.claims.is_object() {
@@ -3146,6 +3284,64 @@ impl TokenEndpoint {
         }
     }
 
+    /// The claims the realm's and the application's sets give an access
+    /// token, and what the resource server it is for declares (#395), with
+    /// the payload over them. The scope GRANTED gates them, not the token's:
+    /// a token for an API carries no OpenID Connect scope.
+    fn over_configured(
+        &self,
+        base: &str,
+        opts: &Mint,
+        audiences: &[String],
+        payload: Map<String, Json>,
+    ) -> Map<String, Json> {
+        let Some(custom) = &self.custom else {
+            return payload;
+        };
+        let context = crate::custom_claims::context_of(
+            base,
+            &payload,
+            &opts.user,
+            &opts.grant,
+            &opts.session_id,
+        );
+        let mut configured = custom.jwt_claims("access_token", &context);
+        let mut also = Vec::new();
+        let layer = (opts.grant != "client_credentials")
+            .then(|| {
+                let who = s(opts.user.get("username"));
+                custom.resource_layer(audiences, &who, &opts.scope)
+            })
+            .flatten();
+        if let Some(layer) = layer {
+            let mut declared = layer.claims;
+            if let Some(requested) = &self.requested {
+                let named: Vec<&str> =
+                    layer.named.iter().map(String::as_str).collect();
+                declared.extend(crate::userinfo::claims_named(
+                    requested.directory.as_ref(),
+                    &opts.user,
+                    &named,
+                ));
+            }
+            configured = sts_registers::claim_rows::combine_resource(
+                configured,
+                declared,
+                &layer.mode,
+            );
+            also = layer.granted_by_permission;
+        }
+        sts_registers::claim_rows::gate(
+            &mut configured,
+            &opts.scope,
+            "access token",
+            &also,
+        );
+        // A token of no scope says so by having none, whatever a set types.
+        configured.shift_remove("scope");
+        crate::custom_claims::beneath(configured, payload)
+    }
+
     /// `accessTokenUnsigned()` and the signature.
     async fn access_token(
         &self,
@@ -3166,6 +3362,7 @@ impl TokenEndpoint {
             .unwrap_or_else(|| {
                 self.settings.value_of("oauth2.accessTokenTtlS").as_int()
             });
+        let ttl = opts.most_s.map_or(ttl, |most| ttl.min(most as i64));
         let (idx, uri) = self.status.allocate(&jti, base, (iat + ttl) * 1000);
         let aud = match audiences.len() {
             0 => json!(
@@ -3240,6 +3437,11 @@ impl TokenEndpoint {
                 payload.insert("may_act".into(), may_act);
             }
         }
+        // RFC 9396 section 9.1: the resource server reads them here.
+        if opts.details.is_array() {
+            payload
+                .insert("authorization_details".into(), opts.details.clone());
+        }
         // OIDC Core 5.5's claims request rides in the access token: UserInfo
         // sees this token and nothing else.
         if opts.claims.is_object() {
@@ -3253,22 +3455,11 @@ impl TokenEndpoint {
         if let Some(cnf) = crate::mtls::confirmation_for(&opts.jkt, &opts.x5t) {
             payload.insert("cnf".into(), cnf);
         }
+        // Beneath this server's own claims and over the configured ones.
         for (name, value) in &opts.asserted {
             payload.entry(name.clone()).or_insert_with(|| value.clone());
         }
-        if let Some(configured) = &self.configured {
-            let person = if opts.grant == "client_credentials" {
-                ""
-            } else {
-                &opts.username
-            };
-            let about =
-                crate::configured_claims::ClaimContext::of(person, &payload);
-            crate::configured_claims::add_under(
-                &mut payload,
-                configured.jwt_claims("access_token", &about),
-            );
-        }
+        let payload = self.over_configured(base, opts, audiences, payload);
         let signed = self
             .signer
             .sign(
@@ -3353,6 +3544,8 @@ struct Issuing<'a> {
     dpop_claims: Json,
     flows: Option<Json>,
     resources: Vec<String>,
+    /// The `authorization_details` this request asks for (RFC 9396).
+    details: Option<Vec<Json>>,
 }
 
 /// What an implicit or hybrid response asks to be minted.
@@ -3362,6 +3555,8 @@ pub struct FrontChannel {
     pub client_id: String,
     pub scope: String,
     pub resources: Vec<String>,
+    /// The `authorization_details` of the request, `Null` for none.
+    pub details: Json,
     pub session_id: String,
     pub session_authenticated: bool,
     pub auth_time: f64,
@@ -3376,6 +3571,8 @@ pub struct FrontChannel {
     pub with_id: bool,
     /// `scopeClaims`: the response issues the ID Token alone.
     pub scope_claims: bool,
+    /// The parsed claims request (OIDC Core section 5.5), or null.
+    pub claims: Json,
 }
 
 /// What an implicit or hybrid response carries.
@@ -3506,6 +3703,12 @@ struct Mint {
     /// The session the issuance policy decides on, where the token rests on
     /// none (#666).
     decided_on_session: String,
+    /// The `authorization_details` the access token carries, `Null` for
+    /// none, and the whole grant's where a request narrowed them.
+    details: Json,
+    grant_details: Json,
+    /// The longest its details let the access token live, in seconds.
+    most_s: Option<f64>,
 }
 
 impl Mint {

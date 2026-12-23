@@ -26,16 +26,7 @@ async fn signer(run: &Run, of: &str) -> XmlSigner {
     let keys = stack.persistence.key_sets().unwrap();
     keys.open_or_make(of).await.unwrap();
     let one = stack.registry.get(of).unwrap();
-    realm::run_sync(one, || {
-        crate::saml::xml_signer(
-            &stack.persistence,
-            &stack.certifier,
-            &stack.settings,
-            &stack.mode,
-            None,
-        )
-        .unwrap()
-    })
+    realm::run_sync(one, || stack.saml.signer("saml").unwrap().0)
 }
 
 async fn started(units: bool, more: Json) -> Run {

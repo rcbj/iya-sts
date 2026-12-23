@@ -284,6 +284,87 @@ pub fn advertised(rows: &[&'static Row], format: Format) -> Json {
         .collect()
 }
 
+/// `parseClaimsDescriptions()`: the claims an authorization detail asks for
+/// (Appendix A.1), or why it cannot be granted; `Null` where it names none.
+/// Each path is one this issuer's metadata advertises for the format.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn asked_for(
+    raw: &Json,
+    advertised: &Json,
+    config_id: &str,
+) -> Result<Json, String> {
+    if raw.is_null() {
+        return Ok(Json::Null);
+    }
+    let Some(asked) = raw.as_array().filter(|all| !all.is_empty()) else {
+        return Err("the claims member of an authorization detail must be a \
+                    non-empty array of claims description objects (OID4VCI \
+                    Appendix A.1)."
+            .into());
+    };
+    let known: Vec<&Json> = advertised
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|one| &one["path"])
+        .collect();
+    let mut out: Vec<Json> = Vec::new();
+    let mut unknown: Vec<String> = Vec::new();
+    for (i, one) in asked.iter().enumerate() {
+        if !one.is_object() {
+            return Err(format!(
+                "claims[{i}] is not a claims description object."
+            ));
+        }
+        let path = &one["path"];
+        let Some(parts) = path.as_array().filter(|all| !all.is_empty()) else {
+            return Err(format!(
+                "claims[{i}].path must be a non-empty claims path pointer \
+                 array (OID4VCI Appendix B)."
+            ));
+        };
+        let bad = parts.iter().position(|part| {
+            !(part.is_string()
+                || part.is_null()
+                || part.as_f64().is_some_and(|n| n.fract() == 0.0))
+        });
+        if let Some(j) = bad {
+            return Err(format!(
+                "claims[{i}].path[{j}] must be a string, null or an integer \
+                 (OID4VCI Appendix B)."
+            ));
+        }
+        if out.iter().any(|seen| &seen["path"] == path) {
+            return Err(format!(
+                "the claim {path} is described twice; OID4VCI Appendix A.3 \
+                 says a repeated claims description MUST abort the \
+                 processing."
+            ));
+        }
+        let mut entry = json!({ "path": path });
+        match one.get("mandatory") {
+            None => {}
+            Some(Json::Bool(must)) => entry["mandatory"] = json!(must),
+            Some(_) => {
+                return Err(format!("claims[{i}].mandatory must be a boolean."))
+            }
+        }
+        if !known.contains(&path) {
+            unknown.push(path.to_string());
+        }
+        out.push(entry);
+    }
+    if unknown.is_empty() {
+        return Ok(Json::Array(out));
+    }
+    Err(format!(
+        "this issuer does not advertise {} for credential_configuration_id \
+         \"{config_id}\". Its metadata lists the claims it can carry in \
+         credential_configurations_supported.",
+        unknown.join(", ")
+    ))
+}
+
 /// `rowsForPaths()`: the rows an authorization's `claims` paths name.
 /// `element` is the path an mdoc carries a claim at, if it does.
 #[tracing::instrument(level = "debug", skip_all)]
@@ -316,7 +397,9 @@ pub struct Known<'a> {
     pub persona: Option<&'a Json>,
 }
 
-fn put(target: &mut Map<String, Json>, path: &[&str], value: Json) {
+/// `setPath()`: a value under the path a claim is carried at.
+// A hot path: once a claim; no span.
+pub fn put(target: &mut Map<String, Json>, path: &[&str], value: Json) {
     match path {
         [] => {}
         [name] => {
@@ -336,13 +419,29 @@ fn put(target: &mut Map<String, Json>, path: &[&str], value: Json) {
     }
 }
 
-/// `valueFor()`: the claim's value, and the raw one it was made from. The
-/// access token first, then the directory, then the persona.
-fn value_for(row: &Row, known: &Known) -> Option<(Json, String)> {
+/// What is said of a person under one row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Said {
+    pub value: Json,
+    /// The value it was made from.
+    pub raw: String,
+    /// `access token`, `directory` or `generated`.
+    pub source: &'static str,
+}
+
+/// `valueFor()`: the access token first, then the directory, then the
+/// persona.
+// A hot path: once a row of every token; no span.
+pub fn value_for(row: &Row, known: &Known) -> Option<Said> {
+    let said = |value, raw, source| Said { value, raw, source };
     if let [claim] = row.claim {
         let said = known.token.get(*claim).and_then(Json::as_str);
         if let Some(said) = said.filter(|said| !said.is_empty()) {
-            return Some((json!(said), said.to_string()));
+            return Some(Said {
+                value: json!(said),
+                raw: said.to_string(),
+                source: "access token",
+            });
         }
     }
     let multi = row.ldap == "schacCountryOfCitizenship";
@@ -356,11 +455,12 @@ fn value_for(row: &Row, known: &Known) -> Option<(Json, String)> {
             if let Some(first) = values.first() {
                 let all: Vec<String> =
                     values.iter().map(|one| row.reads.write(one)).collect();
-                return Some((json!(all), (*first).clone()));
+                return Some(said(json!(all), (*first).clone(), "directory"));
             }
         }
         if let Some(raw) = stored.first().filter(|raw| !raw.is_empty()) {
-            return Some((json!(row.reads.write(raw)), raw.clone()));
+            let value = json!(row.reads.write(raw));
+            return Some(said(value, raw.clone(), "directory"));
         }
     }
     if row.from.is_empty() {
@@ -372,7 +472,7 @@ fn value_for(row: &Row, known: &Known) -> Option<(Json, String)> {
     }
     let value = row.reads.write(&raw);
     let value = if multi { json!([value]) } else { json!(value) };
-    Some((value, raw))
+    Some(said(value, raw, "generated"))
 }
 
 /// `subjectClaimsFor()`: the claims about a person, without `sub`.
@@ -383,7 +483,7 @@ pub fn subject_claims(
 ) -> Map<String, Json> {
     let mut out = Map::new();
     for row in rows {
-        let Some((value, raw)) = value_for(row, known) else {
+        let Some(Said { value, raw, .. }) = value_for(row, known) else {
             continue;
         };
         put(&mut out, row.claim, value);

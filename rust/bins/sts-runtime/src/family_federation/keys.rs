@@ -385,7 +385,7 @@ impl Federation {
     /// `issue(id, why, caller)`: a new client certificate. With `replaces`
     /// false, one that somebody else wrote meanwhile is answered instead.
     #[tracing::instrument(level = "debug", skip(self, rt))]
-    pub fn issue_client_certificate(
+    pub(super) fn issue_client_certificate(
         self: &Arc<Self>,
         rt: &Handle,
         id: &str,
@@ -625,16 +625,9 @@ impl Turn<'_> {
         let signing = if record.protocol() == "wsfed" {
             String::new()
         } else {
-            let root = self.fed.pki.get().and_then(|pki| pki.service_root());
-            let root = root.map(|row| text(&row, "certificatePem"));
-            let signer = crate::saml::xml_signer(
-                &deps.persistence,
-                &deps.certifier,
-                &deps.settings,
-                &deps.mode,
-                root.as_deref().filter(|pem| !pem.is_empty()),
-            )
-            .ok_or_else(|| failed("this realm has no key to sign XML with"))?;
+            let (signer, _) = deps.saml.signer("saml").ok_or_else(|| {
+                failed("this realm has no key to sign XML with")
+            })?;
             sts_saml::assertion::x509_data_xml(
                 &signer.cert_pem,
                 &signer.chain_pem,

@@ -34,7 +34,6 @@ use sts_registers::port::Settings as _;
 use sts_registers::roles::Who;
 
 use crate::admin_api::{LiveDir, RegSettings, Registers};
-use crate::family::FamilyDeps;
 
 type Object = Map<String, Json>;
 
@@ -55,7 +54,7 @@ fn no_realm(id: &str) -> Fault {
     Fault(format!("there is no realm \"{id}\""))
 }
 
-struct RuntimeEnvironment {
+pub(crate) struct RuntimeEnvironment {
     settings: Arc<Settings>,
     mode: Arc<Mode>,
     registry: Arc<RealmRegistry>,
@@ -378,7 +377,7 @@ fn strings(list: &Json) -> Vec<String> {
         .collect()
 }
 
-struct AuditJournal {
+pub(crate) struct AuditJournal {
     audit: Arc<sts_audit::AuditLog>,
     registry: Arc<RealmRegistry>,
 }
@@ -402,7 +401,7 @@ pub(crate) struct Engines {
     pub engine: Arc<Engine>,
     pub store: Arc<PolicyStore>,
     pub journal: Arc<dyn Journal>,
-    environment: Arc<RuntimeEnvironment>,
+    pub(crate) environment: Arc<RuntimeEnvironment>,
 }
 
 impl Engines {
@@ -461,19 +460,13 @@ pub struct Access {
 
 impl Access {
     #[tracing::instrument(level = "debug", skip_all)]
-    pub(crate) fn new(deps: &FamilyDeps, registers: &Registers) -> Access {
-        let engines = Engines::over(
-            &deps.settings,
-            &deps.mode,
-            &deps.registry,
-            &deps.audit,
-            registers,
-        );
-        let reactions = ReactionPep::new(engines.engine.clone());
-        let pep = Arc::new(AccessPep::new(engines.engine, engines.journal));
+    pub(crate) fn new(engines: &Engines) -> Access {
+        let engine = engines.engine.clone();
+        let pep =
+            Arc::new(AccessPep::new(engine.clone(), engines.journal.clone()));
         Access {
-            gate: AccessGate::new(Some(pep), engines.environment),
-            reactions,
+            gate: AccessGate::new(Some(pep), engines.environment.clone()),
+            reactions: ReactionPep::new(engine),
         }
     }
 

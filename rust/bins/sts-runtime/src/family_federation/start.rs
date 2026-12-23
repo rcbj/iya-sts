@@ -358,14 +358,9 @@ impl Turn<'_> {
         }
         let xml = if signs {
             let deps = self.deps();
-            let signer = crate::saml::xml_signer(
-                &deps.persistence,
-                &deps.certifier,
-                &deps.settings,
-                &deps.mode,
-                None,
-            )
-            .ok_or_else(|| failed("this realm has no key to sign XML with"))?;
+            let (signer, _) = deps.saml.signer("saml").ok_or_else(|| {
+                failed("this realm has no key to sign XML with")
+            })?;
             let uri = format!("#{}", started.flow.request_id);
             self.computed(move || {
                 signer.sign_referenced(&xml, Placement::AfterIssuer, &uri)

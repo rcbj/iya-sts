@@ -11,7 +11,9 @@
 
 use serde_json::{json, Map, Value};
 
+use super::record::Fields;
 use super::tables::{Tables, KINDS, PROTOCOLS};
+use super::write::MAX_OWNERS;
 use super::ApplicationRegistry;
 
 /// `DEFAULT_PER_PAGE`.
@@ -364,8 +366,10 @@ impl ApplicationRegistry {
     /// `attributesPage` with the sealed values shown opened and every
     /// sensitive one masked (`maskedAttributeRows()`), and the return
     /// addresses awaiting confirmation paged under `observedPage`. Absent
-    /// rather than empty — their registers are not read here: `page`,
-    /// `warnings`, the authentication attempts, `credentials`,
+    /// rather than empty — their registers are not read here: most of
+    /// `page` ([`Self::application_page_json`]), `warnings`, the
+    /// authentication attempts, `credentials` (the runtime adds it, which
+    /// holds the authority),
     /// `sharedSignals`, `certificateEnrollment`, `customClaims`,
     /// `claimSelections`, `tokenLifetimes`, `softwareStatements`,
     /// `applicationRoles` and `delegatedPermissions`.
@@ -374,6 +378,7 @@ impl ApplicationRegistry {
         &self,
         query: &Map<String, Value>,
         identifier: &str,
+        base: &str,
     ) -> Value {
         let Some(row) = self.get(identifier) else {
             return json!({ "found": false, "identifier": identifier });
@@ -465,7 +470,35 @@ impl ApplicationRegistry {
             "returnAddressesObservedPaging".into(),
             paging_json(&observed_paging),
         );
+        out.insert("page".into(), self.application_page_json(&row, base));
         Value::Object(out)
+    }
+
+    /// `applicationPageData()`, the members this register can say itself:
+    /// where a sign-in is started for it, its owners resolved, and the
+    /// protocol rows and mode facts the tabs are drawn by. The other tabs'
+    /// members are absent.
+    #[tracing::instrument(level = "debug", skip(self, row))]
+    pub fn application_page_json(&self, row: &Value, base: &str) -> Value {
+        let none = Fields::new();
+        let fields = row["fields"].as_object().unwrap_or(&none);
+        let protocols: Vec<Value> = PROTOCOLS
+            .iter()
+            .map(|p| {
+                json!({ "id": p.id, "label": p.label, "kinds": p.kinds,
+                        "kind": p.kind })
+            })
+            .collect();
+        json!({
+            "launchUrls": self.launch_links(row, base),
+            "owners": self.owners_of(fields),
+            "maxOwners": MAX_OWNERS,
+            "protocolRows": protocols,
+            "grantsUncataloguedAccess":
+                self.env.mode("grantsUncataloguedAccess"),
+            "acceptsUnregisteredAddresses":
+                self.env.mode("acceptsUnregisteredAddresses"),
+        })
     }
 }
 

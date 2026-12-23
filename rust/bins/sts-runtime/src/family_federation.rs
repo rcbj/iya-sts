@@ -66,7 +66,8 @@ use self::pages::Pages;
 use self::ports::{entry_of, record_of, relationships, Rules};
 use self::stores::Stores;
 use self::wire::Arrived;
-use crate::family::{Family, FamilyDeps, Opened, Shared, Turns};
+use crate::admin_api::LiveDir;
+use crate::family::{Family, FamilyDeps, Opened, Shared};
 
 /// An answer, or the refusal a page is drawn of.
 type Step<T> = Result<T, Box<Refused>>;
@@ -233,6 +234,29 @@ impl Turn<'_> {
     }
 }
 
+/// Whether an act waits for the registers' turn, or its request has it: an
+/// operation of `/admin-api` does, and would wait for itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Turns {
+    Taken,
+    Held,
+}
+
+impl Turns {
+    // `Door::act()` or `Door::act_in_turn()`.
+    fn act<T, E>(
+        self,
+        shared: &Shared,
+        work: impl FnMut(&Arc<LiveDir>) -> Result<T, E>,
+        contended: impl FnOnce() -> E,
+    ) -> Result<T, E> {
+        match self {
+            Turns::Taken => shared.door.act(work, contended),
+            Turns::Held => shared.door.act_in_turn(work, contended),
+        }
+    }
+}
+
 impl Federation {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn family(shared: Arc<Shared>) -> Arc<dyn Family> {
@@ -273,8 +297,8 @@ impl Federation {
         let shared = &self.shared;
         let now =
             sts_oauth::consent::ConsentRegister::generalized_time(now_ms_f64());
-        shared.door.act_in(
-            turns,
+        turns.act(
+            shared,
             |dir| {
                 let all = relationships(shared);
                 let Some(entry) = entry_of(&all, id) else {

@@ -615,6 +615,10 @@ impl KeySets {
     /// Opens a stored row, or says why it will not open — THE MOST
     /// IMPORTANT ERROR HERE: the likely cause is the wrong key-encryption
     /// key, and the wrong response is to make a new signing key.
+    ///
+    /// One row of the table the key sets and the certificate authorities
+    /// share, by its key, which says which of the two it is: each is sealed
+    /// under a data key of its own class, and read as the class it is.
     fn open_row(&self, realm: &str, cipher: &str) -> Result<Json, String> {
         if dek_id_of(cipher).is_none() {
             return Err(format!(
@@ -625,7 +629,12 @@ impl KeySets {
                 realm
             ));
         }
-        let plain = self.keys.open(cipher, LABEL).ok_or_else(|| {
+        let label = if realm.starts_with(PKI_ROW_PREFIX) {
+            PKI_LABEL
+        } else {
+            LABEL
+        };
+        let plain = self.keys.open(cipher, label).ok_or_else(|| {
             format!(
                 "{}the stored key material for the \"{}\" realm could not be decrypted. The key-encryption key is \
                  almost certainly not the one it was encrypted with (provider: file). This service will NOT start \
@@ -1458,13 +1467,65 @@ impl KeySet {
     /// retired one still within its grace, of one unit (`jose:RS256`,
     /// `jose:ES256:P-256`), `next` first and then the most recently retired.
     fn live_standby(&self, unit: &str, now_ms: f64) -> Vec<(String, String)> {
+        self.live_standby_rows(now_ms, |one| one["unit"] == unit)
+            .into_iter()
+            .filter_map(|one| {
+                Some((
+                    one.get("kid")?.as_str()?.to_string(),
+                    one.get("certPem")?.as_str()?.to_string(),
+                ))
+            })
+            .collect()
+    }
+
+    /// The other live generations of the realm's XML key
+    /// (`ownRsaCertificates('xml')`), by kid and the certificate each was
+    /// made with: `next` is published before it signs, and a retired one
+    /// for as long as something it signed may still be read.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn standby_xml_certificates(
+        &self,
+        now_ms: f64,
+    ) -> Vec<(String, String)> {
+        self.live_standby("xml:RS256", now_ms)
+    }
+
+    /// `ownRsaDecryptionKeys('xml')`: the private keys that may open what a
+    /// partner encrypted to this realm, as PEM: the XML key, the signing
+    /// key, then each live generation of either, so that something encrypted
+    /// to a certificate fetched before a rotation still opens.
+    ///
+    /// Not here yet: the XML group's key and the pinned ones, which no set
+    /// this runtime makes holds.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn xml_decryption_keys(&self, now_ms: f64) -> Vec<String> {
+        let current = ["/xmlKey/privateKeyPem", "/privateKeyPem"]
+            .into_iter()
+            .filter_map(|at| self.blob.pointer(at));
+        let standby = self
+            .live_standby_rows(now_ms, |one| one["kind"] == "rsa")
+            .into_iter()
+            .filter_map(|one| one.get("privateKeyPem"));
+        current
+            .chain(standby)
+            .filter_map(Json::as_str)
+            .filter(|pem| !pem.is_empty())
+            .map(str::to_string)
+            .collect()
+    }
+
+    fn live_standby_rows(
+        &self,
+        now_ms: f64,
+        wanted: impl Fn(&Json) -> bool,
+    ) -> Vec<&Json> {
         let mut out: Vec<&Json> = self
             .blob
             .pointer("/generations/standby")
             .and_then(Json::as_array)
             .into_iter()
             .flatten()
-            .filter(|one| one.get("unit").and_then(Json::as_str) == Some(unit))
+            .filter(|one| wanted(one))
             .filter(|one| {
                 let until = one
                     .get("retiredUntil")
@@ -1492,14 +1553,7 @@ impl KeySet {
                     .unwrap_or(std::cmp::Ordering::Equal),
             )
         });
-        out.into_iter()
-            .filter_map(|one| {
-                Some((
-                    one.get("kid")?.as_str()?.to_string(),
-                    one.get("certPem")?.as_str()?.to_string(),
-                ))
-            })
-            .collect()
+        out
     }
 
     /// `ownRsaCertificates('jose')`: the set's RSA key, then its live

@@ -5110,6 +5110,7 @@ dependencies = [
  "sts-pki",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -5144,8 +5145,10 @@ dependencies = [
  "sts-crypto",
  "sts-ldap",
  "sts-model",
+ "sts-pki",
  "sts-store",
  "thiserror",
+ "tokio",
  "tracing",
 ]
 
@@ -5631,6 +5634,7 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "chrono",
+ "jsonschema",
  "openssl",
  "regex",
  "serde",
@@ -5786,6 +5790,8 @@ dependencies = [
  "sts-threads",
  "sts-tls",
  "sts-trust",
+ "sts-ws-federation",
+ "sts-ws-trust",
  "sts-xacml",
  "sts-xml",
  "tokio",
@@ -5893,6 +5899,7 @@ dependencies = [
  "tokio",
  "tokio-postgres",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

@@ -78,6 +78,10 @@ pub trait SignInHandOff: Send + Sync {
 /// `declaredMechanismsFor()`): the ids it allows, empty for every one.
 pub trait MechanismPolicy: Send + Sync {
     fn allowed_for(&self, application: &str) -> Vec<String>;
+    /// The policy the application names that the realm does not hold.
+    fn missing_for(&self, _application: &str) -> Option<String> {
+        None
+    }
 }
 
 /// No application narrows its mechanisms.
@@ -90,13 +94,14 @@ impl MechanismPolicy for EveryMechanism {
 }
 
 /// `federation.MECHANISM_IDS`.
-const MECHANISM_IDS: [&str; 6] = [
+pub const MECHANISM_IDS: [&str; 7] = [
     "password",
     "password-mfa",
     "webauthn",
-    "spnego",
-    "wallet",
     "federation",
+    "spnego",
+    "attested-hardware",
+    "wallet",
 ];
 
 /// `mechanismFor()`'s answer, without the federation half.
@@ -194,6 +199,15 @@ impl PendingSignIns {
             };
         }
         let allowed = self.mechanisms.allowed_for(wanted);
+        if let Some(policy) = self.mechanisms.missing_for(wanted) {
+            return Chosen {
+                mechanism: "password".into(),
+                source: "application".into(),
+                problem: format!(
+                    "The application \"{wanted}\" names the authentication policy \"{policy}\", which this realm does not hold, so nobody can sign in to it until the policy exists or its appAuthnPolicy changes."),
+                allowed,
+            };
+        }
         let mut problems: Vec<String> = Vec::new();
         let usable: Vec<String> = allowed
             .iter()

@@ -25,7 +25,7 @@
 //!   page says what the runtime can see — and a row Node wrote for one of
 //!   them (an `oidcClients` member on a session) ends with its session.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, Weak};
 
 use serde_json::{json, Map, Value};
 use sts_authn::ports::{People, Request, Response};
@@ -123,6 +123,25 @@ impl AuthnPort for SessionsPort {
 
     fn session_started_at(&self, session: &Value) -> f64 {
         self.sessions.session_started_at(session) as f64
+    }
+
+    fn session_ended(&self, session: &Value, now_ms: f64) -> bool {
+        !self
+            .sessions
+            .session_ended(Some(session), now_ms)
+            .is_empty()
+    }
+
+    fn session_lifetime_ms(&self) -> f64 {
+        self.sessions.session_lifetime_ms()
+    }
+
+    fn session_idle_timeout_ms(&self) -> f64 {
+        self.sessions.session_idle_timeout_ms()
+    }
+
+    fn device_binding_of(&self, session: &Value) -> Value {
+        self.sessions.device_binding_of(session)
     }
 
     fn end_session_by_id(&self, id: &str, via: &str, entity: &str) -> bool {
@@ -436,6 +455,10 @@ impl StatsPort for TokensPort {
     fn revoke_artifact(&self, _record: &Value, _why: &str) -> bool {
         false
     }
+
+    fn issued_artifacts_of_kind(&self, _kind: &str) -> Vec<Value> {
+        Vec::new()
+    }
 }
 
 /// The families not in this runtime yet, answered as Node answers where
@@ -493,16 +516,6 @@ impl BackchannelPort for Unported {
 
 impl WsFedPort for Unported {
     fn cleanup_targets_for(&self, _session: &Value) -> Vec<Value> {
-        Vec::new()
-    }
-}
-
-impl Saml2Port for Unported {
-    fn logout_addresses_for(&self, _session: &Value) -> Vec<Value> {
-        Vec::new()
-    }
-
-    fn logout_targets_for(&self, _session: &Value) -> Vec<Value> {
         Vec::new()
     }
 }
@@ -616,6 +629,14 @@ impl GnapPort for Unported {
     fn end_grant(&self, _grant: &Value, _opts: &Value) -> bool {
         false
     }
+
+    fn live_held_grants(&self) -> Vec<Value> {
+        Vec::new()
+    }
+
+    fn holder_key_of(&self, _grant: &Value) -> String {
+        String::new()
+    }
 }
 
 impl GrantsPort for Unported {
@@ -728,6 +749,40 @@ fn result_secret() -> Vec<u8> {
     sts_crypto::b64::encode(&bytes).into_bytes()
 }
 
+/// SAML 2.0's port, which its family fills once it is built: the sign-out is
+/// made before the families are. Until then nobody is told, as with a family
+/// that is not in this runtime.
+#[derive(Default)]
+pub struct Saml2Slot(OnceLock<Weak<dyn Saml2Port>>);
+
+impl Saml2Slot {
+    /// The family's port. The first one given stands.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn set(&self, port: &Arc<dyn Saml2Port>) {
+        if self.0.set(Arc::downgrade(port)).is_err() {
+            tracing::debug!("logout: SAML 2.0's port was already set.");
+        }
+    }
+
+    fn port(&self) -> Option<Arc<dyn Saml2Port>> {
+        self.0.get()?.upgrade()
+    }
+}
+
+impl Saml2Port for Saml2Slot {
+    fn logout_addresses_for(&self, session: &Value) -> Vec<Value> {
+        self.port()
+            .map(|port| port.logout_addresses_for(session))
+            .unwrap_or_default()
+    }
+
+    fn logout_targets_for(&self, session: &Value) -> Vec<Value> {
+        self.port()
+            .map(|port| port.logout_targets_for(session))
+            .unwrap_or_default()
+    }
+}
+
 /// What the composition root hands [`LogoutStack::build`].
 pub struct LogoutParts {
     pub settings: Arc<Settings>,
@@ -741,6 +796,7 @@ pub struct LogoutParts {
     pub pending: sts_core::realm_store::RealmMap<Value>,
     pub http: Arc<sts_http::HttpLayer>,
     pub surfaces: Arc<sts_http::surfaces::SurfaceHost>,
+    pub saml2: Arc<Saml2Slot>,
 }
 
 /// The sign-out, built.
@@ -826,7 +882,7 @@ impl LogoutStack {
             frontchannel: unported.clone(),
             backchannel: unported.clone(),
             wsfed: unported.clone(),
-            saml2: unported.clone(),
+            saml2: parts.saml2,
             federation_slo: unported.clone(),
             oauth2: unported.clone(),
             oid4vc: unported.clone(),
