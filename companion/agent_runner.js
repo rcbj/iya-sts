@@ -31,6 +31,8 @@
 const crypto = require("crypto");
 const util = require("./companion_util.js");
 const CompanionProperties = require("./properties");
+// Not common/http_status, for `pep_app_identity.js`'s reason.
+const HttpStatus = { OK: 200, BAD_REQUEST: 400, UNAUTHORIZED: 401 };
 
 const log = util.logger("iya-sts-companion-agent-runner");
 
@@ -190,13 +192,13 @@ class AgentRunner {
       tool: tool ? tool.name : "", bearer: authorization }, read.caller));
     if (why || !tool) {
       log.debug("Leaving AgentRunner.task(). Refused.");
-      return { status: why ? 401 : 400,
+      return { status: why ? HttpStatus.UNAUTHORIZED : HttpStatus.BAD_REQUEST,
                body: { ok: false, reason: why || "no-such-tool" } };
     }
     const out = await this.ask(read.token, "tools/call",
                                this.params(tool, body));
     log.debug("Leaving AgentRunner.task().");
-    return { status: 200, body: Object.assign(out,
+    return { status: HttpStatus.OK, body: Object.assign(out,
                                               { chain: read.caller.chain }) };
   }
 
@@ -282,7 +284,8 @@ class AgentRunner {
       : "no-such-run") : this.refusal(asked, agent);
     if (why) {
       log.debug("Leaving AgentRunner.run(). " + why);
-      return { status: 400, body: { ok: false, ran: false, reason: why } };
+      return { status: HttpStatus.BAD_REQUEST,
+               body: { ok: false, ran: false, reason: why } };
     }
     if (!run) {
       run = { id: crypto.randomUUID(), script: asked.script, at: 0,
@@ -305,7 +308,8 @@ class AgentRunner {
       this.runs.set(run.id, run);
     }
     log.debug("Leaving AgentRunner.run(). " + (waits ? "Waits." : "Done."));
-    return { status: 200, body: { ok: true, ran: true, script: run.script,
+    return { status: HttpStatus.OK, body: { ok: true, ran: true,
+      script: run.script,
       run: run.id, status: waits ? "waiting" : "done", steps: run.steps } };
   }
 }

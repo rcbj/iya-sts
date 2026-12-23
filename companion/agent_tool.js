@@ -31,6 +31,8 @@
 
 const util = require("./companion_util.js");
 const CompanionProperties = require("./properties");
+// Not common/http_status, for `pep_app_identity.js`'s reason.
+const HttpStatus = { OK: 200, UNAUTHORIZED: 401, FORBIDDEN: 403 };
 
 const log = util.logger("iya-sts-companion-agent-tool");
 
@@ -175,9 +177,10 @@ class AgentTool {
       bearer: headers.authorization }, read.caller, tool && !why
       ? { audience: tool.audience } : {}));
     log.debug("Leaving AgentTool.call(). " + (why || "Called."));
-    return why ? { status: read.why ? 401 : 403,
+    const no = read.why ? HttpStatus.UNAUTHORIZED : HttpStatus.FORBIDDEN;
+    return why ? { status: no,
                    body: { ok: false, reason: why } }
-      : { status: 200, body: Object.assign({ ok: true, tool: name,
+      : { status: HttpStatus.OK, body: Object.assign({ ok: true, tool: name,
           arguments: args, operation: tool.operation,
           resource: tool.resource, audience: tool.audience,
           scope: read.claims.scope,

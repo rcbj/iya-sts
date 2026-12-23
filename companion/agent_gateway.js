@@ -38,6 +38,9 @@
 
 const crypto = require("crypto");
 const util = require("./companion_util.js");
+// Not common/http_status, for `pep_app_identity.js`'s reason.
+const HttpStatus = { OK: 200, ACCEPTED: 202, BAD_REQUEST: 400,
+                     UNAUTHORIZED: 401, FORBIDDEN: 403 };
 
 const log = util.logger("iya-sts-companion-agent-gateway");
 
@@ -221,8 +224,9 @@ class AgentGateway {
     };
     if (!message || m.jsonrpc !== "2.0" || typeof m.method !== "string") {
       log.debug("Leaving AgentGateway.mcp(). Not a request.");
-      return answer(400, { error: { code: message ? RPC.REQUEST : RPC.PARSE,
-                                    message: "Not a JSON-RPC request." } });
+      return answer(HttpStatus.BAD_REQUEST, { error: {
+        code: message ? RPC.REQUEST : RPC.PARSE,
+        message: "Not a JSON-RPC request." } });
     }
     const passes = this.lab.config.mode === "passthrough";
     const read = passes ? null : await this.lab.service.agentBearer(
@@ -231,7 +235,7 @@ class AgentGateway {
       this.lab.note({ kind: "refusal", ok: false, why: read.why,
                       bearer: headers.authorization });
       log.debug("Leaving AgentGateway.mcp(). " + read.why);
-      return answer(401, { error: { code: RPC.REFUSED,
+      return answer(HttpStatus.UNAUTHORIZED, { error: { code: RPC.REFUSED,
         message: "The token is not an agent's for this gateway.",
         data: { reason: read.why } } },
       { "WWW-Authenticate": "Bearer error=\"invalid_token\"" });
@@ -251,10 +255,10 @@ class AgentGateway {
       out = await this.call(read, params, headers);
     } else if (m.id === undefined) {
       log.debug("Leaving AgentGateway.mcp(). A notification.");
-      return { status: 202, headers: {}, body: {} };
+      return { status: HttpStatus.ACCEPTED, headers: {}, body: {} };
     }
     log.debug("Leaving AgentGateway.mcp().");
-    return answer(200, out);
+    return answer(HttpStatus.OK, out);
   }
 
   /**
@@ -275,7 +279,8 @@ class AgentGateway {
     const yes = !read.why && !!tool &&
       (await this.decide(read, tool, tool.operation)).permit;
     log.debug("Leaving AgentGateway.check(). " + yes);
-    return { status: yes ? 200 : (read.why ? 401 : 403), headers: {},
+    const no = read.why ? HttpStatus.UNAUTHORIZED : HttpStatus.FORBIDDEN;
+    return { status: yes ? HttpStatus.OK : no, headers: {},
              body: { allowed: yes } };
   }
 }

@@ -51,6 +51,8 @@ const { AgentGateway } = require("./agent_gateway.js");
 const { AgentTool } = require("./agent_tool.js");
 const { AgentRunner } = require("./agent_runner.js");
 const CompanionProperties = require("./properties");
+// Not common/http_status, for `pep_app_identity.js`'s reason.
+const HttpStatus = { OK: 200, BAD_REQUEST: 400, NOT_FOUND: 404, CONFLICT: 409 };
 
 const log = util.logger("iya-sts-companion-agent-lab");
 
@@ -204,7 +206,7 @@ class Lab {
       caPem: b.caPem, pep: b.gateway.pep });
     if (why) {
       log.debug("Leaving Lab.setup(). Refused.");
-      return { status: 400, body: { ok: false, why: why } };
+      return { status: HttpStatus.BAD_REQUEST, body: { ok: false, why: why } };
     }
     this.config = read.config;
     const keys = {};
@@ -217,7 +219,8 @@ class Lab {
     log.info("agent lab " + this.name + ": " + read.config.tools.length +
              " tool(s) of " + this.service.issuer + ", " + read.config.mode);
     log.debug("Leaving Lab.setup().");
-    return { status: 200, body: { ok: true, lab: this.name, path: this.path,
+    return { status: HttpStatus.OK, body: { ok: true, lab: this.name,
+      path: this.path,
       issuer: this.service.issuer, mode: read.config.mode, keys: keys } };
   }
 
@@ -360,7 +363,7 @@ class Lab {
     } else if (path === "/a2a/tasks") {
       out = await this.runner.task(String(headers.authorization || ""), b);
     } else if (path === "/llm/v1/chat/completions") {
-      out = { status: 200, body: completion(b) };
+      out = { status: HttpStatus.OK, body: completion(b) };
     } else if (agent) {
       out = await this.runner.run(agent[1], b);
     } else if (tool) {
@@ -419,7 +422,7 @@ class AgentLab {
    */
   index(res) {
     log.debug("Entering AgentLab.index().");
-    util.sendHtml(res, 200, util.page("Agent lab",
+    util.sendHtml(res, HttpStatus.OK, util.page("Agent lab",
       "<div class=\"card\"><h1>Agent lab</h1><p class=\"sub\">Agents, a " +
       "gateway and tools that use one realm of the service as outside " +
       "parties.</p><ul>" + ["POST _setup", "GET _calls",
@@ -487,18 +490,21 @@ class AgentLab {
     const lab = this.labs.get(name);
     let out = null;
     if (!NAME.test(name)) {
-      out = { status: 400, body: { ok: false, why: "no such lab" } };
+      out = { status: HttpStatus.BAD_REQUEST,
+              body: { ok: false, why: "no such lab" } };
     } else if (req.method === "POST" && under === "/_setup") {
       out = await this.setup(name, given);
     } else if (!lab) {
-      out = { status: 409, body: { ok: false, why: "the lab is not set up" } };
+      out = { status: HttpStatus.CONFLICT,
+              body: { ok: false, why: "the lab is not set up" } };
     } else if (req.method === "GET" && under === "/_calls") {
-      out = { status: 200, body: { ok: true, calls: lab.calls } };
+      out = { status: HttpStatus.OK, body: { ok: true, calls: lab.calls } };
     } else if (req.method === "POST") {
       lab.port = req.socket.localPort;
       out = await lab.answer(under, req.headers, body);
     }
-    out = out || { status: 404, body: { ok: false, why: "no such path" } };
+    out = out || { status: HttpStatus.NOT_FOUND,
+                   body: { ok: false, why: "no such path" } };
     Object.keys(out.headers || {}).forEach(function (one) {
       res.setHeader(one, out.headers[one]);
     });
