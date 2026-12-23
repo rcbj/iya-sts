@@ -47,11 +47,12 @@ live one does not by itself issue a token.
 history. The full list of members is in the
 [management API reference](openapi/).
 
-### In the user portal *(planned)*
+### In the user portal
 
-A person makes, reads, suspends, resumes and revokes their own delegations in
-the portal. The person who is signed in is always the delegator. No form or
-request names somebody else.
+A person makes, reads, suspends, resumes and revokes their own delegations at
+[Agent delegations](user-facing-pages.md#agent-delegations). The person who is
+signed in is always the delegator and the sponsor. No form or request names
+somebody else. A person has at most 100 delegations active or suspended at once.
 
 ## A delegator passes on what they hold
 
@@ -74,13 +75,17 @@ A protected scope that no role authorizes, such as `scim:write`, is never a
 person's to pass on. A scope nobody defines can be passed on only in
 development mode.
 
-### Audiences and resources *(planned)*
+### Audiences and resources
 
 An audience belongs to the application registered with it, and that
-application can name the roles it requires. A delegator will hold an audience
-or a resource only when they hold a role its application requires, checked at
-the grant and at each use. In product mode, an audience no application is
-registered for is refused.
+application can name the roles it requires. A delegator holds an audience or a
+resource only when this service would issue them a token for that application,
+checked at the grant and at each use. In product mode, an audience no
+application is registered for is refused.
+
+A resource that is not an absolute URI, such as `payroll-table`, is a tool's own
+name for something. No application is asked about it. It limits the delegation,
+as an operation does.
 
 **An application that names no required role is open to everybody.** Anyone
 can delegate its audience. Give a sensitive API a required role before agents
