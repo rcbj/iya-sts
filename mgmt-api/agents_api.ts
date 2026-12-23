@@ -350,35 +350,6 @@ class AgentsApi {
   }
 
   /**
-   * Every other party a token names: each `act.sub`, and the agent a
-   * delegated token carries. The register refuses an agent among them.
-   *
-   * An actor whose `iss` is not the token's own issuer was named by
-   * somebody else, and is passed with that issuer: its `sub` alone may be
-   * the name another platform gave another workload.
-   *
-   * @param claims - the verified claims
-   * @returns the names
-   */
-  partiesOf(claims: Json): Json[] {
-    const { log } = this.deps;
-    log.debug("Entering AgentsApi.partiesOf().");
-    const out: Json[] = [];
-    if (claims && typeof claims.sts_agent === 'string') {
-      out.push(claims.sts_agent);
-    }
-    let act = claims && claims.act;
-    while (act && typeof act === 'object') {
-      const sub = String(act.sub || '');
-      out.push(act.iss && act.iss !== claims.iss ?
-        { issuer: String(act.iss), subject: sub } : sub);
-      act = act.act;
-    }
-    log.debug("Leaving AgentsApi.partiesOf(). " + out.length);
-    return out;
-  }
-
-  /**
    * Whether this write may proceed, and whether the caller is a
    * realm administrator.
    *
@@ -468,7 +439,8 @@ class AgentsApi {
     // as the agent's owner or operator. No token at all is development.
     const steward = !admin && !!(claims || (caller &&
       Array.isArray(caller.scopes)));
-    const parties = this.partiesOf(claims || presented);
+    const parties = this.deps.loadAgents().Agents
+      .partiesOf(claims || presented);
     if (claims) {
       const clientId = String(claims.client_id || '').trim().slice(0, 256);
       const sub = String(claims.sub || '').trim().slice(0, 256);

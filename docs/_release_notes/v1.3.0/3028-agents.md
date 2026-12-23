@@ -61,4 +61,7 @@ A delegation passes on only what its delegator holds, read from this
 service's own records at the grant and at every use. A role taken from a
 person stops what they delegated with it, down the whole chain. A grant,
 a suspension or a revocation is seen by every process at once, and only in
-its own realm.
+its own realm. Two acts on one agent in different processes at once lose
+nothing either of them stored, and the more severe one stands. SCIM refuses
+a token an agent acts with, as `/admin-api` does, on an entry of the agent
+register.
