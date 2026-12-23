@@ -45,6 +45,15 @@ async fn the_table_is_public_and_a_person_is_not() {
     let index: Json = serde_json::from_str(&text).unwrap();
     let rows = index["operations"].as_array().unwrap().clone();
     assert!(rows.len() > 40);
+    // What redeems a transaction identifier says so, and of what kind.
+    let kind = |id: &str| {
+        let row = rows.iter().find(|row| row["operationId"] == id);
+        row.unwrap()["transaction"].clone()
+    };
+    assert_eq!(kind("getMe"), Json::Null);
+    assert_eq!(kind("changePassword"), json!({ "type": "api" }));
+    let probe = kind("postTransactionsProbeNavigation");
+    assert_eq!(probe, json!({ "type": "navigation" }));
     // Every operation of a person's is refused without their token, ported
     // or not, before a word of its body is read.
     for row in rows.iter().filter(|r| r["access"] == "person") {

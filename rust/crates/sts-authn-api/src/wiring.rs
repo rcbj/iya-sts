@@ -1350,6 +1350,8 @@ pub struct RuntimeParts {
     pub gate: Arc<dyn SignInGate>,
     /// The threads passwords are hashed on.
     pub crypto: Arc<sts_threads::crypto::CryptoPool>,
+    /// The transaction registry, one for the process.
+    pub transactions: Arc<sts_transactions::Transactions>,
 }
 
 impl SignInStack {
@@ -1500,6 +1502,7 @@ impl SignInStack {
             https: parts.settings.value_of("global.https").as_bool(),
             sign_out: std::sync::OnceLock::new(),
             consent: std::sync::OnceLock::new(),
+            transactions: parts.transactions,
         });
         SignInStack {
             sessions,

@@ -6833,6 +6833,12 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                      return require('./oidfed-entity-vectors.js')
                        .build(ROOT);
                    } },
+                 // Transaction replay protection (#444, #2447):
+                 // tests/tools/transactions-vectors.js.
+                 { file: 'transactions-node.json',
+                   build: function () {
+                     return require('./transactions-vectors.js').build(ROOT);
+                   } },
                  // Its token encryption (#2981):
                  // tests/tools/wsfed-encryption-vectors.js.
                  { file: 'wsfed-encryption-node.json',

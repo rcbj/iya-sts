@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! A store Node made at schema version 35, opened and written by this
-//! runtime, on both engines: the audit rows and the transaction registry it
-//! does not serve yet are left as they are, a change row that carries its
+//! runtime, on both engines: the audit rows it does not serve yet and the
+//! transaction registry's rows are left as they are, a change row that carries its
 //! transaction's number (`sts_changes.txn`, #1590) is applied, a realm
 //! removed here is noted for the audit log's sweep by the database's own
 //! trigger (#2585) — and a store of a later version is not opened at all

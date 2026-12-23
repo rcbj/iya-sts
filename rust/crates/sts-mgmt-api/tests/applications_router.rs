@@ -204,6 +204,9 @@ fn app_with(
         setup_ports: fake.clone(),
         console: Arc::new(sts_mgmt_api::console::NoConsole),
         families,
+        transactions: sts_transactions::Transactions::new(
+            sts_transactions::Parts::alone(settings.clone()),
+        ),
         acts: Arc::new(sts_mgmt_api::acts::ProcessCounter::default()),
         connections: Arc::new(sts_mgmt_api::tls_connection::NoConnections),
         facts: ProcessFacts {

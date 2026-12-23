@@ -199,6 +199,8 @@ pub struct AdminParts {
     pub directory_ports: Arc<sts_authn_api::wiring::DirectoryPorts>,
     /// Who else holds something in a person's name.
     pub forgetters: sts_registers::cascade::Forgetters,
+    /// The transaction registry, asked before a marked operation.
+    pub transactions: Arc<sts_transactions::Transactions>,
 }
 
 /// The registers' directory, over the live one.
@@ -2841,6 +2843,12 @@ impl AdminStack {
             &parts.audit,
             &registers,
         ));
+        let reg_mode = Arc::new(RegMode {
+            mode: mode.clone(),
+            registry: parts.registry.clone(),
+        });
+        let permissions =
+            registers.permissions(reg_mode.clone(), parts.audit.clone());
         registers
             .apps
             .set_fga_lifecycle(Some(Arc::new(fga::FgaPolicies {
@@ -2849,12 +2857,6 @@ impl AdminStack {
                 audit: parts.audit.clone(),
                 apps: Arc::downgrade(&registers.apps),
             })));
-        let reg_mode = Arc::new(RegMode {
-            mode: mode.clone(),
-            registry: parts.registry.clone(),
-        });
-        let permissions =
-            registers.permissions(reg_mode.clone(), parts.audit.clone());
         let Registers {
             dir,
             apps,
@@ -3000,6 +3002,7 @@ impl AdminStack {
                 apps: apps.clone(),
             }),
             acts: Arc::new(sts_mgmt_api::acts::ProcessCounter::default()),
+            transactions: parts.transactions.clone(),
             access: Arc::new(owners::OwnerAccess::new(ownership.clone())),
             dpop,
             setup_ports: Arc::new(Setup {

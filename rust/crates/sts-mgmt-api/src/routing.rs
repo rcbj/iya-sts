@@ -52,6 +52,10 @@ pub enum Handler {
     /// A family's own act or view (`families.rs`): the certificate
     /// authority's and the enrollment protocols', with their monitors.
     Family,
+    /// `POST /admin-api/transactions` and its four actions, answered by the
+    /// transaction registry before anything else acts
+    /// (`transactions.rs`).
+    Transactions,
 }
 
 include!("not_yet_ported.rs");
@@ -397,6 +401,13 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::RemoveCredentialClaim
         | Operation::ResetCredentialClaims
         | Operation::PopulateDirectory => Some(Handler::Family),
+        Operation::PostAdminTransactions
+        | Operation::PostAdminTransactionsStatus
+        | Operation::PostAdminTransactionsRevoke
+        | Operation::PostAdminTransactionsProbe
+        | Operation::PostAdminTransactionsProbeNavigation => {
+            Some(Handler::Transactions)
+        }
         not_yet_ported!() => None,
     }
 }
@@ -411,6 +422,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         "/admin-api/applications/:action" => Some(Handler::ApplicationsAction),
         "/admin-api/users/:action" => Some(Handler::UsersAction),
         "/admin-api/groups/:action" => Some(Handler::GroupsAction),
+        "/admin-api/transactions/:action" => Some(Handler::Transactions),
         "/admin-api/roles/:action"
         | "/admin-api/permissions/:action"
         | "/admin-api/ownership/:action"

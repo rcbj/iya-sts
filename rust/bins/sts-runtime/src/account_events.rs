@@ -127,6 +127,9 @@ impl sts_credentials::ports::AccountSignals for Signals {
     fn credential_changed(&self, facts: &Json) {
         self.say(Change::Credential(facts.clone()));
     }
+    fn certificate_changed(&self, facts: &Json) {
+        self.say(Change::Certificate(facts.clone()));
+    }
     // Whether it was handed over, which is what Node answers with the
     // events switched off too.
     fn credential_compromised(&self, facts: &Json) -> bool {
