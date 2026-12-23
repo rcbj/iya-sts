@@ -24,7 +24,6 @@
 // ===========================================================================
 
 const kit = require('./agent_grant_kit.js');
-const HttpStatus = require('../common/http_status');
 
 function childMain() {
   const nodeCrypto = require('crypto');
@@ -42,6 +41,7 @@ function childMain() {
       };
 
       // --- 1. Nothing registered.
+      const HttpStatus = w.load('common/http_status');
       const none = await w.refusedFor('1. with no registration a grant',
         'STS-AGENT-0600', wag());
       note(none.error === 'invalid_grant' &&
