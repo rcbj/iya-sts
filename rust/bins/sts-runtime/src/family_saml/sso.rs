@@ -1201,7 +1201,7 @@ impl Saml {
     ) -> Answer {
         self.shared.issuance.check(&json!({
             "application": sp,
-            "kind": "saml-assertion",
+            "kind": "issue-saml-assertion",
             "protocolFamilies": [family],
             "subject": {
                 "kind": "user",
