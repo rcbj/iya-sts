@@ -34,7 +34,7 @@ fn made(stack: &Stack, name: &str, more: Json) {
     let (done, code) = users(
         stack,
         json!({ "action": "create", "username": name, "invent": false,
-                "credential": "generate", "attributes": attributes }),
+                "credential": "none", "attributes": attributes }),
     );
     assert_eq!(done["ok"], true, "{done} {code:?}");
 }
@@ -67,11 +67,15 @@ async fn outbox(stack: &Stack, name: &str, template: &str) -> Vec<Json> {
         }
     };
     let ours = tokio::time::timeout(Duration::from_secs(10), settled).await;
+    let ours = ours.unwrap_or_else(|_| {
+        let all = view(stack, "getMailOutbox", "", &json!({}));
+        panic!("no {template} for {name}: {}", all.body)
+    });
     let whole = |row: &Json| {
         let id = json!({ "message": row["id"] });
         view(stack, "getMailOutbox", "", &id).body["message"].clone()
     };
-    ours.unwrap_or_default().iter().map(whole).collect()
+    ours.iter().map(whole).collect()
 }
 
 fn said(message: &Json) -> &str {
@@ -155,18 +159,18 @@ async fn one_act_on_ones_credentials_is_one_message() {
 async fn an_administrators_link_is_mailed_and_not_shown() {
     let stack = started(development(json!({}))).await;
     made(&stack, "rae", json!({}));
-    let ports = &stack.admin.services.setup_ports;
-    let body = json!({ "user": "rae", "deliver": "mail" });
-    let done =
-        request(&stack, || ports.person_act("issue-activation", &body, None));
-    let done = done.unwrap();
-    assert_eq!(done.status, 200, "{}", done.body);
+    let (done, code) = users(
+        &stack,
+        json!({ "action": "issue-activation", "user": "rae",
+                "deliver": "mail" }),
+    );
+    assert_eq!(done["ok"], true, "{done} {code:?}");
     let mailed = outbox(&stack, "rae", "account-activation").await;
     let link = said(&mailed[0]).split("#token=").nth(1);
     let link = link.unwrap_or_else(|| panic!("{}", mailed[0]));
     let token = link.split_whitespace().next().unwrap();
     assert!(token.len() > 20, "{link}");
-    assert!(!done.body.to_string().contains(token), "{}", done.body);
+    assert!(!done.to_string().contains(token), "{done}");
 
     let body = json!({ "user": "rae" });
     let asked = view(&stack, "sendMailVerificationLink", "verify", &body);

@@ -193,6 +193,49 @@ async fn activity_put_back_with_its_unit_is_noted_by_the_next_request() {
     w.stack.stop().await;
 }
 
+/// The sign-on session tells the review of its person through everything the
+/// runtime puts between the two: when it starts, and when it is used.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sign_in_and_a_session_in_use_are_activity() {
+    let w = World::new(json!({})).await;
+    w.create("dora").await;
+    w.idle("dora", 50);
+    let idle = w.row("dora")["last"].clone();
+    let sessions = w.stack.signin.sessions.clone();
+    let cookie = tokio::task::spawn_blocking(move || {
+        let mut response = sts_authn::ports::Response::default();
+        let made = sessions.start_session(
+            &mut response,
+            "dora",
+            &["pwd".to_string()],
+            "1",
+            "a test",
+            &mut serde_json::Map::new(),
+            None,
+        );
+        assert!(made.is_some());
+        let pair = |line: &String| line.split(';').next().unwrap().to_string();
+        let cookies: Vec<_> = response.cookies.iter().map(pair).collect();
+        cookies.join("; ")
+    });
+    let cookie = cookie.await.unwrap();
+    let signed_in = w.row("dora")["last"].clone();
+    assert!(signed_in.as_i64() > idle.as_i64(), "{signed_in} {idle}");
+    w.idle("dora", 50);
+    let sessions = w.stack.signin.sessions.clone();
+    let used = tokio::task::spawn_blocking(move || {
+        let request = sts_authn::ports::Request {
+            cookie,
+            ..Default::default()
+        };
+        sessions.session_of(&request, false).is_some()
+    });
+    assert!(used.await.unwrap());
+    let used = w.row("dora")["last"].clone();
+    assert!(used.as_i64() > idle.as_i64(), "{used} {idle}");
+    w.stack.stop().await;
+}
+
 /// People no row says anything of are filed by the backfill, once.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_backfill_files_whoever_has_no_row() {

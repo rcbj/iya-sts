@@ -577,8 +577,12 @@ async function build(ROOT) {
       // `batch()` puts several notices into one message, which is the
       // mail's affair: what is told inside it is what is recorded.
       accountSignals: Object.assign(
+        // A constant is read, not called.
         Object.create(rec.object('accountSignals',
-                                 req('ssf/account_signals'))),
+                                 req('ssf/account_signals')),
+                      { TOTP_CREDENTIAL_TYPE: {
+                        value: req('ssf/account_signals')
+                          .TOTP_CREDENTIAL_TYPE } }),
         { batch: function (run) {
           return run();
         } }),

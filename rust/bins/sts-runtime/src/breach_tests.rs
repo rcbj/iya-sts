@@ -27,7 +27,7 @@ use crate::listener::{build_context, TlsListener};
 use crate::stack::Stack;
 
 const BASE: &str = "https://sts.example.org";
-const SECRET: &str = "a secret of this test";
+pub(crate) const SECRET: &str = "a secret of this test";
 
 /// The service as this test plays it: what it knows, and what it was asked.
 struct Peer {
@@ -160,7 +160,8 @@ async fn world(name: &str) -> World {
     }
 }
 
-async fn sent(
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) async fn sent(
     router: &axum::Router,
     method: &str,
     path: &str,
@@ -184,6 +185,11 @@ async fn sent(
     (parts.status.as_u16(), answer, parts.headers)
 }
 
+fn named(name: &str) -> Json {
+    json!({ "cn": name, "sn": name, "givenName": name,
+            "mail": format!("{}@example.org", name.to_lowercase()) })
+}
+
 impl World {
     async fn act(&self, path: &str, body: Json) -> (u16, Json) {
         act(&self.router, &self.token, path, body).await
@@ -192,7 +198,7 @@ impl World {
     async fn create(&self, name: &str, password: &str) -> (u16, Json) {
         let body = json!({ "username": name, "invent": false,
             "credential": "password", "password": password,
-            "attributes": { "cn": name, "sn": name,
+            "attributes": { "cn": name, "sn": name, "givenName": name,
                             "mail": format!("{name}@example.org") } });
         self.act("users/create", body).await
     }
@@ -358,7 +364,7 @@ async fn a_password_only_the_service_knows_is_refused_where_it_is_set() {
             "users/create",
             json!({ "username": "emil", "invent": false,
                     "credential": "activation",
-                    "attributes": { "cn": "Emil", "sn": "Emil" } }),
+                    "attributes": named("Emil") }),
         )
         .await;
     assert_eq!(status, 200, "{made}");
@@ -398,7 +404,7 @@ async fn a_service_that_does_not_answer_decides_what_the_operator_said() {
     // One this service makes itself is nobody's to have stolen.
     let body = json!({ "username": "eve", "invent": false,
         "credential": "generate",
-        "attributes": { "cn": "Eve", "sn": "Eve" } });
+        "attributes": named("Eve") });
     let (status, made) = w.act("users/create", body).await;
     assert_eq!(status, 200, "{made}");
 
@@ -413,14 +419,14 @@ async fn a_service_that_does_not_answer_decides_what_the_operator_said() {
     let slow = tokio::spawn(async move {
         let body = json!({ "username": "emil", "invent": false,
             "credential": "password", "password": "Slowly-Answered-14!",
-            "attributes": { "cn": "Emil", "sn": "Emil" } });
+            "attributes": named("Emil") });
         act(&router, &token, "users/create", body).await
     });
     let heard = tokio::time::timeout(Duration::from_secs(20), heard).await;
     heard.expect("the service is asked");
     let body = json!({ "username": "rae", "invent": false,
         "credential": "generate",
-        "attributes": { "cn": "Rae", "sn": "Rae" } });
+        "attributes": named("Rae") });
     let other = w.act("users/create", body);
     let other = tokio::time::timeout(Duration::from_secs(20), other).await;
     let (status, made) = other.unwrap();

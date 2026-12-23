@@ -230,7 +230,16 @@ async fn an_address_an_administrator_sets_is_verified_and_nobody_elses_name() {
                         "mail": "vic@example.org" } });
     let (made, code) = users(&stack, without);
     assert_eq!(made["ok"], true, "{made} {code:?}");
-    assert_eq!((shown("dora"), shown("vic")), (json!(true), json!(false)));
+    assert_eq!((shown("dora"), shown("vic")), (json!(true), json!(true)));
+    // An address that nobody trusted wrote is not verified.
+    request(&stack, || {
+        let mut tree = stack.admin.dir.tree();
+        let r = LiveDir::realm_index(&tree, realm::DEFAULT_ID).unwrap();
+        let dn = tree.locate(r, "vic").unwrap().dn.clone();
+        let own = [("mail".to_string(), vec!["vic@own.example".to_string()])];
+        assert!(tree.write_person_attributes(r, &dn, &own).unwrap());
+    });
+    assert_eq!(shown("vic"), json!(false));
     for (who, mail, code) in [
         ("dora", "", codes::STS_ADMIN_0815),
         ("dora", "a, b@new.example", codes::STS_ADMIN_0815),
