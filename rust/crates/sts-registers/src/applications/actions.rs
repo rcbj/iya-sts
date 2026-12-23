@@ -6,13 +6,14 @@
 //! `create`, `set`, `add`, `remove`, `update-fields`, `confirm-address`,
 //! `discard-address`, `add-owner`, `remove-owner`, `regenerate-secret`,
 //! `rotate-secret`, `add-secret`, `remove-secret`, `reveal-secret` and
-//! `forget` — with
+//! `forget`, with those on its access types (`access_types.rs`) and its
+//! claims (`own_claims.rs`) — with
 //! `applicationFieldsFrom()`, `emptyListBoxesIn()`, `fieldsCoveredBy()`,
 //! `updateApplicationFields()`, `withScopeWarnings()` and
 //! `refusedBy()`.
 //!
 //! An act of another family (a certificate issued, a software statement
-//! signed, a DID key made, a claim set, an FGA policy) is the not-yet-
+//! signed, a DID key made, an FGA policy) is the not-yet-
 //! ported list's in `sts-mgmt-api`, and is never answered here; an action
 //! nobody knows is refused as Node refuses it (STS-ADMIN-0500), naming
 //! every action Node's switch takes.
@@ -25,7 +26,7 @@ use super::read::{withhold_fields, WITHHELD_FIELDS};
 use super::record::{first_of, values_of, Record};
 use super::tables::Tables;
 use super::write::primary_name_attributes;
-use super::{refused, ApplicationRegistry, Marked};
+use super::{access_types, own_claims, refused, ApplicationRegistry, Marked};
 
 /// `APPLICATION_ACTIONS`: every action Node's switch takes, in its order.
 pub const APPLICATION_ACTIONS: &[&str] = &[
@@ -78,25 +79,6 @@ pub const APPLICATION_ACTIONS: &[&str] = &[
     "forget",
     "add-owner",
     "remove-owner",
-];
-
-/// The acts this module answers.
-pub const PORTED_ACTIONS: &[&str] = &[
-    "create",
-    "set",
-    "add",
-    "remove",
-    "update-fields",
-    "confirm-address",
-    "discard-address",
-    "add-owner",
-    "remove-owner",
-    "regenerate-secret",
-    "rotate-secret",
-    "add-secret",
-    "remove-secret",
-    "reveal-secret",
-    "forget",
 ];
 
 // The actions that name an application (`needsOne`).
@@ -178,6 +160,16 @@ pub trait ActionPorts: Send + Sync {
     ) -> Value;
     /// `scope_policy.configuredScopeWarnings(identifier)`: `[{text, …}]`.
     fn scope_warnings(&self, identifier: &str) -> Vec<Value>;
+    /// `checkNames(names)` of the catalogue a claim set's attributes come
+    /// from: the names there are, and why another is not one.
+    fn check_claim_names(
+        &self,
+        set: &str,
+        names: &[Value],
+    ) -> (Vec<String>, Vec<String>);
+    /// The attributes a set selects for an application now, and whether the
+    /// selection is its own.
+    fn claim_selection(&self, set: &str, entry: &Value) -> (Vec<String>, bool);
 }
 
 /// No SAML metadata consumer and no scope policy.
@@ -193,6 +185,19 @@ impl ActionPorts for NoActionPorts {
 
     fn scope_warnings(&self, _: &str) -> Vec<Value> {
         Vec::new()
+    }
+
+    fn check_claim_names(
+        &self,
+        _: &str,
+        _: &[Value],
+    ) -> (Vec<String>, Vec<String>) {
+        let why = "This runtime holds no catalogue of claims.";
+        (Vec::new(), vec![why.to_string()])
+    }
+
+    fn claim_selection(&self, _: &str, _: &Value) -> (Vec<String>, bool) {
+        (Vec::new(), false)
     }
 }
 
@@ -622,6 +627,12 @@ impl ApplicationRegistry {
                 codes::STS_ADMIN_0535,
                 self.delete_application(&identifier, &json!({})),
             ),
+            one if access_types::ACTIONS.contains(&one) => {
+                self.access_type_action(one, &identifier, body)
+            }
+            one if own_claims::ACTIONS.contains(&one) => {
+                self.own_claims_action(one, &identifier, body, ports)
+            }
             _ => refused(
                 codes::STS_ADMIN_0500,
                 vec![format!(

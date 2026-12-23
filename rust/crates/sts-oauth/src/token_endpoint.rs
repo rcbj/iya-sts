@@ -60,6 +60,7 @@ pub mod assertion;
 pub mod ciba_grant;
 pub mod device;
 pub mod exchange;
+pub mod pre_authorized;
 
 /// What a token request is.
 #[derive(Debug, Clone, Default)]
@@ -280,12 +281,11 @@ pub struct TokenEndpoint {
     /// subject is asked for, so the directory creates the person where
     /// this service creates people; `None` records nothing.
     pub records: Option<Arc<dyn sts_authn::ports::Records>>,
-    /// What the registers say of whoever a token is about; `None` adds
-    /// nothing.
-    pub configured: Option<Arc<dyn crate::configured_claims::ConfiguredClaims>>,
     /// OIDC Core 5.5's claims request (`requestedClaimsOf()`), answered
     /// into the ID Token; `None` answers no claims request.
     pub requested: Option<Arc<crate::requested_claims::RequestedClaims>>,
+    /// The realm's claim sets, which every token is given.
+    pub custom: Option<Arc<dyn crate::custom_claims::CustomClaims>>,
     /// Who may act for whom (rule 3az): the token exchange's decision and
     /// every access token's `may_act`; `None` decides over an empty
     /// directory.
@@ -302,6 +302,10 @@ pub struct TokenEndpoint {
     /// The consents a refresh is held against, and that a withdrawal takes
     /// away (#172); `None` holds a refresh against none.
     pub consents: Option<Arc<crate::consent::ConsentRegister>>,
+    /// OpenID4VCI's Credential Offers, which the family that makes them
+    /// fills in after this endpoint exists. Empty, the pre-authorized code
+    /// grant is neither advertised nor answered.
+    pub offers: pre_authorized::OffersSlot,
 }
 
 /// `credentials.verifyAsync()` and `mechanismsFor()` for the password
@@ -433,8 +437,6 @@ impl TokenEndpoint {
 
     /// `grant_types_supported` as the default authorization server
     /// advertises it (`asMetadata()`, then `bcp.applyToMetadata()`).
-    /// OpenID4VCI's pre-authorized code is Node's and is not named until
-    /// this endpoint answers it.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn grant_types_supported(&self) -> Vec<String> {
         let mut out: Vec<String> = [
@@ -448,6 +450,9 @@ impl TokenEndpoint {
         .iter()
         .map(|one| one.to_string())
         .collect();
+        if self.offers.get().is_some() {
+            out.push(pre_authorized::GRANT.into());
+        }
         let not_false = |k: &str| {
             !matches!(
                 self.settings.value_of(k),
@@ -992,11 +997,13 @@ impl TokenEndpoint {
             return self.refusal(r.code, status, r.error, &r.description);
         }
         // What stands alone where no client is named: an assertion (RFC
-        // 7521 section 4.1). A client that is named is judged.
+        // 7521 section 4.1), and a Credential Offer's code (OpenID4VCI
+        // section 6.1). A client that is named is judged.
         let stands_alone = client.client_id.is_empty()
             && [
                 crate::assertion_grant::JWT_GRANT,
                 crate::assertion_grant::SAML_GRANT,
+                pre_authorized::GRANT,
             ]
             .contains(&grant.as_str());
         if self.mode.requires_confidential_client_authentication()
@@ -1058,6 +1065,9 @@ impl TokenEndpoint {
             crate::assertion_grant::SAML_GRANT => {
                 self.assertion_grant(&issuing, Profile::Saml, &resources)
                     .await
+            }
+            pre_authorized::GRANT => {
+                self.pre_authorized_grant(&issuing, &resources).await
             }
             "password" if self.passwords.is_some() => {
                 self.password_grant(&issuing, &scope, &resources).await
@@ -1213,6 +1223,7 @@ impl TokenEndpoint {
                 auth_time: f.auth_time,
                 amr: f.amr.clone(),
                 acr: f.acr.clone(),
+                claims: f.claims.clone(),
                 with_refresh: false,
                 ..Mint::default()
             };
@@ -1257,6 +1268,13 @@ impl TokenEndpoint {
                 });
                 if let Some(state) = &f.state {
                     facts["state"] = json!(state);
+                }
+                if let (Some(r), true) = (&self.requested, f.claims.is_object())
+                {
+                    let who = s(f.user.get("username"));
+                    let of = Some(&f.claims);
+                    facts["requested_claims"] =
+                        Json::Object(r.answer(of, "id_token", &who, &f.user));
                 }
                 if f.scope_claims {
                     facts["scope_claims"] =
@@ -1483,6 +1501,28 @@ impl TokenEndpoint {
             ..Mint::default()
         };
         self.respond(self.issue(issuing, opts).await)
+    }
+
+    /// The scopes a token carries: the client's declaration narrows what
+    /// was asked, and what a Credential Offer names is kept for a wallet
+    /// that names no client, whose authorization the offer is.
+    fn scopes_of(&self, opts: &Mint) -> String {
+        let narrowed = |scope: &str| {
+            self.scopes.narrow(scope, &opts.client_id, &opts.grant)
+        };
+        if opts.offer_scopes.is_empty() || !opts.client_id.is_empty() {
+            return narrowed(&opts.scope);
+        }
+        let offered = |one: &str| opts.offer_scopes.iter().any(|o| o == one);
+        let words: Vec<&str> = opts.scope.split_whitespace().collect();
+        let rest: Vec<&str> =
+            words.iter().copied().filter(|one| !offered(one)).collect();
+        let rest = narrowed(&rest.join(" "));
+        let kept: Vec<&str> = words
+            .into_iter()
+            .filter(|one| offered(one) || rest.split(' ').any(|r| r == *one))
+            .collect();
+        kept.join(" ")
     }
 
     /// The crypto threads did not do the work: RFC 6749 section 4.1.2.1's
@@ -2614,7 +2654,11 @@ impl TokenEndpoint {
                 scope: &opts.scope,
                 grant: &opts.grant,
                 act: &opts.act,
-                session_id: &opts.session_id,
+                session_id: if opts.decided_on_session.is_empty() {
+                    &opts.session_id
+                } else {
+                    &opts.decided_on_session
+                },
             },
             opts.with_refresh,
         ) {
@@ -2736,9 +2780,7 @@ impl TokenEndpoint {
         let set_id = sts_crypto::b64::encode(&sts_crypto::random::or_stop(
             sts_crypto::random::random_bytes(12),
         ));
-        let mut scope =
-            self.scopes
-                .narrow(&opts.scope, &opts.client_id, &opts.grant);
+        let mut scope = self.scopes_of(opts);
         let key_binding = !matches!(
             self.settings.value_of("oauth2.keyBinding"),
             sts_core::settings::SettingValue::Bool(false)
@@ -3111,6 +3153,64 @@ impl TokenEndpoint {
         }
     }
 
+    /// The claims the realm's and the application's sets give an access
+    /// token, and what the resource server it is for declares (#395), with
+    /// the payload over them. The scope GRANTED gates them, not the token's:
+    /// a token for an API carries no OpenID Connect scope.
+    fn over_configured(
+        &self,
+        base: &str,
+        opts: &Mint,
+        audiences: &[String],
+        payload: Map<String, Json>,
+    ) -> Map<String, Json> {
+        let Some(custom) = &self.custom else {
+            return payload;
+        };
+        let context = crate::custom_claims::context_of(
+            base,
+            &payload,
+            &opts.user,
+            &opts.grant,
+            &opts.session_id,
+        );
+        let mut configured = custom.jwt_claims("access_token", &context);
+        let mut also = Vec::new();
+        let layer = (opts.grant != "client_credentials")
+            .then(|| {
+                let who = s(opts.user.get("username"));
+                custom.resource_layer(audiences, &who, &opts.scope)
+            })
+            .flatten();
+        if let Some(layer) = layer {
+            let mut declared = layer.claims;
+            if let Some(requested) = &self.requested {
+                let named: Vec<&str> =
+                    layer.named.iter().map(String::as_str).collect();
+                declared.extend(crate::userinfo::claims_named(
+                    requested.directory.as_ref(),
+                    &opts.user,
+                    &named,
+                ));
+            }
+            configured = sts_registers::claim_rows::combine_resource(
+                configured,
+                declared,
+                &layer.mode,
+            );
+            also = layer.granted_by_permission;
+        }
+        sts_registers::claim_rows::gate(
+            &mut configured,
+            &opts.scope,
+            "access token",
+            &also,
+        );
+        // A token of no scope says so by having none, whatever a set types.
+        configured.shift_remove("scope");
+        crate::custom_claims::beneath(configured, payload)
+    }
+
     /// `accessTokenUnsigned()` and the signature.
     async fn access_token(
         &self,
@@ -3151,7 +3251,12 @@ impl TokenEndpoint {
         );
         payload.insert("sub".into(), json!(opts.sub));
         payload.insert("aud".into(), aud);
-        payload.insert("client_id".into(), json!(opts.client_id));
+        let named = if opts.token_client_id.is_empty() {
+            &opts.client_id
+        } else {
+            &opts.token_client_id
+        };
+        payload.insert("client_id".into(), json!(named));
         payload.insert("typ".into(), json!("Bearer"));
         payload.insert("jti".into(), json!(jti));
         payload.insert("iat".into(), json!(iat));
@@ -3213,22 +3318,11 @@ impl TokenEndpoint {
         if let Some(cnf) = crate::mtls::confirmation_for(&opts.jkt, &opts.x5t) {
             payload.insert("cnf".into(), cnf);
         }
+        // Beneath this server's own claims and over the configured ones.
         for (name, value) in &opts.asserted {
             payload.entry(name.clone()).or_insert_with(|| value.clone());
         }
-        if let Some(configured) = &self.configured {
-            let person = if opts.grant == "client_credentials" {
-                ""
-            } else {
-                &opts.username
-            };
-            let about =
-                crate::configured_claims::ClaimContext::of(person, &payload);
-            crate::configured_claims::add_under(
-                &mut payload,
-                configured.jwt_claims("access_token", &about),
-            );
-        }
+        let payload = self.over_configured(base, opts, audiences, payload);
         let signed = self
             .signer
             .sign(
@@ -3336,6 +3430,8 @@ pub struct FrontChannel {
     pub with_id: bool,
     /// `scopeClaims`: the response issues the ID Token alone.
     pub scope_claims: bool,
+    /// The parsed claims request (OIDC Core section 5.5), or null.
+    pub claims: Json,
 }
 
 /// What an implicit or hybrid response carries.
@@ -3457,6 +3553,15 @@ struct Mint {
     /// An exchange's ID Token follows the token it issued (#156): one only
     /// where the access token's scope carries `openid`.
     id_token_follows_issued: bool,
+    /// The scopes a Credential Offer names, kept for a wallet that names no
+    /// client (#2169).
+    offer_scopes: Vec<String>,
+    /// Who the access token names where no client is: RFC 9068 section 2.2
+    /// requires one (#158).
+    token_client_id: String,
+    /// The session the issuance policy decides on, where the token rests on
+    /// none (#666).
+    decided_on_session: String,
 }
 
 impl Mint {

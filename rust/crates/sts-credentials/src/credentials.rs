@@ -57,8 +57,10 @@ use crate::totp::Totp;
 use crate::yubiotp::YubiOtp;
 use crate::Verdict;
 
+mod census;
 mod one_time;
 mod own_factors;
+mod reset_links;
 pub use one_time::{
     HOTP_ATTRIBUTE, HOTP_COUNTER_SCOPE, TOTP_STEP_SCOPE, YUBI_ATTRIBUTE,
     YUBI_COUNTER_SCOPE,
@@ -66,6 +68,7 @@ pub use one_time::{
 pub use own_factors::{
     key_kind, key_upgrades, lane_signal_user, without_username,
 };
+pub use reset_links::ResetLink;
 
 /// The attribute names Node's sentences use.
 pub const PASSWORD_ATTRIBUTE: &str = "userPassword";

@@ -65,6 +65,44 @@ impl Totp {
         Totp { env, policies }
     }
 
+    /// `report()`: what the second-factor list says of the authenticator.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn report(&self) -> Json {
+        const ALGORITHMS: [(&str, &str); 3] = [
+            (
+                "SHA1",
+                "RFC 6238 section 1.2's default, and what every \
+                 authenticator app assumes. HMAC-SHA-1 here is a 30-second \
+                 keyed MAC over a counter and not a collision-resistant \
+                 digest, which is why SHA-1's weaknesses do not reach it.",
+            ),
+            (
+                "SHA256",
+                "RFC 6238 section 1.2. Interoperable with authenticators \
+                 that read the otpauth `algorithm` parameter and broken \
+                 with the several that ignore it.",
+            ),
+            ("SHA512", "RFC 6238 section 1.2, same caveat as SHA-256."),
+        ];
+        let live = self.settings();
+        let algorithms: Vec<Json> = ALGORITHMS
+            .iter()
+            .map(|(id, note)| {
+                json!({ "name": id.replace("SHA", "HMAC-SHA-"), "id": id,
+                        "inUse": live.algorithm == *id, "note": note })
+            })
+            .collect();
+        json!({ "offered": live.enabled, "algorithms": algorithms,
+            "digits": js::num(live.digits), "period": js::num(live.period),
+            "window": js::num(live.window),
+            "secretBits": js::num(live.secret_bytes * 8.0),
+            "truncation": format!(
+                "RFC 4226 section 5.3 dynamic truncation, modulo 10^{}.",
+                live.digits),
+            "encoding": "RFC 4648 base32, unpadded, as the otpauth Key Uri \
+                         Format expects." })
+    }
+
     /// `base32Encode()`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn base32_encode(bytes: &[u8]) -> String {

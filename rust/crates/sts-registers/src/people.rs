@@ -34,6 +34,11 @@ use crate::js;
 use crate::outcome::Outcome;
 use crate::port::*;
 
+#[path = "people_factors.rs"]
+mod factors;
+#[path = "people_resets.rs"]
+mod resets;
+
 /// `USERS_ACTIONS`, in Node's order.
 pub const USERS_ACTIONS: [&str; 62] = [
     "create",
@@ -288,6 +293,25 @@ impl AccountState {
         self.disabled_state(who).refuses()
     }
 
+    /// The sessions a removed factor signed in, ended.
+    fn end_factor_sessions(
+        &self,
+        who: &str,
+        factor: &Value,
+        o: &Value,
+    ) -> Value {
+        let Some(logout) = self.logout.as_ref() else {
+            tracing::warn!(
+                "{}admin: a factor of \"{who}\" was removed, and no sign-out \
+                 module is loaded in this process, so no session it signed \
+                 in was ended.",
+                sts_core::log::tag(codes::STS_ADMIN_0870)
+            );
+            return json!({"ok": false, "sessionsEnded": 0, "failed": 0});
+        };
+        logout.end_factor_sessions(who, factor, o)
+    }
+
     /// `endEverything(who, opts)`: the global sign-out, for a disable.
     fn end_everything(&self, who: &str, o: &Value) -> Value {
         let Some(logout) = self.logout.as_ref() else {
@@ -532,6 +556,9 @@ impl People {
         actor: &str,
     ) -> Option<Outcome> {
         let action = js::or_empty(body.get("action"));
+        if let Some(done) = self.factor_act(&action, body, via, actor) {
+            return Some(done);
+        }
         match action.as_str() {
             "create" => Some(self.create_user(body, via, actor)),
             "disable" | "enable" => {
@@ -539,6 +566,8 @@ impl People {
             }
             "set-pseudonyms" => Some(self.set_pseudonyms(body, via, actor)),
             "set-password" => Some(self.set_password(body, via, actor)),
+            "reset-password" => Some(self.reset(body, false, via, actor)),
+            "issue-password-reset" => Some(self.reset(body, true, via, actor)),
             known if USERS_ACTIONS.contains(&known) => None,
             _ => Some(refused(
                 codes::STS_ADMIN_0500,

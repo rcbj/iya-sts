@@ -80,8 +80,6 @@ macro_rules! not_yet_ported {
         | Operation::GetUserPublishedDids
         | Operation::GetUserVerifications
         | Operation::IssueActivationLink
-        | Operation::ClearUserAuthenticatorApp
-        | Operation::ClearUserBackupCodes
         | Operation::ClearUserEmailFactor
         | Operation::SetUserAudSub
         | Operation::SetUserMail
@@ -89,8 +87,6 @@ macro_rules! not_yet_ported {
         | Operation::AddUserAttributeValue
         | Operation::RemoveUserAttributeValue
         | Operation::UpdateUserFields
-        | Operation::ResetUserPassword
-        | Operation::IssuePasswordResetLink
         | Operation::DisableUserPasskeys
         | Operation::DisableUserSecondFactors
         | Operation::RequireUserSecondFactor
@@ -125,20 +121,11 @@ macro_rules! not_yet_ported {
         | Operation::ProveUserPasskeyUpgrade
         | Operation::FinishUserPasskeyUpgrade
         | Operation::CancelUserPasskeyUpgrade
-        | Operation::ClearUserSecurityKey
-        | Operation::RenameUserPasskey
         | Operation::BeginUserPasskeyEnrolment
         | Operation::FinishUserPasskeyEnrolment
-        | Operation::GetSessions
-        | Operation::RevokeSession
-        | Operation::GetLiveSessions
-        | Operation::GlobalLogout
-        | Operation::EndLiveSessions
         | Operation::RetryBackchannelDelivery
         | Operation::RestoreLoggedOutToken
         | Operation::ClearKerberosSignOut
-        | Operation::SetGroupMail
-        | Operation::SetGroupPolicy
         | Operation::GetDirectoryApplications
         | Operation::GetDirectoryFederations
         | Operation::GetDirectorySpiffe
@@ -146,9 +133,6 @@ macro_rules! not_yet_ported {
         | Operation::GetDirectoryPolicies
         | Operation::GetDirectoryPeps
         | Operation::GetDirectoryDevices
-        | Operation::GetMultiFactor
-        | Operation::ClearAuthenticatorApp
-        | Operation::ClearSecurityKey
         | Operation::ClearEmailFactor
         | Operation::GetCredentialLineage
         | Operation::GetIssuedSet
@@ -162,31 +146,12 @@ macro_rules! not_yet_ported {
         | Operation::RevokeTokensBySubject
         | Operation::RevokeTokensByUser
         | Operation::RevokeAllTokens
-        | Operation::GetConfigDump
         | Operation::GetTokenLifetimes
         | Operation::SetTokenLifetimes
         | Operation::ResetTokenLifetimes
         | Operation::GetSamlAssertions
         | Operation::SetSamlAssertions
         | Operation::ResetSamlAssertions
-        | Operation::GetClaims
-        | Operation::AddClaim
-        | Operation::AddAttributeClaim
-        | Operation::RemoveClaim
-        | Operation::ClearClaims
-        | Operation::ReplaceClaims
-        | Operation::SetClaimAttributes
-        | Operation::SelectAllClaimAttributes
-        | Operation::ClearClaimAttributes
-        | Operation::GetUserInfoClaims
-        | Operation::AddUserInfoClaim
-        | Operation::AddUserInfoAttributeClaim
-        | Operation::RemoveUserInfoClaim
-        | Operation::ClearUserInfoClaims
-        | Operation::ReplaceUserInfoClaims
-        | Operation::SetUserInfoClaimAttributes
-        | Operation::SelectAllUserInfoClaimAttributes
-        | Operation::ClearUserInfoClaimAttributes
         | Operation::GetSamlAttributes
         | Operation::AddSamlAttribute
         | Operation::AddSamlDirectoryAttributeClaim
@@ -258,18 +223,6 @@ macro_rules! not_yet_ported {
         | Operation::DeleteAuthorizationServer
         | Operation::GenerateApplicationDidKey
         | Operation::SignApplicationDomainLinkage
-        | Operation::SetApplicationCustomClaim
-        | Operation::RemoveApplicationCustomClaim
-        | Operation::SetApplicationClaimAttributes
-        | Operation::SetApplicationClaimSelections
-        | Operation::InheritApplicationClaimAttributes
-        | Operation::SetApplicationPermissionClaims
-        | Operation::ClearApplicationPermissionClaims
-        | Operation::SetApplicationAccessType
-        | Operation::RemoveApplicationAccessType
-        | Operation::SetApplicationAccessTypeRow
-        | Operation::RemoveApplicationAccessTypeRow
-        | Operation::SetApplicationAccessTypeNotForPolicy
         | Operation::EnableApplicationFga
         | Operation::DisableApplicationFga
         | Operation::CreateApplicationFgaPolicy
@@ -363,7 +316,6 @@ macro_rules! not_yet_ported {
         | Operation::GetTruststore
         | Operation::AddTrustAnchors
         | Operation::RemoveTrustAnchor
-        | Operation::GetTlsConnection
         | Operation::GetKerberosPrincipals
         | Operation::CreateKerberosServicePrincipal
         | Operation::RotateKerberosServicePrincipal
@@ -390,32 +342,12 @@ macro_rules! not_yet_ported {
         | Operation::GetDelegationPolicy
         | Operation::GetPermissions
         | Operation::GetPermissionGroups
-        | Operation::GetPolicies
-        | Operation::SavePasswordPolicy
-        | Operation::ResetPasswordPolicy
-        | Operation::SaveAuthnPolicy
-        | Operation::ResetAuthnPolicy
-        | Operation::SaveNamedAuthnPolicy
-        | Operation::DeleteNamedAuthnPolicy
         | Operation::GetPolicyTransfer
         | Operation::ExportPolicies
         | Operation::InspectPolicyExport
         | Operation::ImportPolicies
-        | Operation::SaveServiceAccountPolicy
-        | Operation::ResetServiceAccountPolicy
-        | Operation::SavePasskeyPolicy
-        | Operation::ResetPasskeyPolicy
         | Operation::ClearPasskeyClient
         | Operation::ClearPasskeyClients
-        | Operation::SaveLocalePolicy
-        | Operation::ResetLocalePolicy
-        | Operation::SaveAttributesPolicy
-        | Operation::ResetAttributesPolicy
-        | Operation::DefinePersonAttribute
-        | Operation::UpdatePersonAttribute
-        | Operation::RemovePersonAttribute
-        | Operation::SavePostLoginPolicy
-        | Operation::ResetPostLoginPolicy
         | Operation::GetConsent
         | Operation::RevokeGlobalConsent
         | Operation::RevokeConsent
@@ -521,7 +453,6 @@ macro_rules! not_yet_ported {
         | Operation::GetPartnerSignals
         | Operation::GetMalwareScanning
         | Operation::TestMalwareScanning
-        | Operation::EndAllSessions
         | Operation::GetApiExplorer
         | Operation::SetConsoleLanguage
         | Operation::GetDelegationMap
@@ -540,8 +471,6 @@ macro_rules! not_yet_ported {
         // New in the model since 2026-11-15 (the 2026-12-22 re-baseline).
         | Operation::GetNewDeviceForm
         | Operation::ReportPepDecisions
-        | Operation::ClearUserHotpToken
-        | Operation::ClearUserYubiOtp
         | Operation::SetUserLocalizedClaims
         | Operation::DeleteUser
         | Operation::IssueUserTlsClientCertificate
@@ -552,8 +481,6 @@ macro_rules! not_yet_ported {
         | Operation::ApproveHeldAct
         | Operation::RefuseHeldAct
         | Operation::WithdrawHeldAct
-        | Operation::ClearHotpToken
-        | Operation::ClearYubiOtp
         | Operation::GetHardwareTokensSettings
         | Operation::GetPivSettings
         | Operation::GetYubiOtpSettings
