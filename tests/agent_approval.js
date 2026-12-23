@@ -28,6 +28,7 @@
 delete process.env.CONFIG_FILE;
 
 const approvals = require('../common/agent_approvals');
+const signals = require('../ssf/agent_signals');
 const errorCodes = require('../common/error_codes');
 const claims = require('../cluster/cluster_claims');
 
@@ -325,8 +326,22 @@ async function ending(t) {
   }).length, 1, 'F. withdrawn or spent, never both');
   w = world();
   await w.settle();
-  await w.book.answer(w.id(), 'alice', true, {});
-  await w.book.answer(w.id(), 'alice', false, {});
+  const told = [];
+  const emit = signals.emit;
+  signals.emit = function (event) {
+    told.push(event);
+  };
+  const withdrawn = w.id();
+  try {
+    await w.book.answer(withdrawn, 'alice', true, {});
+    await w.book.answer(withdrawn, 'alice', false, {});
+  } finally {
+    signals.emit = emit;
+  }
+  t.check(told.length === 1 && told[0].type === 'approval-revoked' &&
+    told[0].subject === withdrawn && !!told[0].agent,
+  'F. a withdrawal is told once, and an approval is not',
+  JSON.stringify(told));
   says(t, await w.settle(), 'access_denied', 'STS-AGENT-0493',
     'F. a withdrawn approval is not spent');
   w = world();

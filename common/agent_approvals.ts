@@ -839,6 +839,10 @@ class AgentApprovals {
       (approve ? 'approved' : (state === 'denied' ? 'denied' : 'withdrew')) +
       ' a transaction an agent asked for.',
       approve ? undefined : AgentApprovals.CODE_DENIED);
+    if (state === 'cancelled') {
+      require('../ssf/agent_signals').emit({ type: 'approval-revoked',
+        subject: written.id, agent: written.agentId });
+    }
     log.debug("Leaving AgentApprovals.answer(). " + state);
     return { ok: true, state: state };
   }

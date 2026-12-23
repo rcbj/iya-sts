@@ -395,7 +395,7 @@ delivery, retries and stream settings.
 | the owner or the sponsor changed | `agent-ownership-changed`, with `role`. It does not name the person |
 | a delegation was granted, suspended, resumed or revoked | `agent-delegation-changed`, with `delegation_id` and `change` |
 | a hold was placed or restored | `agent-hold-changed`, with `hold_id` and `change` |
-| a standing approval was revoked | `agent-approval-revoked`, with `approval_id` |
+| an approval was withdrawn, or a standing approval revoked | `agent-approval-revoked`, with `approval_id` |
 | the agent's runtime was reported compromised | `agent-runtime-compromised` |
 
 The types that are not CAEP's are this service's own, and start with
