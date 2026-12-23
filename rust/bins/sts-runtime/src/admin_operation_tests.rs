@@ -57,6 +57,7 @@ fn view(stack: &Stack, id: &str, action: &str, body: &Json) -> Answered {
         path: "",
         operation_id: id,
         family: "",
+        path: "",
         action,
         query: &query,
         body,

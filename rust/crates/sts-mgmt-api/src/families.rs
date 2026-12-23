@@ -71,11 +71,6 @@ pub fn family_of(path: &str) -> &'static str {
         "est" => "est",
         "scep" => "scep",
         "scim" => "scim",
-        "roles" => "roles",
-        "permissions" => "permissions",
-        "ownership" => "ownership",
-        "claims" => "claims",
-        "userinfo-claims" => "userinfo-claims",
         // One family with two `:action` routes, told apart after the slash.
         "verifier-request" => "oid4vc/verifier-request",
         "verifications" => "oid4vc/verifications",
@@ -85,6 +80,11 @@ pub fn family_of(path: &str) -> &'static str {
         "risc" => "risc",
         "signals" => "signals",
         "spiffe" => "spiffe",
+        "roles" => "roles",
+        "permissions" => "permissions",
+        "ownership" => "ownership",
+        "claims" => "claims",
+        "userinfo-claims" => "userinfo-claims",
         _ => "",
     }
 }
