@@ -72,8 +72,10 @@ mod client_registration;
 #[cfg(test)]
 mod decision_count_tests;
 mod devices;
+mod external_pdp;
 mod family;
 mod family_account;
+mod family_authzen;
 mod family_delegation;
 mod family_device_bound;
 mod family_devices;

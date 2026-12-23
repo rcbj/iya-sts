@@ -35,15 +35,16 @@ type Object = Map<String, Json>;
 const COOKIES: [&str; 3] = ["sts_*", "__Host-sts_*", "__Secure-sts_*"];
 
 /// A document a point pulls, with the token it is known by.
-struct Pulled {
-    token: String,
-    body: Json,
-    revision: Option<u64>,
+pub(super) struct Pulled {
+    pub token: String,
+    pub body: Json,
+    pub revision: Option<u64>,
 }
 
 impl Pulled {
     // 304 where the point holds it.
-    fn answer(self, sent: &Arrived) -> Response {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn answer(self, sent: &Arrived) -> Response {
         let mut out = if sent.holds(&self.token) {
             let mut headers = HeaderMap::new();
             headers.insert(
@@ -83,7 +84,8 @@ fn not_written(refused: &NotWritten) -> Response {
 
 impl Xacml {
     /// The point behind a request that may do this.
-    fn point(
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn point(
         &self,
         rt: &Handle,
         sent: &Arrived,

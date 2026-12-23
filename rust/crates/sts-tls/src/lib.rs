@@ -45,9 +45,9 @@ pub struct TlsFacts {
     /// The client's chain as it SENT it, DER, leaf first; empty when it
     /// presented none. A resumed session carries the leaf alone.
     pub peer_chain: Vec<Vec<u8>>,
-    /// The path OpenSSL verified it by, leaf first and to its anchor: what
-    /// the client sent, completed from the listener's own anchors. Empty on
-    /// a resumed session, and where nothing verified.
+    /// The path OpenSSL verified, DER, leaf first and the anchor included:
+    /// what node's `getPeerCertificate(true)` walks. Empty when nothing was
+    /// verified and on a resumed session.
     pub verified_chain: Vec<Vec<u8>>,
     /// `socket.authorized`: OpenSSL built a path to an anchor.
     pub authorized: bool,
@@ -57,6 +57,22 @@ pub struct TlsFacts {
     pub authorization_error: Option<String>,
     /// What the session's key was agreed with.
     pub group: key_exchange::Group,
+}
+
+impl TlsFacts {
+    /// The client's leaf and what stands above it, `None` where it presented
+    /// none. A client leaves its root out, so the revocation walk needs the
+    /// verified path: without the anchor the top certificate has no issuer
+    /// to verify a list with, and hard-fail refuses it.
+    // A hot path, so it carries no span: it borrows.
+    pub fn leaf_and_path(&self) -> Option<(&Vec<u8>, &[Vec<u8>])> {
+        let path = if self.verified_chain.is_empty() {
+            &self.peer_chain
+        } else {
+            &self.verified_chain
+        };
+        path.split_first()
+    }
 }
 
 /// What every request is told about its connection (a request extension).

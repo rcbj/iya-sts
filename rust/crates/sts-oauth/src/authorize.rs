@@ -290,6 +290,16 @@ pub trait GatedScopes: Send + Sync {
         grant: &str,
         session_id: &str,
     ) -> Json;
+    /// The same for a question that issues nothing (`record: false`).
+    fn would_narrow(
+        &self,
+        scope: &str,
+        subject: &IssuanceSubject,
+        client_id: &str,
+        grant: &str,
+    ) -> Json {
+        self.narrow(scope, subject, client_id, grant, "")
+    }
     /// `rolePermissions.noteConsoleSignIn(person, {clientId, amr,
     /// signInAuthority})`: THE BOOTSTRAP ADMINISTRATOR'S CLAIM (#446),
     /// made when the console's own client asks for a code, before the
