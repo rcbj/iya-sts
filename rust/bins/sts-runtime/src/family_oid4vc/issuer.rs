@@ -489,6 +489,7 @@ impl Vc {
         let has = |name: &str| asked.param(name).is_some();
         let dpop = asked.header("dpop");
         let ask = sts_oauth::userinfo::UserinfoAsk {
+            any_audience: false,
             htu: format!("{}{}", asked.base, asked.path),
             base: asked.base.clone(),
             method: asked.method.clone(),

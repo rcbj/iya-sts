@@ -1461,6 +1461,7 @@ impl Tokens for Credentials {
                 .any(|(k, _)| k == "access_token" || k == "token")
         });
         let ask = sts_oauth::userinfo::UserinfoAsk {
+            any_audience: false,
             base: sent.base.to_string(),
             method: sent.method.to_string(),
             htu: format!("{}{target}", sent.base),

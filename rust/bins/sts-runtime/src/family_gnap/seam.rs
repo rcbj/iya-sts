@@ -224,6 +224,24 @@ impl GnapPort for Seam {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
+    fn live_held_grants(&self) -> Vec<Json> {
+        let held = self.family().and_then(|family| {
+            family.apart(|_, grants| {
+                let held = grants.live_held_grants();
+                held.iter().map(|grant| (**grant).clone()).collect()
+            })
+        });
+        held.unwrap_or_default()
+    }
+
+    // A hot path (every grant listed): no span.
+    fn holder_key_of(&self, grant: &Json) -> String {
+        self.family()
+            .and_then(|f| f.apart(|_, grants| grants.holder_key_of(grant)))
+            .unwrap_or_default()
+    }
+
+    #[tracing::instrument(level = "debug", skip_all)]
     fn live_tokens_of(&self, grant: &Json) -> Vec<Json> {
         self.family()
             .and_then(|f| f.apart(|_, grants| grants.live_tokens_of(grant)))

@@ -171,6 +171,23 @@ impl AuthnPort for Replay {
             .as_f64()
             .unwrap_or(0.0)
     }
+    fn session_ended(&self, s: &Value, now: f64) -> bool {
+        let now = sts_logout::js::num(now);
+        truthy(&self.call("authn", "sessionEnded", json!([s, now])))
+    }
+    fn session_lifetime_ms(&self) -> f64 {
+        self.call("authn", "sessionLifetimeMs", json!([]))
+            .as_f64()
+            .unwrap()
+    }
+    fn session_idle_timeout_ms(&self) -> f64 {
+        self.call("authn", "sessionIdleTimeoutMs", json!([]))
+            .as_f64()
+            .unwrap()
+    }
+    fn device_binding_of(&self, s: &Value) -> Value {
+        self.call("authn", "deviceBindingOf", json!([s]))
+    }
     fn end_session_by_id(&self, id: &str, via: &str, e: &str) -> bool {
         truthy(&self.call("authn", "endSessionById", json!([id, via, e])))
     }
@@ -236,6 +253,9 @@ impl StatsPort for Replay {
     }
     fn revoke_artifact(&self, r: &Value, why: &str) -> bool {
         truthy(&self.call("stats", "revokeArtifact", json!([r, why])))
+    }
+    fn issued_artifacts_of_kind(&self, kind: &str) -> Vec<Value> {
+        list(self.call("stats", "issuedArtifactsOfKind", json!([kind])))
     }
 }
 
@@ -387,6 +407,12 @@ impl GnapPort for Replay {
     }
     fn end_grant(&self, g: &Value, o: &Value) -> bool {
         truthy(&self.call("gnapRevocation", "endGrant", json!([g, o])))
+    }
+    fn live_held_grants(&self) -> Vec<Value> {
+        list(self.call("gnapRevocation", "liveHeldGrants", json!([])))
+    }
+    fn holder_key_of(&self, g: &Value) -> String {
+        text(self.call("gnapRevocation", "holderKeyOf", json!([g])))
     }
 }
 
@@ -554,6 +580,9 @@ fn run(logout: &Logout, step: &Value) -> Result<Value, String> {
             &strings(&a["selection"]),
             &options_of(&a["opts"]),
         ),
+        "liveSessions" => logout.live_sessions().map(|rows| {
+            json!({ "rows": rows, "rules": logout.session_expiry_rules() })
+        }),
         "heldIds" => logout
             .held_ids(a["key"].as_str().unwrap())
             .map(|ids| json!(ids)),
@@ -791,6 +820,10 @@ via_inner!(AuthnPort {
     fn session_by_id(&self, id: &str) -> Option<Value> { self.inner.session_by_id(id) }
     fn session_view(&self, s: &Value) -> Value { self.inner.session_view(s) }
     fn session_started_at(&self, s: &Value) -> f64 { self.inner.session_started_at(s) }
+    fn session_ended(&self, s: &Value, n: f64) -> bool { self.inner.session_ended(s, n) }
+    fn session_lifetime_ms(&self) -> f64 { self.inner.session_lifetime_ms() }
+    fn session_idle_timeout_ms(&self) -> f64 { self.inner.session_idle_timeout_ms() }
+    fn device_binding_of(&self, s: &Value) -> Value { self.inner.device_binding_of(s) }
     fn end_session_by_id(&self, id: &str, v: &str, e: &str) -> bool { self.inner.end_session_by_id(id, v, e) }
     fn note_session_changed(&self, s: &Value) { self.inner.note_session_changed(s) }
     fn multiple_accounts(&self) -> bool { self.inner.multiple_accounts() }

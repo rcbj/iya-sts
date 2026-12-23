@@ -37,6 +37,7 @@
 //! runtime, whose policy registers are not wired yet) and `ownership`
 //! (`ownership.objectOf()`).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value as Json};
@@ -50,6 +51,8 @@ use sts_mgmt_api::paging::{Options, Paging};
 use sts_mgmt_api::setup::Answered;
 use sts_store::persistence::Persistence;
 
+use super::claims::Door;
+use super::factors;
 use super::groups::Groups;
 use super::LiveDir;
 
@@ -197,6 +200,9 @@ impl IdentityRegister {
 /// `MAX_USERS`, the identity register's cap (`registryKeeps`).
 const MAX_USERS: i64 = 2000;
 
+/// `holdingAttributes()`: whose credential facts the tiles read.
+const CREDENTIALS: [&str; 2] = ["stswebauthncredential", "ststotpcredential"];
+
 /// `countedRows(counts, nameKey)`: one row per name, by count, highest
 /// first (a stable sort, as `Array.prototype.sort` is).
 fn counted_rows(counts: &Json, name_key: &str) -> Json {
@@ -234,6 +240,16 @@ pub struct Views {
     pub role_actions: Arc<sts_registers::role_actions::RoleActions>,
     /// The role register's views (`admin_roles.rs`).
     pub roles: Arc<super::roles::ConsoleRoles>,
+    /// The claim sets' views and actions (`admin_claims.rs`).
+    pub claims: super::claims::ConsoleClaims,
+    /// Directory > Policies (`admin_policies.rs`).
+    pub policies: super::policies::ConsolePolicies,
+    /// Who holds which second factor (`admin_factors.rs`).
+    pub factors: super::factors::ConsoleFactors,
+    /// Who is signed in, and ending it (`admin_sessions.rs`).
+    pub sessions: super::sessions::ConsoleSessions,
+    /// This build's version, as a configuration dump names it.
+    pub version: String,
     /// `adminActions.permissionsAction()`, over the application register.
     pub app_permissions: Arc<sts_registers::app_permissions::AppPermissions>,
     pub apps: Arc<sts_registers::applications::ApplicationRegistry>,
@@ -301,6 +317,11 @@ impl Views {
         let setup = asked.setup?;
         // An action nobody defined is refused by its family's own act,
         // naming the ones there are.
+        let claims_door = match asked.family {
+            "claims" => Some((Door::Tokens, codes::STS_API_0041)),
+            "userinfo-claims" => Some((Door::UserInfo, codes::STS_API_0042)),
+            _ => None,
+        };
         let operation = match (asked.operation_id, asked.family) {
             ("", "roles") => "createRole",
             ("", "permissions") => "definePermission",
@@ -320,6 +341,9 @@ impl Views {
         let body = match operation {
             "getGroups" => self.groups_json(asked, setup),
             "getUsers" => self.users_json(asked)?,
+            "getMultiFactor" => {
+                self.factors.roster(&self.users_list_json(asked))
+            }
             "getDirectoryEntries" => self.directory_entries_json(asked),
             "getDirectoryService" => self.directory_service_json(asked),
             "getAudit" => self.audit_json(asked, setup),
@@ -337,6 +361,28 @@ impl Views {
             }
             "getRoles" => self.roles.view(asked, setup),
             "getNewRoleForm" => self.roles.new_form(),
+            "getConfigDump" => self.config_dump(asked, setup),
+            "getPolicies" => self.policies.view(asked),
+            "getSessions" => return Some(self.sessions.view(asked)),
+            "getLiveSessions" => {
+                let writes = self.api_gate_state_of(asked)["write"] == true;
+                let block = setup.page_settings("/admin/logout");
+                return Some(self.sessions.logout_view(asked, block, writes));
+            }
+            _ if asked.family == "sessions" => {
+                return Some(self.sessions.act(&self.with_action(asked)))
+            }
+            _ if asked.family == "logout" => {
+                return Some(self.sessions.logout_act(&self.with_action(asked)))
+            }
+            _ if asked.family == "policies" => {
+                let o = self
+                    .policies
+                    .act(&self.with_action(asked), &actor_of(asked));
+                return Some(answered_of(o, codes::STS_ADMIN_0549));
+            }
+            "getClaims" => self.claims.view(asked, Door::Tokens),
+            "getUserInfoClaims" => self.claims.view(asked, Door::UserInfo),
             "previewRoleIssuance" => self.roles.preview(asked),
             "testRoleEligibility" => {
                 self.roles.eligibility(asked, &actor_of(asked))
@@ -380,13 +426,41 @@ impl Views {
                     .act(&self.with_action(asked), &actor_of(asked));
                 return Some(answered_of(o, codes::STS_API_0058));
             }
-            _ => return None,
+            _ => {
+                let (door, code) = claims_door?;
+                let o = self.claims.act(&self.with_action(asked), door);
+                return Some(answered_of(o, code));
+            }
         };
         Some(Answered {
             status: 200,
             body,
             code: None,
         })
+    }
+
+    /// `configDump.build(actor)`, the export recorded.
+    #[tracing::instrument(level = "debug", skip_all)]
+    fn config_dump(
+        &self,
+        asked: &Asked<'_>,
+        setup: &sts_mgmt_api::setup::Setup<'_>,
+    ) -> Json {
+        let mut out = setup.config_dump();
+        out["version"] = json!(self.version);
+        let others = out["realms"].as_array().map_or(0, Vec::len);
+        let masked = &out["masking"]["maskedValues"];
+        self.audit.audit(&json!({
+            "category": "admin", "action": "admin.config-dump",
+            "actor": actor_of(asked), "target": out["realm"],
+            "outcome": "success",
+            "summary": format!(
+                "The configuration was exported: {} parameters, {others} \
+                 other realm(s), {masked} value(s) masked.",
+                out["settingCount"]),
+            "detail": { "scope": out["scope"], "realms": others,
+                        "maskedValues": masked } }));
+        out
     }
 
     /// `auditView(req)`: the realm's log, filtered and paged.
@@ -1260,10 +1334,10 @@ impl Views {
     /// people it has not (a blank row, `knownBy: directory`), applications
     /// left out, sorted by name, filtered by `q` and `protocol` and paged.
     ///
-    /// NOT YET: the credential census (`secondFactorPopulation()`,
-    /// `peopleCensus()`), so every row's `factors` is null, `factor`
-    /// filters nothing and the `factors`, `directoryCounts` and service
-    /// account members are absent; the live-session count is zero.
+    /// The first `credentials.factorScanLimit` names of the directory are
+    /// listed, as Node lists them, and `directoryCounts` counts them all.
+    ///
+    /// NOT YET: the service accounts, so nobody is one.
     #[tracing::instrument(level = "debug", skip_all)]
     fn users_list_json(&self, asked: &Asked<'_>) -> Json {
         let realm_id = realm::current_id();
@@ -1271,35 +1345,59 @@ impl Views {
             indexmap::IndexMap::new();
         for key in self.register.user_keys() {
             if let Some(mut row) = self.user_row(&key) {
-                row["factors"] = Json::Null;
                 row["inDirectory"] = json!(false);
                 by.insert(key, row);
             }
         }
-        let (people, applications) = self.dir.with(|t| {
+        let limit = self.factors.scan_limit();
+        let (mut people, applications, tally) = self.dir.with(|t| {
             let Some(r) = t.realms().iter().position(|x| x.id == realm_id)
             else {
-                return (Vec::new(), Vec::new());
+                return (Vec::new(), Vec::new(), Tally::default());
             };
-            let people: Vec<String> = t.realms()[r]
-                .entries
-                .values()
-                .filter(|e| t.is_person_dn(r, &e.dn))
-                .map(sts_directory::Directory::person_name_of)
-                .filter(|n| !n.is_empty())
-                .collect();
+            let mut tally = Tally::default();
+            let mut people: Vec<String> = Vec::new();
+            for e in t.realms()[r].entries.values() {
+                if !t.is_person_dn(r, &e.dn) {
+                    continue;
+                }
+                let holds = |a: &str| !e.values(a).is_empty();
+                let name = sts_directory::Directory::person_name_of(e);
+                tally.people += 1;
+                tally.with_password += usize::from(holds("userpassword"));
+                if CREDENTIALS.iter().any(|a| holds(a)) {
+                    tally.holders.push(name.clone());
+                }
+                if !name.is_empty() {
+                    people.push(name);
+                }
+            }
             let apps: Vec<String> = t.realms()[r]
                 .entries
                 .values()
                 .filter(|e| e.dn.to_lowercase().contains(",ou=applications,"))
                 .filter_map(|e| e.first("cn").map(str::to_string))
                 .collect();
-            (people, apps)
+            (people, apps, tally)
         });
+        let capped = people.len() > limit;
+        people.truncate(limit);
+        // The names each row is known by, whose factors are its own.
+        let mut spellings: HashMap<String, Vec<String>> = by
+            .keys()
+            .map(|key| (key.clone(), vec![key.clone()]))
+            .collect();
         for name in &people {
             let key = sts_registers::persona::plain_identity_key(name);
             if key.is_empty() {
                 continue;
+            }
+            let known = spellings.entry(key.clone()).or_default();
+            if !known
+                .iter()
+                .any(|k| k.to_lowercase() == name.to_lowercase())
+            {
+                known.push(name.clone());
             }
             let row = by.entry(key.clone()).or_insert_with(|| {
                 json!({ "key": key, "name": name, "forms": [],
@@ -1310,8 +1408,7 @@ impl Views {
                         "tokens": { "issued": 0, "valid": 0, "expired": 0,
                                     "revoked": 0, "other": 0 },
                         "artifactKinds": [], "artifacts": 0,
-                        "lastActivityAt": 0, "factors": Json::Null,
-                        "inDirectory": false })
+                        "lastActivityAt": 0, "inDirectory": false })
             });
             row["inDirectory"] = json!(true);
         }
@@ -1333,8 +1430,17 @@ impl Views {
                 std::cmp::Ordering::Greater
             }
         });
+        let names_of = |row: &Json| {
+            let key = row["key"].as_str().unwrap_or("");
+            spellings.get(key).cloned().unwrap_or_default()
+        };
+        let credentials = &self.factors.credentials;
         for row in all.iter_mut() {
             row["serviceAccount"] = json!(false);
+            row["factors"] =
+                names_of(row).iter().fold(Json::Null, |held, name| {
+                    factors::merged(held, &credentials.factor_facts(name))
+                });
         }
         let wanted_text = text_of(asked.query, "q").trim().to_string();
         let wanted_protocol = text_of(asked.query, "protocol");
@@ -1376,6 +1482,7 @@ impl Views {
                     return false;
                 }
                 wanted_kind != "service"
+                    && factors::matches(&row["factors"], &wanted_factor)
             })
             .cloned()
             .collect();
@@ -1389,6 +1496,12 @@ impl Views {
                 .map(|r| t.users_dn(r))
                 .unwrap_or_default()
         });
+        let live = self.live_sessions_by_user();
+        let tiles = factors::tiles(
+            all.iter()
+                .map(|r| (&r["factors"], r["isClient"] == json!(true))),
+        );
+        let counts = self.directory_counts(&tally, &all);
         let shown: Vec<Json> = paging
             .slice(&filtered)
             .into_iter()
@@ -1401,7 +1514,12 @@ impl Views {
                         .and_then(|r| t.locate(r, &key).map(|e| e.dn.clone()))
                         .unwrap_or_default()
                 });
-                row["liveSessions"] = json!(0);
+                row["factors"] =
+                    names_of(&row).iter().fold(Json::Null, |held, name| {
+                        factors::merged(held, &credentials.mechanisms_for(name))
+                    });
+                row["liveSessions"] =
+                    live.get(&key).map_or(json!(0), |n| json!(n));
                 row["dn"] = json!(dn);
                 row
             })
@@ -1420,6 +1538,11 @@ impl Views {
             "shown": shown.len(),
             "authenticatedHere": all.iter()
                 .filter(|r| r["authenticated"] == json!(true)).count(),
+            "factors": tiles, "store": true, "scanned": people.len(),
+            "capped": capped, "scanLimit": limit,
+            "directoryPeople": tally.people, "directoryCounts": counts,
+            "directoryCountedAt": sts_core::time::iso(chrono::Utc::now()),
+            "directoryCountsKeptFor": Json::Null,
             "registryCap": MAX_USERS,
             "filter": { "q": or_null(&wanted_text),
                         "protocol": or_null(&wanted_protocol),
@@ -1430,11 +1553,67 @@ impl Views {
             "page": paging.page, "pages": paging.pages,
             "perPage": paging.per_page, "firstRow": paging.first_row,
             "lastRow": paging.last_row, "paging": paging.to_json(),
-            "withActiveSession": 0,
+            "withActiveSession": live.len(),
             "personFieldCount": field_count,
             "newUserContainer": users_dn,
             "registryKeeps": MAX_USERS,
             "users": shown,
+        })
+    }
+
+    /// `liveSessionsByUser()`: how many sign-on sessions each person has.
+    fn live_sessions_by_user(&self) -> HashMap<String, usize> {
+        let mut out = HashMap::new();
+        let rows = self.sessions.logout.live_sessions().unwrap_or_else(|e| {
+            tracing::warn!("the live sessions could not be counted: {e}");
+            Vec::new()
+        });
+        for row in rows.iter().filter(|r| r["family"] == json!("session")) {
+            let name = row["username"]
+                .as_str()
+                .filter(|n| !n.is_empty())
+                .or(row["sub"].as_str())
+                .unwrap_or("");
+            if !name.is_empty() {
+                *out.entry(self.register.identity_of(name).0).or_insert(0) += 1;
+            }
+        }
+        out
+    }
+
+    /// `directoryTilesOf()`: the tiles over everybody the directory holds.
+    fn directory_counts(&self, tally: &Tally, listed: &[Json]) -> Json {
+        let (mut second, mut totp, mut keys) = (0, 0, 0);
+        let (mut primary, mut unreadable) = (0, 0);
+        let (mut both, mut key_alone) = (0, 0);
+        for name in &tally.holders {
+            let f = self.factors.credentials.factor_facts(name);
+            let on = |k: &str| sts_registers::js::truthy(&f[k]);
+            second += usize::from(on("mfaRequired"));
+            totp += usize::from(on("totp"));
+            keys += usize::from(on("mfaKeys"));
+            primary += usize::from(on("primaryKeys"));
+            unreadable += usize::from(on("totp") && !on("totpUsable"));
+            both += usize::from(on("password") && on("mfaRequired"));
+            key_alone += usize::from(!on("password") && on("primaryKeys"));
+        }
+        let signed_in = listed
+            .iter()
+            .filter(|r| r["authenticated"] == json!(true))
+            .filter(|r| r["inDirectory"] == json!(true))
+            .count()
+            .min(tally.people);
+        json!({
+            "people": tally.people, "withPassword": tally.with_password,
+            "withSecond": second, "withTotp": totp, "withKeys": keys,
+            "primaryKeys": primary,
+            "passwordOnly": tally.with_password.saturating_sub(both),
+            "unreadable": unreadable,
+            "noWayIn": tally.people
+                .saturating_sub(tally.with_password)
+                .saturating_sub(key_alone),
+            "signedInHere": signed_in,
+            "neverSignedInHere": tally.people - signed_in,
         })
     }
 
@@ -1910,6 +2089,7 @@ impl Views {
             "user": row,
             "subject": subject,
             "ldap": self.ldap_object(&wanted),
+            "factors": self.factors.of(&wanted),
         });
         let key = out["user"]["key"].as_str().unwrap_or(&wanted).to_string();
         if let Some(gnap) = self.gnap.person_page(&key, asked.query) {
@@ -1919,6 +2099,15 @@ impl Views {
         }
         Some(out)
     }
+}
+
+/// `credentialTallies()`: everybody the realm's directory holds, and who
+/// has a credential whose facts have to be read.
+#[derive(Default)]
+struct Tally {
+    people: usize,
+    with_password: usize,
+    holders: Vec<String>,
 }
 
 /// A protocol settings page's operation (`admin.protocolSettingsJsonFor()`,

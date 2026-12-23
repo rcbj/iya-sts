@@ -281,12 +281,11 @@ pub struct TokenEndpoint {
     /// subject is asked for, so the directory creates the person where
     /// this service creates people; `None` records nothing.
     pub records: Option<Arc<dyn sts_authn::ports::Records>>,
-    /// What the registers say of whoever a token is about; `None` adds
-    /// nothing.
-    pub configured: Option<Arc<dyn crate::configured_claims::ConfiguredClaims>>,
     /// OIDC Core 5.5's claims request (`requestedClaimsOf()`), answered
     /// into the ID Token; `None` answers no claims request.
     pub requested: Option<Arc<crate::requested_claims::RequestedClaims>>,
+    /// The realm's claim sets, which every token is given.
+    pub custom: Option<Arc<dyn crate::custom_claims::CustomClaims>>,
     /// Who may act for whom (rule 3az): the token exchange's decision and
     /// every access token's `may_act`; `None` decides over an empty
     /// directory.
@@ -1224,6 +1223,7 @@ impl TokenEndpoint {
                 auth_time: f.auth_time,
                 amr: f.amr.clone(),
                 acr: f.acr.clone(),
+                claims: f.claims.clone(),
                 with_refresh: false,
                 ..Mint::default()
             };
@@ -1268,6 +1268,13 @@ impl TokenEndpoint {
                 });
                 if let Some(state) = &f.state {
                     facts["state"] = json!(state);
+                }
+                if let (Some(r), true) = (&self.requested, f.claims.is_object())
+                {
+                    let who = s(f.user.get("username"));
+                    let of = Some(&f.claims);
+                    facts["requested_claims"] =
+                        Json::Object(r.answer(of, "id_token", &who, &f.user));
                 }
                 if f.scope_claims {
                     facts["scope_claims"] =
@@ -3146,6 +3153,64 @@ impl TokenEndpoint {
         }
     }
 
+    /// The claims the realm's and the application's sets give an access
+    /// token, and what the resource server it is for declares (#395), with
+    /// the payload over them. The scope GRANTED gates them, not the token's:
+    /// a token for an API carries no OpenID Connect scope.
+    fn over_configured(
+        &self,
+        base: &str,
+        opts: &Mint,
+        audiences: &[String],
+        payload: Map<String, Json>,
+    ) -> Map<String, Json> {
+        let Some(custom) = &self.custom else {
+            return payload;
+        };
+        let context = crate::custom_claims::context_of(
+            base,
+            &payload,
+            &opts.user,
+            &opts.grant,
+            &opts.session_id,
+        );
+        let mut configured = custom.jwt_claims("access_token", &context);
+        let mut also = Vec::new();
+        let layer = (opts.grant != "client_credentials")
+            .then(|| {
+                let who = s(opts.user.get("username"));
+                custom.resource_layer(audiences, &who, &opts.scope)
+            })
+            .flatten();
+        if let Some(layer) = layer {
+            let mut declared = layer.claims;
+            if let Some(requested) = &self.requested {
+                let named: Vec<&str> =
+                    layer.named.iter().map(String::as_str).collect();
+                declared.extend(crate::userinfo::claims_named(
+                    requested.directory.as_ref(),
+                    &opts.user,
+                    &named,
+                ));
+            }
+            configured = sts_registers::claim_rows::combine_resource(
+                configured,
+                declared,
+                &layer.mode,
+            );
+            also = layer.granted_by_permission;
+        }
+        sts_registers::claim_rows::gate(
+            &mut configured,
+            &opts.scope,
+            "access token",
+            &also,
+        );
+        // A token of no scope says so by having none, whatever a set types.
+        configured.shift_remove("scope");
+        crate::custom_claims::beneath(configured, payload)
+    }
+
     /// `accessTokenUnsigned()` and the signature.
     async fn access_token(
         &self,
@@ -3253,22 +3318,11 @@ impl TokenEndpoint {
         if let Some(cnf) = crate::mtls::confirmation_for(&opts.jkt, &opts.x5t) {
             payload.insert("cnf".into(), cnf);
         }
+        // Beneath this server's own claims and over the configured ones.
         for (name, value) in &opts.asserted {
             payload.entry(name.clone()).or_insert_with(|| value.clone());
         }
-        if let Some(configured) = &self.configured {
-            let person = if opts.grant == "client_credentials" {
-                ""
-            } else {
-                &opts.username
-            };
-            let about =
-                crate::configured_claims::ClaimContext::of(person, &payload);
-            crate::configured_claims::add_under(
-                &mut payload,
-                configured.jwt_claims("access_token", &about),
-            );
-        }
+        let payload = self.over_configured(base, opts, audiences, payload);
         let signed = self
             .signer
             .sign(
@@ -3376,6 +3430,8 @@ pub struct FrontChannel {
     pub with_id: bool,
     /// `scopeClaims`: the response issues the ID Token alone.
     pub scope_claims: bool,
+    /// The parsed claims request (OIDC Core section 5.5), or null.
+    pub claims: Json,
 }
 
 /// What an implicit or hybrid response carries.

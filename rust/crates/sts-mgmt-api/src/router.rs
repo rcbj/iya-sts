@@ -84,6 +84,8 @@ pub struct Services {
     pub acts: Arc<dyn crate::acts::ActCounter>,
     /// The transaction registry (`transactions.rs`).
     pub transactions: Arc<sts_transactions::Transactions>,
+    /// What certificate trust says of a connection (`tls_connection.rs`).
+    pub connections: Arc<dyn crate::tls_connection::ConnectionReads>,
     pub facts: ProcessFacts,
     pub version: VersionInfo,
     pub eddsa_curve: String,
@@ -410,11 +412,40 @@ async fn serve(
     }
     let on_crypto = computes(&method, &path);
     let crypto = services.crypto.clone();
-    let answer = move || act(&services, &asked, admitted);
     if !on_crypto {
-        return answer();
+        let response = act(&services, &asked, admitted);
+        let Some(ConnectionAsked { base }) =
+            response.extensions().get::<ConnectionAsked>().cloned()
+        else {
+            return response;
+        };
+        let body = crate::tls_connection::view(
+            &services.settings,
+            &services.mode,
+            services.connections.as_ref(),
+            crate::tls_connection::Seen {
+                headers: &asked.headers,
+                extensions: &parts.extensions,
+                over_tls,
+                base: &base,
+            },
+        )
+        .await;
+        let row = operations::find("GET", "/admin-api/tls-connection");
+        let body = match row {
+            Some(row) => in_callers_language(row, &asked.headers, body),
+            None => body,
+        };
+        let answered = Answered {
+            status: 200,
+            body,
+            code: None,
+        };
+        let mut drawn = send(&method, &path, row, answered);
+        drawn.extensions_mut().extend(response.extensions().clone());
+        return drawn;
     }
-    match crypto.run(answer).await {
+    match crypto.run(move || act(&services, &asked, admitted)).await {
         Ok(response) => response,
         Err(e) => {
             let status = if e.is_refusal() { 503 } else { 500 };
@@ -426,6 +457,13 @@ async fn serve(
             )
         }
     }
+}
+
+/// `GET /admin-api/tls-connection`, admitted: its answer waits for a
+/// revocation verdict, so [`serve`] writes it once the gate has answered.
+#[derive(Clone)]
+struct ConnectionAsked {
+    base: String,
 }
 
 /// WHETHER AN OPERATION HASHES A PASSWORD, MAKES A KEY OR SIGNS: every act
@@ -1040,6 +1078,13 @@ fn run(
         Handler::Transactions => {
             return express_404(method, row.path);
         }
+        Handler::TlsConnection => {
+            let mut asked = Response::new(Body::empty());
+            asked
+                .extensions_mut()
+                .insert(ConnectionAsked { base: realm_base });
+            return asked;
+        }
         Handler::Mode => {
             let mut answered = s.mode_json();
             if let Some(o) = answered.body.as_object_mut() {
@@ -1057,19 +1102,21 @@ fn run(
         Handler::Realms => s.realms_json(root, query),
         Handler::RealmsAction => s.realms_action(&action, body),
         Handler::Status => s.status_json(),
-        Handler::Applications => match crate::applications::list(&s, query) {
-            Some(a) => a,
-            None => {
-                tracing::info!(
-                    "admin-api: {} {}?application= ({}) is not ported to \
+        Handler::Applications => {
+            match crate::applications::list(&s, query, &realm_base) {
+                Some(a) => a,
+                None => {
+                    tracing::info!(
+                        "admin-api: {} {}?application= ({}) is not ported to \
                      this runtime yet.",
-                    method,
-                    row.path,
-                    row.id
-                );
-                return express_404(method, row.path);
+                        method,
+                        row.path,
+                        row.id
+                    );
+                    return express_404(method, row.path);
+                }
             }
-        },
+        }
         Handler::ApplicationsAction => {
             match crate::applications::action(&s, &action, body, caller) {
                 Some(a) => a,
@@ -1104,7 +1151,7 @@ fn run(
         }
         Handler::UsersAction => {
             match crate::setup::users_action(&s, &action, body, caller) {
-                Some(a) => a,
+                Some(a) => a.with_links_below(&realm_base),
                 None => return express_404(method, row.path),
             }
         }
@@ -1215,24 +1262,33 @@ fn run(
             answered.body = projected;
         }
     }
-    // THE PROSE THE SERVER WROTE INTO THE VIEW, IN THE CALLER'S LANGUAGE
-    // (#543, `sendJson()`): only when the request names one in
-    // `Accept-Language`, only for a success, and never in an OpenAPI
-    // document (`translatesAnswer()`).
-    if (200..300).contains(&answered.status)
-        && !row.path.ends_with("/openapi.json")
-    {
-        if let Some(header) =
-            header_text(headers, "accept-language").filter(|h| !h.is_empty())
-        {
-            answered.body = crate::prose::Prose::shared().translate_view(
-                answered.body,
-                header,
-                &prose_route(row),
-            );
-        }
+    if (200..300).contains(&answered.status) {
+        answered.body = in_callers_language(row, headers, answered.body);
     }
     send(method, row.path, Some(row), answered)
+}
+
+/// THE PROSE THE SERVER WROTE INTO THE VIEW, IN THE CALLER'S LANGUAGE
+/// (#543, `sendJson()`): only when the request names one in
+/// `Accept-Language`, only for a success, and never in an OpenAPI document
+/// (`translatesAnswer()`).
+fn in_callers_language(
+    row: &'static OperationRow,
+    headers: &HeaderMap,
+    body: Json,
+) -> Json {
+    let asked =
+        header_text(headers, "accept-language").filter(|h| !h.is_empty());
+    match asked {
+        Some(header) if !row.path.ends_with("/openapi.json") => {
+            crate::prose::Prose::shared().translate_view(
+                body,
+                header,
+                &prose_route(row),
+            )
+        }
+        _ => body,
+    }
 }
 
 /// The recent sign-in (`refuseStaleSignIn()`, RFC 9470) and then the write

@@ -97,6 +97,14 @@ pub trait AuthnPort: Send + Sync {
     fn session_view(&self, session: &Value) -> Value;
     /// `sessionStartedAt(session)`: the FIRST authentication, epoch ms.
     fn session_started_at(&self, session: &Value) -> f64;
+    /// Whether it has ended by any rule (`sessionEnded()`).
+    fn session_ended(&self, session: &Value, now_ms: f64) -> bool;
+    /// `sessionLifetimeMs()`.
+    fn session_lifetime_ms(&self) -> f64;
+    /// `sessionIdleTimeoutMs()`; 0 for none.
+    fn session_idle_timeout_ms(&self) -> f64;
+    /// `deviceBindingOf()`.
+    fn device_binding_of(&self, session: &Value) -> Value;
     /// `endSessionById(id, via, initiatingEntity)`: whether one ended.
     fn end_session_by_id(&self, id: &str, via: &str, entity: &str) -> bool;
     /// `noteSessionChanged(session)`: the row written back as given.
@@ -151,6 +159,8 @@ pub trait StatsPort: Send + Sync {
     fn artifact_by_key(&self, key: &str) -> Option<Value>;
     /// `revokeArtifact(record, why)`: true the first time.
     fn revoke_artifact(&self, record: &Value, why: &str) -> bool;
+    /// `issuedArtifactsOfKind()`: the issued rows of one kind.
+    fn issued_artifacts_of_kind(&self, kind: &str) -> Vec<Value>;
 }
 
 /// `oauth-oidc/frontchannel_logout.ts`.
@@ -280,6 +290,10 @@ pub trait GnapPort: Send + Sync {
     fn live_tokens_of(&self, grant: &Value) -> Vec<Value>;
     /// `endGrant(grant, opts)`.
     fn end_grant(&self, grant: &Value, opts: &Value) -> bool;
+    /// Every live grant somebody approved, whoever it was.
+    fn live_held_grants(&self) -> Vec<Value>;
+    /// Whose it is (`holderKeyOf()`).
+    fn holder_key_of(&self, grant: &Value) -> String;
 }
 
 /// `oauth-oidc/grant_management.ts` (#142).

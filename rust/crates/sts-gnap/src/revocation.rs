@@ -112,6 +112,16 @@ impl<S: Service, M: TokenMint> Grants<'_, S, M> {
         out
     }
 
+    /// `liveHeldGrants()`: every live grant somebody approved.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn live_held_grants(&self) -> Vec<Grant> {
+        let mut held = self.store.grants();
+        held.retain(|grant| {
+            is_live(grant) && js::truthy(&grant["ro"]["username"])
+        });
+        held
+    }
+
     /// `liveTokensOf()`.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn live_tokens_of(&self, grant: &Json) -> Vec<Json> {

@@ -208,6 +208,7 @@ fn app_with(
             sts_transactions::Parts::alone(settings.clone()),
         ),
         acts: Arc::new(sts_mgmt_api::acts::ProcessCounter::default()),
+        connections: Arc::new(sts_mgmt_api::tls_connection::NoConnections),
         facts: ProcessFacts {
             config_file: None,
             defaults_file: String::new(),

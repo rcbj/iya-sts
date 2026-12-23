@@ -318,7 +318,9 @@ pub struct Known<'a> {
     pub persona: Option<&'a Json>,
 }
 
-fn put(target: &mut Map<String, Json>, path: &[&str], value: Json) {
+/// `setPath()`: a value under the path a claim is carried at.
+// A hot path: once a claim; no span.
+pub fn put(target: &mut Map<String, Json>, path: &[&str], value: Json) {
     match path {
         [] => {}
         [name] => {
@@ -338,14 +340,29 @@ fn put(target: &mut Map<String, Json>, path: &[&str], value: Json) {
     }
 }
 
-/// `valueFor()`: the claim's value, the raw one it was made from, and where
-/// that came from. The access token first, then the directory, then the
+/// What is said of a person under one row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Said {
+    pub value: Json,
+    /// The value it was made from.
+    pub raw: String,
+    /// `access token`, `directory` or `generated`.
+    pub source: &'static str,
+}
+
+/// `valueFor()`: the access token first, then the directory, then the
 /// persona.
-fn value_for(row: &Row, known: &Known) -> Option<(Json, String, Source)> {
+// A hot path: once a row of every token; no span.
+pub fn value_for(row: &Row, known: &Known) -> Option<Said> {
+    let said = |value, raw, source| Said { value, raw, source };
     if let [claim] = row.claim {
         let said = known.token.get(*claim).and_then(Json::as_str);
         if let Some(said) = said.filter(|said| !said.is_empty()) {
-            return Some((json!(said), said.to_string(), "access token"));
+            return Some(Said {
+                value: json!(said),
+                raw: said.to_string(),
+                source: "access token",
+            });
         }
     }
     let multi = row.ldap == "schacCountryOfCitizenship";
@@ -359,12 +376,12 @@ fn value_for(row: &Row, known: &Known) -> Option<(Json, String, Source)> {
             if let Some(first) = values.first() {
                 let all: Vec<String> =
                     values.iter().map(|one| row.reads.write(one)).collect();
-                return Some((json!(all), (*first).clone(), "directory"));
+                return Some(said(json!(all), (*first).clone(), "directory"));
             }
         }
         if let Some(raw) = stored.first().filter(|raw| !raw.is_empty()) {
             let value = json!(row.reads.write(raw));
-            return Some((value, raw.clone(), "directory"));
+            return Some(said(value, raw.clone(), "directory"));
         }
     }
     if row.from.is_empty() {
@@ -376,11 +393,8 @@ fn value_for(row: &Row, known: &Known) -> Option<(Json, String, Source)> {
     }
     let value = row.reads.write(&raw);
     let value = if multi { json!([value]) } else { json!(value) };
-    Some((value, raw, "generated"))
+    Some(said(value, raw, "generated"))
 }
-
-/// Where a value came from, as the preview words it.
-type Source = &'static str;
 
 /// `subjectClaimsFor()`: the claims about a person, without `sub`.
 #[tracing::instrument(level = "debug", skip_all)]
@@ -400,7 +414,7 @@ pub fn subject_report(
 ) -> (Map<String, Json>, Vec<Json>) {
     let (mut out, mut report) = (Map::new(), Vec::new());
     for row in rows {
-        let Some((value, raw, source)) = value_for(row, known) else {
+        let Some(Said { value, raw, source }) = value_for(row, known) else {
             continue;
         };
         report.push(json!({

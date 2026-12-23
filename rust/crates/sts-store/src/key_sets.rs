@@ -662,6 +662,10 @@ impl KeySets {
     /// Opens a stored row, or says why it will not open — THE MOST
     /// IMPORTANT ERROR HERE: the likely cause is the wrong key-encryption
     /// key, and the wrong response is to make a new signing key.
+    ///
+    /// One row of the table the key sets and the certificate authorities
+    /// share, by its key, which says which of the two it is: each is sealed
+    /// under a data key of its own class, and read as the class it is.
     fn open_row(&self, realm: &str, cipher: &str) -> Result<Json, String> {
         if dek_id_of(cipher).is_none() {
             return Err(format!(
@@ -672,7 +676,12 @@ impl KeySets {
                 realm
             ));
         }
-        let plain = self.keys.open(cipher, LABEL).ok_or_else(|| {
+        let label = if realm.starts_with(PKI_ROW_PREFIX) {
+            PKI_LABEL
+        } else {
+            LABEL
+        };
+        let plain = self.keys.open(cipher, label).ok_or_else(|| {
             format!(
                 "{}the stored key material for the \"{}\" realm could not be decrypted. The key-encryption key is \
                  almost certainly not the one it was encrypted with (provider: file). This service will NOT start \

@@ -555,6 +555,7 @@ async fn admin_api_answers_as_node_does() {
             sts_transactions::Parts::alone(settings.clone()),
         ),
         acts: Arc::new(sts_mgmt_api::acts::ProcessCounter::default()),
+        connections: Arc::new(sts_mgmt_api::tls_connection::NoConnections),
         facts,
         version,
         eddsa_curve: String::new(),
