@@ -171,6 +171,8 @@ pub struct FamilyDeps {
     pub transactions: Arc<sts_transactions::Transactions>,
     /// Certificate trust, and the one way out (`outbound`).
     pub trust: Arc<crate::trust::Trust>,
+    /// The risk datasets, and what is made of them.
+    pub(crate) risk: Arc<crate::risk::Risk>,
     /// Whether several nodes share the store.
     pub clustered: bool,
 }
@@ -516,6 +518,7 @@ fn from(address: String) -> Around {
 pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
     let shared = Shared::new(deps);
     shared.deps.devices.joined_to(&shared);
+    shared.deps.risk.joined_to(&shared);
     let kerberos =
         crate::family_kerberos::KerberosFamily::declare(shared.clone())?;
     let [saml2, saml11, ws_trust] =

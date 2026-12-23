@@ -855,17 +855,17 @@ const SIDE_CONNECTIONS: usize = 2;
 
 /// The MariaDB store.
 pub struct MariadbDriver {
-    pool: Pool,
+    pub(crate) pool: Pool,
     /// Where a count row is made to exist while a flush's transaction is
     /// open (Node's `tallyPool`). NEVER THE POOL THE TRANSACTION CAME FROM:
     /// with every connection of that one held or waiting on a row the flush
     /// has locked, the flush would wait for a connection for ever.
     side: Pool,
-    origin: Origin,
+    pub(crate) origin: Origin,
     keys: crate::codec::EntryKeys,
     /// What numbers this process's transactions in the change log, and what
     /// its lost COMMITs came to (`commit.rs`).
-    txns: TxnNumbers,
+    pub(crate) txns: TxnNumbers,
     commits: CommitCounts,
     /// The key rows waiting for a transaction.
     waiting_keys: KeyQueue,
@@ -946,7 +946,7 @@ impl MariadbDriver {
 
     /// `recordChanges()`: the transaction's rows in the change log, in
     /// order. No nudge: this engine is polled.
-    async fn record_changes(
+    pub(crate) async fn record_changes(
         &self,
         tx: &mut Tx,
         rows: &Changes,
@@ -1546,7 +1546,10 @@ impl MariadbDriver {
     }
 
     /// `checkOriginFence()` on this engine (`originFence()`).
-    async fn check_origin_fence(&self, tx: &mut Tx) -> StoreResult<()> {
+    pub(crate) async fn check_origin_fence(
+        &self,
+        tx: &mut Tx,
+    ) -> StoreResult<()> {
         let Some(held) = self.origin.held() else {
             return Ok(());
         };
@@ -1771,6 +1774,10 @@ impl Driver for MariadbDriver {
     fn transactions(
         &self,
     ) -> Option<&dyn crate::transactions::TransactionRows> {
+        Some(self)
+    }
+
+    fn risk(&self) -> Option<&dyn crate::risk::RiskTables> {
         Some(self)
     }
 

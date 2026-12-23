@@ -153,6 +153,12 @@ pub trait Driver: Send + Sync {
         None
     }
 
+    /// The risk datasets and history; `None` for a store that has no such
+    /// tables, whose process keeps them itself.
+    fn risk(&self) -> Option<&dyn crate::risk::RiskTables> {
+        None
+    }
+
     /// The process's data keys, handed over the moment the keystore has
     /// started (`persistence.start()`): a driver that seals what it writes
     /// (the postgres driver's directory entries, #391) takes them; the rest

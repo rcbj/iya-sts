@@ -80,6 +80,8 @@ fn build(version: &str) -> Built {
     );
     let said = Arc::new(Said::default());
     let stack = SignInStack::declare(RuntimeParts {
+        authenticators: Arc::new(sts_authn_api::passkey_wiring::NoMetadata),
+        risk: None,
         devices: None,
         binding: None,
         gate: Arc::new(gate::Gate::Everybody),

@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+//! The family's fixed numbers (`risk/properties.ts`). None is a setting.
+
+pub const BATCH_ROWS: usize = 5000;
+pub const DELETE_BATCH: i64 = 20_000;
+pub const MAX_CACHED_LOOKUPS: usize = 10_000;
+pub const MDS_OVERDUE_EVERY_MS: i64 = 60 * 60 * 1000;
+pub const RETENTION_EVERY_MS: i64 = 60 * 60 * 1000;
+pub const VERSION_MAX: usize = 200;
+pub const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+pub const HOUR_MS: i64 = 60 * 60 * 1000;
+pub const MINUTE_MS: i64 = 60 * 1000;
+/// What a compressed file may always expand to, however small it is.
+pub const RATIO_FLOOR_BYTES: u64 = 16 * 1024 * 1024;
+/// The longest line of a dataset read as a row; Node has no such bound.
+pub const MAX_LINE_BYTES: usize = 64 * 1024;
+/// How many entries of an archive are looked at.
+pub const MAX_ZIP_ENTRIES: usize = 1000;
+pub const MAX_ZIP_DIRECTORY: u64 = 16 * 1024 * 1024;
+/// A realm's count of people is kept only from here on: a smaller realm's
+/// moves the score with every newcomer, and counting it is cheap.
+pub const POPULATION_KEPT_FROM: i64 = 1000;
+pub const DURATIONS_KEPT: usize = 1000;
+pub const MIN_ANSWERS_PER_SIGNAL: i64 = 20;
+pub const MIN_ASSESSMENTS_FOR_THRESHOLDS: i64 = 100;
+pub const PENDING_TLS_KEPT: usize = 10_000;
+pub const TLS_LEARNED_MS: i64 = 10 * MINUTE_MS;
+pub const PURGE_BATCH: i64 = 20_000;

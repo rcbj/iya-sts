@@ -125,6 +125,8 @@ fn stack_over(
         directory.put("default", e);
     }
     SignInStack::declare(RuntimeParts {
+        authenticators: Arc::new(sts_authn_api::passkey_wiring::NoMetadata),
+        risk: None,
         devices: None,
         binding: None,
         gate: Arc::new(gate),

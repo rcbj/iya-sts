@@ -876,6 +876,26 @@ impl Stack {
         for job in trust.jobs() {
             scheduler.register(job)?;
         }
+        // THE RISK DATASETS, before the sign-in service, which asks them
+        // about authenticators.
+        let risk = crate::risk::Risk::declare(crate::risk::Parts {
+            settings: settings.clone(),
+            mode: mode.clone(),
+            registry: registry.clone(),
+            lifecycle: lifecycle.clone(),
+            handles: handles.clone(),
+            persistence: persistence.clone(),
+            driver: driver.clone(),
+            store: chosen.as_str(),
+            audit: audit.clone(),
+            trust: trust.clone(),
+            threads: threads.clone(),
+            caches: caches.clone(),
+        });
+        risk.scheduled_by(&scheduler);
+        for job in risk.jobs() {
+            scheduler.register(job)?;
+        }
         let surfaces = sts_http::surfaces::SurfaceHost::build(
             settings.clone(),
             mode.clone(),
@@ -1021,6 +1041,8 @@ impl Stack {
                 gate: signin_gate.clone(),
                 crypto: threads.crypto.clone(),
                 transactions: transactions.clone(),
+                authenticators: risk.clone(),
+                risk: None,
             },
         );
         let who = Arc::new(crate::who::Who {
@@ -1320,6 +1342,7 @@ impl Stack {
             binding: binding.clone(),
             passkeys: signin.profiles.clone(),
             transactions: transactions.clone(),
+            risk: risk.clone(),
         })?;
         for job in families.jobs() {
             scheduler.register(job)?;

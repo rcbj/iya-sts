@@ -43,7 +43,8 @@ use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::StoreHandles;
 use sts_core::settings::{SettingValue, Settings};
 use sts_credentials::credentials::{
-    Credentials, CredentialsDeps, PendingStores as CredentialPending,
+    android_marker_of, Credentials, CredentialsDeps,
+    PendingStores as CredentialPending,
 };
 use sts_credentials::limits::{MemoryBuckets, RateLimiter};
 use sts_credentials::ports::{self as cred_ports, Hook};
@@ -325,10 +326,22 @@ impl DirectoryPorts {
                 let attr = attribute.to_ascii_lowercase();
                 match values.as_ref().filter(|v| !v.is_empty()) {
                     Some(v) => {
-                        entry.attributes.insert(attr, v.clone());
+                        entry.attributes.insert(attr.clone(), v.clone());
                     }
                     None => {
                         entry.attributes.shift_remove(&attr);
+                    }
+                }
+                if attr == "stswebauthncredential" {
+                    // `deriveAndroidMarker()`: who holds a key whose chain
+                    // Google's list is asked about again.
+                    let keys = values.as_deref().unwrap_or_default();
+                    let marked = android_marker_of(keys);
+                    let marker = "stsandroidattestedcredential";
+                    if marked.is_empty() {
+                        entry.attributes.shift_remove(marker);
+                    } else {
+                        entry.attributes.insert(marker.into(), marked);
                     }
                 }
             }
@@ -1405,6 +1418,10 @@ pub struct RuntimeParts {
     pub crypto: Arc<sts_threads::crypto::CryptoPool>,
     /// The transaction registry, one for the process.
     pub transactions: Arc<sts_transactions::Transactions>,
+    /// What is known of authenticators from outside.
+    pub authenticators: Arc<dyn crate::passkey_wiring::Authenticators>,
+    /// Who assesses the risk of a sign-in; `None` assesses none.
+    pub risk: Option<Arc<dyn authn_ports::RiskAssessment>>,
 }
 
 impl SignInStack {
@@ -1502,7 +1519,7 @@ impl SignInStack {
                 },
                 backchannel: None,
                 session_management: None,
-                risk: None,
+                risk: parts.risk,
                 claims: None,
                 clock: Arc::new(authn_ports::SystemClock),
             },
@@ -1526,11 +1543,12 @@ impl SignInStack {
                 ceremonies: ceremonies.clone(),
                 coordination: Arc::default(),
                 signals: parts.signals.clone(),
+                authenticators: parts.authenticators.clone(),
             }),
             attestation: Arc::new(crate::passkey_wiring::AttestationOver {
                 webauthn: webauthn.clone(),
                 env: env.clone(),
-                none: crate::passkey_wiring::NoMetadata,
+                authenticators: parts.authenticators.clone(),
             }),
             pending: declare_pending_keys(&parts.lifecycle, &parts.handles),
         }));
@@ -1548,7 +1566,7 @@ impl SignInStack {
             keys,
             webauthn,
             ceremonies,
-            metadata: Arc::new(crate::passkey_wiring::NoMetadata),
+            metadata: parts.authenticators,
             post_login: Arc::new(
                 crate::passkey_wiring::LocalPostLogin::default(),
             ),

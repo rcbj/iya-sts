@@ -349,7 +349,7 @@ pub struct PostgresDriver {
     pool: Pool,
     /// This process's name in the change log, and the claim on a stable
     /// one (`origin.rs`).
-    origin: Origin,
+    pub(crate) origin: Origin,
     /// The data keys entries are sealed under (#391), adopted when the
     /// keystore starts; held weakly, because the keystore holds this
     /// driver. Until then, and where nothing durable seals, the plaintext
@@ -357,7 +357,7 @@ pub struct PostgresDriver {
     keys: crate::codec::EntryKeys,
     /// What numbers this process's transactions in the change log, and what
     /// its lost COMMITs came to (`commit.rs`).
-    txns: TxnNumbers,
+    pub(crate) txns: TxnNumbers,
     commits: CommitCounts,
     /// The key rows waiting for a transaction.
     waiting_keys: KeyQueue,
@@ -542,7 +542,7 @@ impl PostgresDriver {
     /// other processes (`recordChanges()`). Answers the server process it
     /// ran on, which is what a lost COMMIT is asked about; `None` when the
     /// transaction changed nothing.
-    async fn record_changes(
+    pub(crate) async fn record_changes(
         &self,
         tx: &deadpool_postgres::Transaction<'_>,
         rows: &Changes,
@@ -1601,6 +1601,10 @@ impl Driver for PostgresDriver {
     fn transactions(
         &self,
     ) -> Option<&dyn crate::transactions::TransactionRows> {
+        Some(self)
+    }
+
+    fn risk(&self) -> Option<&dyn crate::risk::RiskTables> {
         Some(self)
     }
 
@@ -2999,7 +3003,7 @@ impl PostgresDriver {
     /// gone is a successor's claim; a claim that lapsed under our lock is
     /// extended on this connection (with a transaction open, no second one
     /// is waited for) and read again.
-    async fn check_origin_fence(
+    pub(crate) async fn check_origin_fence(
         &self,
         tx: &deadpool_postgres::Transaction<'_>,
     ) -> StoreResult<()> {

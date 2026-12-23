@@ -112,6 +112,7 @@ mod person_rules;
 mod person_rules_tests;
 mod pki;
 mod policy_watch;
+mod risk;
 mod saml;
 mod serial_turn;
 mod sightings;
