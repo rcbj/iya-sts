@@ -1151,14 +1151,66 @@ The header is one of `common/request_headers.ts`'s internal names.
   `STS-WORKER-0060`, which is the truth.
 * **An answer held for a Root replaced AGAIN waited the whole budget** (two
   build-roots, or a build-root and an HSM re-key, answered by two workers),
-  and logged a false `STS-WORKER-0060`. The wait now ends as SUPERSEDED, at
-  debug, when the Root this process holds after a look is neither the one
+  and logged a false `STS-WORKER-0060`. **Where the keystore reads the
+  store** (product, or `keys.source` `persisted`) the wait now ends as
+  SUPERSEDED, at debug, when the Root this process holds after a look is neither the one
   asked for nor the one held when the wait began (recorded per wait, since
   the wait is shared by fingerprint) AND the listener chains to it
   (`tls.heldRootFingerprint()`, `tls.listenerChainsTo()`). So a superseded
-  answer never goes out while the port is on a stale chain. One limit: if
+  answer never goes out while the port is on a stale chain. ~~One limit: if
   this process already held the later Root when the wait began, it cannot
-  tell it from the old one, and the wait runs out as before.
+  tell it from the old one, and the wait runs out as before.~~ **Closed by
+  the fourth review**: that is exactly two build-roots back to back on two
+  workers, so the worker now names the Root its act REPLACED
+  (`x-sts-pool-listener-root: NEW;REPLACED`, from `pki_admin.ts` through
+  `pki.listenerRootReplaced()`), and the wait excludes that one instead
+  (the Root held when it began only when the worker named none). **The
+  replaced Root is read inside `buildRootNow()`** (`built.replaced`), under
+  the per-process queue and the cluster claim with the row read again (the
+  review of #3139): read by the act before it was queued, a second act
+  behind a first named a Root two steps back, as did a worker's copy
+  behind the store, and the front ended its wait as superseded before the
+  port moved. **And superseded is judged only against the store's CURRENT
+  Root, as READ** (the re-reviews of #3139): a look must have read both
+  rows — `keystore.applyStoredChange()` answers `read: true` only when it
+  loaded the row, `read: false` where the keystore does not merge PKI rows
+  (`mergesPkiRows()`: development, unless `keys.source` is `persisted`) —
+  with no error and no write of ours pending, and the Root held must be
+  the one the service row gave in that look. Excluding the two named
+  Roots let a copy two Roots behind pass as later (`R2;R1` named, R0
+  held), and the answer went out with the port on R0. **Where nothing is
+  read, nothing supersedes, and that brings the first complaint back
+  there**: without a persisted store (development, unless `keys.source`
+  is `persisted`) two Root replacements back to back on two workers hold
+  the first answer the whole `LISTENER_HOLD_MS`, 20 s, and log
+  `STS-WORKER-0060`, even though the port already presents the later
+  Root's chain. That is the trade-off chosen (the merger, 2026-12-22): a
+  slow answer and a log line where nothing was read, rather than an answer
+  sent while the port is on a stale chain. An ordered marker (a generation in the service
+  row, or the Root's notBefore and serial) was the other way, and was
+  refused: where the row is not merged each worker's copy is its own, so
+  two workers number their Roots from different copies and a later Root
+  can carry the lower number, the same false "later" again; and two
+  builds in one second leave notBefore tied with a random serial. In the
+  same mode `buildRootNow()`'s `replaced` is the worker's copy, which is
+  harmless now that it is asked only where a read is real.
+  `tests/front_listener_hold.js` C16 and C16b (the real non-persisted
+  path) and P0–P2 (a persisted keystore over a merging store in memory,
+  its first read failing in P2).
+
+**And the fourth review found the window of the hold itself unguarded.**
+While an answer is held (for the settings catch-up or the listener), its
+stream had no `error` listener, and node emits an IncomingMessage's
+failure only to a listener: a worker connection cut in that window left a
+destroyed stream that the hold then piped, which never ends, so the client
+waited for nothing and the request never finished. And the request was
+not yet `answered`, so its ticket ended as abandoned though the worker had
+run the act. `request_pool.js`'s `receive()` now marks a held answer
+`answered` on arrival (never resent, never a 502: a client told the
+build-root failed would build a third Root), listens for its failure, and
+on release forwards nothing once the request is finished, the client gone
+or the headers sent; a failed answer is ended as a truncation
+(`STS-WORKER-0029`). `tests/front_listener_hold.js` C16-C19.
 
 **What it does not cover is another NODE.** Each node re-issues its own
 listener when the two rows reach it through the change log, and no answer of

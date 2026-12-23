@@ -9255,7 +9255,8 @@ let listenerRootObserver = null;
 /**
  * Installs the function told, in the request's context, that the act it is
  * answering replaced the service Root and rebuilt the process branch under
- * it (`true`), or that a rollback undid the service row (`false`).
+ * it (`true`), or that a rollback undid the service row (`false`); with
+ * the first, the fingerprint of the Root the act replaced, or ''.
  *
  * @param fn - the observer; anything but a function clears it
  */
@@ -9267,14 +9268,14 @@ function onListenerRootSaved(fn) {
 
 // Tells the observer, if there is one; its throw never reaches the caller,
 // and the answer then goes unmarked and is forwarded at once.
-function tellListenerRoot(replaced) {
+function tellListenerRoot(replaced, replacedRoot) {
   log.debug("Entering tellListenerRoot(). " + replaced);
   if (!listenerRootObserver) {
     log.debug("Leaving tellListenerRoot(). No observer.");
     return;
   }
   try {
-    listenerRootObserver(replaced);
+    listenerRootObserver(replaced, replacedRoot || '');
   } catch (e) {
     log.debug("Caught in tellListenerRoot(): " + ((e && e.message) || e));
   }
@@ -9284,10 +9285,12 @@ function tellListenerRoot(replaced) {
 /**
  * Says, in the answering request's context, that its act replaced the
  * service Root and rebuilt the process branch under it in the same act.
+ *
+ * @param replacedRoot - the fingerprint of the Root the act replaced, or ''
  */
-function listenerRootReplaced() {
+function listenerRootReplaced(replacedRoot) {
   log.debug("Entering listenerRootReplaced().");
-  tellListenerRoot(true);
+  tellListenerRoot(true, replacedRoot || '');
   log.debug("Leaving listenerRootReplaced().");
 }
 
@@ -10419,7 +10422,11 @@ function applyStoredChange(rowKey, round) {
   }
   if (isPki ? !mergesPkiRows() : !arbitrates()) {
     log.debug("Leaving applyStoredChange(). The store does not arbitrate.");
-    return Promise.resolve({ kind: kind, realm: id, adopted: false });
+    // `read: false`: nothing was read, so what this process holds is not
+    // known to be the store's (the re-review of #3139; `request_pool.js`'s
+    // listener hold never ends a wait as superseded on such an answer).
+    return Promise.resolve({ kind: kind, realm: id, adopted: false,
+                             read: false });
   }
   // A write of ours in flight: wait for it to land, then look again.
   const afterOurWrite = function () {
@@ -10453,7 +10460,11 @@ function applyStoredChange(rowKey, round) {
       return afterOurWrite();
     }
     try {
-      return isPki ? adoptPkiRow(id, cipher) : adoptKeyRow(id, cipher);
+      // `read: true`: the row was read from the store and what this process
+      // holds is now what the store holds (the re-review of #3139).
+      return Object.assign(
+        isPki ? adoptPkiRow(id, cipher) : adoptKeyRow(id, cipher),
+        { read: true });
     } catch (e) {
       log.error(errorCodes.tag('STS-KEYS-0058') + 'keystore: the "' + key +
                 '" row another process wrote could not be opened: ' +
