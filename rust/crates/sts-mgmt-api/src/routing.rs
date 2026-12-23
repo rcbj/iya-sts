@@ -90,6 +90,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::RotateApplicationClientSecret
         | Operation::AddApplicationClientSecret
         | Operation::RemoveApplicationClientSecret
+        | Operation::RevealApplicationSecret
         | Operation::DeleteApplication => Some(Handler::ApplicationsAction),
         Operation::GetMe => Some(Handler::Me),
         Operation::GetConsoleShell => Some(Handler::ConsoleShell),
@@ -160,6 +161,8 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::AddGroupOwner
         | Operation::RemoveGroupOwner => Some(Handler::GroupsAction),
         Operation::BuildPkiChain
+        | Operation::IssuePkiKeyPair
+        | Operation::RevokePkiKeyPair
         | Operation::RevokePkiCertificate
         | Operation::ReleasePkiCertificateHold
         | Operation::CreateAcmeEab

@@ -682,6 +682,16 @@ impl UserInfo {
             .unwrap_or_else(|| s(claims.get("username")));
         let user = self.tokens.people.user_for(&name);
         let mut body = self.scope_claims_of(&user, &scope);
+        if let (Some(configured), Some(token)) =
+            (&self.tokens.configured, claims.as_object())
+        {
+            let about =
+                crate::configured_claims::ClaimContext::of(&name, token);
+            crate::configured_claims::add_under(
+                &mut body,
+                configured.jwt_claims("userinfo", &about),
+            );
+        }
         // OIDC Core 5.5's `userinfo` member, as the access token carries
         // the request the authorization endpoint understood
         // (`mergedUserinfoRequest()`), `verified_claims` among it. A claim

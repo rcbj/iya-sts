@@ -823,14 +823,13 @@ pub fn scep_monitor_view(f: &Families, asked: &Asked<'_>) -> Json {
 // published actions, the subject kinds and purposes, the person key-pair
 // constants, the page's defaults and the settings block.
 //
-// `issued` with its paging, search and shown rows (the `apis3` slice) and
-// `personsStorable` are ported.
+// `issued` and `persons`, each with its paging, search and shown rows, and
+// `tree` (`admin_pki_tree.rs`) are ported.
 //
 // NOT PORTED, and absent from the answer rather than answered empty (each
 // member is optional in the model, and an empty list would say "none"):
-// `persons` with its paging, search and shown rows (a person's key pairs,
-// `personAssertions.holders()`, are not in this runtime), `tree`, `workbench` (the Certificate Workbench,
-// `common/pki_authoring.ts`), `pinnedSigners` and `personsStorable`. A
+// `workbench` (the Certificate Workbench, `common/pki_authoring.ts`) and
+// `pinnedSigners`. A
 // post-quantum tier's `pqc` is null here (`pqcSupport.of()` is not ported;
 // a classical one is null in Node too). `revocationNote` is the sentence
 // Node writes under the mode's DEFAULT revocation policy; a policy changed
@@ -1160,7 +1159,19 @@ pub fn pki_view(
     };
     let (issued, issued_paging, issued_search, issued_shown) =
         issued_rows(p, &applications, asked);
+    let people = &f.assertion_keys;
+    let mut persons = Json::from(people.holders());
+    classify(&mut persons);
+    let (persons_paging, persons_search, persons_shown) =
+        persons_page(&persons, asked);
+    let mut tree = super::pki_tree::tree(a, f, &realm::current_id());
+    classify(&mut tree);
     json!({
+        "persons": persons,
+        "personsPaging": persons_paging,
+        "personsSearch": persons_search,
+        "personsShown": persons_shown,
+        "tree": tree,
         "issued": issued,
         "issuedPaging": issued_paging,
         "issuedSearch": issued_search,
@@ -1184,7 +1195,7 @@ pub fn pki_view(
         "residency": residency(a),
         "encoder": p["encoder"],
         "actions": p["actions"],
-        "personSigningKeyMax": p["personSigningKeyMax"],
+        "personSigningKeyMax": people.max_per_person(),
         "personRevocationReasons": p["personRevocationReasons"],
         "personAttributes": p["personAttributes"],
         "personIssuerAttribute": p["personIssuerAttribute"],
@@ -1347,6 +1358,47 @@ fn issued_rows(
         .collect();
     (
         rows,
+        paging.to_json(),
+        search.map_or(Json::Null, Json::from),
+        Json::Array(shown),
+    )
+}
+
+/// `keyPairPaging()`'s page of the people: searched by `personsq` (the
+/// name, each key pair's id and label, the issuers), five a page, the shown
+/// rows by index.
+fn persons_page(persons: &Json, asked: &Asked<'_>) -> (Json, Json, Json) {
+    let rows = persons.as_array().cloned().unwrap_or_default();
+    let search = term_of(asked, "personsq");
+    let matched = search_rows(search.as_deref(), rows.clone(), |one| {
+        let mut texts = vec![one["username"].clone()];
+        for profile in ["jwt", "saml"] {
+            let keys = one[profile]["keys"].as_array();
+            for key in keys.into_iter().flatten() {
+                texts.extend([key["id"].clone(), key["label"].clone()]);
+            }
+            let issuers = one[profile]["issuers"].as_array();
+            texts.extend(issuers.into_iter().flatten().cloned());
+        }
+        texts
+    });
+    let paging = Paging::of(
+        asked.query,
+        matched.len(),
+        Options {
+            name: "persons",
+            noun: "people",
+            default_per: Some(PKI_MAX_PER_PAGE),
+            max_per: Some(PKI_MAX_PER_PAGE),
+        },
+    );
+    let shown: Vec<Json> = paging
+        .slice(&matched)
+        .iter()
+        .filter_map(|row| rows.iter().position(|r| r == row))
+        .map(Json::from)
+        .collect();
+    (
         paging.to_json(),
         search.map_or(Json::Null, Json::from),
         Json::Array(shown),
