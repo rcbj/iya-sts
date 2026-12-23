@@ -72,6 +72,7 @@ pub mod bcp;
 pub mod ciba;
 pub mod client_auth;
 pub mod clients;
+pub mod configured_claims;
 pub mod consent;
 pub mod consent_withdrawal;
 pub mod delegation_acts;

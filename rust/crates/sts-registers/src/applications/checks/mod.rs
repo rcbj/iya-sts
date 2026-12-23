@@ -80,6 +80,7 @@ pub const SEALED_FIELDS: &[&str] = &[
     "scimClientPassword",
     "scimClientOAuthClientSecret",
     "scimClientTlsPrivateKey",
+    "wstrustDecryptionPrivateKey",
 ];
 
 /// The client display members (`CLIENT_DISPLAY_ATTRIBUTES`).
@@ -564,6 +565,7 @@ pub fn seal_label_of(name: &str) -> &'static str {
         "scimClientPassword"
         | "scimClientOAuthClientSecret"
         | "scimClientTlsPrivateKey" => "scim-client-credential",
+        "wstrustDecryptionPrivateKey" => "wstrust-decryption-key",
         "oauthClientSecret" => "client-secret",
         "appRegistrationAccessToken" => "registration-access-token",
         _ => "application-private-key",

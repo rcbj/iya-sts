@@ -9,6 +9,7 @@
 //! handed over by [`AdminFamilies::install`] when the router is built.
 //!
 //! PORTED: `pki/build` (the realm's branch built, `buildScope()`),
+//! `pki/issue` and `pki/revoke` ([`key_pairs`]),
 //! `pki/revoke-certificate` and `pki/release-hold`; ACME's `create-eab`,
 //! `delete-eab`, `revoke-certificate`, `add-host-name` and
 //! `remove-host-name`; EST's `revoke-certificate`, `add-host-name` and
@@ -35,6 +36,12 @@ use std::sync::{Arc, OnceLock};
 
 #[path = "admin_family_views.rs"]
 pub(crate) mod views;
+
+#[path = "admin_key_pairs.rs"]
+mod key_pairs;
+
+#[path = "admin_pki_tree.rs"]
+mod pki_tree;
 
 use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
@@ -178,6 +185,23 @@ impl AdminFamilies {
             label
         };
         match asked.operation_id {
+            act @ ("issuePkiKeyPair" | "revokePkiKeyPair") => {
+                let (Some(apps), Some(enroll)) =
+                    (self.apps.get(), self.enroll.get())
+                else {
+                    return None;
+                };
+                let pairs = key_pairs::KeyPairs {
+                    authority: a,
+                    apps,
+                    people: &enroll.assertion_keys,
+                };
+                Some(if act == "issuePkiKeyPair" {
+                    pairs.issue(body)
+                } else {
+                    pairs.revoke(body)
+                })
+            }
             "buildPkiChain" => {
                 let mut options = BuildOptions::from_json(body);
                 if options.organisation.is_none() {
