@@ -100,6 +100,9 @@ impl OfferStore for Shelf {
     fn remove_code(&self, key: &str) {
         self.codes.lock().unwrap().remove(key);
     }
+    fn expire_code(&self, key: &str) {
+        self.remove_code(key);
+    }
 }
 
 fn unstamped(value: String) -> String {

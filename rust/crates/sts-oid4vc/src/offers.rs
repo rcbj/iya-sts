@@ -86,6 +86,9 @@ pub trait OfferStore: Send + Sync {
     fn put_code(&self, key: &str, record: PreAuthorized);
     fn code(&self, key: &str) -> Option<PreAuthorized>;
     fn remove_code(&self, key: &str);
+    /// The same for a code past its life, which is no unit's of work:
+    /// two that find it expired do not refuse each other.
+    fn expire_code(&self, key: &str);
 }
 
 /// How the wallet will get the credential.
@@ -367,7 +370,7 @@ impl Offers<'_> {
             ));
         };
         if record.expires_ms < self.now_ms {
-            // The store's own expiry takes it out.
+            self.store.expire_code(&key);
             return Ok(refuse(
                 codes::STS_OAUTH_0208,
                 "The pre-authorized code has expired.",

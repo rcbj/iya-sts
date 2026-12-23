@@ -295,6 +295,9 @@ impl OfferStore for Stores {
     fn remove_code(&self, key: &str) {
         self.codes.delete(key);
     }
+    fn expire_code(&self, key: &str) {
+        self.codes.evict(key);
+    }
 }
 
 impl NonceStore for Stores {
