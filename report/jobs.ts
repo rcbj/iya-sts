@@ -106,6 +106,16 @@ function reportAudit(info: any): void {
   log.debug("Leaving reportAudit().");
 }
 
+// Which kind of subject owns a row: `user`, `application`, or '' when the
+// caller did not say (#3203). A kind nobody gave is not recorded as a
+// person's, because an AuthZEN search asks the policy about a person.
+function reportOwnerKind(kind: any): string {
+  log.debug("Entering reportOwnerKind().");
+  const text = String(kind || '');
+  log.debug("Leaving reportOwnerKind().");
+  return text === 'user' || text === 'application' ? text : '';
+}
+
 function reportActor(subject: string): string {
   log.debug("Entering reportActor().");
   const name = rights.username(subject);
@@ -144,7 +154,7 @@ function reportSubmit(spec: any): any {
     owner: spec.owner,
     // `user` or `application` (#1030): which kind of subject owns it, so
     // the policy and the schedule can resolve the owner's roles.
-    ownerKind: spec.ownerKind === 'application' ? 'application' : 'user',
+    ownerKind: reportOwnerKind(spec.ownerKind),
     // The realm the owner's identity is in when it is not this one: the
     // default realm's for a service administrator (#1038), '' otherwise.
     ownerRealm: String(spec.ownerRealm || ''),
@@ -372,8 +382,8 @@ function reportSave(spec: any): any {
     id: previous ? previous.id : stores.newId(),
     name: name,
     owner: previous ? previous.owner : spec.owner,
-    ownerKind: previous ? (previous.ownerKind || 'user')
-      : (spec.ownerKind === 'application' ? 'application' : 'user'),
+    ownerKind: reportOwnerKind(previous ? previous.ownerKind
+      : spec.ownerKind),
     ownerRealm: previous ? String(previous.ownerRealm || '')
       : String(spec.ownerRealm || ''),
     document: stores.copy(spec.document),
