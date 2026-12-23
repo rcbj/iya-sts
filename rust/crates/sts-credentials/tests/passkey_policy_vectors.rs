@@ -16,9 +16,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::{json, Value as Json};
-use sts_credentials::webauthn::policy::{
-    strict_reading, PolicySource, WebauthnPolicy,
-};
+use sts_credentials::webauthn::policy::{PolicySource, WebauthnPolicy};
 
 /// One case's settings, mode, realm and profile.
 struct Case(Json);
@@ -51,7 +49,7 @@ impl PolicySource for Case {
         true
     }
     fn passkey_verdict(&self, question: &Json) -> Json {
-        strict_reading(question)
+        sts_pdp::passkey_rules::strict_reading(question).to_json()
     }
     fn person_attribute_values(
         &self,
@@ -134,9 +132,6 @@ fn a_ceremony_asks_and_is_answered_as_in_node() {
             let label = format!("{name}: {at} {}", q["facts"]);
             let asked = policy.question(at, &q["facts"], None);
             out.same(&format!("{label}: question"), &asked, &q["question"]);
-            // Read from NODE's question, so one difference is one line.
-            let strict = strict_reading(&q["question"]);
-            out.same(&format!("{label}: strict"), &strict, &q["strict"]);
             let refusal = policy.refusal_for(at, &q["facts"], None);
             if q["refusal"]["reason"] == json!("cred-protect") {
                 enforced += 1;

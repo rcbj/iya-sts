@@ -29,7 +29,7 @@ impl sts_authn::ports::Gate for Gate {
 
 impl sts_authn_api::ports::SignInGate for Gate {
     fn check_passkey(&self, question: &Json) -> Json {
-        sts_credentials::webauthn::policy::strict_reading(question)
+        sts_pdp::passkey_rules::strict_reading(question).to_json()
     }
     fn console_roles_of(&self, _: &str) -> (bool, bool) {
         (false, false)
