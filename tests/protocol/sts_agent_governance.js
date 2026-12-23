@@ -1002,7 +1002,7 @@ async function main() {
   log.debug('Entering main().');
   await kit.admin(ROOT, '/realms/create', { id: REALM,
     domain: REALM + '.example.net', name: 'agent governance (#3028)',
-    overrides: { 'global.mode': 'development', 'mail.transport': 'off' } });
+    overrides: { 'mail.transport': 'off' } });
   const c = { w: await worlds.world(BASE),
               pep: await doors.enforcementPoint(ROOT, REALM) };
   let failed = null;
