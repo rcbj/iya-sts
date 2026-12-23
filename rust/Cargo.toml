@@ -68,6 +68,7 @@ members = [
   "crates/sts-gnap",
   "crates/sts-ssf",
   "crates/sts-enroll",
+  "crates/sts-transactions",
   "crates/sts-trust",
   "crates/sts-model-pep",
   "bins/xacml-pep",
@@ -90,6 +91,7 @@ sts-crypto = { path = "crates/sts-crypto" }
 sts-pki = { path = "crates/sts-pki" }
 sts-store = { path = "crates/sts-store" }
 sts-threads = { path = "crates/sts-threads" }
+sts-transactions = { path = "crates/sts-transactions" }
 sts-cluster = { path = "crates/sts-cluster" }
 sts-http = { path = "crates/sts-http" }
 sts-xacml = { path = "crates/sts-xacml" }
@@ -134,6 +136,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 # The IANA zones a conditional access time window names (sts-pdp).
 chrono-tz = { version = "0.10", default-features = false, features = ["std", "case-insensitive"] }
 croner = "4"
+http-body = "1"
 hyper = { version = "1", features = ["client", "server", "http1", "http2"] }
 hyper-util = { version = "0.1", features = ["server", "server-auto", "tokio", "service"] }
 # OpenSSL 3.5+ built from source, so every machine and image has the same

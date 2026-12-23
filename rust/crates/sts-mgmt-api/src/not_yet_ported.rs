@@ -454,11 +454,6 @@ macro_rules! not_yet_ported {
         | Operation::GetAccountReview
         | Operation::GetPortalPages
         | Operation::GetMdocIaca
-        | Operation::PostAdminTransactions
-        | Operation::PostAdminTransactionsStatus
-        | Operation::PostAdminTransactionsRevoke
-        | Operation::PostAdminTransactionsProbe
-        | Operation::PostAdminTransactionsProbeNavigation
         | Operation::GetConditionalAccess
         | Operation::SaveConditionalAccess
         | Operation::RemoveConditionalAccess

@@ -802,6 +802,21 @@ impl Resolver {
         out
     }
 
+    /// `configuredJwtClaims(id, context)`: the typed rows alone, without the
+    /// groups, the roles and the ticked attributes.
+    #[tracing::instrument(level = "debug", skip(self, context))]
+    pub fn configured_jwt_claims(
+        &self,
+        id: &str,
+        context: &Json,
+        now_ms: i64,
+    ) -> Map<String, Json> {
+        let app = self.application_of(id, context);
+        let mut out = self.configured(id, context, app.as_ref(), now_ms);
+        self.release(&mut out, context, "custom claim(s)");
+        out
+    }
+
     /// `jwtClaims(id, context)`: every layer, as a token of this set carries
     /// them.
     #[tracing::instrument(level = "debug", skip(self, context))]

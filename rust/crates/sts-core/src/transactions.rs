@@ -5,8 +5,8 @@
 //! `tables/transactions.json`, which `tests/tools/export-rust-tables.js`
 //! writes from the model's own table. An API's index names them.
 //!
-//! THE REGISTRY ITSELF IS NOT HERE (`common/transactions.ts`): this runtime
-//! issues and redeems no identifier.
+//! The registry that issues and redeems the identifiers
+//! (`common/transactions.ts`) is `sts-transactions`.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -28,6 +28,13 @@ pub fn declared(document: &str, operation: &str) -> Option<&'static str> {
         .get(operation)
         .map(String::as_str)
         .filter(|kind| ["api", "navigation"].contains(kind))
+}
+
+/// The marked operations of one document.
+#[tracing::instrument(level = "debug")]
+pub fn marked(document: &str) -> impl Iterator<Item = &'static str> {
+    let of = MARKED.get(document).into_iter();
+    of.flat_map(|all| all.keys().map(String::as_str))
 }
 
 #[cfg(test)]

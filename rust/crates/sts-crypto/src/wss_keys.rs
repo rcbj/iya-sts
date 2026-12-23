@@ -188,13 +188,6 @@ fn issuer_and_serial(certificate: &X509) -> Option<(String, String)> {
     Some((lines.join(","), serial))
 }
 
-/// `certificateIdentifiers(pem)`'s issuer (RFC 4514) and serial (lowercase
-/// hexadecimal); `None` for anything that is not a certificate.
-#[tracing::instrument(level = "debug", skip_all)]
-pub fn certificate_names(pem: &str) -> Option<(String, String)> {
-    issuer_and_serial(&X509::from_pem(pem.as_bytes()).ok()?)
-}
-
 /// `wssCertificateHandles()`: every handle a certificate (PEM, or base64
 /// DER) may be named by; empty for anything that is not a certificate, which
 /// is named by nothing and so chosen by nothing.
