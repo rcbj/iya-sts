@@ -437,6 +437,11 @@ op `getPolicies`(`responses/200/content/application~1json/schema`: `PolicySet`,
   `tokenExchangeTokenTypes`: string[];
 }
 
+@component model `AgentSubjects` {
+  @js(#{`description`:"The realm has at least one AI agent, or the service could not tell."}) `held`: boolean;
+  @js(#{`description`:"The subject types whose plain id names a person and never an agent's OAuth client."}) `personTypes`: string[];
+}
+
 @component model `AuthzenCatalogue` {
   `syncToken`: string;
   @js(#{`description`:"The realm's id; empty for the default realm."}) `realm`: string;
@@ -446,6 +451,8 @@ op `getPolicies`(`responses/200/content/application~1json/schema`: `PolicySet`,
   `settings`: `AuthzenSettings`;
   @js(#{`description`:"Applications enforcing fine-grained authorization, whose evaluations the PEP forwards; each non-empty, at most 256 characters, or the PEP refuses the whole catalogue."})
   `fgaApplications`?: string[];
+  @js(#{`description`:"Which subjects may be an AI agent, whose evaluations the PEP forwards. While held is true: every subject except a plain id (not urn:uuid: and not a distinguished name) of one of personTypes. Absent on a service older than agents."})
+  `agentSubjects`?: `AgentSubjects`;
   `note`: string;
 }
 
