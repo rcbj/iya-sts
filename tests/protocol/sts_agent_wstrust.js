@@ -15,7 +15,8 @@
 // 1. No delegation from the person, no token, in either element.
 // 2. With one, ActAs is answered, and the JWT names the relationship.
 // 3. OnBehalfOf is an impersonation, which this delegation does not grant,
-//    so it is refused though the application's own semantics allow it.
+//    so it is refused though the application's own semantics allow it. A
+//    revoked delegation, and one that requires an approval, are refused.
 // 4. A suspended credential is issued nothing, for itself either.
 // 5. With two live sessions ActAs is still answered. `wst:AgentSession`
 //    names one, and the delegated token is then held to it. Terminating it
@@ -203,6 +204,23 @@ async function test() {
     'delegated', function () {
     assert.ok(fault(refused), refused.text.slice(0, 500));
   });
+  await kit.admin(BASE, '/agent-delegations/revoke', { id: plain.id });
+  const revoked = await ask(cast, 'ActAs', inner);
+  job.check('3. nothing is issued on a revoked delegation', function () {
+    assert.ok(fault(revoked), revoked.text.slice(0, 500));
+  });
+  const asking = await kit.delegate(BASE, person, agent.urn, person,
+    Object.assign({ approval: 'ciba' }, terms));
+  await kit.admin(BASE, '/agent-sessions/open', { agentId: agent.urn,
+    delegationId: asking.id, audience: audience });
+  // A new token of the person's: one already used in another execution
+  // session is refused for that.
+  const fresh = (await chain.signIn(BASE, cast)).inner;
+  await kit.refusedAs(BASE, 'STS-AGENT-0353', function () {
+    return ask(cast, 'ActAs', fresh);
+  }, fault);
+  job.check('3. an RST cannot stand in for a required approval',
+    function () {});
   claimsOf(await ask(cast, '', ''), 'the client\'s own token');
   await kit.admin(BASE, '/agents/suspendCredential', { id: agent.id,
     credential: agent.credential });
@@ -214,7 +232,7 @@ async function test() {
     assert.ok(fault(last), last.text.slice(0, 500));
   });
   await kit.admin(BASE, '/agents/terminate', { id: agent.id });
-  assert.ok(job.checks >= 8, 'only ' + job.checks + ' checks ran');
+  assert.ok(job.checks >= 10, 'only ' + job.checks + ' checks ran');
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving test().');
 }

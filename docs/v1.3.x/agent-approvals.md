@@ -14,8 +14,8 @@ Some actions should wait for a person. A delegation can say so with
 | Value | Before the agent's token is issued |
 |---|---|
 | `none` | Nothing is asked |
-| `ciba` | The delegator approves the action |
-| `webauthn` | The delegator approves it with a passkey or a security key |
+| `ciba` | A person approves the action |
+| `webauthn` | A person approves it with a passkey or a security key |
 
 The request travels over [CIBA](oauth-oidc.md#backchannel-sign-in-openid-connect-ciba-core-10): the agent asks, the person answers
 on their own device, and the agent never handles their credential.
@@ -28,8 +28,23 @@ resource, the operation and the transaction, the amount and payee included. A
 different payment is a different approval.
 
 An approval is refused when it has expired, was rejected, was already spent,
-or was answered by anybody but the delegator. **An agent cannot approve its
+or was answered by somebody who was not asked. **An agent cannot approve its
 own action**, with its own client or any other credential bound to it.
+
+### Who is asked *(planned)*
+
+The person who made the delegation is asked. When a group, an application or
+another agent made it, that is the person at the start of the chain, or the
+sponsor when the sponsor is a person.
+
+When that person is not available, everybody in the group with an email
+address in the directory is asked, and the first answer decides. Not available
+means that the account is disabled, or that nobody answered in time. With
+nobody to ask, the action is refused.
+
+The mail only says that something is waiting. The answer is given signed in.
+
+### What an approval does not do
 
 Approving does not widen the delegation. An action outside it stays refused.
 

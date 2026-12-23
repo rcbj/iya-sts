@@ -47,6 +47,10 @@ level, worked out from the score and never taken from the caller, and the
 policy decides what the level means: ask for an approval, shorten the token,
 end the session or refuse.
 
+An agent with no risk history counts as low risk. A security administrator can
+choose another level for the realm, or for one agent, or have such an agent
+refused. When the risk records cannot be read, the request is always refused.
+
 A low risk never turns a refusal into a permission.
 
 ## Security events *(planned)*
