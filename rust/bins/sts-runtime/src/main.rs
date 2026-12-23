@@ -99,6 +99,7 @@ mod person_rules;
 mod person_rules_tests;
 mod pki;
 mod saml;
+mod sightings;
 #[cfg(test)]
 mod signature_policy_tests;
 mod solo;

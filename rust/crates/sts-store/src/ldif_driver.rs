@@ -25,6 +25,7 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::{json, Map, Value as Json};
 
@@ -75,11 +76,20 @@ fn safe_id(id: &str) -> StoreResult<&str> {
 
 pub struct LdifDriver {
     dir: PathBuf,
+    /// Held while `keys.json` is read, changed and written: it holds every
+    /// realm's rows, and a second writer between the read and the write
+    /// would put the file back without the first one's row, and lose what
+    /// was sealed under it. Node's `saveKeys()` is one synchronous
+    /// callback, which nothing comes between.
+    keys_file: Mutex<()>,
 }
 
 impl LdifDriver {
     pub fn new(dir: impl Into<PathBuf>) -> LdifDriver {
-        LdifDriver { dir: dir.into() }
+        LdifDriver {
+            dir: dir.into(),
+            keys_file: Mutex::new(()),
+        }
     }
 
     fn realm_file(&self, id: &str) -> StoreResult<PathBuf> {
@@ -157,6 +167,11 @@ impl Driver for LdifDriver {
         material: &'a str,
     ) -> StoreFuture<'a, ()> {
         Box::pin(async move {
+            // No await below, so it is never held across one.
+            let _one = self
+                .keys_file
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             let file = self.dir.join("keys.json");
             let mut rows: Vec<Json> = match Self::read_if_present(&file)? {
                 Some(text) => match serde_json::from_str::<Json>(&text) {
