@@ -416,6 +416,7 @@ page state, the portal's **Copy**, and the
 
 ## Related
 
+* [Requirements for passkeys and smart cards](authenticator-requirements.md)
 * [User-facing pages](user-facing-pages.md)
 * [Languages and regions](languages.md)
 * [Passkeys](passkeys.md)

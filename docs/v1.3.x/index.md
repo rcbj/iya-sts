@@ -143,7 +143,8 @@ each. The box in the header searches this version.
 **Pages people read** —
 [User-facing pages](user-facing-pages.md) ·
 [Languages and regions](languages.md) ·
-[Browser requirements](browser-requirements.md)
+[Browser requirements](browser-requirements.md) ·
+[Requirements for passkeys and smart cards](authenticator-requirements.md)
 
 **Security** —
 [Security in product mode](product-security.md) ·
