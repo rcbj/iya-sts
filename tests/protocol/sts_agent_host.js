@@ -33,6 +33,7 @@ const assert = require('assert');
 const crypto = require('crypto');
 const HttpStatus = require('../../common/http_status');
 const ownPassword = require('./own_password');
+const kit = require('./token_exchange_chain_kit');
 
 let appconfig;
 let appconfigProblem = null;
@@ -72,7 +73,9 @@ const SECRET = crypto.randomBytes(24).toString('hex');
 const AUDIENCE = 'https://payroll-' + STAMP + '.example.net';
 const SCOPE = 'payroll.read';
 const EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
-const TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:access_token';
+// An access token names no session, and an agent's exchange needs one.
+const TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:id_token';
+const CALLBACK = 'https://' + LOGIN + '.example.net/cb';
 const HOSTS = '/admin-api/agent-hosts';
 const HOLDS = '/admin-api/agent-holds';
 const EVIDENCE = '/admin-api/agent-evidence';
@@ -263,7 +266,10 @@ async function setUp() {
   prefix = '/realm/' + REALM;
   const cast = { alice: await person(ALICE), bob: await person(BOB) };
   await client(CLIENT, EXCHANGE);
-  await client(LOGIN, 'password');
+  await client(LOGIN, 'authorization_code');
+  // A token is addressed only to an application registered ahead of time.
+  await client('agth-payroll-' + STAMP, 'client_credentials',
+    { oauthAudience: [AUDIENCE] });
   const made = await done('/admin-api/agents/create', {
     owner: ALICE, sponsor: BOB, purpose: 'host ' + STAMP });
   cast.agent = made.agent.id;
@@ -276,12 +282,16 @@ async function setUp() {
     audiences: [AUDIENCE], expiresAt: '2099-01-01T00:00:00Z',
     approval: 'none'
   });
-  const signed = await token(site(), { grant_type: 'password',
-    username: ALICE, password: PASSWORD, client_id: LOGIN,
-    client_secret: SECRET, scope: 'openid ' + SCOPE });
+  const granted = await kit.authorizationCode(site(), {
+    clientId: LOGIN, redirectUri: CALLBACK, username: ALICE,
+    password: PASSWORD, scope: 'openid' });
+  const signed = await token(site(), { grant_type: 'authorization_code',
+    code: granted.code, code_verifier: granted.verifier,
+    redirect_uri: CALLBACK, client_id: LOGIN, client_secret: SECRET });
   assert.strictEqual(signed.status, HttpStatus.OK,
     signed.text.slice(0, 400));
-  cast.token = signed.body.access_token;
+  cast.token = signed.body.id_token;
+  assert.ok(cast.token, 'an ID Token was issued');
   log.debug('Leaving setUp().');
   return cast;
 }
