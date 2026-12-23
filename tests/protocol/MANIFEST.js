@@ -282,6 +282,12 @@ const JOBS = [
   // It waits a minute. `local: true`: the register is ours. The realm is
   // removed.
   { file: 'sts_agent_approval.js',       browser: false, local: true },
+  // THE SAME TWO OVER GNAP (#3028, sections 12 and 13): one grant, whose
+  // client asks for one action after another on it (RFC 9635 section 5.3).
+  // Approved and denied in the portal, repeated inside a standing approval,
+  // pending again outside it, and a derived grant (RFC 9767). `local: true`:
+  // the right and the register are ours. The realm is removed.
+  { file: 'sts_agent_gnap_approval.js',  browser: false, local: true },
   // A CREDENTIAL OF AN AGENT (#3028). An OAuth client, a certificate
   // fingerprint or a SPIFFE ID is a reference. A live reference is
   // unique. Suspending, expiring, revoking or terminating the agent
