@@ -19856,8 +19856,16 @@ The table is `sts_transactions`, one writer for the service
 (`persistence/CLAUDE.md`, the GLOBAL tier). The four sweeps are cluster
 jobs — `transactions.expire`, `transactions.purge-body`,
 `transactions.retire-pending` and `transactions.purge-tombstone` — and
-they are in `tiers.js`'s `GLOBAL_JOBS`. Off a database they no-op; a read
-still treats an expired row as expired.
+they are in `tiers.js`'s `GLOBAL_JOBS`. Without a database they sweep the
+in-process map, which nothing else empties; a read still treats an expired
+row as expired.
+
+**The realm an identifier acts in is part of its `operation`**
+(`operationHere()`, 2026-12-23): `<operation>@<realm>` where that is not the
+realm of the caller's token, because a service administrator's one token acts
+in every realm. `realm` stays the token's, which the live cap, the status and
+the revoke are counted by. **A cookie caller's status and revoke are its
+session's**: before sign-in every browser has the one arrival subject.
 
 **What #2482 changed, and why.** A 1.1.x store gets the table from the
 1.1.0 upgrade scripts (they used to leave it out, and the MariaDB one
