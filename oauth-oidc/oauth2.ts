@@ -23921,7 +23921,8 @@ class OAuth2Server {
       (claims.agent_binding && claims.agent_binding.relationshipId));
     const out = named ? Object.assign({}, claims, { scope:
       require('./agent_renewal').scopeNow({ relationshipId: named,
-        scope: claims.scope, aud: claims.aud }) }) : claims;
+        scope: claims.scope, aud: claims.resources || claims.aud }) })
+      : claims;
     log.debug("Leaving OAuth2Server.asDelegatedNow(). " + !!named);
     return out;
   }
@@ -24003,7 +24004,7 @@ class OAuth2Server {
       return inactive;
     }
     if (self.agentTokenEnded(claims.typ === 'Refresh' && claims.agent_binding
-      ? Object.assign({ scope: claims.scope, aud: claims.aud },
+      ? Object.assign({ scope: claims.scope, aud: claims.resources },
                       claims.agent_binding) : claims)) {
       log.debug("Leaving OAuth2Server.introspectionOf(). An agent's.");
       return inactive;

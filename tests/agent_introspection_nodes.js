@@ -78,7 +78,11 @@ function sharedStore() {
       return { rows: [], rowCount: keys.delete(p[0]) ? 1 : 0 };
     }
     if (/insert into "?sts_cluster_secrets/i.test(text)) {
-      const at = /\(([^)]*)\)/.exec(text)[1].replace(/["\s]/g, '').split(',');
+      const at = /\(([^)]*)\)/.exec(text)[1].replace(/["\s]/g, '').split(',')
+        .filter(function (column) {
+          // The database's clock, so not a parameter.
+          return column !== 'created_at';
+        });
       const name = p[at.indexOf('name')];
       const first = !secrets.has(name);
       if (first) {
@@ -90,15 +94,26 @@ function sharedStore() {
     if (/from "?sts_cluster_secrets/i.test(text)) {
       return rows(secrets.has(p[0]) ? [secrets.get(p[0])] : []);
     }
-    if (/^INSERT INTO sts_cluster_claims/i.test(text)) {
+    if (/^SELECT name FROM sts_cluster_locks WHERE name = ANY/.test(text)) {
+      return rows(p[0].map(function (name) {
+        return { name: name };
+      }));
+    }
+    // Neither node goes while this runs, so a claim is held by its first
+    // claimant and every fence finds its own.
+    if (/INSERT INTO sts_cluster_claims/.test(text)) {
       const key = [p[0], p[1], p[2]].join('\n');
       const taken = claims.has(key);
       claims.add(key);
       return rows(taken ? [] : [{ claimed_at: Date.now(),
                                   expires_at: Date.now() + 60000 }]);
     }
-    if (/sts_cluster_locks/.test(text) && /FOR SHARE/i.test(text)) {
-      return rows([{ name: 'held' }]);
+    if (/^(SELECT 1 FROM|UPDATE) sts_cluster_(claims|locks|nodes)/
+          .test(text)) {
+      return rows([{ held: 1 }]);
+    }
+    if (/^(INSERT INTO|UPDATE) sts_used_assertions/.test(text)) {
+      return rows([{ key: p[1] }]);
     }
     if (/FROM sts_minted m JOIN \(VALUES/.test(text)) {
       const found = [];
@@ -122,9 +137,13 @@ function sharedStore() {
   log.debug('Leaving sharedStore().');
   return {
     query: function (sql, params) {
-      const text = String(sql).replace(/\s+/g, ' ').trim();
+      const text = String(sql).replace(/^\s*\/\*.*?\*\//, '')
+        .replace(/\s+/g, ' ').trim();
       const answer = own(text, params || []);
-      return answer ? Promise.resolve(answer) : db.query(sql, params);
+      // The double reads a minted flush from a query config.
+      return answer ? Promise.resolve(answer) : db.query(
+        /^\/\* sts:minted-flush/.test(sql) ? { text: sql, values: params }
+          : sql, params);
     }
   };
 }
@@ -178,6 +197,15 @@ async function nodeMain() {
     return Promise.resolve(new Client());
   };
   require('./tools/store_double').install({ Pool: Pool, Client: Client });
+
+  // No synchronous reads over a connection of their own, as on MariaDB.
+  const postgres = require('../persistence/persistence_postgres');
+  const create = postgres.create;
+  postgres.create = function () {
+    const driver = create.apply(postgres, arguments);
+    delete driver.bridgeConnection;
+    return driver;
+  };
 
   require('../common/protocol_stack');
   await require('../common/service_state').start({});
@@ -398,7 +426,8 @@ async function drive(t, nodes, store, env) {
   log.debug('Entering drive().');
   // The second starts once the first has written its keys and its directory.
   for (const name of ['A', 'B']) {
-    nodes[name] = startNode(store, env);
+    nodes[name] = startNode(store,
+      Object.assign({}, env, { STS_CLUSTER_NODE_NAME: 'ain-' + name }));
     const ready = await nodes[name].heard();
     t.check(ready.ready === true && ready.minted === true,
             'node ' + name + ' runs over the shared store',
@@ -446,8 +475,11 @@ async function run(t) {
     STS_PERSISTENCE_MINTED: 'true', STS_KEYS_SOURCE: 'persisted',
     STS_KEYS_KEK_PROVIDER: 'file', STS_KEYS_KEK_FILE: kek,
     STS_SECRETS_ALLOW_LOCAL_SECRETS: 'true',
-    // Several processes answer one address: what they mint is shared.
-    STS_WORKERS_REQUEST_COUNT: '1', STS_WORKERS_DISPATCH: '*' });
+    // Everything whole in memory: the double answers no synchronous read.
+    LDAP_WORKER_DIRECTORY: 'memory', STS_AUTHN_SESSION_WINDOW: 'off',
+    // Several processes answer one address: what they mint is shared. No
+    // request here is on the path, so each node answers its own.
+    STS_WORKERS_REQUEST_COUNT: '1', STS_WORKERS_DISPATCH: '/not-a-path' });
   env[ROLE] = '1';
   const nodes = {};
   let timer = null;
