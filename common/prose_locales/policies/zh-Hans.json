@@ -1336,8 +1336,8 @@
     "text": "持有通行密钥者的账户恢复"
   },
   "passkey.FIELDS.recoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "开发模式下默认为 `any`，产品模式下默认为 `not-weaker`。不要求通行密钥的账户恢复方式——密码重置链接、激活链接、恢复代码、通过电子邮件发送的代码或链接——是否为持有通行密钥的人恢复访问权限。`any`：立即恢复。`not-weaker`：此后第一次不是通过通行密钥的登录不能访问任何应用；此人需注册一个符合此策略的通行密钥并用它登录。`operator-only`：同 not-weaker，并且拒绝自助方式（忘记密码表单、登录时的恢复代码或通过电子邮件发送的代码或链接）；只剩下管理员的重置链接、生成的密码或激活链接。保存时省略此项，则保留内置默认值。"
+    "en": "71d3ab34e55087d9",
+    "text": "开发模式下默认为 `any`，产品模式下默认为 `not-weaker`。不要求通行密钥的账户恢复方式——密码重置链接、激活链接、恢复代码、通过电子邮件发送的代码或链接——是否为持有通行密钥的人恢复访问权限。`any`：立即恢复。`not-weaker`：此后第一次不是通过通行密钥的登录不能访问任何应用；此人需注册一个符合此策略的通行密钥并用它登录。`operator-only`：同 not-weaker，并且拒绝自助方式（忘记密码表单、登录时的恢复代码或通过电子邮件发送的代码或链接）；只剩下管理员的重置链接、生成的密码或激活链接。保存时省略此项，则保留内置默认值。在此，PIV 卡与通行密钥同等对待。"
   },
   "passkey.FIELDS.attestationAlgorithms.label": {
     "en": "fe72fed238e39ede",
@@ -1472,8 +1472,8 @@
     "text": "默认开启：一个“使用通行密钥”步骤，其请求列出此人的所有通行密钥，浏览器提供当前可用的那一个。关闭时，拥有多个通行密钥的人会看到按名称列出的每个通行密钥的选项，请求只指明所选的那一个。"
   },
   "passkey.SCHEMA.attributes.stsPasskeyRecoveryAssurance.what": {
-    "en": "bdbb83ca7b2a2c48",
-    "text": "开发模式下默认为 `any`，产品模式下默认为 `not-weaker`。不要求通行密钥的账户恢复方式——密码重置链接、激活链接、恢复代码、通过电子邮件发送的代码或链接——是否为持有通行密钥的人恢复访问权限。`any`：立即恢复。`not-weaker`：此后第一次不是通过通行密钥的登录不能访问任何应用；此人需注册一个符合此策略的通行密钥并用它登录。`operator-only`：同 not-weaker，并且拒绝自助方式（忘记密码表单、登录时的恢复代码或通过电子邮件发送的代码或链接）；只剩下管理员的重置链接、生成的密码或激活链接。保存时省略此项，则保留内置默认值。"
+    "en": "71d3ab34e55087d9",
+    "text": "开发模式下默认为 `any`，产品模式下默认为 `not-weaker`。不要求通行密钥的账户恢复方式——密码重置链接、激活链接、恢复代码、通过电子邮件发送的代码或链接——是否为持有通行密钥的人恢复访问权限。`any`：立即恢复。`not-weaker`：此后第一次不是通过通行密钥的登录不能访问任何应用；此人需注册一个符合此策略的通行密钥并用它登录。`operator-only`：同 not-weaker，并且拒绝自助方式（忘记密码表单、登录时的恢复代码或通过电子邮件发送的代码或链接）；只剩下管理员的重置链接、生成的密码或激活链接。保存时省略此项，则保留内置默认值。在此，PIV 卡与通行密钥同等对待。"
   },
   "passkey.SCHEMA.attributes.stsPasskeyAttestationAlgorithms.what": {
     "en": "cb4ed83be3a69177",
@@ -1504,8 +1504,8 @@
     "text": "此配置文件的用途，留给下一个人看。"
   },
   "passkey.SCHEMA.personAttributes.stsRecoveryPending.what": {
-    "en": "bb82df307a8e5b9a",
-    "text": "一次恢复为这个持有通行密钥的人恢复了访问权限，此后还没有通行密钥让其登录：方式和时间，格式为 `<door> <ISO 8601 instant>`。只要通行密钥策略的 recoveryAssurance 为 not-weaker 或 operator-only，不是通过通行密钥的登录就不能访问任何应用。由本服务维护。"
+    "en": "390cdf5bfe62d4b1",
+    "text": "一次恢复为这个持有通行密钥的人恢复了访问权限，此后还没有通行密钥让其登录：方式和时间，格式为 `<door> <ISO 8601 instant>`。只要通行密钥策略的 recoveryAssurance 为 not-weaker 或 operator-only，不是通过通行密钥的登录就不能访问任何应用。由本服务维护。在此，PIV 卡与通行密钥同等对待。"
   },
   "passkey.SCHEMA.personAttributes.stsPasswordResetSource.what": {
     "en": "110d1231fc9be5f4",
@@ -1628,12 +1628,12 @@
     "text": "无论此人持有何种通行密钥，账户恢复都会立即恢复访问权限"
   },
   "passkey.sentences.recoveryNotWeaker": {
-    "en": "37557fd6d60301ce",
-    "text": "账户恢复之后，持有通行密钥的人在符合此策略的通行密钥让其登录之前不能访问任何应用"
+    "en": "8fd46912799a95d3",
+    "text": "账户恢复之后，持有通行密钥的人在符合此策略的通行密钥让其登录之前不能访问任何应用（PIV 卡与通行密钥同等对待）"
   },
   "passkey.sentences.recoveryOperatorOnly": {
-    "en": "1a8f0b4a3319a435",
-    "text": "持有通行密钥的人只能通过管理员恢复账户，之后在符合此策略的通行密钥让其登录之前不能访问任何应用"
+    "en": "bdc2253d91ed2897",
+    "text": "持有通行密钥的人只能通过管理员恢复账户，之后在符合此策略的通行密钥让其登录之前不能访问任何应用（PIV 卡与通行密钥同等对待）"
   },
   "passkey.sentences.registrationList": {
     "en": "fec8859790708542",

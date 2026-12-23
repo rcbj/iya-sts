@@ -14886,6 +14886,47 @@ this directory has to know beside it:
 * **X3**: `evidenceFor()` and `certificateAmr()` answer what recorded
   evidence says of a credential's key; PKINIT keeps its old inference while
   `hardwareTokens.hardwareClaims` is `inference` (the default).
+* **One device, one record, whoever made it (#3146, 2026-12-22).** The
+  maker of a FIDO attestation is its certificate's O= (`deviceVendor`,
+  `pki.attestationVendorName()`), recorded with the serial. Until then
+  nothing set it, so every maker's key but Yubico's was filed as
+  `aaguid:<aaguid>/<serial>` and its seed file's record was a second one,
+  which the lost act on the first left live. `sameDevice()` finds a record
+  of the same serial by `oneDevice()`: the same maker (`makerOf()`), or one
+  AAGUID and makers that do not contradict each other. **`makerOf()` drops
+  a legal form and nothing else** (the #3152 review): dropping
+  "Technologies" too made "Token Co" and "Token Technologies AG" one maker,
+  and one person's passkey joined another's token, where either could
+  report the other's lost. It only compares: a record keeps its key,
+  because keys are stored, answered and named in access policies.
+* **Two nodes and one token (#3146).** The writer is synchronous up through
+  `credentials.addKey()`, so it takes no claim. Two records of one device
+  are a normal state: `markLost()` acts on every record `siblingsOf()`
+  finds. Two writes of ONE record meet in the store's `mergeRow`
+  (`mergeRecord()`): credentials are a union less `removed`, which
+  `advance()` keeps on every write, so **a write that bypasses `advance()`
+  has its removals undone by the merge**. What neither writer projected is
+  marked `entrySync: pending` for the entries job.
+* **A lost record may carry a live credential (#3146, the #3152 review).**
+  One added at another node as the loss was reported is in the union and no
+  retirer ran on it; so is everything on it when a report stops half way.
+  `unsettled()` names them: on a lost record, with no row in `lost.retired`.
+  The entries job finishes such a loss after `LOSS_SETTLE_MS`, in the
+  report's own scope (`lost.reportedFor`); a second report retires them at
+  once, and tries again what failed. `STS-HWTOKEN-0006` is the answer only
+  when nothing is left to do. `mergeRecord()` unites `lost.retired` of one
+  report, or two nodes' outcomes would undo each other.
+* **A device registered again keeps what its loss did not retire, as evidence
+  of nothing (#3146).** `sinceLoss` on a credential names the loss the record
+  had come back from when it was added, and `owed()` is one that names
+  another. NEVER DECIDE THIS BY COMPARING TIMES: they are two nodes' clocks,
+  and a legitimate new key from the slower one would be retired. The job
+  retires an owed credential with no outcome; one that failed waits for the
+  next report. **The job never reports a loss**: it reads the row again and
+  acts only on the loss it saw (`how.finishing`, its instant). The first
+  version re-read a row registered again in between, took it for one not yet
+  reported, and retired the new holder's credentials. In the merge the later
+  life goes before `rev`, which counts within one life only.
 * **The store** is `hardware_tokens.register`, cell tier, on demand with an
   index by holder (`h:`) and by credential (`c:<kind>:<ref>`). No table, so
   no schema version or upgrade script; development does not keep it across
@@ -18698,6 +18739,33 @@ not refused, and the default stays.
   passkey registered at the step sends `credential-change` (create) where it
   is written, so the portal's Security activity shows both.
 * Codes `STS-AUTHN-0380` to `0383`. `tests/recovery_assurance.js` holds it.
+* **A PIV CARD IS COVERED AS A PASSKEY IS (#3149, 2026-12-22).** Until then
+  "covered" was `holdsPasskey()` alone, and a person whose strong sign-in was
+  a card recovered with a mailed link. The question every caller asks is now
+  `credentials.recoveryCovered()`: `holdsPasskey()` or `holdsSmartCard()` (a
+  valid certificate `PivAttestation.isSignInCard()` takes, or
+  `stsPivCardUuid` where `piv.externalIssuers` is set; unreadable
+  certificates count as held). **That rule must stay as wide as the TLS
+  door's `smartCardOf()`** (the #3154 review): `piv-auth` alone missed a card
+  attested under `smartcard-logon`, a default profile.
+  **`smartCardAnswersRecovery()` says which card completes one**, and the
+  trap it closes is that a recovered password can enrol a certificate over
+  EST, and `piv-auth` proves nothing about where the key is: the certificate
+  must be valid, and older than the recovery, issued by another person who is
+  an administrator, or attested hardware. One this realm did not enrol counts
+  only as `pivCard`, mapped by its card UUID: a `certSignIn.profiles` profile
+  may bind by a mail address, which the recovery itself proved. So **a pending recovery keeps its
+  FIRST instant**, or a second recovery would make a certificate enrolled
+  after the first look old. An activation link covers an enrolled card, not
+  an outside one, whose binding carries no date.
+* **A CARD BEFORE A SECOND FACTOR WAS FORGOTTEN (#3149).** Every finisher
+  names the factor that answered last, so `startSessionHere()` was told of a
+  one-time code and never of the card before it, which in product mode is
+  every card sign-in. The step carries `firstCredential` and
+  `answeredAfter()` puts it on the credential as `first`;
+  `certificateOf()` reads either. `pivCertificateUsed()` (#2009) had the same
+  fault: a re-issued card's predecessor was not revoked at first use. **A new
+  finisher of a step owes `answeredAfter()`.**
 * **A LOST SECURITY KEY (#1955 P1)** is the eighth source of a pending
   recovery, `lost-key`: the lost-key act writes it before it removes the
   person's last passkeys, `holdsPasskey()` keeps such a person covered while

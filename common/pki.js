@@ -2469,6 +2469,15 @@ async function buildRootNow(opts) {
                       '. Nothing was stored.'] }, 'STS-PKI-0005');
   }
   const row = serviceRow() || {};
+  // THE ROOT THIS BUILD REPLACES (#3102, the review of #3139), read HERE:
+  // inside the per-process queue and the cluster claim, after the row was
+  // read again, so it is the Root this build actually replaces. Read by the
+  // caller before `buildRoot()`, it was the Root of this worker's copy
+  // when the act began, and two overlapping acts (the second queued behind
+  // the first's build) or a copy behind the store named a Root two steps
+  // back; the front then ended the second answer's wait as superseded
+  // before the port moved to its Root.
+  const replaced = rootFingerprintOf(row.root);
   // **A ROOT CANNOT USEFULLY REVOKE ITSELF AND THIS DOES NOT PRETEND TO.**
   // The old Root is self-signed, so the only list that could carry it is the
   // one it signs — and a validator that does not already trust it will not
@@ -2494,7 +2503,7 @@ async function buildRootNow(opts) {
              : 'It is held in memory only — this service is in development ' +
                'mode, where key material is generated per start.'));
   log.debug('Leaving buildRoot().');
-  return { ok: true, root: describeTier(root) };
+  return { ok: true, root: describeTier(root), replaced: replaced };
 }
 
 /**
@@ -12951,6 +12960,7 @@ async function recertifyOrphanedSlots(scopeId, slots) {
   const id = String(scopeId);
   let done = 0;
   const failed = [];
+  let deferred = 0;
   for (let i = 0; i < (slots || []).length; i++) {
     const name = String(slots[i]);
     const row = rawRowFor(id) || {};
@@ -12999,10 +13009,24 @@ async function recertifyOrphanedSlots(scopeId, slots) {
       profile: (was.issuedAs && was.issuedAs.profile) || undefined,
       extensions: (was.issuedAs && was.issuedAs.extensions) || undefined,
       subject: (was.issuedAs && was.issuedAs.subject) || undefined,
-      holderSubject: was.holderSubject || undefined
+      holderSubject: was.holderSubject || undefined,
+      // NOT THE PROCESS BRANCH REBUILT HERE (#3102): a merge orphans a slot
+      // of the process row when another process's branch arrived over one
+      // this process wrote, and where this process still holds the Root that
+      // branch replaced, the branch does not chain to it. certify() would
+      // then rebuild the branch under the OLD Root, in a process that is not
+      // the one replacing it, and write it over the branch on its way — the
+      // race repairBranch: false closes for the listener (certify()'s block,
+      // 2026-09-13). The listener here never converged: it held the new Root
+      // with a branch it had built under the old one. So it waits, as
+      // certifyRegistered() does; the branch's arrival certifies the slot.
+      repairBranch: id !== PROCESS_SCOPE
     });
     if (made.ok) {
       done += 1;
+    } else if (made.deferred) {
+      // Not a failure: certify() has said why at info.
+      deferred += 1;
     } else {
       failed.push(name + ': ' + made.errors.join(' '));
     }
@@ -13017,8 +13041,10 @@ async function recertifyOrphanedSlots(scopeId, slots) {
              '" that a merge left under an Issuing CA it no longer holds ' +
              'were certified again from the live one.');
   }
-  log.debug('Leaving recertifyOrphanedSlots(). ' + done + ' re-minted.');
-  return { ok: !failed.length, recertified: done, failed: failed };
+  log.debug('Leaving recertifyOrphanedSlots(). ' + done + ' re-minted, ' +
+            deferred + ' waiting for the branch.');
+  return { ok: !failed.length, recertified: done, failed: failed,
+           deferred: deferred };
 }
 
 keystore.onOrphanedCertificates(function (scopeId, slots) {
@@ -16893,6 +16919,38 @@ function attestationDeviceSerial(der) {
   return null;
 }
 
+// WHO MADE THE AUTHENTICATOR (#3146): the subject's organizationName, which
+// WebAuthn Level 3 section 8.2.1 requires of a packed attestation
+// certificate as the "Legal name of the Authenticator vendor". A serial is
+// unique per maker only, so the hardware token register needs both. The
+// caller believes it only once the attestation is trusted, as it does the
+// serial.
+/**
+ * Reads the authenticator maker's name from an attestation certificate.
+ *
+ * @param der - the certificate's DER
+ * @returns the subject's organizationName, or '' when there is none
+ */
+function attestationVendorName(der) {
+  log.debug("Entering attestationVendorName().");
+  try {
+    const cert = pkijs.Certificate.fromBER(
+      new Uint8Array(Buffer.from(der || [])));
+    const named = (cert.subject.typesAndValues || []).filter(function (tv) {
+      return tv.type === '2.5.4.10';
+    })[0];
+    const out = named
+      ? String(named.value.valueBlock.value || '').trim().slice(0, 128) : '';
+    log.debug("Leaving attestationVendorName().");
+    return out;
+  } catch (e) {
+    log.debug("Caught in attestationVendorName(): " +
+              ((e && e.message) || e));
+    log.debug("Leaving attestationVendorName(). Not a certificate.");
+    return '';
+  }
+}
+
 // An attestation certificate's key identifier as the FIDO Metadata Service
 // lists it (`attestationCertificateKeyIdentifiers`, FIDO Metadata Statement
 // section 4): the hex SHA-1 of the subjectPublicKey BIT STRING's value,
@@ -19547,14 +19605,59 @@ config.addWriteRule(sshUserCaLaneWriteRule);
 // process holds until its listener chains to the new Root. Nothing else
 // calls it: an act that moves the Root and leaves the branches (import-ca,
 // `ensureRoot()`) has no new listener chain coming.
+//
+// **AND WHICH ROOT IT REPLACED (#3102's fourth review).** The front process
+// tells a later act's Root from the one this act replaced; the Root it held
+// when its own wait began is not that one when another act's Root reached it
+// first (two build-roots back to back on two workers), and the wait then
+// ran its whole budget and warned STS-WORKER-0060 for nothing.
 /**
  * Says, in the answering request's context, that its act replaced the
  * service Root and rebuilt the process branch under it.
+ *
+ * @param replacedRoot - the SHA-256 fingerprint of the Root the act
+ *   replaced (`buildRoot()`'s `replaced`, read under its claim), or ''
+ *   when unknown
  */
-function listenerRootReplaced() {
+function listenerRootReplaced(replacedRoot) {
   log.debug('Entering listenerRootReplaced().');
-  keystore.listenerRootReplaced();
+  keystore.listenerRootReplaced(replacedRoot || '');
   log.debug('Leaving listenerRootReplaced().');
+}
+
+/**
+ * The SHA-256 fingerprint of the service Root this process holds, as node
+ * spells it, or '' when it holds none (or one that will not parse).
+ *
+ * @returns the fingerprint
+ */
+function serviceRootFingerprint() {
+  log.debug('Entering serviceRootFingerprint().');
+  log.debug('Leaving serviceRootFingerprint().');
+  return rootFingerprintOf(serviceRoot());
+}
+
+/**
+ * The SHA-256 fingerprint of a Root tier, as node spells it, or ''.
+ *
+ * @param root - a Root tier (`{ certificatePem }`), or nothing
+ * @returns the fingerprint
+ */
+function rootFingerprintOf(root) {
+  log.debug('Entering rootFingerprintOf().');
+  let fingerprint = '';
+  try {
+    if (root && root.certificatePem) {
+      fingerprint = String(stsCrypto.parseCertificate(root.certificatePem)
+        .fingerprint256 || '');
+    }
+  } catch (e) {
+    // No Root, or one that will not parse: nothing to name.
+    log.debug('Caught in rootFingerprintOf(): ' + ((e && e.message) || e));
+    fingerprint = '';
+  }
+  log.debug('Leaving rootFingerprintOf().');
+  return fingerprint;
 }
 
 module.exports = {
@@ -19591,6 +19694,7 @@ module.exports = {
   // --- WebAuthn attestation certificates (#105) ---
   attestationCertificateFacts: attestationCertificateFacts,
   attestationDeviceSerial: attestationDeviceSerial,
+  attestationVendorName: attestationVendorName,
   certificateSerialHex: certificateSerialHex,
   attestationKeyIdentifier: attestationKeyIdentifier,
   attestationSignatureAlgorithm: attestationSignatureAlgorithm,
@@ -19656,6 +19760,7 @@ module.exports = {
   useCasesFor: useCasesFor,
   scopeKindOf: scopeKindOf,
   serviceRoot: serviceRoot,
+  serviceRootFingerprint: serviceRootFingerprint,
   // The service row as held, as `rawRowFor()` answers a scope's — for the
   // register of CA keys in the HSM (#2354) and its test.
   serviceRow: serviceRow,

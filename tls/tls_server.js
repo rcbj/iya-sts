@@ -7171,6 +7171,7 @@ function startCertificateSessionIn(req, res, mode, revocation, gated) {
                                                     '') },
                                      card.smartCard ? { smartCard: true }
                                                     : {},
+                                     card.pivCard ? { pivCard: true } : {},
                                      card.cardAuth ? { cardAuth: true }
                                                    : {}) });
   } catch (e) {
@@ -7245,7 +7246,8 @@ function startCertificateSessionIn(req, res, mode, revocation, gated) {
 // PIV slot profile (`piv_attestation.enrolledPivOf()`); it is an outside PIV
 // or CAC card mapped by its card UUID (the identity's `pivCard`, #1955 D8);
 // or it is covered by a `certSignIn.profiles` profile marked `smartCard`
-// (#2012). `cardAuth` is the PIV card authentication key, slot 9e. Asked by
+// (#2012). `cardAuth` is the PIV card authentication key, slot 9e, and
+// `pivCard` the outside card, which may complete a recovery (#3149). Asked by
 // both sign-in doors, which put the answer on the session's credential for
 // the authentication policy's `smartCard` row.
 function smartCardOf(cert, gated, amr) {
@@ -7265,7 +7267,9 @@ function smartCardOf(cert, gated, amr) {
     !!(gated && gated.accepted && (gated.pivCard === true ||
                                    gated.smartCard === true));
   const out = { smartCard: smartCard,
-                cardAuth: !!(enrolled && enrolled.cardAuth) };
+                cardAuth: !!(enrolled && enrolled.cardAuth),
+                pivCard: !!(gated && gated.accepted &&
+                            gated.pivCard === true) };
   log.debug('Leaving smartCardOf(). ' + JSON.stringify(out));
   return out;
 }
@@ -7564,6 +7568,7 @@ function screenCertificateHolder(req) {
       ok: true,
       username: peer.username,
       smartCard: card.smartCard,
+      pivCard: card.pivCard,
       cardAuth: card.cardAuth,
       credentialId: String(peer.cert.fingerprint256 || ''),
       // Its serial, which the hardware token register files it by (#1955).
@@ -9520,6 +9525,9 @@ module.exports = {
   // How a verified ticket is let go (#3105), for the test that one commit
   // releases every socket of a turn (the review of #3106).
   releaseTicket: releaseTicket,
+  // What a certificate sign-in puts on the session's credential (#3149).
+  smartCardOf: smartCardOf,
+  certificateAmrOf: certificateAmrOf,
   // The RFC 4514 form of a subject. It now LIVES in common/helpers.js and is
   // re-exported here so that scim_auth.js and spiffe_auth.js — which require
   // this module for it and have done since before it moved — go on getting the

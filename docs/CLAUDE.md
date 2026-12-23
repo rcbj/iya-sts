@@ -34,9 +34,18 @@ the versions.
   names a release (`## 1.2.0`, "since 1.1.0", an upgrade) it keeps the
   number. `v1.0.0/` keeps its name: 1.0 has no line of its own.
 * **`v1.2.x/` IS THE 1.2.x LINE**, the first LTS line: a snapshot of
-  this folder at the `v1.2.0` tag, taken when develop moved on to 1.3.0.
-  It is frozen as `v1.1.x/` is (below), and its sidebar is
-  `_data/navigation/v1-2-x.yml` from the same tag. Whether its overview
+  this folder at the `v1.2.0` tag, taken when develop moved on to 1.3.0,
+  and its sidebar is `_data/navigation/v1-2-x.yml` from the same tag.
+  **It is NOT frozen: it is kept IDENTICAL on develop and on the `1.2.x`
+  branch** (rcbj, 2026-12-22), because 1.2.x is still patched and its
+  pages change with it. A change to a page in it is made in both, in the
+  same PR pair as the fix it documents: the 1.2.x port carries it on
+  `1.2.x`, and the develop change carries it here as well as in `v1.3.x/`.
+  `git diff origin/1.2.x origin/develop -- docs/v1.2.x` is empty when
+  nothing is in flight. On the `1.2.x` branch this is the latest folder,
+  so its generators write into it there; on develop they write into
+  `v1.3.x/` only, and a generated page here (`error-codes.md`, the OpenAPI
+  pages) is copied from the `1.2.x` branch's. Whether its overview
   and sidebar follow the latest's layout, as 1.1.x's do, is not decided:
   `tests/docs_layout.js` holds 1.1.x only.
 * **`v1.1.x/` IS THE 1.1.x LINE**: a snapshot of this folder at the

@@ -570,9 +570,11 @@ const VOCABULARY = Object.freeze({
   // session no recovery door led to), WHERE the question is asked (`door`,
   // before anything is written; `session`, at the start of a session), and
   // the kind of CREDENTIAL that answered at a session (`password`,
-  // `webauthn`, `backup-code`, ...). Booleans: whether the door is
+  // `webauthn`, `backup-code`, `smart-card` for a PIV card that may complete
+  // a recovery (#3149), ...). Booleans: whether the door is
   // SELF-SERVICE (the person's own, rather than an operator's), whether the
-  // person holds a passkey the recovery would replace (COVERED), and
+  // person holds a passkey or a PIV card the recovery would replace
+  // (COVERED), and
   // whether a recovery is PENDING on their entry (a door was spent and no
   // passkey has signed them in since).
   PASSKEY_RECOVERY_DOOR: 'urn:sts:xacml:passkey:recovery-door',

@@ -601,10 +601,11 @@ const SENTENCES: Readonly<Record<string, string>> = Object.freeze({
     'passkey the person holds',
   recoveryNotWeaker: 'after an account recovery, a person who holds a ' +
     'passkey reaches no application until a passkey satisfying this ' +
-    'policy has signed them in',
+    'policy has signed them in (a PIV card counts as a passkey)',
   recoveryOperatorOnly: 'a person who holds a passkey recovers their ' +
     'account only through an administrator, and then reaches no ' +
-    'application until a passkey satisfying this policy has signed them in',
+    'application until a passkey satisfying this policy has signed them in ' +
+    '(a PIV card counts as a passkey)',
   // #940: said only where the profile sets a registration row of its own.
   registrationList: 'a passkey registration offers {{algorithms}}, in that ' +
     'order, in place of the realm\'s list',
