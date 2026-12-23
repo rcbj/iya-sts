@@ -1082,6 +1082,7 @@ impl Stack {
             threads.crypto.clone(),
         );
         let watch = crate::policy_watch::PolicyWatch::new();
+        lifecycle.forgotten_by(&watch);
         let policies = Arc::new(crate::family_kerberos::policy::Policies::new(
             Arc::new(crate::family_kerberos::policy::World {
                 watch: watch.clone(),

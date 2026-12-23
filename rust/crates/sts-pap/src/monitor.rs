@@ -81,6 +81,7 @@ pub struct Facts<'a> {
 
 /// The counters, by realm and asker.
 pub struct Monitor {
+    // realm: forgotten with it.
     counters: Mutex<HashMap<String, HashMap<String, Counted>>>,
     since: String,
 }

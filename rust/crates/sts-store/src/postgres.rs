@@ -1194,7 +1194,7 @@ impl Driver for PostgresDriver {
         &'a self,
         realm: &'a str,
         asked: &'a crate::driver::UsedAsked,
-    ) -> StoreFuture<'a, Option<crate::driver::UsedPage>> {
+    ) -> StoreFuture<'a, crate::driver::UsedPage> {
         Box::pin(async move {
             let client = self.client().await?;
             const MATCHING: &str = "FROM sts_used_assertions WHERE realm = \
@@ -1249,11 +1249,11 @@ impl Driver for PostgresDriver {
                 let key: String = r.get("key");
                 used_row_of(realm, &key, r)
             });
-            Ok(Some(crate::driver::UsedPage {
+            Ok(crate::driver::UsedPage {
                 rows: rows.collect(),
                 total,
                 live,
-            }))
+            })
         })
     }
 

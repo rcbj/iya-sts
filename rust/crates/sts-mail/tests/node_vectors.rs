@@ -1347,3 +1347,34 @@ async fn a_message_is_not_sent_from_inside_a_unit() {
     assert_eq!(w.mail.attempt("default", &id).await, "captured");
     assert_eq!(w.handed.lock().unwrap().len(), 1);
 }
+
+/// A channel that was never told who it is ([`Mail::shared`]) sends nothing
+/// after a commit, and says nothing of it: the row is what is promised, and
+/// the sweep of `mail.deliver` sends it.
+#[tokio::test]
+async fn what_nobody_sends_after_the_commit_the_sweep_does() {
+    let w = world(&serde_json::json!({
+        "t0": 1_766_000_000_000_i64,
+        "keys": { "rsa": { "privateKeyPem": "" } },
+        "entries": { "ann": { "mail": ["ann@example.com"],
+            "stsMailVerified": ["ann@example.com"], "cn": ["ann"] } },
+        "groups": {},
+        "realm": { "id": "default", "name": "Default",
+                   "domain": "example.com", "prefix": "" },
+        "retry": { "dead": { "holder": "test" } },
+    }));
+    w.ids.lock().unwrap().push_back("message-1".into());
+    w.resolver.0.lock().unwrap().push(serde_json::json!({
+        "given": {}, "langs": ["en"], "made": {}
+    }));
+    let sent = w.mail.send(&SendRequest::from_json(&serde_json::json!({
+        "username": "ann", "template": "test-message"
+    })));
+    assert_eq!(sent.queued.len(), 1, "{:?}", sent.to_json());
+    w.mail.send_after_commit(sent.queued.clone());
+    tokio::task::yield_now().await;
+    assert_eq!(w.handed.lock().unwrap().len(), 0);
+    let swept = w.mail.sweep().await;
+    assert_eq!(swept["attempted"], 1, "{swept}");
+    assert_eq!(w.handed.lock().unwrap().len(), 1);
+}

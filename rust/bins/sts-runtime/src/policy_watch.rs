@@ -131,6 +131,12 @@ impl PolicyWatch {
     }
 }
 
+impl sts_core::realm_lifecycle::ForgetsRealm for PolicyWatch {
+    fn forget_realm(&self, realm: &str) {
+        self.monitor.forget(realm);
+    }
+}
+
 /// The families' copy of the directory, and what the nodes share.
 struct Shared {
     door: Arc<Door>,

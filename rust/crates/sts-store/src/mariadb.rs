@@ -2346,7 +2346,7 @@ impl Driver for MariadbDriver {
         &'a self,
         realm: &'a str,
         asked: &'a crate::driver::UsedAsked,
-    ) -> StoreFuture<'a, Option<crate::driver::UsedPage>> {
+    ) -> StoreFuture<'a, crate::driver::UsedPage> {
         Box::pin(async move {
             let mut conn = self.conn().await?;
             const MATCHING: &str = "FROM sts_used_assertions WHERE realm = ? \
@@ -2385,11 +2385,11 @@ impl Driver for MariadbDriver {
                 let key: String = r.get("key").unwrap_or_default();
                 used_row_of(realm, &key, r)
             });
-            Ok(Some(crate::driver::UsedPage {
+            Ok(crate::driver::UsedPage {
                 rows: rows.collect(),
                 total: total.unwrap_or(0),
                 live,
-            }))
+            })
         })
     }
 

@@ -225,11 +225,16 @@ pub trait Driver: Send + Sync {
     /// keys; `None` where the store holds no such dataset.
     fn risk_models<'a>(
         &'a self,
-        _dataset: &'a str,
+        dataset: &'a str,
         _kind: &'a str,
         _keys: &'a [String],
     ) -> StoreFuture<'a, Option<RiskModels>> {
-        Box::pin(async { Ok(None) })
+        Box::pin(async move {
+            Err(StoreError::new(format!(
+                "the {} store does not say what it holds of {dataset}",
+                self.name()
+            )))
+        })
     }
     fn load_directory(&self) -> StoreFuture<'_, Option<Directory>>;
     /// The realm registry's rows; the default realm is never one.
@@ -270,8 +275,8 @@ pub trait Driver: Send + Sync {
     /// Hands the store what this process knows of the realms' rows, so
     /// that nothing is stored for a realm that is gone
     /// ([`crate::realm_rows`]). A store one process writes has nothing to
-    /// ask.
-    fn follow_realms(&self, _of: crate::realm_rows::RealmsOf) {}
+    /// ask, and says so itself: this has no answer an error could be.
+    fn follow_realms(&self, of: crate::realm_rows::RealmsOf);
 
     /// Every key row (`sts_keys`): `(realm, material)`. A store that keeps
     /// no keys answers none.
@@ -520,14 +525,19 @@ pub trait Driver: Send + Sync {
         Box::pin(async { Ok(None) })
     }
     /// `listUsedAssertions(realm, opts)`: a page of a realm's live rows, the
-    /// newest first, how many match and how many there are; `None` where
-    /// this store holds no such table.
+    /// newest first, how many match and how many there are. A store without
+    /// the table fails: an empty page would say that none was used.
     fn list_used_assertions<'a>(
         &'a self,
         _realm: &'a str,
         _asked: &'a UsedAsked,
-    ) -> StoreFuture<'a, Option<UsedPage>> {
-        Box::pin(async { Ok(None) })
+    ) -> StoreFuture<'a, UsedPage> {
+        Box::pin(async move {
+            Err(StoreError::new(format!(
+                "the {} store holds no used assertions",
+                self.name()
+            )))
+        })
     }
     /// `purgeUsedAssertions(now)`: the expired rows swept.
     fn purge_used_assertions(&self, _now_ms: i64) -> StoreFuture<'_, u64> {
