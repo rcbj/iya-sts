@@ -412,6 +412,8 @@ pub struct Shared {
     /// through it (`federation.signalBlocks`): that family's store, which
     /// federation reads. Unset until the family declares it.
     pub partner_blocks: OnceLock<RealmMap<Json>>,
+    /// What the AuthZEN access requests keep.
+    pub(crate) access_requests: Arc<crate::family_authzen::Stores>,
     /// What is being changed at another party, and how it is undone.
     pub(crate) intents: crate::remote_intents::RemoteIntents,
     /// A partner's Shared Signals, for its relationship's page and acts.
@@ -466,8 +468,11 @@ impl Shared {
             engines.clone(),
         );
         let intents = crate::remote_intents::RemoteIntents::declare(&deps);
+        let access_requests =
+            Arc::new(crate::family_authzen::Stores::declare(&deps));
         let shared = Arc::new(Shared {
             intents,
+            access_requests,
             partner_signals: OnceLock::new(),
             deps,
             door,

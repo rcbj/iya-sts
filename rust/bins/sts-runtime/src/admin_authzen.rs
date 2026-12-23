@@ -22,7 +22,7 @@ use sts_core::errors::{codes, known, ErrorCode};
 use sts_core::realm;
 use sts_core::settings::Settings;
 use sts_directory::{Attributes, Directory, Entry, EntryExt};
-use sts_mgmt_api::families::Asked as AdminAsked;
+use sts_mgmt_api::families::{Asked as AdminAsked, FamilyPorts as _};
 use sts_mgmt_api::setup::{Answered, Setup};
 use sts_oauth::delegation_policy::values_of;
 use sts_registers::applications::{ApplicationRegistry, Marked};
@@ -114,7 +114,7 @@ pub(crate) fn by_dn(apps: &ApplicationRegistry) -> HashMap<String, String> {
 }
 
 /// `members(group)`: what a group lists, by DN.
-fn listed(tree: &Directory, r: usize, group: &str) -> Vec<String> {
+pub(crate) fn listed(tree: &Directory, r: usize, group: &str) -> Vec<String> {
     if group.is_empty() {
         return Vec::new();
     }
@@ -128,7 +128,11 @@ fn listed(tree: &Directory, r: usize, group: &str) -> Vec<String> {
     is_kept(members.into_iter().flatten().map(name).collect())
 }
 
-fn person(tree: &Directory, r: usize, entry: &Entry) -> Option<Located> {
+pub(crate) fn person(
+    tree: &Directory,
+    r: usize,
+    entry: &Entry,
+) -> Option<Located> {
     let name = entry
         .first("uid")
         .or_else(|| entry.first("cn"))
@@ -186,13 +190,13 @@ impl Members {
 
 /// One caller, as the tab draws it (`callerOf()`).
 #[derive(Debug, Clone)]
-struct CallerRow {
-    dn: String,
-    name: String,
-    kind: &'static str,
+pub(crate) struct CallerRow {
+    pub dn: String,
+    pub name: String,
+    pub kind: &'static str,
     applications: Vec<String>,
-    callbacks: Vec<String>,
-    callback_configs: Vec<String>,
+    pub callbacks: Vec<String>,
+    pub callback_configs: Vec<String>,
     is_member: bool,
 }
 
@@ -254,30 +258,49 @@ impl Callers {
 
     // `callerOf()`.
     fn caller_of(&self, key: &str, members: &[String]) -> Option<CallerRow> {
+        let mut one = Callers::registered(&self.dir, &self.apps, key)?;
+        let is_application = one.kind == "application";
+        let name = if is_application {
+            ""
+        } else {
+            one.name.as_str()
+        };
+        one.is_member =
+            !one.dn.is_empty() && Callers::holds(members, &one.dn, name);
+        Some(one)
+    }
+
+    /// `callerOf()` for who asks nothing of the group: an application by its
+    /// identifier or its entry's DN, or a person by any name.
+    #[tracing::instrument(level = "debug", skip(dir, apps))]
+    pub(crate) fn registered(
+        dir: &LiveDir,
+        apps: &ApplicationRegistry,
+        key: &str,
+    ) -> Option<CallerRow> {
         let wanted = key.trim();
         if wanted.is_empty() {
             return None;
         }
-        let entry = self.apps.get(wanted).or_else(|| {
-            let named = by_dn(&self.apps);
-            let identifier = named.get(&wanted.to_lowercase())?;
-            self.apps.get(identifier)
+        let entry = apps.get(wanted).or_else(|| {
+            let named = by_dn(apps);
+            apps.get(named.get(&wanted.to_lowercase())?)
         });
         if let Some(entry) = entry {
             let field =
                 |name: &str| is_kept(values_of(entry["fields"].get(name)));
-            let dn = text(&entry["dn"]);
             return Some(CallerRow {
+                dn: text(&entry["dn"]),
                 name: text(&entry["identifier"]),
                 kind: "application",
                 applications: field(APPLICATION_SCOPE),
                 callbacks: field(APPLICATION_CALLBACK),
                 callback_configs: field(APPLICATION_CALLBACK_CONFIG),
-                is_member: !dn.is_empty() && Callers::holds(members, &dn, ""),
-                dn,
+                is_member: false,
             });
         }
-        let one = self.read(|tree, r| {
+        let one = dir.with(|tree| {
+            let r = LiveDir::realm_index(tree, &realm::current_id())?;
             tree.locate(r, wanted)
                 .and_then(|entry| person(tree, r, entry))
         })?;
@@ -285,7 +308,7 @@ impl Callers {
             applications: one.values(PERSON_SCOPE),
             callbacks: one.values(PERSON_CALLBACK),
             callback_configs: Vec::new(),
-            is_member: Callers::holds(members, &one.dn, &one.name),
+            is_member: false,
             dn: one.dn,
             name: one.name,
             kind: one.kind,
@@ -687,9 +710,25 @@ fn with_key(row: &Row) -> Json {
 pub(crate) struct ConsoleAuthzen {
     pub callers: Arc<Callers>,
     pub watch: Arc<PolicyWatch>,
+    /// Where the access requests are.
+    pub families: Arc<crate::admin_families::AdminFamilies>,
 }
 
 impl ConsoleAuthzen {
+    // The access requests are the AuthZEN family's, which holds them.
+    fn access_requests(&self, asked: &AdminAsked<'_>) -> Json {
+        let of = AdminAsked {
+            family: crate::family_authzen::REQUESTS,
+            action: "",
+            ..*asked
+        };
+        let answered = self.families.answer(&of).map(|one| one.body);
+        answered.unwrap_or_else(|| {
+            json!({ "enabled": false, "rows": [],
+                    "maxCallbacks": MAX_CALLBACKS })
+        })
+    }
+
     /// One operation; `None` for one that is not here.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn answer(
@@ -702,7 +741,7 @@ impl ConsoleAuthzen {
             let caller = text_of(asked.query, "caller");
             return Some(Answered {
                 status: 200,
-                body: self.view(setup, caller.trim()),
+                body: self.view(asked, setup, caller.trim()),
                 code: None,
             });
         }
@@ -745,7 +784,12 @@ impl ConsoleAuthzen {
     }
 
     // `view()`.
-    fn view(&self, setup: &Setup<'_>, asked: &str) -> Json {
+    fn view(
+        &self,
+        from: &AdminAsked<'_>,
+        setup: &Setup<'_>,
+        asked: &str,
+    ) -> Json {
         let settings = &self.callers.settings;
         let is_on = |key: &str| settings.value_of(key).as_bool();
         let object = self.callers.apps.get(API_OBJECT);
@@ -810,10 +854,7 @@ impl ConsoleAuthzen {
             "callers": shown,
             "callersTotal": members.len(),
             "looked": looked,
-            // The Access Request and Approval Profile is not in this
-            // runtime, whatever `authzen.accessRequests` says.
-            "accessRequests": { "enabled": false, "rows": [],
-                                "maxCallbacks": MAX_CALLBACKS },
+            "accessRequests": self.access_requests(from),
         })
     }
 

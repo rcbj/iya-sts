@@ -10,15 +10,19 @@
 //! **A REQUEST RUNS ON THE BLOCKING POOL**, over the families' one copy of
 //! the directory, and writes nothing there.
 //!
-//! NOT HERE: the Access Request and Approval Profile, whose doors
-//! (`/access/v1/requests`, its schema and its catalogs) are not routed and
-//! which the configuration document does not name.
+//! The Access Request and Approval Profile, whose doors are under
+//! `/access/v1/access-requests`, is in [`requests`].
 
 mod admission;
 mod edge;
+mod requests;
 mod world;
 
 pub(crate) use edge::Edge;
+pub(crate) use requests::{
+    admin::FAMILY as REQUESTS, Act, Finished, FormRefused, FormSent, Requests,
+    Stores,
+};
 pub(crate) use world::fga_state;
 
 use std::sync::Arc;
@@ -27,6 +31,7 @@ use axum::extract::Request as HttpRequest;
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 use serde_json::{json, Map, Value as Json};
+use sts_authzen::access_request::{CATALOGS_PATH, REQUESTS_PATH, SCHEMA_PATH};
 use sts_authzen::caller::{Door, API_OBJECT};
 use sts_authzen::map::SUPPORTED_OBLIGATION_TYPES;
 use sts_authzen::model::{self, Refusal};
@@ -35,9 +40,12 @@ use sts_authzen::service::{
     self, Evaluator, EVALUATIONS_PATH, EVALUATION_PATH, METADATA_PATH,
     SEARCH_PATH,
 };
+use sts_cluster::schedule::JobSpec;
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_core::realm;
+use sts_mgmt_api::families::Asked;
+use sts_mgmt_api::setup::Answered;
 use sts_pap::peps::acts::PepAdmin;
 use tokio::runtime::Handle;
 
@@ -190,6 +198,17 @@ impl Authzen {
         Ok(())
     }
 
+    // `isJsonType()`.
+    fn is_json(&self, sent: &Arrived) -> Result<(), ()> {
+        let kind = sent.header("content-type").split(';').next();
+        let is_one = kind.unwrap_or("").trim();
+        if is_one.eq_ignore_ascii_case("application/json") {
+            Ok(())
+        } else {
+            Err(())
+        }
+    }
+
     /// One question, from a caller who may ask it.
     fn ask(
         &self,
@@ -199,17 +218,16 @@ impl Authzen {
     ) -> Told {
         let caller = self.authenticate(rt, sent)?;
         self.may_ask(sent, &caller)?;
-        let kind = sent.header("content-type").split(';').next();
-        let kind = kind.unwrap_or("").trim();
-        if !kind.eq_ignore_ascii_case("application/json") {
-            return Err(refuse(
+        self.is_json(sent).map_err(|()| {
+            refuse(
                 415,
                 codes::STS_AUTHZEN_0117,
                 "The request must carry Content-Type: application/json \
                  (AuthZEN 1.0 section 10.1).",
-            ));
-        }
-        let evaluator = Evaluator::new(self, &caller, &sent.base);
+            )
+        })?;
+        let evaluator = Evaluator::new(self, &caller, &sent.base)
+            .speaking(sent.header("accept-language"));
         let said = answer(&evaluator, request_id(sent));
         said.map(|body| made(200, body.to_string()))
             .map_err(|refusal| refused(&refusal))
@@ -299,6 +317,7 @@ impl Authzen {
         if self.is_on("authzen.tokenExchange") {
             put("capabilities", json!([sts_authzen::exchange::CAPABILITY]));
         }
+        self.advertise(&mut out, base);
         out
     }
 
@@ -370,6 +389,19 @@ impl Family for Authzen {
         "authzen-doors"
     }
 
+    fn jobs(self: Arc<Self>) -> Vec<JobSpec> {
+        vec![requests::job(&self.shared)]
+    }
+
+    fn administers(&self, name: &str) -> bool {
+        name == REQUESTS
+    }
+
+    fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
+        self.shared.door.refresh();
+        self.requests().administered(asked)
+    }
+
     fn routes(self: Arc<Self>) -> axum::Router {
         use axum::routing::{get, post, MethodRouter};
         type Work = fn(&Authzen, &Handle, &Arrived) -> Told;
@@ -393,6 +425,46 @@ impl Family for Authzen {
             let path = format!("{SEARCH_PATH}{}", kind.name());
             out = out.route(&path, only(post(door)));
         }
+        type Under = fn(&Authzen, &Handle, &Arrived, &str) -> Told;
+        // What is asked about one task, or one evaluation's denial.
+        let about = |work: Under| {
+            let me = me.clone();
+            move |axum::extract::Path(id): axum::extract::Path<String>,
+                  request: HttpRequest| {
+                me.clone()
+                    .serve(request, move |me, rt, sent| work(me, rt, sent, &id))
+            }
+        };
+        let cancel = about(Authzen::cancel_request);
+        out = out
+            .route(REQUESTS_PATH, only(post(at(Authzen::submit_request))))
+            .route(SCHEMA_PATH, only(get(at(Authzen::request_schema))))
+            .route(
+                &format!("{CATALOGS_PATH}/{{id}}"),
+                only(get(about(|me, rt, sent, id| {
+                    me.request_catalog(rt, sent, id, None)
+                }))),
+            )
+            .route(
+                &format!("{CATALOGS_PATH}/{{id}}/entitlements"),
+                only(get(about(|me, rt, sent, id| {
+                    me.request_catalog(rt, sent, id, Some(false))
+                }))),
+            )
+            .route(
+                &format!("{CATALOGS_PATH}/{{id}}/entitlement-scopes"),
+                only(get(about(|me, rt, sent, id| {
+                    me.request_catalog(rt, sent, id, Some(true))
+                }))),
+            )
+            .route(
+                &format!("{REQUESTS_PATH}/{{id}}"),
+                only(get(about(Authzen::request_status))),
+            )
+            .route(
+                &format!("{REQUESTS_PATH}/{{id}}/cancel"),
+                only(post(cancel.clone()).delete(cancel)),
+            );
         let me = self.clone();
         let named =
             move |axum::extract::Path(rest): axum::extract::Path<String>,

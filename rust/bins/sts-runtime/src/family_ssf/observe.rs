@@ -26,7 +26,9 @@ use sts_oauth::grant_signals::EndedGrant;
 use sts_registers::applications::record::values_of;
 use sts_ssf::application_sessions;
 use sts_ssf::caep::{self, Principal, SessionDue, SessionNotice};
-use sts_ssf::events::{validate_event, CAEP_PREFIX, RISC_PREFIX};
+use sts_ssf::events::{
+    generate, validate_event, CAEP_PREFIX, RISC_PREFIX, STS_PREFIX,
+};
 use sts_ssf::ports::{Clock, People as _, Random as _};
 use sts_ssf::register::{self, Payload, Reasons, StoreError};
 use sts_ssf::risc::{
@@ -44,6 +46,7 @@ use tokio::runtime::Handle;
 use super::here::Here;
 use super::stores::Object;
 use super::Ssf;
+use crate::family_authzen::Finished;
 use crate::family_gnap::signals::ProtocolEvent;
 
 /// What an event came to.
@@ -1055,6 +1058,70 @@ fn of_gnap(ssf: &Weak<Ssf>, runtime: &Handle, said: ProtocolEvent) {
             }
         },
     );
+}
+
+impl Ssf {
+    /// `accessRequestFinished()`: an access request that ended, to the
+    /// streams its application owns and takes the event on.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) async fn access_request_finished(&self, said: Finished) {
+        let here = self.here("http");
+        if !here.on("ssf.enabled") {
+            return;
+        }
+        let me = here.clone();
+        let sent = here.apart(move |rt| me.request_finished(rt, &said)).await;
+        if let Some(Err(e)) = sent {
+            tracing::error!(
+                "{}ssf: access-request-finished could not be sent: {e}",
+                tag(codes::STS_SSF_0169)
+            );
+        }
+    }
+}
+
+impl Here {
+    fn request_finished(
+        &self,
+        rt: &Handle,
+        said: &Finished,
+    ) -> Result<(), StoreError> {
+        let uri = format!("{STS_PREFIX}access-request-finished");
+        let values = json!({ "task_id": said.task, "status": said.status,
+                             "status_endpoint": said.status_endpoint,
+                             "event_timestamp": said.at_s });
+        let payload = Payload {
+            body: generate(self.world(), &uri, &values),
+            common: None,
+            opt_move_counted: false,
+        };
+        let mut to = Vec::new();
+        for record in self.takers_of(&uri)? {
+            let owner = self.owner_of(&record).map_err(StoreError)?;
+            if owner
+                .app
+                .is_some_and(|app| app.identifier == said.application)
+            {
+                to.push(record);
+            }
+        }
+        if to.is_empty() {
+            return Ok(());
+        }
+        let subject = application_subject(&said.application, "");
+        let event = self.event_of(&uri, &payload, subject.as_ref());
+        let done = self.send_all(rt, &to, &event);
+        tracing::info!(
+            "ssf: access-request-finished ({}) for {} went to {} of {} \
+             stream(s) of \"{}\".",
+            said.status,
+            said.task,
+            done.sent,
+            done.streams,
+            said.application
+        );
+        Ok(())
+    }
 }
 
 /// Installs it, and what sends GNAP's events.

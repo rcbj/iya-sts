@@ -601,6 +601,10 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetUserVerifications
         | Operation::RecordUserVerification
         | Operation::RemoveUserVerification
+        | Operation::ApproveAuthzenAccessRequest
+        | Operation::DenyAuthzenAccessRequest
+        | Operation::RevokeAuthzenAccessRequest
+        | Operation::CancelAuthzenAccessRequest
         | Operation::GetNewDeviceForm => Some(Handler::Family),
         Operation::PostAdminTransactions
         | Operation::PostAdminTransactionsStatus
