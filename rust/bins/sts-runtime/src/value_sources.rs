@@ -8,13 +8,13 @@
 //! A list that cannot be read is EMPTY, so a value that would have to be on
 //! it is refused.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, PoisonError};
 
 use serde_json::Value as Json;
 use sts_core::mode::Mode;
 use sts_core::realm;
 use sts_core::settings::Settings;
-use sts_directory::directory::Directory;
+use sts_directory::shared::SharedDirectory;
 use sts_registers::applications::checks::oauth::offered_asymmetric_jws_algs;
 use sts_registers::applications::checks::values::ValueSources;
 use sts_registers::applications::ApplicationRegistry;
@@ -29,7 +29,7 @@ const SHOWN_NAME: usize = 80;
 
 /// The answers, over the directory a register writes in.
 pub struct Sources {
-    pub tree: Arc<Mutex<Directory>>,
+    pub tree: Arc<SharedDirectory>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
 }

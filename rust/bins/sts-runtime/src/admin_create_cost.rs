@@ -64,7 +64,9 @@ pub(super) fn directory(
     );
     live.replace_realm("default", rows);
     let base = registry.base_dn_of(&registry.default_realm());
-    let tree = Arc::new(Mutex::new(Directory::new(&base)));
+    let tree = Arc::new(sts_directory::shared::SharedDirectory::from(
+        Directory::new(&base),
+    ));
     let dir = LiveDir::new(settings, registry, live, persistence, tree);
     (dir, mode)
 }

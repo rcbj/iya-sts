@@ -29,6 +29,7 @@ use axum::routing::post;
 use axum::Router;
 use serde_json::{json, Value as Json};
 use sts_core::settings::Settings;
+use sts_guards::databases::{self, Database};
 use sts_store::mariadb::MariadbDriver;
 use sts_store::postgres::PostgresDriver;
 use sts_store::transactions::{Bound, TransactionRows};
@@ -52,15 +53,10 @@ enum Engine {
 
 impl Engine {
     fn url(self) -> Option<String> {
-        let name = match self {
-            Engine::Postgres => "STS_TEST_DATABASE_URL",
-            Engine::Mariadb => "STS_TEST_MARIADB_URL",
-        };
-        let url = std::env::var(name).ok();
-        if url.is_none() {
-            eprintln!("{name} is not set: {self:?} is not checked");
+        match self {
+            Engine::Postgres => Database::Postgres.address(),
+            Engine::Mariadb => Database::Mariadb.address(),
         }
-        url
     }
 
     async fn driver(self, url: &str) -> Arc<dyn Driver> {
@@ -369,18 +365,13 @@ async fn against(engine: Engine) {
 /// Node's own registry over the same rows: what one issues the other
 /// redeems, and neither redeems what the other has.
 async fn node_beside(node: &Node, realm: &str, url: &str) {
-    let Ok(command) = std::env::var("STS_TEST_NODE_TRANSACTIONS") else {
-        eprintln!("STS_TEST_NODE_TRANSACTIONS is not set: Node is not asked");
+    let Some(command) = databases::node_transactions() else {
         return;
     };
     let asked = |verb: &str, id: &str| {
         let who = "both";
-        let out = std::process::Command::new("sh")
-            .arg("-c")
-            .arg(format!("{command} {verb} {realm} {who} {id}"))
-            .env("STS_TEST_DATABASE_URL", url)
-            .output()
-            .unwrap();
+        let asked = format!("{command} {verb} {realm} {who} {id}");
+        let out = databases::shell_over(&asked, url).output().unwrap();
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
         let last = text.lines().last().unwrap_or("");
         serde_json::from_str::<Json>(last).unwrap_or_else(|e| {

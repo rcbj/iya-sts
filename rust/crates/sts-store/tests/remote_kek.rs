@@ -94,7 +94,7 @@ async fn deks_are_wrapped_and_unwrapped_by_the_kms() {
     let sealed = first
         .seal("held by the KMS", "minted-rows", "acme")
         .unwrap();
-    first.settle().await;
+    first.settle().await.unwrap();
     let rows = driver.load_keys().await.unwrap();
     let row = rows.iter().find(|(k, _)| k.starts_with("dek:")).unwrap();
     assert!(row.1.contains("$dekkms$1$vault-transit$"), "{}", row.1);

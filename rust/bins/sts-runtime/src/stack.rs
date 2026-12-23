@@ -469,6 +469,7 @@ impl Stack {
         // the store once it opens (where minted state is persisted).
         persistence.attach_minted(handles.clone());
         let units = Units::new(settings.clone());
+        directory.published_through(units.publication());
         units.commit_through(Arc::new(Commits(UnitCommits::new(&persistence))));
         // The audit log (`common/audit.js`): the ring per realm every row
         // of this process lands in, the call log's included, mirrored into
@@ -1591,7 +1592,8 @@ impl Stack {
     }
 
     /// Finishes what is in flight, writes what is pending and closes the
-    /// store.
+    /// store. Each step has a limit of its own and says what it waited for
+    /// (`Threads::stop()`, `Persistence::stop()`).
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn stop(&self) {
         self.families.stop();
@@ -1604,7 +1606,7 @@ impl Stack {
         if let Err(e) = self.persistence.stop().await {
             tracing::error!(
                 "{}runtime: the store could not be closed cleanly: {}",
-                tag(codes::STS_STORE_0001),
+                tag(codes::STS_STORE_0008),
                 e
             );
         }
@@ -1804,11 +1806,17 @@ mod tests {
     /// answered.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_flood_of_sign_ins_leaves_the_request_threads_answering() {
+        for atomic in [false, true] {
+            flood(atomic).await;
+        }
+    }
+
+    async fn flood(atomic: bool) {
         const QUEUE: usize = 6;
         const SENT: usize = 40;
         let stack = Arc::new(
             Stack::build(settings(json!({
-                "persistence": { "mode": "memory" },
+                "persistence": { "mode": "memory", "atomicUnits": atomic },
                 "threads": { "crypto": 2, "cryptoQueueLimit": QUEUE },
                 // This counts the crypto queue, and the first run of
                 // `spiffe.authority-rotation` would have a place in it.
@@ -1869,10 +1877,16 @@ mod tests {
     /// and what comes after is refused.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_stop_answers_what_is_in_flight() {
+        for atomic in [false, true] {
+            stop_in_flight(atomic).await;
+        }
+    }
+
+    async fn stop_in_flight(atomic: bool) {
         const SENT: usize = 12;
         let stack = Arc::new(
             Stack::build(settings(json!({
-                "persistence": { "mode": "memory" },
+                "persistence": { "mode": "memory", "atomicUnits": atomic },
                 "threads": { "crypto": 1, "cryptoQueueLimit": 64 },
                 // This counts the crypto queue, and the first run of
                 // `spiffe.authority-rotation` would have a place in it.

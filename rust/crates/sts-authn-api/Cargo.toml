@@ -37,6 +37,8 @@ unicode-normalization.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+# Where a test's database is (`sts_guards::databases`).
+sts-guards.workspace = true
 tower = { version = "0.5", features = ["util"] }
 
 [build-dependencies]

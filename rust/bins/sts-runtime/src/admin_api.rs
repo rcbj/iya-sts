@@ -95,7 +95,10 @@ use sts_core::realm::{self, RealmRegistry};
 use sts_core::realm_lifecycle::RealmLifecycle;
 use sts_core::realm_store::{RealmMap, StoreHandles, StoreSpec};
 use sts_core::settings::Settings;
+use sts_core::unit;
+use sts_directory::shared::SharedDirectory;
 use sts_directory::{Directory, EntryExt, Grant};
+use sts_ldap::service_dn::normalize_dn;
 use sts_mgmt_api::config_view::ProcessFacts;
 use sts_mgmt_api::console::ConsolePorts;
 use sts_mgmt_api::gate::{Caller, ConsoleOperation, Effective, GatePorts};
@@ -110,6 +113,7 @@ use sts_store::model::StoredEntry;
 use sts_store::persistence::{MemoryDirectory, Persistence, WriteOver};
 
 use crate::live_copy::LiveCopy;
+use crate::serial_turn::{self, SerialTurn};
 
 /// The first path segment of every route Node's router serves
 /// (`realms.reserved()`, as `GET /admin-api/realms` answers it): a realm
@@ -216,11 +220,14 @@ pub struct AdminParts {
 pub struct LiveDir {
     settings: Arc<Settings>,
     persistence: Arc<Persistence>,
-    pub(crate) tree: Arc<Mutex<Directory>>,
+    pub(crate) tree: Arc<SharedDirectory>,
     copy: LiveCopy,
     // The small containers read on every request, by realm and `ou`.
     containers: Mutex<HashMap<(String, String), Contained>>,
 }
+
+/// The attributes a group lists people in.
+const MEMBERS: &[&str] = &["member", "uniquemember", "memberuid"];
 
 /// What was under a container: as of which change it was looked at, the
 /// change it was last different after, and its entries.
@@ -236,15 +243,61 @@ impl LiveDir {
         registry: Arc<RealmRegistry>,
         live: Arc<MemoryDirectory>,
         persistence: Arc<Persistence>,
-        tree: Arc<Mutex<Directory>>,
+        tree: Arc<SharedDirectory>,
     ) -> Arc<LiveDir> {
         Arc::new(LiveDir {
             settings: settings.clone(),
             persistence,
             tree: tree.clone(),
-            copy: LiveCopy::new(settings, registry, live, tree).written_back(),
+            copy: LiveCopy::written_back(settings, registry, live, tree),
             containers: Mutex::default(),
         })
+    }
+
+    /// Whoever asks which groups a person is in decides something by the
+    /// answer: the operation is refused at its end where the person has been
+    /// taken out of one by then (`unit::provided()`). `found` is
+    /// [`groups_of_user`]'s.
+    fn act_while_member(&self, realm_id: &str, found: &Json) {
+        if !sts_core::unit::inside() {
+            return;
+        }
+        let key_of = |dn: &Json| normalize_dn(dn.as_str());
+        let person = key_of(&found["dn"]);
+        for group in found["groups"].as_array().into_iter().flatten() {
+            let names = [&found["dn"], &found["key"]];
+            let names: Vec<String> = names
+                .into_iter()
+                .filter_map(Json::as_str)
+                .map(str::to_lowercase)
+                .collect();
+            let of = key_of(&group["dn"]);
+            if of != person {
+                self.act_while_listed(realm_id, &of, MEMBERS, names);
+            }
+        }
+    }
+
+    /// Whoever acts by being listed in an entry acts while it lists them.
+    /// Where it does not now, by one of these names, nothing is asked: they
+    /// are let in by something else.
+    fn act_while_listed(
+        &self,
+        realm_id: &str,
+        key: &str,
+        attributes: &'static [&'static str],
+        names: Vec<String>,
+    ) {
+        let what = names.join(" ");
+        let listed = move |e: Option<&StoredEntry>| {
+            attributes.iter().any(|a| {
+                let held = e.and_then(|e| e.attributes.get(*a));
+                let mut held = held.into_iter().flatten();
+                held.any(|v| names.contains(&v.to_lowercase()))
+            })
+        };
+        let live = &self.copy.live;
+        live.stops(realm_id, key, &what, move |e| !listed(e));
     }
 
     /// The copy itself, held until the guard is dropped.
@@ -256,7 +309,7 @@ impl LiveDir {
     /// Whether the copy shows something of a realm that is not committed.
     #[cfg(test)]
     pub(crate) fn differs_in(&self, realm_id: &str) -> bool {
-        self.copy.differs(|id, _| id == realm_id)
+        self.copy.own().differs(|id, _| id == realm_id)
     }
 
     /// Refills the registers' directory from the live one, before a
@@ -264,6 +317,27 @@ impl LiveDir {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn reload(&self) {
         self.copy.reload();
+    }
+
+    /// The same for whoever has no turn at writing it
+    /// ([`LiveCopy::refresh`]).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn refresh(&self) {
+        self.copy.refresh();
+    }
+
+    /// Takes out what somebody wrote and will not take back any more. For
+    /// whoever has the turn.
+    // A hot path (the end of every turn), so it carries no span.
+    pub(crate) fn drop_unwritten(&self) {
+        let left = {
+            let _tree =
+                self.tree.lock().unwrap_or_else(PoisonError::into_inner);
+            self.copy.touched.any(&|_, _| true)
+        };
+        if left {
+            self.reload();
+        }
     }
 
     /// Puts every entry the request wrote back into the live directory and
@@ -291,6 +365,8 @@ impl LiveDir {
 
     fn put_back(&self, unmoved: bool) -> bool {
         let as_of = unmoved.then(|| self.copy.seen());
+        // The lock first: it is what makes the writes noted the caller's.
+        let mut tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
         let touched = self.copy.touched.take();
         if touched.is_empty() {
             return true;
@@ -304,7 +380,6 @@ impl LiveDir {
                 .or_default()
                 .push(key.clone());
         }
-        let mut tree = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
         let before = self.copy.live.changes();
         let mut applied: u64 = 0;
         for (realm_id, keys) in by_realm {
@@ -314,7 +389,7 @@ impl LiveDir {
             let writes: Vec<WriteOver> = keys
                 .into_iter()
                 .map(|key| WriteOver {
-                    was: self.copy.base(&realm_id, &key),
+                    was: self.copy.own().base(&(realm_id.clone(), key.clone())),
                     mine: tree.get(r, &key).cloned(),
                     key,
                 })
@@ -325,7 +400,6 @@ impl LiveDir {
             let live = &self.copy.live;
             let over = live.write_all_over(&realm_id, as_of, writes.clone());
             let Some(over) = over else {
-                drop(tree);
                 self.copy.touched.add(touched);
                 return false;
             };
@@ -344,20 +418,32 @@ impl LiveDir {
                         None => tree.forget(&realm_id, &key),
                     }
                 }
-                self.copy.set_base(&realm_id, &key, over.held);
+                let at = (realm_id.clone(), key);
+                self.copy.own().cover(&at);
+                self.copy.own().set_base(&at, over.held);
             }
         }
-        drop(tree);
         if in_a_unit {
-            // The copy shows these before they are committed, and is to
-            // show them no longer where they never are. In a unit nothing
+            // The copy shows these to the caller alone. In a unit nothing
             // is in the live directory yet: the commit logs each entry
             // there, and the next refill takes them from the log.
-            self.copy.undone_unless_committed(touched);
+            self.copy.own().undone_unless_committed(touched);
         } else {
             self.copy.wrote(before, applied);
         }
         true
+    }
+
+    /// The live directory's change count.
+    // A hot path (every wait outside), so it carries no span.
+    pub(crate) fn changes(&self) -> u64 {
+        self.copy.live.changes()
+    }
+
+    /// [`LiveCopy::overtaken`].
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub(crate) fn overtaken(&self, since: u64) -> Option<(String, String)> {
+        self.copy.overtaken(since)
     }
 
     /// The entries under `ou=<ou>` of a realm, and a number that moves on
@@ -374,24 +460,21 @@ impl LiveDir {
         realm_id: &str,
         ou: &str,
     ) -> Option<(Option<u64>, Arc<Vec<sts_directory::Entry>>)> {
-        use sts_ldap::service_dn::normalize_dn;
         let seen = self.copy.seen();
-        let base = self.with(|t| {
-            Self::realm_index(t, realm_id).map(|r| t.realms()[r].base.clone())
-        })?;
+        // One look at the tree: between two of them it may be changed over
+        // to another operation's.
+        let t = self.tree.lock().unwrap_or_else(PoisonError::into_inner);
+        let r = Self::realm_index(&t, realm_id)?;
+        let base = &t.realms()[r].base;
         let under = normalize_dn(Some(&format!("ou={ou},{base}")));
         let under = format!(",{under}");
         let read = || {
-            Arc::new(self.with(|t| {
-                Self::realm_index(t, realm_id)
-                    .map(|r| t.in_container(r, ou).into_iter().cloned())
-                    .into_iter()
-                    .flatten()
-                    .collect()
-            }))
+            let held = t.in_container(r, ou);
+            Arc::new(held.into_iter().cloned().collect::<Vec<_>>())
         };
         if self
             .copy
+            .own()
             .differs(|id, key| id == realm_id && key.ends_with(&under))
         {
             return Some((None, read()));
@@ -552,7 +635,9 @@ impl rp::RosterDirectory for Roster {
         })
     }
     fn groups_of_user(&self, name: &str) -> Json {
-        self.dir.with(|t| groups_of_user(t, self.r(t), name))
+        let found = self.dir.with(|t| groups_of_user(t, self.r(t), name));
+        self.dir.act_while_member(&self.realm, &found);
+        found
     }
 }
 
@@ -562,6 +647,13 @@ impl rp::RosterDirectory for Roster {
 pub(crate) struct RoleDir(Arc<LiveDir>, Arc<Settings>);
 
 impl rp::RoleDirectory for RoleDir {
+    fn act_while_listed(&self, dn: &str, names: &[String]) {
+        let names = names.iter().map(|n| n.to_lowercase()).collect();
+        let key = normalize_dn(Some(dn));
+        let here = realm::current_id();
+        let listed = &["rolememberuser", "rolememberapplication"];
+        self.0.act_while_listed(&here, &key, listed, names);
+    }
     fn all_roles(&self) -> Vec<Json> {
         self.0.with(|t| {
             let Some(r) = LiveDir::realm_index(t, &realm::current_id()) else {
@@ -722,7 +814,9 @@ impl rp::RoleDirectory for RoleDir {
             let Some(r) = LiveDir::realm_index(t, &realm::current_id()) else {
                 return Vec::new();
             };
-            groups_of_user(t, r, name)["groups"]
+            let found = groups_of_user(t, r, name);
+            self.0.act_while_member(&realm::current_id(), &found);
+            found["groups"]
                 .as_array()
                 .map(|g| {
                     g.iter()
@@ -2022,7 +2116,13 @@ impl GatePorts for Gate {
         })
     }
     fn revoked(&self, realm_id: &str, jti: &str) -> bool {
-        self.in_realm(realm_id, || self.tokens.is_revoked(jti))
+        self.in_realm(realm_id, || {
+            let revoked = self.tokens.is_revoked(jti);
+            if !revoked {
+                self.tokens.act_while_not_revoked(jti);
+            }
+            revoked
+        })
     }
     fn disabled(&self, realm_id: &str, sub: &str) -> bool {
         self.in_realm(realm_id, || self.credentials.account_disabled(sub))
@@ -2034,12 +2134,17 @@ impl GatePorts for Gate {
                 .get(realm_id, jti)
                 .and_then(|row| row["sessionId"].as_str().map(str::to_string))
                 .unwrap_or_default();
-            !sid.is_empty()
-                && !sts_oauth::token_endpoint::GrantSessions::ended(
-                    self.sessions.as_ref(),
-                    &sid,
-                )
-                .is_empty()
+            if sid.is_empty() {
+                return false;
+            }
+            let why = sts_oauth::token_endpoint::GrantSessions::ended(
+                self.sessions.as_ref(),
+                &sid,
+            );
+            if why.is_empty() {
+                self.sessions.act_while_live(&sid);
+            }
+            !why.is_empty()
         })
     }
     fn client_method(&self, realm_id: &str, client: &str) -> String {
@@ -2544,7 +2649,9 @@ impl Registers {
         let settings = parts.settings.clone();
         let mode = parts.mode.clone();
         let domain = settings.value_of("global.domain");
-        let tree = Arc::new(Mutex::new(
+        // The settings say who the bootstrap administrator is, whom no
+        // delete removes.
+        let tree = Arc::new(SharedDirectory::from(
             Directory::new(&realm::base_dn_of_domain(domain.as_str()))
                 .with_settings(settings.clone())
                 .with_rules(Arc::new(crate::person_rules::RealmRules {
@@ -2774,6 +2881,19 @@ pub struct AdminStack {
     first: first_start::FirstStart,
     /// The roles and applications that name who is deleted or renamed.
     pub(crate) registers: sts_registers::cascade::Registers,
+}
+
+/// The request with its body here in full, before it takes the turn: a
+/// client may take its time over it. One that is too long, or that breaks
+/// off, is none, as the handlers read it.
+async fn received(request: axum::extract::Request) -> axum::extract::Request {
+    let (head, body) = request.into_parts();
+    let body = axum::body::to_bytes(body, sts_http::body::LIMIT).await;
+    let body = body.unwrap_or_else(|e| {
+        tracing::debug!("the body could not be read: {e}");
+        axum::body::Bytes::new()
+    });
+    axum::extract::Request::from_parts(head, body.into())
 }
 
 impl AdminStack {
@@ -3182,14 +3302,23 @@ impl AdminStack {
                   next: axum::middleware::Next| {
                 let (dir, serial) = (dir.clone(), serial.clone());
                 async move {
-                    let one = serial.lock_owned().await;
+                    let request = received(request).await;
+                    let one = serial.clone().lock_owned().await;
+                    let of = serial_turn::at(&serial);
+                    let turn = SerialTurn::new(dir.clone(), serial, one);
                     dir.reload();
-                    let response = next.run(request).await;
+                    // In a unit it is the unit's, to its end: the next
+                    // request works on what this one committed.
+                    let run = next.run(request);
+                    // Outside one it is this function's, until what the
+                    // request wrote is taken back.
+                    let mine = unit::hold_turn(of, || turn);
+                    let response = match &mine {
+                        None => run.await,
+                        Some(turn) => unit::in_turn(turn.clone(), run).await,
+                    };
                     dir.write_back();
-                    // To the unit's end: the copy shows what the request
-                    // wrote, and the next one may read it once that is
-                    // committed or put back.
-                    sts_core::unit::hold(one);
+                    drop(mine);
                     response
                 }
             },

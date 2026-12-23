@@ -838,8 +838,12 @@ const UNFILLED: &[(&str, &str)] = &[
         "says which are not filled",
     ),
     (
-        "crates/sts-store/src/mariadb.rs|codec",
-        "the data keys are given to the driver as the store opens; one asked before that, or after they are dropped, writes the row as it is, for the store's owner to look at",
+        "crates/sts-directory/src/shared.rs|lock",
+        "no layers is a tree every operation sees alike, as one test's is; the runtime's copies are given theirs as they are made",
+    ),
+    (
+        "crates/sts-store/src/live_directory.rs|view",
+        "what holds off the commits is there wherever there are units of work; without it every write is there at once, and nothing is half made",
     ),
     (
         "crates/sts-store/src/minted.rs|note",
@@ -848,10 +852,6 @@ const UNFILLED: &[(&str, &str)] = &[
     (
         "crates/sts-store/src/minted.rs|set_scheduler",
         "fills it",
-    ),
-    (
-        "crates/sts-store/src/postgres.rs|codec",
-        "the data keys are given to the driver as the store opens; one asked before that, or after they are dropped, writes the row as it is, for the store's owner to look at",
     ),
     (
         "bins/sts-runtime/src/stack.rs|router",

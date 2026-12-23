@@ -26,6 +26,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 reqwest.workspace = true
+sts-guards.workspace = true
 tower = { version = "0.5", features = ["util"] }
 
 [lints]

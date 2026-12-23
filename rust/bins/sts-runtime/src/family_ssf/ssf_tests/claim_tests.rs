@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use sts_core::realm;
 use sts_crypto::jws::{generate_key, sign_jws, SignOptions};
+use sts_guards::databases::Database;
 use sts_oauth::authorize::GatedScopes;
 
 use super::role_tests::PATIENCE;
@@ -434,8 +435,7 @@ async fn claims_that_overlap_are_recorded_once() {
 /// Two nodes of one cluster, on the store `STS_TEST_SSF_DATABASE_URL` names
 /// (unset: this says so and passes).
 async fn claimed_at_two_nodes(units: bool, at_once: bool) {
-    let Ok(url) = std::env::var("STS_TEST_SSF_DATABASE_URL") else {
-        eprintln!("STS_TEST_SSF_DATABASE_URL is not set: not checked");
+    let Some(url) = Database::Services.address() else {
         return;
     };
     let id = a_realm();

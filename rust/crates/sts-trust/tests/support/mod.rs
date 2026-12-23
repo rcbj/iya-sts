@@ -10,6 +10,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::future::Future;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
@@ -78,6 +79,26 @@ pub fn pem_der(pem: &str) -> Vec<u8> {
         .split_whitespace()
         .collect();
     STANDARD.decode(body).unwrap_or_default()
+}
+
+/// Runs `work` on a stack of one megabyte, half of what a request thread
+/// has: these questions ask others, one in the other, and a stack that runs
+/// out ends the process and not the request. Its clock goes on by itself
+/// where it is `paused` and everybody waits.
+pub fn on_a_small_stack<F: Future<Output = ()>>(
+    paused: bool,
+    work: impl FnOnce() -> F + Send + 'static,
+) {
+    let small = std::thread::Builder::new().stack_size(1 << 20);
+    let run = small.spawn(move || {
+        let mut one = tokio::runtime::Builder::new_current_thread();
+        one.enable_all()
+            .start_paused(paused)
+            .build()
+            .unwrap()
+            .block_on(work());
+    });
+    run.unwrap().join().unwrap();
 }
 
 /// A clock that is told the time.

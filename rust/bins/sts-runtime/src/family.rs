@@ -25,6 +25,7 @@ use sts_mgmt_api::setup::Answered;
 use sts_store::persistence::{MemoryDirectory, Persistence};
 
 use crate::admin_api::{LiveDir, RegisterParts, Registers};
+use crate::serial_turn::{self, SerialTurn};
 
 /// A socket of a family's own, bound by `SocketOwners` and never by a
 /// constructor: binding can fail, and a failure is the family's to report.
@@ -207,7 +208,7 @@ impl Door {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn refresh(&self) {
         let _one = self.one.lock().unwrap_or_else(PoisonError::into_inner);
-        self.dir.reload();
+        self.dir.refresh();
     }
 
     /// Reads the ambient realm's directory; `None` where the realm has
@@ -224,10 +225,11 @@ impl Door {
     /// An operation that also waits for a name takes this FIRST ([`Names`]):
     /// whoever has the name may be waiting for this.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn turn(&self) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+    pub fn turn(&self) -> Option<Arc<dyn sts_core::unit::Turn>> {
         let serial = &self.serial;
-        sts_core::unit::hold_once(Arc::as_ptr(serial) as usize, || {
-            serial.clone().blocking_lock_owned()
+        sts_core::unit::hold_turn(serial_turn::at(serial), || {
+            let one = serial.clone().blocking_lock_owned();
+            SerialTurn::new(self.dir.clone(), serial.clone(), one)
         })
     }
 
