@@ -1088,7 +1088,7 @@ fn signing_input<'a>(
     let now = options.now.unwrap_or_else(unix_now);
     let iat = body.get("iat").and_then(Json::as_i64).unwrap_or(now);
     if options.no_timestamp {
-        body.remove("iat");
+        body.shift_remove("iat");
     } else if !body.contains_key("iat") {
         body.insert("iat".into(), Json::from(iat));
     }

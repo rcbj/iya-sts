@@ -185,11 +185,22 @@ fn blank_row(world: World<'_>, id: &str, seed: &Seed<'_>) -> Object {
 }
 
 /// `trim()`: the oldest rows past `caep.maxSessionsTracked` go.
-fn trim(world: World<'_>, rows: &mut Rows) {
-    let cap = match world.number("caep.maxSessionsTracked") {
+fn most(world: World<'_>) -> f64 {
+    match world.number("caep.maxSessionsTracked") {
         n if n.is_nan() || n == 0.0 => 200.0,
         n => n,
-    };
+    }
+}
+
+/// `caep.maxSessionsTracked`, for a caller that hands [`observe`] and
+/// [`note_transmitted`] the one row they read and keeps the rest itself.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn most_sessions(world: World<'_>) -> usize {
+    most(world).max(0.0) as usize
+}
+
+fn trim(world: World<'_>, rows: &mut Rows) {
+    let cap = most(world);
     while !rows.is_empty() && rows.len() as f64 > cap {
         rows.shift_remove_index(0);
     }

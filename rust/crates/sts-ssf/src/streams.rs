@@ -134,13 +134,8 @@ pub struct Rules<'a> {
 }
 
 /// `note(record, kind, text)`: a line of the stream's own log.
-// A hot path of every write of a stream: no span.
-pub(crate) fn note(
-    world: World<'_>,
-    record: &mut Object,
-    kind: &str,
-    text: &str,
-) {
+/// A hot path (every write of a stream), so it carries no span.
+pub fn note(world: World<'_>, record: &mut Object, kind: &str, text: &str) {
     let max = match world.number("ssf.maxStreamLogEntries") {
         n if n.is_finite() && n > 0.0 => n,
         _ => 200.0,

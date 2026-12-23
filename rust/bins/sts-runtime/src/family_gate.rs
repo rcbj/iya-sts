@@ -25,6 +25,7 @@ use sts_pdp::ports::{
     Asked, Environment, Fault, Information, Journal, OwnedObject,
     PolicyDirectory, Registers as PdpRegisters, StoredPolicy,
 };
+use sts_pdp::reactions::{ReactionPep, Reactions};
 use sts_pdp::store::PolicyStore;
 use sts_registers::port::Settings as _;
 use sts_registers::roles::Who;
@@ -240,7 +241,11 @@ impl Journal for AuditJournal {
 }
 
 /// `accessGate`: the one door a family asks through.
-pub struct Access(AccessGate);
+pub struct Access {
+    gate: AccessGate,
+    /// `xacml/xacml_signal_pep.ts`, over the same policies.
+    reactions: ReactionPep,
+}
 
 impl Access {
     #[tracing::instrument(level = "debug", skip_all)]
@@ -272,14 +277,26 @@ impl Access {
             audit: deps.audit.clone(),
             registry: deps.registry.clone(),
         });
+        let reactions = ReactionPep::new(engine.clone());
         let pep = Arc::new(AccessPep::new(engine, journal));
-        Access(AccessGate::new(Some(pep), environment))
+        Access {
+            gate: AccessGate::new(Some(pep), environment),
+            reactions,
+        }
     }
 
     /// `accessGate.check(asked)` in the ambient realm, `asked` as Node's
     /// callers write it.
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn check(&self, asked: &Json) -> Answer {
-        self.0.check(&realm::current_id(), asked)
+        self.gate.check(&realm::current_id(), asked)
+    }
+
+    /// `xacmlSignalPep.decide(signal)` in the ambient realm: what a
+    /// received security event sets off. An `Err` is a fault, and permits
+    /// nothing.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn on_signal(&self, event: &Json) -> Asked<Reactions> {
+        self.reactions.on_signal(&realm::current_id(), event)
     }
 }

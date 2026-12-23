@@ -1514,6 +1514,30 @@ impl KeySet {
         out
     }
 
+    /// `publicKeyForHeader(header)`: the key of this realm's a token's
+    /// `kid` names — the current one or a standby still published — and
+    /// with no `kid` the current one of its algorithm. `None` where it
+    /// names neither.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn own_key_for(
+        &self,
+        kid: &str,
+        alg: &str,
+        eddsa_curve: &str,
+        now_ms: f64,
+    ) -> Option<JwsKey> {
+        let named = |own: &str| kid.is_empty() || own == kid;
+        let held = self.own_candidates_for(alg, eddsa_curve, now_ms);
+        if let Some((_, key)) = held.into_iter().find(|(own, _)| named(own)) {
+            return Some(key);
+        }
+        // A post-quantum key has no standby here: only the one it signs by.
+        self.signer_for(alg, eddsa_curve)
+            .ok()
+            .filter(|(_, own)| named(own))
+            .map(|(key, _)| key)
+    }
+
     /// `ownCandidatesFor()`: the keys a token this realm signed under `alg`
     /// may verify against, current first. None for an HMAC or a
     /// post-quantum alg, whose tokens this realm does not sign with its own

@@ -523,6 +523,23 @@ pub fn private_key_pem_to_pkcs8(pem: &[u8]) -> CryptoResult<Vec<u8>> {
     })
 }
 
+/// `exportSpkiDer(publicKeyFromJwk(jwk))`: a public JWK as a
+/// SubjectPublicKeyInfo.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn spki_of_jwk(jwk: &Json) -> CryptoResult<Vec<u8>> {
+    let key = JwsKey::from_jwk(jwk)?.public_key()?;
+    Ok(key.public_key_to_der()?)
+}
+
+/// `exportJwk(publicKeyOf(spki))`: a SubjectPublicKeyInfo as a public JWK.
+#[tracing::instrument(level = "debug", skip_all)]
+pub fn jwk_of_spki(spki: &[u8]) -> CryptoResult<Json> {
+    let pem = PKey::public_key_from_der(spki)?.public_key_to_pem()?;
+    JwsKey::from_pem(&String::from_utf8_lossy(&pem))?
+        .public_jwk()?
+        .ok_or_else(|| CryptoError::new("the key has no public form"))
+}
+
 /// Whether a certificate's signature verifies under another's public key
 /// (`X509Certificate#verify(issuer.publicKey)` in node), both PEM; false
 /// where either does not parse.

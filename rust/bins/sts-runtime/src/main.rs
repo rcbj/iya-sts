@@ -64,6 +64,8 @@ mod family_kerberos;
 mod family_oid4vc;
 mod family_policy;
 mod family_scim;
+mod family_spiffe;
+mod family_ssf;
 #[cfg(test)]
 mod family_tests;
 mod identity_funnel;
@@ -75,6 +77,8 @@ mod oauth;
 mod outbound;
 mod pki;
 mod saml;
+#[cfg(test)]
+mod signature_policy_tests;
 mod solo;
 mod stack;
 mod store;

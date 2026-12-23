@@ -321,6 +321,11 @@ impl Family for Vc {
         "oid4vc"
     }
 
+    // Its two `:action` routes are told apart after a slash.
+    fn administers(&self, name: &str) -> bool {
+        name.split('/').next() == Some(self.name())
+    }
+
     fn opened(&self, services: &Opened) {
         if self.keys.authority.set(services.pki.clone()).is_err() {
             tracing::error!("oid4vc: the authority was opened twice.");

@@ -1,0 +1,1073 @@
+{
+ "what": "A SPIFFE issuing authority: the bundle endpoint, the Workload API and the SPIRE Server API. The SPIRE Server API authenticates its caller with mutual TLS and an X509-SVID and authorizes every method against SPIRE's own table; the Workload API authenticates nobody, because its specification says it MUST NOT, and identifies a caller only by what this service can see of the connection. Nothing attests a workload or a node.",
+ "profiles": {
+  "https_web": "The partner verifies this URL with the Web PKI. This service's certificate is not in it — it is either self-signed or issued by a local authority — so a partner using this profile has to trust it explicitly: fetch it from /tls/server-certificate.",
+  "https_spiffe": "The partner verifies this URL with a SPIFFE ID and a bundle it already has. Supported in the sense that the endpoint serves the right document; the SPIFFE ID this service would present on that connection is the TLS certificate's, which is not an SVID."
+ },
+ "schemeNote": {
+  "https": "The main port is HTTPS (global.https), so the bundle endpoint is too.",
+  "http": "THE MAIN PORT IS PLAIN HTTP, so this bundle endpoint is http. A real federation partner will refuse it, and is right to: the bundle is the root of trust for a whole trust domain, and fetching it over a channel anybody can rewrite means trusting whoever is in the middle. Set global.https to serve it over TLS."
+ },
+ "authorities": {
+  "pki": "The X.509 authority is this realm's SPIFFE Issuing CA under this service's own Root CA — see /admin/pki — so the trust anchor a consumer installs is that Root, which every realm shares and which also covers the main port, LDAPS 636 and every token this service signs. An SVID carries the Issuing CA and this realm's Intermediate in its own chain. In DEVELOPMENT mode the Root is generated per start like every other key here; in PRODUCT mode the keystore keeps it, so a bundle survives a restart. The JWT authority has no certificate and is generated per start in either mode.",
+  "self-signed": "This realm has NO certificate authority, so the X.509 authority is SELF-SIGNED and IS the trust anchor — generated per start and held in memory, exactly like the STS signing key and the TLS certificate. A workload holding a bundle from before a restart will fail to verify every SVID minted after it. Build the realm's certificate authority on /admin/pki to put this authority under this service's Root instead."
+ },
+ "workloadApi": {
+  "service": "SpiffeWorkloadAPI",
+  "securityHeader": "workload.spiffe.io: true",
+  "methods": [
+   {
+    "name": "FetchJWTBundles",
+    "path": "/SpiffeWorkloadAPI/FetchJWTBundles",
+    "streaming": true,
+    "implemented": true,
+    "what": "The JWT verification keys as JWK Sets — JSON, where the X.509 bundles are concatenated DER."
+   },
+   {
+    "name": "FetchJWTSVID",
+    "path": "/SpiffeWorkloadAPI/FetchJWTSVID",
+    "streaming": false,
+    "implemented": true,
+    "what": "A JWT-SVID per entitled identity for the audience(s) asked for. Refuses a call with no audience, which every conforming implementation does."
+   },
+   {
+    "name": "FetchWITBundles",
+    "path": "/SpiffeWorkloadAPI/FetchWITBundles",
+    "streaming": true,
+    "implemented": false,
+    "what": "This service does not issue WIT-SVIDs. The methods are on the service because they are in the SPIFFE project's own workloadapi.proto, and `wit-svid` is a `use` value the bundle specification names — but the Workload Identity Token's own format is not settled in a specification this service could implement against. Minting something JWS-shaped and calling it a WIT-SVID would be inventing a credential format, which is the one thing this service must not do: code written against the invention would work here and interoperate with nothing. X509-SVIDs and JWT-SVIDs are fully implemented."
+   },
+   {
+    "name": "FetchWITSVID",
+    "path": "/SpiffeWorkloadAPI/FetchWITSVID",
+    "streaming": true,
+    "implemented": false,
+    "what": "This service does not issue WIT-SVIDs. The methods are on the service because they are in the SPIFFE project's own workloadapi.proto, and `wit-svid` is a `use` value the bundle specification names — but the Workload Identity Token's own format is not settled in a specification this service could implement against. Minting something JWS-shaped and calling it a WIT-SVID would be inventing a credential format, which is the one thing this service must not do: code written against the invention would work here and interoperate with nothing. X509-SVIDs and JWT-SVIDs are fully implemented."
+   },
+   {
+    "name": "FetchX509Bundles",
+    "path": "/SpiffeWorkloadAPI/FetchX509Bundles",
+    "streaming": true,
+    "implemented": true,
+    "what": "The X.509 trust bundles alone — this trust domain's and every federated one's — with no identity and no private key."
+   },
+   {
+    "name": "FetchX509SVID",
+    "path": "/SpiffeWorkloadAPI/FetchX509SVID",
+    "streaming": true,
+    "implemented": true,
+    "what": "One X509-SVID per registration entry, each with its private key and the trust domain bundle, all DER. The stream stays open and re-sends at half the SVID lifetime, so a client's rotation handling runs without anybody waiting an hour."
+   },
+   {
+    "name": "ValidateJWTSVID",
+    "path": "/SpiffeWorkloadAPI/ValidateJWTSVID",
+    "streaming": false,
+    "implemented": true,
+    "what": "Really verifies: signature against the trust domain's JWT authorities, exp with no leeway, the audience, and that the sub belongs to the trust domain whose key verified it. The one method here that says no."
+   }
+  ]
+ },
+ "services": [
+  {
+   "name": "Entry",
+   "what": "Registration entries: what identity a workload gets, under which parent, matching which selectors. The store is the LDAP directory under ou=entries,ou=spiffe, so an ldapmodify and a BatchUpdateEntry are two doors onto one entry.",
+   "methods": [
+    {
+     "name": "BatchCreateEntry",
+     "path": "/spire.api.server.entry.v1.Entry/BatchCreateEntry",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "BatchDeleteEntry",
+     "path": "/spire.api.server.entry.v1.Entry/BatchDeleteEntry",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "BatchUpdateEntry",
+     "path": "/spire.api.server.entry.v1.Entry/BatchUpdateEntry",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "CountEntries",
+     "path": "/spire.api.server.entry.v1.Entry/CountEntries",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "GetAuthorizedEntries",
+     "path": "/spire.api.server.entry.v1.Entry/GetAuthorizedEntries",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "GetEntry",
+     "path": "/spire.api.server.entry.v1.Entry/GetEntry",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "ListEntries",
+     "path": "/spire.api.server.entry.v1.Entry/ListEntries",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "SyncAuthorizedEntries",
+     "path": "/spire.api.server.entry.v1.Entry/SyncAuthorizedEntries",
+     "implemented": true,
+     "what": ""
+    }
+   ]
+  },
+  {
+   "name": "Agent",
+   "what": "Attesting, listing, banning and join tokens. NODE ATTESTATION IS VERIFIED OR REFUSED: an agent's type must be one the realm accepts (spiffe.nodeAttestors) and one an attestor here verifies. The CSR is real, a join token is single-use, evidence that is not re-attestable attests once, and a ban is enforced.",
+   "methods": [
+    {
+     "name": "AttestAgent",
+     "path": "/spire.api.server.agent.v1.Agent/AttestAgent",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "BanAgent",
+     "path": "/spire.api.server.agent.v1.Agent/BanAgent",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "CountAgents",
+     "path": "/spire.api.server.agent.v1.Agent/CountAgents",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "CreateJoinToken",
+     "path": "/spire.api.server.agent.v1.Agent/CreateJoinToken",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "DeleteAgent",
+     "path": "/spire.api.server.agent.v1.Agent/DeleteAgent",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "GetAgent",
+     "path": "/spire.api.server.agent.v1.Agent/GetAgent",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "ListAgents",
+     "path": "/spire.api.server.agent.v1.Agent/ListAgents",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "PostStatus",
+     "path": "/spire.api.server.agent.v1.Agent/PostStatus",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "RenewAgent",
+     "path": "/spire.api.server.agent.v1.Agent/RenewAgent",
+     "implemented": true,
+     "what": ""
+    }
+   ]
+  },
+  {
+   "name": "Bundle",
+   "what": "This trust domain's bundle, and every federated one. Appending to this trust domain's own is refused with a reason; federated bundles are accepted from a caller and never fetched.",
+   "methods": [
+    {
+     "name": "AppendBundle",
+     "path": "/spire.api.server.bundle.v1.Bundle/AppendBundle",
+     "implemented": false,
+     "what": "It would publish an authority this server holds no key for, which every workload in the trust domain would then trust. Rotate instead."
+    },
+    {
+     "name": "BatchCreateFederatedBundle",
+     "path": "/spire.api.server.bundle.v1.Bundle/BatchCreateFederatedBundle",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "BatchDeleteFederatedBundle",
+     "path": "/spire.api.server.bundle.v1.Bundle/BatchDeleteFederatedBundle",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "BatchSetFederatedBundle",
+     "path": "/spire.api.server.bundle.v1.Bundle/BatchSetFederatedBundle",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "BatchUpdateFederatedBundle",
+     "path": "/spire.api.server.bundle.v1.Bundle/BatchUpdateFederatedBundle",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "CountBundles",
+     "path": "/spire.api.server.bundle.v1.Bundle/CountBundles",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "GetBundle",
+     "path": "/spire.api.server.bundle.v1.Bundle/GetBundle",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "GetFederatedBundle",
+     "path": "/spire.api.server.bundle.v1.Bundle/GetFederatedBundle",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "ListFederatedBundles",
+     "path": "/spire.api.server.bundle.v1.Bundle/ListFederatedBundles",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "PublishJWTAuthority",
+     "path": "/spire.api.server.bundle.v1.Bundle/PublishJWTAuthority",
+     "implemented": false,
+     "what": "The same reason as AppendBundle."
+    },
+    {
+     "name": "PublishWITAuthority",
+     "path": "/spire.api.server.bundle.v1.Bundle/PublishWITAuthority",
+     "implemented": false,
+     "what": "This service issues no WIT-SVIDs."
+    }
+   ]
+  },
+  {
+   "name": "SVID",
+   "what": "Minting on demand and signing an agent's CSRs. Only the public key is read out of a CSR except at MintX509SVID, where there is no entry to take the identity from and the CSR is the only statement of what is wanted.",
+   "methods": [
+    {
+     "name": "BatchNewWITSVID",
+     "path": "/spire.api.server.svid.v1.SVID/BatchNewWITSVID",
+     "implemented": false,
+     "what": "This service issues no WIT-SVIDs."
+    },
+    {
+     "name": "BatchNewX509SVID",
+     "path": "/spire.api.server.svid.v1.SVID/BatchNewX509SVID",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "MintJWTSVID",
+     "path": "/spire.api.server.svid.v1.SVID/MintJWTSVID",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "MintWITSVID",
+     "path": "/spire.api.server.svid.v1.SVID/MintWITSVID",
+     "implemented": false,
+     "what": "This service issues no WIT-SVIDs."
+    },
+    {
+     "name": "MintX509SVID",
+     "path": "/spire.api.server.svid.v1.SVID/MintX509SVID",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "NewDownstreamX509CA",
+     "path": "/spire.api.server.svid.v1.SVID/NewDownstreamX509CA",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "NewJWTSVID",
+     "path": "/spire.api.server.svid.v1.SVID/NewJWTSVID",
+     "implemented": true,
+     "what": ""
+    }
+   ]
+  },
+  {
+   "name": "TrustDomain",
+   "what": "Federation relationships: which trust domain, which bundle endpoint, which profile. RefreshBundle is refused — see its message.",
+   "methods": [
+    {
+     "name": "BatchCreateFederationRelationship",
+     "path": "/spire.api.server.trustdomain.v1.TrustDomain/BatchCreateFederationRelationship",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "BatchDeleteFederationRelationship",
+     "path": "/spire.api.server.trustdomain.v1.TrustDomain/BatchDeleteFederationRelationship",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "BatchUpdateFederationRelationship",
+     "path": "/spire.api.server.trustdomain.v1.TrustDomain/BatchUpdateFederationRelationship",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "GetFederationRelationship",
+     "path": "/spire.api.server.trustdomain.v1.TrustDomain/GetFederationRelationship",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "ListFederationRelationships",
+     "path": "/spire.api.server.trustdomain.v1.TrustDomain/ListFederationRelationships",
+     "implemented": true,
+     "what": ""
+    },
+    {
+     "name": "RefreshBundle",
+     "path": "/spire.api.server.trustdomain.v1.TrustDomain/RefreshBundle",
+     "implemented": false,
+     "what": "This service records a bundle endpoint URL and never fetches it — the same refusal it gives wreqptr and jwks_uri. Push the bundle in instead."
+    }
+   ]
+  },
+  {
+   "name": "Debug",
+   "what": "GetInfo: uptime, and how many entries, agents and federated bundles this server holds. The cheapest health check here.",
+   "methods": [
+    {
+     "name": "GetInfo",
+     "path": "/spire.api.server.debug.v1.Debug/GetInfo",
+     "implemented": true,
+     "what": ""
+    }
+   ]
+  }
+ ],
+ "brokerApi": {
+  "service": "spiffe.broker.API",
+  "specification": "SPIFFE Broker API and SPIFFE Broker Endpoint (Incubating)",
+  "securityHeader": "broker.spiffe.io: true",
+  "referenceTypes": [
+   "type.googleapis.com/spiffe.broker.WorkloadPIDReference",
+   "type.googleapis.com/spiffe.broker.KubernetesObjectReference"
+  ],
+  "methods": [
+   {
+    "name": "FetchJWTSVID",
+    "path": "/spiffe.broker.API/FetchJWTSVID",
+    "streaming": false
+   },
+   {
+    "name": "SubscribeToJWTBundles",
+    "path": "/spiffe.broker.API/SubscribeToJWTBundles",
+    "streaming": true
+   },
+   {
+    "name": "SubscribeToX509Bundles",
+    "path": "/spiffe.broker.API/SubscribeToX509Bundles",
+    "streaming": true
+   },
+   {
+    "name": "SubscribeToX509SVID",
+    "path": "/spiffe.broker.API/SubscribeToX509SVID",
+    "streaming": true
+   }
+  ]
+ },
+ "registry": "The store is the embedded LDAP directory. An ldapmodify under ou=spiffe changes what the next SVID looks like, because nothing caches these.",
+ "notChecked": [
+  "A WORKLOAD API CALLER OVER TCP IS NOT ATTESTED. The Unix socket is (#40, 2026-09-21): the kernel names the connecting process (SO_PEERCRED, and a pidfd that holds it), the unix, docker (Docker and Podman, with a cosign image signature where asked), k8s and systemd workload attestors turn it into SPIRE's selectors (#170), and every call checks the process is still the one attested. A TCP connection has no peer process to ask, so its caller is identified only by the transport, the endpoint and its address — which is why a product realm does not serve TCP at all unless spiffe.workloadTcpSourceAuthenticated declares that the network authenticates source addresses (Workload Endpoint section 3), on a named address, and refuses a registration entry that selects nothing but the transport and endpoint (#166); workloadAttestation.tcp says which. A peer in a pid namespace this service cannot see is attested on its uid and gid alone. In development without the native module the socket is served unattested and workloadAttestation below says so; a product does not serve it at all.",
+  "NO CREDENTIAL AT ALL ON THE WORKLOAD API, and that is the specification rather than this service being permissive. The SPIFFE Workload Endpoint specification says the endpoint \"MUST NOT require any direct authentication of its clients\" and that \"Transport Layer Security MUST NOT be required\" — a workload has no root of trust until this call gives it one. So the mutual TLS the SPIRE Server API requires deliberately does not reach this surface, and no mode changes that.",
+  "NOTHING VERIFIES AN ASSERTED SELECTOR. With spiffe.acceptAssertedSelectors on, a Workload API caller may send its own selectors in a metadata header and they are matched as though something had checked them. It is off by default, is never in force in product mode (nor can it be turned on there), and it exists because selector matching is the interesting behaviour of a Workload API and there is otherwise no way to exercise a client's \"these matched and those did not\" path here.",
+  "NODE ATTESTATION IS VERIFIED OR REFUSED (#40, 2026-09-21). AttestAgent accepts only a type the realm names in spiffe.nodeAttestors and an attestor here verifies — `nodeAttestation` below lists them — and refuses every other with FAILED_PRECONDITION. Nothing an agent claims is written down unverified.",
+  "A CSR SIGNATURE IS NOT VERIFIED. Only the public key is read out of a CSR — which is what stops a caller naming itself something it is not — but proof of possession is not checked.",
+  "NO REVOCATION, ANYWHERE. SPIFFE has none: the answer is a short lifetime and rotation. The CRL fields in the Workload API responses are empty because that is the conforming value, not because they are unimplemented. An SVID presented to the SPIRE Server API is checked against its validity window and the trust bundle and against no revocation list, because there is none to check. The directory does record a `spiffeCredentialStatus` on an identity whose last registration entry was deleted or whose agent was banned or deleted, and THAT IS NOT A REVOCATION EITHER: nothing reads it back, no certificate is refused because of it, and it says only that no FURTHER SVID can be issued here. Read it as a note on the directory entry, never as a check this service makes."
+ ],
+ "notCheckedOpen": [
+  "AND, RIGHT NOW, NOTHING ON THE SPIRE SERVER API EITHER. Authentication is off there, so that port is plain gRPC, no caller is identified, the per-method table below is not applied, and anybody who can reach it can create a registration entry granting any identity in this trust domain and then collect an SVID for it. The `admin` and `downstream` flags on an entry are recorded and read by nothing while it is off."
+ ],
+ "refused": [
+  "A Workload API call with no `workload.spiffe.io: true` metadata header, unless spiffe.requireSecurityHeader is off. Every conforming implementation refuses this, so a client that omits it has a bug nothing else will tell them about.",
+  "FetchJWTSVID and MintJWTSVID with no audience.",
+  "ValidateJWTSVID on anything that does not really verify: signature, expiry with no leeway, audience, and that the sub belongs to the trust domain whose key verified it.",
+  "A registration entry whose SPIFFE ID is invalid, belongs to another trust domain, or sits under the reserved /spire path.",
+  "AttestAgent for an attestation type the realm does not accept or no attestor here verifies (FAILED_PRECONDITION), evidence its attestor could not verify, a banned agent, a second attestation with evidence that is not re-attestable, and a challenge left unanswered. For a join token: one this server did not mint, one that has expired, and one presented twice.",
+  "Every method on the SPIRE Server API that the caller's entity is not allowed, with UNAUTHENTICATED when nothing was presented and PERMISSION_DENIED when something was and it was not enough. The two are different instructions to a client and SPIRE distinguishes them. Note that Debug.GetInfo is LOCAL-ONLY, so even an admin SVID is refused it over TCP — that is SPIRE's row and the surprise is the point.",
+  "An X509-SVID that no authority in this trust domain or a federated one signed, one outside its validity window (spiffe.clockSkew), one with no URI subjectAltName, one with several, and one whose SPIFFE ID names a different trust domain from the authority that signed it.",
+  "RenewAgent for a caller that is not the agent it would renew — which, on a port where nothing identifies a caller, is every caller, so the method answers Unimplemented there with the reason it used to give always.",
+  "Appending an authority to this trust domain's own bundle, which would publish a signing key nothing here holds.",
+  "RefreshBundle, which would have this service fetch a URL somebody registered — the same refusal it gives WS-Federation's wreqptr and a client's jwks_uri."
+ ],
+ "links": {
+  "console": "/admin/spiffe",
+  "entries": "/admin/spiffe/entries",
+  "agents": "/admin/spiffe/agents",
+  "brokers": "/admin/spiffe/brokers",
+  "api": "/admin-api/spiffe",
+  "directory": "/admin/ldap/spiffe",
+  "metadata": "/admin/sts-metadata"
+ },
+ "authentication": {
+  "what": "The SPIRE Server API only. Its TCP port is mutual TLS: a caller presents an X509-SVID from this trust domain, this service verifies it against the trust bundle and against the certificate's own validity window, takes the SPIFFE ID from the URI subjectAltName (never from the subject), classifies it as local, agent, admin or downstream, and authorizes the method against SPIRE's own policy_data.json, row for row. Its Unix socket is the `local` entity and needs no credential, which is how the spire-server CLI reaches a real server. The Workload API is deliberately untouched by all of it: its specification says a client MUST NOT be required to authenticate.",
+  "bootstrapping": "The TCP port asks for a client certificate and does NOT require one, because AttestAgent is open to a caller with no SVID — an agent has none until that call gives it one. Fetch the bundle from the bundle endpoint, verify this server against it, and attest.",
+  "identityNote": "An accepted credential is an IDENTITY here like any other: it reaches the same funnel every one of the sixteen protocol families uses, so its holder appears on /admin/users and gets a directory entry under ou=users — named by a digest, with the identifier on it as `spiffeSubject`, and REUSED when the same identity arrives again by another route. Three acceptances do that: an X509-SVID over mutual TLS (once per connection), an agent attesting, and a JWT-SVID verified at ValidateJWTSVID. AN ISSUANCE IS A FOURTH WAY IN and is not one of those three: every identity this trust domain mints an X509-SVID for gets the same entry, carrying the certificate as the same six `x509*` attributes a verified TLS client certificate writes — ASSIGNED rather than appended, because an SVID is minted afresh every half-lifetime, with `x509svidsIssued` and two timestamps beside them. It is not counted as an authentication, because being issued a credential is not presenting one.",
+  "credentialStatusNote": "The entry also records whether the identity may still be issued a credential HERE — `spiffeCredentialStatus`, with a reason beside it. THAT IS NOT A CERTIFICATE STATUS AND NOTHING READS IT BACK: SPIFFE has no revocation, and an SVID already issued verifies against the bundle until it expires whatever the directory says. What it records is the three things that end an identity's ability to get a NEW one — its last registration entry deleted, its agent banned, its agent deleted — each of which is reversible and recorded the same way when it is reversed. The entry is never removed.",
+  "assertedSelectorHeader": "x-sts-workload-selector",
+  "entities": [
+   {
+    "id": "local",
+    "label": "Local",
+    "what": "The call arrived on the Unix domain socket. A real SPIRE server trusts its private socket outright — that is how the spire-server CLI works — and the access control is the socket's filesystem permissions. Development mode assumes that boundary; PRODUCT mode verifies it per connection: the socket made 0600 in a directory other users cannot reach, and the caller's kernel uid this service's own. `spiffe.trustLocalSocket` turns it off, which makes the socket demand an SVID like the TCP port and is the only way to exercise a client's \"I was refused on the socket\" path."
+   },
+   {
+    "id": "agent",
+    "label": "Agent",
+    "what": "The caller presented an X509-SVID whose SPIFFE ID is an agent id (/spire/agent/...) and which names an agent this server has attested and has not banned. A banned agent is refused here rather than at AttestAgent alone, which is what makes the ban on /admin/spiffe/agents mean something for a caller that already holds an SVID."
+   },
+   {
+    "id": "admin",
+    "label": "Admin",
+    "what": "The caller's SPIFFE ID is named in `spiffe.adminIds`, or a registration entry for that identity is marked `admin`. Both, because SPIRE has both: admin_ids needs no entry, and the flag on an entry is what an operator sets from the console. This is the thing that lets a remote caller manage registration entries."
+   },
+   {
+    "id": "downstream",
+    "label": "Downstream",
+    "what": "A registration entry for the caller's identity is marked `downstream` — a nested SPIRE server, which may ask for an intermediate CA and publish an authority and may do nothing else."
+   },
+   {
+    "id": "anonymous",
+    "label": "Anonymous",
+    "what": "No credential was presented, or one was and it did not verify. Two methods are still open to it, and both have to be: AttestAgent, because an agent has no SVID until that call gives it one, and GetBundle, because the trust bundle is public by design."
+   }
+  ],
+  "policy": [
+   {
+    "method": "Agent.AttestAgent",
+    "allow": [
+     "any"
+    ]
+   },
+   {
+    "method": "Agent.BanAgent",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "Agent.CountAgents",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "Agent.CreateJoinToken",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "Agent.DeleteAgent",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "Agent.GetAgent",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "Agent.ListAgents",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "Agent.PostStatus",
+    "allow": [
+     "agent"
+    ]
+   },
+   {
+    "method": "Agent.RenewAgent",
+    "allow": [
+     "agent"
+    ]
+   },
+   {
+    "method": "Bundle.AppendBundle",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "Bundle.BatchCreateFederatedBundle",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "Bundle.BatchDeleteFederatedBundle",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "Bundle.BatchSetFederatedBundle",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "Bundle.BatchUpdateFederatedBundle",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "Bundle.CountBundles",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "Bundle.GetBundle",
+    "allow": [
+     "any"
+    ]
+   },
+   {
+    "method": "Bundle.GetFederatedBundle",
+    "allow": [
+     "local",
+     "admin",
+     "agent"
+    ]
+   },
+   {
+    "method": "Bundle.ListFederatedBundles",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "Bundle.PublishJWTAuthority",
+    "allow": [
+     "downstream"
+    ]
+   },
+   {
+    "method": "Bundle.PublishWITAuthority",
+    "allow": [
+     "downstream"
+    ]
+   },
+   {
+    "method": "Debug.GetInfo",
+    "allow": [
+     "local"
+    ]
+   },
+   {
+    "method": "Entry.BatchCreateEntry",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "Entry.BatchDeleteEntry",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "Entry.BatchUpdateEntry",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "Entry.CountEntries",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "Entry.GetAuthorizedEntries",
+    "allow": [
+     "agent"
+    ]
+   },
+   {
+    "method": "Entry.GetEntry",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "Entry.ListEntries",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "Entry.SyncAuthorizedEntries",
+    "allow": [
+     "agent"
+    ]
+   },
+   {
+    "method": "SVID.BatchNewWITSVID",
+    "allow": [
+     "agent"
+    ]
+   },
+   {
+    "method": "SVID.BatchNewX509SVID",
+    "allow": [
+     "agent"
+    ]
+   },
+   {
+    "method": "SVID.MintJWTSVID",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "SVID.MintWITSVID",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "SVID.MintX509SVID",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "SVID.NewDownstreamX509CA",
+    "allow": [
+     "downstream"
+    ]
+   },
+   {
+    "method": "SVID.NewJWTSVID",
+    "allow": [
+     "agent"
+    ]
+   },
+   {
+    "method": "TrustDomain.BatchCreateFederationRelationship",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "TrustDomain.BatchDeleteFederationRelationship",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "TrustDomain.BatchUpdateFederationRelationship",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "TrustDomain.GetFederationRelationship",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "TrustDomain.ListFederationRelationships",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   },
+   {
+    "method": "TrustDomain.RefreshBundle",
+    "allow": [
+     "local",
+     "admin"
+    ]
+   }
+  ]
+ },
+ "listeners": {
+  "localTrusted": "No credential. This socket is the `local` entity and is trusted outright, which is how the spire-server CLI works.",
+  "localVerified": "No credential, from a process running as this service's own uid: product mode verifies per connection that the socket is private and reads the caller's uid from the kernel before it is the `local` entity.",
+  "nobodyLocal": "Nobody is the `local` entity here: product mode verifies the socket's boundary and cannot ({{reason}}). Present an administrator's X509-SVID on the TCP port.",
+  "uidUnreadable": "the peer's uid cannot be read — {{problem}}",
+  "svidRequired": "An X509-SVID is required even here (spiffe.trustLocalSocket is off).",
+  "workloadNone": "None, and there must be none: the Workload Endpoint specification forbids requiring one.",
+  "mutualTls": "Mutual TLS. Verify this server against the trust bundle, present your own X509-SVID, and expect to be authorized per method.",
+  "serverOpen": "None — authentication is off, so this port is plain gRPC and every method is open to everybody.",
+  "workloadTcpDeclared": "None, and there must be none: the Workload Endpoint specification forbids requiring one. The network is DECLARED to authenticate source addresses (spiffe.workloadTcpSourceAuthenticated), so a caller is answered with the entries its peer: address selects.",
+  "workloadTcpUnattested": "None, and there must be none: the Workload Endpoint specification forbids requiring one. Nothing attests a caller here (development): the deployment secures this port by other means or does not expose it.",
+  "nothingListening": "Nothing is listening here.",
+  "brokerMutualTls": "Mutual TLS. Verify this server as spiffe://<trust domain>/spire/server against the trust bundle, present the X509-SVID of a broker named in spiffe.brokers, and send broker.spiffe.io: true on every call.",
+  "attestationUnavailable": "workload attestation is unavailable here: {{problem}}"
+ },
+ "notPrivate": "the socket is not private",
+ "editable": [
+  "spiffeId",
+  "spiffeParentId",
+  "spiffeSelector",
+  "spiffeX509SvidTtl",
+  "spiffeJwtSvidTtl",
+  "spiffeDnsName",
+  "spiffeFederatesWith",
+  "spiffeHint",
+  "spiffeAdmin",
+  "spiffeDownstream",
+  "spiffeStoreSvid",
+  "spiffeEntryExpiresAt"
+ ],
+ "protocolEndpoints": [
+  {
+   "name": "The ACME directory",
+   "methods": [
+    "GET"
+   ],
+   "url": "/enroll/acme/directory",
+   "route": "/enroll/acme/directory"
+  },
+  {
+   "name": "A fresh Replay-Nonce",
+   "methods": [
+    "GET",
+    "HEAD"
+   ],
+   "url": "/enroll/acme/new-nonce",
+   "route": "/enroll/acme/new-nonce"
+  },
+  {
+   "name": "Create or find an account",
+   "methods": [
+    "POST"
+   ],
+   "url": "/enroll/acme/new-account",
+   "route": "/enroll/acme/new-account"
+  },
+  {
+   "name": "Create an order",
+   "methods": [
+    "POST"
+   ],
+   "url": "/enroll/acme/new-order",
+   "route": "/enroll/acme/new-order"
+  },
+  {
+   "name": "An account",
+   "methods": [
+    "POST"
+   ],
+   "url": "/enroll/acme/account/{id}",
+   "route": "/enroll/acme/account/:id"
+  },
+  {
+   "name": "An account's orders",
+   "methods": [
+    "POST"
+   ],
+   "url": "/enroll/acme/account/{id}/orders",
+   "route": "/enroll/acme/account/:id/orders"
+  },
+  {
+   "name": "An order",
+   "methods": [
+    "POST"
+   ],
+   "url": "/enroll/acme/order/{id}",
+   "route": "/enroll/acme/order/:id"
+  },
+  {
+   "name": "Finalize an order",
+   "methods": [
+    "POST"
+   ],
+   "url": "/enroll/acme/order/{id}/finalize",
+   "route": "/enroll/acme/order/:id/finalize"
+  },
+  {
+   "name": "An authorization",
+   "methods": [
+    "POST"
+   ],
+   "url": "/enroll/acme/authz/{id}",
+   "route": "/enroll/acme/authz/:id"
+  },
+  {
+   "name": "A challenge",
+   "methods": [
+    "POST"
+   ],
+   "url": "/enroll/acme/challenge/{id}",
+   "route": "/enroll/acme/challenge/:id"
+  },
+  {
+   "name": "Download a certificate",
+   "methods": [
+    "POST"
+   ],
+   "url": "/enroll/acme/cert/{id}",
+   "route": "/enroll/acme/cert/:id"
+  },
+  {
+   "name": "Revoke a certificate",
+   "methods": [
+    "POST"
+   ],
+   "url": "/enroll/acme/revoke-cert",
+   "route": "/enroll/acme/revoke-cert"
+  },
+  {
+   "name": "Roll an account over to a new key",
+   "methods": [
+    "POST"
+   ],
+   "url": "/enroll/acme/key-change",
+   "route": "/enroll/acme/key-change"
+  },
+  {
+   "name": "Renewal information",
+   "methods": [
+    "GET"
+   ],
+   "url": "/enroll/acme/renewal-info/{id}",
+   "route": "/enroll/acme/renewal-info/:id"
+  },
+  {
+   "name": "CA certificates",
+   "methods": [
+    "GET"
+   ],
+   "url": "/.well-known/est/cacerts",
+   "route": "/.well-known/est/cacerts"
+  },
+  {
+   "name": "Simple enrollment",
+   "methods": [
+    "POST"
+   ],
+   "url": "/.well-known/est/simpleenroll",
+   "route": "/.well-known/est/simpleenroll"
+  },
+  {
+   "name": "Simple re-enrollment",
+   "methods": [
+    "POST"
+   ],
+   "url": "/.well-known/est/simplereenroll",
+   "route": "/.well-known/est/simplereenroll"
+  },
+  {
+   "name": "Server-side key generation",
+   "methods": [
+    "POST"
+   ],
+   "url": "/.well-known/est/serverkeygen",
+   "route": "/.well-known/est/serverkeygen"
+  },
+  {
+   "name": "CSR attributes",
+   "methods": [
+    "GET"
+   ],
+   "url": "/.well-known/est/csrattrs",
+   "route": "/.well-known/est/csrattrs"
+  },
+  {
+   "name": "Full CMC",
+   "methods": [
+    "POST"
+   ],
+   "url": "/.well-known/est/fullcmc",
+   "route": "/.well-known/est/fullcmc"
+  },
+  {
+   "name": "CA certificates (labelled)",
+   "methods": [
+    "GET"
+   ],
+   "url": "/.well-known/est/{label}/cacerts",
+   "route": "/.well-known/est/:label/cacerts"
+  },
+  {
+   "name": "Simple enrollment (labelled)",
+   "methods": [
+    "POST"
+   ],
+   "url": "/.well-known/est/{label}/simpleenroll",
+   "route": "/.well-known/est/:label/simpleenroll"
+  },
+  {
+   "name": "Simple re-enrollment (labelled)",
+   "methods": [
+    "POST"
+   ],
+   "url": "/.well-known/est/{label}/simplereenroll",
+   "route": "/.well-known/est/:label/simplereenroll"
+  },
+  {
+   "name": "Server-side key generation (labelled)",
+   "methods": [
+    "POST"
+   ],
+   "url": "/.well-known/est/{label}/serverkeygen",
+   "route": "/.well-known/est/:label/serverkeygen"
+  },
+  {
+   "name": "CSR attributes (labelled)",
+   "methods": [
+    "GET"
+   ],
+   "url": "/.well-known/est/{label}/csrattrs",
+   "route": "/.well-known/est/:label/csrattrs"
+  },
+  {
+   "name": "Full CMC (labelled)",
+   "methods": [
+    "POST"
+   ],
+   "url": "/.well-known/est/{label}/fullcmc",
+   "route": "/.well-known/est/:label/fullcmc"
+  },
+  {
+   "name": "Attestation freshness nonce",
+   "methods": [
+    "GET",
+    "POST"
+   ],
+   "url": "/.well-known/est/nonce",
+   "route": "/.well-known/est/nonce"
+  },
+  {
+   "name": "Attestation freshness nonce (labelled)",
+   "methods": [
+    "GET",
+    "POST"
+   ],
+   "url": "/.well-known/est/{label}/nonce",
+   "route": "/.well-known/est/:label/nonce"
+  },
+  {
+   "name": "The SCEP server",
+   "methods": [
+    "GET",
+    "POST"
+   ],
+   "url": "/enroll/scep",
+   "route": "/enroll/scep"
+  },
+  {
+   "name": "The SCEP server (CGI name)",
+   "methods": [
+    "GET",
+    "POST"
+   ],
+   "url": "/enroll/scep/pkiclient.exe",
+   "route": "/enroll/scep/pkiclient.exe"
+  },
+  {
+   "name": "The SCEP server for one profile",
+   "methods": [
+    "GET",
+    "POST"
+   ],
+   "url": "/enroll/scep/{profile}",
+   "route": "/enroll/scep/:profile"
+  },
+  {
+   "name": "The SCEP server for one profile (CGI name)",
+   "methods": [
+    "GET",
+    "POST"
+   ],
+   "url": "/enroll/scep/{profile}/pkiclient.exe",
+   "route": "/enroll/scep/:profile/pkiclient.exe"
+  },
+  {
+   "name": "What the SPIFFE surfaces are",
+   "methods": [
+    "GET"
+   ],
+   "url": "/spiffe",
+   "route": "/spiffe"
+  },
+  {
+   "name": "The trust bundle",
+   "methods": [
+    "GET"
+   ],
+   "url": "/spiffe/bundle",
+   "route": "/spiffe/bundle"
+  },
+  {
+   "name": "A federated trust domain's bundle, as held",
+   "methods": [
+    "GET"
+   ],
+   "url": "/spiffe/federated/{trustDomain}",
+   "route": "/spiffe/federated/:trustDomain"
+  },
+  {
+   "name": "SPIFFE Workload API (gRPC)",
+   "surface": "workload"
+  },
+  {
+   "name": "SPIRE Server API (gRPC)",
+   "surface": "server"
+  },
+  {
+   "name": "SPIFFE Broker API (gRPC)",
+   "surface": "broker"
+  }
+ ]
+}

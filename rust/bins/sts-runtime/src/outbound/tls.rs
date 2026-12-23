@@ -47,6 +47,9 @@ const CONTEXT_LIFE: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verify {
     Against(Anchors),
+    /// The chain and not the name: a server whose certificate names
+    /// something else than the address it is reached at.
+    ChainAgainst(Anchors),
     /// Development, with the family's switch on: anybody.
     Nobody,
 }
@@ -194,7 +197,7 @@ impl Shape {
         let mut b = shaped(&self.profile).map_err(words)?;
         match &self.verify {
             Verify::Nobody => b.set_verify(SslVerifyMode::NONE),
-            Verify::Against(anchors) => {
+            Verify::Against(anchors) | Verify::ChainAgainst(anchors) => {
                 b.set_verify(SslVerifyMode::PEER);
                 let store = b.cert_store_mut();
                 let shipped: &[String] =
@@ -306,8 +309,10 @@ impl OutboundDoor {
             }),
         };
         let mut verify = tls.verify.clone();
-        if let (Verify::Against(anchors), false) =
-            (&mut verify, profile.truststore.is_empty())
+        if let (
+            Verify::Against(anchors) | Verify::ChainAgainst(anchors),
+            false,
+        ) = (&mut verify, profile.truststore.is_empty())
         {
             anchors.pems.extend(
                 self.parts
@@ -413,8 +418,10 @@ impl OutboundDoor {
         to: &Destination,
         tls: &Tls,
     ) -> Result<(), Unanswered> {
-        let Verify::Against(anchors) = &tls.verify else {
-            return Ok(());
+        let (anchors, named) = match &tls.verify {
+            Verify::Against(anchors) => (anchors, true),
+            Verify::ChainAgainst(anchors) => (anchors, false),
+            Verify::Nobody => return Ok(()),
         };
         let refuse = |why: String| Unanswered::new(How::Peer, why);
         let chain = verified(ssl);
@@ -423,7 +430,9 @@ impl OutboundDoor {
             .first()
             .ok_or_else(|| refuse("the server has no certificate".into()))?;
         let host = to.host.trim_matches(['[', ']']);
-        names_host(leaf, host).map_err(refuse)?;
+        if named {
+            names_host(leaf, host).map_err(refuse)?;
+        }
         let accepted = self.parts.policy.accepted_algorithms();
         if let Some(problem) = chain_rule_problem_under(&chain, &accepted) {
             return Err(Unanswered::coded(

@@ -446,10 +446,7 @@ async fn the_audit_tells_of_a_change_once_and_of_nothing_it_could_not_read() {
     };
     pins.register("broken", Arc::new(Broken));
     pins.register("listed", Arc::new(Listed(Mutex::new(vec![pin]))));
-    world
-        .signers
-        .add(None, &ca.pem, &Default::default())
-        .unwrap();
+    world.trust(None, &ca.pem);
     world
         .web
         .given
@@ -555,10 +552,7 @@ async fn one_realms_pinned_verdict_is_not_anothers() {
     let ca = Authority::new();
     let (leaf, _) = ca.leaf("a partner", LIST);
     for one in [DEFAULT_ID, "acme"] {
-        world
-            .signers
-            .add(Some(one), &ca.pem, &Default::default())
-            .unwrap();
+        world.trust(Some(one), &ca.pem);
     }
     // Nothing answers at the list's address, so the policy decides.
     let policy = |check| {
