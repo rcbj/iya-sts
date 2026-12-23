@@ -985,5 +985,6 @@ module.exports = {
   name: 'agent_act_chain',
   describe: 'Grandchild act chain (#3028 section 7): stored ' +
     'delegation hops nested current-actor outside, not authority',
-  run: require('./tools/delegators_hold_all').during(run)
+  run: require('./tools/delegators_hold_all').during(
+    require('./tools/agents_all_registered').during(run))
 };

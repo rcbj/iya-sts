@@ -303,6 +303,9 @@ function refusing(t, ask, alice) {
     '5. somebody who is not in the directory');
   t.equal(ask(alice, 'POST', LIST, terms(alice.dn)).code,
     'STS-AGENT-0414', '5. a delegate that is not an agent');
+  t.equal(ask(alice, 'POST', LIST,
+    terms('urn:uuid:' + nodeCrypto.randomUUID())).code, 'STS-AGENT-0302',
+  '5. an agent that is not registered');
   const agent = agentOf(alice, 'refused ' + RUN);
   t.equal(ask(alice, 'POST', LIST, terms(agent, { scopes: [] })).code,
     'STS-AGENT-0412', '5. no scope');

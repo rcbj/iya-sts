@@ -1725,6 +1725,20 @@ class Agents {
   }
 
   /**
+   * Whether this realm has an agent of this id, whatever its state.
+   *
+   * @param id - the agent's id
+   * @returns whether it is registered; it throws when it cannot be read
+   */
+  registered(id: string): boolean {
+    const { log } = this.deps;
+    log.debug("Entering Agents.registered().");
+    const yes = !!this.one(id);
+    log.debug("Leaving Agents.registered(). " + yes);
+    return yes;
+  }
+
+  /**
    * One directory row as the concept. An entry with no id is skipped.
    *
    * @param row - `{ dn, attributes }` from the directory
@@ -5233,6 +5247,7 @@ export = {
   instanceOrigin: (): string => slot.origin(),
   list: slot.forward('list'),
   one: slot.forward('one'),
+  registered: slot.forward('registered'),
   act: slot.forward('act'),
   actorIsAgent: slot.forward('actorIsAgent'),
   approvalPolicyOf: slot.forward('approvalPolicyOf'),

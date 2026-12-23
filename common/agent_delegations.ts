@@ -127,6 +127,7 @@ const GROUP_CODE = 'STS-AGENT-0706';
 const CHILD_GROUP_CODE = 'STS-AGENT-0707';
 const NO_OPERATIONS_CODE = 'STS-AGENT-0708';
 const COMPLETE_CODE = 'STS-AGENT-0709';
+const DELEGATE_CODE = 'STS-AGENT-0717';
 
 // One completion of one relationship, across every node.
 const COMPLETE_SCOPE = 'agent-delegation-complete';
@@ -145,6 +146,7 @@ const REJECTED = 'That constraint was rejected.';
 const DEPTH = 'That delegation is deeper than the parent allows.';
 const CYCLE = 'That delegation would repeat an agent already on the chain.';
 const NAMED = 'That delegate is not one the parent delegation names.';
+const DELEGATE = 'The delegate is not an agent registered in this realm.';
 const EXPIRED = 'That delegation is expired or revoked.';
 const NO_EXPIRY = 'A delegation must say when it expires.';
 const HELD = 'That scope is not one the delegator holds.';
@@ -292,6 +294,9 @@ interface Deps {
   store: Store | null;
   authority: Authority;
   listeners: Listeners;
+  // Whether an agent is registered in this realm. Throws when it cannot be
+  // read.
+  registered(identity: string): boolean;
 }
 
 /**
@@ -748,7 +753,8 @@ class AgentDelegations {
         errorCodes: base.errorCodes,
         store: null,
         authority: base.authority,
-        listeners: base.listeners
+        listeners: base.listeners,
+        registered: base.registered
       };
       this.explicit = false;
     } else if (AgentDelegations.isStore(given)) {
@@ -757,7 +763,8 @@ class AgentDelegations {
         errorCodes: base.errorCodes,
         store: given,
         authority: base.authority,
-        listeners: base.listeners
+        listeners: base.listeners,
+        registered: base.registered
       };
       this.explicit = true;
     } else {
@@ -769,7 +776,8 @@ class AgentDelegations {
         errorCodes: form.errorCodes || base.errorCodes,
         store: store,
         authority: form.authority || base.authority,
-        listeners: form.listeners || base.listeners
+        listeners: form.listeners || base.listeners,
+        registered: form.registered || base.registered
       };
       this.explicit = !!store;
     }
@@ -805,7 +813,10 @@ class AgentDelegations {
       }
     };
     const deps = { log: helpers.log, errorCodes: errorCodes, store: null,
-                   authority: authority, listeners: listeners };
+                   authority: authority, listeners: listeners,
+                   registered: (identity: string): boolean =>
+                     require('./agents').registered(
+                       identity.replace(/^agent:/, '')) };
     helpers.log.debug("Leaving AgentDelegations.defaultDeps().");
     return deps;
   }
@@ -1896,6 +1907,23 @@ class AgentDelegations {
   }
 
   /**
+   * Whether a delegation may be to this party: an agent of this realm's
+   * register and nobody else, on a delegation that is passed on too. What
+   * the agent may then do is the policy's question.
+   *
+   * @param to - the delegate
+   * @returns a refusal, or null; it throws when the register cannot be read
+   */
+  private delegateRefusal(to: Party): Json | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.delegateRefusal().");
+    const known = to.kind === 'agent' && this.deps.registered(to.identity);
+    const out = known ? null : this.refuse(DELEGATE_CODE, DELEGATE);
+    log.debug("Leaving AgentDelegations.delegateRefusal(). " + known);
+    return out;
+  }
+
+  /**
    * Records one relationship. The body carries delegator, delegate,
    * sponsor and expiresAt. Lists, depth, approval, notBefore, parent,
    * delegates and heldScopes are optional.
@@ -1930,6 +1958,11 @@ class AgentDelegations {
     let shaped: Json = null;
     let taken: Json | null = null;
     try {
+      const nobody = this.delegateRefusal(who.delegate);
+      if (nobody) {
+        log.debug("Leaving AgentDelegations.grant(). The delegate.");
+        return nobody;
+      }
       loaded = parentId ? this.chainOf(parentId) : { ok: true, rows: [] };
       if (loaded.ok !== true) {
         log.debug("Leaving AgentDelegations.grant(). Parent.");

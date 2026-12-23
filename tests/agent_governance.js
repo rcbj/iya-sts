@@ -25,6 +25,8 @@
 //   6. A resumed agent that was restricted is restricted again.
 //   7. A delegation lists its operations. One stored with none passes on
 //      nothing and can be read, ended or completed, once.
+//   8. A delegation is to an agent of the realm's register, passed on or
+//      not, and to nobody while the register cannot be read.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -466,6 +468,55 @@ async function operations(t, p) {
   log.debug('Leaving operations().');
 }
 
+function delegates(t, p) {
+  log.debug('Entering delegates().');
+  t.log.info('=== 8. a delegation is to a registered agent ===');
+  const agent = agentOf(p.owner, p.sponsor);
+  const other = agentOf(p.owner, p.sponsor);
+  const group = ldap.createGroup('gov-delegate-' + STAMP, {});
+  const app = applications.createApplication({
+    identifier: 'gov-delegate-app-' + STAMP });
+  const gone = 'urn:uuid:' + nodeCrypto.randomUUID();
+  const body = { delegator: p.owner.dn, sponsor: p.sponsor.dn,
+    audiences: [AUDIENCE], operations: ['records.read'], depth: 2,
+    delegates: [other.urn, p.stranger.dn, gone], expiresAt: FUTURE };
+  const root = delegations.grant(Object.assign({ delegate: agent.urn },
+                                               body));
+  t.check(root.ok === true, 'fixture: a delegation that may be passed on',
+          JSON.stringify(root));
+  const below = { delegator: agent.urn, sponsor: p.sponsor.dn,
+                  parent: root.ok ? root.relationship.id : '' };
+  const before = delegations.list().relationships.length;
+  [[p.stranger.dn, 'a person'], [group.dn, 'a group'],
+    [app.application.dn, 'an application'],
+    [gone, 'an agent that is not registered']].forEach(function (one) {
+    t.check(!!one[0], 'fixture: ' + one[1]);
+    t.equal(codeOf(delegations.grant(Object.assign({}, body,
+      { delegate: one[0] }))), 'STS-AGENT-0717',
+    '8. none is made to ' + one[1]);
+    t.equal(codeOf(delegations.grant(Object.assign({}, below,
+      { delegate: one[0] }))), 'STS-AGENT-0717',
+    '8. nor passed on to ' + one[1]);
+  });
+  const real = credentials.directoryInstalled().readAgentEntry;
+  credentials.directoryInstalled().readAgentEntry = function () {
+    throw new Error('the directory is down');
+  };
+  try {
+    t.equal(codeOf(delegations.grant(Object.assign({}, below,
+      { delegate: other.urn }))), 'STS-AGENT-0330',
+    '8. nor to anybody while the register cannot be read');
+  } finally {
+    credentials.directoryInstalled().readAgentEntry = real;
+  }
+  t.equal(delegations.list().relationships.length, before,
+    '8. and none of them was stored');
+  t.check(delegations.grant(Object.assign({}, below,
+    { delegate: other.urn })).ok === true,
+  '8. the same one to a registered agent is');
+  log.debug('Leaving delegates().');
+}
+
 async function cases(t) {
   log.debug('Entering cases().');
   const p = { owner: personOf('owner'), sponsor: personOf('sponsor'),
@@ -479,6 +530,7 @@ async function cases(t) {
   await leaves(t, p);
   resumed(t, p);
   await operations(t, p);
+  delegates(t, p);
   log.debug('Leaving cases().');
 }
 

@@ -150,6 +150,8 @@ function opened() {
   const store = memory();
   const eng = new delegations.AgentDelegations({
     log: log,
+    // This file's agents are names only.
+    registered: () => true,
     store: store
   });
   log.debug('Leaving opened().');

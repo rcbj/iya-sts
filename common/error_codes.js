@@ -26820,6 +26820,11 @@ const CODES = [
       'there already, or another request listed them first. A stored list ' +
       'is never changed: end the delegation and make another (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0717',
+    summary: 'A delegation was asked for whose delegate is not an agent ' +
+      'registered in the realm: a person, a group, an application or an ' +
+      'agent that is not there (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

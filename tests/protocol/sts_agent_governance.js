@@ -27,6 +27,8 @@
 // 6. A delegation that lists no operations is not made, and a list that is
 //    there is not changed.
 //
+// 7. A delegation is to a registered agent, passed on or not.
+//
 // `local: true`. The realm and the trust anchor are removed.
 // ===========================================================================
 
@@ -373,6 +375,34 @@ async function operations(c) {
   log.debug('Leaving operations().');
 }
 
+async function delegates(c) {
+  log.debug('Entering delegates().');
+  const agent = await c.w.agent('delegates', true);
+  const body = { sponsor: c.w.dn, expiresAt: FUTURE,
+    audiences: [c.w.audience], operations: ['read'] };
+  const root = await kit.admin(BASE, '/agent-delegations/grant',
+    Object.assign({ delegator: c.w.dn, delegate: agent.urn, depth: 2,
+                    delegates: [c.w.dn] }, body));
+  for (const from of [{ delegator: c.w.dn },
+    { delegator: agent.urn, parent: root.relationship.id }]) {
+    await kit.refusedAs(BASE, 'STS-AGENT-0717', function () {
+      return kit.call('POST', BASE + '/admin-api/agent-delegations/grant',
+        Object.assign({ delegate: c.w.dn }, body, from));
+    }, function (r) {
+      return r.status === HttpStatus.BAD_REQUEST;
+    });
+  }
+  const all = await kit.call('GET', BASE + '/admin-api/agent-delegations');
+  job.check('7. no delegation is to a person, passed on or not',
+    function () {
+      assert.ok(all.json.relationships.length > 0);
+      assert.ok(all.json.relationships.every(function (one) {
+        return one.delegate !== c.w.dn;
+      }));
+    });
+  log.debug('Leaving delegates().');
+}
+
 async function main() {
   log.debug('Entering main().');
   await kit.admin(ROOT, '/realms/create', { id: REALM,
@@ -389,7 +419,7 @@ async function main() {
     await kit.admin(BASE, '/groups/create', { group: c.group });
     const problems = [];
     for (const part of [starts, quarantine, deputy, onePerson, leaves,
-                        operations]) {
+                        operations, delegates]) {
       try {
         await part(c);
       } catch (e) {

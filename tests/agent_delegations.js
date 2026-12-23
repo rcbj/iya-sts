@@ -153,6 +153,8 @@ function engine() {
   const eng = new delegations.AgentDelegations({
     log: log,
     errorCodes: errorCodes,
+    // This file's agents are names only.
+    registered: () => true,
     store: store.api
   });
   log.debug('Leaving engine().');
@@ -686,6 +688,8 @@ function capped(t) {
   log.debug('Entering capped().');
   const eng = new delegations.AgentDelegations({
     log: log,
+    // This file's agents are names only.
+    registered: () => true,
     errorCodes: errorCodes
   });
   const first = grant(eng, { delegate: urnOf(0), scopes: ['read'],
