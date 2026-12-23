@@ -249,7 +249,10 @@ impl Pages<'_> {
             sts_http::call_log::reserve_incident(),
             &error_page::iso_now(),
             &self.arrived.prefix,
-            &sts_http::footer::facts(&surfaces.version),
+            &sts_http::footer::facts(
+                &surfaces.version,
+                Some(surfaces.rules.clone()),
+            ),
         );
         unkept(with_status(no.status, sts_http::html(drawn)))
     }
