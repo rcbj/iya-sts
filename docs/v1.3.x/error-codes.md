@@ -5400,12 +5400,12 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0122` | An authorization was denied because an explicit deny wins over the delegation (#3028). | — |
 | `STS-AGENT-0123` | An authorization was denied because the subject, the operation, the resource, or the relationship was not named (#3028). | — |
 | `STS-AGENT-0124` | An authorization was denied because there is no relationship (#3028). | — |
-| `STS-AGENT-0135` | An approval was refused because a required field was missing, the expiry is not an instant, the approval was already asked, the list is full, or no approval has that id (#3028). | — |
-| `STS-AGENT-0136` | A redeem was refused because the presented approval does not match the transaction. A missing field is not filled from the stored row (#3028). | — |
-| `STS-AGENT-0137` | A redeem was refused because the approval was already spent, or the single-use claim could not confirm it unused (#3028). | — |
-| `STS-AGENT-0138` | A redeem was refused because the approval has expired (#3028). | — |
-| `STS-AGENT-0139` | A redeem was refused because the approval was rejected (#3028). | — |
-| `STS-AGENT-0140` | A redeem was refused because the approver is the agent (#3028). | — |
+| `STS-AGENT-0135` *(retired)* | An approval was refused because a required field was missing, the expiry is not an instant, the approval was already asked, the list is full, or no approval has that id (#3028). | — |
+| `STS-AGENT-0136` *(retired)* | A redeem was refused because the presented approval does not match the transaction. A missing field is not filled from the stored row (#3028). | — |
+| `STS-AGENT-0137` *(retired)* | A redeem was refused because the approval was already spent, or the single-use claim could not confirm it unused (#3028). | — |
+| `STS-AGENT-0138` *(retired)* | A redeem was refused because the approval has expired (#3028). | — |
+| `STS-AGENT-0139` *(retired)* | A redeem was refused because the approval was rejected (#3028). | — |
+| `STS-AGENT-0140` *(retired)* | A redeem was refused because the approver is the agent (#3028). | — |
 | `STS-AGENT-0150` | A risk fact was refused because the subject was not named (#3028). | — |
 | `STS-AGENT-0151` | A risk fact was refused because the caller supplied a level. The level is derived from the score (#3028). | — |
 | `STS-AGENT-0152` | A risk evaluation was refused because the delegation relationship was not named (#3028). | — |
@@ -5416,7 +5416,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0180` | An unknown delegation action was named (#3028). | — |
 | `STS-AGENT-0181` | The delegation could not be stored (#3028). | — |
 | `STS-AGENT-0182` | Name the relationship (#3028). | — |
-| `STS-AGENT-0200` | The approval requires a WebAuthn authentication (#3028). | — |
+| `STS-AGENT-0200` *(retired)* | The approval requires a WebAuthn authentication (#3028). | — |
 | `STS-AGENT-0201` | Standing approval is off (#3028). | — |
 | `STS-AGENT-0202` | Only a security administrator can set standing (#3028). | — |
 | `STS-AGENT-0203` | Name the caller (#3028). | — |
@@ -5540,6 +5540,21 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0414` | A person's agent delegation did not name an agent by its id (#3028). | — |
 | `STS-AGENT-0415` | A person already has as many live agent delegations as the portal grants (#3028). | — |
 | `STS-AGENT-0416` | A delegation names an audience or a resource its delegator may not use: the delegator holds none of the roles the application behind it requires, or in product mode no application registers it (#3028). | — |
+| `STS-AGENT-0490` | An agent's token request was refused because its delegation requires an approval and it named no complete transaction, or named one where none can be approved (#3028). | — |
+| `STS-AGENT-0491` | An agent's token request was refused because the payment it names was already asked about with another amount, payee, currency, session, scope or audience (#3028). | — |
+| `STS-AGENT-0492` | An agent's token request waits: nobody has answered the approval of its transaction yet (#3028). | — |
+| `STS-AGENT-0493` | An agent's token request was refused because a person denied its transaction, or withdrew the approval (#3028). | — |
+| `STS-AGENT-0494` | An agent's transaction was refused, or could not be answered, because its approval request expired (#3028). | — |
+| `STS-AGENT-0495` | An agent's token request was refused because the approval of its transaction was already spent, at this node or another (#3028). | — |
+| `STS-AGENT-0496` | An agent's token request was refused because the claim store could not say whether the approval was already spent (#3028). | — |
+| `STS-AGENT-0497` | An agent's transaction was refused because there is nobody to approve it: no person made the delegation or sponsors it, and no group with a reachable member does (#3028). | — |
+| `STS-AGENT-0498` | An agent's transaction was refused because as many requests of its delegation as may wait are waiting already (#3028). | — |
+| `STS-AGENT-0499` | An answer to an agent's transaction was refused: no such request waits for the signed-in person, or they are no longer one of its approvers (#3028). | — |
+| `STS-AGENT-0500` | An answer to an agent's transaction was refused because it was already answered, at this node or another (#3028). | — |
+| `STS-AGENT-0501` | An answer to an agent's transaction could not be recorded because the claim store could not be asked (#3028). | — |
+| `STS-AGENT-0502` | An approval of an agent's transaction was refused because its delegation, its agent or its execution session has ended (#3028). | — |
+| `STS-AGENT-0503` | An approval of an agent's transaction was refused because the session did not prove the authentication the delegation asks for, or not recently enough (#3028). | — |
+| `STS-AGENT-0504` | An answer to an agent's transaction was refused because the access token was issued to an agent's own OAuth client, or the register could not say (#3028). | — |
 
 ## STS-HWTOKEN
 
