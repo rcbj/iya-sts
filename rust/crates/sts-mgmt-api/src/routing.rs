@@ -239,6 +239,10 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         Operation::BuildPkiChain
         | Operation::IssuePkiKeyPair
         | Operation::RevokePkiKeyPair
+        | Operation::IssueUserSigningCertificate
+        | Operation::RevokeUserSigningCertificate
+        | Operation::IssueApplicationSigningCertificate
+        | Operation::RevokeApplicationSigningCertificate
         | Operation::RevokePkiCertificate
         | Operation::ReleasePkiCertificateHold
         | Operation::CreateAcmeEab

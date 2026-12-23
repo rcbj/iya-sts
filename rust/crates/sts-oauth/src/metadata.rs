@@ -322,8 +322,6 @@ const DPOP_SIGNING_ALG_VALUES_SUPPORTED: &[&str] = &[
 const GRANT_MANAGEMENT_ACTIONS_SUPPORTED: &[&str] =
     &["create", "merge", "replace", "query", "revoke"];
 
-const AUTHORIZATION_DETAILS_TYPES_SUPPORTED: &[&str] = &["openid_credential"];
-
 /// This service's own post-quantum signing algorithms.
 fn is_post_quantum(alg: &str) -> bool {
     alg.starts_with("ML-DSA") || alg.starts_with("SLH-DSA")
@@ -344,6 +342,8 @@ pub struct MetadataInputs<'a> {
     /// The grants the token endpoint advertises
     /// ().
     pub grant_types: Vec<String>,
+    /// `authorization_details.typesSupported()`.
+    pub details_types: Vec<String>,
     /// : the main port asks for a client certificate.
     pub mtls_available: bool,
     /// `baseUrlOf(req)`: the REALM's base, where `base` is the
@@ -548,7 +548,7 @@ pub fn as_metadata(inputs: &MetadataInputs<'_>) -> Json {
     );
     put(
         "authorization_details_types_supported",
-        json!(list(AUTHORIZATION_DETAILS_TYPES_SUPPORTED)),
+        json!(inputs.details_types),
     );
     // OAuth 2.1 mode (`oauth21.applyToMetadata()`): no `saml2_bearer`
     // client authentication, at the token endpoint alone.

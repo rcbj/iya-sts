@@ -10,6 +10,8 @@
 //!
 //! PORTED: `pki/build` (the realm's branch built, `buildScope()`),
 //! `pki/issue` and `pki/revoke` ([`key_pairs`]),
+//! `issue-signing-certificate` and `revoke-signing-certificate` of a
+//! person and of an application ([`signing_certificates`]),
 //! `pki/revoke-certificate` and `pki/release-hold`; ACME's `create-eab`,
 //! `delete-eab`, `revoke-certificate`, `add-host-name` and
 //! `remove-host-name`; EST's `revoke-certificate`, `add-host-name` and
@@ -40,6 +42,11 @@ pub(crate) mod views;
 #[path = "admin_key_pairs.rs"]
 mod key_pairs;
 
+#[path = "admin_application_credentials.rs"]
+mod application_credentials;
+#[path = "admin_signing_certificates.rs"]
+mod signing_certificates;
+
 #[path = "admin_pki_tree.rs"]
 mod pki_tree;
 
@@ -47,6 +54,7 @@ use serde_json::{json, Value as Json};
 use sts_core::errors::{codes, ErrorCode};
 use sts_core::realm;
 use sts_enroll::core::{Entry, Refusal};
+use sts_enroll::message_signing::Kind;
 use sts_enroll::ports::Monitor;
 use sts_mgmt_api::families::{Asked, FamilyPorts};
 use sts_mgmt_api::operations::OPERATIONS;
@@ -947,8 +955,39 @@ fn describe_chain(a: &Authority, scope: &str) -> Json {
     })
 }
 
+impl AdminFamilies {
+    /// The `credentials` of one application's page, from its view; `None`
+    /// before the register is handed over.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn application_credentials(
+        &self,
+        row: &Json,
+        max_secrets: i64,
+    ) -> Option<Json> {
+        Some(application_credentials::state(
+            self.apps.get()?,
+            self.enroll.get().map(|enroll| &enroll.message_signing),
+            self.authority.get().is_some_and(|ca| ca.has_root()),
+            max_secrets,
+            row,
+        ))
+    }
+}
+
 impl FamilyPorts for AdminFamilies {
     fn answer(&self, asked: &Asked<'_>) -> Option<Answered> {
+        if asked.family == "signing-certificates" {
+            let certificates = signing_certificates::SigningCertificates {
+                apps: self.apps.get()?,
+                signing: &self.enroll.get()?.message_signing,
+            };
+            let kind = if asked.path.contains("/applications/") {
+                Kind::Application
+            } else {
+                Kind::Person
+            };
+            return Some(certificates.act(asked.action, kind, asked.body));
+        }
         if !matches!(asked.family, "pki" | "acme" | "est" | "scep") {
             return self.protocols.get()?.admin(asked);
         }
