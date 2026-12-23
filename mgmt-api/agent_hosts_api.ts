@@ -24,16 +24,13 @@
 // `Cache-Control: no-store`. The code stays on the response. The
 // JSON does not carry it.
 //
-// EVERY WRITE IS AN ADMINISTRATOR'S. A presented token without
-// admin:write is refused here, in every mode, with the sentence the
-// agent register uses, and one that carries it is an administrator,
-// which is what the gate decided too. An owner or an operator of a
-// host who is not an administrator manages it in the portal
-// (`portal/portal_agent_hosts.ts`), where their groups are read from
-// the directory and an operator may change neither the owners nor the
-// operators. No header and no list is development's open API: the act
-// is attempted, and nobody is an administrator, so the store refuses.
-// The body's `administrator` is never that fact.
+// WHO MAY IS THE ACCESS-CONTROL POLICY'S (`agent_door.ts`), and the
+// register asks it again about the owners a change would leave. As it
+// is built in, every write here is an administrator's; an owner or an
+// operator manages a host in the portal
+// (`portal/portal_agent_hosts.ts`). No header and no list is
+// development's open API, whose caller is nobody and no administrator.
+// The body's `administrator` is never a fact of the question.
 //
 // OPEN DOES NOT READ AUTHENTICATION FROM THE BODY. This process has
 // no already-accepted host authentication on the request, so the
@@ -49,9 +46,8 @@ import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import audit = require('../common/audit');
-import realms = require('../common/realms');
 import HttpStatus = require('../common/http_status');
-import AgentCaller = require('./agent_caller');
+import AgentDoor = require('./agent_door');
 
 type Json = any;
 
@@ -60,20 +56,12 @@ interface AgentHostsApiDeps {
   parseBody: typeof helpers.parseBody;
   errorCodes: typeof errorCodes;
   audit: typeof audit;
-  realms: typeof realms;
-  verifyOwnJws: typeof helpers.verifyOwnJws;
+  // Who may ask, which the access-control policy decides.
+  door: { admit(req: Json, res: Json, asked: Json): Json | null };
   loadHosts(): Json;
   loadHolds(): Json;
   loadAgents(): Json;
 }
-
-interface Presented {
-  presented: boolean;
-  write: boolean;
-  person: Json;
-}
-
-const NEEDS_WRITE = 'This operation needs admin:write.';
 
 const NO_HOST = 'No such host.';
 
@@ -122,8 +110,7 @@ class AgentHostsApi {
       parseBody: helpers.parseBody,
       errorCodes: errorCodes,
       audit: audit,
-      realms: realms,
-      verifyOwnJws: helpers.verifyOwnJws,
+      door: new AgentDoor(AgentDoor.defaultDeps()),
       loadHosts: function (): Json {
         return require('../common/agent_hosts');
       },
@@ -204,7 +191,7 @@ class AgentHostsApi {
     try {
       this.deps.audit.audit({
         action: 'agent.host.' + action,
-        actor: this.callerLabel(actor),
+        actor: String((actor && actor.name) || ''),
         outcome: 'success',
         protocol: 'Management API',
         channel: 'https',
@@ -226,245 +213,24 @@ class AgentHostsApi {
   }
 
   /**
-   * One audit row for a write the token was not allowed
-   * to make. A throw here does not change the HTTP answer.
-   *
-   * @param actor - the caller, never a field of the body
-   * @param action - the act that was asked for
-   */
-  note(actor: string, action: string): void {
-    const { log } = this.deps;
-    log.debug("Entering AgentHostsApi.note().");
-    try {
-      this.deps.audit.audit({
-        action: 'agent.host.administration.refused',
-        actor: actor || '',
-        errorCode: 'STS-AGENT-0071',
-        outcome: 'refused',
-        protocol: 'Management API',
-        channel: 'https',
-        target: action || '',
-        summary: NEEDS_WRITE
-      });
-    } catch (e) {
-      // The refusal is already the answer. Losing the row is recorded
-      // here and does not become a second failure.
-      log.debug("Caught in AgentHostsApi.note(): " +
-        ((e && (e as Error).message) || e));
-    }
-    log.debug("Leaving AgentHostsApi.note().");
-  }
-
-  /**
-   * Refuses a presented token that does not carry admin:write. The
-   * code is marked and audited, and is not in the JSON.
-   *
-   * @param res - the response
-   * @param action - the act that was asked for
-   * @param actor - the caller
-   */
-  refuseWrite(res: Json, action: string, actor: string): void {
-    const { log, errorCodes: codes } = this.deps;
-    log.debug("Entering AgentHostsApi.refuseWrite().");
-    this.note(actor, action);
-    codes.mark(res, 'STS-AGENT-0071');
-    this.sendJson(res, HttpStatus.FORBIDDEN, {
-      ok: false,
-      errors: [NEEDS_WRITE]
-    });
-    log.debug("Leaving AgentHostsApi.refuseWrite().");
-  }
-
-  /**
-   * The access token the request presents, or empty.
-   *
-   * Bearer and DPoP are both a presented token. Anything else is no
-   * token, which is development's open management API.
-   *
-   * @param req - the request
-   * @returns the compact token, or empty
-   */
-  presentedToken(req: Json): string {
-    const { log } = this.deps;
-    log.debug("Entering AgentHostsApi.presentedToken().");
-    const headers = (req && req.headers) || {};
-    const said = String(headers.authorization ||
-      headers.Authorization || '');
-    const matched = /^(Bearer|DPoP)\s+(\S+)\s*$/i.exec(said);
-    const token = matched ? matched[2].trim() : '';
-    log.debug("Leaving AgentHostsApi.presentedToken().");
-    return token;
-  }
-
-  /**
-   * The claims of a token this service signed, or null.
-   *
-   * This realm's key is tried first. A service-wide token presented
-   * under a realm prefix was signed by the default realm, so that
-   * key is the second try. A token neither key verifies is refused.
-   *
-   * @param token - the compact token
-   * @returns the claims, or null
-   */
-  verifiedClaims(token: string): Json | null {
-    const { log, verifyOwnJws, realms: realmTable } = this.deps;
-    log.debug("Entering AgentHostsApi.verifiedClaims().");
-    try {
-      const claims = verifyOwnJws(token);
-      log.debug("Leaving AgentHostsApi.verifiedClaims(). This realm.");
-      return claims;
-    } catch (e) {
-      // The ambient key did not verify it. The default realm's key
-      // is a different signature, not a second error to the caller.
-      log.debug("Caught in AgentHostsApi.verifiedClaims(): " +
-        ((e && (e as Error).message) || e));
-    }
-    try {
-      const claims = realmTable.run(
-        realmTable.get(realmTable.DEFAULT_ID), function (): Json {
-          return verifyOwnJws(token);
-        });
-      log.debug("Leaving AgentHostsApi.verifiedClaims(). " +
-        "The default realm.");
-      return claims;
-    } catch (e) {
-      // Neither key verified it. The act is refused, not retried.
-      log.debug("Caught in AgentHostsApi.verifiedClaims(): " +
-        ((e && (e as Error).message) || e));
-    }
-    log.debug("Leaving AgentHostsApi.verifiedClaims(). None.");
-    return null;
-  }
-
-  /**
-   * A name for the audit row: the caller's name or client id, never
-   * a field of the body.
-   *
-   * @param person - the gate's caller, or the claims
-   * @returns the name, or empty
-   */
-  callerLabel(person: Json): string {
-    const { log } = this.deps;
-    log.debug("Entering AgentHostsApi.callerLabel().");
-    const row = person && typeof person === 'object' ? person : {};
-    const name = String(row.name || row.username || row.clientId ||
-      row.client_id || '').trim();
-    log.debug("Leaving AgentHostsApi.callerLabel().");
-    return name.slice(0, 256);
-  }
-
-  /**
-   * Whether a token was presented, whether it carries admin:write,
-   * and the person the gate or the token named.
-   *
-   * A scope list is the gate's decision. No list and no token is
-   * development's open API. The body's fields are not read here.
+   * Whether one write may proceed. The answer is already sent when it may
+   * not. The register asks again for what a change writes.
    *
    * @param req - the request
    * @param res - the response
-   * @returns the three facts
+   * @param action - the act
+   * @param body - the plain body, read for the host's id alone
+   * @returns the caller, or null
    */
-  presented(req: Json, res: Json): Presented {
+  admitted(req: Json, res: Json, action: string, body: Json): Json | null {
     const { log } = this.deps;
-    log.debug("Entering AgentHostsApi.presented().");
-    const caller = res && res.locals && res.locals.apiCaller;
-    if (caller && Array.isArray(caller.scopes)) {
-      const write = caller.scopes.indexOf('admin:write') >= 0;
-      log.debug("Leaving AgentHostsApi.presented(). The gate.");
-      return { presented: true, write: write, person: caller };
-    }
-    const token = this.presentedToken(req);
-    if (!token) {
-      log.debug("Leaving AgentHostsApi.presented(). No token.");
-      return {
-        presented: false,
-        write: false,
-        person: caller || {}
-      };
-    }
-    const claims = this.verifiedClaims(token);
-    if (!claims) {
-      log.debug("Leaving AgentHostsApi.presented(). Unverified.");
-      return {
-        presented: true,
-        write: false,
-        person: caller || {}
-      };
-    }
-    const scopes = String(claims.scope || '').split(/\s+/)
-      .filter(Boolean);
-    const write = scopes.indexOf('admin:write') >= 0;
-    const person = caller || {
-      name: String(claims.username || claims.client_id || ''),
-      sub: String(claims.sub || '')
-    };
-    log.debug("Leaving AgentHostsApi.presented(). Verified.");
-    return { presented: true, write: write, person: person };
-  }
-
-  /**
-   * The subject the host store sees.
-   *
-   * Groups and the distinguished name come from the caller object. A
-   * presented token with admin:write is an administrator, and a request
-   * with no token keeps the flag the caller object already has.
-   *
-   * @param person - the gate's caller, or the token's claims
-   * @param administrator - whether this act passes the flag
-   * @returns the subject
-   */
-  subjectOf(person: Json, administrator: boolean): Json {
-    const { log } = this.deps;
-    log.debug("Entering AgentHostsApi.subjectOf().");
-    const row = person && typeof person === 'object' ? person : {};
-    const groups: string[] = [];
-    if (Array.isArray(row.groups)) {
-      for (let i = 0; i < row.groups.length; i += 1) {
-        if (typeof row.groups[i] === 'string') {
-          groups.push(row.groups[i]);
-        }
-      }
-    }
-    const subject = {
-      dn: typeof row.dn === 'string' && row.dn ? row.dn
-        : AgentCaller.dnOf(row, this.deps.loadAgents()),
-      name: typeof row.name === 'string' ? row.name : '',
-      sub: typeof row.sub === 'string' ? row.sub : '',
-      realm: typeof row.realm === 'string' ? row.realm : '',
-      groups: groups,
-      administrator: administrator === true
-    };
-    log.debug("Leaving AgentHostsApi.subjectOf().");
-    return subject;
-  }
-
-  /**
-   * Whether a write may call the store. A presented token
-   * without admin:write has already been answered. The response is
-   * sent when this returns false.
-   *
-   * @param req - the request
-   * @param res - the response
-   * @param action - the act, for the audit row
-   * @returns the subject when the store may be called, or null
-   */
-  writer(req: Json, res: Json, action: string): Json | null {
-    const { log } = this.deps;
-    log.debug("Entering AgentHostsApi.writer().");
-    const gate = this.presented(req, res);
-    if (gate.presented && !gate.write) {
-      this.refuseWrite(res, action, this.callerLabel(gate.person));
-      log.debug("Leaving AgentHostsApi.writer(). Refused.");
-      return null;
-    }
-    let administrator = gate.person &&
-      gate.person.administrator === true;
-    if (gate.presented && gate.write) {
-      administrator = true;
-    }
-    const subject = this.subjectOf(gate.person, administrator);
-    log.debug("Leaving AgentHostsApi.writer().");
-    return subject;
+    log.debug("Entering AgentHostsApi.admitted(). " + action);
+    const id = this.hostId(body);
+    const caller = this.deps.door.admit(req, res, { kind: 'agent-host',
+      id: typeof id === 'string' ? id : '', act: action, stewards: true,
+      refusedAs: 'agent.host.administration.refused' });
+    log.debug("Leaving AgentHostsApi.admitted(). " + !!caller);
+    return caller;
   }
 
   /**
@@ -639,12 +405,12 @@ class AgentHostsApi {
     const { log } = this.deps;
     log.debug("Entering AgentHostsApi.create().");
     try {
-      const subject = this.writer(req, res, 'create');
+      const body = this.plainBody(this.deps.parseBody(req));
+      const subject = this.admitted(req, res, 'create', body);
       if (!subject) {
-        log.debug("Leaving AgentHostsApi.create(). No admin:write.");
+        log.debug("Leaving AgentHostsApi.create(). Not admitted.");
         return;
       }
-      const body = this.plainBody(this.deps.parseBody(req));
       const named = this.withPrincipals(body);
       const result = named.ok !== true ? named
         : this.deps.loadHosts().create(subject, named.body);
@@ -675,12 +441,12 @@ class AgentHostsApi {
     const { log } = this.deps;
     log.debug("Entering AgentHostsApi.update().");
     try {
-      const subject = this.writer(req, res, 'update');
+      const body = this.plainBody(this.deps.parseBody(req));
+      const subject = this.admitted(req, res, 'update', body);
       if (!subject) {
-        log.debug("Leaving AgentHostsApi.update(). No admin:write.");
+        log.debug("Leaving AgentHostsApi.update(). Not admitted.");
         return;
       }
-      const body = this.plainBody(this.deps.parseBody(req));
       const named = this.withPrincipals(body);
       const result = named.ok !== true ? named
         : this.deps.loadHosts().update(subject, this.hostId(body),
@@ -714,12 +480,12 @@ class AgentHostsApi {
     const { log } = this.deps;
     log.debug("Entering AgentHostsApi.delete().");
     try {
-      const subject = this.writer(req, res, 'delete');
+      const body = this.plainBody(this.deps.parseBody(req));
+      const subject = this.admitted(req, res, 'delete', body);
       if (!subject) {
-        log.debug("Leaving AgentHostsApi.delete(). No admin:write.");
+        log.debug("Leaving AgentHostsApi.delete(). Not admitted.");
         return;
       }
-      const body = this.plainBody(this.deps.parseBody(req));
       const result = this.deps.loadHosts().delete(subject,
         this.hostId(body));
       if (result && result.ok === true) {
@@ -752,11 +518,11 @@ class AgentHostsApi {
     const { log } = this.deps;
     log.debug("Entering AgentHostsApi.open().");
     try {
-      if (!this.writer(req, res, 'open-session')) {
-        log.debug("Leaving AgentHostsApi.open(). No admin:write.");
+      const body = this.plainBody(this.deps.parseBody(req));
+      if (!this.admitted(req, res, 'open-session', body)) {
+        log.debug("Leaving AgentHostsApi.open(). Not admitted.");
         return;
       }
-      const body = this.plainBody(this.deps.parseBody(req));
       const result = this.deps.loadHosts().openSession(
         this.hostId(body), this.evidenceOf(body));
       this.answer(res, result, {
@@ -785,12 +551,12 @@ class AgentHostsApi {
     const { log } = this.deps;
     log.debug("Entering AgentHostsApi.end().");
     try {
-      const subject = this.writer(req, res, 'end-session');
+      const body = this.plainBody(this.deps.parseBody(req));
+      const subject = this.admitted(req, res, 'end-session', body);
       if (!subject) {
-        log.debug("Leaving AgentHostsApi.end(). No admin:write.");
+        log.debug("Leaving AgentHostsApi.end(). Not admitted.");
         return;
       }
-      const body = this.plainBody(this.deps.parseBody(req));
       let sessionId: Json = '';
       if (Object.prototype.hasOwnProperty.call(body, 'sessionId')) {
         sessionId = body.sessionId;

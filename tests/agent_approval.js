@@ -24,6 +24,7 @@
 //   I  the caps, and a claim store that cannot be asked
 //   J  the merge of two copies of a row
 //   K  an action that is no payment, and one the delegation does not cover
+//   L  a denial that ends the execution session, and stands where it cannot
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -41,6 +42,7 @@ const AGENT = 'urn:uuid:11111111-1111-4111-8111-111111111111';
 const OTHER = 'urn:uuid:22222222-2222-4222-8222-222222222222';
 const GROUP = 'cn=payers,ou=groups,dc=example,dc=com';
 const HOUR = 3600;
+const CALLER = { kind: 'person', name: 'alice' };
 const PAYMENT = { transaction_id: 'inv-1', actions: ['pay'],
                   identifier: 'https://bank.example/accounts/1',
                   payee: 'Acme Ltd', amount: '125.00', currency: 'EUR' };
@@ -60,8 +62,18 @@ function world(over) {
     who: { person: 'alice', group: '' }, group: ['bob', 'carol'],
     ended: null, refused: null, outside: false,
     rel: 'rel-' + run + '-' + Date.now(),
-    claimsDown: false, claimed: []
+    // The access-control policy's part, which `agent_portal_approval.js` has
+    // the real one play.
+    decided: null, permits: function (question) {
+      return question.relations.join() === 'approver' &&
+        question.state.join() === 'session-of-request' &&
+        question.caller === CALLER;
+    },
+    claimsDown: false, claimed: [], ran: [], sessions: {
+      'session-1': { id: 'session-1', live: true, endedAt: '',
+        delegationId: '', agentId: AGENT.replace('urn:uuid:', '') } }
   };
+  w.sessions['session-1'].delegationId = w.rel;
   w.store = Approvals.localStore();
   w.book = new Approvals(Object.assign({
     store: w.store,
@@ -98,6 +110,25 @@ function world(over) {
     },
     covers: function () {
       return !w.outside;
+    },
+    sessions: function () {
+      return {
+        get: function (id) {
+          const held = w.sessions[id];
+          return held ? { ok: true, session: held } : { ok: false };
+        },
+        terminate: function (id) {
+          w.ran.push(id);
+          return w.terminated || { ok: true, session: { live: false } };
+        }
+      };
+    },
+    administration: function () {
+      return { decide: function (question) {
+        w.decided = question;
+        return w.permits(question) ? null : errorCodes.mark(
+          { ok: false, errors: ['No.'] }, 'STS-AGENT-0499');
+      } };
     },
     mail: function () {
       return { send: function (message) {
@@ -531,6 +562,102 @@ async function limits(t) {
   log.debug('Leaving limits().');
 }
 
+// Alice denies, and asks that the session ends too.
+async function stopping(t) {
+  log.debug('Entering stopping().');
+  const stop = async function (w, facts) {
+    log.debug('Entering stop().');
+    await w.settle();
+    const said = await w.book.answer(w.id(), 'alice', false,
+      Object.assign({ endSession: true, caller: CALLER }, facts || {}));
+    log.debug('Leaving stop().');
+    return said;
+  };
+  const row = function (w) {
+    log.debug('Entering row().');
+    log.debug('Leaving row().');
+    return w.audits.filter(function (one) {
+      return one.action === 'agent.session.terminated';
+    })[0];
+  };
+  let w = world();
+  let said = await stop(w);
+  t.check(said.ok === true && said.state === 'denied' &&
+    said.sessionEnded === true && w.ran.join() === 'session-1',
+  'L. a denial ends the session of the request', JSON.stringify(said));
+  t.check(row(w) && row(w).actor === 'alice' &&
+    row(w).outcome === 'success' && row(w).target === 'session-1',
+  'L. and the audit log says who ended it', JSON.stringify(w.audits));
+  w = world();
+  said = await stop(w, { endSession: false });
+  t.check(said.ok === true && !('sessionEnded' in said) &&
+    !w.ran.length && !row(w), 'L. a plain denial ends none',
+  JSON.stringify(said));
+  w = world();
+  await w.settle();
+  said = await w.book.answer(w.id(), 'alice', true,
+    { endSession: true, caller: CALLER });
+  t.check(said.ok === true && !w.ran.length && !row(w) &&
+    !('sessionEnded' in said), 'L. nor does an approval',
+    JSON.stringify(said));
+  said = await w.book.answer(w.id(), 'alice', false,
+    { endSession: true, caller: CALLER });
+  t.check(said.state === 'cancelled' && w.ran.length === 1,
+    'L. withdrawing one can', JSON.stringify(said));
+  w = world();
+  await w.settle();
+  said = await w.book.answer(w.id(), 'mallory', false,
+                             { endSession: true, caller: CALLER });
+  t.check(said.ok === false && !w.ran.length,
+    'L. somebody who was not asked ends nothing', JSON.stringify(said));
+
+  // The denial stands, and the answer says that the session does not.
+  const stands = async function (change, code, what) {
+    log.debug('Entering stands(). ' + what);
+    const one = world();
+    change(one);
+    const got = await stop(one);
+    t.check(got.ok === true && got.state === 'denied' &&
+      got.sessionEnded === false && row(one).outcome === 'refused' &&
+      row(one).errorCode === code, 'L. the denial stands: ' + what,
+    JSON.stringify([got, row(one)]));
+    says(t, await one.settle(), 'access_denied', 'STS-AGENT-0493',
+      'L. and is what the agent is told: ' + what);
+    log.debug('Leaving stands().');
+    return one;
+  };
+  await stands(function (one) {
+    one.sessions = {};
+  }, 'STS-AGENT-0516', 'no such session');
+  await stands(function (one) {
+    one.terminated = { ok: false };
+  }, 'STS-AGENT-0516', 'the session was not ended');
+  await stands(function (one) {
+    one.sessions = null;
+  }, 'STS-AGENT-0516', 'the sessions cannot be read');
+  for (const change of [{ delegationId: 'another' }, { agentId: 'x' }]) {
+    const one = await stands(function (each) {
+      Object.assign(each.sessions['session-1'], change);
+    }, 'STS-AGENT-0515', 'a session of another ' +
+      Object.keys(change)[0]);
+    t.equal(one.ran.length, 0, 'L. which goes on');
+  }
+  const refused = await stands(function (one) {
+    one.permits = function () {
+      return false;
+    };
+  }, 'STS-AGENT-0515', 'the policy says no');
+  t.check(refused.ran.length === 0 && refused.decided.act ===
+    'endSession' && refused.decided.kind === 'agent-approval',
+  'L. which the policy decides', JSON.stringify(refused.decided));
+  w = world();
+  w.sessions['session-1'].endedAt = 'then';
+  said = await stop(w);
+  t.check(said.sessionEnded === true && !w.ran.length,
+    'L. one that had ended already has ended', JSON.stringify(said));
+  log.debug('Leaving stopping().');
+}
+
 function merging(t) {
   log.debug('Entering merging().');
   const merge = Approvals.APPROVAL_ROWS.mergeRow;
@@ -618,6 +745,7 @@ async function runAll(t) {
   await limits(t);
   merging(t);
   await actions(t);
+  await stopping(t);
   log.debug('Leaving runAll().');
 }
 

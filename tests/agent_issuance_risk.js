@@ -20,6 +20,7 @@
 
 delete process.env.CONFIG_FILE;
 
+const nodeCrypto = require('crypto');
 const world = require('./tools/agent_authz_world');
 
 const log = require('bunyan').createLogger({ name: 'agent_issuance_risk',
@@ -57,7 +58,7 @@ async function cases(t, k, asked, state) {
     t.check(!!await doors[name](), '2. ' + name + ' where it throws');
   }
   asked.length = 0;
-  const plain = 'plain-' + Math.random().toString(36).slice(2, 8);
+  const plain = 'plain-' + nodeCrypto.randomBytes(3).toString('hex');
   world.application(k, plain);
   const other = world.doorsOf(Object.assign({}, w, {
     agent: Object.assign({}, w.agent, { client: plain }) }));

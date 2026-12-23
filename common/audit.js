@@ -1129,8 +1129,6 @@ const ACTIONS = [
     label: 'A post-login activity policy profile was changed' },
 
   // AN AGENT APPROVAL POLICY PROFILE WAS SAVED OR PUT BACK (#3028).
-  { action: 'admin.agent-approval-policy.change', category: 'admin',
-    label: 'An agent approval policy profile was changed' },
   // A PERSON WAS ASKED, SKIPPED, OR DID A POST-LOGIN ACTIVITY (#1096). The
   // activity, the role and the outcome; never a credential.
   { action: 'authn.post-login.asked', category: 'authentication',
@@ -1353,6 +1351,8 @@ const ACTIONS = [
     label: 'A write to an agent host was refused' },
   { action: 'agent.hold.administration.refused', category: 'admin',
     label: 'A write to an agent hold was refused' },
+  { action: 'agent.risk.administration.refused', category: 'admin',
+    label: 'A write to the risk of an agent was refused' },
   { action: 'spiffe.agent.create', category: 'spiffe',
     label: 'An agent attested for the first time' },
   { action: 'spiffe.agent.attest', category: 'spiffe',

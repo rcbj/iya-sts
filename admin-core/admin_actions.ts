@@ -12742,20 +12742,22 @@ class AdminActions {
    * every field checked before any is written.
    *
    * @param body - the parsed form or JSON body, whose `action` names the act
+   * @param mayNotChange - optional: answers true for a setting this caller
+   *   may not change, which a `reset-all` keeps
    * @returns `{ ok, errors, … }`; an unknown action is refused with the
    *   sentence naming every action
    */
   configAction(body: IyaApi.AdminActionBody<
-    '/admin-api/config'>) {
+    '/admin-api/config'>, mayNotChange?: (key: string) => boolean) {
     const { log, realms } = this.deps;
     log.debug("Entering AdminActions.configAction().");
     log.debug("Leaving AdminActions.configAction().");
     return this.securitySettings(String(realms.currentId() || ''),
-                                 () => this.configActed(body));
+                                 () => this.configActed(body, mayNotChange));
   }
 
   private configActed(body: IyaApi.AdminActionBody<
-    '/admin-api/config'>) {
+    '/admin-api/config'>, mayNotChange?: (key: string) => boolean) {
     const { log, config } = this.deps;
     const self = this;
     log.debug("Entering AdminActions.configAction(). action=" + (body &&
@@ -12911,7 +12913,7 @@ class AdminActions {
     }
 
     if (action === 'reset-all') {
-      const result = config.clearAllOverrides();
+      const result = config.clearAllOverrides(mayNotChange);
       // Refused when the reset would turn pki.pinnedSigners off under a live
       // pinned signer (#263, STS-PKI-0215).
       if (!result.ok) {
@@ -12920,10 +12922,13 @@ class AdminActions {
       }
       log.debug("Leaving AdminActions.configAction(). reset-all ok.");
       return { ok: true, cleared: result.cleared,
-               message: result.cleared.length
+               message: (result.cleared.length
                  ? result.cleared.length + ' runtime override(s) cleared: ' +
                    result.cleared.join(', ') + '.'
-                 : 'There were no runtime overrides to clear.' };
+                 : 'There were no runtime overrides to clear.') +
+                 (result.kept.length
+                   ? ' Kept, because only a service administrator may change ' +
+                     'them: ' + result.kept.join(', ') + '.' : '') };
     }
 
     log.debug("Leaving AdminActions.configAction(). Unknown action.");

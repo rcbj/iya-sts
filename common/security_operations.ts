@@ -125,9 +125,8 @@ interface SecurityHooks {
   // An application write's covered attributes, read the way its handler
   // reads them (`admin_actions.fieldsCoveredBy()`); optional.
   fieldsCoveredBy?(body: Record<string, any>): string[];
-  // Whether a setting is set at runtime here, so that clearing every
-  // override would change it; absent is yes.
-  settingOverridden?(key: string): boolean;
+  // Whether a `reset-all` here would clear this setting; absent is yes.
+  resetAllClears?(setting: string): boolean;
 }
 
 /**
@@ -445,24 +444,42 @@ class SecurityOperations {
                      detail: '"' + action + '" changes the ' + label } : null;
   }
 
-  // The two settings, by every way a body names one: `set`, `reset` and a
-  // realm's `unset` by `key`, a console section's per-row reset by `reset`
-  // (which `configAction()` reads whatever the action says), `set-many` as a
-  // field, a realm's `create` in `overrides`, and `reset-all` by naming
-  // nothing, which is a change only where one is set.
+  /**
+   * Every name a write of settings may be naming a setting by (#3175): each
+   * member (`set-many`), `key` (`set`, `reset`), and `reset`, which
+   * `configAction()` reads whatever the action says. THE ONE READING, for
+   * every check of which setting a request changes: this file's,
+   * `admin_scope.ts`'s and `dual_control.ts`'s.
+   *
+   * @param body - the parsed body
+   * @returns the names; some are not settings
+   */
+  static settingsNamedIn(body: Record<string, any> | null): string[] {
+    log.debug("Entering SecurityOperations.settingsNamedIn().");
+    const given = body || {};
+    const names = Object.keys(given)
+      .concat([given.key, given.reset].map(function (one: unknown): string {
+        return String(one || '').trim();
+      }));
+    log.debug("Leaving SecurityOperations.settingsNamedIn().");
+    return names.filter(Boolean);
+  }
+
+  // The two settings, by any name a write gives them (`settingsNamedIn()`), in
+  // the `overrides` of a realm's `create`, or by a `reset-all` that would
+  // clear one.
   private static settingChange(action: string, body: Record<string, any>,
                                hooks: SecurityHooks): SecurityChange | null {
     log.debug("Entering SecurityOperations.settingChange().");
     const overrides = body.overrides && typeof body.overrides === 'object'
       ? body.overrides : {};
+    const named = SecurityOperations.settingsNamedIn(body)
+      .concat(Object.keys(overrides));
     const names = function (setting: string): boolean {
-      return Object.keys(body).indexOf(setting) >= 0 ||
-        Object.keys(overrides).indexOf(setting) >= 0 ||
-        String(body.key || '').trim() === setting ||
-        String(body.reset || '').trim() === setting ||
+      return named.indexOf(setting) >= 0 ||
         (action === 'reset-all' &&
-         (typeof hooks.settingOverridden !== 'function' ||
-          hooks.settingOverridden(setting) !== false));
+         (typeof hooks.resetAllClears !== 'function' ||
+          hooks.resetAllClears(setting) !== false));
     };
     let answer: SecurityChange | null = null;
     if (names(SECURITY_GROUP_SETTING)) {

@@ -569,7 +569,6 @@ class ModelEmit {
       group: 'Group',
       operational: 'Operational attributes',
       person: 'Person',
-      'policy.agentApproval': 'Agent approval policy',
       'policy.attributes': 'Attribute policy',
       'policy.authn': 'Authentication policy',
       'policy.locale': 'Locale policy',

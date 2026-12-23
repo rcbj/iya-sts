@@ -31,20 +31,6 @@ declare namespace IyaDomain {
   }
 
   /**
-   * Whether a person may let an agent repeat what they approved.
-   */
-  interface AgentApprovalPolicy {
-    standing?: string;
-    personChooses?: string;
-    administratorChooses?: string;
-    maxDays?: number;
-    maxRuns?: number;
-    endOnNewError?: string;
-    endAtRisk?: string;
-    description?: string[];
-  }
-
-  /**
    * A human-to-agent relationship. It is not an OAuth delegated permission and
    * it confers no authority.
    */
@@ -775,6 +761,7 @@ declare namespace IyaDomain {
     deviceBoundRequired?: string;
     credProtect?: string;
     enforceCredProtect?: string;
+    allowSharedDevices?: string;
     precedence?: number;
     description?: string[];
     stsRecoveryPending?: string;
@@ -1380,7 +1367,6 @@ declare namespace IyaDomain {
 
   interface Concepts {
     Agent: Agent;
-    AgentApprovalPolicy: AgentApprovalPolicy;
     AgentDelegation: AgentDelegation;
     Application: Application;
     AttributePolicy: AttributePolicy;

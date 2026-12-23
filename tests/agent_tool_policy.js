@@ -200,7 +200,9 @@ function catalogue(t, k) {
       PRINCIPAL_KIND: 'principalKind', APPROVAL_KIND: 'approvalKind' }],
     [model.CATEGORY.ACTION, { ACTION: 'action' }],
     [model.CATEGORY.RESOURCE, { SCOPE: 'scope', AUDIENCE: 'audience' }]];
-  const seen = [];
+  // `agent_standing.js` holds the four of a standing approval.
+  const seen = ['REPEAT_DAYS', 'REPEAT_RUNS', 'REPEAT_CHOSEN_BY',
+                'REPEAT_NEW_ERROR'];
   rows.forEach(function (row) {
     Object.keys(row[1]).forEach(function (name) {
       const held = [].concat(Object.assign({}, FACTS,

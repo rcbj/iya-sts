@@ -24,6 +24,8 @@ const api = require('../mgmt-api/agent_holds_api');
 const holds = require('../common/agent_holds');
 const errorCodes = require('../common/error_codes');
 const HttpStatus = require('../common/http_status');
+const AgentDoor = require('../mgmt-api/agent_door');
+const { gated } = require('./tools/agent_callers');
 
 const log = require('bunyan').createLogger({
   name: 'agent_holds_routes',
@@ -158,6 +160,8 @@ function build() {
       rows.push(event);
     }
   };
+  deps.door = new AgentDoor(Object.assign(AgentDoor.defaultDeps(),
+    { audit: deps.audit }));
   const door = new api.AgentHoldsApi(deps);
   const handlers = {};
   door.buildRoutes().forEach(function (row) {
@@ -215,7 +219,7 @@ async function call(fn, options) {
     }
   };
   if (opts.caller) {
-    res.locals.apiCaller = opts.caller;
+    res.locals.apiCaller = gated(opts.caller);
   }
   let thrown = null;
   if (typeof fn === 'function') {

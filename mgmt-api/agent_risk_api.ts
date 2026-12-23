@@ -21,13 +21,15 @@
 // `/admin-api/agents`.
 //
 // `admin_api.ts` spreads `ROUTES` behind its gate, which asks for admin:read
-// or admin:write. The actor is the gate's caller, and never an agent.
+// or admin:write. Whether this caller may assess or mark is the access-control
+// policy's (`agent_door.ts`), and an agent never may.
 // ---------------------------------------------------------------------------
 
 import helpers = require('../common/helpers');
 import InstanceSlot = require('../common/instance_slot');
 import errorCodes = require('../common/error_codes');
 import HttpStatus = require('../common/http_status');
+import AgentDoor = require('./agent_door');
 
 type Json = any;
 
@@ -35,6 +37,7 @@ interface AgentRiskApiDeps {
   log: typeof helpers.log;
   parseBody: typeof helpers.parseBody;
   errorCodes: typeof errorCodes;
+  door: { admit(req: Json, res: Json, asked: Json): Json | null };
   // Lazily: requiring a register here would build it while this loads.
   loadRisk(): Json;
   loadAgents(): Json;
@@ -43,7 +46,6 @@ interface AgentRiskApiDeps {
 const BASE = '/admin-api/agent-risk';
 
 const NO_AGENT = 'No such agent.';
-const NOT_AGENT = 'An agent does not assess an agent.';
 
 const AGENT_QUERY = [
   { name: 'agent', in: 'query', required: true,
@@ -82,6 +84,7 @@ class AgentRiskApi {
       log: helpers.log,
       parseBody: helpers.parseBody,
       errorCodes: errorCodes,
+      door: new AgentDoor(AgentDoor.defaultDeps()),
       loadRisk: function (): Json {
         return require('../risk/agent_facts');
       },
@@ -175,15 +178,14 @@ class AgentRiskApi {
     const { log, errorCodes: codes } = this.deps;
     log.debug("Entering AgentRiskApi.act(). " + action);
     const body = this.deps.parseBody(req) || {};
-    const caller = (res.locals && res.locals.apiCaller) || {};
-    const actor = String(caller.name || caller.clientId || '');
-    if (this.deps.loadAgents().actorIsAgent({ name: actor,
-      kind: String(caller.kind || ''), sub: String(caller.sub || ''),
-      clientId: String(caller.clientId || '') })) {
-      this.refuse(res, HttpStatus.FORBIDDEN, 'STS-AGENT-0540', NOT_AGENT);
-      log.debug("Leaving AgentRiskApi.act(). An agent.");
+    const caller = this.deps.door.admit(req, res, { kind: 'agent-risk',
+      id: String(body.agent || '').slice(0, 128), act: action,
+      refusedAs: 'agent.risk.administration.refused' });
+    if (!caller) {
+      log.debug("Leaving AgentRiskApi.act(). Not admitted.");
       return;
     }
+    const actor = String(caller.name || '');
     const id = this.agentOf(body.agent);
     if (!id) {
       this.refuse(res, HttpStatus.NOT_FOUND, 'STS-AGENT-0539', NO_AGENT);

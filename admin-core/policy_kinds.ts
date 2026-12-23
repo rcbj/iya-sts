@@ -40,7 +40,6 @@ import passkeyPolicy = require('../common/passkey_policy');
 import localePolicy = require('../common/locale_policy');
 import attributePolicy = require('../common/attribute_policy');
 import postLoginPolicy = require('../common/post_login_policy');
-import agentApprovalPolicy = require('../common/agent_approval_policy');
 // The page's sentences, in the reader's language (#543): the templates the
 // messages below are filled with, and the namespace `prose()` extracts.
 import serverProse = require('../common/server_prose');
@@ -832,24 +831,6 @@ PolicyKinds.register({
              'realm; a session already started is not interrupted',
   fallsBackTo: 'the default realm\'s profile where it has one, and the ' +
                'built-in defaults (nobody is asked anything) where it has not'
-});
-
-// #3028: the eighth kind — whether a person may let an agent repeat what
-// they approved. An agent names its policy, one name, so there is nothing
-// to rank.
-PolicyKinds.register({
-  id: 'agentApproval',
-  label: 'Agent approval policy',
-  container: 'ou=agentApprovalPolicies',
-  governs: 'whether a person who approves an agent\'s transaction may let ' +
-           'the agent repeat it, for how long and how often',
-  module: agentApprovalPolicy as unknown as PolicyModule,
-  tabbed: true,
-  auditAction: 'admin.agent-approval-policy.change',
-  appliesTo: 'the NEXT run of every agent it covers, under a standing ' +
-             'approval already given too',
-  fallsBackTo: 'the default realm\'s profile where it has one, and the ' +
-               'built-in values (no standing approvals) where it has not'
 });
 
 export = PolicyKinds;

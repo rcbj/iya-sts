@@ -145,7 +145,38 @@ registers a credential on the same physical key is recorded as that
 credential's holder; the token's holder does not change (the audit row
 `hardware-token.holder-change` says a second person's credential was
 added). Either person may report the token lost or stolen, and the report
-retires every credential on it, whoever registered it.
+retires every credential on it, whoever registered it. A token with nobody's
+credential left on it belongs to whoever registers it next.
+
+### One person per device
+
+In **product mode** a hardware device that holds one person's credential is
+refused to anybody else in the realm (`STS-HWTOKEN-0026`), for every kind of
+credential: a passkey, a certificate, an SSH or OpenPGP key, a code token. The
+refusal says that somebody holds the device, and not who.
+
+- **A device is recognized only where its attestation names a serial number.**
+  A passkey registered with ordinary attestation names none, so a second
+  person's passkey on the same key is not refused.
+- **A device several people already hold keeps working for them**, and each of
+  them may add to it. It takes no new holder.
+- **To hand a device on**, first remove every credential its last holder has on
+  it, or delete that person. A revoked or expired certificate no longer counts.
+  An SSH key does, until the person is deleted: for one, report the device lost
+  and then unblock it. The next person to register it becomes its holder. The
+  former holder's keys on it are blocked too if it is later reported, unless
+  that person was deleted or removed a passkey from it: those are forgotten.
+- Two registrations of one device at the same moment are settled one at a time,
+  on every node. The one that has to wait is refused and can be tried again
+  (`STS-HWTOKEN-0027`).
+
+To let people share devices, turn on **Allow one hardware device to be shared
+between people** (`allowSharedDevices`) in the `default`
+[passkey policy](authentication.md#the-passkey-policy). It is for the whole realm,
+so a named passkey policy cannot set it (`STS-HWTOKEN-0028`). Remember that one
+person's loss report then removes everybody's credentials on that device.
+
+Development mode refuses nobody, so one test key can serve several test people.
 
 **A certificate is recorded by its SHA-256 thumbprint**, with its serial
 beside it. A serial is unique only within one issuer, so a certificate that
@@ -184,8 +215,9 @@ under that serial.
   table are twenty to a page. `/portal/tokens` opens the Hardware tokens
   tab, and `/portal/openpgp` opens the OpenPGP and S/MIME tab.
 - **Administrators** see the realm's tokens under **Directory → Hardware
-  tokens** (`/admin/hardware-tokens`). The list can be filtered by status
-  and searched by serial or by person. Where the store is read on demand,
+  tokens** (`/admin/hardware-tokens`). The list can be filtered by status,
+  or to the devices **shared by several people**, and searched by serial or
+  by person. Where the store is read on demand,
   the unsearched list shows the newest thousand tokens and says so. The page
   draws from `GET /admin-api/hardware-tokens`. Its other tabs are *OATH
   tokens*, *Enrol PIV*, *Escrowed keys* and *SSH certificates*.
@@ -356,6 +388,9 @@ reads each realm's tokens once, a page at a time, goes on from where it stopped
 if it is interrupted, and is then off. A device you have unblocked is not
 blocked again, and neither is one that an earlier release registered again under
 another spelling of its maker's name: only its old keys are blocked.
+
+The same job then reads the tokens once more to list the devices that several
+people already held, so the **shared** filter shows them too.
 
 If a device was reported lost at a node still on the earlier release while the
 nodes were being upgraded, run `hardware-tokens.block-old-losses-again` in that

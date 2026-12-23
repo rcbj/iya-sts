@@ -40,6 +40,7 @@ const sessions = require('../common/agent_sessions');
 const correlation = require('../common/agent_correlation');
 const projection = require('../common/agent_projection');
 const standing = require('../common/agent_standing');
+const kit = require('./tools/agent_standing_kit');
 const oauth2 = require('../oauth-oidc/oauth2');
 const writeScope = require('../persistence/write_scope');
 
@@ -191,16 +192,18 @@ async function exchanges(t, w) {
 async function runs(t) {
   log.debug('Entering runs().');
   const Standing = standing.constructor;
-  const engine = new Standing({ policy: function () {
-    return { standing: true, maxDays: 90, maxRuns: 100,
-             endOnNewError: true, endAtRisk: 'HIGH' };
-  } });
+  const engine = new Standing(kit.deps({
+    policy: Object.assign({}, kit.CHOOSING) }));
   const now = Date.now();
   const id = 'standing-' + STAMP;
-  standing.deps.store.put(id, { id: id, agentId: 'agent-' + STAMP,
+  standing.deps.store.put(id, { id: id,
+    agentId: 'urn:uuid:' + require('crypto').randomUUID(),
     relationshipId: 'rel-' + STAMP, hash: '', limits: [], maxRuns: 100,
+    scopes: [SCOPE], audiences: ['https://units.example'],
+    operation: 'read', resource: 'https://units.example/records',
     at: now, endsAt: now + DAY_MS, subject: 'una', person: 'una', hosts: [],
-    chosenBy: 'una', approvalId: 'approval-' + STAMP, used: [], taken: 0,
+    chosenBy: 'una', scheduledBy: 'policy',
+    approvalId: 'approval-' + STAMP, used: [], taken: 0,
     state: 'active', reason: '', knownErrors: [], generation: 0,
     revision: 0 });
   const units = open(MANY, 'run');

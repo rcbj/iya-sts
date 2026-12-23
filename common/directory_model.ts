@@ -54,7 +54,7 @@ const z: any = (zodModule as any).z;
  */
 const POLICY_KIND_IDS = [
   'password', 'authn', 'serviceAccount', 'passkey', 'locale',
-  'attributes', 'postLogin', 'agentApproval'
+  'attributes', 'postLogin'
 ];
 
 /**

@@ -26045,15 +26045,15 @@ const CODES = [
     spec: '', retired: true },
   { code: 'STS-AGENT-0201',
     summary: 'A person asked for a standing approval of an agent\'s ' +
-      'payment, or an administrator restored one, and the agent\'s ' +
-      'policy allows none (#3028).',
+      'action, or an administrator restored one, and no policy ' +
+      'permits it (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0202',
     summary: 'Only a security administrator can set standing (#3028).',
-    spec: '', retired: true },
+    spec: '' },
   { code: 'STS-AGENT-0203',
     summary: 'Name the caller (#3028).',
-    spec: '', retired: true },
+    spec: '' },
   { code: 'STS-AGENT-0204',
     summary: 'A schedule for a standing approval went beyond the days or ' +
       'the runs the agent\'s policy allows (#3028).',
@@ -26642,7 +26642,7 @@ const CODES = [
     spec: 'HTTP 403' },
   { code: 'STS-AGENT-0471',
     summary: 'The person a hold is on asked to restore it as the host\'s ' +
-      'owner or operator, and not as an administrator (#3028).',
+      'owner, its operator or an administrator (#3028).',
     spec: 'HTTP 403' },
   { code: 'STS-AGENT-0490',
     summary: 'An agent\'s token request was refused because its ' +
@@ -26738,26 +26738,66 @@ const CODES = [
   { code: 'STS-AGENT-0509',
     summary: 'An agent approval policy profile was named in a way no ' +
       'profile can be (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0510',
     summary: 'An agent approval policy was not saved: a field was missing ' +
       'or out of its range (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0511',
     summary: 'An agent approval policy was not saved: this process has no ' +
       'embedded directory (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0512',
     summary: 'An agent approval policy was not saved: the directory is ' +
       'full (#3028).',
-    spec: '' },
+    spec: '', retired: true },
   { code: 'STS-AGENT-0513',
     summary: 'An agent names an approval policy its realm does not hold, ' +
       'or was asked to. It may have no standing approval (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0514',
     summary: 'A caller who is not a security administrator asked to name ' +
-      'an agent\'s approval policy (#3028).',
+      'an agent\'s approval policy, or to say what an agent nobody ' +
+      'assessed counts as (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0515',
+    summary: 'A person denied an agent\'s transaction and asked to end its ' +
+      'execution session, which they may not end. The denial stands ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0516',
+    summary: 'A person denied an agent\'s transaction and asked to end its ' +
+      'execution session, which could not be found or ended. The denial ' +
+      'stands (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0517',
+    summary: 'An answer to an agent\'s transaction was refused because it ' +
+      'asked to end the execution session without denying (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0518',
+    summary: 'An act on an AI agent, or on what belongs to one, was refused ' +
+      'because no access-control policy decided it: the policy is ' +
+      'switched off, disabled, or could not be read. While that is ' +
+      'so an administrator may still suspend, revoke and place a ' +
+      'hold, and each of those is logged under this code (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0519',
+    summary: 'An act on an AI agent, or on what belongs to one, was refused ' +
+      'because the directory could not say who was asking (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0520',
+    summary: 'A person asked the user portal to create, delete, rename or ' +
+      'bind an agent host, which an administrator does (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0521',
+    summary: 'An agent, or a token issued to somebody acting for another ' +
+      'person, asked to administer a delegation, a host, a session, ' +
+      'a workload-evidence link or a standing approval (#3028).',
+    spec: 'HTTP 403' },
+  { code: 'STS-AGENT-0522',
+    summary: 'Whether a person is held on an agent host could not be said, ' +
+      'because the directory names nobody by what was given or could not ' +
+      'be read, so the agent was refused (#3028).',
     spec: '' },
   { code: 'STS-AGENT-0530',
     summary: 'A workload-evidence offer carried the evidence, which only ' +
@@ -26958,9 +26998,25 @@ const CODES = [
     spec: '' },
   { code: 'STS-HWTOKEN-0025',
     summary: 'The hardware-tokens.block-old-losses job, which blocks the ' +
-      'devices reported lost before 1.3.0, could not read the register or ' +
-      'commit a page of blocks. Its next run goes on from the last page ' +
-      'finished (#3147).',
+      'devices reported lost before 1.3.0 and lists the ones several ' +
+      'people held, could not read the register or commit a page. Its next ' +
+      'run goes on from the last page finished (#3147, #3168).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0026',
+    summary: 'A credential was refused on a hardware device that holds ' +
+      'another person\'s credential in the realm: product mode, with ' +
+      'allowSharedDevices off in the realm\'s default passkey policy. What ' +
+      'the door had already written was taken back (#3168).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0027',
+    summary: 'A credential was refused on a hardware device because ' +
+      'whether somebody else holds the device could not be settled: ' +
+      'another registration on it was under way, or the store could not be ' +
+      'asked (#3168).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0028',
+    summary: 'A named passkey policy was not saved: allowSharedDevices is ' +
+      'the realm\'s, set in the default profile only (#3168).',
     spec: '' },
   // ===== OATH ==============================================================
   { code: 'STS-OATH-0001',

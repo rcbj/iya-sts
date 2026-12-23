@@ -49,17 +49,18 @@ class AgentApprovalPages {
    * @param id - the request
    * @param label - the button's label, as HTML
    * @param fields - more of the form, as HTML
+   * @param act - which button it is, where two send the same action
    * @returns the HTML
    */
   static button(action: string, id: string, label: string,
-                fields = ''): string {
+                fields = '', act = action): string {
     return '<form method="post" action="' + AgentApprovalPages.TASKS +
       '" class="inline-form">' +
       '<input type="hidden" name="action" value="' + action + '">' +
       '<input type="hidden" name="id" value="' + kit.esc(id) + '">' + fields +
       '<button type="submit"' +
       (action === 'approve' ? '' : ' class="danger"') +
-      ' data-act="' + action + '">' + label + '</button></form> ';
+      ' data-act="' + act + '">' + label + '</button></form> ';
   }
 
   /**
@@ -210,7 +211,13 @@ class AgentApprovalPages {
         AgentApprovalPages.repeat(row, t)) : '') +
       AgentApprovalPages.button('deny', row.id, waiting
         ? t.html('portalAgents.approvals.deny')
-        : t.html('portalAgents.approvals.withdraw')) + '</div>';
+        : t.html('portalAgents.approvals.withdraw')) +
+      AgentApprovalPages.button('deny', row.id, waiting
+        ? t.html('portalAgents.approvals.denyAndEnd')
+        : t.html('portalAgents.approvals.withdrawAndEnd'),
+      '<input type="hidden" name="endSession" value="yes">', 'deny-end') +
+      '<p class="sub">' + t.html('portalAgents.approvals.endLead') +
+      '</p></div>';
   }
 
   /**

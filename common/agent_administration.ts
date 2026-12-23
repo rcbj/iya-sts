@@ -1,0 +1,744 @@
+// SPDX-FileCopyrightText: 2026 Iya CyberSecurity Solutions, LLC
+// SPDX-License-Identifier: BUSL-1.1
+
+'use strict';
+//
+// File: agent_administration.ts
+//
+// ---------------------------------------------------------------------------
+// MAY THIS CALLER DO THIS TO THIS AGENT (#3028).
+//
+// The one gatherer and the one place that asks. Every operation on an agent,
+// a host, a hold, a delegation, a session, a workload-evidence link and an
+// approval, at `/admin-api` and at `/account-api`, comes here with who is
+// calling and what they are to the object. The embedded PDP decides, by the
+// rules of `xacml/agent_admin_rules.ts` in the access-control policy.
+//
+// NOTHING HERE PERMITS OR REFUSES ON AUTHORITY. A fact is gathered, or it is
+// said to be unreadable; the policy says what either is worth.
+//
+// ONLY A PERMIT PERMITS. The access gate answers "allowed" when the policy is
+// switched off, and in development when it cannot be read. Here both are
+// refusals, in every mode, with one exception so that nobody is locked out:
+// an administrator may still place a hold, suspend and revoke. Reading is the
+// management API's own gate's, which stays as it was.
+//
+// NO ERROR CODE IS IN THE POLICY. The rule that denied gives a word, and
+// `REFUSALS` below turns it into the code and the sentence.
+//
+// No route, and no state.
+// ---------------------------------------------------------------------------
+
+import helpers = require('./helpers');
+import errorCodes = require('./error_codes');
+import realms = require('./realms');
+import accessGate = require('./access_gate');
+
+type Json = any;
+
+const { log } = helpers;
+
+/** Who asks, as the policy is told it. */
+interface Caller {
+  // Why they may ask at all. See `agent_admin_rules.ts`.
+  standing: string[];
+  // person, person-elsewhere, application, agent, delegated, nobody or
+  // unreadable.
+  kind: string;
+  name: string;
+  // The person's own DN in this realm, or ''.
+  dn: string;
+  // The compared form of that DN and of every group they are in.
+  keys: string[];
+  door: string;
+}
+
+/** What is asked. */
+interface Question {
+  kind: string;
+  id: string;
+  act: string;
+  // What of the act is judged, where one act is asked about more than once:
+  // `set-owners`, `bind-credential`, `address`, `answer-link`.
+  aspect?: string | string[];
+  caller: Caller;
+  relations?: string[];
+  attributes?: string[];
+  state?: string[];
+  door?: string;
+  ownersAfter?: string[];
+  addressee?: string[];
+  approval?: string;
+  signIn?: { age: number | null; limit: number; classes: string[] };
+  // The code and the sentence of a refusal, by its reason, where this act
+  // has its own.
+  codes?: Record<string, [string, string]>;
+}
+
+interface Refusal {
+  ok: false;
+  errors: string[];
+}
+
+interface AgentAdministrationDeps {
+  log: typeof log;
+  errorCodes: typeof errorCodes;
+  realms: typeof realms;
+  check: (question: Json) => Json;
+  ownership: () => Json;
+  agents: () => Json;
+  agentHosts: () => Json;
+  accounts: () => Json;
+  effectiveRoles: (claims: Json, scopes: string[], realm: string) => Json;
+  verifyOwnJws: (token: string) => Json;
+}
+
+const NO_POLICY: [string, string] = ['STS-AGENT-0518',
+  'No access-control policy decided this, so it was refused.'];
+const UNREADABLE: [string, string] = ['STS-AGENT-0519',
+  'Who is asking could not be read from the directory.'];
+const NOT_AGENT: [string, string] = ['STS-AGENT-0521',
+  'An agent does not do this, and nor does somebody acting for another ' +
+  'person.'];
+const REGISTER: [string, string] = ['STS-AGENT-0004',
+  'An agent does not administer the register.'];
+const NEEDS_WRITE: [string, string] = ['STS-AGENT-0071',
+  'This operation needs admin:write.'];
+const NEEDS_SECURITY: [string, string] = ['STS-AGENT-0514',
+  'This operation needs admin:security.'];
+const NO_OPERATOR: [string, string] = ['STS-AGENT-0064',
+  'An operator cannot change the owner, the sponsor, or the operators.'];
+const NOT_ADDRESSEE: [string, string] = ['STS-AGENT-0270',
+  'Only the person the link was sent to can submit it.'];
+const NOT_YOURS: [string, string] = ['STS-AGENT-0499',
+  'No such request waits for you.'];
+
+/**
+ * What each reason is recorded and answered as: by the object's kind, then
+ * by the reason; `*` is any kind.
+ */
+const REFUSALS: Record<string, Record<string, [string, string]>> = {
+  '*': {
+    'unreadable-caller': UNREADABLE,
+    'agent': NOT_AGENT,
+    'needs-write': NEEDS_WRITE,
+    'security': NEEDS_SECURITY,
+    'nobody': ['STS-AGENT-0410',
+      'Only a person of this realm delegates here.'],
+    'portal-limit': ['STS-AGENT-0520',
+      'Creating, deleting, and renaming a host are not done from the ' +
+      'portal.'],
+    'security-setting': ['STS-AGENT-0202',
+      'Only a security administrator can set standing approval.']
+  },
+  'agent': {
+    'agent': REGISTER,
+    'operator-owner': NO_OPERATOR,
+    'operator-operators': NO_OPERATOR,
+    'internal-client': ['STS-AGENT-0371',
+      'This service\'s own application is not an agent\'s client.'],
+    'binding': ['STS-AGENT-0370',
+      'Only an administrator may bind that credential, except an OAuth ' +
+      'client whose application you own.']
+  },
+  'agent-host': {
+    'agent': REGISTER,
+    'nobody': ['STS-AGENT-0248', 'No such host.'],
+    'not-theirs': ['STS-AGENT-0248', 'No such host.'],
+    'not-configurer': ['STS-AGENT-0254', 'You cannot configure this host.'],
+    'operator-owner': ['STS-AGENT-0250',
+      'An operator cannot change the owners.'],
+    'operator-operators': ['STS-AGENT-0251',
+      'An operator cannot change the operators.'],
+    'operator-roles': ['STS-AGENT-0581',
+      'An operator cannot change the roles.'],
+    'only-caller': ['STS-AGENT-0252',
+      'The owners cannot be only the caller.'],
+    'last-owner': ['STS-AGENT-0253', 'The last owner cannot be removed.']
+  },
+  'agent-hold': {
+    'agent': ['STS-AGENT-0470', 'An agent does not place or restore a hold.'],
+    'own-hold': ['STS-AGENT-0471',
+      'Somebody else has to restore a hold on you.']
+  },
+  'agent-risk': {
+    'agent': ['STS-AGENT-0540', 'An agent does not assess an agent.']
+  },
+  'agent-delegation': {
+    'not-theirs': ['STS-AGENT-0411', 'No such delegation.'],
+    'resume': ['STS-AGENT-0413', 'You did not suspend this delegation, so ' +
+      'an administrator resumes it.']
+  },
+  'agent-evidence': {
+    'addressee': ['STS-AGENT-0263', 'The link goes to the owner, an ' +
+      'operator, or an administrator.'],
+    'nobody': NOT_ADDRESSEE,
+    'not-addressee': NOT_ADDRESSEE
+  },
+  'agent-approval': {
+    'agent': ['STS-AGENT-0504', 'An agent does not approve a transaction.'],
+    'nobody': NOT_YOURS,
+    'not-theirs': NOT_YOURS,
+    'needs-write': NOT_YOURS,
+    'sign-in': ['STS-AGENT-0503',
+      'This approval needs a stronger or a more recent sign-in.']
+  },
+  'agent-standing': {
+    'nobody': ['STS-AGENT-0206', 'No such standing approval.'],
+    'not-theirs': ['STS-AGENT-0206', 'No such standing approval.']
+  }
+};
+
+// The host's refusal of a creation and of a deletion are two codes for one
+// rule.
+const HOST_ACTS: Record<string, [string, string]> = {
+  'create': ['STS-AGENT-0246', 'Only an administrator can create a host.'],
+  'delete': ['STS-AGENT-0247', 'Only an administrator can delete a host.']
+};
+
+// WHAT AN ADMINISTRATOR MAY STILL DO WHILE NO POLICY DECIDES. Each takes
+// something away from an agent and gives nothing.
+const RECOVERY: Record<string, string[]> = {
+  'agent': ['suspend', 'revoke', 'suspendCredential', 'revokeCredential'],
+  'agent-delegation': ['suspend', 'revoke'],
+  'agent-hold': ['place'],
+  'agent-risk': ['compromise'],
+  'agent-standing': ['revoke']
+};
+
+/**
+ * Asks the access-control policy about the administration of AI agents.
+ */
+class AgentAdministration {
+  /**
+   * Builds the module from its dependencies.
+   *
+   * @param deps - the logger, the error codes, the access gate and lazy
+   *   reads of the registers
+   */
+  constructor(private readonly deps: AgentAdministrationDeps) {
+    deps.log.debug("Entering AgentAdministration.constructor().");
+    deps.log.debug("Leaving AgentAdministration.constructor().");
+  }
+
+  /**
+   * Returns the dependencies built from this module's own imports.
+   *
+   * @returns the default dependency set
+   */
+  static defaultDeps(): AgentAdministrationDeps {
+    log.debug("Entering AgentAdministration.defaultDeps().");
+    log.debug("Leaving AgentAdministration.defaultDeps().");
+    return {
+      log: log,
+      errorCodes: errorCodes,
+      realms: realms,
+      check: function check(question: Json): Json {
+        log.debug("Entering check().");
+        // The decider installs itself when it is loaded.
+        require('../xacml/xacml_access_pep');
+        log.debug("Leaving check().");
+        return accessGate.check(question);
+      },
+      ownership: function ownership(): Json {
+        log.debug("Entering ownership().");
+        log.debug("Leaving ownership().");
+        return require('./ownership');
+      },
+      agents: function agents(): Json {
+        log.debug("Entering agents().");
+        log.debug("Leaving agents().");
+        return require('./agents');
+      },
+      agentHosts: function agentHosts(): Json {
+        log.debug("Entering agentHosts().");
+        log.debug("Leaving agentHosts().");
+        return require('./agent_hosts');
+      },
+      accounts: function accounts(): Json {
+        log.debug("Entering accounts().");
+        log.debug("Leaving accounts().");
+        return require('./account_state');
+      },
+      effectiveRoles: function effectiveRoles(claims: Json,
+          scopes: string[], realm: string): Json {
+        log.debug("Entering effectiveRoles().");
+        log.debug("Leaving effectiveRoles().");
+        return require('./role_permissions')
+          .effectiveRoles(claims, scopes, realm);
+      },
+      verifyOwnJws: helpers.verifyOwnJws
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // WHO ASKS.
+  // -------------------------------------------------------------------------
+  /**
+   * Every other party a token names: the agent a delegated token carries
+   * and each `act.sub`, with its issuer where that is not the token's own.
+   *
+   * @param claims - the verified claims, or null
+   * @returns the names
+   */
+  static partiesOf(claims: Json): Json[] {
+    log.debug("Entering AgentAdministration.partiesOf().");
+    const out: Json[] = [];
+    if (claims && typeof claims.sts_agent === 'string') {
+      out.push(claims.sts_agent);
+    }
+    let act = claims && claims.act;
+    while (act && typeof act === 'object') {
+      const sub = String(act.sub || '');
+      out.push(act.iss && act.iss !== claims.iss ?
+        { issuer: String(act.iss), subject: sub } : sub);
+      act = act.act;
+    }
+    log.debug("Leaving AgentAdministration.partiesOf(). " + out.length);
+    return out;
+  }
+
+  /**
+   * Whether a token was issued on an agent's delegation. A client that is
+   * no agent and acts for a person (`act`, RFC 8693) is not one: the
+   * management API takes its token as the person's, as it always has.
+   *
+   * @param claims - the verified claims
+   * @returns true when it names an agent or a delegation
+   */
+  static delegated(claims: Json): boolean {
+    log.debug("Entering AgentAdministration.delegated().");
+    const yes = !!(claims && (claims.sts_agent || claims.relationshipId));
+    log.debug("Leaving AgentAdministration.delegated(). " + yes);
+    return yes;
+  }
+
+  /**
+   * Describes a caller: what they are, and who they are in this realm.
+   *
+   * @param who - `{ name, kind, sub, clientId, realm, parties, delegated,
+   *   standing, door }`; no `realm` is the ambient one
+   * @returns the caller, `unreadable` where a register did not answer
+   */
+  describe(who: Json): Caller {
+    const { log } = this.deps;
+    log.debug("Entering AgentAdministration.describe().");
+    const name = String(who.name || '').trim().slice(0, 256);
+    const out: Caller = { standing: [].concat(who.standing || []),
+      kind: 'nobody', name: name, dn: '', keys: [],
+      door: String(who.door || 'admin-api') };
+    try {
+      if (this.deps.agents().actorIsAgent({ name: name,
+        sub: String(who.sub || ''), clientId: String(who.clientId || ''),
+        parties: who.parties || [] })) {
+        out.kind = 'agent';
+      } else if (who.delegated === true) {
+        out.kind = 'delegated';
+      } else if (who.kind === 'application') {
+        out.kind = 'application';
+      } else if (name && who.realm &&
+          String(who.realm) !== String(this.deps.realms.currentId())) {
+        // `ada` of another realm is not this realm's `ada`.
+        out.kind = 'person-elsewhere';
+      } else if (name) {
+        const found = this.deps.ownership().identityOf(name);
+        if (found.unreadable) {
+          out.kind = 'unreadable';
+        } else if (found.dn) {
+          out.kind = 'person';
+          out.dn = found.dn;
+          out.keys = found.keys;
+        }
+      }
+    } catch (e) {
+      log.debug("Caught in AgentAdministration.describe(): " +
+        ((e && (e as Error).message) || e));
+      out.kind = 'unreadable';
+    }
+    log.debug("Leaving AgentAdministration.describe(). " + out.kind);
+    return out;
+  }
+
+  /**
+   * The standing a management API caller's roles give: the roles its
+   * subject holds now that its token's scopes carry, and never a scope
+   * alone.
+   *
+   * @param roles - those roles
+   * @param application - whether the subject is an application
+   * @returns the words the policy is sent
+   */
+  static standingOf(roles: string[], application: boolean): string[] {
+    log.debug("Entering AgentAdministration.standingOf().");
+    const holds = (role: string): boolean =>
+      (roles || []).indexOf(role) >= 0;
+    const out: string[] = [];
+    if (holds('ADMIN_WRITE')) {
+      out.push('administrator');
+    }
+    if (holds('SECURITY_ADMIN')) {
+      out.push('security-administrator');
+    }
+    if (holds('OWNER_WRITE') && !application) {
+      out.push('owner');
+    }
+    if (holds('OWNER_READ') && !application) {
+      out.push('owner-read');
+    }
+    log.debug("Leaving AgentAdministration.standingOf(). " + out.length);
+    return out.length ? out : ['none'];
+  }
+
+  /**
+   * The caller of a management API operation.
+   *
+   * The gate's caller is used where the gate verified the token. Where it
+   * asked for none, a token that is presented is still judged; none at all
+   * is development's open management API.
+   *
+   * @param req - the request
+   * @param res - the response, which holds the gate's caller
+   * @returns the caller, with the token's subject and parties beside it
+   */
+  fromManagement(req: Json, res: Json): Caller {
+    const { log } = this.deps;
+    log.debug("Entering AgentAdministration.fromManagement().");
+    const locals = (res && res.locals) || {};
+    const gate = locals.apiCaller;
+    if (gate && Array.isArray(gate.scopes)) {
+      const claims = locals.apiTokenClaims || null;
+      const application = gate.kind === 'application';
+      const out = this.describe({ name: gate.name || gate.clientId,
+        kind: gate.kind,
+        sub: (claims && claims.sub) || gate.sub, clientId: gate.clientId,
+        realm: gate.realm, parties: AgentAdministration.partiesOf(claims),
+        delegated: AgentAdministration.delegated(claims),
+        standing: AgentAdministration.standingOf(gate.roles || [],
+          application) });
+      log.debug("Leaving AgentAdministration.fromManagement(). The gate's.");
+      return out;
+    }
+    const headers = (req && req.headers) || {};
+    const said = /^(Bearer|DPoP)\s+(\S+)\s*$/i.exec(String(
+      headers.authorization || headers.Authorization || ''));
+    if (!said) {
+      const open = this.describe({ standing: ['open'],
+        name: (gate && gate.name) || '', kind: (gate && gate.kind) || '' });
+      log.debug("Leaving AgentAdministration.fromManagement(). Open.");
+      return open;
+    }
+    const known = this.verified(said[2]);
+    if (!known) {
+      const none = this.describe({ standing: ['none'] });
+      log.debug("Leaving AgentAdministration.fromManagement(). Unverified.");
+      return none;
+    }
+    const { claims, realm } = known;
+    const scopes = String(claims.scope || '').split(/\s+/).filter(Boolean);
+    let roles: string[] = [];
+    try {
+      const held = this.deps.effectiveRoles(claims, scopes, realm);
+      roles = (held && held.roles) || [];
+    } catch (e) {
+      log.debug("Caught in AgentAdministration.fromManagement(): " +
+        ((e && (e as Error).message) || e));
+      roles = [];
+    }
+    const client = String(claims.client_id || '').trim();
+    const sub = String(claims.sub || '').trim();
+    const application = !claims.username ||
+      sub.indexOf('urn:sts:client:') === 0 || sub === client;
+    const out = this.describe({ name: claims.username || client,
+      kind: application ? 'application' : 'person', sub: sub,
+      clientId: client, realm: realm,
+      parties: AgentAdministration.partiesOf(claims),
+      delegated: AgentAdministration.delegated(claims),
+      standing: AgentAdministration.standingOf(roles, application) });
+    log.debug("Leaving AgentAdministration.fromManagement(). The token's.");
+    return out;
+  }
+
+  /**
+   * The claims of a token this service signed and the realm whose key did:
+   * this one, or the default realm, whose token reaches every realm.
+   *
+   * @param token - the compact token
+   * @returns the claims and the realm, or null
+   */
+  private verified(token: string): { claims: Json, realm: string } | null {
+    const { log, realms: table, verifyOwnJws } = this.deps;
+    log.debug("Entering AgentAdministration.verified().");
+    const asked = [String(table.currentId()), String(table.DEFAULT_ID)];
+    for (let i = 0; i < asked.length; i += 1) {
+      try {
+        const claims = i === 0 ? verifyOwnJws(token) :
+          table.run(table.get(asked[i]), function (): Json {
+            return verifyOwnJws(token);
+          });
+        if (claims) {
+          log.debug("Leaving AgentAdministration.verified(). " + asked[i]);
+          return { claims: claims, realm: asked[i] };
+        }
+      } catch (e) {
+        // Not this realm's key.
+        log.debug("Caught in AgentAdministration.verified(): " +
+          ((e && (e as Error).message) || e));
+      }
+    }
+    log.debug("Leaving AgentAdministration.verified(). None.");
+    return null;
+  }
+
+  /**
+   * The caller of a portal operation: the person `/account-api`
+   * authenticated.
+   *
+   * @param caller - that door's caller: `username`, `clientId`, `claims`
+   *   and `delegated`
+   * @returns the caller
+   */
+  fromPortal(caller: Json): Caller {
+    const { log } = this.deps;
+    log.debug("Entering AgentAdministration.fromPortal().");
+    const row = caller || {};
+    const out = this.describe({ name: row.username, kind: 'person',
+      sub: row.sub || (row.claims && row.claims.sub),
+      clientId: row.clientId,
+      parties: AgentAdministration.partiesOf(row.claims),
+      // In the portal nobody acts for the person, agent or not.
+      delegated: row.delegated === true || !!(row.claims && row.claims.act) ||
+        AgentAdministration.delegated(row.claims),
+      standing: ['person'], door: 'portal' });
+    log.debug("Leaving AgentAdministration.fromPortal().");
+    return out;
+  }
+
+  // -------------------------------------------------------------------------
+  // WHAT THEY ARE TO THE OBJECT.
+  // -------------------------------------------------------------------------
+  /**
+   * The relations that hold between a caller and an object. A group counts
+   * for each of its members. A relation that is one person's alone is given
+   * as that person's DN, and a group named there is nobody.
+   *
+   * @param caller - who asks
+   * @param lists - relation to the DNs the object names for it
+   * @returns the relations that hold
+   */
+  relations(caller: Caller, lists: Record<string, unknown>): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentAdministration.relations().");
+    const key = (dn: unknown): string => this.deps.ownership().dnKey(dn);
+    const out = Object.keys(lists).filter(function (name): boolean {
+      return [].concat((lists[name] as Json) || []).some(
+        function (dn: Json): boolean {
+          return !!dn && caller.keys.indexOf(key(dn)) >= 0;
+        });
+    });
+    log.debug("Leaving AgentAdministration.relations(). " + out.join(' '));
+    return out;
+  }
+
+  /**
+   * What a caller is to a stored agent or agent host, and what is true of
+   * it now.
+   *
+   * The deputy is always named and the owner's state sent with it, so that
+   * WHEN a deputy counts is the policy's and not this function's. The state
+   * is read only for an object that has a deputy.
+   *
+   * @param caller - who asks
+   * @param kind - `agent`, `agent-host` or `agent-hold` (its host)
+   * @param id - the agent's id or the host's
+   * @returns the relations and the states; both empty for no such object
+   */
+  objectFacts(caller: Caller, kind: string, id: string):
+      { relations: string[], state: string[] } {
+    const { log } = this.deps;
+    log.debug("Entering AgentAdministration.objectFacts(). " + kind);
+    const register = kind === 'agent' ? this.deps.agents()
+      : this.deps.agentHosts();
+    const held = register.stewards(id);
+    if (!held) {
+      log.debug("Leaving AgentAdministration.objectFacts(). None.");
+      return { relations: [], state: [] };
+    }
+    const deputy = [].concat(held.deputy || []).filter(Boolean);
+    const out = {
+      relations: this.relations(caller, { owner: held.owner,
+        operator: held.operator, deputy: deputy }),
+      state: [].concat(held.state || []).filter(Boolean)
+        .concat(deputy.length ? this.ownerState(held.owner) : [])
+    };
+    log.debug("Leaving AgentAdministration.objectFacts().");
+    return out;
+  }
+
+  /**
+   * Whether a principal can still act: a person is asked for their account,
+   * and a group or an application is there or is not.
+   *
+   * @param dn - its DN
+   * @returns `active`, `disabled`, `gone`, or `unknown` when the directory
+   *   could not say
+   */
+  private principalState(dn: string): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentAdministration.principalState().");
+    const found = this.deps.agents().principal(String(dn));
+    let state = found.dn ? 'active' : 'gone';
+    if (found.kind === 'person') {
+      const match = /^uid=([^,]+)/i.exec(String(found.dn).trim());
+      const said = this.deps.accounts()
+        .disabledState(match ? match[1] : found.dn);
+      state = said === 'enabled' ? 'active' : said;
+    }
+    log.debug("Leaving AgentAdministration.principalState(). " + state);
+    return state;
+  }
+
+  /**
+   * What the owner of an object is now, for the rule about its deputy.
+   *
+   * @param owners - the DNs of its owners
+   * @returns `owner-disabled` or `owner-gone` when no owner is left to act,
+   *   and nothing when one is; a directory that cannot be read says nothing
+   */
+  ownerState(owners: string[]): string[] {
+    const { log } = this.deps;
+    log.debug("Entering AgentAdministration.ownerState().");
+    let words: string[] = [];
+    try {
+      const self = this;
+      const each = (owners || []).filter(Boolean).map(function (dn) {
+        return self.principalState(dn);
+      });
+      if (each.length && each.every((one) => one === 'gone')) {
+        words = ['owner-gone'];
+      } else if (each.length && each.every((one) =>
+        one === 'gone' || one === 'disabled')) {
+        words = ['owner-disabled'];
+      }
+    } catch (e) {
+      log.debug("Caught in AgentAdministration.ownerState(): " +
+        ((e && (e as Error).message) || e));
+      words = [];
+    }
+    log.debug("Leaving AgentAdministration.ownerState(). " + words.join(' '));
+    return words;
+  }
+
+  // -------------------------------------------------------------------------
+  // THE QUESTION.
+  // -------------------------------------------------------------------------
+  /**
+   * Asks the policy.
+   *
+   * @param question - the object, the act, the caller and the facts
+   * @returns null when the policy permits, and otherwise the refusal, with
+   *   its error code marked on it
+   */
+  decide(question: Question): Refusal | null {
+    const { log } = this.deps;
+    log.debug("Entering AgentAdministration.decide(). " + question.kind +
+      ' ' + question.act);
+    const caller = question.caller;
+    const key = (dn: unknown): string => this.deps.ownership().dnKey(dn);
+    let answer: Json = null;
+    try {
+      answer = this.deps.check({
+        resource: accessGate.RESOURCE.AGENT_ADMINISTRATION,
+        action: accessGate.ACTION.ADMINISTER_AGENT,
+        subject: { name: caller.name,
+                   authenticated: caller.standing.indexOf('open') < 0 },
+        agentObject: {
+          kind: question.kind, id: String(question.id || ''),
+          acts: [question.act].concat(question.aspect || []),
+          attributes: question.attributes || [],
+          standing: caller.standing, caller: [caller.kind],
+          identity: caller.dn ? [key(caller.dn)] : [],
+          relations: question.relations || [], state: question.state || [],
+          door: question.door || caller.door,
+          ownersAfter: question.ownersAfter && question.ownersAfter.map(key),
+          addressee: question.addressee, approval: question.approval,
+          signIn: question.signIn
+        }
+      });
+    } catch (e) {
+      log.debug("Caught in AgentAdministration.decide(): " +
+        ((e && (e as Error).message) || e));
+      answer = null;
+    }
+    if (answer && answer.allowed === true && answer.decision === 'Permit') {
+      log.debug("Leaving AgentAdministration.decide(). Permit.");
+      return null;
+    }
+    const decided = !!answer && answer.decision === 'Deny';
+    if (!decided && this.recovers(question)) {
+      log.warn(this.deps.errorCodes.tag(NO_POLICY[0]) + 'agents: no ' +
+        'policy decided, and an administrator was let ' + question.act +
+        ' one ' + question.kind);
+      log.debug("Leaving AgentAdministration.decide(). Recovery.");
+      return null;
+    }
+    const reason = decided ? String(answer.reason || '') : '';
+    const [code, sentence] = decided ? this.refusalOf(question, reason) :
+      NO_POLICY;
+    const out: Refusal = { ok: false, errors: [sentence] };
+    this.deps.errorCodes.mark(out, code);
+    log.debug("Leaving AgentAdministration.decide(). " + code + ' ' +
+      reason);
+    return out;
+  }
+
+  /**
+   * Whether an act stays open to an administrator while no policy decides.
+   *
+   * @param question - what was asked
+   * @returns true for an administrator who is no agent, on an act that only
+   *   takes something away from one
+   */
+  private recovers(question: Question): boolean {
+    const { log } = this.deps;
+    log.debug("Entering AgentAdministration.recovers().");
+    const caller = question.caller;
+    const yes = caller.standing.indexOf('administrator') >= 0 &&
+      ['person', 'person-elsewhere', 'application']
+        .indexOf(caller.kind) >= 0 &&
+      (RECOVERY[question.kind] || []).indexOf(question.act) >= 0;
+    log.debug("Leaving AgentAdministration.recovers(). " + yes);
+    return yes;
+  }
+
+  /**
+   * The code and the sentence of a reason.
+   *
+   * @param question - what was asked
+   * @param reason - the word the policy gave, or ''
+   * @returns the pair; a reason nobody named is the missing administrator's
+   */
+  private refusalOf(question: Question, reason: string): [string, string] {
+    const { log } = this.deps;
+    log.debug("Entering AgentAdministration.refusalOf(). " + reason);
+    const named = (question.codes || {})[reason] ||
+      (question.kind === 'agent-host' && reason === 'administrator-only' &&
+        HOST_ACTS[question.act]) ||
+      (REFUSALS[question.kind] || {})[reason] || REFUSALS['*'][reason] ||
+      (reason ? NEEDS_WRITE : NO_POLICY);
+    log.debug("Leaving AgentAdministration.refusalOf(). " + named[0]);
+    return named;
+  }
+}
+
+const instance = new AgentAdministration(AgentAdministration.defaultDeps());
+
+export = {
+  AgentAdministration: AgentAdministration,
+  describe: instance.describe.bind(instance),
+  fromManagement: instance.fromManagement.bind(instance),
+  fromPortal: instance.fromPortal.bind(instance),
+  relations: instance.relations.bind(instance),
+  objectFacts: instance.objectFacts.bind(instance),
+  ownerState: instance.ownerState.bind(instance),
+  decide: instance.decide.bind(instance)
+};

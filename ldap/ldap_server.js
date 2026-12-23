@@ -443,9 +443,6 @@ const attributePolicy = require('../common/attribute_policy');
 // `ou=postLoginPolicies`, for the six policies' reason: a LEAF whose store
 // this directory is. It selects by group, through `personGroups` below.
 const postLoginPolicy = require('../common/post_login_policy');
-// THE AGENT APPROVAL POLICY (#3028), `ou=agentApprovalPolicies`: a leaf like
-// the seven before it.
-const agentApprovalPolicy = require('../common/agent_approval_policy');
 const mode = require('../common/mode');
 // The attributes no outside source may write (#94), asked at the federated
 // write. A leaf.
@@ -1110,15 +1107,6 @@ function postLoginPoliciesDn() {
   log.debug("Entering postLoginPoliciesDn().");
   log.debug("Leaving postLoginPoliciesDn().");
   return 'ou=postLoginPolicies,' + baseDn();
-}
-
-// ou=agentApprovalPolicies is the AGENT APPROVAL POLICY register (#3028), an
-// eighth container for the same reason. `common/agent_approval_policy.ts`
-// owns the schema.
-function agentApprovalPoliciesDn() {
-  log.debug("Entering agentApprovalPoliciesDn().");
-  log.debug("Leaving agentApprovalPoliciesDn().");
-  return 'ou=agentApprovalPolicies,' + baseDn();
 }
 
 function attributeDefinitionsDn() {
@@ -4377,10 +4365,6 @@ attributePolicy.SCHEMA.attributes.forEach(function (row) {
 postLoginPolicy.SCHEMA.attributes.forEach(function (row) {
   learnName(row.name, 'the post-login activity policy schema');
 });
-// #3028: the agent approval policy's.
-agentApprovalPolicy.SCHEMA.attributes.forEach(function (row) {
-  learnName(row.name, 'the agent approval policy schema');
-});
 xacmlStore.SCHEMA.attributes.forEach(function (row) {
   learnName(row.name, 'the XACML policy schema');
 });
@@ -6378,18 +6362,6 @@ function seedTree() {
       'sn, mail) applies where neither exists. Enforced in product mode. ' +
       'common/attribute_policy.ts holds the schema; GET /admin/policies ' +
       'publishes it.'
-  }, { origin: 'seed' });
-  // And the agent approval policy's (#3028), for the same reason.
-  putEntry(agentApprovalPoliciesDn(), {
-    objectClass: ['top', 'organizationalUnit'],
-    ou: 'agentApprovalPolicies',
-    description: 'AGENT APPROVAL POLICY profiles: whether a person may let ' +
-      'an agent repeat what they approved, and how often. cn=default covers ' +
-      'every agent that names no other; while it is absent a realm other ' +
-      'than the default one follows the DEFAULT REALM\'s, and nothing is ' +
-      'allowed where neither exists. An agent names another profile in ' +
-      'stsAgentApprovalPolicy. common/agent_approval_policy.ts holds the ' +
-      'schema; GET /admin/policies publishes it.'
   }, { origin: 'seed' });
   // And the post-login activity policy's (#1096), for the same reason.
   putEntry(postLoginPoliciesDn(), {
@@ -12570,13 +12542,6 @@ if (typeof attributePolicy.setDirectory === 'function') {
            'ou=attributePolicies is unreachable and the built-in attribute ' +
            'policy cannot be edited.');
 }
-// THE AGENT APPROVAL POLICY'S CONTAINER (#3028).
-agentApprovalPolicy.setDirectory({
-  allAgentApprovalPolicies: allAgentApprovalPolicies,
-  writeAgentApprovalPolicy: writeAgentApprovalPolicy,
-  deleteAgentApprovalPolicy: deleteAgentApprovalPolicy
-});
-
 // THE POST-LOGIN ACTIVITY POLICY'S CONTAINER (#1096), guarded the same way,
 // with the passkey policy's group hooks (#535, #1235) for its selection.
 if (typeof postLoginPolicy.setDirectory === 'function') {
@@ -16814,8 +16779,12 @@ function writeAgentEntry(cn, attributes) {
     log.debug('Leaving writeAgentEntry(). The directory is full.');
     return false;
   }
-  const stored = putEntry(dn, attributes, {
-    origin: existing ? existing.origin : 'agent'
+  // The register's own write, already decided at its door: every field here
+  // is protected from a write that comes any other way (#2971, #3028).
+  const stored = ProtectedFields.asDirectory(function () {
+    return putEntry(dn, attributes, {
+      origin: existing ? existing.origin : 'agent'
+    });
   });
   if (!stored || stored.ok === false) {
     log.debug('Leaving writeAgentEntry(). Not stored.');
@@ -16914,8 +16883,12 @@ function writeDelegationEntry(cn, attributes) {
     log.debug('Leaving writeDelegationEntry(). The directory is full.');
     return false;
   }
-  const stored = putEntry(dn, attributes, {
-    origin: existing ? existing.origin : 'delegation'
+  // The register's own write, already decided at its door: every field here
+  // is protected from a write that comes any other way (#2971, #3028).
+  const stored = ProtectedFields.asDirectory(function () {
+    return putEntry(dn, attributes, {
+      origin: existing ? existing.origin : 'delegation'
+    });
   });
   if (!stored || stored.ok === false) {
     log.debug('Leaving writeDelegationEntry(). Not stored.');
@@ -28456,27 +28429,6 @@ function deletePostLoginPolicy(name) {
   log.debug('Entering deletePostLoginPolicy().');
   log.debug('Leaving deletePostLoginPolicy().');
   return deletePolicyEntryIn(postLoginPoliciesDn(), name);
-}
-
-// ou=agentApprovalPolicies (#3028): the same three, through the same helpers.
-function allAgentApprovalPolicies() {
-  log.debug('Entering allAgentApprovalPolicies().');
-  log.debug('Leaving allAgentApprovalPolicies().');
-  return policyEntriesIn(agentApprovalPoliciesDn());
-}
-
-function writeAgentApprovalPolicy(name, attributes) {
-  log.debug('Entering writeAgentApprovalPolicy().');
-  log.debug('Leaving writeAgentApprovalPolicy().');
-  return writePolicyEntryIn(agentApprovalPoliciesDn(),
-                            'agentApprovalPolicies', name, attributes,
-                            'agent approval policy');
-}
-
-function deleteAgentApprovalPolicy(name) {
-  log.debug('Entering deleteAgentApprovalPolicy().');
-  log.debug('Leaving deleteAgentApprovalPolicy().');
-  return deletePolicyEntryIn(agentApprovalPoliciesDn(), name);
 }
 
 function allAttributeDefinitions() {
