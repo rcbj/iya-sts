@@ -213,6 +213,7 @@ The answer has `token_type` `N_A`, and no refresh token.
 | `req_wl` | The client that asked. `req_wl_chain` lists every one since the first |
 | `tctx` | The session, delegation, agent, host, approval and risk, from the realm's own records, and the action that was approved |
 | `rctx` | The client the subject token was issued to |
+| `sts_origin` | For work that began at another issuer: the access token's own, unchanged |
 
 **It goes beside an access token and does not replace one.** Services pass it
 on unchanged in the `Txn-Token` header, and each tool still gets an access
@@ -229,6 +230,14 @@ token.
 `request_details` and `request_context` are JSON objects of at most 4096 bytes.
 They are carried as `tctx.requested` and `rctx.requested`: the caller's word,
 apart from what the realm knows. A credential in either is refused.
+
+**Work that began at another issuer says so here too.** A Transaction Token
+made from an access token with `sts_origin` carries it, as does every
+replacement, and ends no later than that access token. No request parameter
+sets or changes it, and a self-signed subject token that has one is refused.
+The policy's `outsideIssuers` names the issuers whose work may have a
+Transaction Token. `*`, the default, is every issuer the realm accepted an
+assertion from, and an empty value is none.
 
 ### What a tool checks
 

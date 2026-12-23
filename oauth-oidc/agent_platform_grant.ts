@@ -104,7 +104,8 @@ class AgentPlatformGrant {
    * what says where the work came from: the issuer and its own `sub`, always
    * the pair, copied by every later exchange.
    *
-   * It is not authority and no policy is given it. It limits: what is made
+   * It is not authority. Only the Transaction Token policy is given its
+   * issuer (`xacml/transaction_token_policy.ts`). It limits: what is made
    * from such a token lives no longer than the token, with no refresh token,
    * so the other issuer's withdrawal takes effect here too.
    *

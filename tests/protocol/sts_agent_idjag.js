@@ -23,6 +23,8 @@
 //    longer than the assertion, and has no refresh token.
 // 5. The agent exchanges it: who it began with at the other issuer is still
 //    on it, it lives no longer, and it still has no refresh token.
+// 6. A Transaction Token of it, and every replacement, says the same and
+//    lives no longer. The realm's policy may name the issuers it is for.
 //
 // `local: true`. The realm is removed.
 // ===========================================================================
@@ -69,6 +71,7 @@ const BASE = ROOT + '/realm/' + REALM;
 const TARGET = BASE + '/oauth2/token';
 const LOGIN = 'login-' + STAMP;
 const SUBJECT = 'person-' + STAMP;
+const TXN_POLICY = 'transaction-token-issuance';
 const state = {};
 
 async function setUp() {
@@ -209,14 +212,80 @@ async function issued() {
       assert.deepStrictEqual(after.sts_origin, origin);
     });
   log.debug('Leaving issued().');
+  return { token: got.json.access_token, claims: claims, origin: origin };
+}
+
+// Writes the realm's Transaction Token policy: this client, and work that
+// began at `issuers`.
+async function txnPolicy(issuers) {
+  log.debug('Entering txnPolicy(). ' + issuers);
+  await kit.admin(BASE, '/xacml/create-from-template', { template: TXN_POLICY,
+    name: TXN_POLICY, p_clients: state.agent.client,
+    p_outsideIssuers: issuers });
+  log.debug('Leaving txnPolicy().');
+}
+
+// A Transaction Token (section 22) of that work, and its replacements.
+async function transactions(held) {
+  log.debug('Entering transactions().');
+  const swap = function (token, type, extra) {
+    return state.world.token(state.agent.client, Object.assign({
+      grant_type: exchanges.EXCHANGE, subject_token: token,
+      subject_token_type: exchanges.TYPE + type,
+      requested_token_type: exchanges.TYPE + 'txn_token',
+      audience: state.issuer, scope: exchanges.SCOPE }, extra || {}));
+  };
+  const read = function (r) {
+    assert.ok(exchanges.issued(r), r.status + ' ' + r.text.slice(0, 300));
+    return exchanges.claimsOf(r.json.access_token);
+  };
+  await txnPolicy('*');
+  const mine = JSON.stringify({ sts_origin: {
+    iss: 'https://elsewhere.example', sub: 'somebody' } });
+  const got = await swap(held.token, 'access_token',
+    { request_details: mine, request_context: mine, sts_origin: mine });
+  const first = read(got);
+  job.check('6. a Transaction Token of it says so too, whatever the caller ' +
+    'adds', function () {
+    assert.deepStrictEqual(first.sts_origin, held.origin);
+  });
+  job.check('6. and does not outlive it', function () {
+    assert.ok(first.exp <= held.claims.exp,
+              first.exp + ' ' + held.claims.exp);
+  });
+  const next = await swap(got.json.access_token, 'txn_token');
+  const second = read(next);
+  const third = read(await swap(next.json.access_token, 'txn_token'));
+  job.check('6. and so does each replacement', function () {
+    assert.strictEqual(third.replacements, 2);
+    [second, third].forEach(function (one) {
+      assert.deepStrictEqual(one.sts_origin, held.origin);
+      assert.ok(one.exp <= first.exp, one.exp + ' ' + first.exp);
+    });
+  });
+  await txnPolicy('https://another.example');
+  for (const one of [[held.token, 'access_token', 'issued'],
+    [got.json.access_token, 'txn_token', 'replaced']]) {
+    await kit.refusedAs(BASE, 'STS-AGENT-0663', function () {
+      return swap(one[0], one[1]);
+    }, refused('invalid_request'));
+    job.check('6. none is ' + one[2] + ' where the policy names another ' +
+      'issuer', function () {});
+  }
+  await txnPolicy(state.outside.issuer);
+  const named = read(await swap(held.token, 'access_token'));
+  job.check('6. and one is where it names that issuer', function () {
+    assert.deepStrictEqual(named.sts_origin, held.origin);
+  });
+  log.debug('Leaving transactions().');
 }
 
 async function main() {
   log.debug('Entering main().');
   await setUp();
   await refusals();
-  await issued();
-  assert.ok(job.checks >= 12, 'only ' + job.checks + ' checks ran');
+  await transactions(await issued());
+  assert.ok(job.checks >= 18, 'only ' + job.checks + ' checks ran');
   await kit.admin(ROOT, '/realms/remove', { id: REALM });
   log.info(job.checks + ' checks passed. Test completed successfully.');
   log.debug('Leaving main().');

@@ -27089,6 +27089,17 @@ const CODES = [
     summary: 'A Transaction Token was not replaced because the request ' +
       'tried to change its context (#3028).',
     spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0662',
+    summary: 'A Transaction Token was refused because where its work began ' +
+      'could not be carried: the subject token\'s sts_origin is not an ' +
+      'issuer and a subject, or a self-signed subject token named one ' +
+      '(#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
+  { code: 'STS-AGENT-0663',
+    summary: 'A Transaction Token was refused because the work began at ' +
+      'another issuer that the transaction-token-issuance policy does not ' +
+      'name (#3028).',
+    spec: 'draft-ietf-oauth-transaction-tokens-11' },
   { code: 'STS-AGENT-0670',
     summary: 'A SCIM write of an Agent was refused by the access-control ' +
       'policy: with the built-in one, the caller holds no ADMIN_WRITE and ' +
