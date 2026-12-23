@@ -142,7 +142,11 @@ async fn every_operation_acts_and_refuses_in_its_own_words() {
 
         let bad = json!({ "policy": { "id": "Not One" } });
         let (status, code, said) = act(&stack, "save", bad).await;
-        assert_eq!((status, code.as_str()), (400, "STS-CA-0001"), "{said}");
+        assert_eq!(
+            (status, code.as_str()),
+            (400, codes::STS_CA_0001.as_str()),
+            "{said}"
+        );
         let names: Vec<&String> = said.as_object().unwrap().keys().collect();
         assert_eq!(names, ["ok", "errors"]);
 
@@ -167,7 +171,7 @@ async fn every_operation_acts_and_refuses_in_its_own_words() {
         let cleared = act(&stack, "clear", json!({ "username": "ann" })).await;
         assert_eq!(cleared.0, 200, "{}", cleared.2);
         let (status, code, _) = act(&stack, "invent", json!({})).await;
-        assert_eq!((status, code.as_str()), (400, "STS-CA-0013"));
+        assert_eq!((status, code.as_str()), (400, codes::STS_CA_0013.as_str()));
         stack.stop().await;
     }
 }
