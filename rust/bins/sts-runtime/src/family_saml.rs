@@ -44,15 +44,16 @@ use crate::family::{Family, FamilyDeps, Shared};
 use crate::family_kerberos::KerberosFamily;
 use crate::family_oid4vc::{answer, now_ms, ports::Directory};
 use crate::saml::SamlStack;
+use crate::saml::View;
 
 pub(crate) mod admin;
 mod describe;
 #[cfg(test)]
 mod document_tests;
-mod issue;
+pub(crate) mod issue;
 mod logout;
 mod parties;
-mod refresh;
+pub(crate) mod refresh;
 mod saml11;
 mod soap;
 mod sso;
@@ -163,10 +164,11 @@ impl Saml {
     pub(crate) fn families(
         saml: &Arc<Saml>,
         kerberos: Arc<KerberosFamily>,
-    ) -> [Arc<dyn Family>; 3] {
+    ) -> [Arc<dyn Family>; 4] {
         [
             Arc::new(SamlFamily(saml.clone())),
             saml11::Saml11::family(saml.clone()),
+            crate::family_ws_federation::WsFederation::family(saml.clone()),
             crate::family_ws_trust::WsTrust::family(saml.clone(), kerberos),
         ]
     }
@@ -198,7 +200,8 @@ impl Saml {
     }
 
     // `config.value(key)` of the realm.
-    fn number(&self, key: &str) -> f64 {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn number(&self, key: &str) -> f64 {
         js::number(&self.apps().setting_for("", key))
     }
 
@@ -473,19 +476,35 @@ impl Saml {
             declared = first(&self.fields_of(sp), "samlSpAuthnRequestsSigned");
             slug = parties::slug_of(sp);
         }
+        let view = View::Saml { slug, declared };
+        self.described(surface, visit, view, "application/samlmetadata+xml")
+    }
+
+    /// `WsFederation.sendMetadata()`'s document: the same one, with the
+    /// WS-Federation role in it (#524).
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(crate) fn federation_document(&self, visit: &Visit) -> Response {
+        self.described("wsfed", visit, View::Federation, "application/xml")
+    }
+
+    fn described(
+        &self,
+        surface: &'static str,
+        visit: &Visit,
+        view: View,
+        content_type: &str,
+    ) -> Response {
         let (stack, base) = (self.stack.clone(), visit.base.clone());
         let issuer = self.entity_id(visit);
         let made = self.sign(
             codes::STS_SAML_0014,
             "SAML identity provider metadata",
-            move || {
-                stack.metadata_for(surface, &base, &issuer, &slug, &declared)
-            },
+            move || stack.metadata_for(surface, &base, &issuer, &view),
         );
         match made {
             Ok(document) => answer(
                 200,
-                "application/samlmetadata+xml",
+                content_type,
                 &[("cache-control", "no-store")],
                 document,
                 true,

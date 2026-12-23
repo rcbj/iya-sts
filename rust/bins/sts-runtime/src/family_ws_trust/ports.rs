@@ -28,6 +28,7 @@ use sts_oauth::delegation_policy;
 use sts_oauth::presented::AccessToken;
 use sts_oauth::used_assertions::{ClaimAsk, Handle, NotClaimed};
 use sts_oid4vc::credential_request::People as _;
+use sts_pdp::issuance::Kind;
 use sts_registers::applications::record::values_of;
 use sts_saml::assertion::AttributeRow;
 use sts_saml::saml11::Attribute11;
@@ -55,6 +56,7 @@ use sts_ws_trust::verification::{
 use super::{WsTrust, PROTOCOL};
 use crate::browser_sso::Visit;
 use crate::family_oid4vc::now_ms;
+use crate::saml_claims::{About, SamlClaims};
 use crate::trust::{
     alone, hex_of, Identity, NamedBy, SignedBy, StoredOn, Trust, Unknown,
 };
@@ -798,7 +800,6 @@ impl IssuancePolicy for Asking<'_> {
     fn may_issue(&self, asked: &IssueQuestion<'_>) -> Result<(), NotAllowed> {
         let mut question = json!({
             "application": asked.application,
-            "kind": "issue-wstrust-token",
             "subject": {
                 "kind": "user", "name": asked.subject,
                 "authenticated": asked.authenticated,
@@ -808,7 +809,8 @@ impl IssuancePolicy for Asking<'_> {
         if let Some(actor) = asked.actor.filter(|a| !a.is_empty()) {
             question["actor"] = json!(actor);
         }
-        let answer = self.ws.shared.issuance.check(&question);
+        let answer =
+            self.ws.shared.issuance.check(Kind::WsTrustToken, &question);
         if answer.allowed {
             return Ok(());
         }
@@ -897,12 +899,41 @@ impl DelegationPolicy for Asking<'_> {
     }
 }
 
-/// THE CLAIMS AN APPLICATION'S SETTINGS ADD ARE NOT BUILT YET, in this family
-/// or another (`stats.jwtClaims()`, `stats.samlAttributes()`): a token says
-/// what the protocol says and nothing beside it.
+impl Asking<'_> {
+    // What a SAML token of the Issue is about: it has no session.
+    fn configured(&self) -> SamlClaims<'_> {
+        SamlClaims(&self.ws.deps().oauth.tokens.custom)
+    }
+}
+
+/// THE CLAIMS AN APPLICATION'S SETTINGS ADD, from the one port every token of
+/// this service asks (`stats.jwtClaims()`, `stats.samlAttributes()`).
 impl Claims for Asking<'_> {
-    fn access_token(&self, _: &ClaimQuestion<'_>) -> Map<String, Json> {
-        Map::new()
+    // `applicationClaims()`.
+    fn access_token(&self, about: &ClaimQuestion<'_>) -> Map<String, Json> {
+        let deps = self.ws.deps();
+        let Some(sets) = &deps.oauth.tokens.custom else {
+            return Map::new();
+        };
+        let somebody = !matches!(about.username, "" | "anonymous");
+        let (name, user) = if somebody {
+            (
+                about.username,
+                deps.oauth.tokens.people.user_for(about.username),
+            )
+        } else {
+            ("", Json::Null)
+        };
+        let of = |key: &str| sts_registers::js::or_empty(user.get(key));
+        sets.jwt_claims(
+            "access_token",
+            &json!({ "username": name, "sub": about.sub,
+                "email": of("email"), "name": of("name"),
+                "given_name": of("given_name"),
+                "family_name": of("family_name"),
+                "client_id": about.client_id, "audience": about.audience,
+                "application": about.application }),
+        )
     }
 
     fn scope(&self, application: &str) -> String {
@@ -931,12 +962,32 @@ impl Claims for Asking<'_> {
         policy.may_act_claim_for(&name)
     }
 
-    fn saml2(&self, _: &str, _: &str, _: &str) -> Vec<AttributeRow> {
-        Vec::new()
+    fn saml2(
+        &self,
+        subject: &str,
+        audience: &str,
+        application: &str,
+    ) -> Vec<AttributeRow> {
+        self.configured().saml2(About {
+            subject,
+            audience,
+            application,
+            session_id: "",
+        })
     }
 
-    fn saml11(&self, _: &str, _: &str, _: &str) -> Vec<Attribute11> {
-        Vec::new()
+    fn saml11(
+        &self,
+        subject: &str,
+        audience: &str,
+        application: &str,
+    ) -> Vec<Attribute11> {
+        self.configured().saml11(About {
+            subject,
+            audience,
+            application,
+            session_id: "",
+        })
     }
 }
 

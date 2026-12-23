@@ -27,6 +27,7 @@ use super::super::{number_of, text};
 use super::{Profile, Said, Saml11, PROTOCOL, RESPONDER_PATH, RP_KIND};
 use crate::browser_sso::Visit;
 use crate::family_oid4vc::{answer, now_ms};
+use crate::saml_claims::{About, SamlClaims};
 
 const CLAIM_NS: &str = "http://schemas.xmlsoap.org/ws/2005/05/identity/claims";
 const MS_CLAIM_NS: &str =
@@ -139,13 +140,21 @@ impl Saml11 {
     }
 
     /// `buildSaml11AssertionAsync()`: signed where the relying party's
-    /// setting says. What a realm's claim sets add has no resolver in this
-    /// runtime yet, and is not in it.
+    /// setting says, with what the realm's claim sets and the relying party's
+    /// own add.
     #[tracing::instrument(level = "debug", skip_all)]
     pub(super) fn assertion(
         &self,
-        options: Options11,
+        mut options: Options11,
+        session_id: &str,
     ) -> Result<String, SigningFailure> {
+        let claims = SamlClaims(&self.saml.deps().oauth.tokens.custom);
+        options.custom = claims.saml11(About {
+            subject: &options.subject,
+            audience: &options.audience,
+            session_id,
+            application: "",
+        });
         const WHAT: &str = "SAML 1.1 assertion";
         let rp = options.audience.clone();
         let lifetime = js::number(
@@ -219,7 +228,7 @@ impl Saml11 {
         let instant = authenticated_at(session);
         let address = visit.request.address.as_str();
         let address = address.strip_prefix("::ffff:").unwrap_or(address);
-        self.assertion(Options11 {
+        let options = Options11 {
             subject: username(session),
             audience: to.rp.clone(),
             issuer: to.provider.clone(),
@@ -248,7 +257,8 @@ impl Saml11 {
                 ..Locality::default()
             }),
             ..Options11::default()
-        })
+        };
+        self.assertion(options, &text(&session["id"]))
     }
 
     /// `buildResponse()`.

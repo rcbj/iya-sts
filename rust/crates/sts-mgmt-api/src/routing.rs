@@ -236,6 +236,15 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::SetClaimAttributes
         | Operation::SelectAllClaimAttributes
         | Operation::ClearClaimAttributes
+        | Operation::GetSamlAttributes
+        | Operation::AddSamlAttribute
+        | Operation::AddSamlDirectoryAttributeClaim
+        | Operation::RemoveSamlAttribute
+        | Operation::ClearSamlAttributes
+        | Operation::ReplaceSamlAttributes
+        | Operation::SetSamlDirectoryAttributes
+        | Operation::SelectAllSamlDirectoryAttributes
+        | Operation::ClearSamlDirectoryAttributes
         | Operation::GetUserInfoClaims
         | Operation::AddUserInfoClaim
         | Operation::AddUserInfoAttributeClaim
@@ -535,6 +544,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::GetSaml11RelyingParties
         | Operation::RegisterSaml11RelyingParty
         | Operation::GetSaml2ServiceProviders
+        | Operation::UploadWsFedMetadata
         | Operation::RegisterSaml2ServiceProvider
         | Operation::AddSaml2LogoutService
         | Operation::RemoveSaml2LogoutService
@@ -624,6 +634,7 @@ pub fn handler_of_route(route: &str) -> Option<Handler> {
         | "/admin-api/token-lifetimes/:action"
         | "/admin-api/logout/:action"
         | "/admin-api/consent/:action"
+        | "/admin-api/saml-attributes/:action"
         | "/admin-api/userinfo-claims/:action"
         | "/admin-api/xacml/:action"
         | "/admin-api/xacml/authzen/:action" => Some(Handler::View),

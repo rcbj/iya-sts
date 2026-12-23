@@ -953,6 +953,131 @@ impl Resolver {
         out
     }
 
+    /// `samlAttributes(id, context)`: the same layers as an assertion's
+    /// attributes. A list and not an object, so a name an upper layer has is
+    /// taken out of the lower ones: a relying party reads the first of two.
+    #[tracing::instrument(level = "debug", skip(self, context))]
+    pub fn saml_attributes(
+        &self,
+        id: &str,
+        context: &Json,
+        now_ms: i64,
+    ) -> Vec<Json> {
+        let app = self.application_of(id, context);
+        let app = app.as_ref();
+        let named = |mut row: Json| {
+            if id == "saml11" {
+                row["namespace"] = json!(rows::DEFAULT_SAML11_NAMESPACE);
+            }
+            row
+        };
+        let typed = self.typed_attributes(id, context, app, now_ms);
+        let ticked = self.rows_for(id, app);
+        let own: HashSet<String> =
+            ticked.iter().filter(|r| r.custom()).map(Row::key).collect();
+        let subject = subject_of(context);
+        let from_entry = self.subject_claims(&subject, &ticked).report;
+        let from_entry = from_entry.iter().map(|said| {
+            let key = js::or_empty(said.get("ldap")).to_lowercase();
+            // One of the realm's own is an <AttributeValue> per value.
+            let list = said["value"].as_array().filter(|_| own.contains(&key));
+            named(match list {
+                Some(list) => json!({ "name": said["claim"],
+                    "values": list.iter().map(js::string)
+                        .collect::<Vec<_>>() }),
+                None => json!({ "name": said["claim"],
+                    "value": js::string(&said["value"]) }),
+            })
+        });
+        let roles = self.role_claims(context).into_iter();
+        let roles = roles
+            .map(|(name, held)| named(json!({ "name": name, "values": held })));
+        let layers = [
+            typed,
+            from_entry.collect(),
+            self.groups.saml_attributes_for(id, context),
+            roles.collect(),
+        ];
+        let mut names: HashSet<String> = HashSet::new();
+        let mut kept: Vec<Vec<Json>> = Vec::new();
+        for mut layer in layers {
+            let name = |row: &Json| js::unless_null(row.get("name"));
+            layer.retain(|row| !names.contains(&name(row)));
+            names.extend(layer.iter().map(name));
+            kept.push(layer);
+        }
+        // The lowest first, as they are written.
+        let mut out: Vec<Json> = kept.into_iter().rev().flatten().collect();
+        if let Some((relationship, names)) = self.released_to(context) {
+            let before = out.len();
+            out.retain(|row| names.contains(&js::unless_null(row.get("name"))));
+            if out.len() != before {
+                tracing::info!(
+                    "admin: the federation relationship \"{relationship}\" \
+                     releases {} of {before} custom attribute(s) to this \
+                     audience. The assertion's own elements are untouched.",
+                    out.len()
+                );
+            }
+        }
+        out
+    }
+
+    /// The typed claims of a SAML set, as attributes.
+    fn typed_attributes(
+        &self,
+        id: &str,
+        context: &Json,
+        app: Option<&Json>,
+        now_ms: i64,
+    ) -> Vec<Json> {
+        let typed = self.typed_for(id, app);
+        let carried =
+            |claim: &Json| js::or_empty(claim.get("attribute")).to_lowercase();
+        // Read once, and only when a row needs it.
+        let entry = typed
+            .iter()
+            .any(|claim| !carried(claim).is_empty())
+            .then(|| self.entry(&subject_of(context)))
+            .flatten();
+        let mut out = Vec::new();
+        for claim in &typed {
+            let mut row = json!({ "name": claim["name"] });
+            let attribute = carried(claim);
+            if attribute.is_empty() {
+                let said = js::unless_null(claim.get("value"));
+                row["value"] =
+                    json!(rows::expand_value(&said, context, now_ms));
+            } else {
+                let held = entry.as_ref().and_then(|e| e.get(&attribute));
+                let mut held: Vec<String> = held.cloned().unwrap_or_default();
+                held.retain(|one| !one.is_empty());
+                if claim["multi"] != json!(true) {
+                    held.truncate(1);
+                }
+                // With none, a lower layer may answer under the name.
+                if held.is_empty() {
+                    continue;
+                }
+                row["values"] = json!(held);
+            }
+            let format = js::or_empty(claim.get("nameFormat"));
+            if id == "saml2" && !format.is_empty() {
+                row["nameFormat"] = json!(format);
+            }
+            if id == "saml11" {
+                let namespace = js::or_empty(claim.get("namespace"));
+                row["namespace"] = if namespace.is_empty() {
+                    json!(rows::DEFAULT_SAML11_NAMESPACE)
+                } else {
+                    json!(namespace)
+                };
+            }
+            out.push(row);
+        }
+        out
+    }
+
     /// `permissionClaimsOf(application, exposed)`: the attributes each
     /// permission of an application maps, in lower case.
     fn mapped_by(&self, app: &Json) -> HashMap<String, Vec<String>> {
@@ -1580,6 +1705,10 @@ impl CustomClaims for Issuing {
     fn jwt_claims(&self, set: &str, context: &Json) -> Map<String, Json> {
         let now = chrono::Utc::now().timestamp_millis();
         self.ask(|r| r.jwt_claims(set, context, now))
+    }
+    fn saml_attributes(&self, set: &str, context: &Json) -> Vec<Json> {
+        let now = chrono::Utc::now().timestamp_millis();
+        self.ask(|r| r.saml_attributes(set, context, now))
     }
     fn release(
         &self,

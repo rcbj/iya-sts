@@ -21,7 +21,7 @@ use sts_pdp::eligibility::{
 };
 use sts_pdp::engine::Engine;
 use sts_pdp::issuance::{
-    Condition, ConditionalAccess, IssuanceDecider, IssuanceGate, Known,
+    Condition, ConditionalAccess, IssuanceDecider, IssuanceGate, Kind, Known,
 };
 use sts_pdp::js::Object;
 use sts_pdp::passkey_rules;
@@ -297,7 +297,8 @@ fn every_issuance_decision_is_nodes() {
             decider,
             conditional,
         );
-        let ours = gate.check(REALM, &row["asked"]);
+        let kind = Kind::named(&text(&row["asked"]["kind"])).unwrap();
+        let ours = gate.check(REALM, kind, &row["asked"]);
         // What the gate itself refuses names no role there, and none here.
         let mut theirs = row["answer"].clone();
         for list in ["roles", "required"] {

@@ -305,6 +305,7 @@ impl Views {
         let claims_door = match asked.family {
             "claims" => Some((Door::Tokens, codes::STS_API_0041)),
             "userinfo-claims" => Some((Door::UserInfo, codes::STS_API_0042)),
+            "saml-attributes" => Some((Door::Saml, codes::STS_API_0043)),
             _ => None,
         };
         let operation = match (asked.operation_id, asked.family) {
@@ -413,6 +414,7 @@ impl Views {
             }
             "getClaims" => self.claims.view(asked, Door::Tokens),
             "getUserInfoClaims" => self.claims.view(asked, Door::UserInfo),
+            "getSamlAttributes" => self.claims.view(asked, Door::Saml),
             "previewRoleIssuance" => self.roles.preview(asked),
             "testRoleEligibility" => {
                 self.roles.eligibility(asked, &actor_of(asked))
