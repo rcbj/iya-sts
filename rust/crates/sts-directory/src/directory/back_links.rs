@@ -446,7 +446,7 @@ impl Directory {
     // The `cn` the group index files a group under, else its DN's,
     // lower-cased. A hot path (the index asks it of every group written),
     // so it carries no span.
-    pub(crate) fn group_name(e: &Entry) -> String {
+    pub fn group_name(e: &Entry) -> String {
         let cn = match e.first("cn").filter(|v| !v.is_empty()) {
             Some(cn) => cn.to_string(),
             None => split_rdns(Some(&e.dn))

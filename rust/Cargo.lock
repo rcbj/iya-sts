@@ -5138,8 +5138,10 @@ dependencies = [
  "sts-crypto",
  "sts-ldap",
  "sts-model",
+ "sts-pki",
  "sts-store",
  "thiserror",
+ "tokio",
  "tracing",
 ]
 
