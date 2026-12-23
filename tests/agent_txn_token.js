@@ -400,7 +400,9 @@ async function permissions(t, k) {
         oauthPermission: ['read|Read', 'write|Write'] } }), at[1]);
   }
   const w = setting(k, { scopes: [API + 'read', API + 'write'],
-                         audiences: [API], resources: [API] });
+                         audiences: [world.RESOURCE, API],
+                         resources: [world.RESOURCE, API] });
+  w.session = world.session(k, w.agent.urn, w.relationship, API);
   const token = await access(w, { aud: API, scope: 'read write' });
   const both = await issue(w, token,
     { scope: API + 'read ' + API + 'write' });

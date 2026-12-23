@@ -1077,10 +1077,10 @@ function signed(key, claims, header) {
 
 async function scheduled(w, alice, keys) {
   log.debug('Entering scheduled().');
-  await kit.admin(BASE, '/policies/save-agentApproval-policy',
-    { profile: REPEAT, standing: true, personChooses: true,
-      administratorChooses: true, maxDays: 90, maxRuns: 3,
-      endOnNewError: true, endAtRisk: 'HIGH' });
+  await kit.admin(BASE, '/xacml/create-from-template', {
+    template: 'agent-approval', name: 'agent-approval',
+    p_personChooses: 'yes', p_administratorChooses: 'yes', p_maxDays: '90',
+    p_maxRuns: '3', p_endAtRisk: 'HIGH' });
   const agent = await careful(w, 'nightly', true);
   const jwk = Object.assign(keys.publicKey.export({ format: 'jwk' }),
                             { kid: 'job', use: 'sig', alg: 'ES256' });
