@@ -3031,7 +3031,8 @@ async function checkClientAuthentication(opts) {
   if (isTransactionToken(String(opts.assertion || ''))) {
     log.debug("Leaving checkClientAuthentication(). A Transaction Token.");
     return { ok: false, status: HttpStatus.UNAUTHORIZED,
-             errorCode: 'STS-AGENT-0657', error: 'invalid_client', requirement: '',
+             errorCode: 'STS-AGENT-0657', error: 'invalid_client',
+             requirement: '',
              description: 'A Transaction Token is not a client assertion.' };
   }
   const registered = opts.registered;

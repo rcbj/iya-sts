@@ -684,14 +684,18 @@ async function doors(w, agent) {
       return assertion(mineToo('txntoken+jwt'), '/oauth2/par',
                        { response_type: 'code' });
     });
-  const about = { token: agent.token };
-  const asked = [
-    await assertion(mineToo('txntoken+jwt'), '/oauth2/introspect', about),
-    await assertion(mineToo('JWT'), '/oauth2/introspect', about)];
-  job.check('7. nor at introspection, where the ordinary one is', function () {
-    assert.deepStrictEqual(asked.map(function (one) {
-      return one.status;
-    }), [HttpStatus.UNAUTHORIZED, HttpStatus.OK], asked[1].text);
+  // In development anybody may introspect, so the endpoint asked is one that
+  // reads the client's credential in every mode.
+  const device = [];
+  for (const typ of ['txntoken+jwt', 'JWT']) {
+    device.push(await assertion(mineToo(typ), '/oauth2/device_authorization',
+                                { scope: READ }));
+  }
+  job.check('7. nor for a device code, where the ordinary one is', function () {
+    assert.deepStrictEqual(device.map(function (one) {
+      return one.status + ' ' + one.json.error;
+    }), [HttpStatus.UNAUTHORIZED + ' invalid_client',
+         HttpStatus.BAD_REQUEST + ' unauthorized_client']);
   });
   const plain = await assertion(mineToo('JWT'));
   job.check('7. which is good without that type', function () {
