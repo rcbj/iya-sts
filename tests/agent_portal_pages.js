@@ -55,7 +55,9 @@ function translator() {
   const t = {
     html: function (key, values) {
       log.debug('Entering html().');
-      const text = key + (values ? ' ' + JSON.stringify(values) : '');
+      // As the real one: what a value holds is escaped.
+      const text = key + (values ? ' ' + JSON.stringify(values)
+        .replace(/</g, '&lt;') : '');
       log.debug('Leaving html().');
       return text;
     },
