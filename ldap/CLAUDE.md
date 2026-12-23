@@ -4067,6 +4067,11 @@ need the role in EVERY mode**, on an add and a modify, a value's delete
 included (`agentFieldRefusal()`, `SecurityOperations.AGENT_ATTRIBUTES`).
 Admin Write, which the other protected fields ask, does not reach them.
 
+**An entry of `ou=policies` that decides standing approvals (#3028) needs the
+role in EVERY mode**, on an add, a modify, a rename or a delete, by what it
+holds and what the write gives it (`standingPolicyNeedOf()`,
+`xacml/standing_policy.ts`). Every other entry there stays Admin Write's.
+
 ## WHO MAY WRITE THIS DIRECTORY OVER THE SOCKET, IN PRODUCT MODE (2026-09-12)
 
 **Nothing did until this date.** Product mode verified a bind, and the connection

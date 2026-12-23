@@ -2120,7 +2120,8 @@ class Agents {
    * agent's owner and its operators are not one by that.
    *
    * @param held - the agent
-   * @param form - the body: `policy`, an enabled entry of `ou=policies`, or
+   * @param form - the body: `policy`, an enabled entry of `ou=policies` that
+   *   decides standing approvals, or
    *   empty or `default` for the entry named `agent-approval`
    * @param actor - the token's subject
    * @returns the result
@@ -2136,8 +2137,8 @@ class Agents {
       refused = this.refuse('STS-AGENT-0008',
         'The agent is in a terminal state, so it cannot be changed ' +
         'that way.');
-    } else if (name && !require('../xacml/agent_tool_policy')
-        .load(name).policy) {
+    } else if (name && !require('../xacml/standing_policy').decides(
+      require('../xacml/agent_tool_policy').load(name).policy)) {
       refused = this.refuse('STS-AGENT-0513',
         'This realm holds no approval policy of that name.');
     } else if (!this.write(Object.assign({}, held,

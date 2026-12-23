@@ -15,7 +15,9 @@
 //      is not there says so;
 //   2. until a security administrator's policy allows it, the page offers no
 //      repeat and an approval asking for one is refused and stays unanswered;
-//   3. naming an agent's policy needs `admin:security`, not `admin:write`;
+//   3. naming an agent's policy needs `admin:security`, not `admin:write`,
+//      and so does making, changing or deleting one, over the management API
+//      and over LDAPS; any other XACML policy needs `admin:write`;
 //   4. more than 90 days or 100 runs is refused; saying neither gives both;
 //   5. the approval and 99 runs, eight at a time: 100 tokens and no more,
 //      and the next asks the person;
@@ -36,6 +38,7 @@
 // ===========================================================================
 
 const assert = require('assert');
+const ldapjs = require('ldapjs');
 const HttpStatus = require('../../common/http_status');
 const kit = require('./agent_job_kit.js');
 const exchangeKit = require('./agent_exchange_kit.js');
@@ -70,7 +73,8 @@ const DAY_MS = 86400000;
 const DAYS = 90;
 const RUNS = 100;
 const AT_ONCE = 8;
-const CHECKS = 45;
+const CHECKS = 60;
+const NO_ACCESS = 50;
 
 const job = kit.counter(log);
 let transactions = 0;
@@ -245,8 +249,10 @@ async function offByDefault(w, alice) {
   return agent;
 }
 
-async function whoNames(agent) {
-  log.debug('Entering whoNames().');
+// A token of the machine client that carries admin:write and not
+// admin:security, as a header.
+async function writeOnly() {
+  log.debug('Entering writeOnly().');
   const secret = process.env.STS_ADMIN_API_CLIENT_SECRET ||
     process.env.ADMIN_API_CLIENT_SECRET || '';
   assert.ok(secret, 'STS_ADMIN_API_CLIENT_SECRET is set');
@@ -255,9 +261,14 @@ async function whoNames(agent) {
       client_id: 'sts-api-client', client_secret: secret,
       scope: 'admin:read admin:write', resource: ROOT + '/admin-api' }));
   assert.ok(minted.json.access_token, minted.text.slice(0, 300));
+  log.debug('Leaving writeOnly().');
+  return { Authorization: 'Bearer ' + minted.json.access_token };
+}
+
+async function whoNames(agent, weak) {
+  log.debug('Entering whoNames().');
   const r = await kit.call('POST', BASE + '/admin-api/agents/' +
-    'setApprovalPolicy', { id: agent.id, policy: POLICY },
-  { Authorization: 'Bearer ' + minted.json.access_token });
+    'setApprovalPolicy', { id: agent.id, policy: POLICY }, weak);
   job.check('3. naming a policy needs admin:security', function () {
     assert.strictEqual(r.status, HttpStatus.FORBIDDEN, r.text.slice(0, 300));
     assert.ok(r.text.indexOf('STS-') < 0, r.text.slice(0, 300));
@@ -270,6 +281,87 @@ async function whoNames(agent) {
   });
   job.check('3. and one the realm holds', function () {});
   log.debug('Leaving whoNames().');
+}
+
+// Who makes, changes and deletes the policy, once it is there.
+async function whoWrites(w, weak) {
+  log.debug('Entering whoWrites().');
+  const write = function (action, body) {
+    log.debug('Entering write(). ' + action);
+    log.debug('Leaving write().');
+    return kit.call('POST', BASE + '/admin-api/xacml/' + action, body, weak);
+  };
+  for (const row of [
+    ['create-from-template', { template: 'agent-approval', name: 'slipped' }],
+    ['create-from-template', { template: 'agent-authorization',
+                               name: 'agent-approval' }],
+    ['create-from-template', { template: 'agent-approval', name: POLICY,
+                               p_maxRuns: '1000' }],
+    ['add-rule', { policy: POLICY, path: '' }],
+    ['disable', { name: POLICY }], ['delete', { name: POLICY }]]) {
+    await kit.refusedAs(BASE, 'STS-API-0138', function () {
+      return write(row[0], row[1]);
+    }, function (r) {
+      return r.status === HttpStatus.FORBIDDEN;
+    });
+    job.check('3. ' + row[0] + ' of ' + (row[1].name || row[1].policy) +
+              ' needs admin:security', function () {});
+  }
+  const other = { template: 'agent-authorization', name: 'ordinary' };
+  for (const row of [['create-from-template', other],
+    ['disable', { name: 'ordinary' }], ['delete', { name: 'ordinary' }],
+    ['create-from-template', other]]) {
+    const r = await write(row[0], row[1]);
+    job.check('3. ' + row[0] + ' of another policy is admin:write\'s',
+      function () {
+        assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 300));
+      });
+  }
+
+  const name = 'std-writer-' + STAMP;
+  await registry.ensurePerson(BASE, name, w.password);
+  await kit.admin(BASE, '/rbac/grant', { username: name, role: 'write' });
+  const dn = await kit.personDn(BASE, name);
+  const at = function (entry) {
+    log.debug('Entering at().');
+    log.debug('Leaving at().');
+    return 'cn=' + entry + ',ou=policies,' + dn.split(',').slice(2).join(',');
+  };
+  const host = new URL(ROOT).hostname;
+  const client = ldapjs.createClient({ url: process.env.STS_LDAPS_URL ||
+    'ldaps://' + host + ':' + (process.env.STS_LDAPS_PORT || 636),
+  reconnect: false, timeout: 20000, connectTimeout: 15000,
+  // Verified where the launcher has the run verify; `sts_ldaps.js` asserts it.
+  tlsOptions: { servername: host, rejectUnauthorized:
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED !== '0' } });
+  client.on('error', function (e) {
+    // The operation in flight reports it.
+    log.debug('The LDAP client emitted an error: ' + e.message);
+  });
+  const settle = function (fn) {
+    log.debug('Entering settle().');
+    log.debug('Leaving settle().');
+    return new Promise(function (resolve) {
+      fn(function (e) {
+        resolve(e ? e.code || String(e.message) : 0);
+      });
+    });
+  };
+  try {
+    const bound = await settle((done) => client.bind(dn, w.password, done));
+    assert.strictEqual(bound, 0, 'the bind over LDAPS: ' + bound);
+    const refused = await settle((done) => client.del(at(POLICY), done));
+    job.check('3. nor does Admin Write delete it over LDAPS', function () {
+      assert.strictEqual(refused, NO_ACCESS);
+    });
+    const gone = await settle((done) => client.del(at('ordinary'), done));
+    job.check('3. where it deletes another policy', function () {
+      assert.strictEqual(gone, 0);
+    });
+  } finally {
+    client.destroy();
+  }
+  log.debug('Leaving whoWrites().');
 }
 
 async function hundred(w, alice) {
@@ -532,7 +624,9 @@ async function main() {
   const plain = await offByDefault(w, alice);
   await noWayIn(plain);
   await policy();
-  await whoNames(plain);
+  const weak = await writeOnly();
+  await whoNames(plain, weak);
+  await whoWrites(w, weak);
   await hundred(w, alice);
   const agent = await limits(w, alice);
   await payment(w, alice);
