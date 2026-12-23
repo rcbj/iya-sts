@@ -497,9 +497,6 @@ class CommonProperties {
   static readonly LISTING_SLICE = 50;
   // common/person_assertions.js
   static readonly LISTING_SLICES_PER_RUN = 20;
-  // common/device_blocks.ts: how long this process may go without hearing
-  // what other processes wrote before "not blocked" is not an answer.
-  static readonly DEVICE_BLOCKS_BEHIND_MS = 60000;
   // common/hardware_tokens.ts: the passkeys with no device serial one
   // person's reports may block in a year.
   static readonly SERIALLESS_BLOCKS = 20;

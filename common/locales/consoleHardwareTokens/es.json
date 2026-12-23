@@ -21,6 +21,8 @@
   "lostWhat": "Notificar un token como perdido lo marca como perdido al instante y después elimina cada llave de acceso que contiene, revoca cada uno de sus certificados por compromiso de clave, envía un cambio de credencial CAEP por cada uno y cierra las sesiones que iniciaron. Una credencial que no se pudo retirar se indica en la respuesta y en el registro de auditoría, y sigue activa.",
   "stolen": "Robado",
   "stolenOn": "Robado {at} (notificado por {by})",
+  "refusingOff": "Este nodo rechaza los inicios de sesión y registros con llaves de acceso, certificados de cliente y tokens de código importados, porque la lectura de su registro de cambios está desactivada y no puede saber qué dispositivos se notificaron como perdidos en otros nodos. Vuelva a activar la tarea en Scheduler.",
+  "refusingBehind": "Este nodo rechaza los inicios de sesión y registros con llaves de acceso, certificados de cliente y tokens de código importados, porque lleva un minuto sin leer los cambios de los demás nodos y no puede saber qué dispositivos se notificaron como perdidos en ellos. Dejará de rechazarlos en cuanto los lea.",
   "reportStolen": "Notificar robo",
   "unblock": "Desbloquear",
   "unblockReason": "Motivo del desbloqueo",

@@ -10166,15 +10166,14 @@ module.exports = {
   },
   coordinate: coordinate,
   /**
-   * Tells whether this process is behind on the GLOBAL tier's changes: that
+   * Says whether this process is hearing the GLOBAL tier's changes: that
    * tier's own log where there is one, and the store's one log otherwise.
-   * @param limitMs - how long without a completed pull is too long
-   * @returns `persistence_replication.isBehind()`'s answer
+   * @returns `persistence_replication.hearing()`'s answer
    */
-  globalChangesBehind: function (limitMs) {
-    log.debug("Entering globalChangesBehind().");
-    log.debug("Leaving globalChangesBehind().");
-    return (globalReplication || replication).isBehind(limitMs);
+  globalChangesHeard: function () {
+    log.debug("Entering globalChangesHeard().");
+    log.debug("Leaving globalChangesHeard().");
+    return (globalReplication || replication).hearing();
   },
   /**
    * Returns `persistence_replication.status()`.

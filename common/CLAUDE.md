@@ -14898,7 +14898,8 @@ this directory has to know beside it:
   key-resident, so "not blocked", nearly every answer at a sign-in, reads
   nothing**: a new question asked of it must be by key, never by an index.
   Another node's report is known once its change is applied (the nudge, or one
-  poll), and a process that has heard nothing for a minute answers 0019. A
+  poll), and a process that has heard nothing for a minute, or whose pull is
+  switched off, answers 0019 and says so on the hardware tokens page. A
   person's reports block at most twenty passkeys with no serial a year
   (`mayBlockSerialless()`), since anybody can make those in software; past
   that the passkey is only removed.

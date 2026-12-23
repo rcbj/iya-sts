@@ -70,14 +70,17 @@
 // no nudge). `hardware_tokens.ts`'s entries job retires what a registration
 // slipped in before that. **A PROCESS THAT HAS HEARD NOTHING FOR A MINUTE
 // REFUSES** (0019) what it would have answered "not blocked"
-// (`persistence.globalChangesBehind()`; three polls where that is longer):
-// it cannot know. In every mode, as an unreadable row does.
+// (`persistence.globalChangesHeard()`; three polls where that is longer),
+// and so does one whose change-log pull is switched off, at once: it cannot
+// know. A long pull still applying rows is not that. In every mode, as an
+// unreadable row does; the hardware tokens page says when it is so.
 //
-// **A KEY BLOCKED BECAUSE NOBODY COULD CHECK** has the reason `unchecked`:
-// a certificate was issued, the second question could not be answered, and
-// the revocation failed too. Its device was reported by nobody, so revoking
-// the certificate lifts it (`releaseUnchecked()`), and a real report of the
-// key always stands over it.
+// **A KEY BLOCKED BECAUSE NOBODY COULD CHECK** has the reason `unchecked`: a
+// certificate was issued, the second question could not be answered, and the
+// revocation failed too. Its device was reported by nobody, so revoking the
+// certificate lifts it (`releaseUnchecked()`), its expiry does too, since an
+// expired certificate's record may be gone and nothing left to revoke, and a
+// real report of the key always stands over it.
 //
 // **TWO NODES' WRITES OF ONE DEVICE ARE MERGED** (`mergeRow`), by the loss
 // they are about: `at` is the instant of the loss on the token's record, so
@@ -94,7 +97,6 @@ import realms = require('./realms');
 import errorCodes = require('./error_codes');
 import cacheRegistry = require('./cache_registry');
 import stsCrypto = require('./crypto');
-import CommonProperties = require('./properties');
 
 type Json = any;
 
@@ -199,8 +201,8 @@ class DeviceBlocks {
       log: helpers.log, errorCodes: errorCodes, crypto: stsCrypto,
       now: Date.now,
       behind: function (): boolean {
-        return require('../persistence/persistence').globalChangesBehind(
-          CommonProperties.DEVICE_BLOCKS_BEHIND_MS);
+        return require('../persistence/persistence').globalChangesHeard()
+          .behind;
       },
       makerOf: function (vendor: unknown): string {
         return require('./hardware_tokens').HardwareTokens.makerOf(vendor);
@@ -320,8 +322,10 @@ class DeviceBlocks {
       const device = this.deviceRow(q);
       const key = device ? null : (q.keys || []).map(function (one) {
         return blocks.get('k:' + one);
-      }).filter(function (row) {
-        return row && row.status === 'blocked';
+      }).filter((row) => {
+        return row && row.status === 'blocked' &&
+          !(row.reason === UNCHECKED && row.until &&
+            Date.parse(row.until) <= this.deps.now());
       })[0] || null;
       if (!device && !key) {
         if ((q.serial || (q.keys || []).length) && this.deps.behind()) {
@@ -424,7 +428,8 @@ class DeviceBlocks {
    *
    * @param spec - `{ vendor?, serial?, aaguids?, keys?, reason, at? }`; with
    *   no serial only the keys are blocked; `at` is the instant of the loss,
-   *   now when it is not given. `UNCHECKED` is a reason for keys alone
+   *   now when it is not given. `UNCHECKED` is a reason for keys alone, and
+   *   `until` is when such a block ends by itself
    */
   block(spec: Json): void {
     const { log } = this.deps;
@@ -441,7 +446,9 @@ class DeviceBlocks {
         }), reason: reason, status: 'blocked', at: at }]);
     }
     (s.keys || []).forEach((one: string) => {
-      this.writeKey(one, { reason: reason, status: 'blocked', at: at });
+      this.writeKey(one, Object.assign({ reason: reason, status: 'blocked',
+        at: at }, reason === UNCHECKED && s.until
+        ? { until: String(s.until) } : {}));
     });
     log.debug("Leaving DeviceBlocks.block(). " + (s.keys || []).length +
               " key(s).");

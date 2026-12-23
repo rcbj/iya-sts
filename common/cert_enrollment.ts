@@ -3288,9 +3288,10 @@ class CertEnrollment {
         }
         if (!undone || !undone.ok) {
           if (!known) {
-            // Until somebody revokes it: `revokeEnrolled()` lifts this one.
+            // Until it is revoked (`revokeEnrolled()` lifts this one) or
+            // expires, when its record may be dropped.
             blocks.block({ reason: blocks.DeviceBlocks.UNCHECKED,
-                           keys: keys });
+                           keys: keys, until: record.notAfter });
           }
           audit.record({
             category: 'protocol', action: 'enrollment.revoke',
@@ -3985,9 +3986,11 @@ class CertEnrollment {
       blocks.releaseUnchecked(blocks.DeviceBlocks.certificateKeys(
         found.record.certificatePem));
     } catch (e) {
-      log.debug("Caught in CertEnrollment.revokeEnrolled(): " +
-                ((e && e.message) || e));
-      // Still blocked; the certificate is revoked all the same.
+      // The certificate is revoked all the same.
+      log.error(errorCodes.tag('STS-HWTOKEN-0024') + 'cert_enrollment: ' +
+                'the certificate serial ' + found.record.serialHex +
+                ' was revoked, and the block on its key could not be ' +
+                'lifted: ' + ((e && e.message) || e));
     }
     const values = self.readAttribute(found.entry, 'certificate') || [];
     const at = new Date().toISOString();

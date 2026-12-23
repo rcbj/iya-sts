@@ -1979,6 +1979,7 @@ class HardwareTokens {
       // Still on the entry, so it has to be refused at a sign-in.
       block();
     }
+    const blocked = within || !answer.ok;
     const row = { kind: 'fido', ref: ref, label: 'FIDO credential',
                   ok: !!answer.ok, errorCode: String(answer.errorCode || ''),
                   why: String(answer.why || ''),
@@ -1988,16 +1989,19 @@ class HardwareTokens {
       ': the passkey was ' + (row.ok ? '' : 'NOT ') + 'removed',
       { reason: reason, via: String(s.via || ''),
         retired: row.ok ? [row] : [], notRetired: row.ok ? [] : [row],
-        keyBlocked: within || !answer.ok,
+        keyBlocked: blocked,
         recoveryNoted: recoveries, errorCode: row.errorCode || undefined });
     log.debug("Leaving HardwareTokens.markPasskeyLost(). " + row.ok);
     const now = this.nowIso();
-    return { ok: true, token: this.view('', { holder: holder,
+    const drawn = this.view('', { holder: holder,
       status: 'lost', lost: { at: now, by: actor, reason: reason },
       updatedAt: now, credentials: [Object.assign({}, credential, {
         label: row.label, retired: { ok: row.ok } })] },
-                                        String(s.onlyHolder || '')
-                                          ? holder : undefined),
+                            String(s.onlyHolder || '') ? holder : undefined);
+    // Said only where it is so: past the year's limit the passkey is gone
+    // and its key is not refused.
+    drawn.blocked = blocked;
+    return { ok: true, token: drawn,
              retired: row.ok ? [row] : [],
              notRetired: row.ok ? [] : [row], recoveryNoted: recoveries };
   }

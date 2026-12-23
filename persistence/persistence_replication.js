@@ -260,8 +260,11 @@ function createReplication(label) {
   // request arrived was met too early, and only the instant can show it.
   let lastCompletedStartedAt = 0;
   // When this process last knew what the others had written: the start, and
-  // then each pull that completed, by when it began. `isBehind()`.
+  // then each pull that completed, by when it read its last page; and when a
+  // running one last applied a row it had not before. `hearing()`.
   let heardAt = 0;
+  let progressAt = 0;
+  let progress = { from: -1, rows: 0 };
 
   // Holes older than HOLE_EXPIRE_MS, and the oldest beyond MAX_HOLES, are given
   // up on. ONE log line per pass however many went, with the count, because a
@@ -559,7 +562,11 @@ function createReplication(label) {
                        : 'Change-log pull',
       describe: 'Applies, in this process, what every other process has ' +
                 'committed to the change log since this one last looked. The ' +
-                'LISTEN/NOTIFY nudge makes it prompt; this is the contract.',
+                'LISTEN/NOTIFY nudge makes it prompt; this is the contract. ' +
+                'While it is switched off, or fails for a minute, this ' +
+                'process cannot know which devices were reported lost ' +
+                'elsewhere, so it refuses sign-ins and enrolments with a ' +
+                'passkey, client certificate or imported code token.',
       owner: 'persistence/persistence_replication.js',
       kind: 'per-process', quiet: true,
       everyMs: intervalMs,
@@ -956,7 +963,8 @@ function createReplication(label) {
                    applyMs: 0, rows: 0, kinds: {}, kindMs: {},
                    applyingSince: 0, current: null,
                    prepareMs: {}, preparing: null, turns: 0, turnMs: 0,
-                   turnMaxMs: 0, turning: 0, holesMs: 0, holing: 0 };
+                   turnMaxMs: 0, turning: 0, holesMs: 0, holing: 0,
+                   askedAt: 0, pageRows: 0 };
     pullCost = cost;
 
     function page() {
@@ -985,6 +993,7 @@ function createReplication(label) {
       // HOLE_EXPIRE_MS — ten minutes, not four seconds.
       // -----------------------------------------------------------------------
       const asked = Date.now();
+      cost.askedAt = asked;
       let full = false;
       return driver.changesSince(highest, PAGE).then(function (read) {
         full = read.length === PAGE;
@@ -1217,7 +1226,7 @@ function createReplication(label) {
       if (startNo > lastCompletedStartNo) {
         lastCompletedStartNo = startNo;
         lastCompletedStartedAt = cost.startedAt;
-        heardAt = cost.startedAt;
+        heardAt = cost.askedAt || cost.startedAt;
       }
       lastPullAt = new Date().toISOString();
       lastError = '';
@@ -1398,6 +1407,9 @@ function createReplication(label) {
     clearPageState(appliers);
     // THE PULL THIS PAGE BELONGS TO, for the timings below (pullCostText()).
     const pageCost = pullCost;
+    if (pageCost) {
+      pageCost.pageRows = 0;
+    }
     let chain = Promise.resolve();
     byKindRows.forEach(function (rowsOfKind, kind) {
       const applier = appliers[kind];
@@ -1462,6 +1474,7 @@ function createReplication(label) {
             (Date.now() - began);
           cost.current = null;
         }
+        noteProgress(cost);
         // EACH ROW, BESIDE THE CLUSTER BARRIER'S PASSES (#2101): under
         // STS_LOG_LEVEL=debug a request's pass and the rows its pull
         // applied are in one stream, so a stale read can be told from a
@@ -2346,6 +2359,8 @@ function createReplication(label) {
   // startRetention().
   // The global tier's instance (#98) carries its label in both ids, so the
   // two logs are two rows on /admin/scheduler rather than one job run twice.
+  // How long without hearing the others is behind (`hearing()`).
+  const BEHIND_MS = PersistenceProperties.BEHIND_MS;
   const PULL_JOB = 'persistence.' + (tierLabel ? tierLabel + '-' : '') +
     'change-log-pull';
   const PURGE_JOB = 'persistence.' + (tierLabel ? tierLabel + '-' : '') +
@@ -2602,20 +2617,59 @@ function createReplication(label) {
     });
   }
 
+  // A row was applied. It counts as hearing the others only when it is one
+  // no earlier try at this page reached, so a page that fails at the same row
+  // each time is not progress, and only while this process is not behind
+  // already: catching up after an outage ends when a pull completes.
+  function noteProgress(theCost) {
+    log.debug("Entering noteProgress().");
+    if (theCost) {
+      theCost.pageRows += 1;
+      if (progress.from !== highest) {
+        progress = { from: highest, rows: 0 };
+      }
+      if (theCost.pageRows > progress.rows) {
+        progress.rows = theCost.pageRows;
+        if (!silentTooLong()) {
+          progressAt = Date.now();
+        }
+      }
+    }
+    log.debug("Leaving noteProgress().");
+  }
+
+  // Whether too long has passed with neither a completed pull nor progress.
+  function silentTooLong() {
+    log.debug("Entering silentTooLong().");
+    log.debug("Leaving silentTooLong().");
+    return Date.now() - Math.max(heardAt, progressAt) >
+      Math.max(BEHIND_MS, 3 * intervalMs());
+  }
+
   /**
-   * Tells whether this process has gone too long without a completed pull,
-   * so what another process wrote may be missing here (#3147). Not one
-   * failed pull: the next is a poll away.
+   * Says whether what another process wrote may be missing here (#3147), for
+   * a caller whose "no" depends on having heard (`common/device_blocks.ts`).
    *
-   * @param limitMs - how long is too long; never under three polls
-   * @returns true when it coordinates and has heard nothing for that long
+   * Two reasons. `switched-off`: the scheduler does not run this process's
+   * pull, so only a nudge would, and the answer may not depend on whether
+   * one happens to arrive. `behind`: no pull has completed for a minute, or
+   * three polls where that is longer, and none is making progress. One
+   * failed pull is not that, nor is a long one still applying rows.
+   *
+   * @returns `{ behind, why, lastHeardAt }`, `why` '' when it is not
    */
-  function isBehind(limitMs) {
-    log.debug("Entering isBehind().");
-    const out = enabled() &&
-      Date.now() - heardAt > Math.max(Number(limitMs) || 0, 3 * intervalMs());
-    log.debug("Leaving isBehind(). " + out);
-    return out;
+  function hearing() {
+    log.debug("Entering hearing().");
+    let why = '';
+    if (enabled()) {
+      const scheduler = require('../cluster/scheduler');
+      const job = scheduler.job(PULL_JOB);
+      why = job && scheduler.serviceOffReason(job) ? 'switched-off'
+        : silentTooLong() ? 'behind' : '';
+    }
+    log.debug("Leaving hearing(). " + why);
+    return { behind: !!why, why: why,
+             lastHeardAt: heardAt ? new Date(heardAt).toISOString() : null };
   }
 
   /**
@@ -2691,6 +2745,8 @@ function createReplication(label) {
     lastCompletedStartNo = 0;
     lastCompletedStartedAt = 0;
     heardAt = 0;
+    progressAt = 0;
+    progress = { from: -1, rows: 0 };
     groupsExtended = 0;
     stopped = false;
     running = false;
@@ -2763,7 +2819,7 @@ function createReplication(label) {
     remoteKeys: remoteKeys,
     origins: origins,
     status: status,
-    isBehind: isBehind,
+    hearing: hearing,
     reset: reset
   };
 }

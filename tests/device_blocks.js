@@ -658,6 +658,13 @@ async function checkOldLoss(t, before) {
   const doubtKeys = blocks.DeviceBlocks.certificateKeys(
     enrollment.findEnrolled(doubtful.serialHex).record.certificatePem);
   const refusedAs = code(blocks.refusalFor({ keys: doubtKeys }));
+  const Expired = blocks.DeviceBlocks;
+  t.equal(code(new Expired(Object.assign(Expired.defaultDeps(), {
+    now: function () {
+      return Date.parse(doubtful.notAfter) + 1000;
+    } })).refusalFor({ keys: doubtKeys })), '',
+          '8f-iv-a0. a key refused because nobody could check is refused ' +
+          'only until its own certificate expires');
   await enrollment.revokeEnrolled(doubtful.serialHex, 'cessationOfOperation',
                                   ADMIN);
   t.equal([code(unsure), refusedAs,
@@ -665,6 +672,19 @@ async function checkOldLoss(t, before) {
           'STS-HWTOKEN-0019 STS-HWTOKEN-0019 ',
           '8f-iv-a. A KEY REFUSED ONLY BECAUSE NOBODY COULD CHECK is let go ' +
           'once its certificate is revoked');
+  const ends = 'x509:' + 'e'.repeat(64);
+  blocks.block({ reason: 'unchecked', keys: [ends],
+                 until: new Date(Date.now() + 60000).toISOString() });
+  const Later = blocks.DeviceBlocks;
+  const later = new Later(Object.assign(Later.defaultDeps(), {
+    now: function () {
+      return Date.now() + 61000;
+    } }));
+  t.equal([code(blocks.refusalFor({ keys: [ends] })),
+           code(later.refusalFor({ keys: [ends] }))].join(' '),
+          'STS-HWTOKEN-0019 ',
+          '8f-iv-a3. and it ends when the certificate expires, whose record ' +
+          'may be gone');
   blocks.block({ reason: 'unchecked', keys: doubtKeys });
   blocks.block({ reason: 'stolen', keys: doubtKeys,
                  at: '2020-01-01T00:00:00.000Z' });
@@ -841,14 +861,14 @@ async function checkAcross(t) {
       credentialId: key.credentialId, actor: ANN, onlyHolder: ANN });
     log.debug("Leaving reportOne().");
     return answer.ok && !holdsPasskey(ANN, key.credentialId) + ' ' +
-      code(blocks.refusalFor({ keys: blocks.DeviceBlocks.fidoKeys(
-        key.credentialId) }));
+      answer.token.blocked + ' ' + code(blocks.refusalFor({
+        keys: blocks.DeviceBlocks.fidoKeys(key.credentialId) }));
   };
   counted = 19;
   t.equal([await reportOne(limited, one), await reportOne(limited, two)]
-    .join('; '), 'true ' + BLOCKED + '; true ',
-          '8d-ii. PAST THE YEAR\'S LIMIT the passkey is removed and no key ' +
-          'is kept');
+    .join('; '), 'true true ' + BLOCKED + '; true false ',
+          '8d-ii. PAST THE YEAR\'S LIMIT the passkey is removed, no key is ' +
+          'kept, and the answer does not say it is blocked');
   // The sign-in door's own question, for one still on the entry.
   t.equal(code(credentials.Credentials.lostDeviceRefusal(anns)), BLOCKED,
           '8e. a passkey a report could not remove is refused at sign-in');

@@ -7774,7 +7774,9 @@ const CODES = [
     spec: 'action result with the reason' },
   { code: 'STS-AUTHN-0068',
     summary: 'Writing a security key to the credential store threw, or the ' +
-      'store refused to record a verified key.',
+      'store refused to record a verified key; or a passkey being upgraded ' +
+      'could not be put back after its replacement was refused, so its ' +
+      'holder has neither and registers one again.',
     spec: 'action result with the reason' },
   { code: 'STS-AUTHN-0069',
     summary: 'Removing a security key named a credential id that is not ' +
@@ -25836,7 +25838,8 @@ const CODES = [
       'not be read from the store, so the credential was refused rather ' +
       'than taken unchecked, or the unblock not made (#3147). Also: this ' +
       'process has heard nothing of other processes\' reports for a ' +
-      'minute; the check at a TLS or PKINIT certificate sign-in failed ' +
+      'minute, or its change-log pull is switched off; the check at a ' +
+      'TLS or PKINIT certificate sign-in failed ' +
       'unexpectedly; or a key\'s certificate was issued unchecked and is ' +
       'not revoked yet.',
     spec: 'HTTP 503 (or the door\'s own refusal)' },
@@ -25857,8 +25860,14 @@ const CODES = [
       'or stolen meanwhile, or for which that could no longer be checked. ' +
       'The request was refused, and the certificate could not be revoked, ' +
       'so it is still valid: revoke it. Its key is refused at a sign-in, ' +
-      'and where the device could not be checked, revoking it lifts that ' +
-      '(#3147).',
+      'and where the device could not be checked, revoking it lifts that, ' +
+      'as its expiry does (#3147).',
+    spec: '' },
+  { code: 'STS-HWTOKEN-0024',
+    summary: 'A certificate was revoked, and the block on its key, made ' +
+      'only because its device could not be checked, could not be read or ' +
+      'lifted. The key stays refused until the certificate would have ' +
+      'expired; revoke the certificate again to retry (#3147).',
     spec: '' },
   // ===== OATH ==============================================================
   { code: 'STS-OATH-0001',

@@ -308,6 +308,17 @@ device looks like one from any other device and is not refused. To have a
 device recognized, register it with
 [enterprise attestation](passkeys.md).
 
+### When a node cannot tell
+
+Several nodes share the list of blocked devices through the database. A node
+that has read none of the others' changes for a minute, or whose change-log
+pull (`persistence.change-log-pull`) is switched off under Scheduler, cannot
+tell which devices were reported lost elsewhere. It refuses sign-ins and
+enrolments with a passkey, a client certificate or an imported code token until
+it reads them again (`STS-HWTOKEN-0019`). Directory → Hardware tokens says so at
+the top, and `GET /admin-api/hardware-tokens` answers it as `blockCheck`, each
+for the node that answered.
+
 ### Unblocking a recovered device
 
 An administrator unblocks a device that was found again on Directory →

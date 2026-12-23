@@ -199,7 +199,13 @@ class HardwareTokensPage {
       }).join('') + '</select><button type="submit">' +
       t.html('consoleHardwareTokens.filter') + '</button></div></form>';
     const table = self.tokensTable(t, v.tokens || [], c);
-    return WebKit.note(t.html('consoleHardwareTokens.lead'),
+    // A NODE THAT CANNOT TELL (#3147) refuses these credentials, said first.
+    const check = v.blockCheck || {};
+    const refusing = !check.refusing ? ''
+      : WebKit.warn(t.html(check.why === 'switched-off'
+        ? 'consoleHardwareTokens.refusingOff'
+        : 'consoleHardwareTokens.refusingBehind'));
+    return refusing + WebKit.note(t.html('consoleHardwareTokens.lead'),
                        t.text('consoleHardwareTokens.whatThisIs')) +
       '<h2 data-tab="tokens">' + t.html('console.nav.hardware-tokens') +
       '</h2>' +
