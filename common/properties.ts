@@ -642,6 +642,9 @@ class CommonProperties {
   static readonly RETIRING_GRACE_MS = 30000;
   // common/realms.js
   static readonly PAGE_FROM_ROWS = 500;
+
+  /** The most rows a full agent register drops at one write (#3028). */
+  static readonly AGENT_STORE_BATCH = 100;
   // common/request_headers.ts and others
   static readonly MAX_NAME_SAID = 128;
   // common/request_phases.js and others

@@ -146,7 +146,7 @@ const LINK_ROWS = {
   // The offer id is random and never reused.
   tombstone: true,
   indexBy: function (row: EvidenceLink): string[] {
-    return ['token:' + row.tokenHash];
+    return ['token:' + row.tokenHash, AgentStore.hourOf(row.expiresAt)];
   },
   // A link only moves forward, to spent.
   mergeRow: function (mine: EvidenceLink, theirs: EvidenceLink):
@@ -159,6 +159,10 @@ const LINK_ROWS = {
     return row.expiresAt;
   }
 };
+
+// How far back a full store looks for expired links. The store itself drops
+// them within the hour (`expiresAt`).
+const KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 
 const sharedLinks = AgentStore.shared<EvidenceLink>(LINK_ROWS);
 
@@ -754,11 +758,13 @@ class AgentEvidenceMail {
     logger.debug("Entering AgentEvidenceMail.roomForAnother().");
     if (links.size() >= cap) {
       const now = this.deps.now();
-      links.all().forEach(function (row) {
-        if (row.expiresAt <= now) {
-          links.remove(row.offerId);
-        }
-      });
+      links.oldest(now - KEPT_MS, now, AgentStore.batchOf(cap))
+        .forEach(function (key) {
+          const row = links.get(key);
+          if (row && row.expiresAt <= now) {
+            links.remove(key);
+          }
+        });
     }
     const room = links.size() < cap;
     logger.debug("Leaving AgentEvidenceMail.roomForAnother(). " + room);

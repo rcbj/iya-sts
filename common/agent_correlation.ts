@@ -65,14 +65,22 @@ const DEFAULT_CAP = 100000;
 /** How many events one session keeps, the newest. */
 const EVENT_CAP = 1000;
 
+/** How many of the oldest rows a full realm looks at to make room. */
+const LOOKED_AT = 500;
+
+/** And at how many sessions, each of which may have `EVENT_CAP` events. */
+const IDS_AT = 100;
+
 /**
  * After this long an event's request has ended. A younger one may still be
  * rolled back with its request, so it does not stand for another's.
  */
 const SETTLED_MS = 10 * 60 * 1000;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /** A session's longest life, and the time an ended one is kept. */
-const RETAIN_MS = 120 * 24 * 60 * 60 * 1000;
+const RETAIN_MS = 120 * DAY_MS;
 
 /** What an event may be. */
 const EVENT_KINDS = ['issuance', 'approval', 'risk', 'signal', 'workload',
@@ -168,7 +176,8 @@ const CORRELATION_ROWS = {
   persist: 'agents.correlation',
   indexBy: function (row: CorrelationRow): string[] {
     // No Entering/Leaving pair: it is asked at every write and apply.
-    return row.event ? ['of:' + row.id, eventKey(row.id, row.event)] : [];
+    return [AgentStore.hourOf(row.at)].concat(row.event
+      ? ['of:' + row.id, eventKey(row.id, row.event)] : []);
   },
   // An event is written once. Of two sets of facts the later wins.
   mergeRow: function (mine: CorrelationRow, theirs: CorrelationRow):
@@ -501,25 +510,66 @@ class AgentCorrelation {
   }
 
   /**
-   * Makes room for one more row. A full realm loses a tenth of its rows at
-   * once, so it does not sort them at every write: whole sessions, the ones
-   * something was last recorded under longest ago.
+   * Makes room for one more row. A full realm loses a batch of its rows at
+   * once: whole sessions, the ones something was last recorded under longest
+   * ago. It looks among the oldest rows and never at all of them. Where those
+   * are of sessions still in use, the old events go and the sessions stay.
    */
   private makeRoom(): void {
     log.debug("Entering AgentCorrelation.makeRoom().");
-    const { store, max } = this.deps;
+    const { store, max, now } = this.deps;
     if (store.size() >= max) {
-      const least = Math.ceil(max * 0.9) - 1;
-      const last = this.lastOf();
-      Array.from(last.keys()).sort(function (a, b): number {
+      const least = max - AgentStore.batchOf(max);
+      const keys = store.oldest(now() - RETAIN_MS - DAY_MS, now(),
+        LOOKED_AT);
+      const last = new Map<string, number>();
+      keys.forEach((key) => {
+        const id = (store.get(key) as CorrelationRow).id;
+        if (!last.has(id) && last.size < IDS_AT) {
+          last.set(id, this.lastAt(id));
+        }
+      });
+      const seen = keys.length
+        ? (store.get(keys[keys.length - 1]) as CorrelationRow).at : 0;
+      const quietest = Array.from(last.keys()).sort(function (a, b): number {
         return Number(last.get(a)) - Number(last.get(b));
-      }).forEach((id) => {
+      });
+      const dropAll = (ids: string[]): void => ids.forEach((id) => {
         if (store.size() > least) {
           this.drop(id);
         }
       });
+      // A session that nothing newer than these rows was recorded under.
+      dropAll(quietest.filter(function (id): boolean {
+        return Number(last.get(id)) <= seen;
+      }));
+      keys.forEach(function (key): void {
+        const row = store.get(key);
+        if (row && row.event && store.size() > least) {
+          store.remove(key);
+        }
+      });
+      dropAll(quietest);
     }
     log.debug("Leaving AgentCorrelation.makeRoom().");
+  }
+
+  /**
+   * When something was last recorded under one id. It has at most
+   * `EVENT_CAP` events.
+   *
+   * @param id - the correlation id
+   * @returns the instant
+   */
+  private lastAt(id: string): number {
+    log.debug("Entering AgentCorrelation.lastAt().");
+    const { store } = this.deps;
+    const at = [id].concat(store.keys('of:' + id)).reduce(
+      function (most, key): number {
+        return Math.max(most, (store.get(key) || { at: 0 }).at);
+      }, 0);
+    log.debug("Leaving AgentCorrelation.lastAt().");
+    return at;
   }
 
   /**

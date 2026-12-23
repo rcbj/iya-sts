@@ -582,19 +582,39 @@ async function exchanges() {
     subjects.push(await world.signIn());
   }
   let rotated = null;
+  const spans = [];
+  const turned = { from: 0, to: 0 };
+  let turning = null;
   const flying = Promise.all(subjects.map(async function (subject, i) {
     // Spread over the rotation, so that some are before it and some after.
     await new Promise(function (resolve) {
       setTimeout(resolve, i * 15);
     });
-    return world.exchange(a.client, subject);
+    const span = { from: performance.now(), to: 0 };
+    spans.push(span);
+    const sent = world.exchange(a.client, subject);
+    if (i === 3) {
+      // Sent while this exchange has not been answered.
+      turned.from = performance.now();
+      turning = act('rotateCredential', { id: a.id,
+        credential: a.credential, ref: next }).then(function (answer) {
+        turned.to = performance.now();
+        rotated = answer;
+      });
+    }
+    const answer = await sent;
+    span.to = performance.now();
+    return answer;
   }));
-  const turning = act('rotateCredential', { id: a.id,
-    credential: a.credential, ref: next }).then(function (answer) {
-    rotated = answer;
-  });
   const answers = await flying;
   await turning;
+  check('an exchange was under way while the credential was rotated',
+    function () {
+      const during = spans.filter(function (span) {
+        return span.from < turned.to && span.to > turned.from;
+      });
+      assert.ok(during.length > 0, JSON.stringify([spans, turned]));
+    });
   check('every exchange in flight over a rotation is issued or refused',
     function () {
       assert.strictEqual(rotated.status, HttpStatus.OK,

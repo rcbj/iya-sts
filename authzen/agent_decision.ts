@@ -147,8 +147,7 @@ class AgentDecision {
         return require('../common/agent_approvals');
       },
       hasAgents: function (): boolean {
-        return require('../common/credentials')
-          .agentStore('hasAgentEntries', []) === true;
+        return require('../common/agents').anyAgent();
       }
     };
   }

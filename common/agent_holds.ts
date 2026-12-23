@@ -1194,7 +1194,7 @@ class AgentHolds {
       const row = holds.get(this.idOf(dn, hostKey));
       yes = !!row && row.places.length > 0;
     } else {
-      yes = holds.keys('held:' + hostKey).length > 0;
+      yes = holds.count('held:' + hostKey) > 0;
     }
     logger.debug("Leaving AgentHolds.covered(). " + yes);
     return yes;

@@ -20129,8 +20129,14 @@ none of these is an identity.
    `tests/agent_hosts_nodes.js` G holds it.
 3. Write through `put()` and `change()` only. A row edited in place is not
    journalled.
-4. Give every lookup a request makes an index key, and use `keys()`. `all()`
-   is for a list an administrator asks for and for making room.
+4. Give every lookup a request makes an index key, and use `keys()`, or
+   `count()` where the number is enough. `all()` is for a list an
+   administrator asks for and for a scheduler job. **A register at its cap
+   makes room on a request**, so it files its rows by the hour (`hourOf()` in
+   `indexBy`) and drops at most `BATCH` of the oldest (`oldest()`); what is
+   past its retention is the job's. `tests/agent_hot_path_reads.js` measures
+   every door with 10 agents and with 1,000: a new door is one entry in its
+   `doors`, a register with a cap one in `full`.
 5. Write `mergeRow` as a rule about the row: per-field revisions (a host),
    the marks a restore saw (a hold), a one-way flag (a link). It is the same
    from either side and settles after one; `settles()` in

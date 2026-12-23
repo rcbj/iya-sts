@@ -2158,6 +2158,22 @@ class Agents {
   }
 
   /**
+   * Whether this realm has an agent, readable or not, from the same index.
+   * A register that cannot be asked throws.
+   *
+   * @returns whether it has one
+   */
+  anyAgent(): boolean {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.anyAgent().");
+    const yes = credentials.agentStore('anyAgentEntry', [(row: Json): Json => {
+      return this.recordedSlots(row);
+    }]) === true;
+    log.debug("Leaving Agents.anyAgent(). " + yes);
+    return yes;
+  }
+
+  /**
    * The approval policy an agent names.
    *
    * @param id - the agent, by its id or as an approval names it,
@@ -5161,6 +5177,7 @@ export = {
   evidenceOf: slot.forward('evidenceOf'),
   ownership: slot.forward('ownership'),
   stewards: slot.forward('stewards'),
+  anyAgent: slot.forward('anyAgent'),
   ownsAny: slot.forward('ownsAny'),
   workload: slot.forward('workload'),
   counted: slot.forward('counted'),

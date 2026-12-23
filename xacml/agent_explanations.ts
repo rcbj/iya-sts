@@ -41,6 +41,8 @@ type Json = any;
 
 const RETAIN_MS = XacmlProperties.EXPLANATION_RETAIN_MS;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 const NO_DECISION = 'No such decision.';
 
 const ONE_FILTER = 'Name one of id, agent and session, once.';
@@ -81,7 +83,7 @@ const ROWS = {
   // The key is a random UUID, so a deleted row is never written again.
   tombstone: true,
   indexBy: function (row: ExplanationRow): string[] {
-    return ['agent:' + row.agentId].concat(
+    return ['agent:' + row.agentId, AgentStore.hourOf(row.at)].concat(
       row.sessionId ? ['session:' + row.sessionId] : []);
   },
   expiresAt: function (row: ExplanationRow): number {
@@ -190,17 +192,14 @@ class AgentExplanations {
   }
 
   /**
-   * Makes room: the oldest tenth of the realm's rows goes.
+   * Makes room: a batch of the realm's oldest rows goes.
    */
   private evict(): void {
-    const { log, store } = this.deps;
+    const { log, store, cap, now } = this.deps;
     log.debug("Entering AgentExplanations.evict().");
-    const rows = store.all().sort(function (a, b): number {
-      return a.at - b.at;
-    });
-    rows.slice(0, rows.length - Math.floor(this.deps.cap * 0.9))
-      .forEach(function (row): void {
-        store.remove(row.id);
+    store.oldest(now() - RETAIN_MS - DAY_MS, now(), AgentStore.batchOf(cap))
+      .forEach(function (key): void {
+        store.remove(key);
       });
     log.debug("Leaving AgentExplanations.evict().");
   }

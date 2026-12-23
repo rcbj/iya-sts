@@ -1339,9 +1339,11 @@ lists nothing. That module kept its own, built once for every realm
 together, and never heard of a grant or a revoke another process made.
 `touchDirectory()` marks the key of every write under the container, local or
 replicated, and the next lookup reads the marked entries. **A write that
-names no DN drops the index** and the next lookup reads the container once:
-the deletes of other registers and a rename do that, so give a new writer's
-`touchDirectory()` its DN.
+names no DN drops the index**, and the agents' below, and the next token
+request reads both containers whole. Every write and every delete of one entry
+names it; a rename and a realm restored or removed do not. Give a new writer's
+`touchDirectory()` its DN: `tests/agent_hot_path_reads.js` deletes a group and
+measures the next request.
 
 A REVOKE IS NEVER MERGED AWAY: `directory_merge.js` keeps a stored `revoked`
 over a suspend or a resume that raced it, with its history.
