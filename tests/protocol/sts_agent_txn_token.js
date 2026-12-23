@@ -80,7 +80,7 @@ const LONGEST_S = 300;
 const SHORTEST_S = 10;
 const LIMIT = 8;
 const AT_ONCE = 12;
-const CHECKS = 102;
+const CHECKS = 150;
 
 const job = kit.counter(log);
 
@@ -582,6 +582,33 @@ async function replacements(w, agent, gateway) {
   await setting('agents.transactionTokenLifetimeS', LONGEST_S);
   log.debug('Leaving replacements().');
   return brief.json.access_token;
+}
+
+// An access token that ends in half a minute: good for one until then.
+async function expiredSubject(w, agent) {
+  log.debug('Entering expiredSubject().');
+  const person = await w.signIn();
+  await setting('oauth2.accessTokenTtlS', 30);
+  let short = null;
+  try {
+    short = await w.exchange(agent.client, person, { scope: READ });
+  } finally {
+    await setting('oauth2.accessTokenTtlS', 3600);
+  }
+  const claims = claimsOf(short);
+  const before = claimsOf(await ask(w, agent.client,
+                                    short.json.access_token));
+  job.check('6. an access token about to end is a subject token until it ' +
+    'does', function () {
+    assert.ok(claims.exp - claims.iat <= 30, JSON.stringify(claims));
+    assert.strictEqual(before.sub, claims.sub);
+  });
+  await sleep(claims.exp * 1000 - Date.now() + 1500);
+  await refused('6. an access token that has expired is refused',
+    'STS-AGENT-0645', 'invalid_request', function () {
+      return ask(w, agent.client, short.json.access_token);
+    });
+  log.debug('Leaving expiredSubject().');
 }
 
 // Every place a token of this realm's is read, one by one. Each is first
@@ -1172,6 +1199,7 @@ async function main() {
   await whoAsks(w, agent);
   await ended(w, gateway);
   const stale = await replacements(w, agent, gateway);
+  await expiredSubject(w, agent);
   await doors(w, agent);
   await atTheTool(w, agent, stale);
   const alice = await portalSignin.signInToThePortal(BASE, w.username, null,
