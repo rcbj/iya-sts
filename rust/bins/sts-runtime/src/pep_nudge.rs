@@ -38,6 +38,7 @@ use sts_trust::outbound::policy::PEP_NUDGE;
 use sts_trust::truststores::Truststores;
 use url::Url;
 
+use crate::admin_api::away;
 use crate::admin_families::{finish, AdminFamilies};
 use crate::family_gate::within;
 use crate::outbound::{Ask, Effect, How, OutboundDoor, Pin};
@@ -642,7 +643,7 @@ impl Nudge for Told {
     fn now(&self, realm: &str, name: &str, url: &str, full: bool) -> Nudged {
         let nudger = &self.nudger;
         within(&nudger.registry, realm, || {
-            finish(unit::outside(nudger.send(name, url, full)))
+            finish(away(nudger.send(name, url, full)))
                 .unwrap_or_else(|refusal| unsent(refusal.why))
         })
         .unwrap_or_else(|| unsent("There is no such realm."))

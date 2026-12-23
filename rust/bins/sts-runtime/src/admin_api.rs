@@ -3192,19 +3192,64 @@ impl AdminStack {
                   next: axum::middleware::Next| {
                 let (dir, serial) = (dir.clone(), serial.clone());
                 async move {
-                    let one = serial.lock_owned().await;
+                    let one = serial.clone().lock_owned().await;
                     dir.reload();
-                    let response = next.run(request).await;
+                    let turn = Arc::new(Turn {
+                        held: std::sync::Mutex::new(Some(one)),
+                        serial,
+                        dir: dir.clone(),
+                    });
+                    let run = next.run(request);
+                    let response = TURN.scope(turn.clone(), run).await;
                     dir.write_back();
                     // To the unit's end: the copy shows what the request
                     // wrote, and the next one may read it once that is
                     // committed or put back.
-                    sts_core::unit::hold(one);
+                    sts_core::unit::hold(turn);
                     response
                 }
             },
         ))
     }
+}
+
+/// One request's turn at the console's copy of the directory.
+struct Turn {
+    held: std::sync::Mutex<Option<tokio::sync::OwnedMutexGuard<()>>>,
+    serial: Arc<tokio::sync::Mutex<()>>,
+    dir: Arc<LiveDir>,
+}
+
+tokio::task_local! {
+    static TURN: Arc<Turn>;
+}
+
+/// Calls another party with nothing held: what the request wrote so far is
+/// committed, its turn is given up for the call, and it goes on in a new one
+/// over the directory as it is then. What was read before the call is read
+/// again before anything is written over it.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) async fn away<T>(
+    call: impl std::future::Future<Output = T>,
+) -> Result<T, sts_core::unit::Refusal> {
+    let Ok(turn) = TURN.try_with(Arc::clone) else {
+        return sts_core::unit::outside(call).await;
+    };
+    let held = || {
+        turn.held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    turn.dir.write_back();
+    let answered = sts_core::unit::outside(async {
+        drop(held().take());
+        call.await
+    })
+    .await?;
+    let again = turn.serial.clone().lock_owned().await;
+    turn.dir.reload();
+    *held() = Some(again);
+    Ok(answered)
 }
 
 /// `Mail.available()`: `default` is capture in development and off in
