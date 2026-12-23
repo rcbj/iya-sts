@@ -42,17 +42,6 @@ macro_rules! not_yet_ported {
         | Operation::ResetMailTemplate
         | Operation::GetMailOutbox
         | Operation::RetryMailDeadLetter
-        | Operation::GetDevices
-        | Operation::CreateDevice
-        | Operation::UpdateDevice
-        | Operation::RemoveDevice
-        | Operation::AddDeviceKey
-        | Operation::RemoveDeviceKey
-        | Operation::SetDeviceCompliance
-        | Operation::SetDeviceStatus
-        | Operation::ReportDeviceCompliance
-        | Operation::GetDevicesMonitor
-        | Operation::GetDeviceRegistration
         | Operation::GetScheduler
         | Operation::RunSchedulerJob
         | Operation::StepDownScheduler
@@ -68,10 +57,8 @@ macro_rules! not_yet_ported {
         | Operation::RotateSigningKeysEmergency
         | Operation::GetMetrics
         | Operation::GetUserAppPasswords
-        | Operation::GetUserDevices
         | Operation::GetUserSelfIssuedSubjects
         | Operation::GetUserPublishedDids
-        | Operation::GetUserVerifications
         | Operation::ClearUserEmailFactor
         | Operation::SetUserAudSub
         | Operation::SetUserMail
@@ -80,15 +67,12 @@ macro_rules! not_yet_ported {
         | Operation::RequireUserSecondFactor
         | Operation::StopRequiringUserSecondFactor
         | Operation::RotateServiceAccountPassword
-        | Operation::RemoveUserDevice
         | Operation::ExportUserLdif
         | Operation::ImportUserLdif
         | Operation::EnrolUserSelfIssuedSubject
         | Operation::RemoveUserSelfIssuedSubject
         | Operation::SetUserPreferredSelfIssuedSubject
         | Operation::DeactivateUserPublishedDid
-        | Operation::RecordUserVerification
-        | Operation::RemoveUserVerification
         | Operation::CreateUserAppPassword
         | Operation::RevokeUserAppPassword
         | Operation::BeginUserPasskeyUpgrade
@@ -101,7 +85,6 @@ macro_rules! not_yet_ported {
         | Operation::GetDirectoryRoles
         | Operation::GetDirectoryPolicies
         | Operation::GetDirectoryPeps
-        | Operation::GetDirectoryDevices
         | Operation::ClearEmailFactor
         | Operation::GetCredentialLineage
         | Operation::GetSamlAssertions
@@ -287,7 +270,6 @@ macro_rules! not_yet_ported {
         | Operation::GetFederationMap
         | Operation::GenerateClientSecret
         // New in the model since 2026-11-15 (the 2026-12-22 re-baseline).
-        | Operation::GetNewDeviceForm
         | Operation::ReportPepDecisions
         | Operation::SetUserLocalizedClaims
         | Operation::DeleteUser

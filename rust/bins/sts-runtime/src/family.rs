@@ -108,12 +108,18 @@ pub struct Opened {
     /// An operation of such a socket is a unit of work it opens itself.
     pub units: Arc<sts_core::unit::Units>,
     pub load: Arc<sts_cluster::scheduler::RuntimeLoad>,
+    /// `devices.challenges`, which EST's nonces are rows of too.
+    pub challenges: sts_core::realm_store::RealmMap<serde_json::Value>,
 }
 
 /// What every family is built over: the runtime's own instances.
 pub struct FamilyDeps {
+    /// The register of devices.
+    pub(crate) devices: Arc<crate::devices::Register>,
     /// Where the registers say what changed; Shared Signals hears it.
     pub signals: crate::account_events::Signals,
+    /// The claims a token is issued with.
+    pub issuing: Arc<crate::claim_sets::Issuing>,
     pub settings: Arc<Settings>,
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
@@ -401,6 +407,7 @@ impl Shared {
     #[tracing::instrument(level = "debug", skip_all)]
     pub fn new(deps: FamilyDeps) -> Arc<Shared> {
         let registers = Registers::over(&RegisterParts {
+            devices: deps.devices.clone(),
             signals: deps.signals.clone(),
             claims: deps.claims.clone(),
             settings: deps.settings.clone(),
@@ -528,6 +535,7 @@ fn from(address: String) -> Around {
 #[tracing::instrument(level = "debug", skip_all)]
 pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
     let shared = Shared::new(deps);
+    shared.deps.devices.joined_to(&shared);
     let kerberos =
         crate::family_kerberos::KerberosFamily::declare(shared.clone())?;
     let [saml2, saml11, ws_trust] =
@@ -544,6 +552,8 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
         crate::family_home::Home::family(shared.clone()),
         crate::family_launch::Launch::family(shared.clone()),
         crate::family_account::AccountFamily::family(shared.clone()),
+        crate::family_devices::Devices::family(shared.clone()),
+        crate::family_verifications::Verifications::family(shared.clone()),
         crate::family_scim::Scim::family(shared.clone()),
         crate::family_ssf::Ssf::family(shared.clone()),
         crate::family_spiffe::Spiffe::new(shared.clone()),

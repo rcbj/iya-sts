@@ -638,19 +638,42 @@ impl PartnerRealm for Here {
         });
         Ok(())
     }
-    // The register of devices is not in this runtime: a device nobody here
-    // knows, which is what the event's record then says.
-    fn device(&self, _: &str, _: &str) -> Result<Option<String>, StoreError> {
-        Ok(None)
+    fn device(
+        &self,
+        id: &str,
+        thumbprint: &str,
+    ) -> Result<Option<String>, StoreError> {
+        Ok(self.shared.deps.devices.read(|reader| {
+            reader
+                .by_id(id)
+                .or_else(|| reader.by_key(thumbprint, ""))
+                .map(|device| device.id)
+        }))
     }
     fn set_compliance(
         &self,
-        _: &str,
-        _: &str,
-        _: &str,
-        _: &Cause,
+        device: &str,
+        status: &str,
+        reason: &str,
+        cause: &Cause,
     ) -> Result<(), StoreError> {
-        Err(StoreError("there is no register of devices here".into()))
+        let devices = &self.shared.deps.devices;
+        let done = devices.act(false, |register| {
+            let actor = &cause.actor;
+            register.set_compliance(device, status, "caep", actor, reason)
+        });
+        match done {
+            Ok(done) => {
+                devices.follow(&done.steps);
+            }
+            // The event was still read: its record says what it asked for.
+            Err(no) => tracing::info!(
+                "{}ssf: the compliance of device {device} was not set: {}",
+                tag(no.code),
+                no.why
+            ),
+        }
+        Ok(())
     }
     // Conditional access is not in this runtime, so nothing here reads a
     // signal kept for it.

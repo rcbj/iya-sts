@@ -6687,6 +6687,12 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                    build: function () {
                      return require('./people-vectors.js').build(ROOT);
                    } },
+                 // The register of devices (#444):
+                 // tests/tools/device-vectors.js.
+                 { file: 'devices-node.json',
+                   build: function () {
+                     return require('./device-vectors.js').build(ROOT);
+                   } },
                  // The registers over the directory (#444, phase 4):
                  // tests/tools/registers-vectors.js.
                  { file: 'registers-node.json',
@@ -6731,6 +6737,13 @@ const VECTORS = [{ file: 'jws-node.json', build: jws },
                  { file: 'passkey-policy-node.json',
                    build: function () {
                      return require('./passkey-policy-vectors.js')
+                       .build(ROOT);
+                   } },
+                 // A person's identity verifications (#444):
+                 // tests/tools/identity-verification-vectors.js.
+                 { file: 'identity-verifications-node.json',
+                   build: function () {
+                     return require('./identity-verification-vectors.js')
                        .build(ROOT);
                    } },
                  // The authorization server's core (#444, phase 5):

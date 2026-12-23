@@ -24,7 +24,8 @@ const PATCH: &str = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
 const PATIENCE: Duration = Duration::from_secs(20);
 
 /// Once it is so.
-async fn until(what: &str, so: impl Fn() -> bool) {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) async fn until(what: &str, so: impl Fn() -> bool) {
     let wait = async {
         while !so() {
             tokio::task::yield_now().await;
@@ -33,7 +34,8 @@ async fn until(what: &str, so: impl Fn() -> bool) {
     assert!(tokio::time::timeout(PATIENCE, wait).await.is_ok(), "{what}");
 }
 
-fn hears_all(units: bool) -> Json {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn hears_all(units: bool) -> Json {
     in_units(
         units,
         json!({
@@ -46,10 +48,10 @@ fn hears_all(units: bool) -> Json {
 
 /// One event a receiver took.
 #[derive(Clone, Debug)]
-struct Heard {
-    kind: String,
-    body: Json,
-    subject: Json,
+pub(super) struct Heard {
+    pub(super) kind: String,
+    pub(super) body: Json,
+    pub(super) subject: Json,
 }
 
 impl Heard {
@@ -68,7 +70,7 @@ impl Heard {
 }
 
 /// A receiver of its own at a service.
-struct Ear<'a> {
+pub(super) struct Ear<'a> {
     on: &'a Service,
     path: String,
     who: String,
@@ -96,7 +98,8 @@ impl Ear<'_> {
     }
 
     /// The next `many`, and that no more came with them.
-    async fn next(&self, many: usize) -> Vec<Heard> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn next(&self, many: usize) -> Vec<Heard> {
         let mut out = Vec::new();
         let come = async {
             while out.len() < many {
@@ -111,7 +114,8 @@ impl Ear<'_> {
     }
 
     /// What came although nothing should have.
-    async fn quiet(&self) -> Vec<Heard> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn quiet(&self) -> Vec<Heard> {
         self.after(Duration::from_millis(250)).await
     }
 
@@ -127,9 +131,15 @@ impl Ear<'_> {
 }
 
 impl Service {
-    async fn ear(&self, who: &str) -> Ear<'_> {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn ear(&self, who: &str) -> Ear<'_> {
         let mut types = Vec::new();
-        for name in ["credential-change", "token-claims-change"] {
+        for name in [
+            "credential-change",
+            "token-claims-change",
+            "device-compliance-change",
+            "risk-level-change",
+        ] {
             types.push(format!("{CAEP}{name}"));
         }
         for name in [
@@ -155,13 +165,15 @@ impl Service {
         }
     }
 
-    async fn does(&self, act: &str, body: Json) {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn does(&self, act: &str, body: Json) {
         let (code, said) =
             self.admin_act(format!("/admin-api/{act}"), body).await;
         assert_eq!(code, 200, "{act}: {said}");
     }
 
-    async fn person(&self, name: &str) {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn person(&self, name: &str) {
         self.does("users/create", json!({ "username": name })).await;
     }
 
@@ -525,9 +537,24 @@ impl Service {
         live.write_all_over("default", None, writes).unwrap();
     }
 
-    async fn scim(&self, method: &str, id: &str, body: &Json) -> Answer {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn scim(
+        &self,
+        method: &str,
+        id: &str,
+        body: &Json,
+    ) -> Answer {
         let path = format!("/scim/v2/Users{id}");
         self.ask(method, &path, &basic("ann"), body).await
+    }
+
+    /// `/<id>` of somebody, as SCIM finds them.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) async fn scim_id(&self, name: &str) -> String {
+        let by = format!("?filter=userName%20eq%20%22{name}%22");
+        let found = self.scim("GET", &by, &json!({})).await;
+        let found = found.json()["Resources"][0]["id"].clone();
+        format!("/{}", found.as_str().unwrap())
     }
 }
 

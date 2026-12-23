@@ -69,6 +69,8 @@ pub fn acts_on_crypto(family: &str) -> bool {
             | "saml2"
             | "saml11"
             | "wstrust-decryption-key"
+            | "devices"
+            | "device-compliance"
             | "federation"
     )
 }
@@ -108,6 +110,11 @@ pub fn family_of(path: &str) -> &'static str {
         "users/federation-link" | "users/federation-unlink" => {
             return "federation";
         }
+        // A person's devices, on the users' routes.
+        "users/devices" | "users/remove-device" => return "devices",
+        "users/verifications"
+        | "users/record-verification"
+        | "users/remove-verification" => return "identity-verifications",
         "users/certificates"
         | "users/add-certificate"
         | "users/remove-certificate"
@@ -174,6 +181,9 @@ pub fn family_of(path: &str) -> &'static str {
         "token-lifetimes" => "token-lifetimes",
         "logout" => "logout",
         "consent" => "consent",
+        "devices" => "devices",
+        "device-registration" => "device-registration",
+        "device-compliance" => "device-compliance",
         _ => "",
     }
 }

@@ -84,7 +84,7 @@ impl World<'_> {
 
     /// `Number(config.value(key))`.
     // A hot path, read several times to an event: no span.
-    pub(crate) fn number(&self, key: &str) -> f64 {
+    pub fn number(&self, key: &str) -> f64 {
         js::number(&self.settings.value(key))
     }
 

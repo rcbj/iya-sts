@@ -34,6 +34,18 @@ use sts_guards::{is_service_code, listed, ratchet, SourceFile, Workspace};
 /// `file|Trait for Type`, the methods that answer without looking, and why.
 const UNASKED: &[(&str, &str, &str)] = &[
     (
+        "bins/sts-runtime/src/devices.rs|Devices for Recogniser",
+        "client_hello",
+        "UNTIL FILLED: nothing is known of a connection's client hello, \
+         which only the risk of a sign-in reads.",
+    ),
+    (
+        "crates/sts-devices/src/register.rs|trait World",
+        "hold_key",
+        "a default: a register of one process claims a key from nobody. The \
+         runtime's claims it.",
+    ),
+    (
         "bins/sts-runtime/src/admin_policies.rs|PolicyDirectory for ConsolePolicies",
         "installed",
         "The tree is made with its containers.",
@@ -72,9 +84,8 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "bins/sts-runtime/src/family_issuance.rs|IssuanceFacts for Facts",
-        "current_device note_admin_allowed kerberos_service_of",
-        "UNTIL FILLED: no device is recognised, which refuses where one is \
-         required.",
+        "kerberos_service_of",
+        "UNTIL FILLED: no application is a Kerberos service's.",
     ),
     (
         "bins/sts-runtime/src/family_kerberos.rs|TrustRecords for NoTrusts",
@@ -83,10 +94,9 @@ const UNASKED: &[(&str, &str, &str)] = &[
     ),
     (
         "bins/sts-runtime/src/family_kerberos/policy.rs|IssuanceFacts for World",
-        "risk current_device note_admin_allowed mechanisms_of \
-         second_factors_of",
-        "UNTIL FILLED: no risk, device or factor is reported; a policy that \
-         needs one refuses.",
+        "risk mechanisms_of second_factors_of",
+        "UNTIL FILLED: no risk or factor is reported; a policy that needs \
+         one refuses.",
     ),
     (
         "bins/sts-runtime/src/family_kerberos/policy.rs|KdcDelegation for RealmDelegation",
@@ -156,11 +166,6 @@ const UNASKED: &[(&str, &str, &str)] = &[
         "bins/sts-runtime/src/family_ssf/own.rs|SurfaceRealm for Here",
         "end_sessions",
         "The surfaces are static and hold no session.",
-    ),
-    (
-        "bins/sts-runtime/src/family_ssf/partner.rs|PartnerRealm for Here",
-        "device",
-        "UNTIL FILLED: a partner's event names a device nobody knows.",
     ),
     (
         "bins/sts-runtime/src/family_ws_trust/ports.rs|Claims for Asking",
@@ -675,6 +680,38 @@ const UNFILLED: &[(&str, &str)] = &[
     (
         "crates/sts-tls/src/truststore.rs|is_kept",
         "says whether there is a store",
+    ),
+    (
+        "bins/sts-runtime/src/account_events.rs|inbox_about",
+        "a person is shown no event of their account",
+    ),
+    (
+        "bins/sts-runtime/src/account_events.rs|move_participation",
+        "nobody's events are shared, so there is nothing to move",
+    ),
+    (
+        "bins/sts-runtime/src/devices.rs|end_grants",
+        "an act that ends something is refused before it, with no families",
+    ),
+    (
+        "bins/sts-runtime/src/devices.rs|end_sessions",
+        "as end_grants",
+    ),
+    (
+        "bins/sts-runtime/src/devices.rs|revoke_certificates",
+        "as end_grants",
+    ),
+    (
+        "bins/sts-runtime/src/devices.rs|is_administrator",
+        "read where an allowed sign-in may arm the requirement, and the gate that allows one is a family's",
+    ),
+    (
+        "bins/sts-runtime/src/devices.rs|is_live",
+        "a session is said to have ended, on a page",
+    ),
+    (
+        "bins/sts-runtime/src/devices.rs|security_keys",
+        "a person has no passkey to link, so the link is refused",
     ),
     (
         "bins/sts-runtime/src/account_events.rs|credential_compromised",
