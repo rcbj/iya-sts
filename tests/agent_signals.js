@@ -88,6 +88,13 @@ function libraryOver(sent, over) {
 
 async function mapped(t) {
   log.debug('Entering mapped().');
+  // The library below is given a transmitter; this is what it asks of the
+  // real one.
+  const real = require('../ssf/ssf');
+  t.check(['issuerFor', 'emitProtocolEvent', 'emitOwnEvent'].every(
+    function (name) {
+      return typeof real[name] === 'function';
+    }), '1. the real transmitter has what this asks of it');
   const sent = [];
   const lib = libraryOver(sent);
   const own = {};

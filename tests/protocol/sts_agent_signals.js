@@ -104,7 +104,8 @@ function verified(one, jwt) {
 }
 
 // Everything waiting for a receiver, verified and acknowledged. `got` keeps
-// it all, in the order it came.
+// those about an agent or a hold, in the order they came: the realm's streams
+// carry its applications' own events as well.
 async function read(one) {
   log.debug("Entering read().");
   const now = [];
@@ -117,6 +118,10 @@ async function read(one) {
     jtis.forEach(function (jti) {
       const claims = verified(one, sets[jti]);
       const uri = Object.keys(claims.events)[0];
+      if (!claims.sub_id || !(claims.sub_id.agent ||
+                              claims.sub_id.agent_host)) {
+        return;
+      }
       now.push({ jti: claims.jti, type: uri.replace(CAEP, "").replace(OWN, ""),
                  body: claims.events[uri], subject: claims.sub_id,
                  text: JSON.stringify(claims) });
@@ -143,6 +148,15 @@ async function until(one, enough) {
   }
   log.debug("Leaving until(). " + all.length);
   return all;
+}
+
+// Reads until half a second brings nothing, so what comes next is new.
+async function quiet(one) {
+  log.debug("Entering quiet().");
+  do {
+    await K.sleep(500);
+  } while ((await read(one)).length);
+  log.debug("Leaving quiet().");
 }
 
 // ---------------------------------------------------------------- the world
@@ -187,6 +201,24 @@ async function securityHeader() {
   return { authorization: "Bearer " + r.json.access_token };
 }
 
+// A certificate reference no agent holds yet.
+function fingerprint() {
+  log.debug("Entering fingerprint().");
+  log.debug("Leaving fingerprint().");
+  return "certificate-sha256:" + nodeCrypto.randomBytes(32).toString("hex");
+}
+
+// The agent and its live credential with that reference, as an act names them.
+function held(answer, ref) {
+  log.debug("Entering held().");
+  const found = answer.agent.credentials.filter(function (cred) {
+    return cred.ref === ref && cred.status !== "revoked";
+  })[0];
+  assert.ok(found, "no live credential " + ref);
+  log.debug("Leaving held().");
+  return { id: answer.agent.id, credential: found.id };
+}
+
 // ------------------------------------------- 1, 2: each type from its door
 async function everyType(world, concerned, stranger) {
   log.debug("Entering everyType().");
@@ -198,9 +230,7 @@ async function everyType(world, concerned, stranger) {
   await act(world, "/users/create", { username: other, invent: false,
     attributes: { cn: other, sn: other, givenName: other,
                   mail: other + "@example.net" } });
-  await until(concerned, function (all) {
-    return all.length >= 2;
-  });
+  await quiet(concerned);
   const saw = [];
   // Does one act and says what the receiver was sent for it, about whom.
   const caused = async function (path, body, wanted, subject) {
@@ -232,33 +262,25 @@ async function everyType(world, concerned, stranger) {
     return answer;
   };
   const id = { id: agent.id };
-  const fingerprint = function () {
-    log.debug("Entering fingerprint().");
-    log.debug("Leaving fingerprint().");
-    return nodeCrypto.randomBytes(32).toString("hex");
-  };
-  const last = function (answer) {
-    log.debug("Entering last().");
-    log.debug("Leaving last().");
-    return Object.assign({ credential: answer.agent.credentials
-      .slice(-1)[0].id }, id);
-  };
-  let cred = last(await caused("/agents/issueCredential", Object.assign({
-    kind: "certificate", ref: fingerprint() }, id),
-  ["credential-change create"]));
+  let ref = fingerprint();
+  let cred = held(await caused("/agents/issueCredential", Object.assign({
+    kind: "certificate", ref: ref }, id), ["credential-change create"]), ref);
   await caused("/agents/suspendCredential", cred,
                ["credential-change update"]);
   await caused("/agents/activateCredential", cred,
                ["credential-change update"]);
-  cred = last(await caused("/agents/rotateCredential", Object.assign({
-    ref: fingerprint() }, cred), ["credential-change update"]));
+  ref = fingerprint();
+  cred = held(await caused("/agents/rotateCredential", Object.assign({}, cred,
+    { ref: ref }), ["credential-change update"]), ref);
   await caused("/agents/revokeCredential", cred,
                ["credential-change revoke"]);
   await caused("/agents/update", Object.assign({ owner: other,
     sponsor: other }, id), ["agent-ownership-changed owner",
                             "agent-ownership-changed sponsor"]);
   const granted = await caused("/agent-delegations/grant", {
-    delegator: world.dn, delegate: agent.urn, sponsor: world.dn,
+    // Another person's: one delegation is live in one direction.
+    delegator: await kit.personDn(world.base, other), delegate: agent.urn,
+    sponsor: world.dn,
     expiresAt: "2099-01-01T00:00:00Z", scopes: [exchange.SCOPE],
     heldScopes: [exchange.SCOPE], audiences: [world.audience],
     resources: [world.audience] }, ["agent-delegation-changed granted"]);
@@ -300,10 +322,10 @@ async function everyType(world, concerned, stranger) {
     iss: JSON.parse(Buffer.from(sub, "base64url")).iss,
     sub: JSON.parse(Buffer.from(sub, "base64url")).sub },
     agent_host: { format: "opaque", id: host.id } };
-  await read(concerned);
-  const held = await caused("/agent-holds/place", { userId: world.username,
+  await quiet(concerned);
+  const placed = await caused("/agent-holds/place", { userId: world.username,
     hostId: host.id }, ["agent-hold-changed placed"], about);
-  await caused("/agent-holds/restore", { holdId: held.hold.id },
+  await caused("/agent-holds/restore", { holdId: placed.hold.id },
                ["agent-hold-changed restored"], about);
   await caused("/agents/revoke", id, ["agent-delegation-changed revoked",
                                       "agent-status-changed revoked"]);
@@ -320,13 +342,10 @@ async function many(world, concerned) {
   log.debug("Entering many().");
   log.info("=== 3. " + MANY + " events ===");
   const agent = await world.agent("many");
-  const made = await act(world, "/agents/issueCredential", { id: agent.id,
-    kind: "certificate", ref: nodeCrypto.randomBytes(32).toString("hex") });
-  const body = { id: agent.id,
-                 credential: made.agent.credentials.slice(-1)[0].id };
-  await until(concerned, function (all) {
-    return all.length >= 2;
-  });
+  const ref = fingerprint();
+  const body = held(await act(world, "/agents/issueCredential", {
+    id: agent.id, kind: "certificate", ref: ref }), ref);
+  await quiet(concerned);
   for (let i = 0; i < MANY; i += 1) {
     await act(world, i % 2 ? "/agents/activateCredential"
                            : "/agents/suspendCredential", body);
@@ -441,11 +460,11 @@ async function compromise(world, concerned) {
       assert.deepStrictEqual([rogue, elsewhere, unpermitted],
                              ["active", "active", "active"]);
     });
-    await read(concerned);
+    await quiet(concerned);
     const after = await partnerSays(world, tx, agent);
     const again = await partnerSays(world, tx, agent);
     const told = await until(concerned, function (all) {
-      return all.length >= 3;
+      return all.length >= 4;
     });
     const next = await world.exchange(agent.client, await world.signIn());
     const rows = await kit.call("GET", world.base +
@@ -456,15 +475,17 @@ async function compromise(world, concerned) {
       assert.ok(!exchange.issued(next), next.text.slice(0, 300));
     });
     K.check("4. the audit row names the partner, once", function () {
-      assert.strictEqual(rows.json.rows.filter(function (one) {
+      assert.strictEqual((rows.json.rows || rows.json.events ||
+        []).filter(function (one) {
         return one.actor === "federation:partner";
       }).length, 1, rows.text.slice(0, 600));
     });
-    K.check("4. and the compromise is passed on, once", function () {
+    K.check("4. and the compromise is passed on, once, with what it " +
+            "ended", function () {
       assert.deepStrictEqual(told.map(function (one) {
         return one.type;
       }).sort(), ["agent-delegation-changed", "agent-runtime-compromised",
-                  "agent-status-changed"]);
+                  "agent-status-changed", "session-revoked"]);
     });
   } finally {
     server.close();
@@ -508,4 +529,4 @@ async function test() {
   log.debug("Leaving test().");
 }
 
-K.main(test, 28);
+K.main(test, 26);

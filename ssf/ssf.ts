@@ -409,7 +409,13 @@ class SharedSignals {
   // The computation is `ssf_http.ts`'s `transmitterIssuer()`, because
   // `ssf_receivers.ts` needs the same answer for a seeded stream and cannot
   // require this file (this file requires it).
-  private issuerFor(req: Req): string {
+  /**
+   * This realm's issuer.
+   *
+   * @param req - the request, or null for this process's own address
+   * @returns the issuer
+   */
+  issuerFor(req: Req): string {
     const { log, transport } = this.deps;
     log.debug('Entering SharedSignals.issuerFor().');
     const value = transport.transmitterIssuer(req);
@@ -6841,6 +6847,7 @@ export = {
   pepPoliciesChanged: slot.forward('pepPoliciesChanged'),
   accessRequestFinished: slot.forward('accessRequestFinished'),
   emitOwnEvent: slot.forward('emitOwnEvent'),
+  issuerFor: slot.forward('issuerFor'),
   emitProtocolEvent: slot.forward('emitProtocolEvent'),
   caepReport: slot.forward('caepReport'),
   caepAction: slot.forward('caepAction'),
