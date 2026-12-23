@@ -140,6 +140,24 @@ impl Engine {
         self.evaluate_with(realm, policy, request, Some(&repository))
     }
 
+    /// `decidePolicy(policy, request, { resolve: false })`: the repository,
+    /// and no PIP, for a question whose subject is nobody in the directory.
+    pub fn evaluate_unresolved(
+        &self,
+        policy: &PolicyNode,
+        request: &Request,
+        snapshot: &Snapshot,
+    ) -> Response {
+        let repository = self.store.repository(snapshot);
+        let options = EvaluationOptions {
+            repository: Some(&repository),
+            ..EvaluationOptions::default()
+        };
+        let mut answer = self.pdp.evaluate(policy, request, &options);
+        answer.decision = answer.decision.external();
+        answer
+    }
+
     /// `decidePolicy(policy, request, { repository: null })`: a policy that
     /// is an owner's own, with the PIP and nothing else to refer to.
     pub fn evaluate_owned(

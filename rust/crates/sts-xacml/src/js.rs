@@ -12,6 +12,9 @@
 
 use serde_json::{Map, Value};
 
+use crate::datatypes::utf16_order;
+use crate::value::js_number_string;
+
 /// JavaScript's `String.prototype.trim()`: Unicode white space and the
 /// byte-order mark, which Rust's `trim()` leaves.
 pub fn js_trim(text: &str) -> &str {
@@ -66,6 +69,79 @@ pub fn js_keys(object: &Map<String, Value>) -> Vec<&String> {
     out
 }
 
+/// `String(value || '')`.
+pub fn js_text(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Number(n) => match n.as_f64() {
+            Some(n) if n != 0.0 => js_number_string(n),
+            _ => String::new(),
+        },
+        Value::Bool(true) => "true".to_string(),
+        Value::Object(_) => "[object Object]".to_string(),
+        Value::Array(all) => {
+            let each: Vec<String> = all.iter().map(js_text).collect();
+            each.join(",")
+        }
+        _ => String::new(),
+    }
+}
+
+/// `text.split(/\s+/).filter(Boolean)`.
+pub fn js_words(text: &str) -> Vec<String> {
+    text.split(js_space)
+        .filter(|one| !one.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// `JSON.stringify()` of the value with every object's members sorted, which
+/// is what a digest of a document is made over. A name that is an array
+/// index comes first whatever the sort said, as JavaScript answers it.
+pub fn canonical_json(value: &Value) -> String {
+    let mut out = String::new();
+    write_canonical(value, &mut out);
+    out
+}
+
+fn write_canonical(value: &Value, out: &mut String) {
+    match value {
+        Value::Array(all) => {
+            out.push('[');
+            for (i, one) in all.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_canonical(one, out);
+            }
+            out.push(']');
+        }
+        Value::Object(members) => {
+            let mut names: Vec<&String> = members.keys().collect();
+            names.sort_by(|a, b| utf16_order(a, b));
+            let sorted: Map<String, Value> = names
+                .into_iter()
+                .map(|name| (name.clone(), Value::Null))
+                .collect();
+            out.push('{');
+            for (i, name) in js_keys(&sorted).into_iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&Value::String(name.clone()).to_string());
+                out.push(':');
+                write_canonical(&members[name.as_str()], out);
+            }
+            out.push('}');
+        }
+        Value::Number(n) => match n.as_f64().filter(|n| n.is_finite()) {
+            Some(n) => out.push_str(&js_number_string(n)),
+            None => out.push_str("null"),
+        },
+        other => out.push_str(&other.to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,5 +164,16 @@ mod tests {
         assert_eq!(js_slice("a\u{1f600}b", 3), "a\u{1f600}");
         assert_eq!(js_trim("\u{feff} x\u{a0}"), "x");
         assert_eq!(js_trim("\u{85}x"), "\u{85}x");
+    }
+
+    #[test]
+    fn a_canonical_document_is_javascripts() {
+        let value = json!({ "b": 1.0, "a": [true, null, "\u{e9}\""],
+                            "10": 1e21, "9": { "z": 0.5, "y": -0.0 } });
+        assert_eq!(
+            canonical_json(&value),
+            "{\"9\":{\"y\":0,\"z\":0.5},\"10\":1e+21,\
+             \"a\":[true,null,\"\u{e9}\\\"\"],\"b\":1}"
+        );
     }
 }

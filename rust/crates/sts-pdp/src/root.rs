@@ -45,6 +45,19 @@ impl Engine {
     /// where the root does not load.
     #[tracing::instrument(level = "debug", skip(self, request))]
     pub fn decide(&self, realm: &str, request: &mut Request) -> Asked<Decided> {
+        self.decide_root(realm, request, true)
+    }
+
+    /// `decide(request, { resolve })`. Without `resolve` the PIP is not
+    /// asked, so a subject whose name happens to be a person's is not read
+    /// as that person.
+    #[tracing::instrument(level = "debug", skip(self, request))]
+    pub fn decide_root(
+        &self,
+        realm: &str,
+        request: &mut Request,
+        resolve: bool,
+    ) -> Asked<Decided> {
         let snapshot = self.snapshot(realm)?;
         let Some(root) = snapshot.root() else {
             return Ok(Decided {
@@ -73,7 +86,7 @@ impl Engine {
                 });
             }
         };
-        Ok(self.decide_policy(realm, &policy, request, &snapshot))
+        Ok(self.decide_with(realm, &policy, request, &snapshot, resolve))
     }
 
     /// `decidePolicy()` with the repository.
@@ -85,12 +98,29 @@ impl Engine {
         request: &mut Request,
         snapshot: &crate::store::Snapshot,
     ) -> Decided {
+        self.decide_with(realm, policy, request, snapshot, true)
+    }
+
+    /// `decidePolicy(policy, request, { resolve })` with the repository.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn decide_with(
+        &self,
+        realm: &str,
+        policy: &PolicyNode,
+        request: &mut Request,
+        snapshot: &crate::store::Snapshot,
+        resolve: bool,
+    ) -> Decided {
         let listed =
             self.environment().value(realm, "xacml.returnPolicyIdList");
         if listed == Value::Bool(true) {
             request.return_policy_id_list = true;
         }
-        let answer = self.evaluate(realm, policy, request, snapshot);
+        let answer = if resolve {
+            self.evaluate(realm, policy, request, snapshot)
+        } else {
+            self.evaluate_unresolved(policy, request, snapshot)
+        };
         let is_broken = answer.decision == Decision::Indeterminate
             && matches!(
                 answer.status.code,
