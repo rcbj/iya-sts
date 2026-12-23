@@ -71,6 +71,8 @@ const SCHEMA_OWNERS = [
   { id: 'agent', modulePath: './agents', container: 'ou=agents' },
   { id: 'agentDelegation', modulePath: './agent_delegations',
     container: 'ou=delegations' },
+  { id: 'agentPlatform', modulePath: './agent_platforms',
+    container: 'ou=agentPlatforms' },
   { id: 'serviceAccount', modulePath: './service_accounts',
     container: 'ou=users' },
   { id: 'spiffe', modulePath: '../spiffe/spiffe_registry',

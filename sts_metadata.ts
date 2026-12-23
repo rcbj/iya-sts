@@ -2132,6 +2132,15 @@ const SPECS: Spec[] = [
     coverage: 'full: every member section 2 defines, plus a genuinely signed ' +
               'signed_metadata. Served at the well-known path and with an ' +
               'issuer path component appended.' },
+  { id: 'txn-tokens', name: 'OAuth 2.0 Transaction Tokens (draft 11)',
+    where: 'IETF', url: 'https://datatracker.ietf.org/doc/' +
+      'draft-ietf-oauth-transaction-tokens/',
+    coverage: 'partial: issued and replaced at the token endpoint for an ' +
+              'authenticated client that the realm\'s policy permits, from an ' +
+              'access token of this realm or a Transaction Token. A refresh ' +
+              'token, an ID Token, a SAML assertion and unsigned_json are ' +
+              'refused as the subject. The trust domain is the realm\'s ' +
+              'issuer.' },
   { id: 'rfc8693', name: 'RFC 8693 — Token Exchange',
     where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc8693',
     coverage: 'partial: the grant is accepted at the token endpoint and the ' +
@@ -7888,6 +7897,19 @@ const ENDPOINTS: EndpointEntry[] = [
           'which limits and until when. A child cannot widen its parent. ' +
           'Revoking a parent revokes what stands on it. Nothing here ' +
           'issues a token. Mirrors POST /admin/agent-delegations.' },
+  { path: '/admin-api/agent-platforms', group: 'Management API',
+    name: 'Agent platforms', specs: ['openapi'],
+    effect: 'lists the platforms whose agent assertions the realm redeems',
+    what: 'NON-SPEC (#3028). Each registration: the issuer, the grant it is ' +
+          'for, its keys, its sponsor and its limits. Mirrors GET ' +
+          '/admin/agent-platforms.' },
+  { path: '/admin-api/agent-platforms/:action', group: 'Management API',
+    name: 'Agent platform acts', specs: ['openapi'],
+    effect: 'registers, changes, suspends or removes an agent platform',
+    what: 'NON-SPEC (#3028). A Security Administrator\'s. A registration ' +
+          'says who is believed and authorizes nothing: a redeemed grant ' +
+          'still needs a live delegation. Mirrors POST ' +
+          '/admin/agent-platforms.' },
   { path: '/admin-api/agent-sessions', group: 'Management API',
     name: 'Agent sessions', specs: ['openapi'],
     effect: 'lists the realm\'s agent execution sessions, or reads one',
@@ -10763,7 +10785,7 @@ const ENDPOINTS: EndpointEntry[] = [
           'for a client that registered none, product does not — and ' +
           'state goes back with it. Refusals are pages, not JSON.' },
   { path: '/oauth2/token', group: 'OAuth 2.0 / OIDC', name: 'Token endpoint',
-    specs: ['rfc6749', 'oidc', 'rfc8693', 'ena-oauth2-chaining',
+    specs: ['rfc6749', 'oidc', 'rfc8693', 'txn-tokens', 'ena-oauth2-chaining',
             'mitre-token-chaining', 'rfc9396', 'oid4vci', 'rfc9449',
             'rfc7800', 'rfc9700', 'oidc-native-sso', 'oidc-ciba',
             'rfc8628', 'oidc-key-binding',

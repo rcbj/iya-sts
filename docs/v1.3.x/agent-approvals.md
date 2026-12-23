@@ -136,7 +136,7 @@ transaction, as if there were no standing approval.
 
 `agent-approval` is an [XACML](xacml.md) policy in the realm's repository. A
 realm has none until a security administrator makes one from the template
-*Agent approval (AI agents)*, on the console or with
+*Standing approvals (AI agents)*, on the console or with
 `POST /admin-api/xacml/create-from-template`. Missing, disabled or damaged, it
 allows no standing approval.
 
@@ -153,7 +153,17 @@ One agent can have another policy. A security administrator names it on the
 agent's page in the console, or with
 `POST /admin-api/agents/setApprovalPolicy`,
 `{"id": "…", "policy": "monthly"}`, and the agent's owner and its operators
-cannot. An agent whose named policy is gone may repeat nothing.
+cannot. An agent whose named policy is gone may repeat nothing. The policy it
+names has to be a single XACML policy that sets the limits, as the template's
+does. A policy set, or a policy of another kind, is refused, and one that
+becomes so later allows nothing.
+
+**Only a [security administrator](security-administrator.md) can create,
+change, enable, disable, rename or delete such a policy**, on the console, with
+the management API (`admin:security`) or over LDAP. A realm administrator with
+Admin Write is refused, also when the change would turn an ordinary policy into
+one of these. Every other XACML policy stays with Admin Write, the realm's
+`agent-authorization` among them, and that one can only narrow what may repeat.
 
 **The realm's policy [`agent-authorization`](agents.md#the-policy) is asked as
 well, and both have to permit.** They are asked twice: with the action

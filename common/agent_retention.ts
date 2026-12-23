@@ -25,6 +25,8 @@ type Json = any;
 
 const JOB = 'agents.records-retention';
 
+const COUNTS_JOB = 'agents.host-counters';
+
 const HOUR_MS = 60 * 60 * 1000;
 
 interface RetentionDeps {
@@ -35,6 +37,7 @@ interface RetentionDeps {
   correlation(): Json;
   hosts(): Json;
   notices(): Json;
+  metrics(): Json;
 }
 
 /**
@@ -76,6 +79,9 @@ class AgentRetention {
       },
       notices: function (): Json {
         return require('./agent_notices');
+      },
+      metrics: function (): Json {
+        return require('./agent_metrics');
       }
     };
   }
@@ -117,6 +123,23 @@ class AgentRetention {
       return false;
     }
     const self = this;
+    s.register({
+      id: COUNTS_JOB,
+      title: 'Agent host counter retention',
+      describe: 'In every process, for each realm: removes this process\'s ' +
+                'own counter rows of agent hosts that were deleted and of ' +
+                'host sessions that are no longer kept (#3028).',
+      owner: 'common/agent_retention.ts',
+      kind: 'per-process', scope: 'realm', quiet: true,
+      everyMs: function (): number {
+        return HOUR_MS;
+      },
+      manual: true,
+      timeoutS: 60,
+      run: function (): Json {
+        return { rowsRemoved: self.deps.metrics().sweep() };
+      }
+    });
     s.register({
       id: JOB,
       title: 'Agent session retention',

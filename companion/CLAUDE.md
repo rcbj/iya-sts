@@ -26,6 +26,7 @@ is why it is shaped the way it is.
 | `social_idps.js` | A dummy of each of the 39 named social providers (#1689), at `/social/{id}` |
 | `pep_app.js` | The application the remote XACML PEP protects as a reverse proxy (#1760), at `/pep-app`: every page echoes what reached it as JSON |
 | `pep_app_identity.js` | What `/pep-app` reads of the identity the proxy forwards (#1760, D11): a Bearer JWT decoded and checked, and the application's SAML ACS |
+| `agent_lab_txn.js` | A gateway and a tool for a Transaction Token (#3028, section 22): `forward()` is the gateway's two headers, `TransactionTool.decide()` is what a tool checks before it acts. It mounts nothing and binds nothing; section 11's gateway is to call it, and `tests/protocol/sts_agent_txn_token.js` runs both on sockets. |
 | `payroll.js` | Payroll (#2441), a dummy application people sign in to with the service: `/payroll`, `POST /payroll/login`, `/payroll/callback`, `POST /payroll/logout` |
 
 Node built-ins, `bunyan`, `qrcode`, `kerberos`, and since #1760 `xml-crypto`

@@ -65,6 +65,9 @@ const SEEN_CAP = 5000;
 /** Agent ids remembered for a realm's open sessions together. */
 const SEEN_REALM_CAP = 100000;
 
+/** What the key of a host's own row begins with. No session id does. */
+const HOST = 'host ';
+
 /** Long enough for every process to have applied the entry's change. */
 const CLAIM_MS = 60 * 60 * 1000;
 
@@ -150,6 +153,9 @@ class AgentMetrics {
   static readonly SEEN_ROWS = SEEN_ROWS;
 
   private readonly deps: MetricsDeps;
+
+  /** By realm, the rows the last sweep found nothing for. */
+  private readonly orphans = new Map<string, Set<string>>();
 
   /**
    * @param deps - any of the dependencies; an omitted one is this
@@ -244,7 +250,7 @@ class AgentMetrics {
     if (!held && sessions.size >= SESSION_CAP) {
       // The oldest session. What a host has dropped is not one (`dropped()`).
       const oldest = Array.from(sessions.keys()).find(function (key) {
-        return key.indexOf('host ') !== 0;
+        return key.indexOf(HOST) !== 0;
       });
       sessions.delete(String(oldest));
     }
@@ -681,11 +687,57 @@ class AgentMetrics {
     const { log } = this.deps;
     log.debug("Entering AgentMetrics.dropped().");
     if (by) {
-      this.bump('host ' + host, 'dropped', by);
+      this.bump(HOST + host, 'dropped', by);
     }
-    const out = this.summed('host ' + host).dropped || 0;
+    const out = this.summed(HOST + host).dropped || 0;
     log.debug("Leaving AgentMetrics.dropped(). " + out);
     return out;
+  }
+
+  /**
+   * Removes this process's rows about hosts that are gone and sessions no
+   * host keeps. Each process holds rows of its own, so each runs this. A row
+   * goes at the second run that finds nothing for it: a session another
+   * process opened may not have been heard of at the first.
+   *
+   * @returns how many rows were removed
+   */
+  sweep(): number {
+    const { log, sessions, realm } = this.deps;
+    log.debug("Entering AgentMetrics.sweep().");
+    const hosts = this.deps.hosts();
+    const before = this.orphans.get(realm()) || new Set<string>();
+    const found = new Set<string>();
+    let removed = 0;
+    Array.from(sessions.keys()).forEach(function (key) {
+      const held = key.indexOf(HOST) === 0
+        ? hosts.get(key.slice(HOST.length)).ok === true
+        : hosts.holdsSession(key);
+      if (held) {
+        return;
+      }
+      if (before.has(key)) {
+        sessions.delete(key);
+        removed += 1;
+      } else {
+        found.add(key);
+      }
+    });
+    this.orphans.set(realm(), found);
+    log.debug("Leaving AgentMetrics.sweep(). " + removed);
+    return removed;
+  }
+
+  /**
+   * Removes this process's figure of a host that is being deleted.
+   *
+   * @param host - the host
+   */
+  forgetHost(host: string): void {
+    const { log, sessions } = this.deps;
+    log.debug("Entering AgentMetrics.forgetHost().");
+    sessions.delete(HOST + host);
+    log.debug("Leaving AgentMetrics.forgetHost().");
   }
 
   /**

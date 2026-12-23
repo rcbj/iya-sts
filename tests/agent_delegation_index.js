@@ -32,6 +32,9 @@ delete process.env.CONFIG_FILE;
 
 const nodeCrypto = require('crypto');
 const delegations = require('../common/agent_delegations');
+// The transmitter, which the first event would load, and the embedded
+// directory with it: a row granted before the directory exists is not in it.
+require('../ssf/ssf');
 const signals = require('../ssf/agent_signals');
 const Agents = require('../common/agents').Agents;
 

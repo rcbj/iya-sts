@@ -31,14 +31,21 @@
 //   * `attestation` — `agents.requireAttestation` (#3028): whether an
 //     agent's use needs current workload evidence. Turning it off lets an
 //     agent whose workload nobody has checked go on.
+//   * `platform` — any write of an agent platform registration (#3028): it
+//     says whose signature this realm believes about agents.
 //   * `holder` — acting on the account of a person who HOLDS the role: a
 //     password reset, a disable, a deletion, a cleared factor, a certificate
 //     issued in their name. Without it, Admin Write could reset a Security
 //     Administrator's password and sign in as them.
 //
-// XACML, ALFA, fine-grained authorization, AuthZEN, delegation policy and the
-// `xacml.*` switches are NOT here, by rcbj's decision: they stay Admin
-// Write's.
+//   * `standing` — an entry of `ou=policies` that decides standing
+//     approvals (#3028): made, changed, enabled, disabled, renamed or
+//     deleted. `xacml/standing_policy.ts` says which entries those are, and
+//     it is asked about the entry before the act and after it.
+//
+// ALL OTHER XACML, ALFA, fine-grained authorization, AuthZEN, delegation
+// policy and the `xacml.*` switches are NOT here, by rcbj's decision: they
+// stay Admin Write's.
 //
 // **A REFERENCE IS A CHANGE ONLY WHEN IT CHANGES.** The console's field grids
 // post every field they draw, the policy reference among them, on every Save
@@ -83,7 +90,7 @@ const PATHS = Object.freeze(['/admin/policies', '/admin/config',
   '/admin/realms',
   '/admin/rbac', '/admin/roles', '/admin/groups', '/admin/applications',
   '/admin/users', '/admin/mfa', '/admin/pki', '/admin/hardware-tokens',
-  '/admin/agents']);
+  '/admin/agents', '/admin/agent-platforms', '/admin/xacml']);
 
 // The role's names at the doors that spell it: the roster's id and the
 // register's entry.
@@ -122,6 +129,9 @@ interface SecurityHooks {
   // An application write's covered attributes, read the way its handler
   // reads them (`admin_actions.fieldsCoveredBy()`); optional.
   fieldsCoveredBy?(body: Record<string, any>): string[];
+  // Whether an XACML act would change a policy that decides standing
+  // approvals.
+  changesStanding(body: Record<string, any>): boolean;
   // Whether a `reset-all` here would clear this setting; absent is yes.
   resetAllClears?(setting: string): boolean;
 }
@@ -131,7 +141,7 @@ interface SecurityHooks {
  */
 interface SecurityChange {
   kind: 'policy' | 'reference' | 'role' | 'holder' |
-    'attestation';
+    'attestation' | 'standing' | 'platform';
   detail: string;
 }
 
@@ -378,6 +388,11 @@ class SecurityOperations {
           ? { kind: 'reference', detail: 'it names an agent\'s approval ' +
               'policy' } : null;
         break;
+      case '/admin/xacml':
+        answer = hooks.changesStanding(Object.assign({}, body,
+          { action: action })) ? { kind: 'standing',
+            detail: require('../xacml/standing_policy').WHY } : null;
+        break;
       case '/admin/groups':
         answer = SecurityOperations.groupChange(action, body, hooks);
         break;
@@ -411,6 +426,12 @@ class SecurityOperations {
           ? SecurityOperations.holderChange(String(body.identifier || ''),
                                             hooks)
           : null;
+        break;
+      // EVERY WRITE OF A PLATFORM REGISTRATION (#3028): it decides whose
+      // signature makes an agent of this realm.
+      case '/admin/agent-platforms':
+        answer = { kind: 'platform',
+          detail: 'it decides which platform\'s agents this realm believes' };
         break;
       default:
         answer = null;

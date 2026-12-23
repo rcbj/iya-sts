@@ -616,6 +616,108 @@ model AccessRequestFinishedEvent {
 }
 
 @event(#{
+  uri: "urn:iya:sts:secevent:event-type:agent-status-changed",
+  family: "sts",
+  name: "Agent Status Changed",
+  subject: "required",
+  what: "NON-SPEC, this service's own (#3028). The lifecycle of the AI agent the subject's \"agent\" member names moved. Its delegations and execution sessions that ended with it are sent as events of their own. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+  cite: "this service's own (#3028)"
+})
+model AgentStatusChangedEvent {
+  @eventMember(#{ what: "The agent's lifecycle now." })
+  current_status: "active" | "suspended" | "restricted" | "expired" | "revoked" | "terminated";
+
+  @eventMember(#{ what: "The agent's lifecycle before." })
+  previous_status?: "inactive" | "active" | "suspended" | "restricted" | "expired" | "revoked" | "terminated";
+
+  @eventMember(#{ what: "When it happened, in seconds since the epoch." })
+  event_timestamp?: numeric;
+}
+
+@event(#{
+  uri: "urn:iya:sts:secevent:event-type:agent-ownership-changed",
+  family: "sts",
+  name: "Agent Ownership Changed",
+  subject: "required",
+  what: "NON-SPEC, this service's own (#3028). Another person became the owner or the sponsor of the AI agent the subject's \"agent\" member names. It names NEITHER person: a receiver that may know reads the register.",
+  cite: "this service's own (#3028)"
+})
+model AgentOwnershipChangedEvent {
+  @eventMember(#{ what: "Which responsibility moved." })
+  role: "owner" | "sponsor";
+
+  @eventMember(#{ what: "When it happened, in seconds since the epoch." })
+  event_timestamp?: numeric;
+}
+
+@event(#{
+  uri: "urn:iya:sts:secevent:event-type:agent-delegation-changed",
+  family: "sts",
+  name: "Agent Delegation Changed",
+  subject: "required",
+  what: "NON-SPEC, this service's own (#3028). A delegation to the AI agent the subject's \"agent\" member names was granted, suspended, resumed or revoked. One event per delegation, those ended with the one above them included. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+  cite: "this service's own (#3028)"
+})
+model AgentDelegationChangedEvent {
+  @eventMember(#{ what: "The delegation's id, as the agent's tokens name it." })
+  delegation_id: string;
+
+  @eventMember(#{ what: "What happened to it." })
+  change: "granted" | "suspended" | "resumed" | "revoked";
+
+  @eventMember(#{ what: "When it happened, in seconds since the epoch." })
+  event_timestamp?: numeric;
+}
+
+@event(#{
+  uri: "urn:iya:sts:secevent:event-type:agent-hold-changed",
+  family: "sts",
+  name: "Agent Hold Changed",
+  subject: "required",
+  what: "NON-SPEC, this service's own (#3028). A hold was placed on every agent of the person the subject's \"user\" member names at the agent host its \"agent_host\" member names, or was restored. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+  cite: "this service's own (#3028)"
+})
+model AgentHoldChangedEvent {
+  @eventMember(#{ what: "The hold's id." })
+  hold_id: string;
+
+  @eventMember(#{ what: "What happened to it." })
+  change: "placed" | "restored";
+
+  @eventMember(#{ what: "When it happened, in seconds since the epoch." })
+  event_timestamp?: numeric;
+}
+
+@event(#{
+  uri: "urn:iya:sts:secevent:event-type:agent-approval-revoked",
+  family: "sts",
+  name: "Agent Approval Revoked",
+  subject: "required",
+  what: "NON-SPEC, this service's own (#3028). A person's approval for the AI agent the subject's \"agent\" member names was taken back before it ran out. A hint only: a receiver that misses it is refused at the next token use or evaluation all the same.",
+  cite: "this service's own (#3028)"
+})
+model AgentApprovalRevokedEvent {
+  @eventMember(#{ what: "The approval's id." })
+  approval_id: string;
+
+  @eventMember(#{ what: "When it happened, in seconds since the epoch." })
+  event_timestamp?: numeric;
+}
+
+@event(#{
+  uri: "urn:iya:sts:secevent:event-type:agent-runtime-compromised",
+  family: "sts",
+  name: "Agent Runtime Compromised",
+  subject: "required",
+  what: "NON-SPEC, this service's own (#3028). The runtime of the AI agent the subject's \"agent\" member names is reported compromised. This service sends it when it suspended the agent for that reason, and takes it from a federation partner whose signals it is set to act on, where the signal-response policy says what follows.",
+  cite: "this service's own (#3028)"
+})
+model AgentRuntimeCompromisedEvent {
+  @eventMember(#{ what: "When it happened, in seconds since the epoch." })
+  event_timestamp?: numeric;
+}
+
+@event(#{
   uri: "urn:iya:sts:secevent:event-type:announcement",
   family: "sts",
   name: "Announcement",

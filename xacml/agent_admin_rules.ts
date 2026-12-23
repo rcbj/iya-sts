@@ -249,13 +249,16 @@ class AgentAdminRules {
     const personal = kind('agent-accountability', 'agent-sponsorship',
       'agent-approval');
 
+    // WHAT A SECURITY ADMINISTRATOR DECIDES: a delegation's approval policy,
+    // and whose assertions about agents this realm believes.
+    const secured = or(act('setApprovalPolicy'), kind('agent-platform'));
+
     // WHO MAY ASK FOR WHAT. Each arm is one kind of caller.
     const admitted = or(
-      // An administrator: everything but naming an approval policy, which
-      // is a Security Administrator's, and what one named person does.
-      and(administrator, not(act('setApprovalPolicy')),
-        not(personal)),
-      and(standing('security-administrator'), act('setApprovalPolicy')),
+      // An administrator: everything but what is a Security Administrator's,
+      // and what one named person does.
+      and(administrator, not(secured), not(personal)),
+      and(standing('security-administrator'), secured),
       // An agent host is an administrator's, with no token too.
       and(trusted, not(personal),
         or(not(kind('agent-host')), act('open-session', 'end-session'))),
@@ -355,8 +358,8 @@ class AgentAdminRules {
               'addressee'),
             and(kind('agent-standing'), relation('held-person')))))],
       ['security', 'Only a Security Administrator names an approval ' +
-        'policy.',
-        and(act('setApprovalPolicy'), not(admitted))],
+        'policy, or changes which platforms are believed about agents.',
+        and(secured, not(admitted))],
       ['administrator-only', 'Only an administrator creates or deletes an ' +
         'agent host.',
         and(kind('agent-host'), act('create', 'delete'),
@@ -408,6 +411,10 @@ class AgentAdminRules {
         'owner, an operator, or an administrator.',
         and(act('address'),
           not(addressee('owner', 'operator', 'administrator')))],
+      ['platform-sponsor', 'A person who can still act answers for a ' +
+        'platform.',
+        and(act('answer-for-platform'), or(not(state('sponsor-person')),
+          not(state('sponsor-stands'))))],
       ['resume', 'A delegation is resumed in the portal by the person who ' +
         'suspended it there, while its sponsor stands.',
         and(portal, kind('agent-delegation'), act('resume'),

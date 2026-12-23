@@ -3887,7 +3887,7 @@ Raised from: ldap/, persistence/bulk_import.js (STS-LDAP-0150 to 0161).
 | `STS-LDAP-0200` | A pseudonym is already another person's uid, RDN or live pseudonym in this realm, or another cell already holds the name (#644). The other cell is not named in the answer. | HTTP 400 JSON (the sentence; the code is recorded) |
 | `STS-LDAP-0201` | A pseudonym is this person's own uid or RDN (#644). | HTTP 400 JSON (the sentence; the code is recorded) |
 | `STS-LDAP-0202` | An email-shaped pseudonym is already some other person's mail address, or a mail address is already some other person's uid or live pseudonym (#644). Two people may still share a mail attribute with each other. | HTTP 400 JSON (the sentence; the code is recorded) |
-| `STS-LDAP-0203` | In product mode, an LDAP add, modify, delete or rename that only a Security Administrator may make — an entry under a Directory → Policies container, the Security Administrator's group, a policy reference attribute, a memberOf naming that group, or the entry of a person who holds the role — was asked by a bound DN that does not hold it. Admin Write does not reach these. | LDAP insufficientAccessRights (50) |
+| `STS-LDAP-0203` | An LDAP add, modify, delete or rename that only a Security Administrator may make was asked by a bound DN that does not hold the role: in product mode an entry under a Directory → Policies container, the Security Administrator's group, a policy reference attribute, a memberOf naming that group, or the entry of a person who holds the role; in every mode an entry under ou=policies that decides standing approvals. Admin Write does not reach these. | LDAP insufficientAccessRights (50) |
 | `STS-LDAP-0204` | An entry was refused before it was created or renamed: its DN is longer than the store can hold as a key (MariaDB, 352 characters of normalised DN), and the flush would refuse it after it was in memory. | — |
 | `STS-LDAP-0205` | In a windowed directory, the store could not answer whether a group name from a federation partner's assertion is named by a granting attribute (a role's member group, an owner, a delegation or subject group). The name is treated as granting and not applied (audited STS-FED-0164); the sign-in stands. Logged once when the store stops answering, and again when it answers. | none (the audit row of the ignored group carries STS-FED-0164) |
 | `STS-LDAP-0206` | update-person-attribute named a custom attribute this realm does not define, so there was nothing to change (#700). | HTTP 400 JSON (the sentence; the code is recorded) |
@@ -5441,21 +5441,21 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0222` | No such hold (#3028). | — |
 | `STS-AGENT-0223` | That agent is held on this host (#3028). | — |
 | `STS-AGENT-0224` | A hold names an agent-host id, not free text (#3028). | — |
-| `STS-AGENT-0230` | That event type is not one this emitter sends (#3028). | — |
-| `STS-AGENT-0231` | Name the subject (#3028). | — |
-| `STS-AGENT-0232` | Name the realm (#3028). | — |
-| `STS-AGENT-0233` | Name the sender (#3028). | — |
-| `STS-AGENT-0234` | The sender did not take the event. It stays (#3028). | — |
-| `STS-AGENT-0235` | The event could not be stored. Nothing already (#3028). | — |
-| `STS-AGENT-0236` | Name the subject (#3028). | — |
-| `STS-AGENT-0237` | Name the realm (#3028). | — |
-| `STS-AGENT-0238` | Name when the permit was cached and what time it (#3028). | — |
-| `STS-AGENT-0239` | Name the subject (#3028). | — |
-| `STS-AGENT-0240` | Name the realm (#3028). | — |
-| `STS-AGENT-0241` | The next token use is refused until the (#3028). | — |
-| `STS-AGENT-0242` | Name the subject (#3028). | — |
-| `STS-AGENT-0243` | Name the realm (#3028). | — |
-| `STS-AGENT-0244` | The next authorization is refused until the (#3028). | — |
+| `STS-AGENT-0230` *(retired)* | That event type is not one this emitter sends (#3028). | — |
+| `STS-AGENT-0231` *(retired)* | Name the subject (#3028). | — |
+| `STS-AGENT-0232` *(retired)* | Name the realm (#3028). | — |
+| `STS-AGENT-0233` *(retired)* | Name the sender (#3028). | — |
+| `STS-AGENT-0234` *(retired)* | The sender did not take the event. It stays (#3028). | — |
+| `STS-AGENT-0235` *(retired)* | The event could not be stored. Nothing already (#3028). | — |
+| `STS-AGENT-0236` *(retired)* | Name the subject (#3028). | — |
+| `STS-AGENT-0237` *(retired)* | Name the realm (#3028). | — |
+| `STS-AGENT-0238` *(retired)* | Name when the permit was cached and what time it (#3028). | — |
+| `STS-AGENT-0239` *(retired)* | Name the subject (#3028). | — |
+| `STS-AGENT-0240` *(retired)* | Name the realm (#3028). | — |
+| `STS-AGENT-0241` *(retired)* | The next token use is refused until the (#3028). | — |
+| `STS-AGENT-0242` *(retired)* | Name the subject (#3028). | — |
+| `STS-AGENT-0243` *(retired)* | Name the realm (#3028). | — |
+| `STS-AGENT-0244` *(retired)* | The next authorization is refused until the (#3028). | — |
 | `STS-AGENT-0245` | Name the host (#3028). | — |
 | `STS-AGENT-0246` | Only an administrator can create a host (#3028). | — |
 | `STS-AGENT-0247` | Only an administrator can delete a host (#3028). | — |
@@ -5611,10 +5611,69 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0530` | A workload-evidence offer carried the evidence, which only the person it is sent to can say (#3028). | — |
 | `STS-AGENT-0531` | A workload-evidence link named an agent with no SPIFFE credential that is not revoked (#3028). | — |
 | `STS-AGENT-0532` | The person a workload-evidence link was sent to is no longer the agent's owner, an operator of it or an administrator of the realm (#3028). | — |
+| `STS-AGENT-0560` | An event about an AI agent could not be built or handed to the Shared Signals transmitter (#3028). What it was about is stored, and the agent's next use is decided from that. | none (a log line) |
+| `STS-AGENT-0561` | A runtime compromise was reported for an agent that is not in this realm's register, so nothing was suspended (#3028). | none (recorded with the received event) |
+| `STS-AGENT-0562` | One of this service's own event types about an AI agent was not a valid event, or could not be sent to the realm's streams (#3028). | none (a log line) |
+| `STS-AGENT-0563` | Whether an event about an AI agent concerns an application could not be decided, so it was withheld from that application's stream (#3028). | none (a log line) |
+| `STS-AGENT-0564` | A federation partner's verified event reported an agent compromised and the agent could not be suspended (#3028). | none (recorded with the received event) |
+| `STS-AGENT-0565` | An agent was reported compromised and the mark that says so could not be stored (#3028). The agent is suspended all the same. | none (recorded with the received event) |
 | `STS-AGENT-0580` | An agent host names an OAuth client another host already has (#3028). | — |
 | `STS-AGENT-0581` | An operator of an agent host asked to change its roles, which its owners and an administrator may (#3028). | — |
 | `STS-AGENT-0582` | An agent host's session was ended, and its refresh family could not be marked revoked on every node (#3028). | — |
 | `STS-AGENT-0583` | An agent host names an owner or an operator the directory does not hold as a person or a group (#3028). | — |
+| `STS-AGENT-0584` | An agent host was not given a client, because the claim store could not say whether another host is taking it (#3028). | — |
+| `STS-AGENT-0600` | A workload authorization grant or an identity assertion authorization grant was refused because no platform registered in this realm issues it (#3028). | — |
+| `STS-AGENT-0601` | An assertion or a token from another issuer was refused because it names an agent of this realm, or the register could not say (#3028). | — |
+| `STS-AGENT-0602` | An assertion about a person was refused because the client that presented it is an agent's own, or the register could not say (#3028). | — |
+| `STS-AGENT-0603` | A token exchange was refused because it asked for a workload authorization grant or an identity assertion authorization grant, which this service does not issue (#3028). | — |
+| `STS-AGENT-0604` | A token exchange was refused because its subject_token or its actor_token is a workload authorization grant or an identity assertion authorization grant, which only its own grant redeems (#3028). | — |
+| `STS-AGENT-0605` | An agent platform registration was refused because a field was not usable (#3028). | — |
+| `STS-AGENT-0606` | The agent platform register could not be read or written (#3028). | — |
+| `STS-AGENT-0607` | An act named an agent platform registration that does not exist (#3028). | — |
+| `STS-AGENT-0608` | An agent platform registration was refused because its issuer and tenant are already registered, or would match two registrations (#3028). | — |
+| `STS-AGENT-0609` | An agent platform registration was refused because the realm holds as many as it may (#3028). | — |
+| `STS-AGENT-0610` | An agent platform registration was refused because its sponsor is not a person of the realm who can sign in (#3028). | — |
+| `STS-AGENT-0611` | A write of an agent platform registration was refused because the caller is not a Security Administrator (#3028). | — |
+| `STS-AGENT-0612` | An unknown act on an agent platform registration was refused (#3028). | — |
+| `STS-AGENT-0613` | A platform's assertion was refused because of its algorithm or a claim its profile requires (#3028). | — |
+| `STS-AGENT-0614` | A platform's assertion was refused because no key of its registration verifies it (#3028). | — |
+| `STS-AGENT-0615` | A platform's assertion was refused because its audience is not the issuer identifier of the realm alone (#3028). | — |
+| `STS-AGENT-0616` | A platform's assertion was refused because it is expired, not valid yet or valid for too long (#3028). | — |
+| `STS-AGENT-0617` | A platform's assertion was refused because the request proved no key, or not the key it names (#3028). | — |
+| `STS-AGENT-0618` | A platform's assertion was refused because it was already used (#3028). | — |
+| `STS-AGENT-0619` | A platform's assertion could not be judged, because something it is judged by could not be read (#3028). | — |
+| `STS-AGENT-0620` | The public keys of a registered agent platform could not be fetched (#3028). | — |
+| `STS-AGENT-0621` | An identity assertion authorization grant was refused because it was issued to another client, or its own did not authenticate (#3028). | — |
+| `STS-AGENT-0622` | An identity assertion authorization grant was refused because no one person is linked to its subject (#3028). | — |
+| `STS-AGENT-0623` | An identity assertion authorization grant was refused because it names another actor than the agent presenting it (#3028). | — |
+| `STS-AGENT-0624` | A platform's assertion was refused because neither it nor the request names one of several audiences (#3028). | — |
+| `STS-AGENT-0625` | An agent was not made at its first use, because the registration of its platform does not allow it (#3028). | — |
+| `STS-AGENT-0626` | A platform's assertion was refused because the credential the agent is known by there is not active (#3028). | — |
+| `STS-AGENT-0627` | An identity assertion authorization grant was refused because the client presenting it is no agent's (#3028). | — |
+| `STS-AGENT-0628` | A platform's assertion was refused because the platform has as many agents made at first use as its registration allows (#3028). | — |
+| `STS-AGENT-0629` | A platform's assertion was refused because another request is making its agent (#3028). | — |
+| `STS-AGENT-0630` | A platform's assertion was refused because its agent could not be made (#3028). | — |
+| `STS-AGENT-0631` | A platform's assertion was refused because the request names authorization_details (#3028). | — |
+| `STS-AGENT-0632` | A WS-Trust request was refused because the JWT it presents is of work that began at another issuer (#3028). | — |
+| `STS-AGENT-0640` | A Transaction Token was refused because the client had not authenticated (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0641` | A Transaction Token was refused because the realm's transaction-token-issuance policy did not permit the client. By default it permits only a client bound to an agent host (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0642` | A Transaction Token was refused because the request had no subject token, or one of a type that is not taken: a refresh token, an ID Token, a SAML assertion or an unsigned JSON object among them (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0644` | A Transaction Token was refused because the subject token is not one this realm issued, or is not what it was declared as (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0645` | A Transaction Token was refused because the subject token has expired (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0646` | A Transaction Token was refused because the subject token, or the access token a Transaction Token was issued from, has been revoked (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0647` | A Transaction Token was refused because the scope of the subject token cannot be determined (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0648` | A Transaction Token was refused because the request named no scope, or one the subject token does not have (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0649` | A Transaction Token was refused because the audience was not this trust domain alone (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0650` | A Transaction Token was refused because the request carried an actor token, or authorization_details beside a subject token that is not self-signed (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0651` | A Transaction Token was refused because request_details or request_context was not a small JSON object, or held a credential (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0652` | A Transaction Token was refused because the subject token was neither issued to the client nor addressed to it (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0653` | A Transaction Token was refused because the sign-on session behind a person's own token has ended, or because the cell that person belongs to refused them (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0655` | A Transaction Token was not replaced because it has been replaced as often as the transaction-token-issuance policy permits (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0656` | A Transaction Token was not replaced because the claim store that counts replacements could not be asked (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0657` | A Transaction Token was refused where another credential belongs: as the subject or the actor of an ordinary token exchange, as a client assertion or as an authorization grant (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0658` | A Transaction Token was refused because the self-signed subject token could not be verified under a key the client registered, or did not carry the claims it needs (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0659` | A Transaction Token was refused because no standing approval of that person covers the transaction for this client (#3028). | draft-ietf-oauth-transaction-tokens-11 |
+| `STS-AGENT-0661` | A Transaction Token was not replaced because the request tried to change its context (#3028). | draft-ietf-oauth-transaction-tokens-11 |
 | `STS-AGENT-0670` | A SCIM write of an Agent was refused by the access-control policy: with the built-in one, the caller holds no ADMIN_WRITE and does not own or operate that agent. scim:write alone does not reach the agent register. Nothing was written (#3028). | RFC 7644 section 3.12 |
 | `STS-AGENT-0671` | A SCIM read of Agents was refused: the caller holds neither ADMIN_READ nor ADMIN_WRITE, and does not own or operate the one agent it asked for (#3028). | RFC 7644 section 3.12 |
 | `STS-AGENT-0672` | The SCIM Agent resource was asked for in a realm where scim.agents is off (#3028). | RFC 7644 section 3.12 |
@@ -7114,7 +7173,7 @@ Raised from: mgmt-api/.
 | `STS-API-0135` | A Kerberos trusts action through POST /admin-api/kerberos/trusts/{action} threw inside this service; the log says why (#430). | HTTP 500 |
 | `STS-API-0136` | A management API users action that answers later (a by-value did:web enrolment, which fetches the DID document) failed inside this service; the log says why (#693). | HTTP 500 |
 | `STS-API-0137` | An /admin-api access token issued to a client that declares tls_client_auth, self_signed_tls_client_auth or tls_client_certificate_bound_access_tokens carries no cnf x5t#S256 (RFC 8705): such a client's tokens are accepted only certificate-bound. | invalid_token (HTTP 401) |
-| `STS-API-0138` | A management API write that only a Security Administrator may make — a Directory → Policies policy saved, reset or acted on, a policy named on an application, group or person, the Security Administrator's role granted or revoked by any door, or the account of a person who holds it acted on — was asked with a token that does not carry admin:security or whose subject does not hold SECURITY_ADMIN. Admin Write does not reach these. | HTTP 403 |
+| `STS-API-0138` | A management API write that only a Security Administrator may make — a Directory → Policies policy saved, reset or acted on, a policy named on an application, group or person, the Security Administrator's role granted or revoked by any door, the account of a person who holds it acted on, or an XACML policy that decides standing approvals changed — was asked with a token that does not carry admin:security or whose subject does not hold SECURITY_ADMIN. Admin Write does not reach these. | HTTP 403 |
 | `STS-API-0139` | An answer of an API this service publishes an OpenAPI document for (the management, account, sign-in or report API) did not match the model its operation declares for that status, so it was not sent and the caller was answered 500. A member no model declares, a value of the wrong type, a status or media type the operation does not declare, or an operation the document does not have. The log line names the operation, the status and where in the body; it is a defect in the model or in the handler, never in the request. | HTTP 500 |
 | `STS-API-0140` | A handler of an API this service publishes an OpenAPI document for threw and nothing caught it. The caller was answered 500 in JSON, the sentence a refused answer gets, rather than an HTML page. The log line names the path and the message once per distinct failure. | HTTP 500 |
 | `STS-API-0141` | An action of /admin-api/pki/trust threw rather than answering (#1360). | HTTP 500 with {ok:false, errors} |

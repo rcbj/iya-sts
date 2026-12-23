@@ -46,6 +46,7 @@ const TABLES = [
   require('../mgmt-api/agent_evidence_api'),
   require('../mgmt-api/agent_holds_api'),
   require('../mgmt-api/agent_hosts_api'),
+  require('../mgmt-api/agent_platforms_api'),
   require('../mgmt-api/agent_sessions_api'),
   require('../mgmt-api/agent_standing_api')
 ];
@@ -232,6 +233,19 @@ const RULES = [
   ['directory-person', 'update', caller('none', 'unreadable'), {},
    'STS-AGENT-0519'],
   // A host.
+  ['agent-platform', 'register', SECURITY, {}, 'Permit'],
+  ['agent-platform', 'register', ADMIN, {}, 'STS-AGENT-0611'],
+  ['agent-platform', 'suspend', OWNER, { relations: ['owner'] },
+   'STS-AGENT-0611'],
+  ['agent-platform', 'register', caller('security-administrator', 'agent'),
+   {}, 'STS-AGENT-0521'],
+  ['agent-platform', 'register', SECURITY, { aspect: 'answer-for-platform',
+    state: ['sponsor-person', 'sponsor-stands'] }, 'Permit'],
+  ['agent-platform', 'register', SECURITY, { aspect: 'answer-for-platform',
+    state: ['sponsor-none', 'sponsor-stands'] }, 'STS-AGENT-0610',
+   'platform-sponsor'],
+  ['agent-platform', 'resume', SECURITY, { aspect: 'answer-for-platform',
+    state: ['sponsor-person'] }, 'STS-AGENT-0610'],
   ['agent-host', 'create', ADMIN, {}, 'Permit'],
   ['agent-host', 'create', OPEN, {}, 'STS-AGENT-0246'],
   ['agent-host', 'delete', OPEN, {}, 'STS-AGENT-0247'],

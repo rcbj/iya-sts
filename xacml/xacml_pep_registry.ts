@@ -125,6 +125,7 @@ import errorCodes = require('../common/error_codes');
 import realms = require('../common/realms');
 import store = require('./xacml_store');
 import agentToolPolicy = require('./agent_tool_policy');
+import transactionTokenPolicy = require('./transaction_token_policy');
 // The managed settings' table and the reading of a PEP's report (#1760): a
 // library requiring only leaves, so it can neither move a route nor close
 // a cycle.
@@ -923,7 +924,8 @@ class PepRegistry {
                         'risk-response',
                       config.value('xacml.signalResponsePolicy') ||
                         'signal-response',
-                      agentToolPolicy.POLICY_NAME]
+                      agentToolPolicy.POLICY_NAME,
+                      transactionTokenPolicy.POLICY_NAME]
       .map(function (one) {
         return String(one).toLowerCase();
       });

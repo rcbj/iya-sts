@@ -60,6 +60,27 @@ class AgentDelegation {
 }
 
 /**
+ * An outside platform whose agent assertions this realm redeems. It says who is
+ * believed. It authorizes nothing by itself.
+ */
+class AgentPlatform {
+  /**
+   * Makes one from what holds it.
+   *
+   * @param held - the attributes or the record
+   * @param options - what it alone cannot say
+   * @returns the concept
+   */
+  static fromEntry(held: any, options?: any):
+      IyaDomain.AgentPlatform {
+    log.debug("Entering AgentPlatform.fromEntry().");
+    const made = DomainMap.fromEntry('AgentPlatform', held, options);
+    log.debug("Leaving AgentPlatform.fromEntry().");
+    return made;
+  }
+}
+
+/**
  * Something this service issues to or accepts from, in any protocol.
  */
 class Application {
@@ -970,6 +991,7 @@ class XacmlPolicyRepository {
 export = {
   Agent: Agent,
   AgentDelegation: AgentDelegation,
+  AgentPlatform: AgentPlatform,
   Application: Application,
   AttributePolicy: AttributePolicy,
   AttributeSource: AttributeSource,
