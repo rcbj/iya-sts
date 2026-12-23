@@ -54,7 +54,9 @@ use sts_crypto::jws::ClaimChecks;
 use sts_crypto::keys::KeyPolicy;
 use sts_oauth::dpop::{verify_proof, ProofRequest};
 use sts_oauth::jwt_access_token::JwtAccessTokens;
-use sts_oauth::mtls::{bound_thumbprint_of, check_binding};
+use sts_oauth::mtls::{
+    bound_thumbprint_of, certificate_thumbprint, check_binding,
+};
 use sts_oauth::sender_constraints::{access_token_refusal, Presented};
 
 use crate::request::{check_declared, check_headers, parse_query, Query};
@@ -495,6 +497,7 @@ impl AccountApi {
         htu: &str,
         base: &str,
         op: &str,
+        certificate: Option<&[u8]>,
     ) -> Result<AccountCaller, Out> {
         let s = &self.services;
         let realm_id = realm::current_id();
@@ -645,7 +648,7 @@ impl AccountApi {
                     .into(),
             ));
         }
-        if let Some(r) = check_binding(&claims, None, true, None) {
+        if let Some(r) = check_binding(&claims, certificate, true, None) {
             return Err(unauthorized(
                 codes::STS_ACCOUNT_0009,
                 "invalid_token",
@@ -709,9 +712,11 @@ impl AccountApi {
             bound_jkt: &bound_jkt,
             proof_ok,
             bound_thumbprint: &bound_thumbprint,
-            certificate: false,
-            certificate_matches: false,
-            mtls_available: false,
+            certificate: certificate.is_some(),
+            certificate_matches: !bound_thumbprint.is_empty()
+                && certificate.map(certificate_thumbprint).as_deref()
+                    == Some(bound_thumbprint.as_str()),
+            mtls_available: s.settings.value_of("global.https").as_bool(),
             client_bound:
                 sts_oauth::sender_constraints::dpop_bound_public_client(
                     &issued_to,
@@ -836,6 +841,7 @@ impl AccountApi {
             "expiresAt": caller.expires_at,
             "mode": self.services.mode.current(),
             "locale": self.ports.locale(headers, &caller.username),
+            "masking": crate::console::masking(&self.services),
             "version": { "version": v.version,
                          "buildInfo": crate::console::build_info(v) },
         })
@@ -1100,8 +1106,14 @@ async fn serve(
         .and_then(Json::as_array)
         .is_some_and(|s| !s.is_empty());
     let caller = if person {
-        match api.authenticate(&parts.method, &parts.headers, &htu, &base, &id)
-        {
+        match api.authenticate(
+            &parts.method,
+            &parts.headers,
+            &htu,
+            &base,
+            &id,
+            crate::router::certificate_of(&parts.extensions),
+        ) {
             Ok(c) => Some(c),
             Err(out) => return send(&parts.method, &trimmed, out),
         }

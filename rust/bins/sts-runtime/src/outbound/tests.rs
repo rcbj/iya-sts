@@ -13,7 +13,7 @@ use axum::response::IntoResponse;
 use serde_json::json;
 use sts_pki::listener::{bootstrap, ListenerCertificate, ListenerIdentity};
 use sts_tls::policy::{policy_for, ListenerKind};
-use sts_trust::outbound::policy::{Anchors, FEDERATION};
+use sts_trust::outbound::policy::{Anchors, FEDERATION, SSF};
 use tokio::net::TcpListener;
 
 use super::*;
@@ -247,6 +247,30 @@ async fn an_answer_is_bounded_in_size_and_in_time() {
         .await
         .unwrap_err();
     assert_eq!(refused.code, Some(codes::STS_HTTP_0036));
+}
+
+#[tokio::test]
+async fn a_family_is_stopped_by_its_own_switch_alone() {
+    let (port, _served, _tasks) = plain().await;
+    let url = format!("http://127.0.0.1:{port}/");
+    for (off, own) in [
+        ("federation.outbound", &FEDERATION),
+        ("ssf.pushDelivery", &SSF),
+    ] {
+        let (_stack, door) =
+            door(&[PLAIN, ("ssf.pushAllowHttp", "true"), (off, "false")]);
+        for family in [&FEDERATION, &SSF] {
+            let sent = door
+                .send(Ask {
+                    family,
+                    ..ask(&url)
+                })
+                .await;
+            let how = sent.err().map(|no| no.how);
+            let expected = (family.what == own.what).then_some(How::Off);
+            assert_eq!(how, expected, "{off} off, {}", family.what);
+        }
+    }
 }
 
 #[tokio::test]

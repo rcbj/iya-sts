@@ -16,6 +16,7 @@
 //! * [`ownership`] — `common/ownership.ts` (3cn);
 //! * [`group_claims`] — `common/group_claims.ts` (3d-ii): a group grants
 //!   nothing by being a group;
+//! * [`cascade`] — what the registers say of somebody gone or renamed;
 //! * [`people`] — `common/account_state.ts` (3at), `usersAction()`'s
 //!   create, disable and enable, and `groupsAction()`;
 //! * [`persona`] — `oid4vc/vc_claims.ts`'s invented person and
@@ -38,6 +39,7 @@
 
 pub mod app_permissions;
 pub mod applications;
+pub mod cascade;
 pub mod group_claims;
 pub mod js;
 pub mod operations;

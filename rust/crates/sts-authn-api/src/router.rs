@@ -321,7 +321,7 @@ impl SignInShells {
             };
             let id = value.get("mfa").and_then(Json::as_str).unwrap_or("");
             return match self.signin.step_problem(page, id) {
-                Err((code, why)) => oauth_error(&why, code),
+                Err((code, why)) => oauth_error(why.text(), code),
                 Ok(step) => {
                     let application = step["authn"]["application"]
                         .as_str()

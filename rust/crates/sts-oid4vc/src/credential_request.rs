@@ -10,6 +10,7 @@
 //! `credential_identifier` the token response granted, or by a
 //! configuration the token's scope or `authorization_details` names.
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use sts_core::errors::codes;
 use sts_oauth::js::{node_base64url, truthy};
@@ -20,9 +21,9 @@ use crate::configs::{
 use crate::data_integrity::{suite_for, unsupported_reason};
 use crate::js;
 use crate::offers::{key_of, random_id};
-use crate::ports::{Randomness, Settings};
+use crate::ports::{Claimed, OneTimeValues, Randomness, Settings};
 use crate::proofs::{HolderKeys, Proofs, VciRefusal};
-use crate::properties::{DAY_MS, STATUS_SIGNING_SKEW_MS};
+use crate::properties::{CLAIM_SKEW_MS, DAY_MS, STATUS_SIGNING_SKEW_MS};
 use crate::VcResult;
 
 type Outcome<T> = Result<T, VciRefusal>;
@@ -267,7 +268,8 @@ pub fn enc_values(settings: &dyn Settings, key: &str) -> Vec<&'static str> {
 }
 
 /// How the answer is encrypted. Only [`response_encryption`] makes one.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ResponseEncryption {
     pub jwk: Json,
     pub alg: String,
@@ -698,7 +700,8 @@ pub fn status_expiry_ms(
 
 /// A credential a wallet collects later. It holds the person's claims and
 /// their keys, and no token.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Deferred {
     pub config_id: String,
     pub claims: Json,
@@ -709,7 +712,9 @@ pub struct Deferred {
     pub sign_in_subject: String,
     pub signing_alg: String,
     pub encryption: Option<ResponseEncryption>,
+    #[serde(rename = "readyAt")]
     pub ready_at_ms: i64,
+    #[serde(rename = "expires")]
     pub expires_ms: i64,
 }
 
@@ -717,9 +722,7 @@ pub struct Deferred {
 pub trait DeferredStore: Send + Sync {
     fn put(&self, key: &str, record: Deferred);
     fn get(&self, key: &str) -> Option<Deferred>;
-    /// Removes one and answers it, in one step: of two that ask at once,
-    /// one is answered `None`.
-    fn take(&self, key: &str) -> Option<Deferred>;
+    fn remove(&self, key: &str);
 }
 
 /// What the deferred endpoint does with a `transaction_id`.
@@ -743,10 +746,14 @@ pub fn defer(
     Ok(id)
 }
 
-/// `POST /oid4vci/deferred_credential`'s rule.
+/// `POST /oid4vci/deferred_credential`'s rule. The CLAIM is what makes a
+/// credential one request's, on every node; only the request that won it
+/// takes the row out, because a loser that did would end first and undo the
+/// one still signing.
 #[tracing::instrument(level = "debug", skip_all)]
-pub fn collect(
+pub async fn collect(
     store: &dyn DeferredStore,
+    once: &dyn OneTimeValues,
     transaction_id: &str,
     now_ms: i64,
 ) -> Outcome<Collected> {
@@ -761,14 +768,20 @@ pub fn collect(
     let key = key_of(transaction_id)?;
     let record = store.get(&key).ok_or_else(unknown)?;
     if record.expires_ms < now_ms {
-        store.take(&key);
         return Err(unknown());
     }
     if now_ms < record.ready_at_ms {
         return Ok(Collected::Pending);
     }
-    let taken = store.take(&key).ok_or_else(unknown)?;
-    Ok(Collected::Ready(Box::new(taken)))
+    let ttl_ms = record.expires_ms - now_ms + CLAIM_SKEW_MS;
+    let scope = "oid4vci.deferred-transaction";
+    match once.claim(scope, transaction_id, ttl_ms).await {
+        Claimed::First => {
+            store.remove(&key);
+            Ok(Collected::Ready(Box::new(record)))
+        }
+        Claimed::Used | Claimed::Unavailable(_) => Err(unknown()),
+    }
 }
 
 /// `NOTIFICATION_EVENTS`.

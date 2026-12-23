@@ -236,3 +236,52 @@ fn a_back_link_is_written_by_the_group_and_by_nobody_else() {
     d.remove_entry(0, &staff, "test").unwrap();
     assert!(links(&d, "late").is_empty());
 }
+
+/// The repair sets each entry to what the groups and roles say, a page at a
+/// time, and on a realm's first run names each `memberOf` value an entry
+/// wrote for itself.
+#[test]
+fn a_repair_makes_the_links_what_the_groups_and_roles_say() {
+    let mut d = directory();
+    let dora = format!("uid=dora,ou=users,{BASE}");
+    let links = |d: &Directory, name: &str| -> Vec<String> {
+        d.get(0, &dora).unwrap().values(name).to_vec()
+    };
+    d.restore(
+        "default",
+        vec![
+            entry(BASE, "seed", &[("dc", &["example"])]),
+            entry(
+                &format!("cn=reader,ou=roles,{BASE}"),
+                "seed",
+                &[("cn", &["reader"]), ("rolememberuser", &["dora"])],
+            ),
+        ],
+    );
+    assert_eq!(d.links_to_upgrade("default"), Some(true));
+    assert_eq!(d.links_to_upgrade("nowhere"), None);
+    let walk = |d: &mut Directory, upgrade: bool| {
+        let (mut after, mut changed, mut dropped) = (None, 0, Vec::new());
+        loop {
+            let one = d.repair_links("default", after, 2, upgrade);
+            changed += one.changed;
+            dropped.extend(one.dropped);
+            after = one.next;
+            if after.is_none() {
+                return (changed, dropped);
+            }
+        }
+    };
+    let admins = format!("cn=ADMINS,ou=groups,{BASE}");
+    assert_eq!(walk(&mut d, true), (1, vec![(dora.clone(), admins)]));
+    d.links_upgraded("default");
+    assert_eq!(d.links_to_upgrade("default"), Some(false));
+    let staff = format!("cn=staff,ou=groups,{BASE}");
+    let both = format!("cn=both,ou=groups,{BASE}");
+    assert_eq!(links(&d, "memberof"), [staff, both]);
+    assert_eq!(
+        links(&d, "stsmemberofrole"),
+        [format!("cn=reader,ou=roles,{BASE}")]
+    );
+    assert_eq!(walk(&mut d, false), (0, Vec::new()));
+}

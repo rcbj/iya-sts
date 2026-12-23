@@ -107,7 +107,27 @@ pub const DECLARED: &[Declared] = &[
         what: "The key a Device Bound Session Credentials challenge and \
                bound cookie are MACed with (authn/device_bound_sessions.ts).",
     },
+    Declared {
+        name: "registration-client",
+        bytes: 32,
+        env: "STS_REGISTRATION_CLIENT_SECRET",
+        what: "The key a native self-registration slot's client address is \
+               MACed with (authn/registration_signups.ts).",
+    },
+    // Last: the value it is seeded from has been read when it is offered.
+    Declared {
+        name: BOOTSTRAP_NAME,
+        bytes: 32,
+        env: "STS_BOOTSTRAP_NAME_SECRET",
+        what: "The key the generated bootstrap administrator's username is \
+               derived with in product mode (common/bootstrap_name.ts).",
+    },
 ];
+
+/// The secret the generated bootstrap administrator's name is derived with
+/// (#2220): an identifier, never rotated, and first offered as the value the
+/// `csrf` secret holds, which that name was derived with before.
+pub const BOOTSTRAP_NAME: &str = "bootstrap-name";
 
 /// The label a shared secret is sealed under (`'cluster-secret'`).
 pub const SEAL_LABEL: &str = "cluster-secret";
@@ -147,6 +167,21 @@ fn base64_std(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
+/// The value in force of a stored secret: Node rotates some of them (#2220)
+/// and then stores an envelope, `{ "v": 2, "current": … }`, where the bare
+/// value was.
+fn current_of(stored: String) -> String {
+    let envelope: Option<Json> = stored
+        .starts_with('{')
+        .then(|| serde_json::from_str(&stored).ok())
+        .flatten();
+    envelope
+        .filter(|e| e["v"] == 2)
+        .and_then(|e| e["current"].as_str().map(str::to_string))
+        .filter(|current| !current.is_empty())
+        .unwrap_or(stored)
+}
+
 impl ClusterSecrets {
     /// A register reading the environment through `env`.
     #[tracing::instrument(level = "debug", skip_all)]
@@ -170,6 +205,12 @@ impl ClusterSecrets {
     /// `processValue(name)`: the environment's, or random bytes made for
     /// this process (and remembered as made here).
     fn process_value(&self, declared: &'static Declared) -> Held {
+        let fresh = || {
+            base64_std(
+                &sts_crypto::random::random_bytes(declared.bytes)
+                    .unwrap_or_default(),
+            )
+        };
         let held = match self.env_value(declared) {
             Some(text) => Held {
                 text,
@@ -181,10 +222,11 @@ impl ClusterSecrets {
                     .unwrap_or_else(PoisonError::into_inner)
                     .insert(declared.name);
                 Held {
-                    text: base64_std(
-                        &sts_crypto::random::random_bytes(declared.bytes)
-                            .unwrap_or_default(),
-                    ),
+                    text: if declared.name == BOOTSTRAP_NAME {
+                        self.text("csrf").unwrap_or_else(|_| fresh())
+                    } else {
+                        fresh()
+                    },
                     source: "process",
                 }
             }
@@ -243,7 +285,21 @@ impl ClusterSecrets {
         })
     }
 
-    fn seed_process_values(&self) {
+    /// Without a store to agree on them, each value is this process's own.
+    /// The bootstrap administrator's name is the exception where a
+    /// key-encryption key outlives the process (`ldif`): made anew at every
+    /// start it seeded another administrator at every start.
+    fn seed_process_values(&self, keys: &DataKeys) {
+        let named = Self::declared(BOOTSTRAP_NAME)
+            .filter(|d| self.env_value(d).is_none())
+            .and_then(|_| keys.keyed_digest(BOOTSTRAP_NAME, ""));
+        if let Some(text) = named {
+            let source = "process";
+            self.values
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(BOOTSTRAP_NAME, Held { text, source });
+        }
         for declared in DECLARED {
             let has = self
                 .values
@@ -272,7 +328,7 @@ impl ClusterSecrets {
         active_active: bool,
     ) -> Result<Json, String> {
         let Some(driver) = driver.filter(|d| d.shares_secrets()) else {
-            self.seed_process_values();
+            self.seed_process_values(keys);
             self.mark_started();
             return Ok(json!({ "shared": false }));
         };
@@ -288,7 +344,7 @@ impl ClusterSecrets {
                     tag(codes::STS_CLUSTER_0017)
                 ));
             }
-            self.seed_process_values();
+            self.seed_process_values(keys);
             self.mark_started();
             return Ok(json!({ "shared": false }));
         }
@@ -308,10 +364,14 @@ impl ClusterSecrets {
         for name in &names {
             let declared =
                 ClusterSecrets::declared(name).ok_or("undeclared")?;
-            let offer = base64_std(
-                &sts_crypto::random::random_bytes(declared.bytes)
-                    .map_err(|e| e.to_string())?,
-            );
+            let offer = if declared.name == BOOTSTRAP_NAME {
+                self.text("csrf")?
+            } else {
+                base64_std(
+                    &sts_crypto::random::random_bytes(declared.bytes)
+                        .map_err(|e| e.to_string())?,
+                )
+            };
             // Sealed under the DEFAULT realm's DEK: Node's `start()` runs
             // with no realm entered.
             let Some(sealed) = keys.seal(&offer, SEAL_LABEL, "") else {
@@ -370,7 +430,7 @@ impl ClusterSecrets {
                 .insert(
                     declared.name,
                     Held {
-                        text: opened,
+                        text: current_of(opened),
                         source: "store",
                     },
                 );
@@ -415,6 +475,37 @@ mod tests {
         let described = secrets.describe();
         assert_eq!(described["secrets"][0]["source"], "environment");
         assert_eq!(described["secrets"][3]["source"], "process");
+    }
+
+    /// Node's `envelopeOf()`.
+    #[test]
+    fn a_rotated_secret_is_its_current_value() {
+        let of = |text: &str| current_of(text.to_string());
+        assert_eq!(of(r#"{"v":2,"current":"new","previous":"old"}"#), "new");
+        for bare in ["YmFyZQ==", "{", r#"{"v":1,"current":"x"}"#] {
+            assert_eq!(of(bare), bare);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_bootstrap_name_outlives_a_process_with_no_store() {
+        let start = |kek: [u8; 32]| async move {
+            use base64::Engine as _;
+            let kek = base64::engine::general_purpose::STANDARD.encode(kek);
+            let keys = DataKeys::ephemeral(&kek).unwrap();
+            let secrets = ClusterSecrets::with_env(Arc::new(|_: &str| None));
+            secrets.start(None, &keys, false).await.unwrap();
+            let of = |name: &str| secrets.text(name).unwrap();
+            (of(BOOTSTRAP_NAME), of("csrf"))
+        };
+        let (first, second) = (start([7; 32]).await, start([7; 32]).await);
+        assert_eq!(first.0, second.0);
+        assert_ne!(first.1, second.1);
+        assert_ne!(first.0, start([8; 32]).await.0);
+        // With no key-encryption key, what the CSRF key holds, as in Node.
+        let secrets = ClusterSecrets::with_env(Arc::new(|_: &str| None));
+        secrets.start(None, &DataKeys::none(), false).await.unwrap();
+        assert_eq!(secrets.text(BOOTSTRAP_NAME), secrets.text("csrf"));
     }
 
     #[tokio::test]

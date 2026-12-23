@@ -40,6 +40,9 @@ pub type At = (String, String);
 /// directory's own, shared.
 type Row = Option<Arc<StoredEntry>>;
 
+/// What an operation put into the copy and took back.
+type Undone = (Operation, Vec<At>);
+
 type Bases = HashMap<At, Arc<StoredEntry>>;
 
 /// Whose rows the tree shows over the committed ones, and which they are.
@@ -99,7 +102,7 @@ pub struct OwnRows {
     layered: Mutex<Layered>,
     /// What an operation wrote before a part of it was rolled back, to be
     /// put back at its next refill.
-    undone: Arc<Mutex<Vec<(Operation, Vec<At>)>>>,
+    undone: Arc<Mutex<Vec<Undone>>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {

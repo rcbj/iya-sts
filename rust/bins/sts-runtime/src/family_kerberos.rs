@@ -788,15 +788,19 @@ impl Wake for Woken {
 /// Runs a future to its end on the crypto pool, one job each time it can go
 /// on: a pool thread computes and is given back whenever the future waits.
 #[tracing::instrument(level = "debug", skip_all)]
-async fn on_pool<T: Send + 'static>(
+pub(crate) async fn on_pool<T: Send + 'static>(
     pool: &CryptoPool,
     work: impl Future<Output = T> + Send + 'static,
 ) -> Result<T, String> {
     let woken = Arc::new(Woken(tokio::sync::Notify::new()));
     let mut work = Box::pin(work);
+    let runtime = tokio::runtime::Handle::current();
     loop {
         let waker = Waker::from(woken.clone());
+        let runtime = runtime.clone();
         let turn = pool.run(move || {
+            // What it waits for may be a timer.
+            let _entered = runtime.enter();
             let state =
                 work.as_mut().poll(&mut TaskContext::from_waker(&waker));
             (work, state)

@@ -57,6 +57,12 @@ pub trait Family: Send + Sync {
         Vec::new()
     }
 
+    /// Whether an operation of `/admin-api/<name>` is this family's: Shared
+    /// Signals answers its two profiles' and the inbox's.
+    fn administers(&self, name: &str) -> bool {
+        self.name() == name
+    }
+
     /// The certificate authority has started, and with it what a family
     /// that issues or that has a socket of its own is built over.
     fn opened(&self, services: &Opened) {
@@ -84,6 +90,8 @@ pub struct Opened {
     pub pki: Arc<sts_pki::authority::Authority>,
     pub barrier: Arc<sts_cluster::coordination::ReadBarrier>,
     pub gate: Arc<sts_cluster::coordination::CommitGate>,
+    /// An operation of such a socket is a unit of work it opens itself.
+    pub units: Arc<sts_core::unit::Units>,
     pub load: Arc<sts_cluster::scheduler::RuntimeLoad>,
 }
 
@@ -93,9 +101,12 @@ pub struct FamilyDeps {
     pub mode: Arc<Mode>,
     pub registry: Arc<RealmRegistry>,
     pub lifecycle: Arc<RealmLifecycle>,
-    /// What a family declares its own stores on. SCIM has none.
+    /// What a family declares its own stores on.
     pub handles: Arc<StoreHandles>,
     pub persistence: Arc<Persistence>,
+    /// The units of work, for an operation that is no request's: one item
+    /// of a job.
+    pub units: Arc<sts_core::unit::Units>,
     pub live: Arc<MemoryDirectory>,
     pub threads: crate::threads::Threads,
     pub http: Arc<sts_http::HttpLayer>,
@@ -114,6 +125,8 @@ pub struct FamilyDeps {
     /// The identity register an authentication is recorded in.
     pub records: Arc<dyn sts_authn::ports::Records>,
     pub logout: Arc<sts_logout::Logout>,
+    /// `ssf_receivers.announcements`, which the management API declares.
+    pub announcements: sts_core::realm_store::RealmMap<serde_json::Value>,
     /// The management API's one-at-a-time lock ([`Door::act`]).
     pub serial: Arc<tokio::sync::Mutex<()>>,
     pub caches: Arc<sts_cache::CacheRegistry>,
@@ -262,6 +275,39 @@ impl Names {
     }
 }
 
+/// `DescriptionPages.wantsJson()`: JSON is asked for, and HTML is not asked
+/// for as much.
+// A hot path, a header read: no span.
+pub(crate) fn prefers_json(accept: &str) -> bool {
+    let weight = |wanted: &str| {
+        let family = wanted.split('/').next().unwrap_or("");
+        accept
+            .split(',')
+            .filter_map(|one| {
+                let mut parts = one.split(';').map(str::trim);
+                let name = parts.next()?.to_lowercase();
+                let rank = if name == wanted {
+                    3
+                } else if name == format!("{family}/*") {
+                    2
+                } else if name == "*/*" {
+                    1
+                } else {
+                    return None;
+                };
+                let q = parts
+                    .find_map(|p| p.strip_prefix("q="))
+                    .and_then(|q| q.parse::<f64>().ok())
+                    .unwrap_or(1.0);
+                Some((rank, q))
+            })
+            .max_by_key(|(rank, _)| *rank)
+            .map_or(0.0, |(_, q)| q)
+    };
+    let json = weight("application/json");
+    json > 0.0 && json > weight("text/html")
+}
+
 /// What the families share: their registers over their own copy of the
 /// directory, and the access policy.
 pub struct Shared {
@@ -366,7 +412,10 @@ pub fn declare(deps: FamilyDeps) -> Result<Families, String> {
     let shared = Shared::new(deps);
     Ok(Families(vec![
         crate::family_scim::Scim::family(shared.clone()),
-        crate::family_kerberos::KerberosFamily::declare(shared)?,
+        crate::family_ssf::Ssf::family(shared.clone()),
+        crate::family_spiffe::Spiffe::new(shared.clone()),
+        crate::family_kerberos::KerberosFamily::declare(shared.clone())?,
+        crate::family_oid4vc::Vc::family(shared),
     ]))
 }
 
@@ -407,7 +456,7 @@ impl Families {
     pub fn admin(&self, asked: &Asked<'_>) -> Option<Answered> {
         self.0
             .iter()
-            .find(|f| f.name() == asked.family)
+            .find(|f| f.administers(asked.family))
             .and_then(|f| f.admin(asked))
     }
 }

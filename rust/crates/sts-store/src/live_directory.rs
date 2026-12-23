@@ -386,8 +386,8 @@ impl MemoryDirectory {
                 let over = w.over(rows.get(&key).cloned());
                 if over.wrote {
                     match &over.held {
-                        Some(e) => rows.insert(key.clone(), e.clone()),
-                        None => rows.shift_remove(&key),
+                        Some(e) => rows.insert(&key, e.clone()),
+                        None => rows.remove(&key),
                     };
                     self.log.wrote(realm, &key);
                 }

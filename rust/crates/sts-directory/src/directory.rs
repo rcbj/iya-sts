@@ -33,7 +33,7 @@
 //! (SSF, RISC, the identity register, mail verification), which goes to the
 //! [`DirectoryObserver`] as a [`DirectoryNotice`] instead.
 
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use sts_core::errors::{codes, ErrorCode};
 use sts_ldap::filter::Filter;
@@ -52,17 +52,17 @@ use crate::ports::{
     Clock, CryptoUuids, DefaultPersonRules, DirectoryAuthority,
     DirectoryJournal, DirectoryMode, DirectoryNotice, DirectoryObserver,
     DirectorySettings, FixedMode, FixedSettings, NoAuthority, NoJournal,
-    NoObserver, NoRegisters, PersonRules, RegisterCascade, SystemClock,
-    UuidSource,
+    NoObserver, Owed, PersonRules, SystemClock, Told, UuidSource,
 };
 use crate::protected::ProtectedFields;
 use crate::read_policy::{
     self, AttributeRule, EntryFacts, EntryKind, Reader, ReaderKind,
 };
+use crate::shared::SharedDirectory;
 use crate::uuid::backfilled_entry_uuid;
 
 mod back_links;
-pub use back_links::{GROUP_LINK, ROLE_LINK, VERSION_ATTRIBUTE};
+pub use back_links::{LinksRepaired, GROUP_LINK, ROLE_LINK, VERSION_ATTRIBUTE};
 
 /// The default realm's id.
 pub const DEFAULT_REALM: &str = "default";
@@ -122,7 +122,7 @@ const GROUP_CLASSES: &[&str] = &[
 ];
 
 /// `MEMBER_ATTRIBUTES`: what each one's values ARE.
-const MEMBER_ATTRIBUTES: &[(&str, bool)] = &[
+pub(crate) const MEMBER_ATTRIBUTES: &[(&str, bool)] = &[
     ("member", false),
     ("uniquemember", false),
     ("memberuid", true),
@@ -344,13 +344,16 @@ pub struct Directory {
     realms: Vec<RealmTree>,
     mode: Arc<dyn DirectoryMode>,
     realm_modes: Vec<(String, Arc<dyn DirectoryMode>)>,
-    settings: Arc<dyn DirectorySettings>,
+    pub(crate) settings: Arc<dyn DirectorySettings>,
     clock: Arc<dyn Clock>,
     uuids: Arc<dyn UuidSource>,
     journal: Arc<dyn DirectoryJournal>,
     authority: Arc<dyn DirectoryAuthority>,
     rules: Arc<dyn PersonRules>,
-    registers: Arc<dyn RegisterCascade>,
+    /// What the registers must hear, kept until [`Directory::act`] lets
+    /// the directory go; `None` where nobody listens.
+    told: Option<Vec<Told>>,
+    acting: bool,
     observer: Arc<dyn DirectoryObserver>,
     sasl_external: bool,
 }
@@ -535,7 +538,8 @@ impl Directory {
             journal: Arc::new(NoJournal),
             authority: Arc::new(NoAuthority),
             rules: Arc::new(DefaultPersonRules),
-            registers: Arc::new(NoRegisters),
+            told: None,
+            acting: false,
             observer: Arc::new(NoObserver),
             sasl_external: false,
         }
@@ -619,14 +623,43 @@ impl Directory {
         self
     }
 
-    /// The registers a delete or a rename reaches.
+    /// A directory whose deletes and renames reach the role and application
+    /// registers: it is written through [`Directory::act`] from here on.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub fn with_registers(
-        mut self,
-        registers: Arc<dyn RegisterCascade>,
-    ) -> Self {
-        self.registers = registers;
+    pub fn telling_registers(mut self) -> Self {
+        self.told = Some(Vec::new());
         self
+    }
+
+    /// Works on a shared directory, and answers what the work said to the
+    /// registers. They read the same directory, so they can be told only
+    /// once it is let go, and here it is: [`Owed`] has no other maker.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn act<R>(
+        shared: &SharedDirectory,
+        work: impl FnOnce(&mut Directory) -> R,
+    ) -> (R, Owed) {
+        let mut tree = shared.lock().unwrap_or_else(PoisonError::into_inner);
+        tree.acting = true;
+        let out = work(&mut tree);
+        tree.acting = false;
+        let told = tree.told.as_mut().map(std::mem::take);
+        drop(tree);
+        (out, Owed(told.unwrap_or_default()))
+    }
+
+    // A hot path (once per entry of a batch delete), so it carries no span.
+    fn tell(&mut self, told: Told) {
+        let Some(kept) = self.told.as_mut() else {
+            return;
+        };
+        // What is told outside an act would wait for somebody else's.
+        debug_assert!(
+            self.acting,
+            "a directory that tells the registers is written in \
+             Directory::act: {told:?}"
+        );
+        kept.push(told);
     }
 
     /// Where the notices go.
@@ -695,7 +728,7 @@ impl Directory {
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn forget(&mut self, realm: &str, dn: &str) {
         if let Some(tree) = self.realms.iter_mut().find(|t| t.id == realm) {
-            tree.entries.shift_remove(&normalize_dn(Some(dn)));
+            tree.entries.remove(&normalize_dn(Some(dn)));
         }
     }
 
@@ -818,17 +851,58 @@ impl Directory {
         self.realms.get(r)?.entries.get(&normalize_dn(Some(dn)))
     }
 
-    fn has_children(&self, r: usize, dn: &str) -> bool {
+    // A HOT PATH: asked once per entry of a batch delete, so no span.
+    /// `hasChildren()`: whether anything is beneath an entry, which a
+    /// delete refuses (STS-LDAP-0014).
+    pub fn has_children(&self, r: usize, dn: &str) -> bool {
         let key = normalize_dn(Some(dn));
-        let suffix = format!(",{key}");
-        self.realms[r]
-            .entries
-            .keys()
-            .any(|k| *k != key && k.ends_with(&suffix))
+        self.realms
+            .get(r)
+            .is_some_and(|t| t.entries.has_beneath(&key))
     }
 
     fn total_entries(&self) -> usize {
         self.realms.iter().map(|r| r.entries.len()).sum()
+    }
+
+    // A HOT PATH: asked by every create, so no span.
+    /// `directoryIsFull()`: the maximum, over every realm's entries
+    /// together, where this directory holds it (`ldap.maxEntries`).
+    pub fn full(&self) -> Option<i64> {
+        let max = self.settings.max_entries();
+        (self.total_entries() as i64 >= max).then_some(max)
+    }
+
+    // A HOT PATH: a register's listing, asked by every role decision, so no
+    // span.
+    /// The entries of one container (`roles`, `applications`), at any depth,
+    /// the container itself left out, in the store's order. People and
+    /// groups are not listed so: a realm may hold any number of either.
+    pub fn in_container(&self, r: usize, ou: &str) -> Vec<&Entry> {
+        let Some(tree) = self.realms.get(r) else {
+            return Vec::new();
+        };
+        let key = normalize_dn(Some(&self.container(r, &format!("ou={ou}"))));
+        tree.entries
+            .holding(Field::Container, &key)
+            .into_iter()
+            .map(|(_, e)| e)
+            .collect()
+    }
+
+    // A HOT PATH: asked by every write of a person's links, so no span.
+    /// The people whose `federationLink` holds this exact value, in the
+    /// store's order (`FederationLinks.holders()`).
+    pub fn people_linked(&self, r: usize, link: &str) -> Vec<&Entry> {
+        let Some(tree) = self.realms.get(r) else {
+            return Vec::new();
+        };
+        tree.entries
+            .holding(Field::FederationLink, link)
+            .into_iter()
+            .map(|(_, e)| e)
+            .filter(|e| self.is_person_dn(r, &e.dn))
+            .collect()
     }
 
     // A HOT PATH: asked by every handler and every rule, so no span.
@@ -1024,16 +1098,30 @@ impl Directory {
         }
     }
 
-    fn is_bootstrap_administrator(&self, r: usize, entry: &Entry) -> bool {
+    // A HOT PATH: asked once per entry of a batch delete, so no span.
+    /// `isBootstrapAdministratorEntry()`: the realm's bootstrap
+    /// administrator — by name in the default realm, and in any other only
+    /// where the seeding marked the entry. The name is the configured one,
+    /// or the one product mode makes where that is a default (#1447,
+    /// `admin-` and sixteen hexadecimal digits), which only the seeding's
+    /// mark tells from a person of such a name.
+    pub fn is_bootstrap_administrator(&self, r: usize, entry: &Entry) -> bool {
         let wanted = self.settings.bootstrap_username().trim().to_lowercase();
         let flagged = entry
             .values("stsbootstrapadministrator")
             .iter()
             .any(|v| v.to_uppercase() == "TRUE");
-        !wanted.is_empty()
-            && (r == 0 || flagged)
-            && self.is_person_dn(r, &entry.dn)
-            && Self::username_of_dn(&entry.dn).to_lowercase() == wanted
+        if !(r == 0 || flagged) || !self.is_person_dn(r, &entry.dn) {
+            return false;
+        }
+        let name = Self::username_of_dn(&entry.dn).to_lowercase();
+        let made = || {
+            name.strip_prefix("admin-").is_some_and(|digest| {
+                digest.len() == 16
+                    && digest.bytes().all(|b| b.is_ascii_hexdigit())
+            })
+        };
+        (!wanted.is_empty() && name == wanted) || (flagged && made())
     }
 
     fn is_service_account(attributes: &Attributes) -> bool {
@@ -1168,6 +1256,12 @@ impl Directory {
                 Some(refused.code),
             ));
         }
+        // THE LAST SECURITY ADMINISTRATOR (#3072), for every writer.
+        if let Some(refused) = previous.as_ref().and_then(|p| {
+            self.roster_refusal(r, dn, &p.attributes, &stored.attributes)
+        }) {
+            return Err(refused.error());
+        }
         self.realms[r].entries.insert(key.clone(), stored.clone());
         self.touched(r, &key);
         self.follow_write(
@@ -1217,7 +1311,7 @@ impl Directory {
         via: &str,
     ) -> Option<Entry> {
         let key = normalize_dn(Some(dn));
-        let removed = self.realms.get_mut(r)?.entries.shift_remove(&key)?;
+        let removed = self.realms.get_mut(r)?.entries.remove(&key)?;
         self.touched(r, &key);
         self.follow_removal(r, &removed);
         self.observer.notice(DirectoryNotice::Removed {
@@ -1708,9 +1802,10 @@ their own doors"
         ))
     }
 
-    // `membersNamingNothing()`: the member values a group write ADDS that
-    // name no stored entry.
-    fn members_naming_nothing(
+    /// `membersNamingNothing()`: the member values a group write ADDS that
+    /// name no stored entry, as they were written.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn members_naming_nothing(
         &self,
         r: usize,
         before: Option<&Attributes>,
@@ -2431,8 +2526,7 @@ account",
                 &dn,
             ));
         }
-        let max = self.settings.max_entries();
-        if self.total_entries() as i64 >= max {
+        if let Some(max) = self.full() {
             return Err(self.refuse(
                 Some(codes::STS_LDAP_0007),
                 format!("an add of {dn} was refused because the directory holds its maximum of {max} entries"),
@@ -2698,6 +2792,18 @@ account",
         ) {
             return Err(e);
         }
+        // THE LAST SECURITY ADMINISTRATOR (#3072). STS-ADMIN-1136 is the
+        // caller's to claim (`roster_refusal()` says what) and ask again.
+        if let Some(refused) =
+            self.roster_refusal(r, &stored.dn, &stored.attributes, &working)
+        {
+            return Err(self.refuse(
+                Some(refused.code),
+                format!("a modify of {dn} was refused: {}", refused.sentence),
+                refused.error(),
+                &dn,
+            ));
+        }
         if self.is_person_dn(r, &stored.dn) {
             let mut pairs: Vec<(String, Vec<String>)> = working
                 .iter()
@@ -2872,11 +2978,34 @@ administrator, which cannot be deleted",
             ));
         }
         let person = self.is_person_dn(r, &stored.dn);
+        // THE LAST SECURITY ADMINISTRATOR (#3072): the roster group
+        // deleted, or the last person it names.
+        let last = if person {
+            self.roster_person_refusal(r, &stored.dn)
+        } else {
+            self.roster_refusal(
+                r,
+                &stored.dn,
+                &stored.attributes,
+                &Attributes::new(),
+            )
+        };
+        if let Some(refused) = last {
+            return Err(self.refuse(
+                Some(codes::STS_ADMIN_1135),
+                format!(
+                    "a delete of {dn} would have removed the last Security \
+Administrator of the realm"
+                ),
+                refused.error(),
+                &dn,
+            ));
+        }
         let group = !self
             .group_rule(r, &stored.dn, &stored.attributes)
             .is_empty();
         let key = normalize_dn(Some(&stored.dn));
-        self.realms[r].entries.shift_remove(&key);
+        self.realms[r].entries.remove(&key);
         self.touched(r, &key);
         if !person {
             self.follow_removal(r, &stored);
@@ -2888,13 +3017,19 @@ administrator, which cannot be deleted",
         if person {
             // `removePersonEntry()`.
             self.forget_group_memberships(r, &stored.dn, "an LDAP delete");
-            self.registers
-                .forget_member("users", &Self::username_of_dn(&stored.dn));
+            self.tell(Told::Gone {
+                realm: self.realms[r].id.clone(),
+                kind: "users",
+                name: Self::username_of_dn(&stored.dn),
+            });
             self.rewrite_owner_references(r, &stored.dn, "", "an LDAP delete");
         } else {
             if group {
-                self.registers
-                    .forget_member("groups", stored.first("cn").unwrap_or(""));
+                self.tell(Told::Gone {
+                    realm: self.realms[r].id.clone(),
+                    kind: "groups",
+                    name: stored.first("cn").unwrap_or("").to_string(),
+                });
                 self.rewrite_owner_references(
                     r,
                     &stored.dn,
@@ -3022,7 +3157,7 @@ administrator, and a rename would delete that account under another name",
         };
         let group_cn_before = stored.first("cn").unwrap_or("").to_string();
         let old_key = normalize_dn(Some(&stored.dn));
-        self.realms[r].entries.shift_remove(&old_key);
+        self.realms[r].entries.remove(&old_key);
         let mut moved = stored.clone();
         moved.dn = target.clone();
         if delete_old_rdn {
@@ -3078,16 +3213,21 @@ administrator, and a rename would delete that account under another name",
         };
         self.move_group_memberships(r, &dn, &target, &name_before, &name_after);
         if person && !name_before.is_empty() {
-            self.registers
-                .rename_member("users", &name_before, &name_after);
+            self.tell(Told::Renamed {
+                realm: self.realms[r].id.clone(),
+                kind: "users",
+                old: name_before,
+                new: name_after,
+            });
         } else if !self.group_rule(r, &moved.dn, &moved.attributes).is_empty()
             && !group_cn_before.is_empty()
         {
-            self.registers.rename_member(
-                "groups",
-                &group_cn_before,
-                moved.first("cn").unwrap_or(""),
-            );
+            self.tell(Told::Renamed {
+                realm: self.realms[r].id.clone(),
+                kind: "groups",
+                old: group_cn_before,
+                new: moved.first("cn").unwrap_or("").to_string(),
+            });
         }
         if person
             || !self.group_rule(r, &moved.dn, &moved.attributes).is_empty()
@@ -3286,8 +3426,12 @@ administrator, and a rename would delete that account under another name",
         } else {
             server
         };
-        let entries: Vec<Entry> =
-            self.realms[r].entries.values().cloned().collect();
+        // The base alone where the base is all that is asked for.
+        let entries: Vec<Entry> = if *scope == 0 {
+            base_entry.into_iter().collect()
+        } else {
+            self.realms[r].entries.values().cloned().collect()
+        };
         for stored in &entries {
             if !is_under(Some(&stored.dn), Some(&base)) {
                 continue;
@@ -3361,7 +3505,7 @@ for less with a filter, or raise ldap.sizeLimit"
         let mut found = tree.entries.holding(Field::Member, key);
         if let Some(rdn) = key.strip_suffix(&under_users) {
             found.extend(tree.entries.holding(Field::MemberUid, rdn));
-            found.sort_by_key(|(k, _)| tree.entries.get_index_of(*k));
+            found.sort_by_key(|(k, _)| tree.entries.place(k));
             found.dedup_by_key(|(k, _)| *k);
         }
         found
@@ -3656,10 +3800,13 @@ for less with a filter, or raise ldap.sizeLimit"
         changed
     }
 
-    // `rewriteOwnerReferences()`: a deleted (`to` empty) or renamed owner
-    // taken off or moved on every group's and service account's owner
-    // list; the roles' and applications' are their registers'.
-    fn rewrite_owner_references(
+    /// `rewriteOwnerReferences()`: a deleted (`to` empty) or renamed owner
+    /// taken off or moved on every group's and service account's owner
+    /// list; the roles' and applications' are their registers'. Answers how
+    /// many were written. For a door that removes an entry itself: a delete
+    /// or a rename through [`Directory::perform`] has done it.
+    #[tracing::instrument(level = "debug", skip(self))]
+    pub fn rewrite_owner_references(
         &mut self,
         r: usize,
         old_dn: &str,
@@ -3673,7 +3820,12 @@ for less with a filter, or raise ldap.sizeLimit"
         if key.is_empty() || key == normalize_dn(Some(&to)) {
             return 0;
         }
-        self.registers.rewrite_owner(old_dn, &to);
+        self.tell(Told::Owner {
+            realm: self.realms[r].id.clone(),
+            old: old_dn.to_string(),
+            to: to.clone(),
+            origin: origin.to_string(),
+        });
         let names = |values: &[String]| {
             values.iter().any(|v| normalize_dn(Some(v)) == key)
         };
@@ -3699,7 +3851,9 @@ for less with a filter, or raise ldap.sizeLimit"
         let devices = self.devices_dn(r);
         let naming: Vec<Entry> = self.realms[r]
             .entries
-            .values()
+            .holding(Field::Owner, &key)
+            .into_iter()
+            .map(|(_, e)| e)
             .filter(|e| {
                 OWNER_REFERENCE_ATTRIBUTES
                     .iter()

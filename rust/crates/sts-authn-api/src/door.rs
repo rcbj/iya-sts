@@ -34,6 +34,7 @@ use axum::response::Response;
 use serde_json::{json, Map, Value as Json};
 use sts_authn::ports::Request;
 use sts_core::errors::{codes, ErrorCode};
+use sts_core::sentence::Sentence;
 
 use crate::body;
 use crate::flow::{Answer, Call, Fields, Outcome, SignIn, LOGIN_PATH};
@@ -85,6 +86,9 @@ pub struct AuthnApi {
     pub signin: Arc<SignIn>,
     /// The `csrf` secret's text, as `clusterSecrets.get('csrf')` reads it.
     pub csrf_secret: String,
+    /// The one every node of the store agrees on, once it is open: a form
+    /// one node drew is posted to another.
+    pub shared_csrf: std::sync::OnceLock<String>,
     /// The build's version, for the document.
     pub version: String,
     /// `global.https`, for the step cookie.
@@ -181,13 +185,12 @@ impl Sent {
 
 /// `refuse(res, status, why)`: a refusal of the request itself, in the
 /// vocabulary every refusal at these doors uses.
-fn refuse(status: u16, why: &str, code: ErrorCode) -> Answer {
-    Answer::json(
-        status,
-        json!({ "ok": false, "errors": [why], "error": "invalid_request",
-                "error_description": why }),
-    )
-    .marked(code)
+fn refuse(status: u16, why: impl Into<Sentence>, code: ErrorCode) -> Answer {
+    let why = why.into();
+    let mut body = json!({ "ok": false, "errors": [], "error":
+        "invalid_request", "error_description": why.text() });
+    Sentence::put(&[why], &mut body);
+    Answer::json(status, body).marked(code)
 }
 
 /// The id's schema (`SignInId`, #1579).
@@ -206,6 +209,15 @@ fn id_fits(id: &str) -> bool {
 }
 
 impl AuthnApi {
+    /// The `csrf` secret every node of the store agrees on
+    /// (`cluster/cluster_secrets.ts`), once the store is open.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub fn share_csrf(&self, secret: &str) {
+        if self.shared_csrf.set(secret.to_string()).is_err() {
+            tracing::debug!("authn: the csrf secret was already shared.");
+        }
+    }
+
     /// Fills the sign-out's page operations (once; a second fill is
     /// ignored and logged).
     #[tracing::instrument(level = "debug", skip_all)]
@@ -366,7 +378,10 @@ impl AuthnApi {
     #[tracing::instrument(level = "trace", skip_all)]
     pub fn token_for(&self, id: &str) -> String {
         match sts_crypto::raw_sig::hmac_sha256(
-            self.csrf_secret.as_bytes(),
+            self.shared_csrf
+                .get()
+                .unwrap_or(&self.csrf_secret)
+                .as_bytes(),
             id.as_bytes(),
         ) {
             Ok(mac) => sts_crypto::b64::encode(&mac),
@@ -407,14 +422,12 @@ impl AuthnApi {
         if origin.is_empty() || !arrived.own_origins.contains(&origin) {
             return Err(refuse(
                 403,
-                &format!(
-                    "This operation is sent by a page of this service: the \
-                     request carried {}.",
-                    if origin.is_empty() {
-                        "no Origin"
-                    } else {
-                        "another origin"
-                    }
+                Sentence::say(
+                    "refusals.authn.apiOrigin",
+                    &[(
+                        "origin",
+                        if origin.is_empty() { "none" } else { "other" }.into(),
+                    )],
                 ),
                 codes::STS_AUTHN_0326,
             ));
@@ -447,9 +460,12 @@ impl AuthnApi {
                 if expected.is_empty() {
                     "This browser holds no session for this sign-in. Load the \
                      sign-in page again."
+                        .into()
                 } else {
-                    "The x-csrf-token header is missing or is not this \
-                     browser's. Load the sign-in page again."
+                    Sentence::say(
+                        "refusals.authn.apiCsrf",
+                        &[("header", CSRF_HEADER.into())],
+                    )
                 },
                 codes::STS_AUTHN_0327,
             ));
@@ -815,6 +831,7 @@ impl AuthnApi {
                 200,
                 model::served(&arrived.base, &self.version),
             )),
+            Handler::NoStep => done(self.no_step(call)),
             Handler::Screen => match self.pending_of(id) {
                 Err(a) => done(a),
                 Ok(record) => {
@@ -944,14 +961,12 @@ impl AuthnApi {
                                 "rpId": armed["rpId"],
                                 "options": armed["options"] }),
                     )),
-                    Err((code, why)) => done(
-                        Answer::json(
-                            400,
-                            json!({ "ok": false, "next": "refused",
-                                    "errors": [why] }),
-                        )
-                        .marked(code),
-                    ),
+                    Err((code, why)) => {
+                        let mut body = json!({ "ok": false,
+                                               "next": "refused" });
+                        Sentence::put(&[why], &mut body);
+                        done(Answer::json(400, body).marked(code))
+                    }
                 }
             }
             Handler::PasswordChange => match self.step_of(id) {
@@ -1288,6 +1303,35 @@ impl AuthnApi {
         }
     }
 
+    /// `GET /authn-api/pending`: the sign-in shell with no pending id
+    /// (#1342). It exists for the mutual-TLS base's certificate control, so
+    /// with no base it is the missing-id refusal. The handoff that control
+    /// starts is not in this runtime, so with a base the view offers none,
+    /// as Node's does where the handoff is off.
+    fn no_step(&self, call: &Call) -> Answer {
+        let base = text(Some(&self.signin.facts.setting("global.mtlsBaseUrl")));
+        if base.trim().is_empty() {
+            return refuse(
+                400,
+                "That is not the id of a sign-in.",
+                codes::STS_AUTHN_0001,
+            );
+        }
+        let csrf = self.csrf_of(&call.request);
+        if csrf.is_empty() {
+            return refuse(
+                403,
+                "This browser holds no session for this sign-in. Load the \
+                 sign-in page again.",
+                codes::STS_AUTHN_0327,
+            );
+        }
+        Answer::json(
+            200,
+            json!({ "ok": true, "csrf": csrf, "view": { "screen": false } }),
+        )
+    }
+
     /// `GET /authn-api`: the index.
     fn index(&self) -> Answer {
         let operations: Vec<Json> = OPERATIONS
@@ -1297,7 +1341,10 @@ impl AuthnApi {
                 json!({ "method": op.method, "path": op.document_path(),
                         "operationId": op.id, "access": op.access.as_str(),
                         "mirrors": mirrors, "action": op.action,
-                        "summary": summary })
+                        "summary": summary,
+                        "transaction":
+                            sts_core::transactions::declared("authn", op.id)
+                                .map(|kind| json!({ "type": kind })) })
             })
             .collect();
         Answer::json(

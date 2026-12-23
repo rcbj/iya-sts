@@ -1328,7 +1328,7 @@
           "oauth2"
         ],
         "oauthAudience": [
-          "https://localhost:8081/realm/seedp/admin-api"
+          "@@BASE@@/admin-api"
         ],
         "oauthPermissionBaseUri": "urn:sts:admin-api:",
         "oauthPermission": [
@@ -1345,7 +1345,7 @@
         "client_id": "sts-management-api",
         "client_name": "Management API",
         "client_id_issued_at": "@@ISSUED@@",
-        "client_uri": "https://localhost:8081/realm/seedp/admin-api",
+        "client_uri": "@@BASE@@/admin-api",
         "application_type": "web",
         "redirect_uris": [],
         "grant_types": [],
@@ -1369,7 +1369,7 @@
           "oauth2"
         ],
         "oauthAudience": [
-          "https://localhost:8081/realm/seedp/account-api"
+          "@@BASE@@/account-api"
         ],
         "oauthPermissionBaseUri": "urn:sts:account-api:",
         "oauthPermission": [
@@ -1382,7 +1382,7 @@
         "client_id": "sts-account-api",
         "client_name": "Account API",
         "client_id_issued_at": "@@ISSUED@@",
-        "client_uri": "https://localhost:8081/realm/seedp/account-api",
+        "client_uri": "@@BASE@@/account-api",
         "application_type": "web",
         "redirect_uris": [],
         "grant_types": [],
@@ -1406,7 +1406,7 @@
           "oauth2"
         ],
         "oauthAudience": [
-          "https://localhost:8081/realm/seedp/report-api"
+          "@@BASE@@/report-api"
         ],
         "oauthPermissionBaseUri": "urn:sts:report-api:",
         "oauthPermission": [
@@ -1419,7 +1419,7 @@
         "client_id": "sts-report-api",
         "client_name": "Reporting API",
         "client_id_issued_at": "@@ISSUED@@",
-        "client_uri": "https://localhost:8081/realm/seedp/report-api",
+        "client_uri": "@@BASE@@/report-api",
         "application_type": "web",
         "redirect_uris": [],
         "grant_types": [],
@@ -1443,7 +1443,7 @@
           "oauth2"
         ],
         "oauthAudience": [
-          "https://localhost:8081/realm/seedp/access/v1"
+          "@@BASE@@/access/v1"
         ],
         "oauthPermissionBaseUri": "urn:sts:authzen-api:",
         "oauthPermission": [
@@ -1454,7 +1454,7 @@
         "client_id": "sts-authzen-api",
         "client_name": "AuthZEN API",
         "client_id_issued_at": "@@ISSUED@@",
-        "client_uri": "https://localhost:8081/realm/seedp/access/v1",
+        "client_uri": "@@BASE@@/access/v1",
         "application_type": "web",
         "redirect_uris": [],
         "grant_types": [],
@@ -1478,7 +1478,7 @@
           "oauth2"
         ],
         "oauthAudience": [
-          "https://localhost:8081/realm/seedp/xacml/pep"
+          "@@BASE@@/xacml/pep"
         ],
         "oauthPermissionBaseUri": "urn:sts:xacml-pep-api:",
         "oauthPermission": [
@@ -1489,7 +1489,7 @@
         "client_id": "sts-xacml-pep-api",
         "client_name": "Remote PEP API",
         "client_id_issued_at": "@@ISSUED@@",
-        "client_uri": "https://localhost:8081/realm/seedp/xacml/pep",
+        "client_uri": "@@BASE@@/xacml/pep",
         "application_type": "web",
         "redirect_uris": [],
         "grant_types": [],
@@ -1513,7 +1513,7 @@
           "oauth2"
         ],
         "oauthAudience": [
-          "https://localhost:8081/realm/seedp/uma"
+          "@@BASE@@/uma"
         ],
         "oauthPermissionBaseUri": "urn:sts:uma-protection-api:",
         "oauthPermission": [
@@ -1524,7 +1524,7 @@
         "client_id": "sts-uma-protection-api",
         "client_name": "UMA protection API",
         "client_id_issued_at": "@@ISSUED@@",
-        "client_uri": "https://localhost:8081/realm/seedp/uma",
+        "client_uri": "@@BASE@@/uma",
         "application_type": "web",
         "redirect_uris": [],
         "grant_types": [],
@@ -1548,14 +1548,14 @@
           "oauth2"
         ],
         "oauthAudience": [
-          "https://localhost:8081/realm/seedp/resource"
+          "@@BASE@@/resource"
         ]
       },
       "registration": {
         "client_id": "sts-resource",
         "client_name": "Default resource",
         "client_id_issued_at": "@@ISSUED@@",
-        "client_uri": "https://localhost:8081/realm/seedp/resource",
+        "client_uri": "@@BASE@@/resource",
         "application_type": "web",
         "redirect_uris": [],
         "grant_types": [],
@@ -1611,14 +1611,14 @@
         "client_name": "Admin console",
         "client_id_issued_at": "@@ISSUED@@",
         "registration_access_token": "@@RANDOM@@",
-        "registration_client_uri": "https://localhost:8081/oauth2/register/sts-admin-console",
-        "client_uri": "https://localhost:8081/admin",
+        "registration_client_uri": "@@BASE@@/oauth2/register/sts-admin-console",
+        "client_uri": "@@BASE@@/admin",
         "application_type": "web",
         "redirect_uris": [
-          "https://localhost:8081/admin/callback"
+          "@@BASE@@/admin/callback"
         ],
         "post_logout_redirect_uris": [
-          "https://localhost:8081/admin"
+          "@@BASE@@/admin"
         ],
         "grant_types": [
           "authorization_code",
@@ -1679,14 +1679,14 @@
         "client_name": "User portal",
         "client_id_issued_at": "@@ISSUED@@",
         "registration_access_token": "@@RANDOM@@",
-        "registration_client_uri": "https://localhost:8081/oauth2/register/sts-user-portal",
-        "client_uri": "https://localhost:8081/portal",
+        "registration_client_uri": "@@BASE@@/oauth2/register/sts-user-portal",
+        "client_uri": "@@BASE@@/portal",
         "application_type": "web",
         "redirect_uris": [
-          "https://localhost:8081/portal/callback"
+          "@@BASE@@/portal/callback"
         ],
         "post_logout_redirect_uris": [
-          "https://localhost:8081/portal"
+          "@@BASE@@/portal"
         ],
         "grant_types": [
           "authorization_code",
@@ -1743,14 +1743,14 @@
         "client_name": "Reports",
         "client_id_issued_at": "@@ISSUED@@",
         "registration_access_token": "@@RANDOM@@",
-        "registration_client_uri": "https://localhost:8081/oauth2/register/sts-report",
-        "client_uri": "https://localhost:8081/report",
+        "registration_client_uri": "@@BASE@@/oauth2/register/sts-report",
+        "client_uri": "@@BASE@@/report",
         "application_type": "web",
         "redirect_uris": [
-          "https://localhost:8081/report/callback"
+          "@@BASE@@/report/callback"
         ],
         "post_logout_redirect_uris": [
-          "https://localhost:8081/report"
+          "@@BASE@@/report"
         ],
         "grant_types": [
           "authorization_code",
@@ -1794,7 +1794,7 @@
         "client_name": "Remote PEP",
         "client_id_issued_at": "@@ISSUED@@",
         "registration_access_token": "@@RANDOM@@",
-        "registration_client_uri": "https://localhost:8081/oauth2/register/sts-remote-pep",
+        "registration_client_uri": "@@BASE@@/oauth2/register/sts-remote-pep",
         "application_type": "web",
         "redirect_uris": [],
         "grant_types": [
@@ -1832,10 +1832,10 @@
         "client_name": "API client",
         "client_id_issued_at": "@@ISSUED@@",
         "client_secret": "@@RANDOM@@",
-        "client_secret_expires_at": 1829491904,
+        "client_secret_expires_at": "@@EXPIRES@@",
         "registration_access_token": "@@RANDOM@@",
-        "registration_client_uri": "https://localhost:8081/oauth2/register/sts-api-client",
-        "client_uri": "https://localhost:8081/admin/api-explorer",
+        "registration_client_uri": "@@BASE@@/oauth2/register/sts-api-client",
+        "client_uri": "@@BASE@@/admin/api-explorer",
         "application_type": "web",
         "redirect_uris": [],
         "grant_types": [
@@ -1847,6 +1847,76 @@
       }
     }
   ],
+  "default": {
+    "seed": [
+      {
+        "dn": "ou=trustAnchors,@@BASE@@",
+        "attributes": {
+          "objectclass": [
+            "top",
+            "organizationalUnit"
+          ],
+          "ou": [
+            "trustAnchors"
+          ],
+          "description": [
+            "The client-certificate TRUSTSTORE's runtime anchors — one stsTrustAnchor entry per CA certificate added at /admin/tls/trust or POST /admin-api/tls/trust/add, restored into every TLS listener at start and whenever another process changes this container. An entry here decides whose client certificate this service will VERIFY, so writing one is an administrative act. Anchors from tls.trustAnchorsFile are not stored here. tls/tls_server.js owns what an anchor is."
+          ]
+        }
+      }
+    ],
+    "applications": [
+      {
+        "identifier": "sts-debugger-ui",
+        "name": "Protocol debugger",
+        "kinds": [
+          "oauth2-client",
+          "oidc-relying-party"
+        ],
+        "protocols": [
+          "OAuth 2.0 / OIDC"
+        ],
+        "realmScope": "default",
+        "description": "seeded at startup: the embedded identity protocol debugger at @@DEBUGGER@@, its UI and its api (debugger.enabled)",
+        "attributes": {
+          "oauthGlobalConsent": [
+            "openid",
+            "profile",
+            "email",
+            "offline_access"
+          ],
+          "oauthResponseMode": [
+            "query",
+            "jwt"
+          ]
+        },
+        "registration": {
+          "client_id": "sts-debugger-ui",
+          "client_name": "Protocol debugger",
+          "client_id_issued_at": "@@ISSUED@@",
+          "registration_access_token": "@@RANDOM@@",
+          "registration_client_uri": "@@BASE@@/oauth2/register/sts-debugger-ui",
+          "client_uri": "@@DEBUGGER@@/",
+          "application_type": "web",
+          "redirect_uris": [
+            "@@DEBUGGER@@/_sts/callback"
+          ],
+          "post_logout_redirect_uris": [
+            "@@DEBUGGER@@/"
+          ],
+          "grant_types": [
+            "authorization_code",
+            "refresh_token"
+          ],
+          "response_types": [
+            "code"
+          ],
+          "scope": "openid profile email offline_access",
+          "token_endpoint_auth_method": "private_key_jwt"
+        }
+      }
+    ]
+  },
   "roleGroupSettings": [
     "roles.remotePepGroup",
     "roles.xacmlUserGroup",

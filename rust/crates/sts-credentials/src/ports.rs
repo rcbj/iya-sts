@@ -60,6 +60,22 @@ pub trait CredentialDirectory: Send + Sync {
         hash: &str,
         history: Option<&[String]>,
     ) -> Hook<bool>;
+    /// The stored hash replaced where it is still `seen`: a hash upgrade,
+    /// which must never put an old password back over one set meanwhile.
+    /// `None` where it is another one now, and nothing is written. A
+    /// directory several requests write at once compares and writes in one
+    /// step; this default is for one that they do not.
+    fn replace_password(
+        &self,
+        name: &str,
+        seen: &str,
+        hash: &str,
+    ) -> Hook<Option<bool>> {
+        if self.read_password(name)?.as_deref().unwrap_or("") != seen {
+            return Ok(None);
+        }
+        self.write_password(name, hash, None).map(Some)
+    }
     /// `readPasswordReset(name)`: `pwdReset`.
     fn read_password_reset(&self, name: &str) -> Hook<bool>;
     /// `readPasswordHistory(name)`: the previous hashes, newest first.

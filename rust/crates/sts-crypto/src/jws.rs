@@ -940,6 +940,16 @@ fn traditional_pair(
     }
 }
 
+/// A new EdDSA key on the curve named, Ed25519 where it is not Ed448.
+#[tracing::instrument(level = "debug")]
+pub fn generate_eddsa_key(curve: &str) -> CryptoResult<JwsKey> {
+    let mut made = generate_key("EdDSA")?;
+    if curve == "Ed448" {
+        made.material = Material::Private(PKey::generate_ed448()?);
+    }
+    Ok(made)
+}
+
 /// A fresh key for `alg`: an HMAC secret of the hash's size, RSA-2048, a key
 /// on the alg's curve, Ed25519 for EdDSA, and the RFC 9964 AKP layouts —
 /// an ML-DSA seed, an SLH-DSA secret key, a composite's seed followed by its
@@ -1078,7 +1088,7 @@ fn signing_input<'a>(
     let now = options.now.unwrap_or_else(unix_now);
     let iat = body.get("iat").and_then(Json::as_i64).unwrap_or(now);
     if options.no_timestamp {
-        body.remove("iat");
+        body.shift_remove("iat");
     } else if !body.contains_key("iat") {
         body.insert("iat".into(), Json::from(iat));
     }

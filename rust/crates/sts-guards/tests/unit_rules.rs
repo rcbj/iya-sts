@@ -108,8 +108,16 @@ const SPAWNS: &[&str] = &[
 /// `file|function`, once for each job, and how it writes.
 const JOBS: &[(&str, &str)] = &[
     (
+        "bins/sts-runtime/src/admin_back_links.rs|job",
+        "a page of entries at a time, each a unit of its own",
+    ),
+    (
         "bins/sts-runtime/src/family_kerberos.rs|grace_job",
         "one row for a realm, written once under a claim",
+    ),
+    (
+        "bins/sts-runtime/src/family_spiffe.rs|jobs",
+        "a realm's authorities and their sequence, in one unit",
     ),
     (
         "bins/sts-runtime/src/main.rs|register_renew_job",
@@ -122,6 +130,26 @@ const JOBS: &[(&str, &str)] = &[
     (
         "bins/sts-runtime/src/stack.rs|build",
         "the two purges are the store's own statements",
+    ),
+    (
+        "bins/sts-runtime/src/family_ssf/jobs.rs|all",
+        "each dead letter goes by itself",
+    ),
+    (
+        "bins/sts-runtime/src/family_ssf/jobs.rs|all",
+        "a unit for each stream",
+    ),
+    (
+        "bins/sts-runtime/src/family_ssf/jobs.rs|all",
+        "a unit for each opt-out",
+    ),
+    (
+        "bins/sts-runtime/src/family_ssf/jobs.rs|all",
+        "a unit for each SET collected",
+    ),
+    (
+        "bins/sts-runtime/src/family_ssf/jobs.rs|all",
+        "a unit for each SET collected",
     ),
     (
         "bins/sts-runtime/src/store.rs|renew_job",

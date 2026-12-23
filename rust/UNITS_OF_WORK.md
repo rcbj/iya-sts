@@ -249,6 +249,10 @@ refuses a bare `tokio::spawn` in a crate that writes:
 `outside()`, `checkpoint()` and remote intents keep Node's meaning: commit what
 is written, make the call with no unit open, continue in a new unit.
 
+`outside()` and `step()` are awaited by the request's own task, never by work
+on a crypto thread: the commit waits for that work, so it would wait for
+itself. The console's acts (`Handler::Family`) run on one.
+
 ### 5.7 A bulk operation
 
 An import, a mass delete or a realm's removal can outgrow the bound on one
@@ -423,7 +427,7 @@ operation as it is and every store writes at once, as before.
   step refused for one item is done again an item at a time, so that item
   loses only itself; a store that is out ends the run, which is then a failed
   run, and the next one goes on from there. The session sweep and the
-  account-set sweep work this way.
+  account-set sweep work this way; a SPIFFE rotation is one unit.
 * **An outbound write is held back inside a unit** (`unit::held_back()`,
   STS-STORE-0212). The mail channel asks it; a message handed over inside a
   unit stays queued. GNAP's push and the SCIM client ask it through the port

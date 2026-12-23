@@ -475,9 +475,10 @@ trait `Family`. **Adding one is that file, a line in `family::declare()`, a
 write to the directory is ONE `Door::act()`: the closure looks (a name, a
 federated subject, what a caller compared), refuses, and only then writes; it
 runs again where another door wrote. Writes that stand or fall together are
-one `unit::savepoint_blocking()`. A port nothing implements refuses. Its
-console operations move from `not_yet_ported.rs` to `Handler::Family`; its
-fixed sentences are exported from Node (`tests/tools/export-scim-surface.js`).
+one `unit::savepoint_blocking()`. A delete or a rename (`Directory::perform()`)
+is made in `Registers::act()`, inside the `Door::act()`. A port nothing
+implements refuses. Its console operations move to `Handler::Family`, and its
+sentences are exported from Node (`tests/tools/export-scim-surface.js`).
 
 ### 4.4b Certificate trust, and the one way out
 
@@ -507,6 +508,9 @@ exchange with a bounded answer. **It follows no redirect.** A family takes it at
 one of three heights: `send()` for a request, `connect()` for a protocol of its
 own over a socket (LDAP, SMTP, syslog), and `secure()` for STARTTLS on one it
 has.
+`send_trusting_only()` is `send()` where Node's `ca` option takes the place of
+every other anchor: a Kubernetes API server is verified by its cluster's CA and
+by no other.
 
 **A port nothing fills yet refuses.** Trust in a SPIFFE domain with no bundle,
 an exception for this service's own key where no key is known, and a chain to

@@ -30,7 +30,8 @@ use super::*;
 
 const TIMED: usize = 60;
 
-fn entry(dn: String, pairs: &[(&str, Vec<String>)]) -> StoredEntry {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn entry(dn: String, pairs: &[(&str, Vec<String>)]) -> StoredEntry {
     let mut e = StoredEntry {
         dn,
         ..StoredEntry::default()
@@ -42,7 +43,8 @@ fn entry(dn: String, pairs: &[(&str, Vec<String>)]) -> StoredEntry {
 }
 
 /// The management API's directory over a live one holding `rows`.
-fn directory(
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn directory(
     settings: Arc<Settings>,
     rows: Vec<StoredEntry>,
 ) -> (Arc<LiveDir>, Arc<Mode>) {
@@ -73,7 +75,8 @@ fn directory(
 
 /// A realm whose `ADMINS` and Security Administrator's groups list `dora`,
 /// and an `eve` whose own `memberOf` claims every role group.
-fn roster() -> (Arc<LiveDir>, RosterRoles) {
+#[tracing::instrument(level = "debug", skip_all)]
+pub(super) fn roster() -> (Arc<LiveDir>, RosterRoles) {
     let settings = Arc::new(Settings::new(
         json!({ "persistence": { "mode": "memory" } }),
         HashMap::new(),
@@ -139,8 +142,9 @@ fn a_member_of_on_the_persons_own_entry_holds_no_console_role() {
     );
 }
 
-#[test]
-fn the_last_security_administrator_is_not_removed() {
+// The roster's claim is waited for on the request's own thread.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_last_security_administrator_is_not_removed() {
     let (dir, roles) = roster();
     let rbac = roles.rbac("default");
     let last = rbac.revoke("dora", "security", "api", "dora");
@@ -164,7 +168,8 @@ fn the_last_security_administrator_is_not_removed() {
 /// tenth of them groups of ten.
 fn create_micros(people: usize) -> u128 {
     let settings = Arc::new(Settings::new(
-        json!({ "persistence": { "mode": "memory" } }),
+        json!({ "persistence": { "mode": "memory" },
+                "ldap": { "maxEntries": 20_000 } }),
         HashMap::new(),
     ));
     let base =

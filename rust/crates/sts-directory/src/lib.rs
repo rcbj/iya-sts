@@ -43,13 +43,14 @@ pub mod model;
 pub mod ports;
 pub mod protected;
 pub mod read_policy;
+pub mod roster;
 pub mod shared;
 pub mod uuid;
 
 pub use account_lock::AccountLock;
 pub use directory::{
-    Change, Directory, GroupRow, Operation, Outcome, PersonGroups, Request,
-    SearchEntry,
+    Change, Directory, GroupRow, LinksRepaired, Operation, Outcome,
+    PersonGroups, Request, SearchEntry,
 };
 pub use domain_map::{DomainMap, FromOptions};
 pub use entries::{Entries, Field, Index};
@@ -57,4 +58,5 @@ pub use entry::{Attributes, Entry, EntryExt};
 pub use error::LdapError;
 pub use live_index::LiveIndex;
 pub use model::DirectoryModel;
-pub use protected::{Grant, ProtectedFields, WritePrincipal, Writing};
+pub use protected::{Filling, Grant, ProtectedFields, WritePrincipal, Writing};
+pub use roster::{RosterClaim, RosterRefusal};
