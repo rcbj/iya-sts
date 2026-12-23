@@ -13,6 +13,7 @@
 //! handler may verify, hash and wait for the directory. What it redeems is
 //! asked of the registry on its own task, between the gate and the handler.
 
+mod activation;
 mod certificates;
 mod claim_locales;
 mod factors;
@@ -595,6 +596,8 @@ impl AccountPorts for Account {
         // Each of the model's operations this runtime has; what is not
         // here is answered as not ported.
         Some(match asked.id {
+            "getActivation" => self.open_activation(asked),
+            "activate" => self.activate(asked),
             "getPassword" => self.password(asked),
             "changePassword" => self.change_password(asked),
             "getAppPasswords" => self.app_passwords(asked),

@@ -182,7 +182,7 @@ impl Account {
             if answered.iter().any(|(k, _)| k == kind) {
                 continue;
             }
-            let answer = self.shared.access.check(&json!({
+            let answer = self.shared.issuance.check(&json!({
                 "application": identifier, "kind": kind, "preview": true,
                 "subject": { "kind": "user", "name": asked.who(),
                              "authenticated": true },

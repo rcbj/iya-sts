@@ -87,7 +87,9 @@ impl Here {
                 ended.await;
             }
         };
-        let waited = async { tokio::time::timeout(waits, turn).await };
+        // The one that has it may want the turn this one has.
+        let waited =
+            unit::waiting(async { tokio::time::timeout(waits, turn).await });
         rt.block_on(waited).ok()
     }
 

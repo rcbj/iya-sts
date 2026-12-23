@@ -222,9 +222,7 @@ impl Service {
 
 /// The settings, with the units of work set on or left unset.
 fn in_units(units: bool, mut more: Json) -> Json {
-    if units {
-        more["persistence"] = json!({ "mode": "memory", "atomicUnits": true });
-    }
+    more["persistence"] = json!({ "mode": "memory", "atomicUnits": units });
     more
 }
 

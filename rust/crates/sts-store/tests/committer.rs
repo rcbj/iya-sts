@@ -29,6 +29,7 @@ use sts_store::batch::{
 use sts_store::commit::CommitOutcomes;
 use sts_store::committer::{Committer, Fate, Poison};
 use sts_store::driver::{KeyMerge, MintedWrite};
+use sts_store::keystore::DataKeys;
 use sts_store::mariadb::MariadbDriver;
 use sts_store::model::{DirectoryChange, DirectoryUpsert};
 use sts_store::persistence::Through;
@@ -178,10 +179,12 @@ fn counted(engine: Engine, url: &str) -> (Arc<dyn Driver>, Counts) {
     match engine {
         Engine::Postgres => {
             let d = Arc::new(PostgresDriver::new(url, false, 6).unwrap());
+            d.adopt_data_keys(&DataKeys::none());
             (d.clone(), Box::new(move || d.commit_outcomes()))
         }
         Engine::Mariadb => {
             let d = Arc::new(MariadbDriver::new(url, false, "", 6).unwrap());
+            d.adopt_data_keys(&DataKeys::none());
             (d.clone(), Box::new(move || d.commit_outcomes()))
         }
     }
@@ -420,6 +423,10 @@ async fn mariadb_a_value_it_can_never_hold() {
 /// The flush that meets such a value answers that something was lost; no
 /// later one does, not even one that walks the whole directory, until the
 /// value is another.
+///
+/// On one thread: from the first write to the wait for it nothing else runs,
+/// so the flush that a write starts by itself does not come in between and
+/// say it to nobody.
 async fn the_flush_says_it_once(engine: Engine) {
     let Some(url) = engine.url() else {
         return;
@@ -456,12 +463,12 @@ async fn the_flush_says_it_once(engine: Engine) {
     owner.clean().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[tokio::test]
 async fn postgres_a_flush_says_a_lost_value_once() {
     the_flush_says_it_once(Engine::Postgres).await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[tokio::test]
 async fn mariadb_a_flush_says_a_lost_value_once() {
     the_flush_says_it_once(Engine::Mariadb).await;
 }
@@ -469,6 +476,49 @@ async fn mariadb_a_flush_says_a_lost_value_once() {
 // ---------------------------------------------------------------------------
 // Key rows.
 // ---------------------------------------------------------------------------
+
+/// FLUSHES THAT TOOK EVERY CONNECTION each still end: none waits for a
+/// second one while its transaction is open.
+async fn as_many_flushes_as_connections(engine: Engine) {
+    let Some(url) = engine.url() else {
+        return;
+    };
+    let _turn = TURN.lock().await;
+    let owner = Owner::new(engine, &url).await;
+    owner.clean().await;
+    let driver = engine.driver(&url);
+    for round in 0..10 {
+        let flushes = (0..12).map(|i| {
+            let committer = Committer::new(driver.clone());
+            let mut one = batch(&format!("{round}-{i}"));
+            // The one row they have in common would queue them.
+            one.overrides = None;
+            tokio::spawn(
+                async move { committer.commit(one, Poison::Refuse).await },
+            )
+        });
+        for one in flushes.collect::<Vec<_>>() {
+            let limit = Duration::from_secs(20);
+            let fate = tokio::time::timeout(limit, one).await;
+            let Ok(fate) = fate else {
+                panic!("{engine:?}: a flush waits for a connection");
+            };
+            let fate = fate.unwrap();
+            assert!(matches!(fate, Fate::Stored(_)), "{engine:?}: {fate:?}");
+        }
+    }
+    owner.clean().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn postgres_as_many_flushes_as_connections() {
+    as_many_flushes_as_connections(Engine::Postgres).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mariadb_as_many_flushes_as_connections() {
+    as_many_flushes_as_connections(Engine::Mariadb).await;
+}
 
 /// A merge that adds one name to a row, as two processes making data keys
 /// of one class do.

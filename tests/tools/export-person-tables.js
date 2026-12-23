@@ -107,8 +107,12 @@ function tables() {
     // custom attribute and no policy kind that names a person.
     editable: personEditor.editableAttributes().map(function (row) {
       return { name: row.name, multi: !!row.multi, format: row.format || '',
-               choices: row.choices || null };
+               choices: row.choices || null, must: !!row.must,
+               label: row.label, schema: row.schema, note: row.note,
+               group: row.group, example: row.example, simple: !!row.simple };
     }),
+    // What the editor leaves to another door, and which one.
+    withheld: personEditor.withheldAttributes(),
     formatHints: hints,
     maxValueLength: personEditor.MAX_VALUE_LENGTH,
     shapes: {

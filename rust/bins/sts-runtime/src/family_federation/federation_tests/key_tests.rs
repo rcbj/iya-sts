@@ -139,13 +139,11 @@ async fn encrypted_tokens(units: bool) {
             "enc" => encrypted(&token, &old, "A128GCM"),
             "key" => encrypted(&token, &other, "A256GCM"),
             _ => {
-                let whole = encrypted(&token, &old, "A256GCM");
-                let at = whole.len() - 4..whole.len() - 3;
-                let other = if &whole[at.clone()] == "A" { "B" } else { "A" };
-                let mut changed = whole.clone();
-                changed.replace_range(at, other);
-                assert_ne!(changed, whole);
-                changed
+                let mut all = encrypted(&token, &old, "A256GCM");
+                let at = all.len() - 4;
+                let other = if &all[at..=at] == "A" { "B" } else { "A" };
+                all.replace_range(at..=at, other);
+                all
             }
         });
         let no = browser.ask(&run, "GET", &run.back("", &sent, "c")).await;

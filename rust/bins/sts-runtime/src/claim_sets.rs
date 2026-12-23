@@ -40,6 +40,7 @@ use sts_directory::EntryExt;
 use sts_oauth::custom_claims::{CustomClaims, ResourceLayer};
 use sts_oauth::requested_claims::{Catalogue, Produced};
 use sts_oid4vc::claims::{self, Known, Said, CATALOGUE};
+use sts_policy::kinds::attributes::Definition;
 use sts_registers::app_permissions::permissions_of;
 use sts_registers::applications::actions::{ActionPorts, NoActionPorts};
 use sts_registers::applications::ApplicationRegistry;
@@ -52,7 +53,7 @@ use sts_registers::port as rp;
 use sts_registers::roles::{Roles, Who};
 
 use crate::admin_api::{
-    owners::OwnerDir, LiveDir, RegApps, RegSettings, RegisterParts, Registers,
+    owners::OwnerDir, LiveDir, RegSettings, RegisterParts, Registers,
 };
 use crate::family_policy::PersonAttributes;
 
@@ -255,6 +256,109 @@ fn named(dir: &LiveDir, name: &str) -> String {
     sts_registers::persona::plain_identity_key(text)
 }
 
+/// `rowsInRealm()`: the catalogue, and the realm's own attributes.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn rows_with(custom: Vec<Definition>) -> Vec<Row> {
+    let mut out: Vec<Row> = CATALOGUE
+        .iter()
+        .map(|row| Row {
+            ldap: row.ldap.to_string(),
+            claim: row.claim.iter().map(|c| c.to_string()).collect(),
+            label: row.label.to_string(),
+            schema: row.schema.to_string(),
+            ldp_term: row.ldp_term,
+            generated: !row.from.is_empty(),
+            listed: Some(row),
+            syntax: String::new(),
+            multi: false,
+        })
+        .collect();
+    let mut taken: HashSet<String> = HashSet::new();
+    for row in &out {
+        taken.insert(row.key());
+        taken.insert(row.flat().to_lowercase());
+        taken.insert(row.claim[0].to_lowercase());
+    }
+    taken.insert("address.country_code".into());
+    for one in custom {
+        if one.name.is_empty() {
+            continue;
+        }
+        if taken.contains(&one.name.to_lowercase()) {
+            tracing::warn!(
+                "{}claims: the custom attribute {} in realm {} is named \
+                 as a catalogue claim is, so it is not offered to the \
+                 claim sets; an attribute claim (#94) can carry it under \
+                 another name.",
+                tag(codes::STS_REG_0366),
+                one.name,
+                realm::current_id()
+            );
+            continue;
+        }
+        let syntax = match one.syntax.as_str() {
+            "" => "string".to_string(),
+            some => some.to_string(),
+        };
+        out.push(Row {
+            claim: vec![one.name.clone()],
+            label: if one.label.is_empty() {
+                one.name.clone()
+            } else {
+                one.label
+            },
+            schema: format!("Custom attribute of this realm ({syntax})"),
+            ldap: one.name,
+            ldp_term: "",
+            generated: false,
+            listed: None,
+            syntax,
+            multi: one.multi,
+        });
+    }
+    out
+}
+
+/// `checkNames(names)` over these rows.
+#[tracing::instrument(level = "debug", skip_all)]
+pub(crate) fn check_names(
+    mut rows: Vec<Row>,
+    names: &[Json],
+    with_custom: bool,
+) -> (Vec<String>, Vec<String>) {
+    if !with_custom {
+        rows.retain(|row| !row.custom());
+    }
+    let (mut wanted, mut errors) = (HashSet::new(), Vec::new());
+    for name in names {
+        let text = js::unless_null(Some(name));
+        let key = js::trim(&text).to_lowercase();
+        if key.is_empty() {
+            continue;
+        }
+        if rows.iter().any(|row| row.key() == key) {
+            wanted.insert(key);
+        } else {
+            errors.push(format!(
+                "There is no attribute called \"{}\" in the \
+                 catalogue{}.",
+                js::slice_utf16(&text, 80),
+                if with_custom {
+                    " or among this realm's custom attributes"
+                } else {
+                    ""
+                }
+            ));
+        }
+    }
+    let names = rows
+        .into_iter()
+        .filter(|row| wanted.contains(&row.key()))
+        .map(|row| row.ldap)
+        .collect();
+    (names, errors)
+}
+
 impl Resolver {
     #[tracing::instrument(level = "debug", skip_all)]
     pub(crate) fn new(
@@ -272,7 +376,7 @@ impl Resolver {
             audit: audit.clone(),
             groups: GroupClaims::new(
                 Some(Arc::new(OwnerDir(dir.clone()))),
-                Arc::new(RegApps(apps.clone())),
+                apps.clone(),
                 Arc::new(Keys(dir.clone())),
                 Arc::new(Tables),
                 Arc::new(RegSettings(settings.clone())),
@@ -291,64 +395,7 @@ impl Resolver {
     /// `rowsInRealm()`: the catalogue, and the realm's own attributes.
     #[tracing::instrument(level = "debug", skip(self))]
     pub fn rows(&self) -> Vec<Row> {
-        let mut out: Vec<Row> = CATALOGUE
-            .iter()
-            .map(|row| Row {
-                ldap: row.ldap.to_string(),
-                claim: row.claim.iter().map(|c| c.to_string()).collect(),
-                label: row.label.to_string(),
-                schema: row.schema.to_string(),
-                ldp_term: row.ldp_term,
-                generated: !row.from.is_empty(),
-                listed: Some(row),
-                syntax: String::new(),
-                multi: false,
-            })
-            .collect();
-        let mut taken: HashSet<String> = HashSet::new();
-        for row in &out {
-            taken.insert(row.key());
-            taken.insert(row.flat().to_lowercase());
-            taken.insert(row.claim[0].to_lowercase());
-        }
-        taken.insert("address.country_code".into());
-        for one in self.custom.definitions() {
-            if one.name.is_empty() {
-                continue;
-            }
-            if taken.contains(&one.name.to_lowercase()) {
-                tracing::warn!(
-                    "{}claims: the custom attribute {} in realm {} is named \
-                     as a catalogue claim is, so it is not offered to the \
-                     claim sets; an attribute claim (#94) can carry it under \
-                     another name.",
-                    tag(codes::STS_REG_0366),
-                    one.name,
-                    realm::current_id()
-                );
-                continue;
-            }
-            let syntax = match one.syntax.as_str() {
-                "" => "string".to_string(),
-                some => some.to_string(),
-            };
-            out.push(Row {
-                claim: vec![one.name.clone()],
-                label: if one.label.is_empty() {
-                    one.name.clone()
-                } else {
-                    one.label
-                },
-                schema: format!("Custom attribute of this realm ({syntax})"),
-                ldap: one.name,
-                ldp_term: "",
-                generated: false,
-                listed: None,
-                syntax,
-                multi: one.multi,
-            });
-        }
-        out
+        rows_with(self.custom.definitions())
     }
 
     fn picked(&self, keys: &[String]) -> Vec<Row> {
@@ -376,38 +423,7 @@ impl Resolver {
         names: &[Json],
         with_custom: bool,
     ) -> (Vec<String>, Vec<String>) {
-        let mut rows = self.rows();
-        if !with_custom {
-            rows.retain(|row| !row.custom());
-        }
-        let (mut wanted, mut errors) = (HashSet::new(), Vec::new());
-        for name in names {
-            let text = js::unless_null(Some(name));
-            let key = js::trim(&text).to_lowercase();
-            if key.is_empty() {
-                continue;
-            }
-            if rows.iter().any(|row| row.key() == key) {
-                wanted.insert(key);
-            } else {
-                errors.push(format!(
-                    "There is no attribute called \"{}\" in the \
-                     catalogue{}.",
-                    js::slice_utf16(&text, 80),
-                    if with_custom {
-                        " or among this realm's custom attributes"
-                    } else {
-                        ""
-                    }
-                ));
-            }
-        }
-        let names = rows
-            .into_iter()
-            .filter(|row| wanted.contains(&row.key()))
-            .map(|row| row.ldap)
-            .collect();
-        (names, errors)
+        check_names(self.rows(), names, with_custom)
     }
 
     // ---- an application's own ---------------------------------------------

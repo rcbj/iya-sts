@@ -242,8 +242,12 @@ pub struct Views {
     pub roles: Arc<super::roles::ConsoleRoles>,
     /// The claim sets' views and actions (`admin_claims.rs`).
     pub claims: super::claims::ConsoleClaims,
+    /// The policy repository and its editor (`admin_xacml.rs`).
+    pub xacml: super::xacml::ConsoleXacml,
     /// Directory > Policies (`admin_policies.rs`).
     pub policies: super::policies::ConsolePolicies,
+    /// The service accounts (`admin_service_accounts.rs`).
+    pub service_accounts: super::service_accounts_views::ConsoleServiceAccounts,
     /// Who holds which second factor (`admin_factors.rs`).
     pub factors: super::factors::ConsoleFactors,
     /// Who is signed in, and ending it (`admin_sessions.rs`).
@@ -375,6 +379,13 @@ impl Views {
             _ if asked.family == "logout" => {
                 return Some(self.sessions.logout_act(&self.with_action(asked)))
             }
+            _ if asked.family == "xacml" => {
+                return self.xacml.answer(
+                    asked,
+                    setup,
+                    &self.with_action(asked),
+                )
+            }
             _ if asked.family == "policies" => {
                 let o = self
                     .policies
@@ -388,6 +399,7 @@ impl Views {
                 self.roles.eligibility(asked, &actor_of(asked))
             }
             "getOwnership" => self.roles.owned(asked),
+            "getServiceAccounts" => self.service_accounts.view(asked),
             "setOwnerProtected" => {
                 let o = self.roles.set_protected(asked.body, &actor_of(asked));
                 return Some(answered_of(o, codes::STS_API_0134));
@@ -1435,8 +1447,11 @@ impl Views {
             spellings.get(key).cloned().unwrap_or_default()
         };
         let credentials = &self.factors.credentials;
+        let service_names = self.service_accounts.folded_names();
         for row in all.iter_mut() {
-            row["serviceAccount"] = json!(false);
+            // Tagged from one read of the flag's holders, not one per row.
+            let key = row["key"].as_str().unwrap_or("").to_lowercase();
+            row["serviceAccount"] = json!(service_names.contains(&key));
             row["factors"] =
                 names_of(row).iter().fold(Json::Null, |held, name| {
                     factors::merged(held, &credentials.factor_facts(name))
@@ -1481,7 +1496,9 @@ impl Views {
                 {
                     return false;
                 }
-                wanted_kind != "service"
+                let service = row["serviceAccount"] == true;
+                (wanted_kind.is_empty()
+                    || service == (wanted_kind == "service"))
                     && factors::matches(&row["factors"], &wanted_factor)
             })
             .cloned()
@@ -1548,7 +1565,10 @@ impl Views {
                         "protocol": or_null(&wanted_protocol),
                         "factor": or_null(&wanted_factor),
                         "kind": or_null(&wanted_kind) },
-            "serviceAccounts": 0,
+            "serviceAccounts": all
+                .iter()
+                .filter(|row| row["serviceAccount"] == true)
+                .count(),
             "protocols": protocols,
             "page": paging.page, "pages": paging.pages,
             "perPage": paging.per_page, "firstRow": paging.first_row,
@@ -2099,6 +2119,7 @@ impl Views {
             "subject": subject,
             "ldap": self.ldap_object(&wanted),
             "factors": self.factors.of(&wanted),
+            "serviceAccount": self.service_accounts.one(&wanted),
             "federationLinks": links,
             "federationLinksPaging": paging,
         });

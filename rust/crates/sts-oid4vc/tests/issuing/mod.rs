@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use serde_json::Map;
+use sts_core::errors::codes;
 use sts_crypto::jws::sign_input;
 use sts_oid4vc::configs::{holder_binding, Format, HolderBinding, CONFIGS};
 use sts_oid4vc::credential_request::{self as request, *};
@@ -202,6 +203,13 @@ fn offers_are_made_as_nodes_are() {
     t.done("offers made");
 }
 
+/// The two redemptions Node answers otherwise, by their turns: the second
+/// `right` one, while the claims' store is down (`rust/DESIGN.md`, 11.4).
+/// Nobody has won the code, so Rust keeps it and gives the same answer
+/// again; Node has removed it by then.
+const KEPT_WHILE_DOWN: [&[&str]; 2] =
+    [&["right", "right"], &["none", "right", "right"]];
+
 #[tokio::test]
 async fn offers_are_redeemed_as_nodes_are() {
     let Some(all) = issuing("offers") else { return };
@@ -209,7 +217,15 @@ async fn offers_are_redeemed_as_nodes_are() {
         "oid4vci.offerTtlS": 600, "oid4vci.txCodeLength": 5,
         "oid4vci.txCodeMaxAttempts": 3 }));
     let mut t = Tally::default();
+    let mut kept = 0;
     for case in list(&all["redeemed"]) {
+        let turns: Vec<_> = list(&case["steps"])
+            .iter()
+            .map(|s| text(&s["turn"]))
+            .collect();
+        let keeps = case["product"] == true
+            && case["down"] == true
+            && KEPT_WHILE_DOWN.contains(&turns.as_slice());
         let random = Counting(AtomicU64::new(0));
         let shelf = Shelf::default();
         let once = Once {
@@ -237,7 +253,7 @@ async fn offers_are_redeemed_as_nodes_are() {
         let Grant::PreAuthorized { code, tx_code } = &built.grant else {
             panic!("no code");
         };
-        for step in list(&case["steps"]) {
+        for (n, step) in list(&case["steps"]).iter().enumerate() {
             let turn = text(&step["turn"]);
             let offers = at(if turn == "late" { T + 600_001 } else { T });
             let given = match turn {
@@ -265,9 +281,16 @@ async fn offers_are_redeemed_as_nodes_are() {
                     said
                 }
             };
-            t.same(&case.to_string(), answer, text(&step["answer"]).into());
+            let mut node = text(&step["answer"]);
+            if keeps && n + 1 == turns.len() {
+                assert_eq!(node, codes::STS_OAUTH_0207.as_str());
+                node = codes::STS_VC_0051.as_str();
+                kept += 1;
+            }
+            t.same(&case.to_string(), answer, node.into());
         }
     }
+    assert_eq!(kept, KEPT_WHILE_DOWN.len());
     t.done("offers redeemed");
 }
 
@@ -321,7 +344,7 @@ async fn a_pre_authorized_code_is_redeemed_once() {
 }
 
 fn concat_code() -> &'static str {
-    sts_core::errors::codes::STS_VC_0049.as_str()
+    codes::STS_VC_0049.as_str()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]

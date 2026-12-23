@@ -39,6 +39,9 @@
 //! (`tests/tools/trust-vectors.js`).
 
 #![forbid(unsafe_code)]
+// A future is on the stack of whoever polls it, and once more at every step
+// down to it. A stack that runs out ends the process, not the request.
+#![cfg_attr(not(test), deny(clippy::large_futures))]
 
 pub mod android;
 pub mod checks;

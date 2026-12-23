@@ -15,6 +15,7 @@ use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json as Body;
 use sts_core::errors::codes;
+use sts_guards::databases::Database;
 use tokio::sync::Semaphore;
 
 use super::door_tests::plain;
@@ -281,12 +282,11 @@ async fn what_a_stopped_process_left_is_undone_at_the_partner() {
     on.stop().await;
 }
 
-/// Two nodes of one cluster on the store `STS_TEST_SSF_DATABASE_URL` names
-/// (unset: this says so and passes), each asked for the stream at once: one
-/// stream is left at the partner, and it is the one that is held.
+/// Two nodes of one cluster on the services' database, each asked for the
+/// stream at once: one stream is left at the partner, and it is the one that
+/// is held.
 async fn at_two_nodes(units: bool) {
-    let Ok(url) = std::env::var("STS_TEST_SSF_DATABASE_URL") else {
-        eprintln!("STS_TEST_SSF_DATABASE_URL is not set: not checked");
+    let Some(url) = Database::Services.address() else {
         return;
     };
     let run = sts_crypto::random::random_uuid().unwrap();

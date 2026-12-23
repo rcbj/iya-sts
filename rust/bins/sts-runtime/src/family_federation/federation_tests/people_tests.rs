@@ -4,8 +4,6 @@
 //! The people of a partner: a link given and taken away by whichever door,
 //! what ends with it, and how many may be let in.
 
-use sts_store::persistence::LiveDirectory as _;
-
 use super::*;
 
 const LINK: &str = "/admin-api/users/federation-link";

@@ -51,6 +51,7 @@ use sts_core::errors::{codes, ErrorCode};
 use sts_core::log::tag;
 use sts_core::mode::Mode;
 use sts_core::settings::Settings;
+use sts_core::unit;
 use sts_trust::door::Door;
 use sts_trust::outbound::hosts::{Exemption, Hosts, NotDialled, Resolver};
 use sts_trust::outbound::policy::{Anchors, Family, Policy};
@@ -83,9 +84,9 @@ impl Resolver for SystemResolver {
         host: &'a str,
     ) -> BoxFuture<'a, Result<Vec<IpAddr>, String>> {
         Box::pin(async move {
-            let found = tokio::net::lookup_host((host, 0))
-                .await
-                .map_err(|e| e.to_string())?;
+            let asked = tokio::net::lookup_host((host, 0));
+            let found =
+                unit::waiting(asked).await.map_err(|e| e.to_string())?;
             let mut out: Vec<IpAddr> = Vec::new();
             for address in found.map(|at| at.ip()) {
                 if !out.contains(&address) {
@@ -222,10 +223,10 @@ impl Effect {
     /// The log names the host, never a path or a query.
     #[tracing::instrument(level = "debug")]
     fn may_go(self, what: &str, host: &str) -> Result<(), Unanswered> {
-        if self == Effect::Asks || !sts_core::unit::inside() {
+        if self == Effect::Asks || !unit::inside() {
             return Ok(());
         }
-        match sts_core::unit::held_back(&format!("a {what} to {host}")) {
+        match unit::held_back(&format!("a {what} to {host}")) {
             Some(why) => {
                 Err(Unanswered::coded(How::InUnit, codes::STS_STORE_0212, why))
             }
@@ -675,6 +676,13 @@ impl OutboundDoor {
         effect: Effect,
     ) -> Result<Connection, Unanswered> {
         effect.may_go("connection", &to.host)?;
+        unit::waiting(self.connected(to)).await
+    }
+
+    async fn connected(
+        &self,
+        to: &Destination,
+    ) -> Result<Connection, Unanswered> {
         let per_host = self.whole("federation.outboundMaxSockets", 1);
         let in_all = self
             .whole("federation.outboundMaxTotalSockets", 1)
@@ -733,15 +741,14 @@ impl OutboundDoor {
             ));
         };
         let bound = self.millis("federation.outboundConnectTimeoutMs", 100);
-        let socket = timeout(bound, self.handshake(tcp, to, tls))
-            .await
-            .map_err(|_| {
-                Unanswered::coded(
-                    How::TimedOut,
-                    codes::STS_HTTP_0034,
-                    "the TLS handshake did not finish in time",
-                )
-            })??;
+        let done = timeout(bound, self.handshake(tcp, to, tls));
+        let socket = unit::waiting(done).await.map_err(|_| {
+            Unanswered::coded(
+                How::TimedOut,
+                codes::STS_HTTP_0034,
+                "the TLS handshake did not finish in time",
+            )
+        })??;
         let connection = Connection {
             socket,
             place: plain.place,
@@ -794,7 +801,8 @@ impl OutboundDoor {
             .millis("federation.outboundDeadlineMs", 0)
             .max(asked.timeout);
         let place = format!("{}:{}", asked.to.host, asked.to.port);
-        match timeout(deadline, self.exchange_now(asked)).await {
+        let asked = timeout(deadline, self.exchange_now(asked));
+        match unit::waiting(asked).await {
             Ok(answered) => answered,
             Err(_) => {
                 let why = format!(
@@ -1052,7 +1060,7 @@ impl OutboundDoor {
                 Err(e) => LdapOutcome::Failed(e.why),
             }
         };
-        timeout(asked.timeout, work)
+        unit::waiting(timeout(asked.timeout, work))
             .await
             .unwrap_or(LdapOutcome::TimedOut)
     }

@@ -630,8 +630,12 @@ fn differ(at: &str, node: &Json, rust: &Json, out: &mut Vec<String>) {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn every_answer_and_every_fetch_is_nodes() {
+#[test]
+fn every_answer_and_every_fetch_is_nodes() {
+    support::on_a_small_stack(true, every_answer);
+}
+
+async fn every_answer() {
     let Ok(dir) = std::env::var("STS_CRYPTO_VECTORS") else {
         eprintln!(
             "STS_CRYPTO_VECTORS is not set: trust-node.json is not checked"

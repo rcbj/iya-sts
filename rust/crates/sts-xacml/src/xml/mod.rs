@@ -26,6 +26,6 @@ mod writer;
 
 pub use reader::{
     parse_policy, parse_policy_unchecked, parse_request, parse_response,
-    read_request, ExpectedResponse, ExpectedResult,
+    read_request, ExpectedResponse, ExpectedResult, MAX_ELEMENT_DEPTH,
 };
 pub use writer::{escape, write_policy};
