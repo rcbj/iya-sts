@@ -473,8 +473,8 @@ impl Table {
                     }
                 };
                 let reason = field(row, "revokedReason");
-                json!({
-                    "kid": row["kid"], "alg": row["alg"],
+                let mut shown = json!({
+                    "kid": row["kid"],
                     "state": row["state"],
                     "sealed": js::truthy_opt(row.get("sealed")),
                     "createdAt": when("createdAt"),
@@ -484,7 +484,11 @@ impl Table {
                     "revokedAt": when("revokedAt"),
                     "revokedReason": Some(reason).filter(|r| !r.is_empty()),
                     "publicJwk": row["publicJwk"],
-                })
+                });
+                if let Some(alg) = row.get("alg") {
+                    shown["alg"] = alg.clone();
+                }
+                shown
             })
             .collect()
     }

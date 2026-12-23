@@ -18,6 +18,7 @@ use crate::entity::Entity;
 use crate::entity_statement::is_endpoint_url;
 use crate::refused::Refused;
 use crate::text::{as_object, field, said};
+use crate::trust_chain::Chain;
 
 /// The algorithm of the relying party's protocol key.
 pub const RP_ALG: &str = "ES256";
@@ -134,7 +135,19 @@ impl Entity {
                     ),
                 )
             })?;
-        let op = got.chain.metadata.get("openid_provider");
+        self.effective_through(relationship, &got.chain).await
+    }
+
+    /// The same, through a chain its OP was resolved by.
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub async fn effective_through(
+        &self,
+        relationship: &Object,
+        chain: &Chain,
+    ) -> Result<Object, Refused> {
+        let held = Json::Object(relationship.clone());
+        let peer = field(&held, "fedPeer");
+        let op = chain.metadata.get("openid_provider");
         let problem = provider_problem(op, &peer);
         let (Some(op), true) = (op, problem.is_empty()) else {
             return Err(Refused::new(
@@ -148,7 +161,7 @@ impl Entity {
         let mut jwks = op.get("jwks").filter(|one| js::truthy(one)).cloned();
         let signed = field(op, "signed_jwks_uri");
         if jwks.is_none() && !signed.is_empty() {
-            let own = got.chain.claims.first();
+            let own = chain.claims.first();
             let keys = own.and_then(|own| own.get("jwks")).cloned();
             let set = self.signed_jwks(&signed, keys, &peer).await;
             jwks = Some(set.map_err(|why| {

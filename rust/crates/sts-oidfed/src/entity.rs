@@ -145,7 +145,8 @@ pub trait Host: Send + Sync {
         expires_ms: f64,
         generation: &str,
     );
-    /// Lets go of what was resolved about one entity.
+    /// Lets go of what was resolved about one entity, and begins another
+    /// generation: what is kept under an earlier one is no answer.
     fn forget(&self, realm: &str, entity_id: &str);
 }
 
