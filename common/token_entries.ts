@@ -649,7 +649,8 @@ class TokenEntries {
       off: function (realmId: string): string {
         return inRealm(realmId, function (): string {
           return require('./hardware_tokens').oldLossesDone()
-            ? 'this realm\'s devices reported lost before 1.3.0 are blocked'
+            ? 'this realm\'s devices reported lost before 1.3.0 are blocked, ' +
+              'and the ones several people held are listed as shared'
             : '';
         });
       },
