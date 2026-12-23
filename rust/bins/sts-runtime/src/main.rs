@@ -59,6 +59,7 @@ mod admin_families;
 mod admin_node;
 mod certificates;
 mod family;
+mod family_account;
 mod family_gate;
 mod family_home;
 mod family_kerberos;
