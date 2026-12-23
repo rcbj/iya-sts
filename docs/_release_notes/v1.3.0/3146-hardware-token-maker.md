@@ -2,6 +2,7 @@
 title: "One hardware token is one record, whoever made it"
 kind: security
 issue: 3146
+pr: 3152
 backport: "1.2.x"
 ---
 
