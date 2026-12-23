@@ -592,6 +592,10 @@ class YubiOtpStore {
       // REPORTED LOST WHILE IT WAS BEING ASSIGNED (#3147), or before the
       // block register existed: taken back off the person, who has what they
       // had before, and the row left unassigned for when it is unblocked.
+      // The former one comes back even where its own device cannot be told
+      // of (STS-HWTOKEN-0019), and not as `openpgp_keys.ts`'s `putBack()`
+      // does: `lostTokenRefusal()` (`credentials.ts`, where a YubiKey OTP is
+      // verified) asks at every sign-in and refuses until it can be told.
       if (!putBack()) {
         log.error(this.deps.errorCodes.tag('STS-YUBIOTP-0010') + 'yubiotp: ' +
                   'the refused token ' + serial + ' could not be taken back ' +

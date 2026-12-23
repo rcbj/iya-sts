@@ -688,7 +688,11 @@ class OathTokens {
     if (since) {
       // REPORTED LOST WHILE IT WAS BEING ASSIGNED (#3147): taken back off
       // the person, who has what they had before, and the row left
-      // unassigned for when it is unblocked.
+      // unassigned for when it is unblocked. The former token comes back
+      // even where its own device cannot be told of (STS-HWTOKEN-0019), and
+      // not as `openpgp_keys.ts`'s `putBack()` does: `lostTokenRefusal()`
+      // (`credentials.ts`: `hotpPrepare()`, `totpPrepare()`) asks at every
+      // sign-in and refuses until it can be told.
       if (!putBack()) {
         log.error(this.deps.errorCodes.tag('STS-OATH-0011') + 'oath tokens: ' +
                   'the refused token ' + key + ' could not be taken back ' +

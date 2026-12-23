@@ -794,6 +794,8 @@ const ACTIONS = [
     label: 'An OpenPGP key was registered on a proof of possession' },
   { action: 'openpgp.key-refused', category: 'directory',
     label: 'An OpenPGP key was not registered' },
+  { action: 'openpgp.key-attested', category: 'directory',
+    label: 'A device\'s attestation of an OpenPGP key was recorded' },
   { action: 'openpgp.key-removed', category: 'directory',
     label: 'An OpenPGP key was removed' },
   { action: 'openpgp.publication', category: 'directory',
