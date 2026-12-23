@@ -515,7 +515,11 @@ impl ClientAuth {
                      on an application entry as `oauthAssertionIssuer`, and \
                      give it a `jwks` or a key pair issued from /admin/pki — \
                      or, for a person asserting about THEMSELVES, issue that \
-                     person a key pair from the same page."
+                     person a key pair from the same page, which adds a \
+                     `stsAssertionKeyPair` to their entry. \
+                     `oauth2.jwtBearerRequireRegisteredIssuer` turns this \
+                     refusal off, and reading what it says before doing so \
+                     is the point of it having a description."
                 ),
             ));
         }

@@ -407,7 +407,10 @@ impl ClientAuth {
                         "no assertion was presented."
                     } else {
                         "the `assertion` parameter decoded to something that \
-                         is not XML."
+                         is not XML. RFC 7522 section 2.1 says the SAML \
+                         Assertion is carried base64url-encoded; XML sent \
+                         as-is arrives here as nonsense because base64 will \
+                         decode almost anything."
                     }
                 ),
             ));
@@ -486,14 +489,19 @@ impl ClientAuth {
                 format!(
                     "no application in this realm is registered to issue SAML \
                      2.0 assertions as \"{iss}\", and nobody holding an RFC \
-                     7522 key pair of their own answers to that name. An \
-                     assertion IS the whole authorization, so accepting one \
-                     from anybody would mean anybody who can reach this port \
-                     getting an access token as anybody. Declare the issuer \
+                     7522 key pair of their own answers to that name. This \
+                     grant cannot be permissive: an assertion IS the whole \
+                     authorization — there is no browser, no password and no \
+                     consent step in it — so accepting one from anybody \
+                     would mean anybody who can reach this port getting an \
+                     access token as anybody. Declare the issuer \
                      on an application entry as `oauthSamlAssertionIssuer`, \
                      and give it a certificate on \
                      `oauthSamlAssertionSigningCertificate` or a key pair \
-                     issued for RFC 7522 from /admin/pki."
+                     issued for RFC 7522 from /admin/pki. \
+                     `oauth2.saml2BearerRequireRegisteredIssuer` turns this \
+                     refusal off, and reading what it says before doing so \
+                     is the point of it having a description."
                 ),
             ));
         }
@@ -512,8 +520,10 @@ impl ClientAuth {
                 "there is no certificate registered against \"{}\" to verify \
                  this SAML assertion with. Put one on the application entry \
                  as `oauthSamlAssertionSigningCertificate`, or issue it an \
-                 RFC 7522 signing key pair from /admin/pki. The RFC 7523 key \
-                 pair is not read here.",
+                 RFC 7522 signing key pair from /admin/pki. **The RFC 7523 \
+                 key pair is not read here**: the two profiles hold separate \
+                 key pairs on purpose, so an application with only a JWT one \
+                 has nothing registered for this.",
                 match role {
                     As::Client(client) => client,
                     As::Grant => iss.as_str(),
