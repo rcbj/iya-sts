@@ -332,7 +332,14 @@ async fn serve(
     State(services): State<Arc<Services>>,
     request: Request,
 ) -> Response {
+    use sts_http::method_refusal::{refused, MethodsAsked};
     let (parts, body) = request.into_parts();
+    // A preflight wants the methods, which no gate stands before in Node.
+    if parts.extensions.get::<MethodsAsked>().is_some() {
+        let path = parts.uri.path();
+        let bare = path.trim_end_matches('/');
+        return refused(&methods_at(if bare.is_empty() { path } else { bare }));
+    }
     let text = match parts.extensions.get::<sts_http::body::ParsedBody>() {
         Some(parsed) => parsed.text.clone().unwrap_or_default(),
         None => match axum::body::to_bytes(body, sts_http::body::LIMIT).await {
@@ -543,7 +550,12 @@ pub fn handle(
         (None, Some((route, action))) => unknown_action(
             services, method, route, action, &query, headers, &body,
         ),
-        (None, None) => express_404(method, &original_url_path(original_url)),
+        (None, None) => match methods_at(trimmed) {
+            listed if listed.is_empty() => {
+                express_404(method, &original_url_path(original_url))
+            }
+            listed => sts_http::method_refusal::refused(&listed),
+        },
     };
     // A PROTECTED FIELD THE DIRECTORY REFUSED (#2971): whatever answer the
     // action built around the refusal, the caller is told it was not
@@ -579,6 +591,18 @@ pub fn handle(
     }
     response.extensions_mut().insert(ApiCaller(caller));
     response
+}
+
+/// The methods the operations at a path have (`methodsFor()`), an action's
+/// catch-all among them.
+fn methods_at(path: &str) -> Vec<&'static str> {
+    sts_http::method_refusal::ORDER
+        .into_iter()
+        .filter(|verb| {
+            operations::find(verb, path).is_some()
+                || tables::action_route(verb, path).is_some()
+        })
+        .collect()
 }
 
 fn original_url_path(url: &str) -> String {

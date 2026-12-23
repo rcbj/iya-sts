@@ -36,6 +36,7 @@ use axum::Router;
 use serde_json::{json, Map, Value};
 use sts_core::errors::codes;
 use sts_core::sentence::Sentence;
+use sts_http::method_refusal::{self, MethodsAsked};
 
 use crate::js::{self, Object};
 use crate::logout::Logout;
@@ -750,10 +751,12 @@ async fn serve(
         .unwrap_or_default();
     if path.ends_with(SIGNED_OUT_PATH) {
         if method != Method::POST {
-            let uri = request.uri().clone();
-            return sts_http::not_found(method, uri, None).await;
+            return method_refusal::refused(&["POST"]);
         }
         return door.signed_out(&asked, &headers, &body_text);
+    }
+    if request.extensions().get::<MethodsAsked>().is_some() {
+        return method_refusal::refused(&["GET", "POST"]);
     }
     // THE FRONT DOOR: the arrival session before the route runs.
     let mut reply = Reply::default();
@@ -764,8 +767,7 @@ async fn serve(
     if method == Method::POST {
         return door.post(&asked, &body_text, &headers, reply);
     }
-    let uri = request.uri().clone();
-    sts_http::not_found(method, uri, None).await
+    method_refusal::refused(&["GET", "POST"])
 }
 
 /// The page's operations behind `/authn-api/logout`.

@@ -11,6 +11,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+# A QR code, drawn here (`qr.rs`): MIT, no dependency of its own.
+qrcodegen = "1.8.0"
 sts-core.workspace = true
 sts-crypto.workspace = true
 sts-audit.workspace = true
