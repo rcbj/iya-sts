@@ -2778,13 +2778,15 @@ impl Registers {
                 keys.filter_map(|k| k.as_str().map(String::from)).collect(),
             )
         }));
-        // An application removed leaves no role that names it.
-        effects.told(&sts_registers::cascade::Registers {
+        // An application removed leaves no role and no remote point that names
+        // it.
+        let told = sts_registers::cascade::Registers {
             roles: roles.clone(),
             applications: apps.clone(),
             audit: Arc::new(LogAudit(parts.audit.clone())),
             forgetters: parts.forgetters.clone(),
-        });
+        };
+        effects.told(&told, &dir);
         Registers {
             forgetters: parts.forgetters.clone(),
             dir,

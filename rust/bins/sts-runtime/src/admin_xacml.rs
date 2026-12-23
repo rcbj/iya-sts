@@ -34,7 +34,7 @@ use sts_registers::applications::ApplicationRegistry;
 use super::views::text_of;
 use super::{LiveDir, Registers};
 use crate::family_gate::{no_realm, within, Engines};
-use crate::pep_ports::{PepShared, BOUND};
+use crate::pep_ports::{points_of, PepShared};
 use crate::policy_watch::{self, PolicyWatch};
 
 /// The applications as the register has them.
@@ -309,15 +309,8 @@ impl ConsoleXacml {
         let bound = self.dir.with(|tree| {
             let r =
                 LiveDir::realm_index(tree, &at).ok_or_else(|| no_realm(&at))?;
-            let mut names: Vec<String> = tree.realms()[r]
-                .entries
-                .values()
-                .filter(|e| e.first(BOUND) == Some(identifier))
-                .filter(|e| tree.is_person_dn(r, &e.dn))
-                .map(Directory::person_name_of)
-                .collect();
-            names.sort();
-            Ok(names)
+            let bound = points_of(tree, r, identifier).into_iter();
+            Ok(bound.map(|(_, name)| name).collect::<Vec<_>>())
         })?;
         Ok(json!({ "pepRoutes": routes, "embeddedPeps": bound }))
     }

@@ -406,13 +406,108 @@ impl PepDirectory for Entries {
 // The accounts.
 // ---------------------------------------------------------------------------
 
-pub(crate) const BOUND: &str = "stspepapplication";
+const BOUND: &str = "stspepapplication";
 
 struct Accounts {
     dir: Arc<LiveDir>,
     apps: Arc<ApplicationRegistry>,
     roles: Arc<Roles>,
     registry: Arc<RealmRegistry>,
+}
+
+// Writes the binding on an account, or takes it off where `application` is
+// empty; false where there is no such entry.
+fn bound(
+    tree: &mut Directory,
+    r: usize,
+    dn: &str,
+    application: &str,
+) -> Asked<bool> {
+    let Some(held) = tree.get(r, dn).cloned() else {
+        return Ok(false);
+    };
+    let mut attributes: Vec<(String, Vec<String>)> = held
+        .attributes
+        .iter()
+        .filter(|(name, _)| !name.eq_ignore_ascii_case(BOUND))
+        .map(|(name, values)| (name.clone(), values.clone()))
+        .collect();
+    if !application.is_empty() {
+        attributes.push((
+            "stsPepApplication".to_string(),
+            vec![application.to_string()],
+        ));
+    }
+    tree.put_entry(r, &held.dn, &attributes, held.origin.as_deref(), None)
+        .map_err(|e| Fault(e.message))?;
+    if let Some(created) = &held.created_at {
+        tree.restamp_created(r, &held.dn, created);
+    }
+    Ok(true)
+}
+
+/// `PepBinding.applicationRemoved()`, in the current realm: no point stays
+/// bound to an application that was deleted, or one registered later under
+/// its name would have it. It never undoes the delete. Called with the
+/// directory's lock let go.
+#[tracing::instrument(level = "debug", skip(dir, audit))]
+pub(crate) fn application_gone(
+    dir: &LiveDir,
+    audit: &dyn sts_registers::port::Audit,
+    identifier: &str,
+    via: &str,
+) {
+    let realm = realm::current_id();
+    let failed = |name: &str, why: &str| {
+        tracing::warn!(
+            "{}xacml: the binding of \"{name}\" to the deleted application \
+             \"{identifier}\" could not be removed: {why}",
+            tag(codes::STS_XACML_0337)
+        );
+    };
+    let mut cleared = Vec::new();
+    {
+        let mut tree = dir.tree();
+        let Some(r) = LiveDir::realm_index(&tree, &realm) else {
+            return;
+        };
+        for (dn, name) in points_of(&tree, r, identifier) {
+            match bound(&mut tree, r, &dn, "") {
+                Ok(true) => cleared.push(name),
+                Ok(false) => failed(&name, "its entry is gone"),
+                Err(e) => failed(&name, &e.0),
+            }
+        }
+    }
+    for name in cleared {
+        audit.audit(&json!({
+            "action": "xacml.pep.binding", "actor": "", "target": name,
+            "protocol": "XACML", "channel": "internal",
+            "detail": format!(
+                "Removed the embedded remote PEP \"{name}\"'s binding: the \
+                 application \"{identifier}\" it was bound to was deleted \
+                 by {via}."
+            ),
+        }));
+    }
+}
+
+/// The people bound to an application: each one's DN and name, by name.
+#[tracing::instrument(level = "debug", skip(tree))]
+pub(crate) fn points_of(
+    tree: &Directory,
+    r: usize,
+    application: &str,
+) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = tree.realms()[r]
+        .entries
+        .values()
+        .filter(|e| e.first(BOUND) == Some(application))
+        .filter(|e| tree.is_person_dn(r, &e.dn))
+        .map(|e| (e.dn.clone(), Directory::person_name_of(e)))
+        .collect();
+    out.sort_by(|a, b| a.1.cmp(&b.1));
+    out
 }
 
 fn is_service_account(entry: &sts_directory::Entry) -> bool {
@@ -440,27 +535,7 @@ impl PepAccounts for Accounts {
         let mut tree = self.dir.tree();
         let r = LiveDir::realm_index(&tree, realm)
             .ok_or_else(|| no_realm(realm))?;
-        let Some(held) = tree.get(r, dn).cloned() else {
-            return Ok(false);
-        };
-        let mut attributes: Vec<(String, Vec<String>)> = held
-            .attributes
-            .iter()
-            .filter(|(name, _)| !name.eq_ignore_ascii_case(BOUND))
-            .map(|(name, values)| (name.clone(), values.clone()))
-            .collect();
-        if !application.is_empty() {
-            attributes.push((
-                "stsPepApplication".to_string(),
-                vec![application.to_string()],
-            ));
-        }
-        tree.put_entry(r, &held.dn, &attributes, held.origin.as_deref(), None)
-            .map_err(|e| Fault(e.message))?;
-        if let Some(created) = &held.created_at {
-            tree.restamp_created(r, &held.dn, created);
-        }
-        Ok(true)
+        bound(&mut tree, r, dn, application)
     }
 
     fn roles_of(&self, realm: &str, dn: &str) -> Asked<Vec<String>> {
