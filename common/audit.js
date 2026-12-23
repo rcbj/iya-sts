@@ -1123,6 +1123,10 @@ const ACTIONS = [
   // a realm asks people after they sign in, and which groups it reaches.
   { action: 'admin.post-login-policy.change', category: 'admin',
     label: 'A post-login activity policy profile was changed' },
+
+  // AN AGENT APPROVAL POLICY PROFILE WAS SAVED OR PUT BACK (#3028).
+  { action: 'admin.agent-approval-policy.change', category: 'admin',
+    label: 'An agent approval policy profile was changed' },
   // A PERSON WAS ASKED, SKIPPED, OR DID A POST-LOGIN ACTIVITY (#1096). The
   // activity, the role and the outcome; never a credential.
   { action: 'authn.post-login.asked', category: 'authentication',
@@ -1319,6 +1323,18 @@ const ACTIONS = [
     label: 'Nobody answered an agent\'s transaction in time' },
   { action: 'agent.approval.spent', category: 'authentication',
     label: 'An approval was spent on an agent\'s token' },
+  { action: 'agent.notice.failed', category: 'admin',
+    label: 'Somebody was not told about an agent hold' },
+  { action: 'agent.standing.granted', category: 'authentication',
+    label: 'A person let an agent repeat an action' },
+  { action: 'agent.standing.ended', category: 'authentication',
+    label: 'A standing approval ended' },
+  { action: 'agent.standing.revoked', category: 'authentication',
+    label: 'A standing approval was revoked' },
+  { action: 'agent.standing.restored', category: 'authentication',
+    label: 'A standing approval was restored after a review' },
+  { action: 'agent.standing.shortened', category: 'authentication',
+    label: 'The schedule of a standing approval was shortened' },
   { action: 'agent.transaction-token.issued', category: 'authentication',
     label: 'A Transaction Token was issued' },
   { action: 'agent.transaction-token.replaced', category: 'authentication',
@@ -1329,8 +1345,6 @@ const ACTIONS = [
     label: 'A write to an agent host was refused' },
   { action: 'agent.hold.administration.refused', category: 'admin',
     label: 'A write to an agent hold was refused' },
-  { action: 'standing.administration.refused', category: 'admin',
-    label: 'A write to a standing approval was refused' },
   { action: 'spiffe.agent.create', category: 'spiffe',
     label: 'An agent attested for the first time' },
   { action: 'spiffe.agent.attest', category: 'spiffe',

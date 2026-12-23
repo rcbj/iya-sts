@@ -226,7 +226,8 @@ const CREDENTIAL_ACTS = ['issueCredential', 'rotateCredential',
   'attestWorkload', 'resolveCredential'];
 
 const ACTIONS = ['create', 'update', 'activate', 'suspend', 'resume',
-  'restrict', 'expire', 'revoke', 'terminate'].concat(CREDENTIAL_ACTS);
+  'restrict', 'expire', 'revoke', 'terminate',
+  'setApprovalPolicy'].concat(CREDENTIAL_ACTS);
 
 const KINDS = ['oauth-client', 'certificate', 'spiffe', 'workload'];
 // A credential whose subject means something only under its issuer.
@@ -1969,9 +1970,108 @@ class Agents {
       log.debug("Leaving Agents.perform(). Update.");
       return changed;
     }
+    if (asked === 'setApprovalPolicy') {
+      const named = this.namePolicy(held, form, actor);
+      log.debug("Leaving Agents.perform(). Approval policy.");
+      return named;
+    }
     const moved = this.move(held, asked, form, actor);
     log.debug("Leaving Agents.perform().");
     return moved;
+  }
+
+  /**
+   * Names the policy that says whether a person may let this agent repeat
+   * what they approved. The door admits a security administrator; the
+   * agent's owner and its operators are not one by that.
+   *
+   * @param held - the agent
+   * @param form - the body: `policy`, empty or `default` for the realm's
+   * @param actor - the token's subject
+   * @returns the result
+   */
+  private namePolicy(held: Held, form: Json, actor: Actor): Json {
+    const { log } = this.deps;
+    log.debug("Entering Agents.namePolicy().");
+    let refused: Json = null;
+    const asked = String(form.policy == null ? '' : form.policy)
+      .trim().toLowerCase();
+    const name = asked === 'default' ? '' : asked;
+    if (actor.steward === true || this.actorIsAgent(actor)) {
+      refused = this.refuse('STS-AGENT-0514',
+        'Only a security administrator names an approval policy.');
+    } else if (UPDATABLE.indexOf(held.lifecycle) < 0) {
+      refused = this.refuse('STS-AGENT-0008',
+        'The agent is in a terminal state, so it cannot be changed ' +
+        'that way.');
+    } else if (name && !require('./agent_approval_policy').holds(name)) {
+      refused = this.refuse('STS-AGENT-0513',
+        'This realm holds no approval policy of that name.');
+    } else if (!this.write(Object.assign({}, held,
+      { approvalPolicy: name }))) {
+      refused = this.refuse('STS-AGENT-0006',
+        'The agent could not be stored.');
+    }
+    if (refused) {
+      log.debug("Leaving Agents.namePolicy(). Refused.");
+      return refused;
+    }
+    if (name !== held.approvalPolicy) {
+      this.recorded('agent.update', held.identifier, actor.name,
+        'changed approvalPolicy', { changed: ['approvalPolicy'],
+          previous: held.approvalPolicy || 'default',
+          next: name || 'default' });
+    }
+    log.debug("Leaving Agents.namePolicy().");
+    return {
+      ok: true,
+      message: 'The agent ' + held.identifier + ' has the approval policy ' +
+        (name || 'default') + '.',
+      agent: this.viewOf(this.one(held.identifier) || held)
+    };
+  }
+
+  /**
+   * Whether any agent of this realm has an OAuth client, so that one could
+   * ask for a token. Read from the index `holders()` reads, at no scan. A
+   * register that cannot be asked is a no.
+   *
+   * @returns whether one has
+   */
+  anyClient(): boolean {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.anyClient().");
+    let yes = false;
+    try {
+      yes = credentials.agentStore('anyAgentReference',
+        ['oauth-client', (row: Json): Json => {
+          return this.recordedSlots(row);
+        }]) === true;
+    } catch (e) {
+      log.debug("Caught in Agents.anyClient(): " +
+        ((e && (e as Error).message) || e));
+    }
+    log.debug("Leaving Agents.anyClient(). " + yes);
+    return yes;
+  }
+
+  /**
+   * The approval policy an agent names.
+   *
+   * @param id - the agent
+   * @returns the name, or '' for the realm's default
+   * @throws where there is no such agent, or it cannot be read
+   */
+  approvalPolicyOf(id: string): string {
+    const { log } = this.deps;
+    log.debug("Entering Agents.approvalPolicyOf().");
+    const held = this.one(id);
+    if (!held) {
+      log.debug("Leaving Agents.approvalPolicyOf(). No agent.");
+      throw new Error('agents: no such agent.');
+    }
+    log.debug("Leaving Agents.approvalPolicyOf().");
+    return held.approvalPolicy;
   }
 
   /**
@@ -4282,68 +4382,46 @@ class Agents {
   issuanceRefusal(agentId: unknown, relationship: Json): Json | null {
     const { log } = this.deps;
     log.debug("Entering Agents.issuanceRefusal().");
-    const delegations = require('./agent_delegations');
-    const self = this;
-    const live = function (party: unknown): boolean {
-      const now = self.lifecycleOf(party);
-      return now === 'active' || now === 'restricted';
-    };
-    let ok = live(agentId);
-    let row = relationship;
-    let hops = 0;
-    while (ok && row) {
-      hops += 1;
-      ok = hops <= CHAIN_MAX && (!self.lifecycleOf(row.delegator) ||
-        live(row.delegator));
-      if (ok && row.parent) {
-        const above = delegations.read(String(row.parent));
-        row = above && above.ok === true ? above.relationship : null;
-        ok = !!row;
-      } else {
-        row = null;
-      }
-    }
-    const out = ok ? this.attestationRefusal(agentId) :
-      this.refuse('STS-AGENT-0302', AGENT_NOT_ACTIVE);
+    const verdicts = require('../xacml/agent_verdicts');
+    const verdict = verdicts.ask({ action: verdicts.ACTION.RUN,
+      about: require('./agent_question').gather({
+        agentId: String(agentId || ''),
+        relationshipId: String((relationship && relationship.id) || ''),
+        only: 'agent' }) });
+    const code = verdict.refused ? verdict.refused.code : '';
+    const out = verdict.ok ? null : this.refuse(code,
+      code === 'STS-AGENT-0372' ? STALE_USE : AGENT_NOT_ACTIVE);
     log.debug("Leaving Agents.issuanceRefusal(). " + !out);
     return out;
   }
 
   /**
-   * Whether the agent's workload evidence is too old for a use, or missing
-   * where this realm's security administrator requires it.
+   * An agent's credentials and what its workload evidence is worth now.
    *
-   * With a digest stored, one of them must still be fresh, whatever the
-   * option says; with none stored the option decides. A digest of a revoked
-   * credential does not count as fresh. An option or a record that cannot
-   * be read refuses. The relationship is not changed by any of this.
-   *
-   * @param agentId - the agent using it, as a urn or a DN
-   * @returns the refusal, or null
+   * @param held - the agent's record
+   * @returns the credentials; `none` where no digest is stored, `fresh` where
+   *   one of a credential nobody revoked is current, and `stale` otherwise;
+   *   and whether the realm requires one. Null when either cannot be read
    */
-  attestationRefusal(agentId: unknown): Json | null {
+  evidenceOf(held: Held): { credentials: Cred[], state: string,
+      required: boolean } | null {
     const { log } = this.deps;
-    log.debug("Entering Agents.attestationRefusal().");
-    let ok = false;
-    try {
-      const named = require('./agent_delegations').AgentDelegations
-        .party(agentId);
-      const held = named && named.kind === 'agent' ?
-        this.one(String(named.identity).slice('agent:'.length)) : null;
-      const bundle = held ? Agents.bundle(held.records) : null;
-      const now = Date.now();
-      ok = !!bundle && (bundle.attestations.length > 0 ?
-        bundle.credentials.some(function (cred: Cred): boolean {
-          return cred.status !== 'revoked' &&
-            Agents.currentDigest(bundle, cred.id, now);
-        }) : this.attestationRequired() === false);
-    } catch (e) {
-      log.debug("Caught in Agents.attestationRefusal(): " +
-        ((e && (e as Error).message) || e));
-      ok = false;
+    log.debug("Entering Agents.evidenceOf().");
+    const bundle = Agents.bundle(held.records);
+    const required = this.attestationRequired();
+    if (!bundle || typeof required !== 'boolean') {
+      log.debug("Leaving Agents.evidenceOf(). Unreadable.");
+      return null;
     }
-    const out = ok ? null : this.refuse('STS-AGENT-0372', STALE_USE);
-    log.debug("Leaving Agents.attestationRefusal(). " + ok);
+    const now = Date.now();
+    const fresh = bundle.credentials.some(function (cred: Cred): boolean {
+      return cred.status !== 'revoked' &&
+        Agents.currentDigest(bundle, cred.id, now);
+    });
+    const out = { credentials: bundle.credentials, required: required,
+      state: !bundle.attestations.length ? 'none'
+        : (fresh ? 'fresh' : 'stale') };
+    log.debug("Leaving Agents.evidenceOf(). " + out.state);
     return out;
   }
 
@@ -4529,7 +4607,8 @@ class Agents {
     known.holders.forEach(function (held: Held): void {
       const bundle = Agents.bundle(held.records);
       if (!bundle) {
-        return;
+        // It may hold this client, and nobody can say.
+        throw new Error('the credentials of an agent could not be read');
       }
       let counts = false;
       bundle.credentials.forEach(function (cred: Cred): void {
@@ -4895,6 +4974,9 @@ export = {
   list: slot.forward('list'),
   one: slot.forward('one'),
   act: slot.forward('act'),
+  actorIsAgent: slot.forward('actorIsAgent'),
+  approvalPolicyOf: slot.forward('approvalPolicyOf'),
+  anyClient: slot.forward('anyClient'),
   person: slot.forward('person'),
   principal: slot.forward('principal'),
   recordDigest: slot.forward('recordDigest'),
@@ -4902,7 +4984,7 @@ export = {
   lifecycleOf: slot.forward('lifecycleOf'),
   partiesRefusal: slot.forward('partiesRefusal'),
   issuanceRefusal: slot.forward('issuanceRefusal'),
-  attestationRefusal: slot.forward('attestationRefusal'),
+  evidenceOf: slot.forward('evidenceOf'),
   ownership: slot.forward('ownership'),
   ownsAny: slot.forward('ownsAny'),
   workload: slot.forward('workload'),

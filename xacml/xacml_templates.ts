@@ -1112,7 +1112,21 @@ const AGENT_ATTRIBUTE = {
   RISK: 'urn:sts:xacml:agent:risk-level',
   // `not-required`, or `approved` when the delegation asks for an approval
   // and this transaction has one. One without it never reaches a policy.
-  APPROVAL: 'urn:sts:xacml:agent:approval'
+  APPROVAL: 'urn:sts:xacml:agent:approval',
+  // What is asked: `issue`, `renew`, `use`, `act`, `open-session`. The
+  // action's, beside its action-id, which is the operation where there is
+  // one. Then the scope and the audience asked about, where there is one.
+  ACTION: 'urn:sts:xacml:agent:action',
+  SCOPE: 'urn:sts:xacml:agent:scope',
+  AUDIENCE: 'urn:sts:xacml:agent:audience',
+  // The door: its protocol (`oauth`, `gnap`, `ws-trust`, `authzen`,
+  // `oid4vc`) and its grant type.
+  DOOR: 'urn:sts:xacml:agent:door',
+  GRANT: 'urn:sts:xacml:agent:grant',
+  // What the principal is (`person`, `application`, `group`, `agent`), and
+  // the approval the delegation asks for: `none`, `ciba` or `webauthn`.
+  PRINCIPAL_KIND: 'urn:sts:xacml:agent:principal-kind',
+  APPROVAL_KIND: 'urn:sts:xacml:agent:approval-kind'
 };
 
 // ---------------------------------------------------------------------------
@@ -4814,6 +4828,14 @@ const TEMPLATES: TemplateRow[] = [
               'reach it by this rule too, and whatever is listed here an ' +
               'operator never changes the owner, the sponsor or the ' +
               'operators. Never create.' },
+      { name: 'ownerAgentHostActions',
+        label: 'What an owner or an operator may do on an agent host',
+        dflt: 'read, place, restore', type: 'list',
+        help: 'Comma- or newline-separated: `read`, or the actions of POST ' +
+              '/admin-api/agent-holds/{action} (#3028): hold every agent ' +
+              'acting for one person on that host, and restore them. An ' +
+              'operator who is the person held cannot restore the hold, ' +
+              'whatever is listed here.' },
       { name: 'ownerApplicationAttributes',
         label: 'The application attributes an owner may write',
         dflt: 'appName, description, appHomePageUrl, appCorsOrigin, ' +
@@ -5142,7 +5164,9 @@ const TEMPLATES: TemplateRow[] = [
           'read, update, activate, suspend, resume, restrict, expire, ' +
           'revoke, terminate, issueCredential, rotateCredential, ' +
           'activateCredential, suspendCredential, revokeCredential, ' +
-          'attestWorkload')
+          'attestWorkload'),
+        'agent-host': listedOr('ownerAgentHostActions',
+          'read, place, restore')
       };
       // #1296: the token response types an application may use are an
       // owner's to enable (rcbj's decision), within what the realm allows —

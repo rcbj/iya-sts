@@ -5573,6 +5573,18 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0502` | An approval of an agent's transaction was refused because its delegation, its agent or its execution session has ended (#3028). | — |
 | `STS-AGENT-0503` | An approval of an agent's transaction was refused because the session did not prove the authentication the delegation asks for, or not recently enough (#3028). | — |
 | `STS-AGENT-0504` | An answer to an agent's transaction was refused because the access token was issued to an agent's own OAuth client, or the register could not say (#3028). | — |
+| `STS-AGENT-0460` | A notice about an agent named nobody in this realm's directory and was not kept (#3028). | — |
+| `STS-AGENT-0461` | A notice about an agent was of a kind this service has no sentence for and was not kept (#3028). | — |
+| `STS-AGENT-0462` | A notice about an agent could not be stored, so the person does not find it in the portal. What it was about stands (#3028). | — |
+| `STS-AGENT-0463` | A message about an agent was not queued for somebody it was for: no mail transport, no address, or a ceiling, which the mail log says. What it was about stands (#3028). | — |
+| `STS-AGENT-0464` | A realm has no administrator of its own to tell about an agent, or its roster could not be read (#3028). | — |
+| `STS-AGENT-0465` | A realm has more administrators than one act tells, so some were not told about an agent (#3028). | — |
+| `STS-AGENT-0466` | A restore named a hold that is already restored. Nothing changed and nobody was told (#3028). | HTTP 400 |
+| `STS-AGENT-0467` | A hold was placed again, or restored by somebody else, while a restore of it was being answered, and that restore changed nothing (#3028). | HTTP 400 |
+| `STS-AGENT-0468` | The claims store could not say whether a hold's restore was the first, so the hold stays in place (#3028). | HTTP 503 |
+| `STS-AGENT-0469` | The standing approvals under a hold could not be read, so the answer says null in their place (#3028). | — |
+| `STS-AGENT-0470` | An agent, by its own credential or by a token that names it, asked to place or restore a hold (#3028). | HTTP 403 |
+| `STS-AGENT-0471` | The person a hold is on asked to restore it as the host's owner or operator, and not as an administrator (#3028). | HTTP 403 |
 
 ## STS-HWTOKEN
 

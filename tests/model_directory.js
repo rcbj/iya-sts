@@ -29,7 +29,8 @@ const ROOT = path.join(__dirname, '..');
 const EXPECTED_IDS = [
   'agent', 'application', 'attributeSource', 'device',
   'federationRelationship',
-  'group', 'operational', 'person', 'policy.attributes', 'policy.authn',
+  'group', 'operational', 'person', 'policy.agentApproval',
+  'policy.attributes', 'policy.authn',
   'policy.locale', 'policy.passkey', 'policy.password', 'policy.postLogin',
   'policy.serviceAccount', 'role', 'serviceAccount', 'spiffe',
   'xacmlPep', 'xacmlPepCluster', 'xacmlPolicy'
