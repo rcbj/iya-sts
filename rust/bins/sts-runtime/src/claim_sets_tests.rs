@@ -45,11 +45,15 @@ fn asked(stack: &Stack, family: &str, action: &str, body: Json) -> Answered {
 }
 
 async fn issued(stack: &Stack, scope: &str) -> (Json, Json) {
+    issued_by(stack, scope, "implicit").await
+}
+
+async fn issued_by(stack: &Stack, scope: &str, grant: &str) -> (Json, Json) {
     let asked = FrontChannel {
         user: stack.oauth.tokens.people.user_for("alice"),
         client_id: "a-client".into(),
         scope: scope.into(),
-        grant: "implicit".into(),
+        grant: grant.into(),
         with_access: true,
         with_id: true,
         ..FrontChannel::default()
@@ -137,5 +141,42 @@ async fn a_name_the_protocol_sets_is_refused_and_a_door_keeps_to_its_sets() {
     let seen = asked(&stack, "userinfo-claims", "", json!({}));
     let held = &seen.body["sets"][0]["attributes"];
     assert_eq!(*held, json!(["departmentNumber"]));
+    stack.stop().await;
+}
+
+/// The roles are the lowest layer of a set, read at each issue: a role given
+/// or taken decides the next token, whatever a session was signed in with,
+/// and a client's own token carries nobody's.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_roles_of_a_token_are_the_registers_as_it_is_issued() {
+    let stack = started(json!({ "persistence": { "mode": "memory" } })).await;
+    let role = |users: &[&str]| {
+        stack.admin.dir.reload();
+        let roles = &stack.admin.registers.roles;
+        let made = roles.write("readers", &json!({ "users": users }));
+        assert!(made.is_ok(), "{:?}", made.answer);
+        stack.admin.dir.write_back();
+    };
+    let held = |token: &Json| -> bool {
+        let roles = token["roles"].as_array();
+        roles.is_some_and(|list| list.contains(&json!("readers")))
+    };
+    role(&["alice"]);
+    let (access, id) = issued(&stack, "openid").await;
+    assert!(held(&access) && held(&id), "{access} {id}");
+    let (own, _) = issued_by(&stack, "openid", "client_credentials").await;
+    assert!(!held(&own), "{own}");
+
+    // A typed claim of the same name is a later layer.
+    let typed = json!({ "set": "id_token", "name": "roles", "value": "x" });
+    let done = asked(&stack, "claims", "add", typed);
+    assert_eq!(done.status, 200, "{}", done.body);
+    let (access, id) = issued(&stack, "openid").await;
+    assert_eq!(id["roles"], "x");
+    assert!(held(&access));
+
+    role(&["somebody-else"]);
+    let (access, _) = issued(&stack, "openid").await;
+    assert!(!held(&access), "{access}");
     stack.stop().await;
 }

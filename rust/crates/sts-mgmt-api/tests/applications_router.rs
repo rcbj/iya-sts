@@ -350,6 +350,13 @@ async fn the_applications_operations_answer_within_their_models() {
         ),
         (
             "POST",
+            "/admin-api/applications/reveal-secret",
+            Some(json!({ "application": "router-app",
+                         "secret": "scimClientPassword" })),
+            400,
+        ),
+        (
+            "POST",
             "/admin-api/applications/update-fields",
             Some(json!({ "application": "router-app",
                       "fields": { "appHomePageUrl": "https://router.example/" } })),

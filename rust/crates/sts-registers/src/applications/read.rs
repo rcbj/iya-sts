@@ -33,6 +33,7 @@ pub const WITHHELD_FIELDS: &[&str] = &[
     "scimClientPassword",
     "scimClientOAuthClientSecret",
     "scimClientTlsPrivateKey",
+    "wstrustDecryptionPrivateKey",
 ];
 
 /// `POLICY_REFERENCES`: the attributes naming a policy profile.
@@ -55,6 +56,9 @@ fn withheld_sentence(value: &str, name: &str) -> String {
         | "scimClientTlsPrivateKey" => {
             "(withheld: a SCIM client credential, set, never shown)".to_string()
         }
+        "wstrustDecryptionPrivateKey" => "(withheld: a WS-Trust decryption \
+                                          private key, set, never shown)"
+            .to_string(),
         _ => format!(
             "(withheld: Kerberos key material, {} characters, never shown)",
             crate::js::len_utf16(value)
@@ -143,7 +147,12 @@ pub struct Item {
 impl ApplicationRegistry {
     // `openSealedFields(fields, identifier)`: what a view shows of a sealed
     // value is the value opened, where it opens.
-    fn open_sealed_fields(&self, fields: &Fields, identifier: &str) -> Fields {
+    #[tracing::instrument(level = "debug", skip_all)]
+    pub(super) fn open_sealed_fields(
+        &self,
+        fields: &Fields,
+        identifier: &str,
+    ) -> Fields {
         let mut out = fields.clone();
         if let Some(Value::String(token)) =
             out.get("appRegistrationAccessToken")

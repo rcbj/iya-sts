@@ -27,7 +27,7 @@ use sts_crypto::algorithms::{Cause, Registry, Surface};
 use sts_crypto::cose::{cose_sign1_sign, CoseSigningKey, Sign1};
 use sts_crypto::jws_alg::{Hash, JwsAlg};
 use sts_crypto::keys::{JwsKey, Material};
-use sts_oauth::jwks::JwksPolicy;
+use sts_oauth::jwks::{JwksPolicy, CREDENTIAL_SLOT as PKI_SLOT, RECERTIFIABLE};
 use sts_oid4vc::ports::{CoseSigner, HeldKey, JosePolicy};
 use sts_oid4vc::{VcError, VcResult};
 use sts_pki::authority::hierarchy::{ms_of, thumbprint_of, CertifySpec};
@@ -38,7 +38,6 @@ use sts_store::persistence::Persistence;
 use crate::threads::Threads;
 
 const GROUP: &str = "vc-issuer";
-const PKI_SLOT: &str = "vc-issuer:";
 const CERTIFICATE_WAIT: Duration = Duration::from_secs(5);
 const MAX_URIS: usize = 64;
 const HOUR_MS: i64 = 3_600_000;
@@ -54,9 +53,6 @@ const MAX_VERIFIER_CERTIFICATES: usize = 16;
 /// a certificate that ends while its request is in flight.
 const VERIFIER_RENEW_BEFORE_MS: i64 = 86_400_000;
 const DS_EKU: &str = "1.0.18013.5.1.2";
-/// Reasons that say nothing against the key.
-const RECERTIFIABLE: [&str; 3] =
-    ["superseded", "affiliationChanged", "cessationOfOperation"];
 
 /// `USE_CASES`: the setting that says which certificate members a
 /// signature carries, what it is where that names none, and whether the

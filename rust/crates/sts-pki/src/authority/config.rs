@@ -146,6 +146,10 @@ pub struct PkiConfig {
     pub uses_broken_algorithms: bool,
     /// `mode.defaultRsaBits()`.
     pub default_rsa_bits: i64,
+    /// `keys.peerRsaMinBits` and `saml.xmlSignatureMinRsaBits`: the floors
+    /// a verifier here holds an RSA key to.
+    pub peer_rsa_min_bits: i64,
+    pub xml_rsa_min_bits: i64,
     pub distribution: Distribution,
 }
 
@@ -168,6 +172,8 @@ impl PkiConfig {
             multi_cell: false,
             uses_broken_algorithms: true,
             default_rsa_bits: 2048,
+            peer_rsa_min_bits: 3072,
+            xml_rsa_min_bits: 0,
             distribution: Distribution {
                 base_url: String::new(),
                 host: "localhost".to_string(),
@@ -223,6 +229,8 @@ impl PkiConfig {
                 .predicate("usesBrokenAlgorithms")
                 .unwrap_or(false),
             default_rsa_bits: mode.default_rsa_bits(),
+            peer_rsa_min_bits: int("keys.peerRsaMinBits"),
+            xml_rsa_min_bits: int("saml.xmlSignatureMinRsaBits"),
             distribution: Distribution {
                 base_url: text("pki.distributionBaseUrl"),
                 host,

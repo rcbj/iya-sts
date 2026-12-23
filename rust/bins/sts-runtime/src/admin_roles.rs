@@ -521,6 +521,13 @@ impl ConsoleRoles {
         if let (Some(out), Json::Object(answer)) = (out.as_object_mut(), answer)
         {
             out.extend(answer);
+            // The translatable form is `issuance_gate.js`'s to add, for a
+            // page somebody is refused on; Node's preview asks the
+            // enforcement point itself, which carries the words alone.
+            out.remove("said");
+            for part in out.values_mut().filter_map(Json::as_object_mut) {
+                part.remove("said");
+            }
         }
         if let Some(Json::Object(passkey)) = out.get_mut("passkey") {
             passkey.remove("code");

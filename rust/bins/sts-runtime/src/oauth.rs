@@ -963,15 +963,16 @@ impl OAuthStack {
         ));
         // WHO MAY ACT FOR WHOM (rule 3az) and the register an exchange is
         // written to (rule 3l), in Node's store.
+        let roles = Arc::new(sts_registers::roles::Roles::new(
+            Some(Arc::new(RoleEntries(directory.clone()))),
+            Arc::new(RoleSettings(settings.clone())),
+        ));
         let delegation =
             Arc::new(sts_oauth::delegation_policy::DelegationPolicy {
                 directory: Arc::new(DelegationEntries {
                     apps: apps.clone(),
                     tree: directory.clone(),
-                    roles: Arc::new(sts_registers::roles::Roles::new(
-                        Some(Arc::new(RoleEntries(directory.clone()))),
-                        Arc::new(RoleSettings(settings.clone())),
-                    )),
+                    roles: roles.clone(),
                 }),
                 settings: settings.clone(),
                 mode: mode.clone(),
@@ -1143,6 +1144,7 @@ impl OAuthStack {
                 crate::solo::AuditedEffects::new(parts.audit.clone()),
             )),
             consents: Some(consents.clone()),
+            offers: Default::default(),
         });
         let servers = AuthorizationServers::declare(
             &parts.lifecycle,
