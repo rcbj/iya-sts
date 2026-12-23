@@ -41,6 +41,11 @@ const STORE_READS = ['get', 'keys', 'count', 'first', 'oldest', 'size'];
 const ARRAY_WALKS = ['forEach', 'map', 'filter', 'some', 'every', 'find',
   'findIndex', 'reduce', 'sort', 'slice', 'indexOf', 'concat'];
 
+// Walks that are no register's. The Shared Signals queue holds what waits to
+// be delivered, at most `ssf.maxQueuedEvents` a stream, and with a database it
+// is asked by stream; this test runs in memory, where it is walked.
+const BOUNDED = ['SsfStreams.queuedOn'];
+
 // The first line of this service's own code on the stack.
 function where() {
   // Inside a patched iterator: no Entering/Leaving pair, whose own walks
@@ -222,7 +227,9 @@ async function measure(fn) {
 function added(small, large) {
   log.debug('Entering added().');
   const out = Object.keys(large.walked).filter(function (at) {
-    return !small.walked[at];
+    return !small.walked[at] && !BOUNDED.some(function (one) {
+      return at.indexOf(one) >= 0;
+    });
   });
   log.debug('Leaving added(). ' + out.length);
   return out;
