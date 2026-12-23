@@ -9,9 +9,8 @@
 //! re-entrant): a delegation's facts are gathered in one section, and the
 //! policy asked about them after it.
 //!
-//! WHAT IS NOT BUILT YET REFUSES. No risk is assessed in this runtime, so a
-//! ticket is refused wherever a risk decision would be enforced; nor is
-//! conditional access decided, so a realm that turned it on issues none.
+//! WHAT IS NOT BUILT YET REFUSES. Conditional access is not decided here, so
+//! a realm that turned it on issues no ticket.
 
 use std::sync::Arc;
 

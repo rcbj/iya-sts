@@ -288,8 +288,11 @@ async fn an_applications_page_says_which_roles_it_holds_and_requires() {
     let held = json!({ "role": "reader", "kind": "application",
                        "member": "c-one" });
     // A membership is a protected field, which nobody asking without a
-    // token may change, so this one is given by the act itself.
+    // token may change, so this one is given by the act itself, in its turn
+    // as a request has one.
+    let turn = w.stack.admin.serial.lock().await;
     let given = view(&w.stack, "addRoleMember", "add-member", &held);
+    drop(turn);
     assert_eq!(given.status, 200, "{}", given.body);
     let need = json!({ "application": "c-one",
                        "attribute": "appRequiredRole", "value": "local" });

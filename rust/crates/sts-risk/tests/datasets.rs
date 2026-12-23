@@ -225,6 +225,8 @@ async fn what_cannot_be_the_dataset_leaves_the_one_in_use() {
         named.sha256 = "0".repeat(64);
         let mut many = addresses(100);
         many.push_str(&"no address\n".repeat(20));
+        // A file of its own each time: a refused one stays recorded.
+        let nothing = format!("# {}\nnothing\n", uuid());
         let mut elsewhere = list("192.0.2.1");
         elsewhere.realm = "nowhere".into();
         let mut odd = list("192.0.2.1");
@@ -232,7 +234,7 @@ async fn what_cannot_be_the_dataset_leaves_the_one_in_use() {
         for (ask, code) in [
             (named, codes::STS_RISK_0002),
             (list(&addresses(40)), codes::STS_RISK_0003),
-            (list("nothing\n"), codes::STS_RISK_0004),
+            (list(&nothing), codes::STS_RISK_0004),
             (list(&many), codes::STS_RISK_0056),
             (elsewhere, codes::STS_RISK_0001),
             (odd, codes::STS_RISK_0057),

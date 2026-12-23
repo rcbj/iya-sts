@@ -1024,24 +1024,26 @@ async fn a_first_sign_in_is_no_risk_and_starts_a_session() {
 }
 
 /// Development only observes a risk, unless it is told to decide on it.
-/// Every score is over a line this low. The KDC decides before it issues a
-/// ticket; `/authn/spnego`, as in Node, takes the ticket it is presented and
-/// its session is assessed as it starts.
+/// With one earlier sign-in enough to be scored against, every score is over
+/// a line this low. The KDC decides before it issues a ticket;
+/// `/authn/spnego`, as in Node, is decided on where the person stands, which
+/// the sign-in before left high.
 #[tokio::test(flavor = "multi_thread")]
 async fn development_issues_a_ticket_unless_it_enforces_risk() {
     let lines = json!({
-        "risk": { "mediumScorePercent": 1, "highScorePercent": 1 },
+        "risk": { "mediumScorePercent": 1, "highScorePercent": 1,
+                  "minimumHistory": 1 },
     });
     let (stack, at) = start(lines).await;
     let held = signed_in(at, Over::Tcp, "EXAMPLE.COM", "alice").await;
-    for enforced in [false, true] {
+    for (enforced, status) in [(false, 200), (true, 403)] {
         let (token, _) =
             negotiate(at, &held, "EXAMPLE.COM", "web.example.com").await;
         let key = "risk.enforceInDevelopment";
         stack.settings.set_override(key, json!(enforced)).unwrap();
         let sent = [("authorization", token.as_str())];
         let said = asked(stack.router(), DOOR, &sent).await;
-        assert_eq!(said.status, 200, "{enforced}: {}", said.body);
+        assert_eq!(said.status, status, "{enforced}: {}", said.body);
     }
     let request = as_req("EXAMPLE.COM", "alice", Some(PEOPLE_PASSWORD));
     assert_eq!(refused(&send(at, Over::Tcp, &request).await), 12);
