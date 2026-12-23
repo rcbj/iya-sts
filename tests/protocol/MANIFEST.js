@@ -294,6 +294,11 @@ const JOBS = [
   // The same digest is refused on every agent. `local: true`: the
   // register is ours. The realm is removed.
   { file: 'sts_agent_workload.js',       browser: false, local: true },
+  // AN AGENT'S JWT-SVID AT A TOKEN EXCHANGE (#3028). Its own workload is
+  // accepted; another agent's, an expired one and a revoked one are not,
+  // and with no delegation nothing is issued. `local: true`: the register
+  // is ours. The default realm, where the Workload API's socket is.
+  { file: 'sts_agent_svid.js',           browser: false, local: true },
   // AN AGENT ASKING FOR A TOKEN (#3028, section 9), at the endpoint of
   // each protocol: RFC 8693, a GNAP derivation and a WS-Trust request. No
   // delegation, no token; with one, the overlap; and nothing once it is
@@ -3758,6 +3763,10 @@ const LOCAL_HELPERS = [
   // WHAT THE THREE AGENT ISSUANCE JOBS SHARE (#3028): an agent with a client
   // credential, its host and a person's delegation, over /admin-api.
   'agent_job_kit.js',
+  // AN AGENT AT A REAL TOKEN EXCHANGE (#3028), for the agent jobs about
+  // something else: a person, a web application, and agents that hold a
+  // delegation. Not a job.
+  'agent_exchange_kit.js',
   // THE CHAIN JOBS' OPTIONAL RECORD OF WHAT EACH LAYER WAS ISSUED: off
   // unless STS_CHAIN_CAPTURE names a directory, then `<job>.json` there with
   // every token, assertion or ticket, decoded. Required by the three chain

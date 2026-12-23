@@ -328,7 +328,9 @@ class AgentsPage {
     const rows = Array.isArray(agent.credentials) ? agent.credentials : [];
     const body = rows.map(function (cred: Json): string {
       return '<tr><td><code>' + esc(cred.id) + '</code></td><td>' +
-        esc(cred.kind) + '</td><td><code>' + esc(cred.ref) +
+        esc(cred.kind) + '</td><td><code>' + (cred.issuer === null ||
+          cred.issuer === undefined ? esc(cred.ref) :
+          esc(cred.issuer) + '</code><br><code>' + esc(cred.subject)) +
         '</code></td><td>' + t.html('consoleAgents.credentialState',
           { state: String(cred.status || '') }) + '</td><td>' +
         AgentsPage.yesNo(t, cred.usable) + '</td><td>' +
@@ -383,6 +385,20 @@ class AgentsPage {
   }
 
   /**
+   * The two fields that name an outside platform's workload.
+   *
+   * @param t - the translator
+   * @param prefix - the start of the fields' element ids
+   * @returns the HTML
+   */
+  static pairRows(t: Json, prefix: string): string {
+    return AgentsPage.textRow(prefix + '-issuer', 'issuer',
+      t.html('consoleAgents.issuer'), '', 1024) +
+      AgentsPage.textRow(prefix + '-subject', 'subject',
+        t.html('consoleAgents.subject'), '', 1024);
+  }
+
+  /**
    * The forms that record and change a credential. Each posts to the
    * same page as the lifecycle acts.
    *
@@ -393,7 +409,7 @@ class AgentsPage {
   static credentialForms(t: Json, agent: Json): string {
     const esc = WebKit.esc;
     const id = String(agent.id || '');
-    const kinds = ['oauth-client', 'certificate', 'spiffe'];
+    const kinds = ['oauth-client', 'certificate', 'spiffe', 'workload'];
     const options = kinds.map(function (kind: string): string {
       return '<option value="' + esc(kind) + '">' + esc(kind) +
         '</option>';
@@ -403,7 +419,8 @@ class AgentsPage {
       t.html('consoleAgents.kind') + '</label><select id="agents-kind" ' +
       'name="kind">' + options + '</select></div>' +
       AgentsPage.textRow('agents-ref', 'ref',
-        t.html('consoleAgents.ref'), '', 1024),
+        t.html('consoleAgents.ref'), '', 1024) +
+      AgentsPage.pairRows(t, 'agents'),
       t.html('consoleAgents.issueCredential'));
     const rows = Array.isArray(agent.credentials) ? agent.credentials : [];
     const each = rows.map(function (cred: Json): string {
@@ -417,8 +434,10 @@ class AgentsPage {
         AgentsPage.form(id, 'revokeCredential', hidden,
           t.html('consoleAgents.revokeCredential'), true);
       const rotate = AgentsPage.form(id, 'rotateCredential', hidden +
-        AgentsPage.textRow('agents-rot-' + credId, 'ref',
-          t.html('consoleAgents.ref'), '', 1024),
+        (cred.kind === 'workload' ?
+          AgentsPage.pairRows(t, 'agents-rot-' + credId) :
+          AgentsPage.textRow('agents-rot-' + credId, 'ref',
+            t.html('consoleAgents.ref'), '', 1024)),
         t.html('consoleAgents.rotateCredential'));
       let attest = '';
       if (cred.kind === 'spiffe' && cred.status !== 'revoked') {

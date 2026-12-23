@@ -26399,6 +26399,42 @@ const CODES = [
       'user assertion, with nobody asked. It must derive from a token, on ' +
       'a delegation (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0370',
+    summary: 'An agent\'s owner or operator, who is not an ' +
+      'administrator, tried to bind a credential that is not ' +
+      'theirs to bind: a SPIFFE ID, a certificate, or an OAuth ' +
+      'client whose application they do not own (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0371',
+    summary: 'One of this service\'s own applications was named as an ' +
+      'agent\'s OAuth client. None is ever an agent\'s credential ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0372',
+    summary: 'An agent was issued nothing because none of its workload ' +
+      'attestations is current, or it has none and ' +
+      'agents.requireAttestation is on, or that could not be ' +
+      'read (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0373',
+    summary: 'An agent was suspended, expired, revoked or terminated, ' +
+      'or a sponsor was disabled or deleted, and the delegations ' +
+      'or sessions that go with it could not all be read or ' +
+      'stored. The agent\'s own state is stored; a delegation may ' +
+      'still be stored active. The act is not answered as a ' +
+      'success, and doing it again finishes it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0374',
+    summary: 'An agent\'s token exchange presented a JWT-SVID that did ' +
+      'not verify: its signature, its expiry, its audience or ' +
+      'its trust domain (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0375',
+    summary: 'An agent\'s token exchange presented the JWT-SVID of a ' +
+      'workload that is not an active credential of that agent: ' +
+      'bound to another agent or to none, or suspended, revoked ' +
+      'or not activated (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

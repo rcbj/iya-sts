@@ -4448,7 +4448,8 @@ const TEMPLATES: TemplateRow[] = [
           'policy rather than a change to this one or to any handler. Since ' +
           '#607 there is such a second rule: an OWNER holding OWNER_READ or ' +
           'OWNER_WRITE may administer, through the management API, a role, ' +
-          'group, service account or application they own, within the ' +
+          'group, service account or application they own, or an agent ' +
+          'they own or operate, within the ' +
           'actions listed for its kind, never one closed to its owners and ' +
           'never removing its last owner. Since #1030 a third rule decides ' +
           'the report API\'s rows: a report administrator reaches any ' +
@@ -4536,6 +4537,18 @@ const TEMPLATES: TemplateRow[] = [
               'application\'s UMA document (#1195). The four that write ' +
               'attributes are held to the next list. Never create or ' +
               'forget, and never reveal-secret.' },
+      { name: 'ownerAgentActions',
+        label: 'What an owner or an operator may do to an agent',
+        dflt: 'read, update, activate, suspend, resume, restrict, expire, ' +
+              'revoke, terminate, issueCredential, rotateCredential, ' +
+              'activateCredential, suspendCredential, revokeCredential, ' +
+              'attestWorkload',
+        type: 'list',
+        help: 'Comma- or newline-separated: `read`, or the actions of POST ' +
+              '/admin-api/agents/{action} (#3028). An agent\'s operators ' +
+              'reach it by this rule too, and whatever is listed here an ' +
+              'operator never changes the owner, the sponsor or the ' +
+              'operators. Never create.' },
       { name: 'ownerApplicationAttributes',
         label: 'The application attributes an owner may write',
         dflt: 'appName, description, appHomePageUrl, appCorsOrigin, ' +
@@ -4859,7 +4872,12 @@ const TEMPLATES: TemplateRow[] = [
         'application': listedOr('ownerApplicationActions',
           'read, set, add, remove, update-fields, add-owner, remove-owner, ' +
           'regenerate-secret, rotate-secret, add-secret, remove-secret, ' +
-          'owner-share, owner-unshare, owner-approve, owner-refuse')
+          'owner-share, owner-unshare, owner-approve, owner-refuse'),
+        'agent': listedOr('ownerAgentActions',
+          'read, update, activate, suspend, resume, restrict, expire, ' +
+          'revoke, terminate, issueCredential, rotateCredential, ' +
+          'activateCredential, suspendCredential, revokeCredential, ' +
+          'attestWorkload')
       };
       // #1296: the token response types an application may use are an
       // owner's to enable (rcbj's decision), within what the realm allows —

@@ -53,7 +53,8 @@ const SAME = {
 
 // What a page draws as an identifier in every language: the credential
 // kinds the management API takes.
-const IDENTIFIERS = ['oauth-client', 'certificate', 'spiffe'];
+const IDENTIFIERS = ['oauth-client', 'certificate', 'spiffe',
+  'workload'];
 
 // A view for each agent page, its data digits only.
 const PAGING = { page: 1, pages: 3, per: 1, perPage: 1, total: 3,
