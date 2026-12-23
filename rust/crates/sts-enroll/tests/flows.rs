@@ -167,6 +167,7 @@ async fn acme_end_to_end() {
     }
     w.directory.put("person", "alicew", &sound);
     assert!(w.core.find_eab(&spoiled.kid).is_some());
+    w.told.0.lock().unwrap().clear();
 
     let eab = w
         .core

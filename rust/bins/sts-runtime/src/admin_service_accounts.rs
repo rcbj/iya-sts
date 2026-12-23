@@ -112,7 +112,8 @@ impl ConsoleServiceAccounts {
             &name,
         );
         let rotation = Rotation::of(&profile);
-        let pushed = facts["destination"].as_str().is_some_and(|d| d != "");
+        let pushed =
+            facts["destination"].as_str().is_some_and(|d| !d.is_empty());
         let rotated = facts["rotatedAt"].as_str().and_then(moment_of);
         let failures = &facts["rotation"]["failures"];
         let until = facts["previousPasswordExpires"].as_i64().unwrap_or(0);
