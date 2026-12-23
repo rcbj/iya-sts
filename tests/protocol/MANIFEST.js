@@ -3791,6 +3791,7 @@ const LOCAL_HELPERS = [
   // something else: a person, a web application, and agents that hold a
   // delegation. Not a job.
   'agent_exchange_kit.js',
+  'agent_trail_verifier.js',
   // THE CHAIN JOBS' OPTIONAL RECORD OF WHAT EACH LAYER WAS ISSUED: off
   // unless STS_CHAIN_CAPTURE names a directory, then `<job>.json` there with
   // every token, assertion or ticket, decoded. Required by the three chain

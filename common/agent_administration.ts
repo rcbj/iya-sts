@@ -112,6 +112,8 @@ const NO_OPERATOR: [string, string] = ['STS-AGENT-0064',
   'is stopped for.'];
 const NOT_YOURS: [string, string] = ['STS-AGENT-0499',
   'No such request waits for you.'];
+const NOT_NAMED: [string, string] = ['STS-AGENT-0732',
+  'The realm does not name you as the person who answers for its agents.'];
 
 /**
  * What each reason is recorded and answered as: by the object's kind, then
@@ -184,6 +186,14 @@ const REFUSALS: Record<string, Record<string, [string, string]>> = {
     'needs-write': NOT_YOURS,
     'sign-in': ['STS-AGENT-0503',
       'This approval needs a stronger or a more recent sign-in.']
+  },
+  'agent-accountability': {
+    'nobody': NOT_NAMED,
+    'not-accountable': NOT_NAMED,
+    'needs-write': NOT_NAMED,
+    'sign-in': ['STS-AGENT-0728', 'Signing the record needs a recent ' +
+      'sign-in with a passkey or a security key. Sign in again, then sign ' +
+      'it.']
   },
   'agent-standing': {
     'nobody': ['STS-AGENT-0206', 'No such standing approval.'],

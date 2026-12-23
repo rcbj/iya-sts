@@ -41,6 +41,12 @@
 // 11. A pause rule suspends the agent when its refusals reach the count, and
 //    is named. The scheduler asks.
 // 12. A review answers for each live delegation, and the owner gives none.
+// 13. The inventory, as two reports: every live delegation, to who may read
+//    the agent.
+// 14. The accountability record: the person the realm names signs what they
+//    were shown, with a passkey, and a later change shows.
+// 15. The audit trail of an agent and of a session, off by default, checked
+//    with a verifier of this suite's own.
 //
 // `local: true`. The realm and the trust anchor are removed.
 // ===========================================================================
@@ -52,6 +58,9 @@ const doors = require('./agent_door_kit.js');
 const worlds = require('./agent_exchange_kit.js');
 const chain = require('./token_exchange_chain_kit.js');
 const portalSignin = require('./portal_signin.js');
+const reportSignin = require('./report_signin.js');
+const passkeys = require('./passkey_wire_kit.js');
+const verifier = require('./agent_trail_verifier.js');
 const registry = require('./sts_applications.js');
 
 let appconfig;
@@ -685,6 +694,213 @@ async function reviews(c) {
   log.debug('Leaving reviews().');
 }
 
+// Asks the reporting API as somebody, for one page of rows.
+async function report(session, document) {
+  log.debug('Entering report().');
+  const url = BASE + '/report-api/queries';
+  let r = null;
+  for (let i = 0; i < 2 && (!r || r.status === HttpStatus.UNAUTHORIZED);
+    i += 1) {
+    const got = await fetch(url, { method: 'POST', headers: {
+      Accept: 'application/json', 'Content-Type': 'application/json',
+      Authorization: 'DPoP ' + session.token,
+      DPoP: session.key.proof('POST', url, session.token) },
+    body: JSON.stringify(document) });
+    session.key.keepNonce(got);
+    r = { status: got.status, text: await got.text() };
+  }
+  assert.strictEqual(r.status, HttpStatus.OK, r.text.slice(0, 400));
+  log.debug('Leaving report().');
+  return JSON.parse(r.text).rows;
+}
+
+async function inventory(c) {
+  log.debug('Entering inventory().');
+  const agent = await running(c, 'inventory');
+  await kit.admin(BASE, '/agents/update', { id: agent.id,
+    purpose: 'files the records of the archive' });
+  const people = {};
+  for (const tag of ['reader', 'nobody']) {
+    people[tag] = await person(c, tag);
+    await kit.admin(BASE, '/groups/add-member',
+                    { group: 'report-users', member: people[tag].name });
+  }
+  await kit.admin(BASE, '/groups/add-member',
+                  { group: 'admin-read', member: people.reader.name });
+  await kit.admin(BASE, '/groups/add-member',
+                  { group: 'report-users', member: c.w.username });
+  const as = (name) => reportSignin.signInToReport(BASE, name, null,
+                                                   { password: c.w.password });
+  const reader = await as(people.reader.name);
+  const ask = (session, source, select, where) => report(session,
+    Object.assign({ source: source, select: select, limit: 100,
+                    format: 'json', mode: 'sync' }, where ? { where: where }
+      : {}));
+  const one = { op: 'eq', field: 'id', value: agent.id };
+  const rows = await ask(reader, 'agents', ['id', 'purpose', 'owner',
+    'delegations', 'operations', 'state', 'signed'], one);
+  job.check('13. an administrator who reads sees the agent', function () {
+    assert.strictEqual(rows.length, 1, JSON.stringify(rows));
+    assert.strictEqual(rows[0].purpose, 'files the records of the archive');
+    assert.strictEqual(rows[0].delegations, 1);
+    assert.strictEqual(rows[0].signed, false);
+  });
+  const every = await ask(reader, 'agents', ['id']);
+  const listed = await kit.call('GET', BASE + '/admin-api/agents');
+  job.check('13. and every agent of the realm', function () {
+    assert.strictEqual(every.length, listed.json.total, every.length +
+      ' of ' + listed.json.total);
+  });
+  const live = () => ask(reader, 'agentDelegations', ['delegation'],
+    { op: 'eq', field: 'agent', value: agent.id });
+  assert.deepStrictEqual(await live(), [{ delegation: agent.delegation }]);
+  await kit.admin(BASE, '/agent-delegations/suspend',
+                  { id: agent.delegation });
+  const stopped = await live();
+  await kit.admin(BASE, '/agent-delegations/resume',
+                  { id: agent.delegation });
+  const again = await live();
+  job.check('13. each live delegation is named, a suspended one is not',
+    function () {
+      assert.deepStrictEqual(stopped, []);
+      assert.deepStrictEqual(again, [{ delegation: agent.delegation }]);
+    });
+  const none = await ask(await as(people.nobody.name), 'agents', ['id']);
+  const own = await ask(await as(c.w.username), 'agents', ['id', 'owner']);
+  job.check('13. somebody who may read no agent sees none, an owner theirs',
+    function () {
+      assert.deepStrictEqual(none, []);
+      assert.ok(own.some((row) => row.id === agent.id), JSON.stringify(own));
+      assert.ok(own.length < every.length || own.every((row) =>
+        row.owner.toLowerCase() === c.w.dn.toLowerCase()),
+      JSON.stringify(own));
+    });
+  log.debug('Leaving inventory().');
+}
+
+const RECORD = '/account-api/agent-sponsorships/record';
+
+async function record(c) {
+  log.debug('Entering record().');
+  const agent = await running(c, 'record');
+  const named = await person(c, 'accountable');
+  const password = c.w.password;
+  const weak = await portalSignin.signInToThePortal(BASE, named.name, null,
+                                                    { password: password });
+  refused(await weak.api('GET', RECORD),
+          '14. somebody the realm does not name does not read the record');
+  await setting('agents.accountablePerson', named.name);
+  const shown = await weak.api('GET', RECORD);
+  assert.strictEqual(shown.status, HttpStatus.OK, shown.text.slice(0, 400));
+  const old = await kit.refusedAs(BASE, 'STS-AGENT-0728', function () {
+    return weak.api('POST', RECORD, { digest: shown.json.check.digest });
+  }, function (r) {
+    return r.status === HttpStatus.FORBIDDEN;
+  });
+  job.check('14. a password signs nothing, and the page is told what does',
+    function () {
+      assert.strictEqual(old.json.stepUp.acrValues, 'phr');
+      assert.strictEqual(shown.json.check.state, 'none');
+    });
+  const keys = passkeys.kit('sts_agent_governance', { log: log });
+  const realm = { id: REALM, base: BASE, api: BASE + '/admin-api' };
+  await keys.client(realm);
+  const key = keys.authenticator({});
+  const enrolled = await keys.enrol(weak, key);
+  assert.ok(enrolled.done && enrolled.done.status === HttpStatus.OK,
+    'the passkey: ' + JSON.stringify(enrolled.done || enrolled.begun)
+      .slice(0, 400));
+  const typed = await keys.typed(realm, named.name, { password: password });
+  assert.ok(typed.step, 'no passkey step: ' + keys.said(typed.answer));
+  const proved = await keys.ceremony(typed.step, function (armed) {
+    return key.assert(armed.challenge);
+  });
+  const strong = await portalSignin.signInToThePortal(BASE, named.name, null,
+    { cookie: proved.cookie });
+  const digest = (await strong.api('GET', RECORD)).json.check.digest;
+  const stale = await strong.api('POST', RECORD, { digest: 'another' });
+  const done = await strong.api('POST', RECORD, { digest: digest });
+  job.check('14. with a passkey they sign what they were shown, only',
+    function () {
+      assert.strictEqual(stale.status, HttpStatus.CONFLICT, stale.text);
+      assert.strictEqual(done.status, HttpStatus.OK,
+                         done.text.slice(0, 400));
+      assert.strictEqual(done.json.view.check.state, 'signed');
+    });
+  const whole = () => kit.call('GET', BASE +
+    '/admin-api/agent-accountability?check=true');
+  const signed = await whole();
+  await act('update', { id: agent.id, purpose: 'something else now' });
+  const changed = await whole();
+  job.check('14. a change of one row shows as unsigned', function () {
+    assert.strictEqual(signed.json.check.state, 'signed');
+    assert.ok(signed.json.rows.every((row) => row.signed));
+    assert.strictEqual(signed.json.record.signer.toLowerCase(),
+                       named.dn.toLowerCase());
+    assert.strictEqual(changed.json.check.state, 'changed');
+    assert.strictEqual(changed.json.check.changed, 1);
+  });
+  const used = await kit.call('GET', BASE + '/account-api/me', undefined,
+    { authorization: 'Bearer ' + signed.json.record.statement });
+  job.check('14. and the statement is no credential', function () {
+    assert.strictEqual(used.status, HttpStatus.UNAUTHORIZED);
+  });
+  log.debug('Leaving record().');
+}
+
+async function trail(c) {
+  log.debug('Entering trail().');
+  const agent = await running(c, 'trail');
+  const path = BASE + '/admin-api/agent-audit-trail?agent=' + agent.id;
+  await kit.refusedAs(BASE, 'STS-AGENT-0735', function () {
+    return kit.call('GET', path);
+  }, function (r) {
+    return r.status === HttpStatus.FORBIDDEN;
+  });
+  await setting('agents.auditTrailExport', 'true');
+  await c.pep.ask(agent.urn, 'delete', c.w.audience);
+  await act('suspend', { id: agent.id, reason: 'to be looked at' });
+  await act('resume', { id: agent.id });
+  const got = await kit.call('GET', path);
+  assert.strictEqual(got.status, HttpStatus.OK, got.text.slice(0, 400));
+  const jwks = (await kit.call('GET', BASE + '/oauth2/jwks')).json.keys;
+  const said = await verifier.verify(got.text, jwks);
+  const types = said.records.map((one) => one.action_type);
+  job.check('15. the trail verifies with the realm\'s published keys',
+    function () {
+      assert.ok(said.ok && said.complete, said.why);
+      assert.ok(types.indexOf('delegation') >= 0 &&
+        said.records.some((one) => one.action_type === 'decision' &&
+          one.outcome === 'denied') &&
+        said.records.some((one) => one.action_detail.event === 'pause') &&
+        said.records.some((one) => one.action_detail.event === 'resume'),
+      types.join());
+      assert.ok(got.text.indexOf(c.w.username) < 0 &&
+                got.text.indexOf(c.w.audience) < 0);
+    });
+  const lines = got.text.trimEnd().split('\n');
+  const altered = lines.slice();
+  altered[1] = altered[1].replace('"success"', '"timeout"');
+  for (const [what, all] of [['changed', altered],
+    ['removed', lines.filter((_one, i) => i !== 1)],
+    ['moved', [lines[0], lines[2], lines[1]].concat(lines.slice(3))]]) {
+    const wrong = await verifier.verify(all.join('\n'), jwks);
+    job.check('15. with a record ' + what + ' it does not', function () {
+      assert.strictEqual(wrong.ok, false);
+    });
+  }
+  const session = said.records.map((one) =>
+    one.action_detail.execution_session).filter(Boolean)[0];
+  const one = await kit.call('GET', BASE +
+    '/admin-api/agent-audit-trail?session=' + session);
+  const its = await verifier.verify(one.text, jwks);
+  job.check('15. nor less for one session', function () {
+    assert.ok(its.ok && its.complete, one.status + ' ' + its.why);
+    assert.ok(its.records.every((row) => row.session_id === session));
+  });
+  log.debug('Leaving trail().');
+}
+
 async function main() {
   log.debug('Entering main().');
   await kit.admin(ROOT, '/realms/create', { id: REALM,
@@ -702,7 +918,7 @@ async function main() {
     const problems = [];
     for (const part of [starts, quarantine, deputy, onePerson, leaves,
                         operations, delegates, classes, never, drill,
-                        pauses, reviews]) {
+                        pauses, reviews, inventory, record, trail]) {
       try {
         await part(c);
       } catch (e) {
@@ -711,7 +927,7 @@ async function main() {
       }
     }
     assert.deepStrictEqual(problems, [], problems.join('\n'));
-    assert.ok(job.checks >= 77, 'only ' + job.checks + ' checks ran');
+    assert.ok(job.checks >= 100, 'only ' + job.checks + ' checks ran');
   } catch (e) {
     failed = e;
   }

@@ -417,6 +417,28 @@ class AgentExplanations {
   }
 
   /**
+   * Every decision held about an agent or a session, as it is stored, for
+   * the export of its audit trail.
+   *
+   * @param kind - `agent` or `session`
+   * @param id - the bare UUID
+   * @returns the rows, oldest first
+   */
+  rowsOf(kind: string, id: string): ExplanationRow[] {
+    const { log, store } = this.deps;
+    log.debug("Entering AgentExplanations.rowsOf(). " + kind);
+    const now = this.deps.now();
+    const bare = String(id).toLowerCase().replace(/^urn:uuid:/, '');
+    const keys = [bare, 'urn:uuid:' + bare].map((one) =>
+      store.keys(kind + ':' + one));
+    const rows = keys[0].concat(keys[1]).map((key) => store.get(key))
+      .filter((row) => !!row && row.expiresAt > now) as ExplanationRow[];
+    rows.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+    log.debug("Leaving AgentExplanations.rowsOf(). " + rows.length);
+    return rows;
+  }
+
+  /**
    * Deletes the rows past their retention, for the scheduler.
    *
    * @returns how many were deleted
@@ -489,6 +511,9 @@ export = {
     outcome: 'permit' | 'deny' | 'error', requestId: string): void =>
     shared.record(id, facts, verdict, outcome, requestId),
   find: (query: Json): Json => shared.find(query),
+  rowsOf: (kind: string, id: string): ExplanationRow[] =>
+    shared.rowsOf(kind, id),
+  retention: (): Json => shared.retention(),
   sweep: (): number => shared.sweep(),
   registerJobs: registerJobs
 };

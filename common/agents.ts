@@ -1468,6 +1468,26 @@ class Agents {
   }
 
   /**
+   * Every agent's id, in order, for a walk that reads one at a time.
+   *
+   * @returns the ids
+   * @throws when there is no directory to ask
+   */
+  ids(): string[] {
+    const { log, credentials } = this.deps;
+    log.debug("Entering Agents.ids().");
+    const out = credentials.agentStore('agentEntryIds', []);
+    if (!Array.isArray(out)) {
+      const problem = new Error(REGISTER_UNREADABLE);
+      this.deps.errorCodes.mark(problem, UNREADABLE_CODE);
+      log.debug("Leaving Agents.ids(). Not known.");
+      throw problem;
+    }
+    log.debug("Leaving Agents.ids(). " + out.length);
+    return out;
+  }
+
+  /**
    * What one entry records, for the directory's index: a slot for each
    * credential reference and attestation digest, or `slots` null and the
    * raw text where the records cannot be parsed. It reads the entry given
@@ -1572,6 +1592,27 @@ class Agents {
         .localeCompare(b.displayName || b.identifier));
     log.debug("Leaving Agents.deputisedBy(). " + out.length);
     return out;
+  }
+
+  /**
+   * The agents a person or their groups own, operate or stand in for, from
+   * the directory's index. Whether that lets them do anything is the
+   * policy's to say.
+   *
+   * @param keys - the compared form of the person's DN and of each group's
+   * @returns the agents, each once, by id
+   */
+  stewardedBy(keys: string[]): Held[] {
+    const { log } = this.deps;
+    log.debug("Entering Agents.stewardedBy().");
+    const found = new Map<string, Held>();
+    keys.forEach((key) => {
+      this.holders(STEWARD_SLOT, key).forEach((held) =>
+        found.set(held.identifier, held));
+    });
+    log.debug("Leaving Agents.stewardedBy(). " + found.size);
+    return Array.from(found.values()).sort((a, b) =>
+      a.identifier < b.identifier ? -1 : 1);
   }
 
   /**
@@ -5300,6 +5341,8 @@ export = {
   holders: slot.forward('holders'),
   filed: slot.forward('filed'),
   deputisedBy: slot.forward('deputisedBy'),
+  ids: slot.forward('ids'),
+  stewardedBy: slot.forward('stewardedBy'),
   write: slot.forward('write'),
   viewOf: slot.forward('viewOf'),
   stop: slot.forward('stop'),

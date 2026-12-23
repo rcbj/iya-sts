@@ -2186,7 +2186,15 @@ var config = {
     requireAttestation: false,       // Require a current attestWorkload digest
     approvalLifetimeS: 3600,         // Approval request lifetime (seconds)
     approvalAuthenticationAgeS: 300, // Oldest sign-in that may approve (seconds)
-    approvedTokenLifetimeS: 300      // Approved transaction token lifetime (seconds)
+    approvedTokenLifetimeS: 300,     // Approved transaction token lifetime (seconds)
+    operationClasses: '',            // Classes of operations
+    neverOperations: '',             // Operations no agent may do
+    neverResources: '',              // Resources no agent may use
+    reviewIntervalDays: 0,           // Review agents every (days)
+    accountablePerson: '',           // Person who answers for the agents
+    decisionRetentionDays: 30,       // Keep decisions about agents (days)
+    decisionsKept: 10000,            // Most decisions about agents kept
+    auditTrailExport: false          // Export an agent's audit trail
   },
 };
 

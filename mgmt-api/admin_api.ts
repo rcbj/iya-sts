@@ -642,6 +642,8 @@ interface AdminApiDeps {
   };
   // Directory → why an agent was permitted or refused (#3028).
   loadAgentDecisionsApi(): typeof import('./agent_decisions_api');
+  loadAgentAccountabilityApi():
+    typeof import('./agent_accountability_api');
   // Directory → standing approval (#3028).
   loadAgentStandingApi(): typeof import('./agent_standing_api');
   // Directory → agent hosts, their holds, and the workload-evidence
@@ -992,6 +994,9 @@ class AdminApi {
       },
       loadAgentDecisionsApi: function () {
         return require('./agent_decisions_api');
+      },
+      loadAgentAccountabilityApi: function () {
+        return require('./agent_accountability_api');
       },
       loadAgentStandingApi: function () {
         return require('./agent_standing_api');
@@ -3403,6 +3408,7 @@ class AdminApi {
             loadAgentsApi,
             loadAgentDelegationsApi,
             loadAgentSessionsApi, loadAgentDecisionsApi,
+            loadAgentAccountabilityApi,
             loadAgentStandingApi, loadAgentHostsApi,
             loadAgentHoldsApi, loadAgentEvidenceApi,
             loadAuditExportApi, loadBrandingApi,
@@ -11922,6 +11928,10 @@ class AdminApi {
       // DIRECTORY → AGENT DECISIONS (#3028): why an agent was permitted or
       // refused, read only (`mgmt-api/agent_decisions_api.ts`).
       ...loadAgentDecisionsApi().ROUTES,
+      // DIRECTORY → AGENT ACCOUNTABILITY (#3028): the signed record, and
+      // one agent's audit trail for somebody else to check, read only
+      // (`mgmt-api/agent_accountability_api.ts`).
+      ...loadAgentAccountabilityApi().ROUTES,
       // DIRECTORY → STANDING APPROVALS (#3028): the list, revoking,
       // restoring and shortening one (`mgmt-api/agent_standing_api.ts`).
       ...(loadAgentStandingApi().ROUTES || []),

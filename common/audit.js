@@ -1274,6 +1274,8 @@ const ACTIONS = [
     label: 'An agent and its delegations were reviewed' },
   { action: 'agent.review.due', category: 'admin',
     label: 'The review of an agent is due' },
+  { action: 'agent.accountability.signed', category: 'admin',
+    label: 'The accountability record of the agents was signed' },
   { action: 'agent.drill', category: 'admin',
     label: 'A shutdown drill was run on an agent' },
   { action: 'agent.paused', category: 'admin',

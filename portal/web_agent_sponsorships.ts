@@ -10,7 +10,8 @@
 // `GET /account-api/agent-sponsorships` (`portal_agent_sponsorships.ts`):
 // the requests to take over from a sponsor who left, each with a button to
 // accept and one to decline, and the agents whose owner this person stands in
-// for.
+// for. The person who answers for the realm's agents also gets the link to the
+// record they sign (`web_agent_accountability.ts`).
 //
 // The page says what the directory says of an owner. It does not say what the
 // deputy may do: the service decides that when they act.
@@ -112,7 +113,11 @@ class AgentSponsorshipPages {
               { value: String(row.ownerState || '') })];
         }), word('deputyEmpty')) +
       kit.pageNav(AgentSponsorshipPages.LIST, ctx.query || {},
-        view && view.deputyPaging, 'deputyPage', t, true) + '</div>';
+        view && view.deputyPaging, 'deputyPage', t, true) + '</div>' +
+      (view && view.accountable === true ? '<div class="card"><h2>' +
+        t.html('portalAgents.accountability.heading') + '</h2><p><a href="' +
+        AgentSponsorshipPages.LIST + '/record">' +
+        t.html('portalAgents.accountability.open') + '</a></p></div>' : '');
   }
 
   /**

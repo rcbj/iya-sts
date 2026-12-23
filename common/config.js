@@ -26707,6 +26707,28 @@ const SETTINGS = [
                  'when it is overdue. 0, the default, is no review unless ' +
                  'the agent has an interval of its own. A change applies ' +
                  'from the next review of each agent.' },
+  { key: 'agents.accountablePerson', group: 'Agents',
+    label: 'Person who answers for the agents',
+    env: 'STS_AGENTS_ACCOUNTABLE_PERSON', type: 'string', dflt: '',
+    maxLength: 256, runtime: true,
+    description: 'The username of the one person who reads and signs the ' +
+                 'accountability record of the realm\'s agents in the user ' +
+                 'portal. Empty, the default, nobody signs it. It gives ' +
+                 'no right over an agent. Only a Security Administrator ' +
+                 'may change it.' },
+  { key: 'agents.auditTrailExport', group: 'Agents',
+    label: 'Export an agent\'s audit trail ' +
+           '(draft-sharif-agent-audit-trail-12)',
+    env: 'STS_AGENTS_AUDIT_TRAIL_EXPORT', type: 'bool',
+    dflt: false, runtime: true,
+    description: 'On, an administrator can export what the realm holds ' +
+                 'about one agent or one session as a chain of signed ' +
+                 'records that another party can check, at ' +
+                 '/admin-api/agent-audit-trail. The format is that of ' +
+                 'draft-sharif-agent-audit-trail-12, an individual ' +
+                 'Internet-Draft that may change. The service writes the ' +
+                 'records, never the agent. Off, the default, nothing is ' +
+                 'exported.' },
   { key: 'agents.decisionRetentionDays', group: 'Agents',
     label: 'Keep decisions about agents (days)',
     env: 'STS_AGENTS_DECISION_RETENTION_DAYS', type: 'int',

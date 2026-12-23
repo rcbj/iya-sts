@@ -295,6 +295,8 @@ const GLOBAL_MINTED = {
   // A notice about one, for the person and the administrators, each of whom
   // reads it in the cell they are homed in and not where the hold was
   // placed. It carries what the hold does, and who acted.
+  // The signed accountability record: digests, and one person's DN.
+  'agents.accountability': 'the signed accountability record of the agents',
   'agents.notices': 'what a realm\'s people were told about their agents',
   // An execution session terminated in one cell must stop its tokens in
   // every cell, and a token bound at one audience is bound at all of them.

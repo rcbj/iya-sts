@@ -26899,6 +26899,48 @@ const CODES = [
     summary: 'A shutdown drill could not restore the agent as it was, so the ' +
       'agent is suspended (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0728',
+    summary: 'The accountability record of the agents was not signed: the ' +
+      'sign-in was not recent, or used neither a passkey nor a security ' +
+      'key (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0729',
+    summary: 'The accountability record of the agents was not signed: it ' +
+      'changed after it was shown to the person who signs (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0730',
+    summary: 'The accountability record of the agents could not be read, ' +
+      'signed or stored (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0731',
+    summary: 'The accountability record of the agents is being signed by ' +
+      'another request or on another node (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0732',
+    summary: 'Somebody other than the person agents.accountablePerson ' +
+      'names asked to read or sign the accountability record of the ' +
+      'agents (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0733',
+    summary: 'A finished report about agents was not given to somebody ' +
+      'who may not read every agent and did not run it (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0734',
+    summary: 'The agents of a realm could not all be read, so a report ' +
+      'about them was not made (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0735',
+    summary: 'The audit trail of an agent was asked for while ' +
+      'agents.auditTrailExport is off (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0736',
+    summary: 'An export of an audit trail named no agent or session, or ' +
+      'both, or a period that is none, or one with too many events (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0737',
+    summary: 'The audit trail of an agent could not be read or signed, so ' +
+      'nothing was exported (#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

@@ -53,7 +53,7 @@ const ADVICE = NS + 'refusal';
 const ATTRIBUTE = {
   // On the SUBJECT. Why the caller is let ask at all: `administrator`,
   // `security-administrator`, `owner` (owner:write), `owner-read`
-  // (owner:read),
+  // (owner:read), `administrator-read` (Admin Read, for a report),
   // `person` (signed in to the user portal), `open` (development's
   // management API with no token) or `internal` (this service's own code).
   STANDING: NS + 'caller-standing',
@@ -238,8 +238,10 @@ class AgentAdminRules {
         or(not(kind('agent-host')), act('open-session', 'end-session'))),
       // The person the realm names signs its accountability record, by
       // whichever door.
-      and(kind('agent-accountability'), act('sign'), caller('person'),
-        relation('accountable')),
+      and(kind('agent-accountability'), act('read', 'sign'),
+        caller('person'), relation('accountable')),
+      // A report on every agent, for somebody the console shows them to.
+      and(standing('administrator-read'), kind('agent'), act('read')),
       // An owner's read, with owner:read.
       and(owners('owner-read'), steward, kind('agent', 'agent-hold'),
         act('read')),

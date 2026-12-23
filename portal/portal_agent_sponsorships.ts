@@ -45,6 +45,8 @@ interface SponsorshipDeps {
   agents: () => Json;
   governance: () => Json;
   administration: () => Json;
+  /** The DN of the person who answers for the realm's agents, or ''. */
+  accountable: () => string;
   errorCodes: { codeOf(target: object): string; tag(code: string): string };
 }
 
@@ -75,6 +77,8 @@ class PortalAgentSponsorships {
       agents: (): Json => require('../common/agents'),
       governance: (): Json => require('../common/agent_governance'),
       administration: (): Json => require('../common/agent_administration'),
+      accountable: (): string =>
+        require('../common/agent_accountability').accountable(),
       errorCodes: require('../common/error_codes')
     };
   }
@@ -131,6 +135,9 @@ class PortalAgentSponsorships {
       asked.paging.total + ' ' + deputy.paging.total);
     return {
       kind: 'sponsorships',
+      // The one person who signs the record of the realm's agents.
+      accountable: !!dn && governance.keyOf(dn) ===
+        governance.keyOf(this.deps.accountable()),
       rows: asked.rows.map(function (one: Json): Json {
         return { id: one.offer.id, agent: one.agent.identifier,
           agentName: one.agent.displayName || '',

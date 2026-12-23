@@ -123,7 +123,26 @@ const VIEWS = {
         return { agent: '1', agentName: '2', lifecycle: 'quarantined',
           owner: '3', ownerState: state };
       }), deputyPaging: PAGING },
-    { kind: 'sponsorships', rows: [], deputies: [] }],
+    { kind: 'sponsorships', rows: [], deputies: [], accountable: true }],
+  '/portal/agent-sponsorships/record': ['none', 'signed', 'changed',
+    'unverifiable'].map(function (state) {
+    return { kind: 'accountability', accountable: '1',
+      record: { valid: state !== 'unverifiable', signer: '2', signedAt: '3' },
+      check: { digest: '4', agents: 1, state: state },
+      rules: { never: { operations: ['5'], resources: ['6'] },
+               classes: ['7'] },
+      rows: ['pending', 'active', 'restricted', 'suspended', 'quarantined',
+        'revoked', 'terminated', 'expired'].map(function (life, i) {
+        return { id: '1', name: '2', purpose: '3', state: life, owner: '4',
+          deputy: '5', sponsor: '6', operators: ['7'], runsAs: ['8'],
+          reach: [{ operations: ['9'], audiences: ['10'], resources: ['11'],
+                    from: '12', approvers: ['13'] }], never: ['14'],
+          pauseConditions: ['15'], pauseRules: ['16'],
+          lastDrill: { at: '17' }, lastReview: { at: '18' },
+          signed: i % 2 === 0 };
+      }), paging: PAGING };
+  }).concat([{ kind: 'accountability', record: null, check: null,
+               rules: {}, rows: [] }]),
   '/admin/agents': [
     { found: true, agent: AGENT },
     { found: true, agent: Object.assign({}, AGENT,

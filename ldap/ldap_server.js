@@ -16593,6 +16593,17 @@ function listAgentEntries() {
   return out;
 }
 
+// The ids of a realm's agents, in order, from the kept listing: a walk that
+// reads one entry at a time asks for them first.
+function agentEntryIds() {
+  log.debug('Entering agentEntryIds().');
+  const out = entriesUnder(agentsDn()).map(function (stored) {
+    return String((stored.attributes.cn || [])[0] || '');
+  }).filter(Boolean).sort();
+  log.debug('Leaving agentEntryIds(). ' + out.length);
+  return out;
+}
+
 // Whether the realm has an agent. The listing is kept until a write under
 // the container.
 function hasAgentEntries() {
@@ -17221,6 +17232,7 @@ if (typeof credentials.setDirectory === 'function') {
     // like the OpenID Federation register: an identity of its own.
     listAgentEntries: listAgentEntries,
     hasAgentEntries: hasAgentEntries,
+    agentEntryIds: agentEntryIds,
     readAgentEntry: readAgentEntry,
     agentEntriesBySlot: agentEntriesBySlot,
     anyAgentReference: anyAgentReference,

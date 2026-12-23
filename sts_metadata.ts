@@ -7899,6 +7899,21 @@ const ENDPOINTS: EndpointEntry[] = [
           'delegation, the session, the facts, the policy with its ' +
           'revision and digest, and the reason. Kept 30 days. Mirrors GET ' +
           '/admin/agent-decisions.' },
+  { path: '/admin-api/agent-accountability', group: 'Management API',
+    name: 'Agent accountability record', specs: ['openapi'],
+    effect: 'reads who answers for each agent, and whether it is signed',
+    what: 'NON-SPEC (#3028). One row for each agent of the realm: its ' +
+          'purpose, reach, people, limits, last drill and last review, and ' +
+          'whether each row is still what the accountable person signed. ' +
+          'Mirrors GET /admin/agent-accountability.' },
+  { path: '/admin-api/agent-audit-trail', group: 'Management API',
+    name: 'Agent audit trail', specs: ['openapi'],
+    effect: 'exports what is held about one agent or session',
+    what: 'draft-sharif-agent-audit-trail-12, an individual Internet-Draft ' +
+          '(#3028). JSON Lines: each record names the digest of the one ' +
+          'before it and is signed with a key of the realm. The chain is ' +
+          'made when it is exported. Off by default ' +
+          '(agents.auditTrailExport).' },
   { path: '/admin-api/agent-standing', group: 'Management API',
     name: 'Standing approvals', specs: ['openapi'],
     what: 'NON-SPEC (#3028). What people let agents repeat, newest ' +

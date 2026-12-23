@@ -29,7 +29,7 @@
 //      1.4 whose long value wraps at spaces and whose 300-byte value is cut
 //      to 253 characters and "...", German, Filipino and Swedish chrome and
 //      Japanese and Chinese named on an English page;
-//   3. THE CATALOG: seventeen sources, no credential field, every field
+//   3. THE CATALOG: nineteen sources, no credential field, every field
 //      meant, the realm's own sign-ins as authActivity rows (no session id),
 //      auditEvents, authMechanisms, a password as a credentialHolders row
 //      with no hash, and the OpenAPI 3.1.0 document's bounds and paths;
@@ -562,9 +562,9 @@ async function test() {
   const ids = listed.map(function (one) {
     return one.id;
   });
-  check("3. the catalog has seventeen sources, credentialHolders, " +
+  check("3. the catalog has nineteen sources, credentialHolders, " +
         "authActivity and attributeSources among them", function () {
-    assert.strictEqual(listed.length, 17, JSON.stringify(ids));
+    assert.strictEqual(listed.length, 19, JSON.stringify(ids));
     ["credentialHolders", "authActivity", "attributeSources"].forEach(
       function (id) {
         assert.ok(ids.indexOf(id) >= 0, id);

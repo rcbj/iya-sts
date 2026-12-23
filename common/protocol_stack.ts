@@ -665,6 +665,9 @@ class ProtocolStack {
     this.build('portal/portal_agent_sponsorships',
                require('../portal/portal_agent_sponsorships'),
                'PortalAgentSponsorships');
+    this.build('portal/portal_agent_accountability',
+               require('../portal/portal_agent_accountability'),
+               'PortalAgentAccountability');
     // #1180: /portal/access-requests, where an approver decides an AuthZEN
     // access request. It reaches the AuthZEN family (23c-ii) only when
     // asked, so building it here loads none of it.
@@ -1961,6 +1964,9 @@ class ProtocolStack {
     this.build('mgmt-api/agent_decisions_api',
                require('../mgmt-api/agent_decisions_api'),
                'AgentDecisionsApi');
+    this.build('mgmt-api/agent_accountability_api',
+               require('../mgmt-api/agent_accountability_api'),
+               'AgentAccountabilityApi');
     this.build('mgmt-api/agent_sessions_api',
                require('../mgmt-api/agent_sessions_api'),
                'AgentSessionsApi');

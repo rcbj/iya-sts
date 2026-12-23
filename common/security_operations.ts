@@ -81,6 +81,9 @@ const ATTESTATION_SETTING = 'agents.requireAttestation';
 const OPERATION_SETTINGS = ['agents.operationClasses',
   'agents.neverOperations', 'agents.neverResources'];
 
+// The setting that names who signs for the realm's agents (#3028).
+const ACCOUNTABLE_SETTING = 'agents.accountablePerson';
+
 // The console pages a security change can be a write of — every `case` of
 // `classify()`. A caller may skip reading a body for any other page.
 const PATHS = Object.freeze(['/admin/policies', '/admin/config',
@@ -465,6 +468,9 @@ class SecurityOperations {
       answer = { kind: 'agent-operations', detail:
                  OPERATION_SETTINGS.filter(names)[0] + ' decides what an ' +
                  'agent may do, and what it may do with nobody asked' };
+    } else if (names(ACCOUNTABLE_SETTING)) {
+      answer = { kind: 'agent-operations', detail: ACCOUNTABLE_SETTING +
+                 ' names who signs for the realm\'s agents' };
     }
     log.debug("Leaving SecurityOperations.settingChange(). " +
               (answer ? answer.kind : 'neither'));
