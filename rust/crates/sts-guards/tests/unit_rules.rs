@@ -43,6 +43,10 @@ use sts_guards::{is_service_code, listed, ratchet, SourceFile, Workspace};
 /// `file|kind`, once for each.
 const DEPARTS: &[&str] = &[
     "bins/sts-runtime/src/admin_identity.rs|independent",
+    "bins/sts-runtime/src/family_gnap/stores.rs|independent",
+    "bins/sts-runtime/src/family_gnap/stores.rs|independent",
+    "bins/sts-runtime/src/family_gnap/stores.rs|independent",
+    "bins/sts-runtime/src/family_gnap/stores.rs|overwrite",
     "bins/sts-runtime/src/trust.rs|independent",
     "bins/sts-runtime/src/trust.rs|independent",
     "crates/sts-audit/src/store.rs|independent",
@@ -107,6 +111,11 @@ const SPAWNS: &[&str] = &[
 
 /// `file|function`, once for each job, and how it writes.
 const JOBS: &[(&str, &str)] = &[
+    (
+        "bins/sts-runtime/src/family_gnap.rs|expiry_job",
+        "each row by a statement of its own: an ended grant is ended again \
+         by the next run",
+    ),
     (
         "bins/sts-runtime/src/family_kerberos.rs|grace_job",
         "one row for a realm, written once under a claim",

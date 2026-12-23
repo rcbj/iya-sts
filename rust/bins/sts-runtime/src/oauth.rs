@@ -116,6 +116,8 @@ pub struct OAuthStack {
     pub console_claim: Arc<crate::admin_api::ConsoleClaim>,
     /// `/oauth2/logout` (RP-Initiated Logout 1.0).
     pub logout: Arc<sts_oauth::logout_endpoint::LogoutEndpoint>,
+    /// The subject each client is told (OpenID Connect Core section 8).
+    pub pairwise: Arc<sts_oauth::pairwise::PairwiseSubjects>,
     /// The shared used-assertion history (`common/used_assertions.js`).
     pub used: Arc<sts_oauth::used_assertions::UsedAssertions>,
 }
@@ -1206,6 +1208,7 @@ impl OAuthStack {
             ),
             console_claim,
             logout,
+            pairwise,
             used,
             settings,
             mode,
