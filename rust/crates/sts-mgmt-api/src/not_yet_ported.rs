@@ -89,15 +89,6 @@ macro_rules! not_yet_ported {
         | Operation::GetSamlAssertions
         | Operation::SetSamlAssertions
         | Operation::ResetSamlAssertions
-        | Operation::GetSamlAttributes
-        | Operation::AddSamlAttribute
-        | Operation::AddSamlDirectoryAttributeClaim
-        | Operation::RemoveSamlAttribute
-        | Operation::ClearSamlAttributes
-        | Operation::ReplaceSamlAttributes
-        | Operation::SetSamlDirectoryAttributes
-        | Operation::SelectAllSamlDirectoryAttributes
-        | Operation::ClearSamlDirectoryAttributes
         | Operation::GetKerberosPacClaims
         | Operation::AddKerberosPacClaim
         | Operation::AddKerberosPacAttributeClaim
@@ -244,7 +235,6 @@ macro_rules! not_yet_ported {
         | Operation::GetOathTokensSettings
         | Operation::GetSshUserCaSettings
         | Operation::GetOpenPgpSettings
-        | Operation::UploadWsFedMetadata
         | Operation::RekeyPkiCaIntoHsm
         | Operation::GetTlsKeyExchange
         | Operation::GetNewPolicyForm

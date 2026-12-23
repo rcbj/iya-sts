@@ -95,6 +95,7 @@ mod family_ssf;
 #[cfg(test)]
 mod family_tests;
 mod family_verifications;
+mod family_ws_federation;
 mod family_ws_trust;
 mod family_xacml;
 mod identity_funnel;
@@ -123,6 +124,7 @@ mod policy_watch;
 mod remote_intents;
 mod request_uris;
 mod saml;
+mod saml_claims;
 mod serial_turn;
 mod sightings;
 #[cfg(test)]

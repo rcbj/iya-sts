@@ -483,39 +483,6 @@ fn registered_client_refusal(
         if known { "an entry here with no redirect URI on it" } else { "no entry here at all" }))
 }
 
-/// `oauthPages.authorizeError.auto`: its one plural (`{seconds, plural,
-/// one {# second} other {# seconds}}`) chosen by the page language's
-/// cardinal rule, which the server's translator does not format.
-fn auto_sentence(t: &sts_http::i18n::Translator<'_>, n: i64) -> String {
-    let raw = t.text("oauthPages.authorizeError.auto", &[]);
-    let lang = t.negotiated.catalog.split('-').next().unwrap_or("en");
-    let one = match lang {
-        "zh" => false,
-        "fr" => n == 0 || n == 1,
-        "fil" => n % 10 != 4 && n % 10 != 6 && n % 10 != 9,
-        _ => n == 1,
-    };
-    let Some(open) = raw.find("{seconds, plural,") else {
-        return html_of(&raw, &[("seconds", &n.to_string())]);
-    };
-    // The plural's two arms, `one {…}` and `other {…}`.
-    let body = &raw[open + "{seconds, plural,".len()..];
-    let arm = |name: &str| -> Option<String> {
-        let at = body.find(&format!("{} {{", name))?;
-        let rest = &body[at + name.len() + 2..];
-        rest.find('}').map(|end| rest[..end].to_string())
-    };
-    let chosen = if one { arm("one") } else { arm("other") }
-        .or_else(|| arm("other"))
-        .unwrap_or_default()
-        .replace('#', &n.to_string());
-    let close = body
-        .rfind("}}")
-        .map(|i| open + "{seconds, plural,".len() + i + 2)
-        .unwrap_or(raw.len());
-    format!("{}{}{}", &raw[..open], esc(&chosen), &raw[close..])
-}
-
 /// The endpoint's dependencies.
 pub struct AuthorizationEndpoint {
     pub settings: Arc<Settings>,
@@ -2317,7 +2284,14 @@ impl AuthorizationEndpoint {
                 }
             };
             let auto = if after_s > 0 {
-                format!("<p class=\"sub\">{}</p>", auto_sentence(t, after_s))
+                format!(
+                    "<p class=\"sub\">{}</p>",
+                    sts_http::error_page::html(
+                        t,
+                        "oauthPages.authorizeError.auto",
+                        &[("seconds", &after_s.to_string())],
+                    )
+                )
             } else {
                 String::new()
             };

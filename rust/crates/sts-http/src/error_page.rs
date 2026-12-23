@@ -148,15 +148,7 @@ pub fn html(t: &Translator<'_>, key: &str, params: &[(&str, &str)]) -> String {
     if !t.has(key) {
         return esc(key);
     }
-    let escaped: Vec<(String, String)> = params
-        .iter()
-        .map(|(n, v)| (n.to_string(), esc(v)))
-        .collect();
-    let refs: Vec<(&str, &str)> = escaped
-        .iter()
-        .map(|(n, v)| (n.as_str(), v.as_str()))
-        .collect();
-    t.text(key, &refs)
+    t.put(key, params, &|_, v| esc(v))
 }
 
 /// `t.text(key, params)`: the catalog's markup stripped and never a
@@ -168,16 +160,8 @@ pub fn text(t: &Translator<'_>, key: &str, params: &[(&str, &str)]) -> String {
     }
     // The values are held out as placeholders while the tags are removed,
     // then put back, as `format()` does.
-    let slots: Vec<(String, String)> = params
-        .iter()
-        .enumerate()
-        .map(|(i, (n, _))| (n.to_string(), format!("\u{E000}{}\u{E001}", i)))
-        .collect();
-    let refs: Vec<(&str, &str)> = slots
-        .iter()
-        .map(|(n, v)| (n.as_str(), v.as_str()))
-        .collect();
-    let mut out = strip_tags(&t.text(key, &refs));
+    let slot = |i: usize, _: &str| format!("\u{E000}{}\u{E001}", i);
+    let mut out = strip_tags(&t.put(key, params, &slot));
     for (i, (_, v)) in params.iter().enumerate() {
         out = out.replace(&format!("\u{E000}{}\u{E001}", i), v);
     }
