@@ -7008,7 +7008,15 @@ refusal there: those sessions are one process's memory.
 
 **An agent acting for an agent is issued on the stored row between them**
 (`onwardDelegation()`). The presented token's `relationshipId` says which row
-it was issued on; the next row must be live and have that one as its parent.
-Only a token this realm signed is asked (`ownSubject`): development reads
-others unverified. The `act` chain is not read for it, because the chain is
-not authority.
+it was issued on; the next row must be live, have that one as its parent, and
+lead back to a delegation the subject made. Only a token this realm signed is
+asked (`ownSubject`): development reads others unverified. The `act` chain is
+not read for it, because the chain is not authority.
+
+**What the issued `act` says comes from that same row**
+(`AgentActChain.onRelationship()`): the presenter, then each row's delegate up
+through `parent`. The first live delegation that happens to name the presenter
+(`issuedAct()`) is only for the doors that hold no relationship id. A refresh
+that carries a scope, an audience or a resource the delegation no longer
+passes on is refused rather than narrowed (`AgentRenewal`, `STS-AGENT-0352`),
+so a client learns that it lost something.

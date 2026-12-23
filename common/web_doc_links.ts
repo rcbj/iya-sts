@@ -451,6 +451,9 @@ const PORTAL: Record<string, string> = {
     'user-facing-pages.html#agent-notifications',
   '/portal/agent-hosts': 'user-facing-pages.html#agent-hosts',
   '/portal/agent-hosts/host': 'user-facing-pages.html#one-agent-host',
+  '/portal/agent-delegations': 'user-facing-pages.html#agent-delegations',
+  '/portal/agent-delegations/delegation':
+    'user-facing-pages.html#agent-delegations',
   '/portal/device': 'configure-oidc-flows.html',
   '/portal/claim-sources': 'oauth-oidc.html',
   '/portal/connected-accounts': 'federation-consumer-providers.html',

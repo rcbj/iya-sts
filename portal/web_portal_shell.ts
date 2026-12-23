@@ -190,6 +190,7 @@ class PortalShell {
       'agent-approvals': 'agentApprovals',
       'agent-notifications': 'agentNotifications',
       'agent-hosts': 'agentHosts',
+      'agent-delegations': 'agentDelegations',
       'claim-sources': 'claimSources',
       'connected-accounts': 'connectedAccounts',
       'claim-languages': 'claimLanguages',

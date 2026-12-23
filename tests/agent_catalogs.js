@@ -72,6 +72,15 @@ const AGENT = {
   attestations: [{ id: '1', credentialId: '2', digest: '3',
                    presentedAt: '4', expiresAt: '5', fresh: true }]
 };
+const DELEGATION = {
+  id: '1', agent: '2', agentName: '3', status: 'active', scopes: ['4'],
+  audiences: ['5'], resources: ['6'], operations: ['7'], delegates: ['8'],
+  depth: 1, approval: 'none', expiresAt: '9', notBefore: '', by: '1',
+  byName: '2', mayResume: false,
+  history: [{ at: '1', act: 'grant', from: '', to: 'active', yours: true },
+            { at: '2', act: 'suspend', from: 'active', to: 'suspended',
+              yours: false }]
+};
 const LISTED = { kind: 'tasks', rows: [{ id: '1', at: '2', summary: '3' }],
                  paging: PAGING };
 const VIEWS = {
@@ -87,6 +96,16 @@ const VIEWS = {
     { kind: 'host', host: HOST, role: 'owner' },
     { kind: 'host', host: HOST, role: 'operator' },
     { kind: 'host', host: { id: '1' }, role: 'both' }],
+  '/portal/agent-delegations': [
+    { kind: 'delegations', rows: [DELEGATION], paging: PAGING },
+    { kind: 'delegations', rows: [] }],
+  '/portal/agent-delegations/delegation': [
+    { kind: 'delegation', delegation: DELEGATION, onward: [DELEGATION],
+      onwardMore: true },
+    { kind: 'delegation', delegation: Object.assign({}, DELEGATION,
+      { status: 'suspended', mayResume: true }), onward: [] },
+    { kind: 'delegation', delegation: Object.assign({}, DELEGATION,
+      { status: 'suspended', scopes: [] }), onward: [] }],
   '/admin/agents': [
     { found: true, agent: AGENT },
     { found: true, agent: Object.assign({}, AGENT,

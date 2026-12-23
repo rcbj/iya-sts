@@ -26402,6 +26402,38 @@ const CODES = [
       'bound to another agent or to none, or suspended, revoked ' +
       'or not activated (#3028).',
     spec: '' },
+  { code: 'STS-AGENT-0410',
+    summary: 'A portal agent delegation was refused: the signed-in caller ' +
+      'is not a person entry of this realm, or the directory could not ' +
+      'say (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0411',
+    summary: 'A person named an agent delegation on the portal that does ' +
+      'not exist or is somebody else\'s (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0412',
+    summary: 'A person\'s agent delegation named no scope or no audience ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0413',
+    summary: 'A person tried to resume an agent delegation they did not ' +
+      'suspend, or one whose sponsor is gone. An administrator resumes it ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0414',
+    summary: 'A person\'s agent delegation did not name an agent by its id ' +
+      '(#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0415',
+    summary: 'A person already has as many live agent delegations as the ' +
+      'portal grants (#3028).',
+    spec: '' },
+  { code: 'STS-AGENT-0416',
+    summary: 'A delegation names an audience or a resource its delegator ' +
+      'may not use: the delegator holds none of the roles the application ' +
+      'behind it requires, or in product mode no application registers it ' +
+      '(#3028).',
+    spec: '' },
   // ===== HWTOKEN ===========================================================
   { code: 'STS-HWTOKEN-0001',
     summary: 'A hardware token\'s serial was offered with an evidence ' +

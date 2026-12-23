@@ -45,9 +45,10 @@
 // or an application is asked; an agent holds what was delegated to it, so
 // its answer is the root delegator's, less what each hop above left out.
 // live() and liveById() answer a relationship narrowed to that, and refuse
-// one that has scopes and none of them held. The stored row keeps what was
-// granted: giving the role back gives the scope back. `heldScopes` in a
-// grant's body may only take away from that answer. It is not stored.
+// one that has scopes, audiences or resources and holds none of them. The
+// stored row keeps what was granted: giving the role back gives it back.
+// `heldScopes` in a grant's body may only take away from that answer. It is
+// not stored.
 //
 // THE LIMITS ARE CHECKED AGAIN AT USE, against each parent as it is stored
 // now. A row that reached the directory another way than grant() is held to
@@ -84,6 +85,13 @@
 // looked up. The directory store calls the delegation hooks. It does
 // not resolve a party through the directory.
 //
+// WHAT FOLLOWS A CHANGE IS DONE HERE, for every row the change touched:
+// one audit row, one signal, and on a revoke the end of each session opened
+// on that row. Every door and every cascade writes through grant(),
+// suspend(), resume() and revoke(), so a door that did this for itself did
+// it for the row it was handed and not for the children a revoke ended.
+// A row's history says who changed it and by which door.
+//
 // STS-AGENT-0072 through STS-AGENT-0081 are the relationship refusals, with
 // STS-AGENT-0330 and STS-AGENT-0331.
 // STS-AGENT-0071 is the presented-token scope refusal and is not used
@@ -114,6 +122,7 @@ const HELD_CODE = 'STS-AGENT-0079';
 const EMPTY_CODE = 'STS-AGENT-0080';
 const UNREADABLE_CODE = 'STS-AGENT-0330';
 const STANDING_CODE = 'STS-AGENT-0331';
+const TARGET_CODE = 'STS-AGENT-0416';
 
 const NAME = 'Name the delegator, the delegate, and the sponsor.';
 const PARTY = 'That party is not a person, a group, an application, ' +
@@ -131,6 +140,7 @@ const NAMED = 'That delegate is not one the parent delegation names.';
 const EXPIRED = 'That delegation is expired or revoked.';
 const NO_EXPIRY = 'A delegation must say when it expires.';
 const HELD = 'That scope is not one the delegator holds.';
+const TARGET = 'That audience or resource is not one the delegator may use.';
 const EMPTY = 'Those scopes, audiences, resources, and operations do ' +
   'not overlap the delegation.';
 const UNREADABLE = 'The delegations could not be read.';
@@ -161,7 +171,31 @@ interface History {
   act: string;
   from: string;
   to: string;
+  actor: string;
+  through: string;
 }
+
+// Who changed a relationship, and by which door: `portal`, `management` or
+// `lifecycle`. The doors say it; it is never a field of a request's body.
+interface By {
+  actor?: string;
+  through?: string;
+}
+
+// The status changes this module makes, and what follows each. A resume
+// has no signal type of its own.
+const FOLLOWS: Record<string, { action: string, signal: string }> = {
+  grant: { action: 'delegation.grant', signal: 'delegation-created' },
+  suspend: { action: 'delegation.suspend', signal: 'delegation-suspended' },
+  resume: { action: 'delegation.resume', signal: '' },
+  revoke: { action: 'delegation.revoke', signal: 'delegation-revoked' }
+};
+
+const DOORS: Record<string, string> = {
+  portal: 'User portal',
+  management: 'Management API',
+  lifecycle: 'Directory'
+};
 
 interface Row {
   id: string;
@@ -195,9 +229,25 @@ interface Store {
   find?(by: string, value: string): Row[];
 }
 
+interface Lists {
+  scopes: string[];
+  operations: string[];
+  audiences: string[];
+  resources: string[];
+}
+
 interface Authority {
-  holding(party: Party, scopes: string[], operations: string[]):
-    { stands: boolean; scopes: string[]; operations: string[] };
+  holding(party: Party, scopes: string[], operations: string[],
+    targets?: { audiences: string[]; resources: string[] }):
+    Lists & { stands: boolean };
+}
+
+// What hears of a change, each required when it is first told.
+interface Listeners {
+  audit(event: Json): void;
+  signal(event: Json): void;
+  sessionsOf(agent: string): Json[];
+  endSession(id: string): void;
 }
 
 interface Deps {
@@ -208,6 +258,7 @@ interface Deps {
   };
   store: Store | null;
   authority: Authority;
+  listeners: Listeners;
 }
 
 /**
@@ -414,7 +465,9 @@ class DirectoryStore {
         at: String(row.at || ''),
         act: String(row.act || ''),
         from: String(row.from || ''),
-        to: String(row.to || '')
+        to: String(row.to || ''),
+        actor: String(row.actor || ''),
+        through: String(row.through || '')
       });
     });
     helpers.log.debug("Leaving DirectoryStore.historyOf().");
@@ -656,7 +709,8 @@ class AgentDelegations {
         log: base.log,
         errorCodes: base.errorCodes,
         store: null,
-        authority: base.authority
+        authority: base.authority,
+        listeners: base.listeners
       };
       this.explicit = false;
     } else if (AgentDelegations.isStore(given)) {
@@ -664,7 +718,8 @@ class AgentDelegations {
         log: base.log,
         errorCodes: base.errorCodes,
         store: given,
-        authority: base.authority
+        authority: base.authority,
+        listeners: base.listeners
       };
       this.explicit = true;
     } else {
@@ -675,7 +730,8 @@ class AgentDelegations {
         log: log,
         errorCodes: form.errorCodes || base.errorCodes,
         store: store,
-        authority: form.authority || base.authority
+        authority: form.authority || base.authority,
+        listeners: form.listeners || base.listeners
       };
       this.explicit = !!store;
     }
@@ -687,17 +743,31 @@ class AgentDelegations {
    * uses the directory hooks when they exist, and the capped Map
    * otherwise. Credentials are required only on that call.
    *
-   * @returns the logger, the error codes and what reads a delegator's
-   *   authority, which is required when it is first asked
+   * @returns the logger, the error codes, what reads a delegator's
+   *   authority and what hears of a change, each required when first asked
    */
   static defaultDeps(): Deps {
     helpers.log.debug("Entering AgentDelegations.defaultDeps().");
     const authority: Authority = {
-      holding: (party, scopes, operations) =>
-        require('./delegator_authority').holding(party, scopes, operations)
+      holding: (party, scopes, operations, targets) =>
+        require('./delegator_authority').holding(party, scopes, operations,
+          targets)
+    };
+    const listeners: Listeners = {
+      audit: (event) => {
+        require('./audit').audit(event);
+      },
+      signal: (event) => {
+        require('../ssf/agent_signals').emit(event);
+      },
+      sessionsOf: (agent) =>
+        (require('./agent_sessions').forAgent(agent) || {}).sessions || [],
+      endSession: (id) => {
+        require('./agent_sessions').terminate(id);
+      }
     };
     const deps = { log: helpers.log, errorCodes: errorCodes, store: null,
-                   authority: authority };
+                   authority: authority, listeners: listeners };
     helpers.log.debug("Leaving AgentDelegations.defaultDeps().");
     return deps;
   }
@@ -981,7 +1051,9 @@ class AgentDelegations {
         at: item.at,
         act: item.act,
         from: item.from,
-        to: item.to
+        to: item.to,
+        actor: item.actor || '',
+        through: item.through || ''
       });
     }
     const out = {
@@ -1012,9 +1084,10 @@ class AgentDelegations {
    * @param act - grant, suspend, resume, or revoke
    * @param from - the previous status
    * @param to - the next status
+   * @param by - who changed it, and by which door
    */
   private pushHistory(row: Row, act: string, from: string,
-      to: string): void {
+      to: string, by?: By): void {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.pushHistory().");
     if (!Array.isArray(row.history)) {
@@ -1024,12 +1097,91 @@ class AgentDelegations {
       at: new Date().toISOString(),
       act: act,
       from: from,
-      to: to
+      to: to,
+      actor: String((by && by.actor) || ''),
+      through: String((by && by.through) || '')
     });
     while (row.history.length > AgentDelegations.HISTORY_MAX) {
       row.history.shift();
     }
     log.debug("Leaving AgentDelegations.pushHistory().");
+  }
+
+  /**
+   * What follows a stored change: the audit row, the signal and, on a
+   * revoke, the end of every live session opened on this row.
+   *
+   * THE CHANGE IS ALREADY STORED, so a throw here undoes nothing. Each is
+   * told on its own, so one that throws does not silence the others.
+   *
+   * @param act - grant, suspend, resume or revoke
+   * @param row - the row as stored
+   * @param by - who changed it, and by which door
+   * @param root - the row the act named, when this one was ended with it
+   */
+  private follow(act: string, row: Row, by?: By, root?: string): void {
+    const { log, listeners } = this.deps;
+    log.debug("Entering AgentDelegations.follow(). " + act);
+    const told = FOLLOWS[act];
+    const last = row.history[row.history.length - 1];
+    const tell = function (what: string, fn: () => void): void {
+      try {
+        fn();
+      } catch (e) {
+        log.warn('a delegation\'s ' + act + ' was stored, and its ' + what +
+          ' failed: ' + ((e && (e as Error).message) || e));
+      }
+    };
+    tell('audit row', function (): void {
+      // An audit row keeps twelve members, in this order (`common/audit.js`),
+      // so an empty one is left out, `target` says the id and the summary
+      // the new status, and what identifies the change comes first.
+      const all: Json = {
+        delegator: row.delegator, delegate: row.delegate,
+        sponsor: row.sponsor, from: last ? last.from : '',
+        endedWith: root && root !== row.id ? root : '',
+        parent: row.parent,
+        limits: 'depth ' + row.depth + ', approval ' + row.approval +
+          (row.notBefore ? ', from ' + row.notBefore : '') +
+          ', until ' + row.expiresAt,
+        scopes: row.scopes, audiences: row.audiences,
+        resources: row.resources, operations: row.operations,
+        delegates: row.delegates
+      };
+      const detail: Json = {};
+      Object.keys(all).forEach(function (key: string): void {
+        if (all[key] && all[key].length !== 0) {
+          detail[key] = all[key];
+        }
+      });
+      listeners.audit({
+        action: told.action,
+        actor: String((by && by.actor) || ''),
+        outcome: 'success',
+        protocol: DOORS[String((by && by.through) || '')] || 'Directory',
+        channel: by && by.through && by.through !== 'lifecycle' ?
+          'https' : 'internal',
+        target: row.id,
+        summary: row.delegator + ' to ' + row.delegate + ': ' + row.status,
+        detail: detail
+      });
+    });
+    if (told.signal) {
+      tell('signal', function (): void {
+        listeners.signal({ type: told.signal, subject: row.id,
+          realm: String(realms.currentId() || '') });
+      });
+    }
+    if (act === 'revoke') {
+      tell('sessions', function (): void {
+        listeners.sessionsOf(row.delegate).forEach(function (one): void {
+          if (one && one.live === true && one.delegationId === row.id) {
+            listeners.endSession(String(one.id));
+          }
+        });
+      });
+    }
+    log.debug("Leaving AgentDelegations.follow().");
   }
 
   /**
@@ -1398,7 +1550,7 @@ class AgentDelegations {
    * A chain reads one row a hop and lists nothing.
    *
    * @param row - the stored row
-   * @returns the scopes and operations, or a refusal
+   * @returns what is left of the four lists, or a refusal
    */
   private effective(row: Row): Json {
     const { log } = this.deps;
@@ -1444,7 +1596,7 @@ class AgentDelegations {
       log.debug("Leaving AgentDelegations.effective(). Refused.");
       return refused;
     }
-    const out = this.holding(from as Party, row.scopes, row.operations);
+    const out = this.holding(from as Party, row);
     log.debug("Leaving AgentDelegations.effective(). " + out.ok);
     return out;
   }
@@ -1469,29 +1621,42 @@ class AgentDelegations {
   }
 
   /**
-   * What a delegator that is not an agent holds of these. A list that was
-   * not empty and of which no scope is held is a refusal.
+   * What a delegator that is not an agent holds of these. Scopes, audiences
+   * or resources that were named, and of which none is held, are a refusal:
+   * an empty list says nothing was limited, not that nothing is left.
    *
    * @param party - the delegator
-   * @param scopes - the scopes
-   * @param operations - the operations
-   * @returns the scopes and operations held, or a refusal
+   * @param lists - the scopes, operations, audiences and resources
+   * @returns what is held of each, or a refusal
    */
-  private holding(party: Party, scopes: string[],
-      operations: string[]): Json {
+  private holding(party: Party, lists: Lists): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.holding().");
-    const held = this.deps.authority.holding(party, scopes, operations);
+    const { scopes, operations } = lists;
+    const audiences = lists.audiences || [];
+    const resources = lists.resources || [];
+    const held = this.deps.authority.holding(party, scopes, operations,
+      { audiences: audiences, resources: resources });
     let out: Json;
     if (!held || held.stands !== true) {
       out = this.refuse(STANDING_CODE, STANDING);
     } else {
       const mine = AgentDelegations.overlap(scopes, held.scopes) || [];
-      out = scopes.length > 0 && mine.length === 0 ?
-        this.refuse(HELD_CODE, HELD) :
-        { ok: true, scopes: mine,
+      const reached = AgentDelegations.overlap(audiences,
+        held.audiences) || [];
+      const used = AgentDelegations.overlap(resources,
+        held.resources) || [];
+      if (scopes.length > 0 && mine.length === 0) {
+        out = this.refuse(HELD_CODE, HELD);
+      } else if ((audiences.length > 0 && reached.length === 0) ||
+          (resources.length > 0 && used.length === 0)) {
+        out = this.refuse(TARGET_CODE, TARGET);
+      } else {
+        out = { ok: true, scopes: mine,
           operations: AgentDelegations.overlap(operations,
-            held.operations) || [] };
+            held.operations) || [],
+          audiences: reached, resources: used };
+      }
     }
     log.debug("Leaving AgentDelegations.holding(). " + out.ok);
     return out;
@@ -1870,7 +2035,7 @@ class AgentDelegations {
    * @param form - the grant body
    * @param delegator - the delegator
    * @param loaded - parentOf()'s answer: what an agent was given
-   * @param shaped - the scopes and operations about to be stored
+   * @param shaped - the four lists about to be stored
    * @returns a refusal, or null when all of them are held
    */
   private notHeld(form: Json, delegator: Party, loaded: Json,
@@ -1889,7 +2054,7 @@ class AgentDelegations {
     // Under a parent the chain answers, and a delegator that is not an
     // agent must itself still stand.
     const held = loaded.parent ? (this.stood(delegator) || loaded.held) :
-      this.holding(delegator, shaped.scopes, shaped.operations);
+      this.holding(delegator, shaped);
     if (held.ok !== true) {
       log.debug("Leaving AgentDelegations.notHeld(). Nothing.");
       return held;
@@ -1899,6 +2064,11 @@ class AgentDelegations {
         (named && !AgentDelegations.subset(shaped.scopes, named))) {
       log.debug("Leaving AgentDelegations.notHeld(). One is not.");
       return this.refuse(HELD_CODE, HELD);
+    }
+    if (!AgentDelegations.subset(shaped.audiences, held.audiences) ||
+        !AgentDelegations.subset(shaped.resources, held.resources)) {
+      log.debug("Leaving AgentDelegations.notHeld(). A target.");
+      return this.refuse(TARGET_CODE, TARGET);
     }
     log.debug("Leaving AgentDelegations.notHeld().");
     return null;
@@ -1932,9 +2102,11 @@ class AgentDelegations {
    * @param who - the three parties
    * @param shaped - the constraints
    * @param parent - the parent row, or null
+   * @param by - who granted it, and by which door
    * @returns the success
    */
-  private save(who: Json, shaped: Json, parent: Row | null): Json {
+  private save(who: Json, shaped: Json, parent: Row | null,
+      by?: By): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.save().");
     this.seq += 1;
@@ -1959,9 +2131,10 @@ class AgentDelegations {
       notBefore: shaped.notBefore || '',
       seq: this.seq
     };
-    this.pushHistory(row, 'grant', '', 'active');
+    this.pushHistory(row, 'grant', '', 'active', by);
     this.makeRoom(id);
     this.writeRow(row);
+    this.follow('grant', row, by);
     const out = {
       ok: true,
       authority: false,
@@ -1977,9 +2150,10 @@ class AgentDelegations {
    * delegates and heldScopes are optional.
    *
    * @param body - the grant
+   * @param by - who grants it, and by which door
    * @returns the relationship, or a refusal
    */
-  grant(body: Json): Json {
+  grant(body: Json, by?: By): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.grant().");
     const form = body && typeof body === 'object' ? body : {};
@@ -2033,7 +2207,7 @@ class AgentDelegations {
       log.debug("Leaving AgentDelegations.grant(). The pair.");
       return taken;
     }
-    const saved = this.save(who, shaped, loaded.parent);
+    const saved = this.save(who, shaped, loaded.parent, by);
     log.debug("Leaving AgentDelegations.grant().");
     return saved;
   }
@@ -2121,6 +2295,8 @@ class AgentDelegations {
         const relationship = this.view(row);
         relationship.scopes = held.scopes;
         relationship.operations = held.operations;
+        relationship.audiences = held.audiences;
+        relationship.resources = held.resources;
         out = { ok: true, authority: false, relationship: relationship };
       }
     } catch (e) {
@@ -2225,13 +2401,32 @@ class AgentDelegations {
   }
 
   /**
+   * Which door made the suspension a row is under.
+   *
+   * @param row - a stored row, or the relationship a read answered
+   * @returns `portal`, `management`, `lifecycle`, or '' when the row is
+   *   not suspended or does not say
+   */
+  suspendedThrough(row: { status: string, history?: History[] }): string {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.suspendedThrough().");
+    const history = (row && row.history) || [];
+    const last = history[history.length - 1];
+    const door = row && row.status === 'suspended' && last &&
+      last.act === 'suspend' ? String(last.through || '') : '';
+    log.debug("Leaving AgentDelegations.suspendedThrough(). " + door);
+    return door;
+  }
+
+  /**
    * Stores suspended on this row only. Descendants keep their status.
    * They stop being live because the parent is not.
    *
    * @param id - the relationship id
+   * @param by - who changes it, and by which door
    * @returns the relationship, or a refusal
    */
-  suspend(id: string): Json {
+  suspend(id: string, by?: By): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.suspend().");
     const row = this.readRow(String(id || ''));
@@ -2246,7 +2441,11 @@ class AgentDelegations {
       log.debug("Leaving AgentDelegations.suspend(). Dead.");
       return refused;
     }
-    if (row.status === 'suspended') {
+    // An administrator who suspends what the person had suspended takes it
+    // over: the portal resumes only a suspension the portal made.
+    const takesOver = !!by && by.through === 'management' &&
+      this.suspendedThrough(row) !== 'management';
+    if (row.status === 'suspended' && !takesOver) {
       const same = {
         ok: true,
         authority: false,
@@ -2255,16 +2454,17 @@ class AgentDelegations {
       log.debug("Leaving AgentDelegations.suspend(). Already.");
       return same;
     }
-    if (row.status !== 'active') {
+    if (row.status !== 'active' && row.status !== 'suspended') {
       const refused = this.refuse(DIRECTION_CODE, NOT_LIVE);
       log.debug("Leaving AgentDelegations.suspend(). Other.");
       return refused;
     }
     const next = this.clone(row);
-    this.pushHistory(next, 'suspend', row.status, 'suspended');
+    this.pushHistory(next, 'suspend', row.status, 'suspended', by);
     next.status = 'suspended';
     this.writeRow(next);
     RevokingWrites.note('a delegation suspended');
+    this.follow('suspend', next, by);
     const out = {
       ok: true,
       authority: false,
@@ -2280,9 +2480,10 @@ class AgentDelegations {
    * does not look for rows that name that agent.
    *
    * @param id - the relationship id
+   * @param by - who changes it, and by which door
    * @returns the relationship, or a refusal
    */
-  resume(id: string): Json {
+  resume(id: string, by?: By): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.resume().");
     const row = this.readRow(String(id || ''));
@@ -2312,9 +2513,10 @@ class AgentDelegations {
       return refused;
     }
     const next = this.clone(row);
-    this.pushHistory(next, 'resume', row.status, 'active');
+    this.pushHistory(next, 'resume', row.status, 'active', by);
     next.status = 'active';
     this.writeRow(next);
+    this.follow('resume', next, by);
     const out = {
       ok: true,
       authority: false,
@@ -2361,9 +2563,10 @@ class AgentDelegations {
    * stored. Calling it again leaves the rows revoked.
    *
    * @param id - the relationship id
+   * @param by - who changes it, and by which door
    * @returns the parent relationship, or a refusal
    */
-  revoke(id: string): Json {
+  revoke(id: string, by?: By): Json {
     const { log } = this.deps;
     log.debug("Entering AgentDelegations.revoke().");
     const root = this.readRow(String(id || ''));
@@ -2381,9 +2584,10 @@ class AgentDelegations {
           return;
         }
         const next = this.clone(row);
-        this.pushHistory(next, 'revoke', row.status, 'revoked');
+        this.pushHistory(next, 'revoke', row.status, 'revoked', by);
         next.status = 'revoked';
         this.writeRow(next);
+        this.follow('revoke', next, by, root.id);
         if (next.id === root.id) {
           current = next;
         }
@@ -2423,6 +2627,29 @@ class AgentDelegations {
       relationship: this.view(row)
     };
     log.debug("Leaving AgentDelegations.read().");
+    return out;
+  }
+
+  /**
+   * The rows granted under this one, whatever their status: what its
+   * delegate passed on. One hop; the caller asks again for the next.
+   *
+   * @param id - the relationship id
+   * @returns the relationships, or a refusal when the register cannot be
+   *   read
+   */
+  childrenOf(id: string): Json {
+    const { log } = this.deps;
+    log.debug("Entering AgentDelegations.childrenOf().");
+    let out: Json;
+    try {
+      out = { ok: true, authority: false,
+              relationships: this.lookup('parent', String(id || ''))
+                .map((row) => this.view(row)) };
+    } catch (e) {
+      out = this.unreadable('childrenOf', e);
+    }
+    log.debug("Leaving AgentDelegations.childrenOf().");
     return out;
   }
 
@@ -2587,6 +2814,8 @@ export = {
   revoke: slot.forward('revoke'),
   read: slot.forward('read'),
   list: slot.forward('list'),
+  suspendedThrough: slot.forward('suspendedThrough'),
+  childrenOf: slot.forward('childrenOf'),
   delegatorsOf: slot.forward('delegatorsOf'),
   delegatesOf: slot.forward('delegatesOf'),
   sponsoredBy: slot.forward('sponsoredBy'),

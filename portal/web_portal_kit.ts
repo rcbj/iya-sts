@@ -681,6 +681,11 @@ const NAV = [
       // Drawn by `web_agent_hosts.ts`.
       { path: BASE + '/agent-hosts', label: 'Agent hosts',
         heading: 'Agent hosts you own or operate' },
+      // AGENT DELEGATIONS (#3028): what this person has let an agent do for
+      // them. Not Who may act for you, which names one party for every
+      // token. Drawn by `web_agent_delegations.ts`.
+      { path: BASE + '/agent-delegations', label: 'Agent delegations',
+        heading: 'What agents may do for you' },
       // SIGN IN A DEVICE (#150, 2026-09-26), for CIBA's reason: the code a
       // television or a command line shows is typed here, and an approval
       // signs this person in on it (RFC 8628). Drawn by `portal_device.ts`.

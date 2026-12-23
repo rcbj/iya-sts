@@ -229,6 +229,20 @@ function intersection(t) {
     exchangeId: 'named',
     agentId: ''
   }), BAD_AGENT, NAME_AGENT, '1g. a missing agent is refused');
+  const elsewhere = 'https://evil.example/';
+  expect(t, accept(store, {
+    exchangeId: 'elsewhere',
+    audience: elsewhere,
+    requested: { scopes: ['payroll.read'], audiences: [elsewhere] }
+  }), NO_HIT, EMPTY,
+    '1h. an audience the relationship does not name is refused');
+  expect(t, accept(store, {
+    exchangeId: 'beside',
+    audience: elsewhere,
+    requested: { scopes: ['payroll.read'],
+      audiences: [AUDIENCE, elsewhere] }
+  }), NO_HIT, EMPTY,
+    '1i. and so is one asked for beside an audience it does name');
   log.debug('Leaving intersection().');
 }
 

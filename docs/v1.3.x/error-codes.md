@@ -5523,6 +5523,13 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0373` | An agent was suspended, expired, revoked or terminated, or a sponsor was disabled or deleted, and the delegations or sessions that go with it could not all be read or stored. The agent's own state is stored; a delegation may still be stored active. The act is not answered as a success, and doing it again finishes it (#3028). | — |
 | `STS-AGENT-0374` | An agent's token exchange presented a JWT-SVID that did not verify: its signature, its expiry, its audience or its trust domain (#3028). | — |
 | `STS-AGENT-0375` | An agent's token exchange presented the JWT-SVID of a workload that is not an active credential of that agent: bound to another agent or to none, or suspended, revoked or not activated (#3028). | — |
+| `STS-AGENT-0410` | A portal agent delegation was refused: the signed-in caller is not a person entry of this realm, or the directory could not say (#3028). | — |
+| `STS-AGENT-0411` | A person named an agent delegation on the portal that does not exist or is somebody else's (#3028). | — |
+| `STS-AGENT-0412` | A person's agent delegation named no scope or no audience (#3028). | — |
+| `STS-AGENT-0413` | A person tried to resume an agent delegation they did not suspend, or one whose sponsor is gone. An administrator resumes it (#3028). | — |
+| `STS-AGENT-0414` | A person's agent delegation did not name an agent by its id (#3028). | — |
+| `STS-AGENT-0415` | A person already has as many live agent delegations as the portal grants (#3028). | — |
+| `STS-AGENT-0416` | A delegation names an audience or a resource its delegator may not use: the delegator holds none of the roles the application behind it requires, or in product mode no application registers it (#3028). | — |
 
 ## STS-HWTOKEN
 
