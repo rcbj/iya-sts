@@ -59,6 +59,7 @@ use sts_mgmt_api::families::Asked;
 use sts_mgmt_api::setup::Answered;
 use sts_oauth::signin::{EveryMechanism, PendingSignIns};
 use sts_pki::authority::hierarchy::Authority;
+use sts_registers::js::locale_compare;
 use tokio::runtime::Handle;
 
 use self::pages::Pages;
@@ -177,8 +178,10 @@ impl Turn<'_> {
         self.surface = true;
         let facts = Rules(self.deps());
         let (mut consuming, mut asserting) = (Vec::new(), Vec::new());
-        for entry in relationships(&self.fed.shared).iter() {
-            let record = record_of(entry);
+        let all = relationships(&self.fed.shared);
+        let mut all: Vec<Record> = all.iter().map(record_of).collect();
+        all.sort_by(|a, b| locale_compare(a.id(), b.id()));
+        for record in all {
             let protocol = sign_in::protocol_name(&record);
             if record.is_asserting() {
                 asserting.push(json!({

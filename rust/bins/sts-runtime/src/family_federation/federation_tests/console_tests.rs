@@ -57,6 +57,11 @@ async fn is_read_and_changed(units: bool) {
     let login = "/realm/acme/federation/login/op";
     let said = Browser::default().ask(&run, "GET", login).await;
     assert_eq!(said.status, 409, "{}", said.head);
+    assert!(
+        said.text.contains("fedSsoUrl is still empty"),
+        "{}",
+        said.text
+    );
     let set = json!({ "id": "op", "field": "fedSsoUrl",
                       "value": "https://p.example/authorize" });
     assert_eq!(act("set", set).await.0, 200);

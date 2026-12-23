@@ -242,7 +242,10 @@ impl Federation {
             .iter()
             .map(|entry| row_of(&facts, &record_of(entry), &entry.dn))
             .collect();
-        all.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+        all.sort_by(|a, b| {
+            let id = |row: &Json| js::or_empty(row.get("id"));
+            js::locale_compare(&id(a), &id(b))
+        });
         let text = asked_for(asked.query, "q");
         let part = js::trim(&text).to_lowercase();
         let role = asked_for(asked.query, "role");

@@ -14,6 +14,7 @@ use axum::response::Response;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use serde_json::{json, Value as Json};
+use sts_core::sentence::{Param, Sentence};
 use sts_federation::record::Record;
 use sts_federation::relying::{Refused, Said};
 use sts_federation::surface;
@@ -83,13 +84,11 @@ impl Pages<'_> {
         match said {
             Said::Text(text) => text.clone(),
             Said::Message(key, params) => {
-                let surfaces = &self.deps.surfaces.shells().surfaces;
-                let en = ["en".to_string()];
-                let t = surfaces.catalogs.translator(&en, "en");
-                let params = as_text(params);
-                let params: Vec<(&str, &str)> =
-                    params.iter().map(|(n, v)| (*n, v.as_str())).collect();
-                t.text(key, &params)
+                let params: Vec<(&str, Param)> = as_text(params)
+                    .into_iter()
+                    .map(|(name, value)| (name, value.into()))
+                    .collect();
+                Sentence::say(key, &params).to_string()
             }
         }
     }

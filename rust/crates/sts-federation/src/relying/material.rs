@@ -35,7 +35,7 @@ const DS: &str = "http://www.w3.org/2000/09/xmldsig#";
 const XENC: &str = "http://www.w3.org/2001/04/xmlenc#";
 const XENC11: &str = "http://www.w3.org/2009/xmlenc11#";
 const SAMLP: &str = "urn:oasis:names:tc:SAML:2.0:protocol";
-const SAMLP11: &str = "urn:oasis:names:tc:SAML:1.1:protocol";
+const SAMLP11: &str = "urn:oasis:names:tc:SAML:1.0:protocol";
 const POST: &str = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST";
 const FED: &str = "http://docs.oasis-open.org/wsfed/federation/200706";
 
@@ -506,7 +506,7 @@ mod tests {
         write_keys(&mut record, &rows);
         for (protocol, holds) in [
             ("saml2", vec!["SPSSODescriptor", "use=\"encryption\""]),
-            ("saml11", vec!["SPSSODescriptor", "SAML:1.1:protocol"]),
+            ("saml11", vec!["SPSSODescriptor", "SAML:1.0:protocol"]),
             (
                 "wsfed",
                 vec!["ApplicationServiceType", "use=\"encryption\""],
