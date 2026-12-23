@@ -2012,6 +2012,11 @@ const JOBS = [
   // throwaway realms (tests/cors.js).
   { file: 'sts_cors.js', browser: false, local: true,
     optIn: '444' },
+  // #444: which partner a sign-in goes to before anybody has said who they
+  // are — the application's one relationship, the chooser of several,
+  // domain_hint, and what the sign-in screen offers and refuses.
+  { file: 'sts_federation_home_realm.js', browser: false, local: true,
+    optIn: '444' },
   // D12 (#444): the static public surfaces — the front door, the seven
   // description pages, the removed diagnostic pages, the footer, /web's
   // files and the error page's timed continue.
