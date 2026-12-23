@@ -79,7 +79,7 @@ const LONGEST_S = 300;
 const SHORTEST_S = 10;
 const LIMIT = 8;
 const AT_ONCE = 12;
-const CHECKS = 95;
+const CHECKS = 98;
 
 const job = kit.counter(log);
 
@@ -614,6 +614,8 @@ async function doors(w, agent) {
     ['Shared Signals', 'GET', '/ssf/stream'],
     ['credential issuance', 'POST', '/oid4vci/credential',
      { credential_configuration_id: 'none' }],
+    ['the W3C VC API', 'GET', '/vc-api/issuers'],
+    ['a remote PEP\'s policies', 'GET', '/xacml/pep/policies'],
     ['the UMA protection API', 'POST', '/uma/perm',
      { resource_id: 'none', resource_scopes: [] }],
     ['AuthZEN', 'POST', '/access/v1/evaluation',
@@ -675,6 +677,12 @@ async function doors(w, agent) {
     function () {
       return w.exchange(agent.client, txn, { subject_token_type: TXN });
     });
+  const renewed = await w.token(w.web, { grant_type: 'refresh_token',
+                                         refresh_token: txn });
+  job.check('7. it is no refresh token', function () {
+    assert.strictEqual(renewed.json.error, 'invalid_grant', renewed.text);
+    assert.strictEqual(renewed.json.access_token, undefined);
+  });
   const hint = await kit.call('GET', BASE + '/oauth2/logout?id_token_hint=' +
     txn);
   job.check('7. it is no id_token_hint', function () {

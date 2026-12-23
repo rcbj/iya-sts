@@ -512,6 +512,18 @@ async function kinds(t, k) {
     verifies(token, { transactionToken: true }),
     verifies(txn, { transactionToken: true })].join(),
   'true,false,false,true', 'F. each verifies only as what it is');
+  const compact = function (one, opts) {
+    try {
+      return !!helpers.verifyOwnCompactJws(one, Object.assign({
+        algorithms: ['RS256'] }, opts || {}));
+    } catch (e) {
+      log.debug('Caught in kinds(): ' + e.message);
+      return false;
+    }
+  };
+  t.equal([compact(token), compact(txn),
+    compact(txn, { transactionToken: true })].join(), 'true,false,true',
+  'F. and so where only the signature is checked first');
   // The kind in another case and with its prefix is the same kind.
   const now = Math.floor(Date.now() / 1000);
   for (const typ of ['TXNTOKEN+JWT', 'application/txntoken+jwt']) {
