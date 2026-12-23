@@ -544,6 +544,11 @@ function trailed(t) {
   t.check(told('b') === 'delegation-suspended agent-1,' +
     'delegation-suspended agent-1' && told('other') === '',
     '11e. each signal is in the sessions it is about', told('b'));
+  s.signalled({ type: 'approval-revoked', subject: 'a-1', agent: 'agent-1' });
+  s.signalled({ type: 'session-ended', subject: 'agent-1', session: 'x' });
+  t.check(/,approval-revoked a-1$/.test(told('b')) && told('other') === '',
+    '11g. one about what an agent holds is in the agent\'s sessions, and ' +
+      'the end of a session in no other', told('b'));
   s.record({ correlationId: 'ended', person: 'uid=alice,dc=x' });
   s.record({ correlationId: 'bobs', person: 'uid=bob,dc=x' });
   ['c', 'ended', 'bobs'].forEach(function (id) {

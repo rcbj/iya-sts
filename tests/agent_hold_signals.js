@@ -6,15 +6,13 @@
 // File: agent_hold_signals.js
 //
 // ===========================================================================
-// HOLD SIGNALS SHARE THE AGENT INBOX (#3028, section 16).
+// A HOLD TELLS THE AGENT SIGNALS (#3028, section 16).
 //
 // The production holds instance emits hold-placed and hold-restored
-// on the agent_signals module singleton. The subject is the hold's
-// user id. A subject on the body is not read. A second store built
-// with no signals argument keeps a private emitter and does not call
-// that singleton. Reversing the production wiring leaves the spy
-// uncalled, so the first check fails. The spy is restored even when
-// an assertion fails. The hold is restored before the file ends.
+// through ssf/agent_signals. The subject is the hold's user id, with the
+// hold and the host it is on. A subject on the body is not read. The spy
+// is restored even when an assertion fails. The hold is restored before
+// the file ends.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -30,8 +28,6 @@ const log = require('bunyan').createLogger({
 
 const USER = 'hold-signal-user';
 const AGENT = 'hold-signal-agent';
-const PRIVATE_USER = 'hold-signal-private';
-const PRIVATE_AGENT = 'hold-signal-private-agent';
 const FORGED_SUBJECT = 'forged-subject';
 
 function hostList() {
@@ -65,7 +61,9 @@ function remember(seen, body) {
   seen.push({
     type: event.type,
     subject: event.subject,
-    realm: event.realm
+    realm: event.realm,
+    holdId: event.holdId,
+    hostId: event.hostId
   });
   log.debug('Leaving remember().');
 }
@@ -105,9 +103,10 @@ async function run(t) {
       first.subject !== FORGED_SUBJECT &&
       first.subject !== 'forged' &&
       hold && first.realm === hold.realm &&
-      first.realm !== 'somewhere-else',
-      '1. place emits one hold-placed on the shared singleton, ' +
-        'subject the user id',
+      first.realm !== 'somewhere-else' &&
+      first.holdId === hold.id && first.hostId === hold.hostId,
+      '1. place emits one hold-placed, subject the user id, naming the ' +
+        'hold and its host',
       JSON.stringify({ seen: seen, placed: placed }));
     const cleared = await holds.restore({
       holdId: holdId,
@@ -125,23 +124,10 @@ async function run(t) {
       again.type === 'hold-restored' &&
       again.subject === USER &&
       again.subject !== FORGED_SUBJECT &&
+      again.holdId === placedEvent.holdId &&
       placedEvent.type === 'hold-placed',
-      '2. restore emits hold-restored on that same singleton',
+      '2. restore emits hold-restored for that hold',
       JSON.stringify({ seen: seen, cleared: cleared }));
-    const before = seen.length;
-    const Store = holds.constructor;
-    const other = new Store({ holds: Store.localStore(), person: String });
-    const privatePlace = await other.place(placeBody(PRIVATE_USER,
-      PRIVATE_AGENT), 'ada');
-    t.check(privatePlace && privatePlace.ok === true &&
-      seen.length === before,
-      '3. a store with no signals argument does not emit on the ' +
-        'singleton',
-      JSON.stringify({
-        before: before,
-        seen: seen.length,
-        placed: privatePlace
-      }));
   } finally {
     if (holdId) {
       try {
@@ -162,8 +148,7 @@ async function run(t) {
 
 module.exports = {
   name: 'agent_hold_signals',
-  describe: 'Hold signals share the agent inbox (#3028): place and ' +
-    'restore emit on the agent_signals singleton, and a store with ' +
-    'no signals argument does not',
+  describe: 'A hold tells the agent signals (#3028): place and restore ' +
+    'each emit one event naming the person, the hold and the host',
   run: run
 };

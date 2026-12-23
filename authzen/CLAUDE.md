@@ -1412,12 +1412,16 @@ agent may do what BOTH allow.
 * **The decision is kept once, when its outcome is known** (`keepAgent()`),
   and a permit that cannot be kept is a 500 (0447). A search candidate is not
   kept: it is a list being filtered, not an action.
+* **`max_age` is 0 in every answer about an agent** (section 16): this
+  service keeps no decision, and tells an enforcement point to keep none.
+  A Shared Signals event may be lost, so it is not what makes one forget.
 * **`numbered()`** waits, as the policy pages do and within their bound, for a
   policy edit to get its revision, so a decision names it. It waits only for a
   question about an agent and only while a revision is pending.
 
-**OPEN: the remote PEP's edge PDP does not do this.** It answers from pulled
-policies and holds none of these registers. `context.sts_agent` is refused
-there as an undeclared member, but a question about an agent without it is
-decided by the pulled policy alone. An enforcement point that asks about
-agents has to ask this service.
+**The remote PEP's edge PDP never decides an agent; it asks here** (#3028).
+`forEdge()` is what it is told, in the catalogue it pulls: whether the realm
+has an agent (a register that cannot be read is "yes"), and `PEOPLE`, the types
+whose plain id `agentOf()` never reads as a client's. **A new form that names
+an agent in `agentOf()` has to be one the edge forwards**
+(`xacml-pep/CLAUDE.md`, *AN AI AGENT IS FORWARDED TOO*).

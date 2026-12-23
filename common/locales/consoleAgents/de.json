@@ -30,6 +30,7 @@
   "credentials": "Berechtigungsnachweise",
   "attestations": "Attestierungen",
   "kind": "Art",
+  "tenant": "Mandant (nur Workload)",
   "ref": "Referenz",
   "status": "Status",
   "usable": "Nutzbar",

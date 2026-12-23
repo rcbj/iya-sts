@@ -233,7 +233,11 @@ function childMain() {
       });
     });
     probe('oid4vci.didHolderBinding', function () {
-      return Object.keys(rq('oid4vc/vc_configs').VCI_CONFIGS);
+      // Not an agent's credential, which is bound to a key alone (#3028).
+      const configs = rq('oid4vc/vc_configs').VCI_CONFIGS;
+      return Object.keys(configs).filter(function (id) {
+        return !configs[id].agent;
+      });
     });
     probe('oidfed.clientRegistrationTypes', function () {
       const oidfed = rq('oidfed/oidfed');

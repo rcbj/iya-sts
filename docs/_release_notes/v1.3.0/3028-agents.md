@@ -32,7 +32,7 @@ with a JWT-SVID, and a Security Administrator can require an attestation.
 
 A relationship is an entry under `ou=delegations`. Where a token is issued
 about an agent, its `act` claim is that stored chain: the non-Kerberos token
-exchange, a JWT bearer grant this service has accepted as an agent grant, a
+exchange, the grant of an agent platform, a
 WS-Trust JWT, and a WS-Trust SAML assertion. A SAML assertion about an agent
 names that chain. A token about a person keeps the act the request already
 produced, and a SAML assertion about a person still names the RST delegates. A
@@ -42,9 +42,10 @@ an agent's client as the agent. The chain does not grant anything.
 Only an active or restricted agent is issued a token, and the same is asked
 of every agent above it on its delegation chain. An agent that authenticates
 as its own OAuth client needs a live delegation whatever `actor_token` it
-sends, in every grant that can name somebody else: a JWT or SAML 2.0 bearer
-assertion, a workload grant, an identity assertion, a GNAP derivation and a
-WS-Trust request included. A refresh token and a GNAP rotation are decided
+sends, in every grant that can name somebody else: a GNAP derivation and a
+WS-Trust request included. It cannot present a JWT or SAML 2.0 bearer
+assertion about a person, and no assertion from another issuer may name an
+agent of this realm. A refresh token and a GNAP rotation are decided
 on the delegation again. **A person cannot sign in to an agent's own client
 without a delegation to that agent**, by authorization code, device grant, CIBA
 or GNAP; with one the token names the agent.
@@ -57,6 +58,11 @@ names one action in its token exchange, such as deleting a record or paying
 an invoice, and waits. The person sees it on the
 portal's **Agent approvals** page, with a passkey where the delegation says
 so, and the approval is good for one token for exactly that action.
+
+**A person can let one approved action repeat**, up to a date and a number of
+runs. It is off until a Security Administrator creates the realm's
+`agent-approval` policy. Admin Write cannot create, change or delete that
+policy, and keeps every other XACML policy.
 
 **A person can let an approved action repeat**, where a Security Administrator
 allows it. The XACML policy
@@ -77,7 +83,18 @@ A delegation passes on only what its delegator holds, read from this
 service's own records at the grant and at every use. A role taken from a
 person stops what they delegated with it, down the whole chain. A grant,
 a suspension or a revocation is seen by every process at once, and only in
-its own realm.
+its own realm. Two acts on one agent in different processes at once lose
+nothing either of them stored, and the more severe one stands. SCIM refuses
+a token an agent acts with, as `/admin-api` does, on an entry of the agent
+register.
+
+**A Transaction Token says why a chain of calls is happening.** An agent's
+client or its gateway asks for one with a token exchange. It names the
+session, the delegation and the approved action from the realm's own records,
+goes beside a tool's access token in the `Txn-Token` header, and is refused
+everywhere as an access token or a client's credential. By default only a
+client bound to an agent host is issued one.
+[Transaction Tokens](agent-tokens.md) has the request and the claims.
 
 An audience and a resource follow the same rule: a delegator passes on only
 one whose application they may use themselves, and in product mode only one
@@ -86,6 +103,15 @@ portal**, at `/portal/agent-delegations`, and suspends, resumes and revokes
 what they granted; `portalPages.agentDelegations` hides the page. Every change
 of a delegation is a row of the audit log and an entry of its history. A token
 an agent is issued for a person names each agent of the delegation in `act`.
+
+**Agents over SCIM, and credentials about agents**, both off by default. With
+`scim.agents` on, `/scim/v2/Agents` manages the register under the rules of
+`/admin-api/agents`: `scim:write` alone changes nothing, and an agent is
+refused. Its schema follows an expired individual Internet-Draft, not a
+standard. With `oid4vci.agentCredentials` on, the OpenID4VCI issuer offers an
+agent, its owner or an administrator a signed credential about the agent or a
+delegation to it. The credential grants nothing: the Verifier reads the
+register again, and the status list follows it.
 
 **An agent's owner or operator records workload evidence from a mailed link.**
 `POST /admin-api/agent-evidence/offer` mails a link to the address the
@@ -112,6 +138,14 @@ the approval from this service's own records. An edit of the policy decides
 the next question, and a realm with none refuses its agents. Each decision is
 kept with its reason and the policy's revision, and read at
 `GET /admin-api/agent-decisions`.
+A remote PEP's edge PDP never decides an agent: it sends the question to the
+service, and refuses when the service cannot answer.
+
+A **Security Administrator** can register an outside agent platform: its
+issuer, its keys, who answers for it, and the most its agents may be given.
+A Workload Authorization Grant or an Identity Assertion Authorization Grant
+from it is then redeemed at the token endpoint, on a live delegation and
+within the realm's policy. With none registered, neither is accepted.
 
 **One id leads an auditor to a whole run.** The session of any token in it,
 at `GET /admin-api/agent-sessions?session=`, answers each agent's session in
@@ -133,6 +167,13 @@ an operator of the host may place and restore it without being an
 administrator, and an agent may not. A hold already restored is refused. The
 person and every administrator of the realm are told, by mail and on the
 portal.
+
+What happens to an agent is sent over [Shared Signals](shared-signals.md)
+to the streams it concerns: its credentials, lifecycle, owner and sponsor,
+delegations, sessions, holds and standing approvals. A federation partner's
+verified `agent-runtime-compromised` event suspends the agent it names. A realm
+with a `signal-response` policy of its own creates it from the template again
+to have that rule.
 
 **Who may administer an agent is decided by the realm's access-control
 policy**, in the management API and in the portal, and so is who may answer an

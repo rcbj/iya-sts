@@ -46,7 +46,7 @@ const POLICY_KINDS = ['password', 'authn', 'passkey', 'locale', 'attributes',
   return 'policy.' + kind;
 });
 const GENERATED = ['application', 'role', 'device', 'agent',
-  'agentDelegation', 'serviceAccount', 'spiffe',
+  'agentDelegation', 'agentPlatform', 'serviceAccount', 'spiffe',
   'xacmlPolicy', 'xacmlPep', 'xacmlPepCluster', 'federationRelationship']
   .concat(POLICY_KINDS)
   .map(function (id) {

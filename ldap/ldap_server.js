@@ -903,6 +903,17 @@ function delegationsDn() {
   return 'ou=delegations,' + baseDn();
 }
 
+// ou=agentPlatforms IS ONE PLATFORM REGISTRATION PER ENTRY (#3028): an
+// outside issuer whose agent assertions this realm redeems. It decides whose
+// signature is believed, so a write here over the socket is the Security
+// Administrator's (`securityNeedOf()`). common/agent_platforms.ts owns what
+// an entry means.
+function agentPlatformsDn() {
+  log.debug('Entering agentPlatformsDn().');
+  log.debug('Leaving agentPlatformsDn().');
+  return 'ou=agentPlatforms,' + baseDn();
+}
+
 // ou=claimproviders IS THE REGISTER OF OPENID CONNECT CLAIMS PROVIDERS
 // (#147, 2026-09-24): the other OpenID Providers this realm fetches claims
 // from for a person who linked one, and hands on as aggregated or
@@ -6220,6 +6231,14 @@ function seedTree() {
     description: 'Delegations: one entry per relationship. The row is a ' +
       'constraint, not a grant of authority. The cn is a UUID this ' +
       'service assigns (common/agent_delegations.ts).'
+  }, { origin: 'seed' });
+  putEntry(agentPlatformsDn(), {
+    objectClass: ['top', 'organizationalUnit'],
+    ou: 'agentPlatforms',
+    description: 'Agent platforms: one entry per outside issuer whose agent ' +
+      'assertions this realm redeems. A Security Administrator registers ' +
+      'one. The cn is a UUID this service assigns ' +
+      '(common/agent_platforms.ts).'
   }, { origin: 'seed' });
   // THE KERBEROS TRUST REGISTER (#430), structural like the others, with
   // the development trust with PARTNER.COM in the default realm while it
@@ -13370,6 +13389,7 @@ function boundDnHoldsRealmRole(boundDn, role) {
 //
 //   * an entry under a Directory → Policies container (`ou=passwordPolicies`
 //     and the rest, read off the kinds);
+//   * an agent platform registration (`ou=agentPlatforms`, #3028);
 //   * the Security Administrator's group itself, whatever the operation, and
 //     the role's entry in the register (`cn=SECURITY_ADMIN,ou=roles`);
 //   * a policy REFERENCE attribute (an application's, a group's or a
@@ -13396,6 +13416,11 @@ function securityNeedOf(operation, dn, changedTypes, changedValues,
   if (container) {
     log.debug('Leaving securityNeedOf(). A policy container.');
     return 'it is under ' + container + ', a Directory → Policies container';
+  }
+  if (isUnder(dn, agentPlatformsDn())) {
+    log.debug('Leaving securityNeedOf(). A platform registration.');
+    return 'it is under ou=agentPlatforms, which says whose agents this ' +
+           'realm believes';
   }
   const securityCn = String(config.value(
     SecurityOperations.SECURITY_GROUP_SETTING) || '').trim();
@@ -13489,17 +13514,64 @@ function protectedLdapRefusal(req, operation, dn, before, after) {
       ': protected fields, in every mode'), dn);
 }
 
+// ---------------------------------------------------------------------------
+// AN ENTRY OF ou=policies THAT DECIDES STANDING APPROVALS (#3028), IN EVERY
+// MODE. It is the Security Administrator's to write, at this door as at the
+// others (`common/security_operations.ts`); every other entry there stays
+// Admin Write's. What the entry holds is asked and what the write gives it, a
+// rename's new name and place among it.
+// ---------------------------------------------------------------------------
+function standingPolicyNeedOf(dn, changedValues, movedTo) {
+  log.debug('Entering standingPolicyNeedOf(). ' + dn);
+  const places = [dn].concat(movedTo || []);
+  if (!places.some(function (place) {
+    return isPolicyEntryDn(place);
+  })) {
+    log.debug('Leaving standingPolicyNeedOf(). Elsewhere.');
+    return '';
+  }
+  const StandingPolicy = require('../xacml/standing_policy');
+  const held = (getEntry(dn) || { attributes: {} }).attributes;
+  const given = changedValues || {};
+  const names = places.reduce(function (all, place) {
+    return all.concat(SecurityOperations.rdnNames(place, 'cn'));
+  }, []).concat(held.cn || [], given.cn || []);
+  const need = StandingPolicy.guards(names, []
+    .concat(held.xacmlpolicydocument || [], given.xacmlpolicydocument || []))
+    ? StandingPolicy.WHY : '';
+  log.debug('Leaving standingPolicyNeedOf(). ' + (need || 'Not one.'));
+  return need;
+}
+
+function securityWriteRefusal(req, operation, dn, boundDn, need) {
+  log.debug('Entering securityWriteRefusal().');
+  log.info('ldap: refusing a ' + operation + ' of ' + dn + ' by ' +
+           (boundDn || 'an anonymous connection') + ': ' + need + '.');
+  log.debug('Leaving securityWriteRefusal().');
+  return ldapRefusal(req, 'STS-LDAP-0203', (boundDn || 'an anonymous ' +
+    'connection') + ' asked for a ' + operation + ' of ' + dn +
+    ' without holding the Security Administrator\'s role: ' + need,
+    new ldap.InsufficientAccessRightsError(
+      'only a Security Administrator may make this change: ' + need), dn);
+}
+
 // `movedTo` is a rename's new DN: what the entry would be there is asked as
 // what it is here is.
 function directoryWriteRefusal(req, operation, dn, changedTypes,
                                changedValues, movedTo) {
   log.debug('Entering directoryWriteRefusal(). ' + operation + ' ' + dn);
+  const boundDn = boundDnOf(req);
+  const standingNeed = standingPolicyNeedOf(dn, changedValues, movedTo);
+  if (standingNeed && !(boundDn && (boundDnHoldsRole(boundDn, 'security') ||
+      boundDnHoldsRealmRole(boundDn, 'security')))) {
+    log.debug('Leaving directoryWriteRefusal(). A standing-approval policy.');
+    return securityWriteRefusal(req, operation, dn, boundDn, standingNeed);
+  }
   if (!mode.authorizesDirectoryWrites()) {
     log.debug('Leaving directoryWriteRefusal(). This mode does not authorize ' +
               'writes.');
     return null;
   }
-  const boundDn = boundDnOf(req);
   if (!boundDn) {
     log.info('ldap: refusing an anonymous ' + operation + ' of ' + dn + '.');
     log.debug('Leaving directoryWriteRefusal(). Anonymous.');
@@ -13510,8 +13582,8 @@ function directoryWriteRefusal(req, operation, dn, changedTypes,
       dn);
   }
   // THE SECURITY ADMINISTRATOR'S WRITES (#645) — see securityNeedOf().
-  const securityNeed = securityNeedOf(operation, dn, changedTypes,
-                                      changedValues, boundDn) ||
+  const securityNeed = standingNeed ||
+    securityNeedOf(operation, dn, changedTypes, changedValues, boundDn) ||
     (movedTo ? securityNeedOf('add', movedTo, [], changedValues, boundDn)
              : '');
   if (securityNeed) {
@@ -13521,16 +13593,9 @@ function directoryWriteRefusal(req, operation, dn, changedTypes,
                 'Administrator.');
       return null;
     }
-    log.info('ldap: refusing a ' + operation + ' of ' + dn + ' by ' +
-             boundDn + ': ' + securityNeed + '.');
     log.debug('Leaving directoryWriteRefusal(). Not a Security ' +
               'Administrator.');
-    return ldapRefusal(req, 'STS-LDAP-0203', boundDn + ' asked for a ' +
-      operation + ' of ' + dn + ' without holding the Security ' +
-      'Administrator\'s role: ' + securityNeed,
-      new ldap.InsufficientAccessRightsError(
-        'only a Security Administrator may make this change: ' +
-        securityNeed), dn);
+    return securityWriteRefusal(req, operation, dn, boundDn, securityNeed);
   }
   if (boundDnHoldsRole(boundDn, 'write') ||
       boundDnHoldsRealmRole(boundDn, 'write')) {
@@ -16917,6 +16982,64 @@ function deleteDelegationEntry(cn) {
   return true;
 }
 
+// THE PLATFORM REGISTER (#3028): every entry under ou=agentPlatforms, and
+// one written or removed by its cn. A realm holds few of them and the
+// listing is cached until one changes, so it is read whole.
+function agentPlatformEntryDn(cn) {
+  log.debug('Entering agentPlatformEntryDn().');
+  log.debug('Leaving agentPlatformEntryDn().');
+  return 'cn=' + escapeDnValue(String(cn)) + ',' + agentPlatformsDn();
+}
+
+function listAgentPlatformEntries() {
+  log.debug('Entering listAgentPlatformEntries().');
+  const container = normalizeDn(agentPlatformsDn());
+  const out = entriesUnder(agentPlatformsDn()).filter(function (stored) {
+    return normalizeDn(stored.dn) !== container;
+  }).map(copiedDeviceEntry);
+  log.debug('Leaving listAgentPlatformEntries(). ' + out.length + '.');
+  return out;
+}
+
+function writeAgentPlatformEntry(cn, attributes) {
+  log.debug('Entering writeAgentPlatformEntry(). cn=' + cn);
+  const dn = agentPlatformEntryDn(cn);
+  const existing = getEntry(dn);
+  if (!existing && cappedEntries() >= maxEntries()) {
+    log.warn(errorCodes.tag('STS-LDAP-0007') +
+             'ldap: not creating ' + dn + '; the directory holds its ' +
+             'maximum of ' + maxEntries() + ' entries.');
+    log.debug('Leaving writeAgentPlatformEntry(). The directory is full.');
+    return false;
+  }
+  const stored = putEntry(dn, attributes, {
+    origin: existing ? existing.origin : 'agent-platform'
+  });
+  if (!stored || stored.ok === false) {
+    log.debug('Leaving writeAgentPlatformEntry(). Not stored.');
+    return false;
+  }
+  const created = existing ? existing.createdAt : stored.createdAt;
+  stored.createdAt = created;
+  stored.attributes.createtimestamp = [created];
+  stored.attributes.modifytimestamp = [generalizedTime()];
+  log.debug('Leaving writeAgentPlatformEntry().');
+  return true;
+}
+
+function deleteAgentPlatformEntry(cn) {
+  log.debug('Entering deleteAgentPlatformEntry(). cn=' + cn);
+  const stored = getEntry(agentPlatformEntryDn(cn));
+  if (!stored) {
+    log.debug('Leaving deleteAgentPlatformEntry(). Not here.');
+    return false;
+  }
+  entries.delete(normalizeDn(stored.dn));
+  touchDirectory(stored.dn);
+  log.debug('Leaving deleteAgentPlatformEntry().');
+  return true;
+}
+
 // True for the container itself and for any DN under it, whether or not
 // an entry is there. A caller uses this to refuse an agent as an owner
 // or a sponsor before asking whether the DN names a person.
@@ -17255,6 +17378,10 @@ if (typeof credentials.setDirectory === 'function') {
     delegationApplicationAt: delegationApplicationAt,
     writeDelegationEntry: writeDelegationEntry,
     deleteDelegationEntry: deleteDelegationEntry,
+    // The platform register (#3028).
+    listAgentPlatformEntries: listAgentPlatformEntries,
+    writeAgentPlatformEntry: writeAgentPlatformEntry,
+    deleteAgentPlatformEntry: deleteAgentPlatformEntry,
     // A person's account ids at clients (#148), checked where used.
     readAudSubs: readAudSubs,
     writeAudSubs: writeAudSubs,

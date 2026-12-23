@@ -72,10 +72,17 @@ resumed. A pending agent may be given a delegation before it is activated.
 An agent that authenticates as its own OAuth client needs a live delegation
 whatever `actor_token` it sends. An `actor_token` that names anyone but that
 agent is refused. This holds for every way to a token about somebody else:
-a token exchange (a workload grant or an identity assertion asked for in one
-included), a JWT or SAML 2.0 bearer assertion, a GNAP derivation, and
-WS-Trust's ActAs and OnBehalfOf. An agent's GNAP client that presents a user
+a token exchange, a GNAP derivation, and WS-Trust's ActAs and OnBehalfOf. A
+JWT or SAML 2.0 bearer assertion is about a person, so an agent's own client
+cannot present one, delegation or not. An agent's GNAP client that presents a user
 assertion with no interaction is refused, and derives its token instead.
+
+**An assertion from another issuer never names an agent of this realm.** The
+issuer was trusted to say who a person is. A JWT or a SAML assertion that
+names a local agent is refused at the bearer grants and as either token of an
+exchange. An assertion whose `typ` header says it is a
+[workload grant or an identity assertion](agent-tokens.md) is refused too: no
+platform can be registered yet. An exchange never issues one of those two.
 
 **A person cannot sign in to an agent's own client without delegating to that
 agent.** The authorization code flow, the device grant, CIBA and a GNAP
@@ -242,6 +249,7 @@ answers:
 | `ownerAgentActions` | every act but `create` | What an owner or an operator may do to an agent |
 | `ownerAgentHostActions` | `read, place, restore, update` | What an owner or an operator of a host may do to it and to the holds on it |
 | `operatorProtectedAttributes` | `owner, sponsor, operators, owners, roles` | What an operator may not change |
+| `agentCredentialRelations` | `self, owner` | Who, besides an administrator, is issued a [credential about an agent](oid4vci.md#credentials-about-agents): the agent itself, its owner, or an `operator` |
 | `forbidLiftingOwnHold` | `yes` | Whether a person is refused who lifts the hold on themselves, an administrator included |
 
 An agent, and a token an agent acts with, administers nothing.
@@ -280,9 +288,10 @@ name a workload, and the reserved `/spire` path is refused. The ID does not
 have to exist in the SPIRE registry.
 
 A **workload** is named by an outside platform, by an `issuer` and a
-`subject` and no `ref`. The two together are the name: the same subject
-under two issuers is two workloads and may be two agents. Both are compared
-exactly, case included. Recording one accepts no token from that issuer.
+`subject` and no `ref`, and by a `tenant` when that issuer has several. They
+are the name together: the same subject under two issuers or two tenants is
+two workloads and may be two agents. Each is compared exactly, case included.
+Recording one accepts no token from that issuer.
 
 A live reference is unique across the agents of the realm. Revoking it
 releases the reference, so it can be recorded again. Rotating revokes
@@ -366,6 +375,12 @@ refusal names what was wrong in `errors` and does not carry an error code.
 An operator finds the code on the audit row and in the log. The codes are
 listed on [Error codes](error-codes.md).
 
+**The same register over SCIM.** With `scim.agents` on, `/scim/v2/Agents` is a
+second door to these acts, under the same rules; see
+[SCIM](scim.md#agents). **An agent can hold a credential about itself**, in a
+wallet, with `oid4vci.agentCredentials` on; it grants nothing. See
+[OpenID4VCI](oid4vci.md#credentials-about-agents). Both are off by default.
+
 ## What an agent may do
 
 An enforcement point, such as a gateway in front of an API, asks
@@ -412,9 +427,11 @@ lifecycle, the depth of the delegation, the host and its holds, the execution
 session and the risk. A value in the request for one of those is not read. A
 record that is missing or cannot be read refuses.
 
-**Ask the realm itself, not a remote PEP's edge PDP**, about an agent. The edge
-PDP has the realm's policies and not its delegations, so it decides an agent
-by the policies alone.
+You may ask a remote PEP's edge PDP too. It has the realm's policies and not
+its delegations, so it never decides an agent itself: it
+[sends the question to the realm](remote-pep.md#questions-about-an-agent-forwarded)
+and passes the answer back. When the realm cannot be reached, the answer is a
+`403` and never a permit.
 
 ### Which delegation
 
@@ -491,10 +508,14 @@ The answer names the decision, permitted or denied:
 
 ```json
 { "decision": false,
-  "context": { "sts_agent": { "decision_id": "0c6a...",
+  "context": { "sts_agent": { "decision_id": "0c6a...", "max_age": 0,
     "policy": "agent-authorization", "policy_revision": 4,
     "delegation": "91d2...", "session": "5b1e..." } } }
 ```
+
+`max_age` is how many seconds the answer may be used again, and it is 0. An
+enforcement point that keeps a Permit could go on allowing an agent whose
+delegation was revoked, so it asks for each action.
 
 The reason is for an administrator and is not in the answer.
 `GET /admin-api/agent-decisions` reads it: `?id=` is one decision, `?agent=`
@@ -525,10 +546,43 @@ Each has:
 | `decisions` | what AuthZEN was asked in the session: the operation, the resource, the answer, the policy with its revision, and the caller's `X-Request-ID` |
 
 A gateway that sends the same `X-Request-ID` to AuthZEN and to the tool ties
-the decision to the tool call. A signal is a delegation granted, suspended or
-revoked, a credential issued or rotated, or a hold placed or restored; it is
-recorded in each session it is about that has not ended. Tokens are never
+the decision to the tool call. A signal is a change to the agent (its state,
+its risk level, its owner or sponsor), to a delegation or a credential of the
+agent's, an approval revoked, or a hold placed or restored; it is recorded in
+each session it is about that has not ended. Tokens are never
 recorded: an opaque word or an `access_token=` value is replaced.
+
+## Agent platforms
+
+A **platform** is an outside issuer whose assertions about agents this realm
+is to believe. A registration says who is believed and permits nothing by
+itself. With none registered, no such assertion is accepted.
+
+A registration is for one of two grants:
+
+| Grant | The assertion names | The registration also needs |
+|---|---|---|
+| Workload Authorization Grant (`wag`) | One agent of the platform | A sponsor and an agent host |
+| Identity Assertion Authorization Grant (`id-jag`) | A person, for an agent's client | The federation relationship whose links say which person that is |
+
+Each one has the issuer, its public keys (a JWKS or an https URL of one), and
+the scopes and audiences its agents may be given at most. When one issuer
+serves several tenants, each tenant is a registration of its own, told apart
+by a claim and its value. The sponsor is a person of the realm. A group cannot
+be one.
+
+A `wag` registration may also create an agent the first time the platform
+names it. That is off by default, and needs a limit of 1 to 100 agents
+and the operations the new agent's delegation lists.
+[Agent tokens](agent-tokens.md#agents-from-an-outside-platform) says what a
+request needs.
+
+Only a **Security Administrator** registers, changes, suspends, resumes or
+removes a platform: on **Directory → Agent platforms**, or with
+`/admin-api/agent-platforms` and the `admin:security` scope. The grant, the
+issuer and the tenant of a registration cannot be changed. A suspended
+registration matches no assertion. Registering, changing or resuming a `wag`
+registration is refused while its sponsor is not a person who can sign in.
 
 ## Agent hosts
 
@@ -548,7 +602,9 @@ three need `admin:write` and are audited. A host's owners and operators who
 are not administrators work in the user portal. An owner, or a member of a
 group that owns the host, changes its owners, operators and roles there. An
 operator sees the host and changes none of the three. A client id belongs to
-one host: a second host that names it is refused.
+one host: a second host that names it is refused, on any node, and so is one
+that names it at the same moment. The client can be named again once its host
+lets go of it or is deleted.
 
 `GET /admin-api/agent-hosts` lists the hosts with their session counters:
 `live` now, and `unique` over the host's life. `?host=<id>` is one host.
@@ -661,12 +717,67 @@ is refused, such as text that was recorded before, does not use it up.
 The realm needs a mail transport ([Mail](mail.md)). Without one, the offer is
 refused.
 
+## Telling others: Shared Signals
+
+What happens to an agent is sent over [Shared Signals](shared-signals.md), on
+the streams of the realm, like any other CAEP or RISC event: the same
+delivery, retries and stream settings.
+
+| What happened | Event |
+|---|---|
+| a credential was issued, activated, suspended, rotated or revoked | CAEP `credential-change` |
+| an execution session ended | CAEP `session-revoked` |
+| the agent's lifecycle changed | `agent-status-changed`, with `current_status` and `previous_status` |
+| the owner or the sponsor changed | `agent-ownership-changed`, with `role`. It does not name the person |
+| a delegation was granted, suspended, resumed or revoked | `agent-delegation-changed`, with `delegation_id` and `change` |
+| a hold was placed or restored | `agent-hold-changed`, with `hold_id` and `change` |
+| an approval was withdrawn, or a standing approval revoked | `agent-approval-revoked`, with `approval_id` |
+| the agent's runtime was reported compromised | `agent-runtime-compromised` |
+
+The types that are not CAEP's are this service's own, and start with
+`urn:iya:sts:secevent:event-type:`. A receiver that does not know one ignores
+it. `caep.autoEmit` and `caep.autoEmitTypes` apply to the CAEP ones.
+
+**The subject** is a complex subject whose `agent` is
+`{ "format": "uri", "uri": "urn:uuid:<agent id>" }`. An ended session adds
+`session`. A hold's subject is the `user` and the `agent_host` instead. A
+reason an administrator typed is never sent.
+
+**An application's own stream** receives an event about an agent when the
+application is the agent's OAuth client, or when a delegation to the agent
+names the application's audience or resource. It receives a hold when it is
+the client of that host, or what a delegation of the held person is for. A
+person's own stream receives none of these.
+
+**A partner can report an agent compromised.** A federation partner whose
+signals this realm receives may send `agent-runtime-compromised` with the
+agent as its subject. A verified one suspends the agent and marks it
+compromised, and the audit row names the partner. An agent that is marked is
+given no token, and resuming it does not remove the mark. The `signal-response` policy decides this, by its rule
+*Events that suspend an AI agent*, so it can be turned off. A realm that saved
+its own copy of that policy before 1.3.0 has no such rule until the policy is
+created from the template again. A development realm only records the event
+unless `ssf.actOnSignalsInDevelopment` is on.
+
+**An event decides nothing.** The register is read at every use. When a
+stream is paused, full or missing, a suspended agent, a revoked delegation or
+an ended session is refused all the same, at the token endpoint and by
+AuthZEN. A stream keeps
+`ssf.maxQueuedEvents` events for a receiver that does not read them, and drops
+the oldest after that.
+
 ## Across a cluster
 
 Hosts, their sessions, holds and evidence links are shared by every
 process and node of a cell, and in product mode they are kept across a
 restart. In a deployment of several cells, hosts and holds are kept in the
 global tier, so a hold placed in one cell stops the agent in all of them.
+
+When two people act on one agent at the same moment in different processes,
+the more severe act stands: a revocation or a suspension is never undone by
+a resume that raced it, and a credential recorded or activated meanwhile
+follows the agent. Every credential, attestation, operator and capability
+either of them added is kept. Resuming the agent afterwards works as usual.
 
 ## The console
 

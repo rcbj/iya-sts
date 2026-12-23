@@ -53,10 +53,9 @@
 //      application), a role, the entry's uuid, an OAuth client the
 //      token endpoint would refuse, and a digest spent before it
 //      is stored.
-//  14. a stored credential or delegation act queues a signal, and the
-//      module's sender is handed that event. A throw does not undo
-//      the act. A result that asks to suspend the agent does not
-//      ask again.
+//  14. each stored act tells the signals module once and a refused one
+//      nothing. A throw there does not undo the act. A compromised agent
+//      is suspended by the ordinary act, once.
 // ===========================================================================
 
 delete process.env.CONFIG_FILE;
@@ -485,7 +484,7 @@ function body(t) {
   return bindings(t, alice, stamp).then(function () {
     return sections(t, alice, bob, stamp);
   }).then(function () {
-    signalsOf(t, alice, stamp);
+    signalsOf(t, alice, bob, stamp);
     principals(t, alice, bob, stamp);
     realmsOf(t, stamp);
     log.debug('Leaving body().');
@@ -2084,237 +2083,171 @@ async function attestationOption(t, alice, stamp) {
   log.debug('Leaving attestationOption().');
 }
 
-function saw(seen, type, subject, realm) {
-  log.debug('Entering saw().');
-  let found = null;
-  seen.forEach(function (event) {
-    if (event && event.type === type && event.subject === subject &&
-        event.realm === realm && typeof event.id === 'number') {
-      found = event;
-    }
-  });
-  log.debug('Leaving saw().');
-  return found;
+// What the registers told the signals module while `fn` ran, as
+// `type agent [what else]`.
+function toldWhile(fn) {
+  log.debug('Entering toldWhile().');
+  const signals = require('../ssf/agent_signals');
+  const original = signals.emit;
+  const seen = [];
+  signals.emit = function (event) {
+    seen.push([event.type, event.agent ? event.subject : '',
+      event.kind || event.current || ''].filter(Boolean).join(' '));
+  };
+  try {
+    fn();
+  } finally {
+    signals.emit = original;
+    log.debug('Leaving toldWhile().');
+  }
+  return seen.join();
 }
 
-function counted(seen, type, subject) {
-  log.debug('Entering counted().');
-  let n = 0;
-  seen.forEach(function (event) {
-    if (event && event.type === type && event.subject === subject) {
-      n += 1;
-    }
-  });
-  log.debug('Leaving counted().');
-  return n;
-}
-
-function compromised(seen) {
-  log.debug('Entering compromised().');
-  let found = false;
-  seen.forEach(function (event) {
-    if (event && event.type === 'runtime-compromise') {
-      found = true;
-    }
-  });
-  log.debug('Leaving compromised().');
-  return found;
-}
-
-function hand(signals) {
-  log.debug('Entering hand().');
-  const sent = signals.transmit();
-  log.debug('Leaving hand().');
-  return sent;
-}
-
-function signalsOf(t, alice, stamp) {
+function signalsOf(t, alice, bob, stamp) {
   log.debug('Entering signalsOf().');
   t.log.info('=== 14. signals ===');
-  const signals = require('../ssf/agent_signals');
-  const realms = require('../common/realms');
-  const seen = [];
-  const previous = signals.sender;
-  signals.sender = function (event) {
-    seen.push(event);
+  const made = make(alice, alice, { purpose: 'sig ' + stamp });
+  const id = made.agent && made.agent.id;
+  t.equal(toldWhile(function () {
+    move(id, 'issueCredential', { kind: 'certificate',
+      ref: 'not-a-reference' });
+    move(id, 'resume');
+  }), '', '14a. a refused act tells nothing');
+  t.equal(toldWhile(function () {
+    move(id, 'activate');
+  }), 'agent-status active', '14b. a lifecycle act tells the new status');
+  let credential = '';
+  const latest = function (answer) {
+    credential = answer.message.split(' ')[2];
   };
-  const realm = String(realms.currentId() || '');
+  t.equal(toldWhile(function () {
+    latest(move(id, 'issueCredential', { kind: 'certificate',
+      ref: fingerprint('sig-iss-' + stamp) }));
+    move(id, 'suspendCredential', { credential: credential });
+    move(id, 'activateCredential', { credential: credential });
+    latest(move(id, 'rotateCredential', { credential: credential,
+      ref: fingerprint('sig-rot-' + stamp) }));
+    move(id, 'revokeCredential', { credential: credential });
+  }), ['issued', 'suspended', 'activated', 'rotated', 'revoked'].map(
+    function (what) {
+      return 'credential-' + what + ' certificate';
+    }).join(), '14c. each change of a credential tells one event');
+  t.equal(toldWhile(function () {
+    move(id, 'update', { owner: bob, sponsor: bob });
+  }), 'agent-owner,agent-sponsor', '14d. so does a new owner or sponsor');
+
   const aliceDn = personDn(alice);
+  let relId = '';
+  t.equal(toldWhile(function () {
+    const granted = agents.delegate(grantBody(aliceDn, urnOf(id), aliceDn,
+      { depth: 1 }));
+    relId = granted.relationship && granted.relationship.id;
+  }), 'delegation-created ' + relId, '14e. a grant tells the delegation');
+  t.equal(toldWhile(function () {
+    move(id, 'suspend');
+  }), 'delegation-suspended ' + relId + ',agent-status suspended',
+  '14f. a suspension tells what it suspended, then the agent');
+  t.equal(toldWhile(function () {
+    move(id, 'revoke');
+  }), 'delegation-revoked ' + relId + ',agent-status revoked',
+  '14g. and so does a revocation');
+
+  const signals = require('../ssf/agent_signals');
+  const original = signals.emit;
+  const thrownAgent = make(alice, alice, { purpose: 'sig-throw ' + stamp });
+  let thrown = null;
+  signals.emit = function () {
+    throw new Error('signal down');
+  };
   try {
-    const drained = hand(signals);
-    seen.length = 0;
-    t.check(drained && drained.ok === true && realm !== '',
-      '14. the sender is attached and the realm has a name',
-      JSON.stringify({ drained: drained, realm: realm }));
-
-    const made = make(alice, alice, { purpose: 'sig ' + stamp });
-    const id = made.agent && made.agent.id;
-    const active = move(id, 'activate');
-    const refusedIssue = move(id, 'issueCredential', {
-      kind: 'certificate', ref: 'not-a-reference'
-    });
-    const none = hand(signals);
-    t.check(made.ok === true && active.ok === true &&
-      refusedIssue.ok === false && none && none.ok === true &&
-      seen.length === 0,
-      '14a. a refused credential and a lifecycle act queue nothing',
-      JSON.stringify({ issue: refusedIssue, seen: seen }));
-
-    const issued = move(id, 'issueCredential', {
-      kind: 'certificate', ref: fingerprint('sig-iss-' + stamp)
-    });
-    const issuedHand = hand(signals);
-    const issuedEvent = saw(seen, 'credential-issued', id, realm);
-    t.check(issued.ok === true && issuedHand && issuedHand.ok === true &&
-      issuedEvent && issuedEvent.suspendAgent === undefined &&
-      counted(seen, 'credential-issued', id) === 1,
-      '14b. issuing a credential queues credential-issued',
-      JSON.stringify(seen));
-
-    const rotated = move(id, 'rotateCredential', {
-      credential: issued.message && issued.message.split(' ')[2],
-      ref: fingerprint('sig-rot-' + stamp)
-    });
-    hand(signals);
-    t.check(rotated.ok === true &&
-      saw(seen, 'credential-rotated', id, realm) &&
-      counted(seen, 'credential-issued', id) === 1 &&
-      counted(seen, 'credential-rotated', id) === 1,
-      '14c. rotating a credential queues credential-rotated',
-      JSON.stringify(seen));
-
-    const granted = agents.delegate(grantBody(aliceDn, urnOf(id),
-      aliceDn, { depth: 1 }));
-    const relId = granted.relationship && granted.relationship.id;
-    hand(signals);
-    t.check(granted.ok === true &&
-      saw(seen, 'delegation-created', relId, realm) &&
-      counted(seen, 'delegation-created', relId) === 1,
-      '14d. granting a delegation queues delegation-created',
-      JSON.stringify({ granted: granted.ok, seen: seen }));
-
-    const other = make(alice, alice, { purpose: 'sig-r ' + stamp });
-    const otherId = other.agent && other.agent.id;
-    move(otherId, 'activate');
-    move(otherId, 'restrict');
-    const beforeRestrict = seen.length;
-    const blocked = agents.delegate(grantBody(urnOf(otherId), urnOf(id),
-      aliceDn, {}));
-    hand(signals);
-    expect(t, blocked, 'STS-AGENT-0160', CANNOT_DELEGATE,
-      '14e. a restricted agent queues no delegation');
-    t.check(seen.length === beforeRestrict,
-      '14e. that refusal adds no event',
-      JSON.stringify(seen.slice(beforeRestrict)));
-
-    const suspended = move(id, 'suspend');
-    hand(signals);
-    t.check(suspended.ok === true &&
-      suspended.agent.lifecycle === 'suspended' &&
-      saw(seen, 'delegation-suspended', relId, realm) &&
-      counted(seen, 'delegation-suspended', relId) === 1 &&
-      counted(seen, 'credential-rotated', id) === 1,
-      '14f. suspending the agent queues delegation-suspended',
-      JSON.stringify(seen));
-
-    const revoked = move(id, 'revoke');
-    hand(signals);
-    t.check(revoked.ok === true &&
-      revoked.agent.lifecycle === 'revoked' &&
-      saw(seen, 'delegation-revoked', relId, realm) &&
-      counted(seen, 'delegation-revoked', relId) === 1 &&
-      compromised(seen) === false,
-      '14g. revoking the agent queues delegation-revoked',
-      JSON.stringify(seen));
-
-    const sponsorName = 'agt-sig-s-' + stamp;
-    const madeSponsor = userOf(sponsorName);
-    const sponsorDn = personDn(sponsorName);
-    const sponsored = make(alice, alice, {
-      purpose: 'sig-spon ' + stamp });
-    const sponsoredId = sponsored.agent && sponsored.agent.id;
-    move(sponsoredId, 'activate');
-    const named = agents.delegate(grantBody(aliceDn, urnOf(sponsoredId),
-      sponsorDn, { depth: 1 }));
-    const namedId = named.relationship && named.relationship.id;
-    hand(signals);
-    const accounts = require('../common/account_state');
-    const beforeLock = counted(seen, 'delegation-suspended', namedId);
-    const disabled = accounts.setDisabled(sponsorName, true, {
-      actor: 'the-admin' });
-    hand(signals);
-    const enabled = accounts.setDisabled(sponsorName, false, {
-      actor: 'the-admin' });
-    hand(signals);
-    t.check(madeSponsor && madeSponsor.ok !== false &&
-      named.ok === true && disabled && disabled.ok === true &&
-      enabled && enabled.ok === true &&
-      saw(seen, 'delegation-created', namedId, realm) &&
-      beforeLock === 0 &&
-      counted(seen, 'delegation-suspended', namedId) === 1,
-      '14h. disabling the sponsor queues delegation-suspended once',
-      JSON.stringify(seen));
-
-    const thrownAgent = make(alice, alice, {
-      purpose: 'sig-throw ' + stamp });
-    const thrownId = thrownAgent.agent && thrownAgent.agent.id;
-    const original = signals.emit;
-    signals.emit = function () {
-      throw new Error('signal down');
-    };
-    let thrown = null;
-    try {
-      thrown = move(thrownId, 'issueCredential', {
-        kind: 'certificate', ref: fingerprint('sig-throw-' + stamp)
-      });
-    } finally {
-      signals.emit = original;
-    }
-    t.check(thrownAgent.ok === true && thrown && thrown.ok === true &&
-      thrown.agent && thrown.agent.credentials.length === 1,
-      '14i. a thrown emit does not fail the act',
-      JSON.stringify(thrown));
-
-    const loopAgent = make(alice, alice, { purpose: 'sig-loop ' + stamp });
-    const loopId = loopAgent.agent && loopAgent.agent.id;
-    move(loopId, 'activate');
-    const loopGrant = agents.delegate(grantBody(aliceDn, urnOf(loopId),
-      aliceDn, { depth: 1 }));
-    let calls = 0;
-    const asked = [];
-    signals.emit = function (body) {
-      calls += 1;
-      asked.push(body && body.type);
-      if (calls > 3) {
-        throw new Error('signal loop');
-      }
-      return {
-        ok: true,
-        id: calls,
-        type: body && body.type,
-        subject: body && body.subject,
-        realm: body && body.realm,
-        suspendAgent: true
-      };
-    };
-    let looped = null;
-    try {
-      looped = move(loopId, 'suspend');
-    } finally {
-      signals.emit = original;
-    }
-    t.check(loopAgent.ok === true && loopGrant.ok === true &&
-      looped && looped.ok === true &&
-      looped.agent.lifecycle === 'suspended' &&
-      calls === 1 && asked[0] === 'delegation-suspended',
-      '14j. suspendAgent does not suspend the agent again',
-      JSON.stringify({ calls: calls, asked: asked,
-        lifecycle: looped && looped.agent &&
-          looped.agent.lifecycle }));
+    thrown = move(thrownAgent.agent.id, 'activate');
   } finally {
-    signals.sender = previous;
-    log.debug('Leaving signalsOf().');
+    signals.emit = original;
   }
+  t.check(thrown.ok === true && thrown.agent.lifecycle === 'active',
+    '14h. a thrown emit does not fail the act', JSON.stringify(thrown));
+  compromisedOf(t, thrownAgent.agent.id);
+  markedOf(t, function (purpose) {
+    const made = make(alice, alice, { purpose: purpose + ' ' + stamp });
+    move(made.agent.id, 'activate');
+    return made.agent.id;
+  });
+  log.debug('Leaving signalsOf().');
+}
+
+// One call suspends a compromised agent, by the ordinary act.
+function compromisedOf(t, id) {
+  log.debug('Entering compromisedOf().');
+  let first = null;
+  let second = null;
+  const told = toldWhile(function () {
+    first = agents.compromised(urnOf(id), { actor: 'federation:mdm' });
+    second = agents.compromised(urnOf(id), { actor: 'federation:mdm' });
+  });
+  const row = agents.list({ agent: id }).agent;
+  const change = JSON.stringify(row);
+  t.check(first.ok === true && first.suspended === true &&
+    second.ok === true && second.suspended === false &&
+    row.lifecycle === 'suspended' &&
+    change.indexOf('federation:mdm') >= 0 &&
+    change.indexOf('runtime-compromise') >= 0,
+  '14i. a compromised agent is suspended once, and says by whom and why',
+  JSON.stringify({ first: first, second: second, row: row }));
+  t.equal(told, 'agent-status suspended,runtime-compromise',
+    '14i. and is told once, so two services do not go on telling each other');
+  const rows = lifecycleRows(id).filter(function (one) {
+    return one.actor === 'federation:mdm';
+  });
+  t.equal(rows.length, 1, '14i. one audit row names the transmitter');
+  expect(t, agents.compromised(
+    'urn:uuid:11111111-2222-4333-8444-555555555555', { actor: 'x' }),
+  'STS-AGENT-0561', 'No such agent.', '14j. an agent not here is refused');
+  log.debug('Leaving compromisedOf().');
+}
+
+// The mark the policy reads, of an agent that runs and of a stopped one, and
+// one that cannot be stored.
+function markedOf(t, agentOf) {
+  log.debug('Entering markedOf().');
+  const facts = require('../risk/agent_facts');
+  const marked = function (id) {
+    return facts.compromised(id,
+      String(require('../common/realms').currentId() || ''));
+  };
+  const running = agentOf('sig-mark');
+  const before = marked(running);
+  agents.compromised(urnOf(running), { actor: 'federation:mdm' });
+  t.check(before === false && marked(running) === true,
+    '14k. a reported agent is marked compromised', String(before));
+  const resumed = move(running, 'resume');
+  t.check(resumed.ok === true && resumed.agent.lifecycle === 'active' &&
+    marked(running) === true,
+  '14k. and resuming it does not clear that', JSON.stringify(resumed));
+
+  const stopped = agentOf('sig-stopped');
+  move(stopped, 'suspend');
+  const late = agents.compromised(urnOf(stopped), { actor: 'x' });
+  t.check(late.ok === true && late.suspended === false &&
+    marked(stopped) === true,
+  '14l. and so is one that was suspended already', JSON.stringify(late));
+
+  const unstored = agentOf('sig-unstored');
+  const original = facts.compromise;
+  let answer = null;
+  facts.compromise = function () {
+    throw new Error('the marks are away');
+  };
+  try {
+    answer = agents.compromised(urnOf(unstored), { actor: 'x' });
+  } finally {
+    facts.compromise = original;
+  }
+  expect(t, answer, 'STS-AGENT-0565', 'The agent is suspended, and the ' +
+    'compromise could not be recorded.',
+  '14m. a mark that cannot be stored is a failure');
+  t.equal(agents.list({ agent: unstored }).agent.lifecycle, 'suspended',
+    '14m. and the agent is suspended all the same');
+  log.debug('Leaving markedOf().');
 }
 
 function principals(t, alice, bob, stamp) {

@@ -165,6 +165,10 @@ interface CorrelationDeps {
 interface Signalled {
   type?: unknown;
   subject?: unknown;
+  // The agent, where `subject` is a delegation or an approval.
+  agent?: unknown;
+  // The session that ended. It has its own `end`, and no other is told.
+  session?: unknown;
   // For a hold: its id and its host. The subject is then the person.
   holdId?: unknown;
   hostId?: unknown;
@@ -736,7 +740,9 @@ class AgentCorrelation {
     const host = this.trimmed(event.hostId).toLowerCase();
     const subject = this.trimmed(event.subject);
     if (!host) {
-      const open = subject ? this.deps.openSessions(subject) : [];
+      const agent = this.trimmed(event.agent) || subject;
+      const open = agent && !this.trimmed(event.session)
+        ? this.deps.openSessions(agent) : [];
       log.debug("Leaving AgentCorrelation.about(). " + open.length);
       return open;
     }

@@ -1330,6 +1330,12 @@ access-control policy first. **A new attribute of either model is protected, or
 is named as one that only describes** in `tests/agent_admin_faults.js`, which
 fails until one of the two is done.
 
+## `ou=agentPlatforms`: AN OUTSIDE ISSUER BELIEVED ABOUT AGENTS (#3028)
+
+One entry per registration, `common/agent_platforms.ts`. Every write under it
+is the Security Administrator's by any door (`securityNeedOf()`), because a
+key written there is a key this realm then believes.
+
 ## `ou=delegations`: A DELEGATION RELATIONSHIP, FOUND BY WHO IT NAMES (#3028)
 
 One entry per relationship; `common/agent_delegations.ts` says what it means.
@@ -1345,6 +1351,17 @@ the deletes of other registers and a rename do that, so give a new writer's
 
 A REVOKE IS NEVER MERGED AWAY: `directory_merge.js` keeps a stored `revoked`
 over a suspend or a resume that raced it, with its history.
+
+**AN AGENT CHANGED BY TWO PROCESSES AT ONCE** is merged by `mergeAgent()` in
+the same file, not compared and refused: every agent act stays one synchronous
+read and write, and the more severe act stands as if it had come second. A
+lifecycle and the record of its act move together; every credential and
+attestation either side holds is kept, by id; and an agent that ended up
+suspended or ended keeps no active credential. A new act that takes a severity
+away, or removes a credential, owes that function its case. What it does not
+decide is two agents given one reference at once: both keep it, and
+`agentForOauthClient()` and `workload()` then name neither.
+`tests/agent_register_races.js`.
 
 **Which agent holds a credential is an index, never a listing.** Every token
 request asks it. `agentEntriesBySlot()` keeps, per realm, reference to entry,
@@ -4050,6 +4067,11 @@ Product mode only, as the rest of this rule. (A `memberOf` naming that group
 was on the list until #1622; no client may write one now, and none grants.) The add and the modify pass
 their values by type (`ldapValuesByType()`); a modify's value DELETE is left
 out, since taking a value away grants nothing. `admin-ui/CLAUDE.md` 8a-ii.
+
+**An entry of `ou=policies` that decides standing approvals (#3028) needs the
+role in EVERY mode**, on an add, a modify, a rename or a delete, by what it
+holds and what the write gives it (`standingPolicyNeedOf()`,
+`xacml/standing_policy.ts`). Every other entry there stays Admin Write's.
 
 ## WHO MAY WRITE THIS DIRECTORY OVER THE SOCKET, IN PRODUCT MODE (2026-09-12)
 

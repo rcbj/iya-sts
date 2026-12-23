@@ -2132,6 +2132,15 @@ const SPECS: Spec[] = [
     coverage: 'full: every member section 2 defines, plus a genuinely signed ' +
               'signed_metadata. Served at the well-known path and with an ' +
               'issuer path component appended.' },
+  { id: 'txn-tokens', name: 'OAuth 2.0 Transaction Tokens (draft 11)',
+    where: 'IETF', url: 'https://datatracker.ietf.org/doc/' +
+      'draft-ietf-oauth-transaction-tokens/',
+    coverage: 'partial: issued and replaced at the token endpoint for an ' +
+              'authenticated client that the realm\'s policy permits, from an ' +
+              'access token of this realm or a Transaction Token. A refresh ' +
+              'token, an ID Token, a SAML assertion and unsigned_json are ' +
+              'refused as the subject. The trust domain is the realm\'s ' +
+              'issuer.' },
   { id: 'rfc8693', name: 'RFC 8693 — Token Exchange',
     where: 'IETF', url: 'https://www.rfc-editor.org/rfc/rfc8693',
     coverage: 'partial: the grant is accepted at the token endpoint and the ' +
@@ -4268,7 +4277,8 @@ const ENDPOINTS: EndpointEntry[] = [
           'applications that enforce fine-grained authorization, inside ' +
           'the sync token: the edge PDP forwards an evaluation about one ' +
           'of them to this realm\'s POST /access/v1/evaluation rather than ' +
-          'decide it (#564).' },
+          'decide it (#564). agentSubjects does the same for a subject that ' +
+          'may be an AI agent (#3028).' },
   { path: '/xacml/pep/authzen-callers', group: 'XACML',
     name: 'The AuthZEN callers, for a remote PEP to ADMIT',
     specs: ['xacml30', 'authzen10'],
@@ -5296,7 +5306,7 @@ const ENDPOINTS: EndpointEntry[] = [
     what: 'User and Group, with the schema and the endpoint of each (RFC ' +
           '7643 section 6) — and, on User, the enterprise extension as a ' +
           'schemaExtension, because the extension is DECLARED here rather ' +
-          'than only mapped.' },
+          'than only mapped. Agent as well, where scim.agents is on.' },
   { path: '/scim/v2/ResourceTypes/:id', group: 'SCIM',
     name: 'One resource type',
     specs: ['rfc7643'],
@@ -5372,6 +5382,29 @@ const ENDPOINTS: EndpointEntry[] = [
           'find the group still populated. A member naming nothing is ' +
           'REFUSED (400 invalidValue): a group lists only what is there, ' +
           'and a delete takes an entry out of every group.' },
+  { path: '/scim/v2/Agents', group: 'SCIM', name: 'Agents: list and create',
+    specs: ['rfc7644', 'rfc7643'],
+    effect: 'POST registers an agent, and activates it when active is true',
+    what: 'Off by default (scim.agents): 501. The agent register over SCIM, ' +
+          'through the same acts as /admin-api/agents. A list needs ' +
+          'ADMIN_READ or ADMIN_WRITE beside the read scope, and a create ' +
+          'ADMIN_WRITE beside the write scope. The names are those of ' +
+          'draft-wzdk-scim-agent-resource-00, an expired individual draft; ' +
+          'no conformance to it is claimed.' },
+  { path: '/scim/v2/Agents/.search', group: 'SCIM', name: 'Agents: search by ' +
+      'POST',
+    specs: ['rfc7644'],
+    what: 'Section 3.4.3, for agents. Off with scim.agents.' },
+  { path: '/scim/v2/Agents/:id', group: 'SCIM', name: 'One agent: read, ' +
+                                                      'replace, modify, delete',
+    specs: ['rfc7644', 'rfc7643'],
+    effect: 'PUT and PATCH update the agent, and active moves its lifecycle; ' +
+            'DELETE terminates it',
+    what: 'For an administrator, or for whoever owns or operates that agent. ' +
+          'An agent is refused, whatever its client holds. active: false ' +
+          'suspends, active: true activates or resumes, and nothing lifts a ' +
+          'restriction or revives an ended agent. A PUT leaves out what it ' +
+          'does not say of this service\'s own extension.' },
   { path: '/scim/v2/.search', group: 'SCIM', name: 'Search across both ' +
                                                    'resource types',
     specs: ['rfc7644'],
@@ -7864,6 +7897,19 @@ const ENDPOINTS: EndpointEntry[] = [
           'which limits and until when. A child cannot widen its parent. ' +
           'Revoking a parent revokes what stands on it. Nothing here ' +
           'issues a token. Mirrors POST /admin/agent-delegations.' },
+  { path: '/admin-api/agent-platforms', group: 'Management API',
+    name: 'Agent platforms', specs: ['openapi'],
+    effect: 'lists the platforms whose agent assertions the realm redeems',
+    what: 'NON-SPEC (#3028). Each registration: the issuer, the grant it is ' +
+          'for, its keys, its sponsor and its limits. Mirrors GET ' +
+          '/admin/agent-platforms.' },
+  { path: '/admin-api/agent-platforms/:action', group: 'Management API',
+    name: 'Agent platform acts', specs: ['openapi'],
+    effect: 'registers, changes, suspends or removes an agent platform',
+    what: 'NON-SPEC (#3028). A Security Administrator\'s. A registration ' +
+          'says who is believed and authorizes nothing: a redeemed grant ' +
+          'still needs a live delegation. Mirrors POST ' +
+          '/admin/agent-platforms.' },
   { path: '/admin-api/agent-sessions', group: 'Management API',
     name: 'Agent sessions', specs: ['openapi'],
     effect: 'lists the realm\'s agent execution sessions, or reads one',
@@ -10739,7 +10785,7 @@ const ENDPOINTS: EndpointEntry[] = [
           'for a client that registered none, product does not — and ' +
           'state goes back with it. Refusals are pages, not JSON.' },
   { path: '/oauth2/token', group: 'OAuth 2.0 / OIDC', name: 'Token endpoint',
-    specs: ['rfc6749', 'oidc', 'rfc8693', 'ena-oauth2-chaining',
+    specs: ['rfc6749', 'oidc', 'rfc8693', 'txn-tokens', 'ena-oauth2-chaining',
             'mitre-token-chaining', 'rfc9396', 'oid4vci', 'rfc9449',
             'rfc7800', 'rfc9700', 'oidc-native-sso', 'oidc-ciba',
             'rfc8628', 'oidc-key-binding',

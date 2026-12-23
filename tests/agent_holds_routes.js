@@ -21,6 +21,7 @@
 delete process.env.CONFIG_FILE;
 
 const api = require('../mgmt-api/agent_holds_api');
+const agents = require('../common/agents');
 const holds = require('../common/agent_holds');
 const ownClaims = require('./tools/own_claims');
 const errorCodes = require('../common/error_codes');
@@ -82,6 +83,7 @@ function hostsStub() {
 function directoryStub() {
   log.debug('Entering directoryStub().');
   const stub = {
+    Agents: agents.Agents,
     person: function (value) {
       const text = String(value).toLowerCase();
       return text === 'alice' || text === ALICE

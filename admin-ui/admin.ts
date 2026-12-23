@@ -1539,6 +1539,14 @@ const SECTIONS = [
                'same person may be both. Activate, suspend, resume, ' +
                'restrict, expire, revoke or terminate it here. None of ' +
                'that changes a token.' },
+      // AGENT PLATFORMS (#3028): whose assertions about agents are
+      // redeemed. Drawn by `admin-ui/web_agent_platforms.ts`.
+      { path: '/admin/agent-platforms', label: 'Agent platforms',
+        blurb: 'The outside issuers whose assertions about their own ' +
+               'agents this realm redeems for an access token. With none, ' +
+               'no such assertion is accepted. A registration authorizes ' +
+               'nothing by itself, and only a Security Administrator ' +
+               'changes one.' },
       // STANDING APPROVALS (#3028, section 13): what people let agents
       // repeat. Drawn by `admin-ui/web_agent_standing.ts`.
       { path: '/admin/agent-standing', label: 'Standing approvals',

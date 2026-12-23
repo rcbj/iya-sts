@@ -401,12 +401,47 @@ unchanged. An agent caller of such an entry is 403, `STS-AGENT-0004`,
 "An agent does not administer the register." The code is marked and is
 not in the JSON.
 
-The caller resolves the way `/admin-api/agents` does. A stored OAuth
-client id, `urn:uuid:` of an agent id, and a stored SPIFFE ID are an
-agent. So is a DN whose immediate parent RDN is exactly `ou=agents`. A
-bare username is not. A client id is not looked up as an agent id. An
-application is not an agent because its kind is application. A
-credential confers no authority: the refusal issues nothing.
+The caller is judged by `Agents.actorIsAgent()`, the function
+`/admin-api/agents` asks, and never by a copy of it here: the copy missed
+the agent a delegated token acts for. `scim_auth.ts` carries the three
+claims `Agents.partiesOf()` reads (`iss`, `act`, `sts_agent`) beside the
+principal, so a token whose subject is a person is still an agent's.
+`tests/agent_scim.js`, `tests/protocol/sts_agent_scim.js`.
+
+---
+
+## THE AGENT RESOURCE (#3028, section 20): `scim_agents.ts`
+
+Off by default (`scim.agents`). `/Agents` is a second DOOR to the register,
+never a second register: every write is `Agents.act()`, so its guards, its
+lifecycle table and its audit rows (`protocol` SCIM, from the principal's door)
+are the ones `/admin-api/agents` has. It is why a `/Users` or `/Groups` write
+of an agent entry stays refused, the section above.
+
+* **`scim:write` is not the authorization; the embedded PDP's answer is.**
+  `callerFor()` states who asks, as `common/agent_administration.ts` describes
+  them, and the realm's access policy decides by the rules `/admin-api` is
+  decided by: ADMIN_WRITE, or an owner or operator by exact DN. It is asked
+  here before the agent is looked up, and by the register about what the
+  write changes. A console reader's read is the management API's question.
+  Only an
+  administrator creates or lists. **Nothing but a Permit permits**, so with
+  `xacml.enforceAccess` off or the policy disabled `/Agents` refuses everybody,
+  administrators included: the console is where that is put right. The register
+  refuses an agent whatever it holds.
+* **DELETE terminates**, and a terminated agent is 404: the entry is the
+  record of what the agent was.
+* **A PATCH acts on what it changed.** The library reads the resource, edits
+  it and writes it whole, so the read is kept as a snapshot and only the
+  difference becomes an act. Without it a rename would also be a sponsor
+  change, which an operator may not make.
+* **`externalId` is out of the published schema** because the register has no
+  place for it (#206's rule).
+* The names are `draft-wzdk-scim-agent-resource-00`'s, an expired individual
+  draft (checked 2026-12-23). No conformance is claimed.
+
+`tests/agent_scim_resource.js`,
+`tests/protocol/sts_agent_scim_resource.js`.
 
 ---
 
