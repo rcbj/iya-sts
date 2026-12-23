@@ -5394,7 +5394,7 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0110` | A presented act chain was refused as authority. The chain is not the grant (#3028). | — |
 | `STS-AGENT-0111` | A human token was refused at the tool (#3028). | — |
 | `STS-AGENT-0112` | OnBehalfOf was refused because the relationship does not include impersonation (#3028). | — |
-| `STS-AGENT-0113` | A workload grant was refused because the requested scope is outside the relationship (#3028). | — |
+| `STS-AGENT-0113` *(retired)* | A workload grant was refused because the requested scope is outside the relationship (#3028). | — |
 | `STS-AGENT-0120` *(retired)* | An authorization was denied because a capability was treated as a grant. A capability is a description (#3028). | — |
 | `STS-AGENT-0121` | An authorization was denied because the operation or the resource is not in the delegation (#3028). | — |
 | `STS-AGENT-0122` | An authorization was denied because the realm's agent-authorization policy denied it (#3028). | — |
@@ -5487,20 +5487,20 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0273` | The workload-evidence link could not be (#3028). | — |
 | `STS-AGENT-0274` | Name the realm (#3028). | — |
 | `STS-AGENT-0275` | Name the relationship (#3028). | — |
-| `STS-AGENT-0276` | The relationship is not live (#3028). | — |
-| `STS-AGENT-0277` | The requested scope is outside the relationship (#3028). | — |
-| `STS-AGENT-0278` | The requested audience is outside the relationship (#3028). | — |
+| `STS-AGENT-0276` *(retired)* | The relationship is not live (#3028). | — |
+| `STS-AGENT-0277` *(retired)* | The requested scope is outside the relationship (#3028). | — |
+| `STS-AGENT-0278` *(retired)* | The requested audience is outside the relationship (#3028). | — |
 | `STS-AGENT-0279` | Name the holder confirmation (#3028). | — |
 | `STS-AGENT-0280` | The clock cannot be read (#3028). | — |
 | `STS-AGENT-0281` | The issued-at time cannot be read (#3028). | — |
-| `STS-AGENT-0282` | Name the agent the grant is for (#3028). | — |
+| `STS-AGENT-0282` *(retired)* | Name the agent the grant is for (#3028). | — |
 | `STS-AGENT-0283` | Name the client credential (#3028). | — |
 | `STS-AGENT-0284` | Name the agent (#3028). | — |
 | `STS-AGENT-0285` | Name the relationship (#3028). | — |
-| `STS-AGENT-0286` | The named agent is not the delegate (#3028). | — |
+| `STS-AGENT-0286` *(retired)* | The named agent is not the delegate (#3028). | — |
 | `STS-AGENT-0287` | Name the holder confirmation (#3028). | — |
 | `STS-AGENT-0288` | The delegator is not a person (#3028). | — |
-| `STS-AGENT-0289` | The delegate is not an agent (#3028). | — |
+| `STS-AGENT-0289` *(retired)* | The delegate is not an agent (#3028). | — |
 | `STS-AGENT-0300` | The workload-evidence link could not be mailed (#3028). | — |
 | `STS-AGENT-0301` | Name the correlation (#3028). | — |
 | `STS-AGENT-0302` | An agent of the exchange or of its delegation chain is not active: it is pending, suspended, expired, revoked, terminated or not in the register (#3028). | — |
@@ -5540,6 +5540,10 @@ Raised from: common/agents.ts, mgmt-api/agents_api.ts, admin-ui/web_agents.ts.
 | `STS-AGENT-0414` | A person's agent delegation did not name an agent by its id (#3028). | — |
 | `STS-AGENT-0415` | A person already has as many live agent delegations as the portal grants (#3028). | — |
 | `STS-AGENT-0416` | A delegation names an audience or a resource its delegator may not use: the delegator holds none of the roles the application behind it requires, or in product mode no application registers it (#3028). | — |
+| `STS-AGENT-0417` | An agent marked as compromised asked for a token, or used one (#3028). | — |
+| `STS-AGENT-0418` | A request for an agent named a value no delegation can list: an address with a dot segment or an escaped slash, or a value with a control character (#3028). | — |
+| `STS-AGENT-0419` | An agent was refused because the sponsor of it, or of a delegation it acts on, is disabled, gone or could not be read (#3028). | — |
+| `STS-AGENT-0420` | An agent was refused a token, a renewal or the use of a token because a delegation of its chain lists no operations (#3028). | — |
 | `STS-AGENT-0430` | An agent was refused because the realm has no agent-authorization policy (#3028). | — |
 | `STS-AGENT-0431` | An agent was refused because the realm's agent-authorization policy is disabled (#3028). | — |
 | `STS-AGENT-0432` | An agent was refused because the realm's agent-authorization policy does not load (#3028). | — |
