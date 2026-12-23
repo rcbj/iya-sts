@@ -2,6 +2,7 @@
 title: "A Root replaced while a process re-issues its listener no longer leaves that listener on the old chain"
 kind: fixed
 issue: 3162
+pr: 3163
 backport: "1.2.x"
 ---
 
