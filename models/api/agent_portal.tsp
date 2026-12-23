@@ -87,7 +87,8 @@ model AgentPortalHostSaved {
         `in`:"query",
         `required`:false,
         `schema`:null,
-        `description`:"The page, from 1."
+        `description`:"The page, from 1.",
+        `example`:"1"
       }
     ],
     `responses`:#{
@@ -146,7 +147,8 @@ op getAgentApprovalTasks(
         `in`:"query",
         `required`:false,
         `schema`:null,
-        `description`:"The page, from 1."
+        `description`:"The page, from 1.",
+        `example`:"1"
       }
     ],
     `responses`:#{
@@ -205,7 +207,8 @@ op getAgentNotifications(
         `in`:"query",
         `required`:false,
         `schema`:null,
-        `description`:"The page, from 1."
+        `description`:"The page, from 1.",
+        `example`:"1"
       }
     ],
     `responses`:#{
@@ -264,7 +267,8 @@ op getAgentHosts(
         `in`:"query",
         `required`:false,
         `schema`:null,
-        `description`:"The host id from the list."
+        `description`:"The host id from the list.",
+        `example`:"no-such-host"
       }
     ],
     `responses`:#{
@@ -358,7 +362,7 @@ op getAgentHost(
     `x-mirrors`:"POST /portal/agent-hosts/host",
     `requestBody`:#{
       `required`:true,
-      `content`:#{`application/json`:#{`schema`:null}}
+      `content`:#{`application/json`:#{`schema`:null,`example`:#{`id`:"no-such-host",`addOwner`:"uid=alice,ou=users,dc=example,dc=com"}}}
     }
   })
 op updateAgentHost(

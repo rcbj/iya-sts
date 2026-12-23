@@ -15,20 +15,12 @@
 // A session opened in realm A is not listed or ended from realm B.
 // The audit row for the session is found by `?session=<id>`.
 //
-// The delegation register has no HTTP read, so this job does not
-// re-read the relationship. The sibling session still naming that
-// delegation id, and still live, is the proof this door did not end it.
-// GNAP and WS-Trust are not called: nothing in those trees reads an
-// execution session in this slice, and a successful call would not
-// show that they can name one. The 10000-row cap is the in-process
-// store test. This job keeps a handful of ended rows and opens again.
+// The delegation these sessions name is not a stored one: opening a
+// session does not yet check it, and section 8's own work owes that
+// refusal here. GNAP and WS-Trust naming a session are their jobs'.
+// The 10000-row cap is the in-process store test.
 //
-// `local: true`. tests/protocol/MANIFEST.js does not list this file in
-// this slice, and common/protocol_stack.ts does not call
-// registerRoutes. Until both are wired, and until
-// models/api/management.tsp names the operations, a run is a 404 or a
-// 500 rather than these answers. The assertions are the behaviour.
-// The realms are removed.
+// `local: true`. The realms are removed.
 // ===========================================================================
 
 const assert = require('assert');
@@ -68,7 +60,9 @@ const ALICE = ('sesa' + STAMP).replace(/[^a-z0-9]/g, '').slice(0, 32);
 const DELEGATION = 'delegation-' + STAMP;
 const AUDIENCE_ONE = 'https://tools.example/one';
 const AUDIENCE_TWO = 'https://tools.example/two';
-const NEEDS_WRITE = 'This operation needs admin:write.';
+// The access policy refuses first and says what the write needs. The
+// operation's own check stands behind it with a sentence of its own.
+const NEEDS_WRITE = /needs admin:write/;
 const NAME_AGENT = 'Name the agent.';
 const NAME_SESSION = 'Name the session.';
 const NO_SESSION = 'No such session.';
@@ -118,7 +112,12 @@ function site() {
 function says(answer, sentence) {
   log.debug('Entering says().');
   const errors = (answer.body && answer.body.errors) || [];
-  assert.deepStrictEqual(errors, [sentence], JSON.stringify(errors));
+  if (sentence instanceof RegExp) {
+    assert.strictEqual(errors.length, 1, JSON.stringify(errors));
+    assert.match(errors[0], sentence);
+  } else {
+    assert.deepStrictEqual(errors, [sentence], JSON.stringify(errors));
+  }
   log.debug('Leaving says().');
 }
 
@@ -466,9 +465,8 @@ async function main() {
     { authorization: 'Bearer not-a-token' });
   const afterGarbage = await one(secondId);
   check('a token that does not verify does not terminate', function () {
-    assert.strictEqual(garbage.status, HttpStatus.FORBIDDEN,
+    assert.strictEqual(garbage.status, HttpStatus.UNAUTHORIZED,
       garbage.text.slice(0, 400));
-    says(garbage, NEEDS_WRITE);
     noCode(garbage.text);
     assert.strictEqual(afterGarbage.body.session.live, true);
     assert.strictEqual(afterGarbage.body.session.delegationId, DELEGATION);

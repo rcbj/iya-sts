@@ -148,6 +148,10 @@ function classifier(t) {
           'B3. a GET is never one');
   t.equal(kindOf('POST', '/admin/policies', 'no-such-action'), null,
           'B4. an action no kind answers is not one');
+  t.equal(kindOf('POST', '/admin/agent-standing/enable', ''), 'standing',
+          'B5. turning an agent\'s standing approval on is one (#3028)');
+  t.equal(kindOf('POST', '/admin/agent-standing/grant', ''), null,
+          'B6. and granting one is Admin Write\'s');
   // EVERY KIND, so a kind registered tomorrow is covered with no edit.
   const uncovered = PolicyKinds.list().filter(function (kind) {
     return kindOf('POST', '/admin/policies',

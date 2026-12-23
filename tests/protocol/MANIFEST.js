@@ -267,6 +267,11 @@ const JOBS = [
   // readable. A missing id is refused. `local: true`: the routes
   // are ours. The realms are removed.
   { file: 'sts_agent_session.js',        browser: false, local: true },
+  // WHO MAY TURN STANDING APPROVAL ON (#3028). A Security
+  // Administrator's scope does; admin:write does not, whatever role the
+  // body states. `local: true`: the switch and the gate are ours. The
+  // realm is removed.
+  { file: 'sts_agent_standing.js',       browser: false, local: true },
   // ONE TRANSACTION, SPENT ONCE (#3028). The caller is the
   // relationship's delegator. An inactive relationship, a redeem
   // field the body omitted, and the agent's own credential are

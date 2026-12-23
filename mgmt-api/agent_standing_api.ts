@@ -20,16 +20,12 @@
 // added to that hash. chosenBy is the caller's name. A chosenBy, a
 // role, or an enabled flag on the body is not the caller.
 //
-// ENABLE is the security-administrator check, not admin:write. The
-// role passed to setEnabled is `security-administrator` or it is not.
-// A stated `realm-administrator` stays that role. A presented token
-// whose only authority is admin:write is a realm administrator and
-// is refused with the engine's role sentence. The console
-// role SECURITY_ADMIN is not this role and is not rewritten into it.
-// A request that presents no token and states no role is
-// development's open management API: the door calls setEnabled as a
-// security administrator so the policy can be turned on without a
-// token. A stated role is never replaced by that default.
+// ENABLE is a Security Administrator's (#645), not admin:write's. The
+// management API's gate asks for `admin:security` and for a subject
+// that holds SECURITY_ADMIN now (`common/security_operations.ts`),
+// and this door gives setEnabled the security role only when the gate
+// recorded that scope. A role stated on the caller, on a claim or on
+// the body is not read, and a request with no verified scope is refused.
 //
 // GRANT, RUN and REVOKE refuse a presented token without admin:write
 // (STS-AGENT-0071), the same sentence as `/admin-api/agents`. No
@@ -341,75 +337,16 @@ class AgentStandingApi {
   }
 
   /**
-   * Every role string on the caller and the claims. The body's role
-   * is not here. Blank strings are not roles.
+   * The role setEnabled will see: the security administrator's when the
+   * gate admitted `admin:security`, otherwise a realm administrator's.
    *
-   * @param caller - the gate's caller
-   * @param claims - the verified claims, or null
-   * @returns the roles, in the order they were stated
+   * @param scopes - the scopes that were verified
+   * @returns the role
    */
-  rolesOf(caller: Json, claims: Json | null): string[] {
-    const { log } = this.deps;
-    log.debug("Entering AgentStandingApi.rolesOf().");
-    const sources: Json[] = [];
-    if (caller) {
-      sources.push(caller.role);
-      if (Array.isArray(caller.roles)) {
-        sources.push.apply(sources, caller.roles);
-      }
-    }
-    if (claims) {
-      sources.push(claims.role);
-      if (Array.isArray(claims.roles)) {
-        sources.push.apply(sources, claims.roles);
-      }
-    }
-    const found: string[] = [];
-    for (let i = 0; i < sources.length; i++) {
-      if (typeof sources[i] !== 'string') {
-        continue;
-      }
-      const text = sources[i].trim();
-      if (text) {
-        found.push(text);
-      }
-    }
-    log.debug("Leaving AgentStandingApi.rolesOf().");
-    return found;
-  }
-
-  /**
-   * The role setEnabled will see.
-   *
-   * `security-administrator` wins, then `realm-administrator`, then
-   * any other stated role left as it was (SECURITY_ADMIN is not
-   * rewritten). admin:write with no standing role is a realm
-   * administrator. No token and no stated role is the open API,
-   * which is allowed to turn the policy on.
-   *
-   * @param caller - the gate's caller
-   * @param claims - the verified claims, or null
-   * @param scopes - the presented scopes
-   * @param presented - whether a token was presented
-   * @returns the role string, possibly empty
-   */
-  standingRole(caller: Json, claims: Json | null, scopes: string[],
-      presented: boolean): string {
+  standingRole(scopes: string[]): string {
     const { log } = this.deps;
     log.debug("Entering AgentStandingApi.standingRole().");
-    const listed = this.rolesOf(caller, claims);
-    let role = '';
-    if (listed.indexOf(SECURITY) >= 0) {
-      role = SECURITY;
-    } else if (listed.indexOf(REALM) >= 0) {
-      role = REALM;
-    } else if (listed.length > 0) {
-      role = listed[0];
-    } else if (scopes.indexOf('admin:write') >= 0) {
-      role = REALM;
-    } else if (!presented) {
-      role = SECURITY;
-    }
+    const role = scopes.indexOf('admin:security') >= 0 ? SECURITY : REALM;
     log.debug("Leaving AgentStandingApi.standingRole().");
     return role;
   }
@@ -439,10 +376,7 @@ class AgentStandingApi {
         return { name: '', role: '' };
       }
     }
-    const presented = !!token ||
-      !!(caller && Array.isArray(caller.scopes));
-    const scopes = this.scopesOf(caller, claims);
-    const role = this.standingRole(caller, claims, scopes, presented);
+    const role = this.standingRole(this.scopesOf(caller, claims));
     const name = this.callerLabel(caller, claims);
     log.debug("Leaving AgentStandingApi.actorForEnable().");
     return { name: name, role: role };

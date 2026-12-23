@@ -217,6 +217,11 @@ const BUILT = {
           { call: 'auditFederationDirectory', arg: 0 },
           { call: 'spiffeAuditDirectory', arg: 0 },
           { call: 'writeGroupOwners', arg: 3 }] },
+  // ---- mgmt-api: an agent's session and hold (#3028).
+  'mgmt-api/agent_sessions_api.ts|action': {
+    values: ['agent.session.opened', 'agent.session.terminated'] },
+  'mgmt-api/agent_holds_api.ts|name': {
+    values: ['agent.hold.placed', 'agent.hold.restored'] },
   // ---- oauth-oidc
   "oauth-oidc/claims_providers.ts|'oauth2.claims-providers.' + action": {
     values: ['oauth2.claims-providers.add-provider',

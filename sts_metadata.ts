@@ -7851,6 +7851,38 @@ const ENDPOINTS: EndpointEntry[] = [
           'agent a live reference is bound to. A credential confers no ' +
           'authority. Nothing here changes a token. Mirrors POST ' +
           '/admin/agents.' },
+  { path: '/admin-api/agent-delegations', group: 'Management API',
+    name: 'Agent delegations', specs: ['openapi'],
+    effect: 'reads one delegation relationship',
+    what: 'NON-SPEC (#3028). One relationship by its id: the delegator, ' +
+          'the delegate, the sponsor, the limits, the status and the ' +
+          'history. Mirrors GET /admin/agent-delegations.' },
+  { path: '/admin-api/agent-delegations/:action', group: 'Management API',
+    name: 'Agent delegation acts', specs: ['openapi'],
+    effect: 'grants, suspends, resumes or revokes a delegation',
+    what: 'NON-SPEC (#3028). grant records who an agent acts for, within ' +
+          'which limits and until when. A child cannot widen its parent. ' +
+          'Revoking a parent revokes what stands on it. Nothing here ' +
+          'issues a token. Mirrors POST /admin/agent-delegations.' },
+  { path: '/admin-api/agent-sessions', group: 'Management API',
+    name: 'Agent sessions', specs: ['openapi'],
+    effect: 'lists the realm\'s agent execution sessions, or reads one',
+    what: 'NON-SPEC (#3028). A session names the agent, the delegation and ' +
+          'the audience it was opened for, and whether it is live. An ' +
+          'ended one stays readable for a time. Mirrors GET ' +
+          '/admin/agent-sessions.' },
+  { path: '/admin-api/agent-sessions/open', group: 'Management API',
+    name: 'Open an agent session', specs: ['openapi'],
+    effect: 'opens an execution session for an agent',
+    what: 'NON-SPEC (#3028). A session confers no authority: the ' +
+          'delegation is still read at each issuance. Mirrors POST ' +
+          '/admin/agent-sessions/open.' },
+  { path: '/admin-api/agent-sessions/terminate', group: 'Management API',
+    name: 'Terminate an agent session', specs: ['openapi'],
+    effect: 'ends one execution session',
+    what: 'NON-SPEC (#3028). The delegation and the agent\'s other ' +
+          'sessions stay as they are. Mirrors POST ' +
+          '/admin/agent-sessions/terminate.' },
   { path: '/admin-api/agent-standing/enable', group: 'Management API',
     name: 'Enable standing approval', specs: ['openapi'],
     effect: 'turns standing approval on or off for the realm',

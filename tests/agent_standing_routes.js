@@ -178,7 +178,7 @@ async function turnOff() {
   try {
     const res = response({
       name: 'sec-admin',
-      role: 'security-administrator'
+      scopes: ['admin:security']
     });
     await post(route(ENABLE), { enabled: false }, res, {});
   } catch (e) {
@@ -248,12 +248,18 @@ async function door(t) {
 
   const consoleAdmin = response({
     name: 'console-admin',
-    role: 'SECURITY_ADMIN',
+    role: 'security-administrator',
+    roles: ['SECURITY_ADMIN', 'security-administrator'],
     scopes: ['admin:write']
   });
   await post(enable, { enabled: true }, consoleAdmin, {});
   refused(t, consoleAdmin, 400, ROLE, ROLE_TEXT,
-    'SECURITY_ADMIN is not the standing-approval role');
+    'a role stated on the caller does not enable it without the scope');
+
+  const nobody = response({ name: 'ada' });
+  await post(enable, { enabled: true }, nobody, {});
+  refused(t, nobody, 400, ROLE, ROLE_TEXT,
+    'a caller with no verified scope cannot enable it');
 
   const still = response({ name: 'ada' });
   await post(grant, first, still, {});
@@ -262,8 +268,7 @@ async function door(t) {
 
   const security = response({
     name: 'sec-admin',
-    role: 'security-administrator',
-    scopes: ['admin:read']
+    scopes: ['admin:security']
   });
   await post(enable, { enabled: true }, security, {});
   const turned = accepted(t, security,
