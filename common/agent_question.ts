@@ -386,8 +386,9 @@ class AgentQuestion {
     const refs = credentials.filter((one) => one.kind === 'oauth-client' &&
       one.status === 'active').map((one) => String(one.ref));
     const own = ids(refs.map(forClient));
-    const every = refs.concat(asking.clientIds || []).map((one): string[] =>
-      hosts.hostsOfClient(one));
+    // A door that names the host has said which of them the client is on.
+    const every = refs.concat(asking.hostIds ? [] : asking.clientIds || [])
+      .map((one): string[] => hosts.hostsOfClient(one));
     const from = given ? ids(given) : own;
     facts.hostIds = ids(from.concat(own, ...every));
     facts.hostCount = from.length;
