@@ -568,6 +568,7 @@ impl People {
             "set-password" => Some(self.set_password(body, via, actor)),
             "reset-password" => Some(self.reset(body, false, via, actor)),
             "issue-password-reset" => Some(self.reset(body, true, via, actor)),
+            "issue-activation" => Some(self.issue_activation(body, actor)),
             known if USERS_ACTIONS.contains(&known) => None,
             _ => Some(refused(
                 codes::STS_ADMIN_0500,
@@ -1081,7 +1082,7 @@ impl People {
                 }
             }
         } else if credential == "activation" {
-            let issued = d.credentials.issue_activation(&user);
+            let issued = d.credentials.issue_activation(&user).value;
             if !issued.get("ok").is_some_and(js::truthy) {
                 let errors: Vec<String> = issued
                     .get("errors")

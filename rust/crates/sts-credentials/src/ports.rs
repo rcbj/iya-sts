@@ -106,6 +106,22 @@ pub trait CredentialDirectory: Send + Sync {
     fn read_password_reset_expiry(&self, _name: &str) -> Hook<Option<i64>> {
         Ok(None)
     }
+    /// `readActivation(name)`: the activation link outstanding.
+    fn read_activation(
+        &self,
+        _name: &str,
+    ) -> Hook<Option<crate::credentials::ActivationLink>> {
+        Ok(None)
+    }
+    /// `writeActivation(name, hash, expires)`: the two written together, or
+    /// cleared together; false where nobody has that name.
+    fn write_activation(
+        &self,
+        _name: &str,
+        _link: Option<crate::credentials::ActivationLink>,
+    ) -> Hook<bool> {
+        Err("no activation link is kept here".into())
+    }
     /// `isPerson(name)`.
     fn is_person(&self, name: &str) -> Hook<bool>;
     /// `personExists(name)`.

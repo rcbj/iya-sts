@@ -79,7 +79,6 @@ macro_rules! not_yet_ported {
         | Operation::GetUserSelfIssuedSubjects
         | Operation::GetUserPublishedDids
         | Operation::GetUserVerifications
-        | Operation::IssueActivationLink
         | Operation::ClearUserEmailFactor
         | Operation::SetUserAudSub
         | Operation::SetUserMail

@@ -116,3 +116,106 @@ fn a_session_that_types_wrong_codes_waits_and_no_other_does() {
     assert!(!codes.locked("session:a", 600_001));
     assert!(!codes.locked("session:a", 0));
 }
+
+async fn said(
+    router: &axum::Router,
+    method: &str,
+    path: &str,
+    token: &str,
+    body: Json,
+) -> (u16, Json) {
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("host", "sts.example");
+    // Declared of the page's read alone: a step carries it in its body.
+    let request = if method == "GET" {
+        request.header("x-link-token", token).body(Body::empty())
+    } else {
+        request
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+    };
+    let answer = router.clone().oneshot(request.unwrap()).await.unwrap();
+    let status = answer.status().as_u16();
+    let body = axum::body::to_bytes(answer.into_body(), usize::MAX);
+    (
+        status,
+        serde_json::from_slice(&body.await.unwrap()).unwrap(),
+    )
+}
+
+/// AN ACTIVATION LINK IS SPENT ONCE. A step that is refused leaves it as it
+/// was; of several that arrive together one sets the password, and the link
+/// is no longer one afterwards.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_activation_link_sets_an_account_up_once() {
+    const LINK: &str = "/account-api/activation";
+    let operator = json!({ "persistence": { "mode": "memory" },
+                           "adminApi": { "authRequired": false } });
+    let settings = Arc::new(Settings::new(operator, HashMap::new()));
+    let stack = Stack::build(settings).unwrap();
+    stack.start().await.unwrap();
+    let router = stack.router();
+    let (status, made) = said(
+        &router,
+        "POST",
+        "/admin-api/users/create",
+        "",
+        json!({ "username": "dora", "credential": "activation" }),
+    )
+    .await;
+    assert_eq!(status, 200, "{made}");
+    let of = |answer: &Json| {
+        let url = answer["activationUrl"].as_str().unwrap();
+        url.split_once("#token=").unwrap().1.to_string()
+    };
+    let first = of(&made);
+    // Another takes its place.
+    let path = "/admin-api/users/issue-activation";
+    let (status, again) =
+        said(&router, "POST", path, "", json!({ "user": "dora" })).await;
+    assert_eq!(status, 200, "{again}");
+    let token = of(&again);
+    let (status, _) =
+        said(&router, "POST", path, "", json!({ "user": "nobody" })).await;
+    assert_eq!(status, 400);
+
+    let open = format!("{LINK}?user=dora");
+    let (status, old) = said(&router, "GET", &open, &first, json!({})).await;
+    assert_eq!((status, &old["view"]["step"]), (400, &json!("refused")));
+    let (status, view) = said(&router, "GET", &open, &token, json!({})).await;
+    assert_eq!((status, &view["step"]), (200, &json!("setup")), "{view}");
+
+    let body = |confirm: &str| {
+        json!({ "user": "dora", "token": token,
+                "password": "Correct-Horse-Battery-7!", "confirm": confirm })
+    };
+    let (status, no) =
+        said(&router, "POST", LINK, "", body("something else")).await;
+    assert_eq!(
+        (status, &no["view"]["step"]),
+        (400, &json!("setup")),
+        "{no}"
+    );
+
+    let all = (0..6).map(|_| {
+        let (router, body) = (router.clone(), body("Correct-Horse-Battery-7!"));
+        tokio::spawn(async move { said(&router, "POST", LINK, "", body).await })
+    });
+    let mut ready = 0;
+    for one in all.collect::<Vec<_>>() {
+        let (status, answer) = one.await.unwrap();
+        if status == 200 {
+            assert_eq!(answer["view"]["step"], "ready", "{answer}");
+            assert_eq!(answer["view"]["password"], true);
+            ready += 1;
+        } else {
+            assert_eq!(answer["view"]["step"], "refused", "{answer}");
+        }
+    }
+    assert_eq!(ready, 1);
+    let (status, _) = said(&router, "GET", &open, &token, json!({})).await;
+    assert_eq!(status, 400);
+    stack.stop().await;
+}

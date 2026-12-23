@@ -52,7 +52,7 @@ use sts_registers::port as rp;
 use sts_registers::roles::{Roles, Who};
 
 use crate::admin_api::{
-    owners::OwnerDir, LiveDir, RegApps, RegSettings, RegisterParts, Registers,
+    owners::OwnerDir, LiveDir, RegSettings, RegisterParts, Registers,
 };
 use crate::family_policy::PersonAttributes;
 
@@ -272,7 +272,7 @@ impl Resolver {
             audit: audit.clone(),
             groups: GroupClaims::new(
                 Some(Arc::new(OwnerDir(dir.clone()))),
-                Arc::new(RegApps(apps.clone())),
+                apps.clone(),
                 Arc::new(Keys(dir.clone())),
                 Arc::new(Tables),
                 Arc::new(RegSettings(settings.clone())),

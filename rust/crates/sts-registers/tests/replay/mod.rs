@@ -440,8 +440,8 @@ impl Credentials for Replay {
             json!([name, flag]),
         )
     }
-    fn issue_activation(&self, name: &str) -> Value {
-        self.answer("credentials", "issueActivation", json!([name]))
+    fn issue_activation(&self, name: &str) -> Marked {
+        self.marked("credentials", "issueActivation", json!([name]))
     }
 }
 

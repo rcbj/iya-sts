@@ -250,8 +250,9 @@ pub trait Credentials: Send + Sync {
         Marked::plain(json!({"ok": false,
             "errors": ["No credential store is installed."]}))
     }
-    /// `issueActivation(name)`: `{ok, token, expiresAt}` or `{ok, errors}`.
-    fn issue_activation(&self, name: &str) -> Value;
+    /// `issueActivation(name)`: `{ok, token, expiresAt}` or a marked
+    /// refusal.
+    fn issue_activation(&self, name: &str) -> Marked;
 }
 
 /// A factor taken away: what the store said, and for a key what it was

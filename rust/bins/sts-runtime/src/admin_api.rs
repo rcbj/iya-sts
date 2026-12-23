@@ -830,53 +830,6 @@ impl rp::Audit for LogAudit {
     }
 }
 
-/// The application register's answers the other registers ask.
-pub(crate) struct RegApps(pub(crate) Arc<ApplicationRegistry>);
-
-impl rp::Applications for RegApps {
-    fn get(&self, identifier: &str) -> Json {
-        self.0.get(identifier).unwrap_or(Json::Null)
-    }
-    fn list(&self) -> Vec<Json> {
-        self.0.list()
-    }
-    fn required_roles_of(&self, identifier: &str) -> Vec<String> {
-        self.0.required_roles_of(identifier)
-    }
-    fn role_gating_for(&self, id: &str) -> Json {
-        self.0.role_gating_for(id).unwrap_or(Json::Null)
-    }
-    fn for_permission(&self, id: &str) -> Json {
-        self.0.for_permission(id).unwrap_or(Json::Null)
-    }
-    fn setting_for(&self, identifier: &str, key: &str) -> Json {
-        self.0.setting_for(identifier, key)
-    }
-    fn update_application(
-        &self,
-        _identifier: &str,
-        _change: &Json,
-    ) -> rp::Marked {
-        rp::Marked::plain(json!({ "ok": false }))
-    }
-    fn is_internal_identifier(&self, identifier: &str) -> bool {
-        self.0.is_internal_identifier(identifier)
-    }
-    fn owner_protected(&self, _identifier: &str) -> bool {
-        false
-    }
-    fn set_owner_protected(
-        &self,
-        _identifier: &str,
-        _flag: bool,
-    ) -> rp::Marked {
-        rp::Marked::plain(json!({ "ok": false }))
-    }
-    fn owner_values(&self) -> Vec<Vec<String>> {
-        self.0.owner_values()
-    }
-}
-
 /// The built-in issuance policy's per-scope rules a narrowing meets
 /// (`xacml/xacml_scope_verdicts.js`'s `decide()` over the `role-issuance`
 /// template, `xacml_templates.ts`): a scope its resource GATES BY ROLE is
@@ -1759,9 +1712,12 @@ impl rp::Credentials for PeopleCredentials {
             code: v.code,
         }
     }
-    fn issue_activation(&self, _name: &str) -> Json {
-        json!({ "ok": false,
-                "errors": ["An activation link is not ported to this runtime yet."] })
+    fn issue_activation(&self, name: &str) -> rp::Marked {
+        let v = self.credentials.issue_activation(name);
+        rp::Marked {
+            value: v.value,
+            code: v.code,
+        }
     }
 }
 
@@ -2617,7 +2573,7 @@ impl Registers {
                 settings: Arc::new(RegSettings(settings.clone())),
                 directory: Arc::new(owners::OwnerDir(dir.clone())),
                 roles: roles.clone(),
-                applications: Arc::new(RegApps(apps.clone())),
+                applications: apps.clone(),
                 service_accounts: Arc::new(NoServiceAccounts),
                 scope_policy: Arc::new(owners::OwnerScopes {
                     settings: settings.clone(),
@@ -2808,7 +2764,7 @@ impl AdminStack {
             Arc::new(sts_registers::role_permissions::RolePermissions::new(
                 sts_registers::role_permissions::RolePermissionsDeps {
                     roles: roles.clone(),
-                    applications: Arc::new(RegApps(apps.clone())),
+                    applications: apps.clone(),
                     audit: Arc::new(LogAudit(parts.audit.clone())),
                     roster: roster.clone(),
                     ownership: Arc::new(owners::Owns(ownership.clone())),
@@ -2972,7 +2928,7 @@ impl AdminStack {
                     role_actions: Arc::new(
                         sts_registers::role_actions::RoleActions::new(
                             roles.clone(),
-                            Arc::new(RegApps(apps.clone())),
+                            apps.clone(),
                             Arc::new(LogAudit(parts.audit.clone())),
                             console_roles.clone(),
                         ),
@@ -3004,7 +2960,7 @@ impl AdminStack {
                     },
                     app_permissions: Arc::new(
                         sts_registers::app_permissions::AppPermissions::new(
-                            Arc::new(RegApps(apps.clone())),
+                            apps.clone(),
                         ),
                     ),
                     apps: apps.clone(),

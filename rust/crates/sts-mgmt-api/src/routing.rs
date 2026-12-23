@@ -117,6 +117,7 @@ pub fn handler_of(operation: Operation) -> Option<Handler> {
         | Operation::SetUserPassword
         | Operation::ResetUserPassword
         | Operation::IssuePasswordResetLink
+        | Operation::IssueActivationLink
         | Operation::ClearUserAuthenticatorApp
         | Operation::ClearUserBackupCodes
         | Operation::ClearUserSecurityKey
