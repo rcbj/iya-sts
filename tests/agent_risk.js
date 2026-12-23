@@ -270,7 +270,9 @@ function unreadable(t) {
   refused(t, broken('marks').compromise({ subject: AGENT }),
     'STS-AGENT-0154', '6. a mark that cannot be stored');
   const rows = stores();
-  rows.store.put('x', { id: 'x', agent: AGENT });
+  rows.store.put('x', { id: 'x', agent: AGENT, source: 'service',
+    signals: [], reason: '', by: '', sessionId: '', settles: false,
+    sequence: 1, at: 1 });
   t.equal(thrown(() => make(rows).standing(AGENT)), 'thrown',
     '6. a row without a score is not LOW');
   log.debug('Leaving unreadable().');

@@ -102,6 +102,13 @@ function room(t) {
     w.facts.standing('one').level === 'HIGH',
   '2. what counts stays, however old', JSON.stringify(
     w.facts.standing('one')));
+  const low = world();
+  // Lower than all that no longer count, and the highest that does.
+  low.facts.record({ subject: 'one', score: 3, source: 'federation:p' });
+  many(low, 'one', CAP + 20, 10, 120000);
+  many(low, 'one', 1, 1, 120000);
+  t.equal(low.facts.standing('one').level, 'MEDIUM',
+    '2. nor does a higher score that no longer counts push it out');
   const fast = world();
   many(fast, 'one', CAP + 30, 1, 1);
   t.equal(kept(fast, 'one'), CAP + 30, '2. new ones are left');

@@ -79,8 +79,9 @@ async function marks(t, node) {
   await node.arrives(MARKS, AGENT);
   t.equal(facts.compromised(AGENT), true,
     'D. an older row arriving late does not take it off');
-  node.write(MARKS, AGENT, Object.assign({}, mine, { marked: false,
-    rev: mine.rev + 1 }));
+  // Its members in another order, so that no comparison of the text decides.
+  node.write(MARKS, AGENT, Object.assign({ source: 'z', reason: 'z' }, mine,
+    { marked: false, rev: mine.rev + 1 }));
   await node.arrives(MARKS, AGENT);
   t.equal(facts.compromised(AGENT), true,
     'D. nor does one that was cleared at the same moment');
