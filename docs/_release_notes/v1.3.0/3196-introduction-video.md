@@ -2,6 +2,7 @@
 title: "Documentation: an introduction to iya-sts, in a five-minute video"
 kind: added
 issue: 3196
+pr: 3197
 ---
 A new page, [Introducing iya-sts, in five minutes](../v1.3.x/introduction-video.md),
 shows the main use cases: signing people in to web applications, with
