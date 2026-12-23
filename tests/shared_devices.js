@@ -265,8 +265,7 @@ async function checkDoors(t) {
   const mine = await otp(ANN, 2);
   t.check(mine.ok, '2m. and assigned to Ann', JSON.stringify(mine.errors));
   log.debug("Leaving checkDoors().");
-  return { yubikey: yubikey, certificate: card.serial ||
-    enrollment.enrolledOf({ kind: 'person', id: ANN })[0].serial };
+  return { yubikey: yubikey, certificate: card.record, issue: issue };
 }
 
 // What its last holder no longer has does not hold a device.
@@ -298,40 +297,61 @@ async function checkHandOn(t, had) {
   t.equal(seen.join(' '), [SHARED, SHARED, 'free'].join(' '), '4a. A DEVICE ' +
           'IS FREE ONCE ITS PASSKEY, HOTP AND TOTP ARE ALL GONE, and not ' +
           'before');
+  const Cls = tokens.HardwareTokens;
+  const using = function (deps) {
+    log.debug("Entering using().");
+    log.debug("Leaving using().");
+    return new Cls(Object.assign(Cls.defaultDeps(), deps));
+  };
+  const behind = using({ caughtUp: async function () {
+    return false;
+  } });
+  t.equal(await asked('Example Keys', seeds, behind) + ' ' +
+          await asked('Example Keys', 'never' + RUN, behind),
+          'STS-HWTOKEN-0027 ', '4b. nor is it free to a node whose directory ' +
+          'is behind, while a device nobody has used is');
+
   const card = [];
+  const revoked = await enrollment.revokeEnrolled(
+    had.certificate.serialHex, 'superseded', ADMIN, {});
+  card.push(await asked('Yubico', had.yubikey) || 'free');
   credentials.removeYubiOtp(ANN);
   card.push(await asked('Yubico', had.yubikey) || 'free');
-  const revoked = await enrollment.revokeEnrolled(had.certificate,
-                                                  'superseded', ADMIN, {});
-  card.push(await asked('Yubico', had.yubikey) || 'free');
-  t.equal(card.join(' '), SHARED + ' free', '4b. and one with a YubiKey OTP ' +
-          'removed, once its certificate is revoked as well');
-  t.check(revoked.ok, '4c. (it was revoked)', JSON.stringify(revoked.errors));
+  t.equal(card.join(' '), SHARED + ' free', '4c. a YubiKey whose ' +
+          'certificate is revoked is free once its YubiKey OTP is gone too');
+  const his = await had.issue(BEN);
+  const mine = tokens.byKey('yubico/' + had.yubikey);
+  t.check(revoked.ok && his.ok && mine.holder === BEN && !mine.shared &&
+          mine.credentials.length === 1, '4d. AND IS THEN BEN\'S, with ' +
+          'nothing of hers on it',
+          JSON.stringify([revoked.errors, his.errors, mine]));
+  const gone = await tokens.markLost({ key: 'yubico/' + had.yubikey,
+    actor: BEN, username: BEN, onlyHolder: BEN, reason: 'stolen',
+    via: 'portal' });
+  t.equal(gone.ok + ' ' + code(blocks.refusalFor({
+    keys: blocks.DeviceBlocks.certificateKeys(
+      had.certificate.certificatePem) })), 'true STS-HWTOKEN-0018',
+          '4e. AND REPORTED STOLEN, HER FORMER KEY ON IT IS BLOCKED TOO');
 
   const serial = 'D' + RUN;
-  const his = await give(DAN, serial);
-  const Cls = tokens.HardwareTokens;
-  const blind = new Cls(Object.assign(Cls.defaultDeps(), {
-    personEntry: function () {
-      throw new Error('the directory did not answer');
-    } }));
-  const before = (await rowOf(serial)).key;
-  const gone = ldap.deletePerson(DAN);
-  t.check(his.answer.ok && gone && gone.ok !== false, '4d. (somebody with a ' +
-          'passkey on a device is deleted)', JSON.stringify(gone));
-  t.equal(await asked('Example Keys', serial, blind), SHARED, '4e. WHETHER ' +
-          'ITS HOLDER IS THERE CANNOT BE READ: it is refused');
+  const theirs = await give(DAN, serial);
+  const blind = using({ personEntry: function () {
+    throw new Error('the directory did not answer');
+  } });
+  const without = using({ personEntry: function () {
+    return null;
+  } });
+  t.equal([theirs.answer.ok, await asked('Example Keys', serial, blind),
+           await asked('Example Keys', serial, without)].join(' '),
+          'true ' + SHARED + ' ', '4f. WHETHER ITS HOLDER IS THERE CANNOT BE ' +
+          'READ: it is refused; and with nobody there it is free');
+  const deleted = ldap.deletePerson('uid=' + DAN + ',' + ldap.usersDn());
   const next = await give(BEN, serial);
   const row = await rowOf(serial);
-  t.check(next.answer.ok && row.key === before && row.holder === BEN &&
+  t.check(deleted.ok && next.answer.ok && row.holder === BEN &&
           !row.shared && row.credentials.length === 1,
-          '4f. A DELETED PERSON\'S DEVICE GOES TO THE NEXT, with nothing of ' +
+          '4g. A DELETED PERSON\'S DEVICE GOES TO THE NEXT, with nothing of ' +
           'theirs on it', JSON.stringify([next.answer.errors, row]));
-  const lost = await tokens.markLost({ key: row.key, actor: BEN,
-    username: BEN, onlyHolder: BEN, reason: 'stolen', via: 'portal' });
-  t.equal(lost.ok + ' ' + code(blocks.refusalFor({
-    keys: blocks.DeviceBlocks.fidoKeys(his.id) })), 'true STS-HWTOKEN-0018',
-          '4g. and reported stolen, the former holder\'s key is blocked too');
   log.debug("Leaving checkHandOn().");
 }
 

@@ -11,7 +11,8 @@ who holds it. A device is recognized only where its attestation names its
 serial number.
 
 Devices that several people already hold keep working for them and take no new
-holder. **Directory → Hardware tokens** marks them and can list them alone.
+holder. A device is free for the next person once its last holder has no
+credential left on it, or is deleted. **Directory → Hardware tokens** marks them and can list them alone.
 
 To let people share devices, turn on **Allow one hardware device to be shared
 between people** (`allowSharedDevices`) in the realm's `default` passkey policy.

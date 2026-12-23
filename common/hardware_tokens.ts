@@ -87,7 +87,9 @@
 // itself. So a device can be HANDED ON once its last holder has nothing on
 // it or is deleted: it is the next person's, the former one's credentials
 // leave the record, and their keys stay as `formerKeys`, blocked with the
-// device if it is reported. What cannot be read counts as held. An SSH key
+// device if it is reported. What cannot be read counts as held, and a node
+// whose directory is behind (`caughtUp()`) refuses: there, a credential just
+// registered on another node looks removed. An SSH key
 // counts until its holder is deleted: its certificates last minutes and the
 // next is issued to the same key.
 //
@@ -373,6 +375,9 @@ interface HardwareTokensDeps {
   // A person's entry by entryUUID, null when there is none; it THROWS when
   // that cannot be read, where `nameForSubject()` answers nobody.
   personEntry: (uuid: string) => Json;
+  // Whether this process's directory holds everything other nodes had
+  // committed when it was asked.
+  caughtUp: () => Promise<boolean>;
   // Whether a device that holds one person's credential is refused to
   // another here (#3168).
   refusesSharing: () => boolean;
@@ -442,6 +447,12 @@ class HardwareTokens {
       },
       personEntry: function (uuid: string): Json {
         return require('../ldap/ldap_server').entryByUuid(uuid);
+      },
+      caughtUp: async function (): Promise<boolean> {
+        const persistence = require('../persistence/persistence');
+        const state = persistence.clusterStore()
+          ? await persistence.syncNow() : null;
+        return !state || !state.coordinating || !!state.caughtUp;
       },
       // The mode first: development reads no policy for it.
       refusesSharing: function (): boolean {
@@ -1059,6 +1070,15 @@ class HardwareTokens {
     let rows: Json[] = [];
     try {
       rows = await register.lookupEntriesAsync('s:' + serial);
+      const mine = this.holderOf(String(device.username || ''));
+      if (rows.some(function (r: Json) {
+        return r && r.value && HardwareTokens.holdersOf(r.value).some(
+          function (one) {
+            return one !== mine;
+          });
+      }) && !await this.deps.caughtUp()) {
+        throw new Error('the directory of this node is behind the store');
+      }
     } catch (e) {
       log.debug("Caught in HardwareTokens.sharedRefusalFor(): " +
                 ((e && e.message) || e));
@@ -2818,7 +2838,7 @@ class HardwareTokens {
           id: username }) || []).some(function (one: Json) {
           return one.status === 'valid' &&
             [c.ref, c.serial].indexOf(HardwareTokens.refOf('x509',
-              one.serial)) >= 0;
+              one.serialHex)) >= 0;
         });
       }
     };

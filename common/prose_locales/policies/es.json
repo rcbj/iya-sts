@@ -1503,6 +1503,10 @@
     "en": "52a07dbeabc876c9",
     "text": "DESACTIVADO POR DEFECTO. Activado, se pide al navegador que haga cumplir la fila anterior (enforceCredentialProtectionPolicy), y se rechaza un registro cuyo autenticador informe un nivel inferior al que pide la fila anterior; una llave que no informa nada está en el nivel 1. Necesita que la fila anterior tenga un nivel distinto de none. Si se omite al guardar, se conserva el valor predeterminado integrado."
   },
+  "passkey.SCHEMA.attributes.stsPasskeyAllowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "DESACTIVADO DE FORMA PREDETERMINADA. En modo producto, una llave de seguridad o tarjeta inteligente que contiene la credencial de una persona (una passkey, un certificado, una clave SSH u OpenPGP, un token de códigos) se rechaza a cualquier otra persona de este realm. Activado, varias personas pueden registrar credenciales en un dispositivo; si una de ellas lo notifica como perdido o robado, se eliminan las credenciales de todas. Un dispositivo solo se reconoce cuando su atestación indica el número de serie. Los dispositivos que ya comparten varias personas siguen funcionando y no aceptan a nadie más mientras esto esté desactivado. El modo desarrollo no rechaza a nadie. Se configura solo en el perfil predeterminado, para todo el realm. Si se omite al guardar, se conserva el valor guardado."
+  },
   "passkey.SCHEMA.attributes.stsPasskeyPrecedence.what": {
     "en": "cd02467de702ad24",
     "text": "Qué política de llaves de acceso con nombre prevalece cuando coinciden varias: la más baja, de 1 a 1000."

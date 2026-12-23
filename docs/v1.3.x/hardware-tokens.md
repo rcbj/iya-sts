@@ -164,8 +164,8 @@ refusal says that somebody holds the device, and not who.
   it, or delete that person. A revoked or expired certificate no longer counts.
   An SSH key does, until the person is deleted: for one, report the device lost
   and then unblock it. The next person to register it becomes its holder. The
-  former holder's keys stay on its record and are blocked if it is later
-  reported.
+  former holder's keys on it are blocked too if it is later reported, unless
+  that person was deleted or removed a passkey from it: those are forgotten.
 - Two registrations of one device at the same moment are settled one at a time,
   on every node. The one that has to wait is refused and can be tried again
   (`STS-HWTOKEN-0027`).

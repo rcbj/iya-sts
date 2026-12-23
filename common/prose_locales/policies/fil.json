@@ -1503,6 +1503,10 @@
     "en": "52a07dbeabc876c9",
     "text": "NAKA-OFF BILANG DEFAULT. Kapag naka-on, hinihiling sa browser na ipatupad ang hilera sa itaas (enforceCredentialProtectionPolicy), at tinatanggihan ang pagrehistro na ang authenticator ay nag-uulat ng mas mababang antas kaysa sa hinihingi ng hilera sa itaas; ang key na walang iniuulat ay nasa antas 1. Kailangang nakatakda ang hilera sa itaas sa antas na hindi none. Kapag inalis sa isang pag-save, pinananatili ang built-in na default."
   },
+  "passkey.SCHEMA.attributes.stsPasskeyAllowSharedDevices.what": {
+    "en": "175219f2a7c560b7",
+    "text": "NAKA-OFF BILANG DEFAULT. Sa product mode, ang security key o smart card na may credential ng isang tao (passkey, certificate, SSH o OpenPGP key, code token) ay tinatanggihan sa sinumang iba sa realm na ito. Kapag naka-on, maaaring magrehistro ng credential ang ilang tao sa isang device; kapag iniulat ng isa sa kanila na nawala o nanakaw ito, aalisin ang credential nilang lahat. Nakikilala lamang ang device kung nakasaad sa attestation nito ang serial number. Ang mga device na hawak na ng ilang tao ay patuloy na gagana at hindi tatanggap ng bagong tao habang naka-off ito. Walang tinatanggihan ang development mode. Itakda lamang sa default na profile, para sa buong realm. Kapag hindi isinama sa pag-save, mananatili ang nakaimbak na halaga."
+  },
   "passkey.SCHEMA.attributes.stsPasskeyPrecedence.what": {
     "en": "cd02467de702ad24",
     "text": "Kung aling named passkey policy ang mananaig kapag ilan ang tumugma: ang pinakamababa, mula 1 hanggang 1000."

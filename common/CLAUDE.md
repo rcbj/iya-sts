@@ -14839,7 +14839,12 @@ as `{ kind, ref }`. The file's header is the argument; what a maintainer of
 this directory has to know beside it:
 
 * **One person per device, in product (#3168)**: `sharedRefusal()` judges by
-  the live credentials (`holdersOf()`), never by the record's `holder`. **A new
+  the credentials their holders still have (`stillHeld()`), never by the
+  record's `holder`. **Only a removed passkey leaves the record by itself**,
+  so each kind's retirer answers `holds(credential, username)`, and a new kind
+  owes one: without it a device of that kind can never be handed on. What
+  cannot be read counts as held. A device handed on keeps the former keys as
+  `formerKeys`, which a loss report blocks. **A new
   door that records a credential calls it through `underDevice()`**, which
   holds the serial's claim until the write has committed, takes back what it
   wrote when `DeviceBlocks.isRefusal()` says so, and asks `sharedRefusalFor()`
