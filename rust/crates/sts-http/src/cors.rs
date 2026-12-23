@@ -42,6 +42,7 @@ pub const EXPOSED_HEADERS: &[&str] = &[
     "Link",
     "Replay-Nonce",
     "Retry-After",
+    "Iya-Redemption-ID",
 ];
 
 const CLIENT_ID_ATTRIBUTES: &[&str] = &["oauthClientId"];

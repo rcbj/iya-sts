@@ -963,7 +963,10 @@ impl Stack {
                 persistence: persistence.clone(),
                 live: directory.clone(),
                 sessions: signin.sessions.clone(),
-                footer: sts_http::footer::facts(&version_info),
+                footer: sts_http::footer::facts(
+                    &version_info,
+                    Some(surfaces.shells().surfaces.rules.clone()),
+                ),
                 pending: signin.signin.stores.pending.clone(),
                 people: directory_ports.clone(),
                 directory_ports: directory_ports.clone(),
