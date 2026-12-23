@@ -115,8 +115,8 @@ const PARAMETERS = [
     dflt: DEFAULTS.operator, type: 'list',
     help: 'Comma- or newline-separated: `owner`, `sponsor` and ' +
           '`operators` of an agent, and `owners`, `operators` and ' +
-          '`roles` of an agent host. An operator is a person listed as one who is neither its ' +
-          'owner nor an administrator.' },
+          '`roles` of an agent host. An operator is a person listed as ' +
+          'one who is neither its owner nor an administrator.' },
   { name: 'forbidLiftingOwnHold',
     label: 'Refuse a person who lifts the hold on themselves',
     dflt: 'yes', type: 'string',
